@@ -75,6 +75,7 @@ import {
 import {
   autoUpgradeDue,
   availableUpgrade,
+  contractHash,
   holdReason,
   pendingTarget,
   releaseContract,
@@ -171,6 +172,17 @@ async function cleanupPending(tx: Tx, installationId: string) {
     and ((j.trigger_kind='disconnect' and not retainer_partial_release_job(j.trigger_kind,j.input) and j.status in ('queued','running'))
       or retainer_partial_release_blocking(j)) limit 1`;
   return !!pending;
+}
+
+/**
+ * Holds an installation's upgrade to `digest` for an admin, and why, or
+ * clears the hold (null). The digest and its reason are always written together.
+ */
+async function setHold(tx: Tx, row: Row, digest: string | null, reason: string | null) {
+  await tx`update extension_installations set upgrade_held_digest = ${digest},
+    upgrade_held_reason = ${reason} where id = ${row.id}`;
+  row.upgrade_held_digest = digest;
+  row.upgrade_held_reason = reason;
 }
 
 /** `activation` is undefined when this process does not know the deployed executables. */
@@ -1593,11 +1605,7 @@ export class Extensions {
       const newest = newestReleases(this.catalog.list()).get(manifest.universalId);
       const held =
         compareVersions(manifest.version, previousRelease) < 0 && newest ? newest.digest : null;
-      const reason = held ? 'downgraded' : null;
-      await tx`update extension_installations set upgrade_held_digest = ${held},
-        upgrade_held_reason = ${reason} where id = ${row.id}`;
-      row.upgrade_held_digest = held;
-      row.upgrade_held_reason = reason;
+      await setHold(tx, row, held, held ? 'downgraded' : null);
     }
     const [presence] = await tx<
       { names: string[] }[]
@@ -1645,26 +1653,38 @@ export class Extensions {
    * from the same targets and rules as the automatic pass, without a plan.
    */
   private availableUpgrade(row: Row) {
-    const previous = resolveRelease(this.catalog.runtime, row);
     return availableUpgrade({
       row,
       targets: this.upgradeTargets(),
-      previous: previous.available ? previous.manifest : undefined,
-      next: (target) => this.catalog.get(target.registrationId, target.version).manifest,
-      contract: (manifest) => this.contract(manifest),
+      previousContract: () =>
+        this.contract(row.release_digest, () => {
+          const installed = resolveRelease(this.catalog.runtime, row);
+          return installed.available ? installed.manifest : undefined;
+        }),
+      nextContract: (target) => {
+        // Targets come from this catalog, so their release is always there.
+        const contract = this.contract(
+          target.digest,
+          () => this.catalog.get(target.registrationId, target.version).manifest,
+        );
+        if (contract === undefined) throw new Error(`upgrade target ${target.digest} is missing`);
+        return contract;
+      },
     });
   }
-  /** `hash(releaseContract(manifest))` by release, since manifests are fixed for this process. */
-  private contract(manifest: ExtensionManifest) {
-    const key = `${manifest.universalId}@${manifest.version}`;
-    let value = this.contracts.get(key);
-    if (value === undefined) {
-      value = hash(releaseContract(manifest));
-      this.contracts.set(key, value);
+  /**
+   * A release's `contractHash` by digest, or undefined when this process cannot
+   * resolve it. The catalog is fixed for the process, so each digest is
+   * resolved and hashed once.
+   */
+  private contract(digest: string, manifest: () => ExtensionManifest | undefined) {
+    if (!this.contracts.has(digest)) {
+      const resolved = manifest();
+      this.contracts.set(digest, resolved && contractHash(resolved));
     }
-    return value;
+    return this.contracts.get(digest);
   }
-  private readonly contracts = new Map<string, string>();
+  private readonly contracts = new Map<string, string | undefined>();
 
   /**
    * One automatic-upgrade pass (auto-upgrade.ts): every active installation
@@ -1743,8 +1763,7 @@ export class Extensions {
       if (!current || !target) return 'skipped';
       const name = this.catalog.get(target.registrationId, target.version).manifest.name;
       const hold = async (reason: string) => {
-        await tx`update extension_installations set upgrade_held_digest = ${target.digest},
-          upgrade_held_reason = ${reason} where id = ${current.id}`;
+        await setHold(tx, current, target.digest, reason);
         log.info(
           `Extension ${name} ${current.version} -> ${target.version} in workspace ${workspaceId}: held for an admin (${reason}).`,
         );

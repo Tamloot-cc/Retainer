@@ -293,89 +293,85 @@ describe('extension pages and human approval', () => {
     // Choices the admin made are not repeated as warnings.
     expect(screen.queryByText(/source deletion/i)).toBeNull();
   });
-  it('marks an update on the installed card and offers it on the extension page', async () => {
-    const upgraded = {
+  /**
+   * The list and then the extension page, for an installation on 1.0.0 with
+   * `version` also in the catalog and the upgrade the server reports.
+   */
+  async function showUpgrade(
+    version: string,
+    availableUpgrade?: typeof installation.availableUpgrade,
+  ) {
+    const newer = {
       ...release,
       digest: 'b'.repeat(64),
-      manifest: { ...release.manifest, version: '1.0.10' },
+      manifest: { ...release.manifest, version },
     };
-    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [upgraded, release] });
+    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [newer, release] });
     vi.spyOn(api, 'extensions').mockResolvedValue({
-      installations: [
-        {
-          ...installation,
-          connectionHealth: 'ok',
-          availableUpgrade: {
-            version: '1.0.10',
-            digest: upgraded.digest,
-            mode: 'needs_approval',
-            reason: 'release_changes',
-          },
-        },
-      ],
+      installations: [{ ...installation, connectionHealth: 'ok', availableUpgrade }],
     });
     mount(<ExtensionsPage />);
     const card = await screen.findByRole('link', { name: /Fixture/ });
-    expect(card.getAttribute('href')).toBe('/extensions/installation');
-    expect(within(card).getByText('Update available')).toBeTruthy();
+    const listed = {
+      card,
+      badge: (text: string | RegExp) => within(card).queryByText(text),
+    };
+    return {
+      ...listed,
+      detail: async () => {
+        cleanup();
+        router.params = { id: installation.id };
+        mount(<ExtensionPage />);
+        expect(await screen.findByRole('button', { name: 'Runs' })).toBeTruthy();
+      },
+    };
+  }
+  const offer = { digest: 'b'.repeat(64) };
+
+  it('marks an update on the installed card and offers it on the extension page', async () => {
+    const shown = await showUpgrade('1.0.10', {
+      ...offer,
+      version: '1.0.10',
+      mode: 'needs_approval',
+      reason: 'release_changes',
+    });
+    expect(shown.card.getAttribute('href')).toBe('/extensions/installation');
+    expect(shown.badge('Update available')).toBeTruthy();
     expect(screen.queryByRole('link', { name: /^Set up/ })).toBeNull();
-    cleanup();
-    router.params = { id: installation.id };
-    mount(<ExtensionPage />);
-    const upgrade = await screen.findByRole('link', { name: 'Upgrade to 1.0.10' });
+    await shown.detail();
+    const upgrade = screen.getByRole('link', { name: 'Upgrade to 1.0.10' });
     expect(upgrade.getAttribute('href')).toBe('/extensions/installation/upgrade');
     expect(screen.getByText(/Version 1\.0\.10 is available/)).toBeTruthy();
     // Why it waits for an admin.
     expect(screen.getByText(/asks for different access/)).toBeTruthy();
   });
   it('says an automatic upgrade is under way, with no button', async () => {
-    const upgraded = {
-      ...release,
-      digest: 'b'.repeat(64),
-      manifest: { ...release.manifest, version: '1.0.1' },
-    };
-    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [upgraded, release] });
-    vi.spyOn(api, 'extensions').mockResolvedValue({
-      installations: [
-        {
-          ...installation,
-          connectionHealth: 'ok',
-          availableUpgrade: { version: '1.0.1', digest: upgraded.digest, mode: 'automatic' },
-        },
-      ],
-    });
-    mount(<ExtensionsPage />);
-    const card = await screen.findByRole('link', { name: /Fixture/ });
-    expect(within(card).getByText('Upgrading to 1.0.1…')).toBeTruthy();
-    expect(within(card).queryByText('Update available')).toBeNull();
-    cleanup();
-    router.params = { id: installation.id };
-    mount(<ExtensionPage />);
-    expect(await screen.findByText(/Upgrading to version 1\.0\.1/)).toBeTruthy();
+    const shown = await showUpgrade('1.0.1', { ...offer, version: '1.0.1', mode: 'automatic' });
+    expect(shown.badge('Upgrading to 1.0.1…')).toBeTruthy();
+    expect(shown.badge('Update available')).toBeNull();
+    await shown.detail();
+    expect(screen.getByText(/Upgrading to version 1\.0\.1/)).toBeTruthy();
     expect(screen.queryByRole('link', { name: /^Upgrade to/ })).toBeNull();
   });
   it('shows no upgrade when the server reports none, even with a newer release in the catalog', async () => {
     // A newer release this server cannot run (not deployed): the server leaves it out.
-    const undeployed = {
-      ...release,
-      digest: 'c'.repeat(64),
-      manifest: { ...release.manifest, version: '2.0.0' },
-    };
-    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [undeployed, release] });
-    vi.spyOn(api, 'extensions').mockResolvedValue({
-      installations: [{ ...installation, connectionHealth: 'ok' }],
-    });
-    mount(<ExtensionsPage />);
-    const card = await screen.findByRole('link', { name: /Fixture/ });
-    expect(within(card).queryByText('Update available')).toBeNull();
-    expect(within(card).queryByText(/Upgrading/)).toBeNull();
-    cleanup();
-    router.params = { id: installation.id };
-    mount(<ExtensionPage />);
-    expect(await screen.findByRole('button', { name: 'Runs' })).toBeTruthy();
+    const shown = await showUpgrade('2.0.0');
+    expect(shown.badge('Update available')).toBeNull();
+    expect(shown.badge(/Upgrading/)).toBeNull();
+    await shown.detail();
     expect(screen.queryByRole('link', { name: /^Upgrade to/ })).toBeNull();
     expect(screen.queryByText(/is available/)).toBeNull();
     expect(screen.queryByText(/Upgrading/)).toBeNull();
+  });
+  it('words a hold by an error code', async () => {
+    const shown = await showUpgrade('1.0.1', {
+      ...offer,
+      version: '1.0.1',
+      mode: 'needs_approval',
+      reason: 'scope_escalation',
+    });
+    await shown.detail();
+    expect(screen.getByText(/It stopped with scope escalation\./)).toBeTruthy();
   });
   it('creates only selected app access, shows the returned key once and discards it when closing', async () => {
     const rawKey = 'rti_shown_once_only';

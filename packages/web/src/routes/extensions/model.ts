@@ -52,13 +52,13 @@ export function useExtensions() {
   const installations = useQuery({
     queryKey: [...queryKey, 'installations'],
     queryFn: ({ signal }) => api.extensions(signal),
-    // Fast while one is changing state; slower while the server will upgrade
-    // one on its own (its pass runs about once a minute), so the card settles.
+    // Fast while one is changing state; while the server will upgrade one on
+    // its own, about twice per pass (once a minute), so the card settles.
     refetchInterval: (q) =>
       q.state.data?.installations.some((i) => BUSY.includes(i.state))
         ? 3000
         : q.state.data?.installations.some((i) => i.availableUpgrade?.mode === 'automatic')
-          ? 10_000
+          ? 30_000
           : false,
   });
   const error = catalog.error ?? installations.error;
@@ -102,45 +102,32 @@ export const installedRelease = (releases: Release[], installation: Installation
       r.manifest.version === installation.version,
   );
 
-export type AvailableUpgrade = NonNullable<Installation['availableUpgrade']>;
-export type Upgrade = AvailableUpgrade & { release: Release };
-
 /**
- * The upgrade the server reports for an installation, with its release. The
- * server decides, by the rules of its automatic pass: only a release it can
- * run, and whether it applies on its own or waits for an admin.
+ * The release the server offers as an installation's upgrade
+ * (`availableUpgrade`). The server decides, by the rules of its automatic
+ * pass: only a release it can run, and whether it waits for an admin.
  */
-export function upgradeFor(releases: Release[], installation: Installation): Upgrade | undefined {
-  const offer = installation.availableUpgrade;
-  const release =
-    offer &&
-    releases.find(
-      (r) => r.manifest.universalId === installation.registrationId && r.digest === offer.digest,
-    );
-  return offer && release ? { ...offer, release } : undefined;
-}
+export const upgradeRelease = (releases: Release[], installation: Installation) =>
+  releases.find(
+    (r) =>
+      r.manifest.universalId === installation.registrationId &&
+      r.digest === installation.availableUpgrade?.digest,
+  );
 
-/** Plain words for why an upgrade waits for an admin, when the reason is known. */
-export function holdText(reason: string | undefined) {
-  switch (reason) {
-    case 'release_changes':
-      return 'It asks for different access, settings or data than the installed version.';
-    case 'schema_changes':
-      return 'It would change fields in this workspace.';
-    case 'view_changes':
-      return 'It would change the views it added.';
-    case 'binding_changes':
-      return 'It would change where it writes data.';
-    case 'downgraded':
-      return 'An admin moved this extension back to an earlier version, so newer ones wait for review.';
-    case 'not_active':
-      return 'The extension is not running, so it does not upgrade on its own.';
-    case 'previous_release_unavailable':
-      return 'This server no longer has the installed version to compare it with.';
-    default:
-      return undefined;
-  }
-}
+const HOLD_TEXT: Record<string, string> = {
+  release_changes: 'It asks for different access, settings or data than the installed version.',
+  schema_changes: 'It would change fields in this workspace.',
+  view_changes: 'It would change the views it added.',
+  binding_changes: 'It would change where it writes data.',
+  downgraded:
+    'An admin moved this extension back to an earlier version, so newer ones wait for review.',
+  not_active: 'The extension is not running, so it does not upgrade on its own.',
+  previous_release_unavailable:
+    'This server no longer has the installed version to compare it with.',
+};
+/** Plain words for why an upgrade waits for an admin; other reasons are error codes. */
+export const holdText = (reason: string | undefined) =>
+  reason ? (HOLD_TEXT[reason] ?? `It stopped with ${reason.replaceAll('_', ' ')}.`) : undefined;
 
 /** Whether the runtime that runs this extension is missing while it should be running. */
 export const runtimeMissing = (installation: Installation) =>

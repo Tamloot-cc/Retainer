@@ -62,8 +62,6 @@ import {
   runtimeMissing,
   stateLabel,
   status,
-  type Upgrade,
-  upgradeFor,
   useExtensions,
   useRefreshExtensions,
 } from './model.js';
@@ -110,7 +108,6 @@ export function ExtensionPage() {
     <InstalledExtension
       installation={installation}
       release={installedRelease(data.releases, installation)}
-      upgrade={upgradeFor(data.releases, installation)}
     />
   );
 }
@@ -118,12 +115,11 @@ export function ExtensionPage() {
 function InstalledExtension({
   installation,
   release,
-  upgrade,
 }: {
   installation: Installation;
   release: Release | undefined;
-  upgrade: Upgrade | undefined;
 }) {
+  const upgrade = installation.availableUpgrade;
   const { session } = useWorkspace();
   const accountState = useAccount();
   const navigate = useNavigate();
@@ -274,12 +270,12 @@ function InstalledExtension({
       </Row>
       {action.error ? <Notice error>{action.error.message}</Notice> : null}
       {upgrade?.mode === 'needs_approval' ? (
-        <Notice>
+        <Notice announce={false}>
           Version {upgrade.version} is available. {holdText(upgrade.reason)} Review what it changes
           before you upgrade.
         </Notice>
       ) : upgrade ? (
-        <Notice>
+        <Notice announce={false}>
           Upgrading to version {upgrade.version}. It changes only the extension's code, so it
           applies on its own within a minute or so.
         </Notice>

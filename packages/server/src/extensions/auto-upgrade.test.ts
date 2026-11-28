@@ -3,8 +3,10 @@ import { defineExtension, type ExtensionManifest } from '@retainer/extension';
 import { describe, expect, it } from 'vitest';
 import {
   availableUpgrade,
+  contractHash,
   holdReason,
   type UpgradeCandidate,
+  upgradeEligibility,
   upgradeTargets,
 } from './auto-upgrade.js';
 
@@ -130,6 +132,8 @@ describe('holdReason', () => {
 describe('availableUpgrade', () => {
   const installed = manifest();
   const target = { registrationId: id, version: '1.0.1', digest: 'next' };
+  const offer = { version: target.version, digest: target.digest };
+  const approval = { ...offer, mode: 'needs_approval' };
   const row = (overrides: Partial<UpgradeCandidate> = {}): UpgradeCandidate => ({
     registration_id: id,
     version: '1.0.0',
@@ -142,33 +146,31 @@ describe('availableUpgrade', () => {
   const report = (
     overrides: Partial<UpgradeCandidate> = {},
     next = manifest({ version: '1.0.1' }),
-    previous: ExtensionManifest = installed,
-  ) => availableUpgrade({ row: row(overrides), targets: [target], previous, next: () => next });
+    previous: ExtensionManifest | null = installed,
+  ) =>
+    availableUpgrade({
+      row: row(overrides),
+      targets: [target],
+      previousContract: () => (previous ? contractHash(previous) : undefined),
+      nextContract: () => contractHash(next),
+    });
 
   it('reports a code-only release as automatic', () => {
-    expect(report()).toEqual({ version: '1.0.1', digest: 'next', mode: 'automatic' });
+    expect(report()).toEqual({ ...offer, mode: 'automatic' });
   });
   it('reports a release with a different contract as needing approval', () => {
     expect(report({}, manifest({ version: '1.0.1', scopes: ['read', 'write'] }))).toEqual({
-      version: '1.0.1',
-      digest: 'next',
-      mode: 'needs_approval',
+      ...approval,
       reason: 'release_changes',
     });
   });
   it('reports a held release with its stored reason, even when the contract is the same', () => {
     expect(report({ upgrade_held_digest: 'next', upgrade_held_reason: 'downgraded' })).toEqual({
-      version: '1.0.1',
-      digest: 'next',
-      mode: 'needs_approval',
+      ...approval,
       reason: 'downgraded',
     });
     // A hold from before reasons were stored has none.
-    expect(report({ upgrade_held_digest: 'next' })).toEqual({
-      version: '1.0.1',
-      digest: 'next',
-      mode: 'needs_approval',
-    });
+    expect(report({ upgrade_held_digest: 'next' })).toEqual(approval);
   });
   it('does not keep a hold for an older target', () => {
     expect(report({ upgrade_held_digest: 'older', upgrade_held_reason: 'downgraded' })?.mode).toBe(
@@ -176,23 +178,21 @@ describe('availableUpgrade', () => {
     );
   });
   it('needs approval when the installation is not running or its release is gone', () => {
-    expect(report({ state: 'disabled' })).toMatchObject({ reason: 'not_active' });
-    expect(report({ state: 'setup_failed' })).toMatchObject({ reason: 'not_active' });
-    expect(
-      availableUpgrade({
-        row: row(),
-        targets: [target],
-        previous: undefined,
-        next: () => manifest({ version: '1.0.1' }),
-      }),
-    ).toMatchObject({
-      mode: 'needs_approval',
+    expect(report({ state: 'disabled' })).toEqual({ ...approval, reason: 'not_active' });
+    expect(report({ state: 'setup_failed' })).toEqual({ ...approval, reason: 'not_active' });
+    expect(report({}, undefined, null)).toEqual({
+      ...approval,
       reason: 'previous_release_unavailable',
     });
   });
   it('reports nothing without a newer target that can run', () => {
     expect(
-      availableUpgrade({ row: row(), targets: [], previous: installed, next: () => installed }),
+      availableUpgrade({
+        row: row(),
+        targets: [],
+        previousContract: () => undefined,
+        nextContract: () => '',
+      }),
     ).toBeUndefined();
     expect(report({ release_digest: 'next' })).toBeUndefined();
     expect(report({ version: '1.0.1' })).toBeUndefined();
@@ -208,5 +208,27 @@ describe('availableUpgrade', () => {
       'uninstalled',
     ] as const)
       expect(report({ state })).toBeUndefined();
+  });
+  it('compares no contracts for an installation with nothing to upgrade to', () => {
+    const untouched = () => {
+      throw new Error('resolved a release for a row with no target');
+    };
+    expect(
+      availableUpgrade({
+        row: row({ version: '1.0.1' }),
+        targets: [target],
+        previousContract: untouched,
+        nextContract: untouched,
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe('upgradeEligibility', () => {
+  it('lets the pass try only an active installation', () => {
+    expect(upgradeEligibility('active')).toBe('due');
+    expect(upgradeEligibility('disabled')).toBe('not_active');
+    expect(upgradeEligibility('setup_failed')).toBe('not_active');
+    expect(upgradeEligibility('upgrading')).toBe('none');
   });
 });

@@ -61,38 +61,60 @@ export function pendingTarget(
     : undefined;
 }
 
-/** Whether the automatic pass would try this installation (before planning). */
-export const autoUpgradeDue = (row: UpgradeCandidate, target: UpgradeTarget) =>
-  row.state === 'active' && row.upgrade_held_digest !== target.digest;
+/**
+ * How an installation in this state takes part in upgrades: `due` the pass
+ * tries it, `not_active` only an admin can upgrade it (it is off or failed),
+ * `none` it has no upgrade to report (being set up, changing state or gone).
+ */
+export function upgradeEligibility(
+  state: ExtensionInstallation['state'],
+): 'due' | 'not_active' | 'none' {
+  switch (state) {
+    case 'active':
+      return 'due';
+    case 'disabled':
+    case 'setup_failed':
+      return 'not_active';
+    case 'configuring':
+    case 'installing':
+    case 'upgrading':
+    case 'uninstalling':
+    case 'uninstalled':
+      return 'none';
+    default: {
+      const unhandled: never = state;
+      return unhandled;
+    }
+  }
+}
 
-/** States in which an installation reports no upgrade: being set up, changing or gone. */
-const NO_UPGRADE = new Set<ExtensionInstallation['state']>([
-  'configuring',
-  'installing',
-  'upgrading',
-  'uninstalling',
-  'uninstalled',
-]);
+/**
+ * Whether the automatic pass would try this installation (before planning).
+ * The pass also waits while disconnect cleanup is open (`cleanupPending`); a
+ * read leaves that out, since the wait ends without anyone acting.
+ */
+export const autoUpgradeDue = (row: UpgradeCandidate, target: UpgradeTarget) =>
+  upgradeEligibility(row.state) === 'due' && row.upgrade_held_digest !== target.digest;
 
 /**
  * What a read of an installation says about its upgrade, by the same rules as
  * the automatic pass, without planning it (a list stays cheap). `automatic`
  * means the pass will try it: it can still hold it when the workspace drifted
  * (a deleted contributed field, an edited binding target), and the read then
- * says `needs_approval` from the stored hold.
+ * says `needs_approval` from the stored hold. The contracts are callbacks so
+ * a caller can cache them by digest and skip them for rows with no target.
  */
 export function availableUpgrade(input: {
   row: UpgradeCandidate;
   targets: readonly UpgradeTarget[];
-  /** The installed release's manifest, or undefined when this server no longer has it. */
-  previous: ExtensionManifest | undefined;
-  /** The target's manifest. */
-  next: (target: UpgradeTarget) => ExtensionManifest;
-  /** `hash(releaseContract(manifest))`, which a caller may cache by digest. */
-  contract?: (manifest: ExtensionManifest) => string;
+  /** The installed release's `contractHash`, or undefined when this server no longer has it. */
+  previousContract: () => string | undefined;
+  /** The target's `contractHash`. */
+  nextContract: (target: UpgradeTarget) => string;
 }): ExtensionAvailableUpgrade | undefined {
   const { row } = input;
-  if (NO_UPGRADE.has(row.state)) return undefined;
+  const eligibility = upgradeEligibility(row.state);
+  if (eligibility === 'none') return undefined;
   const target = pendingTarget(row, input.targets);
   if (!target) return undefined;
   const offer = { version: target.version, digest: target.digest };
@@ -102,11 +124,9 @@ export function availableUpgrade(input: {
     ...(reason ? { reason } : {}),
   });
   if (row.upgrade_held_digest === target.digest) return held(row.upgrade_held_reason);
-  if (!autoUpgradeDue(row, target)) return held('not_active');
-  if (!input.previous) return held('previous_release_unavailable');
-  const contract = input.contract ?? ((manifest) => hash(releaseContract(manifest)));
-  if (contract(input.previous) !== contract(input.next(target))) return held('release_changes');
-  return { ...offer, mode: 'automatic' };
+  if (eligibility === 'not_active') return held('not_active');
+  const reason = releaseHold(input.previousContract(), input.nextContract(target));
+  return reason ? held(reason) : { ...offer, mode: 'automatic' };
 }
 
 /**
@@ -120,6 +140,22 @@ export function releaseContract(manifest: ExtensionManifest): unknown {
     ...rest,
     functions: functions.map(({ handlerDigest: _handler, ...fn }) => fn),
   };
+}
+
+/** `hash(releaseContract(manifest))`: equal for two releases an admin need not review. */
+export const contractHash = (manifest: ExtensionManifest) => hash(releaseContract(manifest));
+
+/**
+ * The hold the releases alone decide, from their `contractHash`es: the
+ * installed one is gone (nothing to compare; an admin decides), or the new
+ * one asks for something different. Both the pass and a read start here.
+ */
+export function releaseHold(
+  previous: string | undefined,
+  next: string,
+): 'previous_release_unavailable' | 'release_changes' | null {
+  if (previous === undefined) return 'previous_release_unavailable';
+  return previous === next ? null : 'release_changes';
 }
 
 /** Why an upgrade waits for an admin, or null when it can apply on its own. */
@@ -139,10 +175,11 @@ export function holdReason(input: {
   storedPlan: unknown;
   plannedPlan: unknown;
 }): HoldReason | null {
-  // Without the installed manifest nothing can be compared; an admin decides.
-  if (!input.previous) return 'previous_release_unavailable';
-  if (hash(releaseContract(input.previous)) !== hash(releaseContract(input.next)))
-    return 'release_changes';
+  const release = releaseHold(
+    input.previous && contractHash(input.previous),
+    contractHash(input.next),
+  );
+  if (release) return release;
   // The same contract can still plan work when the workspace drifted (a
   // deleted contributed field, an edited binding target): an admin reviews it.
   if (input.schemaOperations > 0) return 'schema_changes';
