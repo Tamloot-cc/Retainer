@@ -12,7 +12,8 @@ the head commit, both review bots have reviewed that commit, and every finding
 has been answered. This skill doesn't write the feature.
 
 ```
-/pr-babysit [PR-number] [--merge]
+/pr-babysit [PR-number] [--merge]     # Claude Code
+$pr-babysit [PR-number] [--merge]     # Codex
 ```
 
 - **PR number**: babysit an open PR and skip Phase 1.
@@ -27,17 +28,21 @@ Clean the diff before review. Every problem fixed here is a review comment
 that never gets written.
 
 1. Run the web guidance check if the diff touches web UI (below).
-2. Run the `simplify` skill on the diff against `main` and apply its fixes.
-   Skip any that change behavior, and say so.
-3. Run the checks locally (see `CLAUDE.md`): `pnpm lint`, `pnpm typecheck`,
+2. Run Claude Code's `/simplify` on the diff and apply its fixes. Skip any
+   that change behavior, and say so. It diffs against `main` by default.
+   - In Claude Code, run `/simplify` in place.
+   - In Codex, run it headless in the same worktree and wait for it to exit
+     before you continue:
+     `claude -p "/simplify" --model opus --permission-mode bypassPermissions`.
+     The `opus` alias is always the latest Opus.
+3. Run the checks locally (see `CLAUDE.md` or `AGENTS.md`): `pnpm lint`, `pnpm typecheck`,
    `pnpm test` with `DATABASE_URL` set, and `pnpm test:web` if `packages/web`
    or the e2e specs changed. Steps 1 and 2 leave unreviewed edits, so run
    them after those.
 4. Branch off `main` if needed. Stage only files that belong to the work,
    and mention any stray edits you left out. Write the commit subject as a
    plain sentence, the way `git log` does it ("Web: create, delete and merge
-   records"), not conventional-commit style. End the commit and the PR body
-   with the attribution lines the session gives you.
+   records"), not conventional-commit style.
 5. Add screenshots if the PR changes something a user sees (below).
 6. Push and run `gh pr create --base main`. The body should say what changed
    and why, and how it was tested.
@@ -79,7 +84,8 @@ component, layout or style. Skip them for everything else, including
 refactors with no visible difference.
 
 **Capture.** Run `pnpm dev` and `pnpm dev:web`, then capture the states the
-PR changes with the browser tools or Playwright.
+PR changes with whatever browser tool you have: browser tools,
+agent-browser, agent-desktop or Playwright.
 
 - One screenshot per changed screen or state, cropped to what changed. Add a
   "before" (taken on `main`) only when the difference isn't obvious from the
@@ -135,11 +141,7 @@ Every push to the PR runs three things:
   the PR opens. If it hasn't reviewed the head commit, comment
   `@codex review`.
 
-Run the CI watch in the background while you read comments:
-
-```bash
-gh pr checks <PR> --watch --interval 30
-```
+Track CI on the head commit while you read comments.
 
 Every round, read all of these:
 
@@ -157,8 +159,8 @@ newest comments on a long PR.
 - **Pre-existing, not caused by this PR**: reply that it's out of scope.
 - **Wrong**: reply with the evidence, such as the guard that handles it or
   the test that covers it.
-- **Against a repo rule** (`CLAUDE.md`, `ARCHITECTURE.md`): reply citing the
-  rule.
+- **Against a repo rule** (`CLAUDE.md` or `AGENTS.md`, `ARCHITECTURE.md`):
+  reply citing the rule.
 
 Batch each round into one push. Run the relevant tests before pushing, then
 reply to every thread, citing the fixing commit, and resolve it. A fix that
@@ -173,7 +175,8 @@ gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$
 ```
 
 If `hasNextPage` is true, fetch the rest with
-`reviewThreads(first:100, after:"<endCursor>")`.
+`reviewThreads(first:100, after:"<endCursor>")`. A thread with more than 20
+comments needs its remaining comments fetched the same way before you reply.
 
 For claude-review findings, which have no thread, post one top-level reply
 that covers each finding.
@@ -214,26 +217,29 @@ agree with. Name the design question instead of patching on top of it.
 
 ## Phase 3 — Merge and clean up (only with `--merge`)
 
-1. `gh pr merge <PR> --squash --delete-branch`. Releases run only on `v*`
-   tags. Never tag.
+1. `gh pr merge <PR> --squash --delete-branch --match-head-commit <settled-sha>`,
+   with the head commit that settled. If the head moved since, it hasn't been
+   reviewed: go back to Phase 2. Releases run only on `v*` tags. Never tag.
 2. The merge deploys the hosted service (retainer.tamloot.cc). After CI
    passes on the merge commit, **Deploy hosted** starts retainer-cloud's
-   `deploy-aws.yml`. That run compares the merge commit with the live one
-   and ships only when what ships changed. Wait for it, then check what it
-   did:
+   `deploy-aws.yml` for that commit. That run compares it with the live one
+   and ships only when what ships changed. Wait for both, then check what
+   the cloud run did:
 
    ```bash
-   gh run list --commit <merge-sha> --json workflowName,conclusion,url
+   gh run list --commit <merge-sha> --json workflowName,status,conclusion,url
    gh run list -R Tamloot-cc/retainer-cloud --workflow deploy-aws.yml -L 3
-   gh run view <run-id> -R Tamloot-cc/retainer-cloud --log | grep -E 'Live:|Deployed Retainer'
+   gh run view <run-id> -R Tamloot-cc/retainer-cloud --log | grep -E 'Retainer [0-9a-f]{40}|Live:|Ship Retainer:'
    curl -s -o /dev/null -w '%{http_code}\n' https://retainer.tamloot.cc/health
    ```
 
-   "Deployed Retainer <merge-sha>." means it shipped. A docs-only merge
-   ships nothing, which is expected. A failed run is a blocker to report,
-   not to fix in Retainer.
-3. Sync `main` in the primary checkout with `git pull --ff-only`, then
-   `git fetch --prune`.
+   The cloud run's own commit belongs to retainer-cloud, so match it to the
+   merge by its `Retainer <merge-sha>` log line. `Ship Retainer: true` and a
+   successful run mean it shipped. `Ship Retainer: false (<reason>)` means
+   nothing shipped, and the reason says why (a docs-only merge, for one). A
+   failed run is a blocker to report, not to fix in Retainer.
+3. Run `git fetch --prune`. If the primary checkout is clean and on `main`,
+   update it with `git pull --ff-only`; otherwise leave it alone.
 4. Remove this PR's worktree (`git worktree remove`) and its local branch
    (`git branch -D`, since a squash-merge leaves the branch looking
    unmerged).
@@ -242,8 +248,8 @@ agree with. Name the design question instead of patching on top of it.
 
 ## Phase 4 — Email the outcome
 
-Send one email with the Resend `send-email` tool:
-`from: "Retainer PR <claude@tamloot.cc>"`, `to: ["maayan@tamloot.cc"]`. Send
+Send one email with Resend:
+`from: "Retainer PR <agent@tamloot.cc>"`, `to: ["maayan@tamloot.cc"]`. Send
 both `text` and `html`, and use the idempotency key
 `retainer-pr-<PR#>-<YYYY-MM-DDTHHMM>` (UTC).
 
