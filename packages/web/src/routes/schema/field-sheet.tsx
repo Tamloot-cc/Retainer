@@ -65,9 +65,11 @@ export function FieldSheet({
       description={`Definition of the ${field.label} field`}
       onClose={onClose}
       getReturnFocus={() =>
-        document.querySelector<HTMLButtonElement>(
-          `[data-schema-field="${CSS.escape(field.name)}"] button`,
-        )
+        Array.from(
+          document.querySelectorAll<HTMLButtonElement>(
+            `[data-schema-field="${CSS.escape(field.name)}"] button`,
+          ),
+        ).find((button) => button.getClientRects().length > 0) ?? null
       }
     >
       <FieldDetails object={object} field={field} onNavigate={onNavigate} editable />

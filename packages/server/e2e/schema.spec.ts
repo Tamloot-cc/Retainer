@@ -241,16 +241,16 @@ test.describe('Schema on touch screens', () => {
     });
     await signIn(page, r.url, r.keys.user);
     const tabs = page.getByRole('navigation', { name: 'Sections' });
-    const people = page
-      .getByRole('navigation', { name: 'Records', exact: true })
-      .getByRole('button', { name: /^People/ });
+    const objectPicker = page.getByRole('combobox', { name: 'Schema object' });
     for (const viewport of [
       { width: 320, height: 568 },
+      { width: 440, height: 956 },
       { width: 667, height: 375 },
     ]) {
       await page.setViewportSize(viewport);
       await page.goto(`${r.url}/app/schema`);
-      await expect(people).toBeInViewport();
+      await expect(objectPicker).toBeInViewport();
+      await expect(objectPicker).toHaveCSS('height', '44px');
       const intro = page.getByText('How records and activity work', { exact: true });
       const templates = page.getByRole('heading', { name: 'Start from a template' });
       await expect(templates).toHaveCount(0);
@@ -259,7 +259,14 @@ test.describe('Schema on touch screens', () => {
       await intro.tap();
       await expect(intro.locator('..')).not.toHaveAttribute('open', '');
       expect(await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await people.tap();
+      await objectPicker.selectOption('fact');
+      await expect(
+        page.getByRole(viewport.width < 600 ? 'list' : 'region', { name: 'Facts fields' }),
+      ).toBeVisible();
+      await objectPicker.selectOption('conversation');
+      await expect(page.getByRole('heading', { name: 'Event columns' })).toBeVisible();
+      await objectPicker.selectOption('person');
+      await expect(page).toHaveURL(/object=person/);
       const heading = page.getByRole('heading', { name: 'People', exact: true });
       await expect(heading).toBeVisible();
       if (viewport.width === 320) {
@@ -270,7 +277,11 @@ test.describe('Schema on touch screens', () => {
       const filter = page.getByRole('searchbox', { name: 'Filter fields' });
       await expect(filter).toHaveCSS('height', '44px');
       await filter.fill('job');
-      const field = page.getByRole('button', { name: 'Job title', exact: true });
+      const fieldList = page.getByRole('list', { name: 'People fields' });
+      await expect(fieldList.getByRole('listitem')).toHaveCount(1);
+      expect(await fieldList.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const field = fieldList.getByRole('button', { name: /^Job title/ });
+      await expect(field).toContainText('jobTitle');
       await field.tap();
       const sheet = page.getByRole('dialog', { name: 'Job title' });
       await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
