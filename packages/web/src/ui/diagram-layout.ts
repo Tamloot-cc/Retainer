@@ -21,6 +21,34 @@ export interface Point {
   y: number;
 }
 
+/** A small, read-only flow with directed, top-to-bottom edges. */
+export function layoutFlow(boxes: Box[], links: { from: string; to: string; label?: string }[]) {
+  const graph = new dagre.graphlib.Graph();
+  graph.setGraph({ rankdir: 'TB', ranksep: 34, nodesep: 20, marginx: 2, marginy: 2 });
+  for (const box of boxes) graph.setNode(box.id, { width: box.width, height: box.height });
+  for (const { from, to, label } of links) {
+    graph.setEdge(from, to, {
+      width: label ? label.length * 8 + 8 : 0,
+      height: label ? 16 : 0,
+      labelpos: 'c',
+    });
+  }
+  dagre.layout(graph);
+  const { width = 0, height = 0 } = graph.graph();
+  return {
+    width,
+    height,
+    boxes: boxes.map((box) => {
+      const { x, y } = graph.node(box.id);
+      return { ...box, x: x - box.width / 2, y: y - box.height / 2 };
+    }),
+    links: links.map((link) => {
+      const { points, x, y } = graph.edge(link.from, link.to);
+      return { ...link, points, x, y };
+    }),
+  };
+}
+
 export type Side = 'left' | 'right';
 
 /** Space between columns, where the lines turn, and between boxes in a column. */

@@ -1,4 +1,4 @@
-import type { RoutineDraft } from '@retainer/shared';
+import { type RoutineDraft, routineFacts } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import {
   countText,
@@ -8,6 +8,7 @@ import {
   previewAge,
   proposeBody,
 } from './routine-draft.js';
+import { routineFlowStart } from './routine-flow.js';
 
 const SOURCE = '5f0c2a1e-0000-4000-8000-000000000001';
 const PREVIEW = 'a41e2a1e-0000-4000-8000-000000000002';
@@ -21,6 +22,17 @@ const fence = {
   report: { verdict: 'full', gaps: [] },
 };
 const json = (value: unknown) => JSON.stringify(value);
+const finish = { id: 'finish', kind: 'end', label: 'Finish', next: [] };
+const skip = { id: 'skip', kind: 'end', label: 'Skip the deal', next: [] };
+const decision = {
+  id: 'owner',
+  kind: 'decision',
+  label: 'Does the deal have an owner?',
+  next: [
+    { to: 'finish', label: 'Yes' },
+    { to: 'skip', label: 'No' },
+  ],
+};
 
 const proposal = (over: Partial<RoutineDraft['proposals'][number]> = {}) => ({
   routineId: ROUTINE,
@@ -53,6 +65,31 @@ const draft = (over: Partial<RoutineDraft> = {}): RoutineDraft => ({
 });
 
 describe('a routine fence', () => {
+  it('parses branching steps and keeps them out of the proposal body', () => {
+    const parsed = parseRoutineFence(json({ ...fence, flow: [decision, skip, finish] }));
+    expect(parsed.flow).toEqual([decision, finish, skip]);
+    expect(proposeBody(parsed)).toEqual(proposeBody(parseRoutineFence(json(fence))));
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', []],
+    ['too many steps', Array.from({ length: 13 }, (_, i) => ({ ...finish, id: `${i}` }))],
+    ['unknown kind', [{ ...finish, kind: 'trigger' }]],
+    ['duplicate id', [decision, finish, finish, skip]],
+    ['blank label', [{ ...finish, label: ' ' }]],
+    ['long label', [{ ...finish, label: 'x'.repeat(57) }]],
+    [
+      'unlabeled branch',
+      [{ ...decision, next: [{ to: 'finish' }, decision.next[1]] }, finish, skip],
+    ],
+    ['missing target', [decision, finish, { ...skip, id: 'elsewhere' }]],
+    ['unreachable step', [finish, skip]],
+    ['cycle', [decision, finish, { ...skip, kind: 'read', next: [{ to: 'owner' }] }]],
+  ])('omits a %s flow without breaking the fence', (_name, flow) => {
+    expect(parseRoutineFence(json({ ...fence, flow }))).toEqual(parseRoutineFence(json(fence)));
+  });
+
   it('parses into a propose body by source, never with code', () => {
     const parsed = parseRoutineFence(json(fence));
     expect(proposeBody(parsed)).toEqual({
@@ -87,6 +124,36 @@ describe('a routine fence', () => {
         }),
       ),
     ).toThrow(/gaps/);
+  });
+});
+
+describe('the start of the routine flow', () => {
+  const names = {
+    object: () => ({ singular: 'deal', plural: 'deals', isEvent: false }),
+    field: () => 'Stage',
+    tool: () => undefined,
+  };
+
+  it('uses the manifest trigger and condition in Retainer’s words', () => {
+    const manifest: RoutineDraft['manifest'] = {
+      when: { kind: 'record', object: 'deal', on: ['updated'], fields: ['stage'] },
+      if: { stage: { eq: 'Won' } },
+      uses: { tools: [], model: false },
+    };
+    expect(routineFlowStart({ manifest, facts: routineFacts(manifest, names) })).toEqual([
+      { kind: 'Trigger', label: "Runs when a deal's Stage changes." },
+      { kind: 'Condition', label: 'Only when the deal matches: Stage is "Won".' },
+    ]);
+    expect(routineFlowStart({ manifest, facts: [] })).toBeUndefined();
+  });
+
+  it('ignores later facts for a schedule with no condition', () => {
+    const manifest: RoutineDraft['manifest'] = {
+      when: { kind: 'schedule', cron: '0 8 * * *' },
+      uses: { tools: [], model: false },
+    };
+    const facts = routineFacts(manifest, names);
+    expect(routineFlowStart({ manifest, facts })).toEqual([{ kind: 'Trigger', label: facts[0] }]);
   });
 });
 

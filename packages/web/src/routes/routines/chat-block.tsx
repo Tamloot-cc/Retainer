@@ -6,6 +6,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, CodeBlock, Muted, Notice, RelativeTime, Stack } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { DryRunList, Problems } from './dry-run.js';
+import { FlowChart } from './flow-chart.js';
 import { errorText, routinesKey } from './model.js';
 import {
   countText,
@@ -203,6 +204,7 @@ export default function RoutineChatBlock({
             <p className="text-sm">{fence.summary}</p>
             <Report report={fence.report} />
           </section>
+          {fence.flow ? <FlowChart draft={data} flow={fence.flow} /> : null}
           <section aria-label="Dry run" className="flex flex-col gap-1">
             <h4 className="text-xs font-medium">Dry run</h4>
             {count ? <Muted small>{count}</Muted> : null}
