@@ -59,7 +59,7 @@ export function FlowChart({
       layoutFlow(
         flow.map((step) => ({
           ...step,
-          width: 120,
+          width: 116,
           height:
             step.label.length <= 12
               ? 52

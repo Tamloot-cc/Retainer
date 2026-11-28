@@ -27,7 +27,7 @@ export function layoutFlow<B extends Box>(
   links: { from: string; to: string; label?: string }[],
 ) {
   const graph = new dagre.graphlib.Graph();
-  graph.setGraph({ rankdir: 'TB', ranksep: 34, nodesep: 20, marginx: 2, marginy: 2 });
+  graph.setGraph({ rankdir: 'TB', ranksep: 34, nodesep: 12, marginx: 2, marginy: 2 });
   for (const box of boxes) graph.setNode(box.id, { width: box.width, height: box.height });
   for (const { from, to, label } of links) {
     graph.setEdge(from, to, {
