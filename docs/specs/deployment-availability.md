@@ -2,6 +2,8 @@
 
 **Proposed 23 November 2026 · Progress updated 25 November 2026.** Keep the web app, REST API, and MCP usable during routine hosted releases. For changes that require a pause, delay background work first, keep compatible reads available, and block writes only as long as correctness requires. Breaking migrations can still ship through full maintenance.
 
+**Direction changed 28 November 2026:** migrations now accept a short pause, and the online and restricted paths below are not being extended. See [Short deploy pause](deploy-pause.md).
+
 All four tasks have shipped an initial implementation. Production has completed a fast writer drain and a restricted index migration. The online table path passed hosted staging rehearsals and awaits its first qualifying production migration. The task sections retain the original acceptance criteria.
 
 ## Remaining work
