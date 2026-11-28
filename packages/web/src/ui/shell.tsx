@@ -3,15 +3,18 @@ import type { ExtensionAppLink, SidebarIcon } from '@retainer/extension';
 import { Link } from '@tanstack/react-router';
 import {
   AppWindow,
+  BookOpen,
   BotMessageSquare,
   CalendarDays,
   ChartColumn,
   ChevronDown,
   ChevronsUpDown,
   Clock,
+  ExternalLink,
   FileText,
   House,
   Inbox,
+  Keyboard,
   LayoutDashboard,
   LogOut,
   type LucideIcon,
@@ -39,11 +42,14 @@ import {
   MenuChoice,
   MenuChoices,
   MenuHeading,
+  MenuLink,
   MenuSeparator,
   MenuSteps,
 } from './menu.js';
 import { objectIcon } from './object-icons.js';
-import { VIEW_LABELS, VIEW_LEVELS, VIEW_SHORTCUT, type ViewLevel } from './view-level.js';
+import { type ShortcutPage, ShortcutsDialog } from './shortcuts.js';
+import { setTheme, themeOptions, useTheme } from './theme.js';
+import { MODIFIER, VIEW_LABELS, VIEW_LEVELS, VIEW_SHORTCUT, type ViewLevel } from './view-level.js';
 
 const COLLAPSED_KEY = 'retainer:sidebar:collapsed';
 const WIDTH_KEY = 'retainer:sidebar:width';
@@ -73,16 +79,18 @@ function readCollapsed() {
 type ShellObject = { name: string; label: string; class: 'entity' | 'event' };
 type ShellProps = {
   workspace: string;
+  shortcutPage?: ShortcutPage | undefined;
   /** Under the name: the role or key type. */
   user: { name: string; detail: string };
   /**
    * Accounts mode: the workspaces to switch between (each a full page load),
-   * creating one and Your account. Settings shows in the Workspace group.
+   * creating one and Your account.
    */
   accounts?: {
     workspaces: { id: string; name: string; href: string; current: boolean }[];
     onNewWorkspace?: () => void;
     accountHref: string;
+    email: string;
   };
   /** Entities are listed under Records, event types under Activity. */
   objects: ShellObject[];
@@ -271,6 +279,7 @@ function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children:
 }
 
 function Sidebar({
+  shortcutPage,
   workspace,
   user,
   accounts,
@@ -293,6 +302,9 @@ function Sidebar({
   headerAction?: ReactNode;
   onNavigate?: () => void;
 }) {
+  const theme = useTheme();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const accountButton = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
   /** A link to each object list of one class: records, or event types under Activity. */
   const objectLinks = (objectClass: ShellObject['class']) =>
@@ -373,7 +385,7 @@ function Sidebar({
             type="button"
             onClick={onToggle}
             aria-label={toggleLabel}
-            title={`${toggleLabel} (⌘\\)`}
+            title={`${toggleLabel} (${MODIFIER}\\)`}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
           >
             {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
@@ -418,12 +430,12 @@ function Sidebar({
         <button
           type="button"
           onClick={onSearch}
-          title={collapsed ? 'Find anything (⌘K)' : undefined}
+          title={collapsed ? `Find anything (${MODIFIER}K)` : undefined}
           className={navItem(collapsed)}
         >
           <Search size={16} />
           <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Find anything</span>
-          {collapsed ? null : <Kbd>⌘K</Kbd>}
+          {collapsed ? null : <Kbd>{MODIFIER}K</Kbd>}
         </button>
         <NavLink
           to="/review"
@@ -493,15 +505,6 @@ function Sidebar({
               onNavigate={onNavigate}
             />
           ) : null}
-          {accounts ? (
-            <NavLink
-              to="/settings"
-              icon={Settings}
-              label="Settings"
-              collapsed={collapsed}
-              onNavigate={onNavigate}
-            />
-          ) : null}
         </NavGroup>
       </nav>
       <div
@@ -516,6 +519,7 @@ function Sidebar({
           trigger={
             <button
               type="button"
+              ref={accountButton}
               aria-label={`Account: ${user.name}`}
               title={collapsed ? user.name : undefined}
               className={cn(
@@ -550,10 +554,33 @@ function Sidebar({
         >
           {accounts ? (
             <>
-              <MenuAction onSelect={() => window.location.assign(accounts.accountHref)}>
-                <UserCog size={14} />
-                Your account
-              </MenuAction>
+              <MenuLink>
+                <a href={accounts.accountHref} style={{ height: 'auto' }} className="py-1.5">
+                  <UserCog size={15} />
+                  <span className="min-w-0">
+                    Your account
+                    <small className="block max-w-56 truncate text-muted-foreground">
+                      {accounts.email}
+                    </small>
+                  </span>
+                </a>
+              </MenuLink>
+              <MenuLink>
+                <Link
+                  to="/settings"
+                  onClick={onNavigate}
+                  style={{ height: 'auto' }}
+                  className="py-1.5"
+                >
+                  <Settings size={15} />
+                  <span className="min-w-0">
+                    Workspace settings
+                    <small className="block max-w-56 truncate text-muted-foreground">
+                      {workspace}
+                    </small>
+                  </span>
+                </Link>
+              </MenuLink>
               <MenuSeparator />
             </>
           ) : null}
@@ -570,11 +597,33 @@ function Sidebar({
             onChange={onViewLevelChange}
           />
           <MenuSeparator />
+          <MenuHeading>Theme</MenuHeading>
+          <MenuSteps label="Theme" value={theme} options={themeOptions} onChange={setTheme} />
+          <MenuSeparator />
+          <MenuAction onSelect={() => setShortcutsOpen(true)}>
+            <Keyboard size={14} />
+            Keyboard shortcuts
+          </MenuAction>
+          <MenuLink>
+            <a href="https://docs.retainer.tamloot.cc/docs/" target="_blank" rel="noreferrer">
+              <BookOpen size={14} />
+              Documentation
+              <ExternalLink size={12} className="ml-auto text-muted-foreground" />
+            </a>
+          </MenuLink>
+          <MenuSeparator />
           <MenuAction onSelect={onSignOut}>
             <LogOut size={14} />
             Sign out
           </MenuAction>
         </Menu>
+        {shortcutsOpen && (
+          <ShortcutsDialog
+            page={shortcutPage}
+            onClose={() => setShortcutsOpen(false)}
+            returnFocus={() => accountButton.current?.focus()}
+          />
+        )}
       </div>
     </>
   );

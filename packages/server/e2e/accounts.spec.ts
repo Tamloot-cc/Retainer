@@ -37,7 +37,39 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
 
   // Settings shows only what the person can do; one person, one workspace
   // keeps the Organization tab hidden.
-  await page.getByRole('link', { name: 'Settings' }).click();
+  const accountButton = page.getByRole('button', { name: 'Account: Ana Silva' });
+  await accountButton.click();
+  const menu = page.getByRole('menu', { name: 'Account' });
+  await expect(menu.getByRole('menuitem', { name: /Your account/ })).toContainText(
+    'ana@example.test',
+  );
+  await expect(menu.getByRole('menuitem', { name: 'Documentation' })).toHaveAttribute(
+    'target',
+    '_blank',
+  );
+  const choice = (name: string) => menu.getByRole('menuitemradio', { name, exact: true });
+  await expect(choice('System')).toBeChecked();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await choice('Dark').click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await page.reload();
+  await accountButton.click();
+  await expect(choice('Dark')).toBeChecked();
+  await choice('System').click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(choice('System')).toBeChecked();
+  await menu.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+  const search = page.getByRole('searchbox', { name: 'Search shortcuts' });
+  await expect(search).toBeFocused();
+  await search.fill('cycle');
+  await expect(page.getByText('Cycle through views')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('Find anything')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(accountButton).toBeFocused();
+  await accountButton.click();
+  await menu.getByRole('menuitem', { name: /Workspace settings.*Ana Sales/ }).click();
   await expect(page).toHaveURL(/\/settings/);
   await expect(page.getByRole('button', { name: 'Members', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Agents', exact: true })).toBeVisible();

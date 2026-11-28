@@ -153,7 +153,7 @@ export function MenuSteps<T extends string>({
         const option = options.find((o) => o.value === next);
         if (option) onChange(option.value);
       }}
-      className="relative mx-1 mb-1 flex pt-1"
+      className="relative mx-1 mb-1 grid min-w-52 auto-cols-fr grid-flow-col pt-1"
     >
       <span
         aria-hidden

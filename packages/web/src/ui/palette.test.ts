@@ -6,7 +6,7 @@ import { CATEGORY_COLORS } from './colors.js';
 
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../style.css'), 'utf8');
 
-const roots = [...css.matchAll(/:root\s*\{([^}]+)\}/g)].map((match) =>
+const roots = [...css.matchAll(/:root(?:\.dark)?\s*\{([^}]+)\}/g)].map((match) =>
   Object.fromEntries(
     [...(match[1] ?? '').matchAll(/(--[\w-]+):\s*(#[\da-f]+);/gi)].map((token) => [
       token[1],

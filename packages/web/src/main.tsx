@@ -42,6 +42,7 @@ import {
 import {
   AuthContext,
   api,
+  canMutate,
   openWorkspace,
   resetSessionTransport,
   useAuth,
@@ -61,6 +62,7 @@ import { appLinksKey } from './routes/extensions/model.js';
 import type { ReportFn, ViewSearch } from './routes/state.js';
 import { QueryError, ReportContext, sortObjects } from './routes/state.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
+import { watchTheme } from './ui/theme.js';
 import { nextViewLevel } from './ui/view-level.js';
 import './style.css';
 
@@ -94,6 +96,15 @@ function Layout() {
   // A report's page is the browser's pathname; the router's subscription
   // only renders the shell again when it changes.
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const shortcutPage = useRouterState({
+    select: ({ matches }) => {
+      if (session.agentAvailable && matches.some((match) => match.routeId === '/chat'))
+        return 'chat';
+      if (!canMutate(session)) return;
+      if (matches.some((match) => match.routeId === '/review')) return 'review';
+      if (matches.some((match) => match.routeId === '/r/$id')) return 'record';
+    },
+  });
   const here = typeof window === 'undefined' ? pathname : window.location.pathname;
   const report = shown && (!shown.path || shown.path === here) ? shown.node : null;
   // Leaving its page ends a page-scoped report, so coming back does not revive it.
@@ -202,6 +213,7 @@ function Layout() {
       <DeveloperContext.Provider value={developerView}>
         <ReportContext.Provider value={setReport}>
           <Shell
+            shortcutPage={shortcutPage}
             workspace={session.workspace.name}
             routinesAvailable={session.routinesAvailable === true}
             agentAvailable={session.agentAvailable === true}
@@ -228,6 +240,7 @@ function Layout() {
                     ...(isOrganizationManager(accountState.organization.role)
                       ? { onNewWorkspace: () => setCreating(true) }
                       : {}),
+                    email: accountState.account.user.email,
                     accountHref: '/app/account',
                   },
                 }
@@ -753,13 +766,7 @@ function App() {
   const [boot, setBoot] = useState<Boot>({ mode: 'loading' });
   // For the account screens outside a workspace; a workspace brings its own.
   const [accountClient] = useState(newQueryClient);
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const update = () => document.documentElement.classList.toggle('dark', media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
+  useEffect(watchTheme, []);
   useEffect(() => {
     accountApi.me().then(
       (account) => {

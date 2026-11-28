@@ -203,7 +203,10 @@ describe('the splash', () => {
   it('is drawn the same in index.html, before the scripts load', () => {
     const html = readFileSync(join(here, '../../index.html'), 'utf8');
     const page = document.createElement('div');
-    page.innerHTML = html.slice(html.indexOf('<div id="root">'), html.indexOf('<script>'));
+    page.innerHTML = html.slice(
+      html.indexOf('<div id="root">'),
+      html.indexOf('<script>', html.indexOf('<div id="root">')),
+    );
     const { container } = render(<Splash label="Loading Retainer" />);
     // Every element of the mark and its attributes, ids aside (React makes its own).
     const drawing = (root: ParentNode) =>

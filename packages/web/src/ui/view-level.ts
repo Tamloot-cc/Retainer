@@ -17,7 +17,9 @@ export const VIEW_ICONS: Record<ViewLevel, LucideIcon> = { off: Eye, developer: 
 export const nextViewLevel = (level: ViewLevel): ViewLevel =>
   VIEW_LEVELS[(VIEW_LEVELS.indexOf(level) + 1) % VIEW_LEVELS.length] ?? 'off';
 /** The keyboard shortcut that steps to the next level, as shown beside the control. */
-export const VIEW_SHORTCUT = '⌘.';
+export const MODIFIER =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform) ? '⌘' : 'Ctrl+';
+export const VIEW_SHORTCUT = `${MODIFIER}.`;
 /** `value` as a level, or undefined when it names none. */
 export const asViewLevel = (value: string | null | undefined): ViewLevel | undefined =>
   VIEW_LEVELS.find((level) => level === value);
