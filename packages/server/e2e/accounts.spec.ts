@@ -29,6 +29,18 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   await expect(page.getByText('organization', { exact: false })).not.toBeVisible();
   await page.getByLabel('Name your workspace').fill('Ana Sales');
   await page.getByLabel('Template').selectOption('starter');
+  // A slow session response must not hold up the workspace's schema request.
+  const schemaResponse = page.waitForResponse(
+    (response) => response.url() === `${a.url}/v1/schema` && response.ok(),
+  );
+  await page.route(
+    '**/v1/me',
+    async (route) => {
+      await schemaResponse;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await page.getByRole('button', { name: 'Create workspace' }).click();
 
   await expect(page).toHaveURL(new RegExp(`${a.url}/app/w/ana-sales-[a-z2-9]{4}/$`));
@@ -163,6 +175,23 @@ test('switching workspaces is a page load to the other address', async ({
   await page.getByRole('menuitemradio', { name: 'First' }).click();
   await expect(page).toHaveURL(/\/app\/w\/first-/);
   await expect(page.getByRole('button', { name: 'Workspace: First' })).toBeVisible();
+
+  // Open the account in this document, keeping the workspace in browser history.
+  const workspaceUrl = page.url();
+  const documentStart = await page.evaluate(() => performance.timeOrigin);
+  await page.getByRole('button', { name: 'Account: Sam' }).click();
+  const accountLink = page.getByRole('menuitem', { name: 'Your account' });
+  await expect(accountLink).toHaveAttribute('href', '/app/account');
+  await accountLink.click();
+  await expect(page).toHaveURL(`${a.url}/app/account`);
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+  await page.goBack();
+  await expect(page).toHaveURL(workspaceUrl);
+  await expect(page.getByRole('button', { name: 'Workspace: First' })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('link', { name: 'Second' })).toBeVisible();
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentStart);
 
   // An address the person cannot open says so, and lists the ones they can.
   await page.goto(`${a.url}/app/w/nobody-here/`);

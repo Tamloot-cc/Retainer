@@ -33,7 +33,6 @@ function shell(
         ? {
             accounts: {
               workspaces: [{ id: 'w1', name: 'Acme', href: '/app/w/acme/', current: true }],
-              accountHref: '/app/account',
             },
           }
         : {})}

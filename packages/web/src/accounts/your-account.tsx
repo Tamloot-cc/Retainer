@@ -3,6 +3,7 @@ import {
   startAuthentication,
   startRegistration,
 } from '@simplewebauthn/browser';
+import { useLoaderData } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   type Account,
@@ -19,6 +20,11 @@ import { AccountFrame } from './screens.js';
 /** `/app/account`: you, your passkeys and where you have access (accounts spec 5.1). */
 
 type Passkey = { id: string; name?: string | null; createdAt: string | Date };
+
+export function WorkspaceAccountPage() {
+  const account = useLoaderData({ from: '/account' });
+  return <YourAccount account={account} />;
+}
 
 export function YourAccount({ account }: { account: Account }) {
   return (

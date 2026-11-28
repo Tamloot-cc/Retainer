@@ -1,12 +1,19 @@
 import { RetainerApiError } from '@retainer/sdk';
 import { isOrganizationManager, type Session } from '@retainer/shared';
-import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  queryOptions,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   createRootRoute,
   createRoute,
   createRouter,
   Link,
   lazyRouteComponent,
+  notFound,
   Outlet,
   RouterProvider,
   redirect,
@@ -72,6 +79,17 @@ const LazyNewWorkspace = lazy(() =>
   import('./accounts/settings.js').then((m) => ({ default: m.NewWorkspaceDialog })),
 );
 
+function workspaceSchemaQuery(client: QueryClient, workspaceId: string) {
+  return queryOptions({
+    queryKey: [workspaceId, 'schema'],
+    queryFn: async ({ signal }) => {
+      const result = await api.schema(signal);
+      client.setQueryData([workspaceId, 'schema', result.workspace.schemaVersion], result);
+      return result;
+    },
+  });
+}
+
 function Layout() {
   const { session, signOut } = useAuth();
   const accountState = useAccount();
@@ -107,12 +125,7 @@ function Layout() {
   );
   const client = useQueryClient();
   const schema = useQuery({
-    queryKey: [session.workspace.id, 'schema'],
-    queryFn: async ({ signal }) => {
-      const result = await api.schema(signal);
-      client.setQueryData([session.workspace.id, 'schema', result.workspace.schemaVersion], result);
-      return result;
-    },
+    ...workspaceSchemaQuery(client, session.workspace.id),
     refetchInterval: (query) => (query.state.data?.workspace.initialized === false ? 3000 : false),
   });
   const settingUp = schema.data?.workspace.initialized === false;
@@ -228,7 +241,6 @@ function Layout() {
                     ...(isOrganizationManager(accountState.organization.role)
                       ? { onNewWorkspace: () => setCreating(true) }
                       : {}),
-                    accountHref: '/app/account',
                   },
                 }
               : {})}
@@ -302,7 +314,12 @@ function validateSearch(raw: Record<string, unknown>): ViewSearch {
   return result;
 }
 const rootRoute = createRootRoute({
-  component: Layout,
+  component: function RootLayout() {
+    const accountPage = useRouterState({
+      select: (state) => state.matches.some((match) => match.routeId === '/account'),
+    });
+    return accountPage ? <Outlet /> : <Layout />;
+  },
   validateSearch,
   notFoundComponent: () => (
     <Page title="Page not found">
@@ -363,7 +380,24 @@ const dashboardsRoute = createRoute({
   },
 });
 
+const accountRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/account',
+  loader: async () => {
+    if (!workspaceSlug) throw notFound();
+    try {
+      return await accountApi.me();
+    } catch (error) {
+      if (error instanceof RetainerApiError && error.status === 401)
+        throw redirect({ href: '/app/account', reloadDocument: true });
+      throw error;
+    }
+  },
+  component: lazyRouteComponent(() => import('./accounts/your-account.js'), 'WorkspaceAccountPage'),
+});
+
 const routeTree = rootRoute.addChildren([
+  accountRoute,
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
@@ -524,7 +558,22 @@ const routeTree = rootRoute.addChildren([
 const workspaceSlug = /^\/app\/w\/([^/]+)/.exec(window.location.pathname)?.[1];
 const router = createRouter({
   routeTree,
-  basepath: workspaceSlug ? `/app/w/${workspaceSlug}` : '/app',
+  defaultPreload: 'intent',
+  basepath: '/app',
+  // Account settings have one public URL across workspaces. All other
+  // workspace routes keep their /w/<slug> prefix in the address bar.
+  ...(workspaceSlug && {
+    rewrite: {
+      input: ({ url }) => {
+        const prefix = `/w/${workspaceSlug}`;
+        if (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))
+          url.pathname = url.pathname.slice(prefix.length) || '/';
+      },
+      output: ({ url }) => {
+        if (url.pathname !== '/account') url.pathname = `/w/${workspaceSlug}${url.pathname}`;
+      },
+    },
+  }),
 });
 // Fetch the first page's code now, alongside the session and workspace
 // requests, rather than after them. A failure here only means the router
@@ -640,6 +689,10 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
   const [client] = useState(newQueryClient);
   useEffect(() => {
     const controller = new AbortController();
+    // Account membership already identifies the workspace. Layout reuses this
+    // request after the session resolves, even if the schema is still in flight.
+    const schema = workspaceSchemaQuery(client, state.workspace.id);
+    void client.prefetchQuery(schema);
     api
       .me(controller.signal)
       .then((s) => {
@@ -647,6 +700,7 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
       })
       .catch((e: { status?: number; message: string }) => {
         if (controller.signal.aborted) return;
+        void client.cancelQueries({ queryKey: schema.queryKey, exact: true });
         if (e.status === 404) setLost(true);
         else if (e.status !== 401) setError(e.message);
       });
@@ -655,9 +709,10 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
     window.addEventListener('retainer:unauthorized', expired);
     return () => {
       controller.abort();
+      void client.cancelQueries({ queryKey: schema.queryKey, exact: true });
       window.removeEventListener('retainer:unauthorized', expired);
     };
-  }, []);
+  }, [client, state.workspace.id]);
   if (lost) return <LazyNoAccess account={state.account} />;
   if (!session && !error) return <Splash label={`Opening ${state.workspace.name}…`} />;
   if (!session)
@@ -715,7 +770,7 @@ function AccountsApp({ account }: { account: Account }) {
   if (path === '/app/oauth/sign-in') return <LazyOAuthContinue />;
   if (path === '/app/oauth/consent') return <LazyOAuthConsent account={account} />;
   if (path === CONNECT_CALLBACK) return <LazyConnectCallback account={account} />;
-  if (path === '/app/account' || path === '/app/account/')
+  if (!workspaceSlug && (path === '/app/account' || path === '/app/account/'))
     return <LazyYourAccount account={account} />;
   const reachable = allWorkspaces(account);
   if (workspaceSlug) {
