@@ -12,9 +12,9 @@ A deploy with a migration stops the service, migrates and starts again. We keep 
 
 ## Current state
 
-Measured on the four production deploys that carried migrations on 27–28 November 2026. All four took 25–28 minutes and followed the same timeline. Times are UTC.
+Six production deploys carried migrations on 27–28 November 2026. Four took 25–28 minutes and followed the same timeline, measured below. Two took the fast drain and paused for 4 min 41 s and 5 min 22 s. Times are UTC.
 
-- **Pause:** 9 min 47 s with the API in maintenance.
+- **Pause:** 9 min 47 s with the API in maintenance on the four slow deploys.
 - **Background work held:** about 19 min 30 s, from stopping the workers to restarting them.
 - **Frequency:** 14 migrations (0151–0164) landed in four days. None qualified for the online-table path, which accepts only migrations that create independent tables.
 
@@ -38,7 +38,7 @@ Before the pause starts, the deployer also waits 10 minutes with the workers sto
 
 ## Why the fast drain did not run
 
-Writer admission can end the drain in seconds once nothing is writing. It did so on 24 November (3.47 s). On all four deploys above it was skipped, and the deployer waited out the 15-minute timers instead.
+Writer admission can end the drain in seconds once nothing is writing. It did so on 24 November (3.47 s) and on two of the six deploys above. On the other four it was skipped, and the deployer waited out the 15-minute timers instead.
 
 **Cause.** The deployer asks once whether the system is idle, immediately after stopping the workers (`writer_admission_fast_ready` in `retainer-cloud/infra/aws/drain-writers.sh`). A "busy" answer is final for that deploy.
 
@@ -70,7 +70,7 @@ Savings are estimates taken from the phase table above. Each "pause after" assum
 ### 1. Poll the idle check and the close
 
 - **Change:** repeat the idle check every few seconds while the API keeps serving, until it passes or the existing timed cutover arrives. After the cutover, retry the close for about 40 seconds (the API timeout plus a margin) before falling back to the timers.
-- **Estimate:** removes the 5 min 7 s timeout wait. The result matches the 24 November release, which refused writes for 4 min 32 s on the fast drain.
+- **Estimate:** removes the 5 min 7 s timeout wait. The result matches [run 46167894189](https://github.com/Tamloot-cc/retainer-cloud/actions/runs/46167894189), which took the fast drain on 28 November and paused for 4 min 41 s.
 - **Also:** removes the 10-minute wait before the pause. The whole deploy drops from about 27 minutes to about 12, and background work is held for about 5 minutes instead of 19.
 - **Limit:** a routine or agent turn that is running keeps the system busy. The deployer then waits, with the API serving, as it does today.
 
