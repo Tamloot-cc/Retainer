@@ -1,4 +1,5 @@
 import { RetainerApiError } from '@retainer/sdk';
+import { routineFactsStart } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo } from 'react';
@@ -128,6 +129,7 @@ export default function RoutineChatBlock({
   const admin = canMutate(session, 'admin');
   const proposed = state?.kind === 'proposed' ? state.proposal : undefined;
   const count = data ? countText(data.count) : null;
+  const flowStart = data ? routineFactsStart(data.manifest, data.facts) : undefined;
   const runs = data?.preview?.available ? data.preview.runs : [];
   const { age, cleared, newest } = previewAge(runs);
   const lastRan = newest === undefined ? undefined : new Date(newest).toISOString();
@@ -204,7 +206,7 @@ export default function RoutineChatBlock({
             <p className="text-sm">{fence.summary}</p>
             <Report report={fence.report} />
           </section>
-          {fence.flow ? <FlowChart draft={data} flow={fence.flow} /> : null}
+          {fence.flow && flowStart ? <FlowChart start={flowStart} flow={fence.flow} /> : null}
           <section aria-label="Dry run" className="flex flex-col gap-1">
             <h4 className="text-xs font-medium">Dry run</h4>
             {count ? <Muted small>{count}</Muted> : null}

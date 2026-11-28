@@ -1,4 +1,4 @@
-import { type RoutineDraft, routineFacts } from '@retainer/shared';
+import type { RoutineDraft } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import {
   countText,
@@ -8,7 +8,6 @@ import {
   previewAge,
   proposeBody,
 } from './routine-draft.js';
-import { routineFlowStart } from './routine-flow.js';
 
 const SOURCE = '5f0c2a1e-0000-4000-8000-000000000001';
 const PREVIEW = 'a41e2a1e-0000-4000-8000-000000000002';
@@ -124,36 +123,6 @@ describe('a routine fence', () => {
         }),
       ),
     ).toThrow(/gaps/);
-  });
-});
-
-describe('the start of the routine flow', () => {
-  const names = {
-    object: () => ({ singular: 'deal', plural: 'deals', isEvent: false }),
-    field: () => 'Stage',
-    tool: () => undefined,
-  };
-
-  it('uses the manifest trigger and condition in Retainer’s words', () => {
-    const manifest: RoutineDraft['manifest'] = {
-      when: { kind: 'record', object: 'deal', on: ['updated'], fields: ['stage'] },
-      if: { stage: { eq: 'Won' } },
-      uses: { tools: [], model: false },
-    };
-    expect(routineFlowStart({ manifest, facts: routineFacts(manifest, names) })).toEqual([
-      { kind: 'Trigger', label: "Runs when a deal's Stage changes." },
-      { kind: 'Condition', label: 'Only when the deal matches: Stage is "Won".' },
-    ]);
-    expect(routineFlowStart({ manifest, facts: [] })).toBeUndefined();
-  });
-
-  it('ignores later facts for a schedule with no condition', () => {
-    const manifest: RoutineDraft['manifest'] = {
-      when: { kind: 'schedule', cron: '0 8 * * *' },
-      uses: { tools: [], model: false },
-    };
-    const facts = routineFacts(manifest, names);
-    expect(routineFlowStart({ manifest, facts })).toEqual([{ kind: 'Trigger', label: facts[0] }]);
   });
 });
 

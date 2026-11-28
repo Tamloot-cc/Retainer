@@ -1,5 +1,3 @@
-import type { RoutineDraft } from '@retainer/shared';
-
 const KINDS = ['read', 'write', 'tool', 'model', 'decision', 'end'] as const;
 const ID = /^[a-zA-Z0-9_-]{1,32}$/;
 
@@ -37,22 +35,23 @@ export function parseRoutineFlow(value: unknown): FlowStep[] | undefined {
       if (!isObject(link) || typeof link.to !== 'string') return;
       const to = link.to;
       if (links.some((previous) => previous.to === to)) return;
-      const branch = shortLabel(link.label, 20);
-      if (kind === 'decision') {
-        if (!branch || links.some((previous) => previous.label === branch)) return;
-        links.push({ to, label: branch });
-      } else {
-        if (link.label !== undefined) return;
-        links.push({ to });
-      }
+      // Only a decision's links carry labels, and each one is distinct.
+      const branch = kind === 'decision' ? shortLabel(link.label, 20) : undefined;
+      if (
+        kind === 'decision'
+          ? !branch || links.some((previous) => previous.label === branch)
+          : link.label !== undefined
+      )
+        return;
+      links.push(branch ? { to, label: branch } : { to });
     }
     steps.set(id, { id, kind: validKind, label, next: links });
   }
 
   const active = new Set<string>();
   const ordered = new Set<FlowStep>();
-  function visit(id: unknown): boolean {
-    const step = typeof id === 'string' ? steps.get(id) : undefined;
+  function visit(id: string | undefined): boolean {
+    const step = id === undefined ? undefined : steps.get(id);
     if (!step || active.has(step.id)) return false;
     if (ordered.has(step)) return true;
     active.add(step.id);
@@ -68,14 +67,4 @@ export function parseRoutineFlow(value: unknown): FlowStep[] | undefined {
   if (visit(steps.keys().next().value) && ordered.size === steps.size) {
     return [...ordered].reverse();
   }
-}
-
-/** routineFacts emits the trigger first and the manifest condition next, when present. */
-export function routineFlowStart({ manifest, facts }: Pick<RoutineDraft, 'manifest' | 'facts'>) {
-  const [trigger, condition] = facts;
-  if (!trigger || (manifest.if && !condition)) return;
-  return [
-    { kind: 'Trigger', label: trigger },
-    ...(manifest.if && condition ? [{ kind: 'Condition', label: condition }] : []),
-  ];
 }

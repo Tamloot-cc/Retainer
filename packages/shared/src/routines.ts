@@ -491,6 +491,21 @@ export function routineFacts(manifest: RoutineManifest, names: FactsNames): stri
 }
 
 /**
+ * The trigger and condition sentences of routineFacts, which emits them first
+ * in that order. Undefined when the facts do not include them.
+ */
+export function routineFactsStart(manifest: RoutineManifest, facts: string[]) {
+  const [trigger, condition] = facts;
+  if (!trigger) return;
+  if (!manifest.if) return [{ kind: 'Trigger', label: trigger }];
+  if (!condition) return;
+  return [
+    { kind: 'Trigger', label: trigger },
+    { kind: 'Condition', label: condition },
+  ];
+}
+
+/**
  * The agent grant in plain words (agent spec §9.4): what the agent can do,
  * and that workspace data it reads can reach Anthropic and its searches.
  */
