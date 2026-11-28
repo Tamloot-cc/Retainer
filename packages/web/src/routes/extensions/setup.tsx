@@ -1070,7 +1070,7 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
   const release = !installation
     ? undefined
     : mode === 'upgrade'
-      ? upgradeFor(data.newest, installation)
+      ? upgradeFor(data.releases, installation)?.release
       : currentRelease;
   const toDetail = () => void navigate({ to: '/extensions/$id', params: { id } });
   const problem = !installation

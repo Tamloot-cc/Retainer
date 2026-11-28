@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { defineExtension, type ExtensionManifest } from '@retainer/extension';
 import { describe, expect, it } from 'vitest';
-import { holdReason, upgradeTargets } from './auto-upgrade.js';
+import {
+  availableUpgrade,
+  holdReason,
+  type UpgradeCandidate,
+  upgradeTargets,
+} from './auto-upgrade.js';
 
 const id = randomUUID();
 const fn = {
@@ -119,5 +124,89 @@ describe('holdReason', () => {
     expect(
       holdReason({ ...base, viewActions: ['keep_workspace', 'deleted_workspace'] }),
     ).toBeNull();
+  });
+});
+
+describe('availableUpgrade', () => {
+  const installed = manifest();
+  const target = { registrationId: id, version: '1.0.1', digest: 'next' };
+  const row = (overrides: Partial<UpgradeCandidate> = {}): UpgradeCandidate => ({
+    registration_id: id,
+    version: '1.0.0',
+    state: 'active',
+    release_digest: 'installed',
+    upgrade_held_digest: null,
+    upgrade_held_reason: null,
+    ...overrides,
+  });
+  const report = (
+    overrides: Partial<UpgradeCandidate> = {},
+    next = manifest({ version: '1.0.1' }),
+    previous: ExtensionManifest = installed,
+  ) => availableUpgrade({ row: row(overrides), targets: [target], previous, next: () => next });
+
+  it('reports a code-only release as automatic', () => {
+    expect(report()).toEqual({ version: '1.0.1', digest: 'next', mode: 'automatic' });
+  });
+  it('reports a release with a different contract as needing approval', () => {
+    expect(report({}, manifest({ version: '1.0.1', scopes: ['read', 'write'] }))).toEqual({
+      version: '1.0.1',
+      digest: 'next',
+      mode: 'needs_approval',
+      reason: 'release_changes',
+    });
+  });
+  it('reports a held release with its stored reason, even when the contract is the same', () => {
+    expect(report({ upgrade_held_digest: 'next', upgrade_held_reason: 'downgraded' })).toEqual({
+      version: '1.0.1',
+      digest: 'next',
+      mode: 'needs_approval',
+      reason: 'downgraded',
+    });
+    // A hold from before reasons were stored has none.
+    expect(report({ upgrade_held_digest: 'next' })).toEqual({
+      version: '1.0.1',
+      digest: 'next',
+      mode: 'needs_approval',
+    });
+  });
+  it('does not keep a hold for an older target', () => {
+    expect(report({ upgrade_held_digest: 'older', upgrade_held_reason: 'downgraded' })?.mode).toBe(
+      'automatic',
+    );
+  });
+  it('needs approval when the installation is not running or its release is gone', () => {
+    expect(report({ state: 'disabled' })).toMatchObject({ reason: 'not_active' });
+    expect(report({ state: 'setup_failed' })).toMatchObject({ reason: 'not_active' });
+    expect(
+      availableUpgrade({
+        row: row(),
+        targets: [target],
+        previous: undefined,
+        next: () => manifest({ version: '1.0.1' }),
+      }),
+    ).toMatchObject({
+      mode: 'needs_approval',
+      reason: 'previous_release_unavailable',
+    });
+  });
+  it('reports nothing without a newer target that can run', () => {
+    expect(
+      availableUpgrade({ row: row(), targets: [], previous: installed, next: () => installed }),
+    ).toBeUndefined();
+    expect(report({ release_digest: 'next' })).toBeUndefined();
+    expect(report({ version: '1.0.1' })).toBeUndefined();
+    // Only forward: 1.0.10 is newer than 1.0.1, numerically.
+    expect(report({ version: '1.0.10' })).toBeUndefined();
+  });
+  it('reports nothing while being set up, changing state or uninstalled', () => {
+    for (const state of [
+      'configuring',
+      'installing',
+      'upgrading',
+      'uninstalling',
+      'uninstalled',
+    ] as const)
+      expect(report({ state })).toBeUndefined();
   });
 });

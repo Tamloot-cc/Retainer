@@ -294,10 +294,25 @@ describe('extension pages and human approval', () => {
     expect(screen.queryByText(/source deletion/i)).toBeNull();
   });
   it('marks an update on the installed card and offers it on the extension page', async () => {
-    const upgraded = { ...release, manifest: { ...release.manifest, version: '1.0.10' } };
+    const upgraded = {
+      ...release,
+      digest: 'b'.repeat(64),
+      manifest: { ...release.manifest, version: '1.0.10' },
+    };
     vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [upgraded, release] });
     vi.spyOn(api, 'extensions').mockResolvedValue({
-      installations: [{ ...installation, connectionHealth: 'ok' }],
+      installations: [
+        {
+          ...installation,
+          connectionHealth: 'ok',
+          availableUpgrade: {
+            version: '1.0.10',
+            digest: upgraded.digest,
+            mode: 'needs_approval',
+            reason: 'release_changes',
+          },
+        },
+      ],
     });
     mount(<ExtensionsPage />);
     const card = await screen.findByRole('link', { name: /Fixture/ });
@@ -307,21 +322,60 @@ describe('extension pages and human approval', () => {
     cleanup();
     router.params = { id: installation.id };
     mount(<ExtensionPage />);
-    // 1.0.10 is newer than 1.0.0: versions compare numerically, not as text.
     const upgrade = await screen.findByRole('link', { name: 'Upgrade to 1.0.10' });
     expect(upgrade.getAttribute('href')).toBe('/extensions/installation/upgrade');
     expect(screen.getByText(/Version 1\.0\.10 is available/)).toBeTruthy();
+    // Why it waits for an admin.
+    expect(screen.getByText(/asks for different access/)).toBeTruthy();
   });
-  it('shows no upgrade when the installed release is the newest', async () => {
-    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release] });
+  it('says an automatic upgrade is under way, with no button', async () => {
+    const upgraded = {
+      ...release,
+      digest: 'b'.repeat(64),
+      manifest: { ...release.manifest, version: '1.0.1' },
+    };
+    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [upgraded, release] });
+    vi.spyOn(api, 'extensions').mockResolvedValue({
+      installations: [
+        {
+          ...installation,
+          connectionHealth: 'ok',
+          availableUpgrade: { version: '1.0.1', digest: upgraded.digest, mode: 'automatic' },
+        },
+      ],
+    });
+    mount(<ExtensionsPage />);
+    const card = await screen.findByRole('link', { name: /Fixture/ });
+    expect(within(card).getByText('Upgrading to 1.0.1…')).toBeTruthy();
+    expect(within(card).queryByText('Update available')).toBeNull();
+    cleanup();
+    router.params = { id: installation.id };
+    mount(<ExtensionPage />);
+    expect(await screen.findByText(/Upgrading to version 1\.0\.1/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /^Upgrade to/ })).toBeNull();
+  });
+  it('shows no upgrade when the server reports none, even with a newer release in the catalog', async () => {
+    // A newer release this server cannot run (not deployed): the server leaves it out.
+    const undeployed = {
+      ...release,
+      digest: 'c'.repeat(64),
+      manifest: { ...release.manifest, version: '2.0.0' },
+    };
+    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [undeployed, release] });
     vi.spyOn(api, 'extensions').mockResolvedValue({
       installations: [{ ...installation, connectionHealth: 'ok' }],
     });
+    mount(<ExtensionsPage />);
+    const card = await screen.findByRole('link', { name: /Fixture/ });
+    expect(within(card).queryByText('Update available')).toBeNull();
+    expect(within(card).queryByText(/Upgrading/)).toBeNull();
+    cleanup();
     router.params = { id: installation.id };
     mount(<ExtensionPage />);
     expect(await screen.findByRole('button', { name: 'Runs' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /^Upgrade to/ })).toBeNull();
     expect(screen.queryByText(/is available/)).toBeNull();
+    expect(screen.queryByText(/Upgrading/)).toBeNull();
   });
   it('creates only selected app access, shows the returned key once and discards it when closing', async () => {
     const rawKey = 'rti_shown_once_only';

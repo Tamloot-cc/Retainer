@@ -1571,6 +1571,12 @@ export const extensionInstallations = pgTable(
      * until a newer release ships.
      */
     upgradeHeldDigest: text('upgrade_held_digest'),
+    /**
+     * Why `upgrade_held_digest` is held: a hold reason from auto-upgrade.ts,
+     * `downgraded` after an admin moved back, or the code of the error that
+     * stopped the upgrade. Shown on the extension's card; null with no hold.
+     */
+    upgradeHeldReason: text('upgrade_held_reason'),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     lastClaimedAt: timestamptz('last_claimed_at'),
     createdAt: createdAt(),

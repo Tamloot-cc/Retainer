@@ -1,4 +1,10 @@
-import { type ExtensionManifest, newestReleases } from '@retainer/extension';
+import {
+  compareVersions,
+  type ExtensionAvailableUpgrade,
+  type ExtensionInstallation,
+  type ExtensionManifest,
+  newestReleases,
+} from '@retainer/extension';
 import { hash } from './catalog.js';
 
 /**
@@ -26,6 +32,81 @@ export function upgradeTargets(
     version: release.manifest.version,
     digest: release.digest,
   }));
+}
+
+/** What the rules below read from an installation row. */
+export type UpgradeCandidate = {
+  registration_id: string;
+  version: string;
+  state: ExtensionInstallation['state'];
+  release_digest: string;
+  upgrade_held_digest: string | null;
+  upgrade_held_reason?: string | null;
+};
+
+/**
+ * The target an installation is behind, if any: a release other than the
+ * installed one and newer than it. Only forward: a newer installed release is
+ * a person's choice (or a rolled-back catalog), never undone.
+ */
+export function pendingTarget(
+  row: UpgradeCandidate,
+  targets: readonly UpgradeTarget[],
+): UpgradeTarget | undefined {
+  const target = targets.find((t) => t.registrationId === row.registration_id);
+  return target &&
+    row.release_digest !== target.digest &&
+    compareVersions(target.version, row.version) > 0
+    ? target
+    : undefined;
+}
+
+/** Whether the automatic pass would try this installation (before planning). */
+export const autoUpgradeDue = (row: UpgradeCandidate, target: UpgradeTarget) =>
+  row.state === 'active' && row.upgrade_held_digest !== target.digest;
+
+/** States in which an installation reports no upgrade: being set up, changing or gone. */
+const NO_UPGRADE = new Set<ExtensionInstallation['state']>([
+  'configuring',
+  'installing',
+  'upgrading',
+  'uninstalling',
+  'uninstalled',
+]);
+
+/**
+ * What a read of an installation says about its upgrade, by the same rules as
+ * the automatic pass, without planning it (a list stays cheap). `automatic`
+ * means the pass will try it: it can still hold it when the workspace drifted
+ * (a deleted contributed field, an edited binding target), and the read then
+ * says `needs_approval` from the stored hold.
+ */
+export function availableUpgrade(input: {
+  row: UpgradeCandidate;
+  targets: readonly UpgradeTarget[];
+  /** The installed release's manifest, or undefined when this server no longer has it. */
+  previous: ExtensionManifest | undefined;
+  /** The target's manifest. */
+  next: (target: UpgradeTarget) => ExtensionManifest;
+  /** `hash(releaseContract(manifest))`, which a caller may cache by digest. */
+  contract?: (manifest: ExtensionManifest) => string;
+}): ExtensionAvailableUpgrade | undefined {
+  const { row } = input;
+  if (NO_UPGRADE.has(row.state)) return undefined;
+  const target = pendingTarget(row, input.targets);
+  if (!target) return undefined;
+  const offer = { version: target.version, digest: target.digest };
+  const held = (reason?: string | null) => ({
+    ...offer,
+    mode: 'needs_approval' as const,
+    ...(reason ? { reason } : {}),
+  });
+  if (row.upgrade_held_digest === target.digest) return held(row.upgrade_held_reason);
+  if (!autoUpgradeDue(row, target)) return held('not_active');
+  if (!input.previous) return held('previous_release_unavailable');
+  const contract = input.contract ?? ((manifest) => hash(releaseContract(manifest)));
+  if (contract(input.previous) !== contract(input.next(target))) return held('release_changes');
+  return { ...offer, mode: 'automatic' };
 }
 
 /**

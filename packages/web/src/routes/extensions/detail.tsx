@@ -52,6 +52,7 @@ import {
   detailKey,
   errorText,
   hasInstallationSettings,
+  holdText,
   type Installation,
   initialSettings,
   installedRelease,
@@ -61,6 +62,7 @@ import {
   runtimeMissing,
   stateLabel,
   status,
+  type Upgrade,
   upgradeFor,
   useExtensions,
   useRefreshExtensions,
@@ -108,7 +110,7 @@ export function ExtensionPage() {
     <InstalledExtension
       installation={installation}
       release={installedRelease(data.releases, installation)}
-      upgrade={upgradeFor(data.newest, installation)}
+      upgrade={upgradeFor(data.releases, installation)}
     />
   );
 }
@@ -120,7 +122,7 @@ function InstalledExtension({
 }: {
   installation: Installation;
   release: Release | undefined;
-  upgrade: Release | undefined;
+  upgrade: Upgrade | undefined;
 }) {
   const { session } = useWorkspace();
   const accountState = useAccount();
@@ -218,10 +220,10 @@ function InstalledExtension({
               </Link>
             </Button>
           ) : null}
-          {admin && upgrade ? (
+          {admin && upgrade?.mode === 'needs_approval' ? (
             <Button size="small" variant="primary" asChild>
               <Link to="/extensions/$id/upgrade" params={{ id: installation.id }}>
-                Upgrade to {upgrade.manifest.version}
+                Upgrade to {upgrade.version}
               </Link>
             </Button>
           ) : null}
@@ -271,10 +273,15 @@ function InstalledExtension({
         <Muted>Version {installation.version}</Muted>
       </Row>
       {action.error ? <Notice error>{action.error.message}</Notice> : null}
-      {upgrade ? (
+      {upgrade?.mode === 'needs_approval' ? (
         <Notice>
-          Version {upgrade.manifest.version} is available. Review what it changes before you
-          upgrade.
+          Version {upgrade.version} is available. {holdText(upgrade.reason)} Review what it changes
+          before you upgrade.
+        </Notice>
+      ) : upgrade ? (
+        <Notice>
+          Upgrading to version {upgrade.version}. It changes only the extension's code, so it
+          applies on its own within a minute or so.
         </Notice>
       ) : null}
       {runtimeMissing(installation) ? (

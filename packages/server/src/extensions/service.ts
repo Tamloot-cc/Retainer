@@ -72,7 +72,15 @@ import {
   managedViewEdited,
   replaceManagedView,
 } from '../views/service.js';
-import { holdReason, releaseContract, type UpgradeTarget, upgradeTargets } from './auto-upgrade.js';
+import {
+  autoUpgradeDue,
+  availableUpgrade,
+  holdReason,
+  pendingTarget,
+  releaseContract,
+  type UpgradeTarget,
+  upgradeTargets,
+} from './auto-upgrade.js';
 import { bindingChoicesFromPlan, resolveBindingPlan } from './bindings.js';
 import { ExtensionCatalog, hash } from './catalog.js';
 import { MemberConnections, ownerId } from './connections.js';
@@ -147,6 +155,7 @@ type Row = {
   bindings: StoredBindingPlan | null;
   bindings_revision: number;
   upgrade_held_digest: string | null;
+  upgrade_held_reason: string | null;
 };
 
 type Plan = Awaited<ReturnType<Extensions['plan']>>;
@@ -169,9 +178,11 @@ function present(
   r: Row,
   runtime?: RuntimeCatalog,
   activation?: ReadonlySet<string>,
+  upgrade?: ExtensionInstallation['availableUpgrade'],
 ): ExtensionInstallation {
   const resolution = runtime ? releaseAvailability(runtime, r, activation) : undefined;
   return {
+    ...(upgrade ? { availableUpgrade: upgrade } : {}),
     ...(resolution
       ? {
           runtimeAvailability: resolution.available
@@ -324,7 +335,7 @@ export class Extensions {
       const installations = [];
       for (const row of rows)
         installations.push({
-          ...present(row, this.catalog.runtime, this.deployed),
+          ...present(row, this.catalog.runtime, this.deployed, this.availableUpgrade(row)),
           ...(await this.memberView(tx, caller, row)),
         });
       return { installations };
@@ -367,7 +378,7 @@ export class Extensions {
         { names: string[] }[]
       >`select ${caller.run?.connectionId ? tx`retainer_connection_secret_names(${id}::uuid,${caller.run.connectionId}::uuid)` : tx`retainer_extension_secret_names(${id}::uuid)`} as names`;
       return {
-        ...present(row, this.catalog.runtime, this.deployed),
+        ...present(row, this.catalog.runtime, this.deployed, this.availableUpgrade(row)),
         ...(await this.memberView(tx, caller, row)),
         secrets: Object.fromEntries((presence?.names ?? []).map((name) => [name, true])),
         contributions,
@@ -1582,8 +1593,11 @@ export class Extensions {
       const newest = newestReleases(this.catalog.list()).get(manifest.universalId);
       const held =
         compareVersions(manifest.version, previousRelease) < 0 && newest ? newest.digest : null;
-      await tx`update extension_installations set upgrade_held_digest = ${held} where id = ${row.id}`;
+      const reason = held ? 'downgraded' : null;
+      await tx`update extension_installations set upgrade_held_digest = ${held},
+        upgrade_held_reason = ${reason} where id = ${row.id}`;
       row.upgrade_held_digest = held;
+      row.upgrade_held_reason = reason;
     }
     const [presence] = await tx<
       { names: string[] }[]
@@ -1625,6 +1639,32 @@ export class Extensions {
     return this.targets;
   }
   private targets: UpgradeTarget[] | undefined;
+
+  /**
+   * What a read reports about an installation's upgrade (auto-upgrade.ts),
+   * from the same targets and rules as the automatic pass, without a plan.
+   */
+  private availableUpgrade(row: Row) {
+    const previous = resolveRelease(this.catalog.runtime, row);
+    return availableUpgrade({
+      row,
+      targets: this.upgradeTargets(),
+      previous: previous.available ? previous.manifest : undefined,
+      next: (target) => this.catalog.get(target.registrationId, target.version).manifest,
+      contract: (manifest) => this.contract(manifest),
+    });
+  }
+  /** `hash(releaseContract(manifest))` by release, since manifests are fixed for this process. */
+  private contract(manifest: ExtensionManifest) {
+    const key = `${manifest.universalId}@${manifest.version}`;
+    let value = this.contracts.get(key);
+    if (value === undefined) {
+      value = hash(releaseContract(manifest));
+      this.contracts.set(key, value);
+    }
+    return value;
+  }
+  private readonly contracts = new Map<string, string>();
 
   /**
    * One automatic-upgrade pass (auto-upgrade.ts): every active installation
@@ -1679,19 +1719,11 @@ export class Extensions {
       Row,
       'id' | 'registration_id' | 'version' | 'state' | 'release_digest' | 'upgrade_held_digest'
     >;
-    // Whether there is anything to do, checked again under the locks.
+    // Whether there is anything to do, checked again under the locks. The
+    // same rules decide what a read reports (availableUpgrade).
     const due = async (tx: Tx, row: Candidate | undefined) => {
-      const target = targets.find((t) => t.registrationId === row?.registration_id);
-      if (
-        !row ||
-        !target ||
-        row.state !== 'active' ||
-        row.release_digest === target.digest ||
-        row.upgrade_held_digest === target.digest ||
-        // Only forward: a newer installed release is a person's choice.
-        compareVersions(target.version, row.version) <= 0 ||
-        (await cleanupPending(tx, row.id))
-      )
+      const target = row && pendingTarget(row, targets);
+      if (!row || !target || !autoUpgradeDue(row, target) || (await cleanupPending(tx, row.id)))
         return undefined;
       return target;
     };
@@ -1711,8 +1743,8 @@ export class Extensions {
       if (!current || !target) return 'skipped';
       const name = this.catalog.get(target.registrationId, target.version).manifest.name;
       const hold = async (reason: string) => {
-        await tx`update extension_installations set upgrade_held_digest = ${target.digest}
-          where id = ${current.id}`;
+        await tx`update extension_installations set upgrade_held_digest = ${target.digest},
+          upgrade_held_reason = ${reason} where id = ${current.id}`;
         log.info(
           `Extension ${name} ${current.version} -> ${target.version} in workspace ${workspaceId}: held for an admin (${reason}).`,
         );

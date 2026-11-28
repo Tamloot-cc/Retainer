@@ -16,7 +16,7 @@ import {
 } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { ExtensionIcon, extensionName } from './branding.js';
-import { installedRelease, sharingNote, status, upgradeFor, useExtensions } from './model.js';
+import { installedRelease, sharingNote, status, useExtensions } from './model.js';
 
 /**
  * Extensions: the ones this workspace has installed, each opening its own
@@ -55,7 +55,7 @@ export function ExtensionsPage() {
           <ul className="grid gap-3 sm:grid-cols-2">
             {installed.map((installation) => {
               const release = installedRelease(data.releases, installation);
-              const upgrade = upgradeFor(data.newest, installation);
+              const upgrade = installation.availableUpgrade;
               const { label, tone } = status(installation);
               return (
                 <li key={installation.id} className="min-w-0">
@@ -82,7 +82,11 @@ export function ExtensionsPage() {
                     />
                     <Row>
                       <Badge tone={tone}>{label}</Badge>
-                      {upgrade ? <Badge>Update available</Badge> : null}
+                      {upgrade?.mode === 'needs_approval' ? (
+                        <Badge>Update available</Badge>
+                      ) : upgrade ? (
+                        <Badge tone="pending">Upgrading to {upgrade.version}…</Badge>
+                      ) : null}
                     </Row>
                   </Link>
                 </li>
