@@ -45,6 +45,7 @@ import {
   ReviewText,
   ReviewWelcome,
 } from '../../ui/review.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import { SchemaChangeDetails, useSchemaChangeGroups } from '../schema/change-details.js';
@@ -182,6 +183,7 @@ export function ReviewPage() {
     [focus, setFocus] = useState(0);
   const canWrite = canMutate(session),
     canAdmin = canMutate(session, 'admin');
+  usePageShortcuts(tab === 'pendingAssertions' && canWrite ? 'review' : undefined);
   const rows = review.data?.pendingAssertions ?? [];
   const pending =
     deep.data?.status === 'pending_review' && !rows.some((r) => r.id === deep.data?.id)

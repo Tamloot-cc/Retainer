@@ -47,7 +47,8 @@ import {
   MenuSteps,
 } from './menu.js';
 import { objectIcon } from './object-icons.js';
-import { type ShortcutPage, ShortcutsDialog } from './shortcuts.js';
+import { type ShortcutPage, ShortcutPageContext } from './shortcut-page.js';
+import { ShortcutsDialog } from './shortcuts.js';
 import { setTheme, themeOptions, useTheme } from './theme.js';
 import { MODIFIER, VIEW_LABELS, VIEW_LEVELS, VIEW_SHORTCUT, type ViewLevel } from './view-level.js';
 
@@ -79,7 +80,6 @@ function readCollapsed() {
 type ShellObject = { name: string; label: string; class: 'entity' | 'event' };
 type ShellProps = {
   workspace: string;
-  shortcutPage?: ShortcutPage | undefined;
   /** Under the name: the role or key type. */
   user: { name: string; detail: string };
   /**
@@ -122,6 +122,7 @@ const APP_ICONS: Record<SidebarIcon, LucideIcon> = {
 export function Shell({ children, ...props }: ShellProps) {
   const [collapsed, setCollapsed] = useState(readCollapsed),
     [drawer, setDrawer] = useState(false);
+  const [shortcutPage, setShortcutPage] = useState<ShortcutPage>();
   const drawerClose = useRef<HTMLButtonElement>(null);
   const toggle = () => setCollapsed((c) => !c);
   useEffect(() => {
@@ -157,7 +158,12 @@ export function Shell({ children, ...props }: ShellProps) {
       <DialogPrimitive.Root open={drawer} onOpenChange={setDrawer}>
         <div className="flex min-h-dvh bg-frame text-foreground md:[--workspace-bottom-inset:0.5rem] md:[--workspace-footer-height:4rem]">
           <DesktopSidebar collapsed={collapsed}>
-            <Sidebar {...props} collapsed={collapsed} onToggle={toggle} />
+            <Sidebar
+              {...props}
+              shortcutPage={shortcutPage}
+              collapsed={collapsed}
+              onToggle={toggle}
+            />
           </DesktopSidebar>
           <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/35 md:hidden" />
@@ -178,6 +184,7 @@ export function Shell({ children, ...props }: ShellProps) {
               </DialogPrimitive.Description>
               <Sidebar
                 {...props}
+                shortcutPage={shortcutPage}
                 collapsed={false}
                 headerAction={
                   <DialogPrimitive.Close
@@ -197,7 +204,9 @@ export function Shell({ children, ...props }: ShellProps) {
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>
           <main className="min-w-0 flex-1 bg-background md:mb-[var(--workspace-bottom-inset)] md:mr-2 md:overflow-clip md:rounded-b-xl md:rounded-tl-xl md:ring-1 md:ring-inset md:ring-border md:[--page-height:calc(100dvh-var(--workspace-bottom-inset))]">
-            {children}
+            <ShortcutPageContext.Provider value={setShortcutPage}>
+              {children}
+            </ShortcutPageContext.Provider>
           </main>
         </div>
       </DialogPrimitive.Root>
@@ -297,6 +306,7 @@ function Sidebar({
   headerAction,
   onNavigate,
 }: Omit<ShellProps, 'children'> & {
+  shortcutPage: ShortcutPage | undefined;
   collapsed: boolean;
   onToggle?: () => void;
   headerAction?: ReactNode;

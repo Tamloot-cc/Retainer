@@ -42,7 +42,6 @@ import {
 import {
   AuthContext,
   api,
-  canMutate,
   openWorkspace,
   resetSessionTransport,
   useAuth,
@@ -96,24 +95,6 @@ function Layout() {
   // A report's page is the browser's pathname; the router's subscription
   // only renders the shell again when it changes.
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const shortcutPage = useRouterState({
-    select: ({ matches }) => {
-      if (session.agentAvailable && matches.some((match) => match.routeId === '/chat'))
-        return 'chat';
-      if (!canMutate(session)) return;
-      const page = matches.at(-1);
-      if (!page) return;
-      if (page.routeId === '/e/$id') return 'event';
-      if (
-        page.routeId === '/review' &&
-        (!page.search.tab || page.search.tab === 'pendingAssertions')
-      )
-        return 'review';
-      if (page.routeId === '/r/$id') return 'record';
-      if ((page.routeId === '/o/$object' || page.routeId === '/') && page.search.record)
-        return 'record';
-    },
-  });
   const here = typeof window === 'undefined' ? pathname : window.location.pathname;
   const report = shown && (!shown.path || shown.path === here) ? shown.node : null;
   // Leaving its page ends a page-scoped report, so coming back does not revive it.
@@ -222,7 +203,6 @@ function Layout() {
       <DeveloperContext.Provider value={developerView}>
         <ReportContext.Provider value={setReport}>
           <Shell
-            shortcutPage={shortcutPage}
             workspace={session.workspace.name}
             routinesAvailable={session.routinesAvailable === true}
             agentAvailable={session.agentAvailable === true}

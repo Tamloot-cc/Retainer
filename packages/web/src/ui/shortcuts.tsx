@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Kbd } from './core.js';
 import { Dialog, Input } from './index.js';
+import type { ShortcutPage } from './shortcut-page.js';
 import { MODIFIER, VIEW_SHORTCUT } from './view-level.js';
-
-export type ShortcutPage = 'review' | 'record' | 'event' | 'chat';
 
 const pageShortcuts = {
   review: {

@@ -37,6 +37,7 @@ import {
   Sheet,
   Stack,
 } from '../../ui/index.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { useRememberCommand } from '../command-recents.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { EventDetailsView } from '../events/event-details.js';
@@ -194,6 +195,7 @@ export function RecordView({
   const rid = r.id;
   const object = objectByName(schema, r.object),
     canWrite = canMutate(session) && !r.event?.source;
+  usePageShortcuts(canWrite ? 'record' : canMutate(session) ? 'event' : undefined);
   const own = object?.fields.filter((f) => !isInverseRelation(f)) ?? [];
   const inverse = object?.fields.filter(isInverseRelation) ?? [];
   const incoming = polymorphicLinksTo(schema.objects, r.object);
