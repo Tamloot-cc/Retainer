@@ -89,7 +89,6 @@ type ShellProps = {
   accounts?: {
     workspaces: { id: string; name: string; href: string; current: boolean }[];
     onNewWorkspace?: () => void;
-    accountHref: string;
     email: string;
   };
   /** Entities are listed under Records, event types under Activity. */
@@ -565,7 +564,12 @@ function Sidebar({
           {accounts ? (
             <>
               <MenuLink>
-                <a href={accounts.accountHref} style={{ height: 'auto' }} className="py-1.5">
+                <Link
+                  to="/account"
+                  onClick={onNavigate}
+                  style={{ height: 'auto' }}
+                  className="py-1.5"
+                >
                   <UserCog size={15} />
                   <span className="min-w-0">
                     Your account
@@ -573,7 +577,7 @@ function Sidebar({
                       {accounts.email}
                     </small>
                   </span>
-                </a>
+                </Link>
               </MenuLink>
               <MenuLink>
                 <Link
