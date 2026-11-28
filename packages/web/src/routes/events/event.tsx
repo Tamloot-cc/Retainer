@@ -19,6 +19,7 @@ import {
   RecordAvatar,
   Stack,
 } from '../../ui/index.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { MemoryTabs, useMemoryNav } from '../records/record-memory.js';
 import { useRecord } from '../records/record-view.js';
@@ -44,6 +45,7 @@ export function EventPage() {
     [message, setMessage] = useState(''),
     [deleted, setDeleted] = useState(false);
   const canWrite = canMutate(session);
+  usePageShortcuts(canWrite && query.data?.event && !deleted ? 'event' : undefined);
   async function remove() {
     setBusy(true);
     try {

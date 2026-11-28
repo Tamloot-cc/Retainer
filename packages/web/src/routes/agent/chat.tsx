@@ -26,6 +26,7 @@ import {
   RelativeTime,
 } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
+import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { QueryError } from '../state.js';
 import type { ChatsSearch } from './chats-search.js';
 import { firstMessages, newChat } from './first-message.js';
@@ -118,6 +119,7 @@ function Composer({
   disabled?: boolean;
   placeholder?: string;
 }) {
+  usePageShortcuts(busy || disabled ? undefined : 'chat');
   const send = (e?: FormEvent) => {
     e?.preventDefault();
     const message = text.trim();

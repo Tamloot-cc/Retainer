@@ -401,9 +401,10 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   groups are told apart at a glance. At the bottom, a **Workspace** group
   holds the pages that set the workspace up: Routines (when available),
   Extensions, Schema, **Agent briefing** at the Agent level of the View
-  control (5.8) and, in accounts mode, Settings. Then the signed-in
-  actor, whose account menu holds Your account, the **View** control
-  (Standard, Developer, Agent; 5.8) and Sign out.
+  control (5.8). The signed-in actor's menu holds **Your account** and
+  **Workspace settings** in accounts mode. The **View** and **Theme**
+  preferences use matching stepped controls. Keyboard shortcuts,
+  Documentation and Sign out follow them.
   `main.tsx` passes each object's `class` to the shell.
 - It collapses to an icon rail with its toggle or ⌘\, remembered in
   `localStorage`; the rail keeps a divider between the groups. Below
@@ -1029,7 +1030,7 @@ this:
 - Radius from the scale only: `rounded-sm` for small controls, `rounded-md`
   for buttons and inputs, `rounded-lg` for popovers, dialogs and table
   shells.
-- Light and dark themes from the start, following the system setting.
+- The theme defaults to System. Choosing Light or Dark pins the appearance in this browser.
 - Keyboard first on the review inbox: `j`/`k` to move, `a` to accept,
   `r` to reject, `x` to select.
 - No native `<select>`. A choice is a `SelectMenu` (a button opening a

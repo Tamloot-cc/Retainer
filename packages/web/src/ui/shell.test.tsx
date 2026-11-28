@@ -33,6 +33,7 @@ function shell(
         ? {
             accounts: {
               workspaces: [{ id: 'w1', name: 'Acme', href: '/app/w/acme/', current: true }],
+              email: 'dana@example.test',
             },
           }
         : {})}
@@ -111,14 +112,14 @@ describe('the sidebar', () => {
     expect(screen.queryByRole('group', { name: 'Apps' })).toBeNull();
   });
 
-  it('gathers the pages that set the workspace up at the bottom, with Settings', () => {
+  it('gathers the pages that set the workspace up in the Workspace group', () => {
     shell(false, { accounts: true, routines: true });
     const workspace = screen.getByRole('group', { name: 'Workspace' });
     expect(
       within(workspace)
         .getAllByRole('link')
         .map((l) => l.textContent),
-    ).toEqual(['Routines', 'Extensions', 'Schema', 'Settings']);
+    ).toEqual(['Routines', 'Extensions', 'Schema']);
   });
 
   it('leaves Settings out with an API key, which has none', () => {

@@ -1,0 +1,63 @@
+import { useSyncExternalStore } from 'react';
+
+export type Theme = 'light' | 'system' | 'dark';
+export const themeOptions: { value: Theme; label: string }[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'system', label: 'System' },
+  { value: 'dark', label: 'Dark' },
+];
+const key = 'retainer:theme';
+function readTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Site storage can be disabled.
+  }
+  return 'system';
+}
+let preference = readTheme();
+const listeners = new Set<() => void>();
+function apply() {
+  const dark =
+    preference === 'dark' ||
+    (preference === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.classList.toggle('dark', dark);
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', dark ? '#141415' : '#f7f7f8');
+  for (const listener of listeners) listener();
+}
+export function watchTheme() {
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  function storage(event: StorageEvent) {
+    if (event.storageArea !== localStorage || (event.key !== key && event.key !== null)) return;
+    preference = readTheme();
+    apply();
+  }
+  preference = readTheme();
+  apply();
+  media.addEventListener('change', apply);
+  window.addEventListener('storage', storage);
+  return () => {
+    media.removeEventListener('change', apply);
+    window.removeEventListener('storage', storage);
+  };
+}
+export function setTheme(next: Theme) {
+  preference = next;
+  try {
+    if (next === 'system') localStorage.removeItem(key);
+    else localStorage.setItem(key, next);
+  } catch {
+    // The preference still applies for this visit.
+  }
+  apply();
+}
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export const useTheme = () => useSyncExternalStore(subscribe, () => preference);

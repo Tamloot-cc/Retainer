@@ -102,7 +102,7 @@
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: shimmer 2s linear infinite;
-  @media (prefers-color-scheme: dark) {
+  &:where(.dark *) {
     --_highlight: oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4));
   }
   &:where([dir="rtl"], [dir="rtl"] *) {
@@ -148,39 +148,37 @@
   --destructive: #b42335;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --frame: #141415;
-    --primary: #d4fa38;
-    --primary-foreground: #111b21;
-    --ring: #d4fa38;
-    --selection: #29292d;
-    --selection-foreground: #f4f4f5;
-    --secondary-foreground: #a1a1aa;
-    --category-forest-fg: #a6d6b3;
-    --category-forest-bg: #253e2e;
-    --category-teal-fg: #9dd4c9;
-    --category-teal-bg: #203c36;
-    --category-coral-fg: #f3b59c;
-    --category-coral-bg: #463027;
-    --category-sage-fg: #c0d1ae;
-    --category-sage-bg: #323e2b;
-    --category-amber-fg: #e6c180;
-    --category-amber-bg: #433722;
-    --category-olive-fg: #d5df91;
-    --category-olive-bg: #373e22;
-    --background: #000000;
-    --foreground: #f4f4f5;
-    --card: #141415;
-    --sidebar: #141415;
-    --hover: #202023;
-    --muted: #202023;
-    --muted-foreground: #a1a1aa;
-    --border: #2c2c30;
-    --input: #767680;
-    --destructive: #ff8997;
-    color-scheme: dark;
-  }
+:root.dark {
+  --frame: #141415;
+  --primary: #d4fa38;
+  --primary-foreground: #111b21;
+  --ring: #d4fa38;
+  --selection: #29292d;
+  --selection-foreground: #f4f4f5;
+  --secondary-foreground: #a1a1aa;
+  --category-forest-fg: #a6d6b3;
+  --category-forest-bg: #253e2e;
+  --category-teal-fg: #9dd4c9;
+  --category-teal-bg: #203c36;
+  --category-coral-fg: #f3b59c;
+  --category-coral-bg: #463027;
+  --category-sage-fg: #c0d1ae;
+  --category-sage-bg: #323e2b;
+  --category-amber-fg: #e6c180;
+  --category-amber-bg: #433722;
+  --category-olive-fg: #d5df91;
+  --category-olive-bg: #373e22;
+  --background: #000000;
+  --foreground: #f4f4f5;
+  --card: #141415;
+  --sidebar: #141415;
+  --hover: #202023;
+  --muted: #202023;
+  --muted-foreground: #a1a1aa;
+  --border: #2c2c30;
+  --input: #767680;
+  --destructive: #ff8997;
+  color-scheme: dark;
 }
 body {
   margin: 0;

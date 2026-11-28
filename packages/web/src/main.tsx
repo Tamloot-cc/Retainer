@@ -68,6 +68,7 @@ import { appLinksKey } from './routes/extensions/model.js';
 import type { ReportFn, ViewSearch } from './routes/state.js';
 import { QueryError, ReportContext, sortObjects } from './routes/state.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
+import { watchTheme } from './ui/theme.js';
 import { nextViewLevel } from './ui/view-level.js';
 import './style.css';
 
@@ -241,6 +242,7 @@ function Layout() {
                     ...(isOrganizationManager(accountState.organization.role)
                       ? { onNewWorkspace: () => setCreating(true) }
                       : {}),
+                    email: accountState.account.user.email,
                   },
                 }
               : {})}
@@ -808,13 +810,7 @@ function App() {
   const [boot, setBoot] = useState<Boot>({ mode: 'loading' });
   // For the account screens outside a workspace; a workspace brings its own.
   const [accountClient] = useState(newQueryClient);
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const update = () => document.documentElement.classList.toggle('dark', media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
+  useEffect(watchTheme, []);
   useEffect(() => {
     accountApi.me().then(
       (account) => {

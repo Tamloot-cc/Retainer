@@ -24,4 +24,11 @@ test('shows current provider evidence once and preserves immutable historical re
   await expect(
     page.getByRole('link', { name: 'Original provider note', exact: true }),
   ).toBeVisible();
+  await page.goto(`${r.url}/app/o/conversation?record=${source.currentEventId}`);
+  await expect(page.getByText(/This is the current provider revision/)).toBeVisible();
+  await page.getByRole('button', { name: /^Account:/ }).click();
+  await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+  const reference = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(reference.getByText('Post a comment in Comments')).toBeVisible();
+  await expect(reference.getByText('Save field edit')).toHaveCount(0);
 });

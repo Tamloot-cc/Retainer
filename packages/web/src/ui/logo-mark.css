@@ -49,7 +49,7 @@
 .mark-square {
   fill: var(--mark-square-color);
 }
-@media (prefers-color-scheme: dark) {
+.dark {
   .mark-ring {
     fill: #d4fa38;
   }

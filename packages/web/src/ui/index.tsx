@@ -713,7 +713,7 @@ export function Dialog({
   onOpenChange: (v: boolean) => void;
   title: string;
   description?: string;
-  layout?: 'default' | 'composer';
+  layout?: 'default' | 'compact' | 'composer';
   icon?: ReactNode;
   closeDisabled?: boolean;
   onOpenAutoFocus?: ComponentProps<typeof DialogPrimitive.Content>['onOpenAutoFocus'];
@@ -733,6 +733,7 @@ export function Dialog({
             composer
               ? 'max-h-[calc(100dvh-1.5rem)] w-[min(calc(100%-1.5rem),43rem)] overflow-hidden rounded-2xl bg-card sm:rounded-[1.25rem]'
               : 'max-h-[85vh] w-[min(94vw,42rem)] gap-4 overflow-auto rounded-lg bg-background p-5',
+            layout === 'compact' && 'max-w-sm',
           )}
         >
           <DialogPrimitive.Title

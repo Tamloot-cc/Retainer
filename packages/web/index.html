@@ -7,12 +7,19 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Retainer</title>
+    <script>
+      // Match the saved theme before the splash paints.
+      let theme;
+      try { theme = localStorage.getItem('retainer:theme'); } catch {}
+      document.documentElement.classList.toggle('dark', theme === 'dark' ||
+        (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches));
+    </script>
     <style>
       html { background: #fcfcfd; }
       /* Shared by the HTML and React splashes, including the first unstyled frame. */
       .retainer-splash { position: fixed; inset: 0; display: grid; place-items: center; }
       .retainer-splash svg { display: block; }
-      @media (prefers-color-scheme: dark) { html { background: #18191e; } }
+      html.dark { background: #18191e; }
     </style>
   </head>
   <body>
