@@ -220,12 +220,26 @@ mapping and grants, advances the generation and re-runs setup, like a reviewed
 one.
 
 Anything else is held: the installation keeps running its release, records the
-held release digest (`upgrade_held_digest`) so it is not planned again, and its
-card in the web app offers **Upgrade to …** for an admin to review. A newer
-release is checked afresh. Disabled, failed and uninstalled installations are
-never upgraded automatically, and a newest release that is not deployed yet is
-waited for rather than replaced by an older one. Each upgrade or hold logs one
-line with the extension, the versions and the workspace.
+held release digest (`upgrade_held_digest`) and why (`upgrade_held_reason`: the
+hold reason, `downgraded` after an admin moved back, or the code of the error
+that stopped the plan) so it is not planned again, and its card in the web app
+offers **Upgrade to …** for an admin to review. A newer release is checked
+afresh. Disabled, failed and uninstalled installations are never upgraded
+automatically, and a newest release that is not deployed yet is waited for
+rather than replaced by an older one. Each upgrade or hold logs one line with
+the extension, the versions and the workspace.
+
+`GET /v1/extensions` and `GET /v1/extensions/:id` report the upgrade each
+installation will get as `availableUpgrade` (version, digest, `mode`, and
+`reason` when it is held), from the same targets and rules as the pass, so a
+release that is not deployed is never offered. `automatic` means the pass will
+apply it; the web app says **Upgrading to …** with no button. `needs_approval`
+means it is held, or the installation is not active, or its manifest differs
+from the installed one (`release_changes`); the web app offers **Upgrade to …**
+and says why. The read does not plan the upgrade, so a same-manifest release
+the plan would hold (the workspace drifted) reads `automatic` until the next
+pass holds it, about a minute. The field is absent when there is nothing newer
+to move to.
 
 ## Unavailable releases and server upgrades
 

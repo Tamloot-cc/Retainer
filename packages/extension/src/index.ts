@@ -1304,6 +1304,43 @@ export type ExtensionInstallation = {
    * whose notice they have not dismissed. `at` is opaque: send it back unchanged.
    */
   releaseNotice?: { connectionId: string; at: string } | null;
+  /**
+   * A newer release this server can run, as the automatic upgrade pass sees
+   * it. Absent when there is nothing newer to move to (or nothing to move:
+   * the installation is being set up, changing state or uninstalled).
+   */
+  availableUpgrade?: ExtensionAvailableUpgrade;
+};
+/**
+ * Why an upgrade waits for an admin. `release_changes`: the new release asks
+ * for something different (access, settings, schema, views, bindings,
+ * triggers or source). `schema_changes`, `view_changes`, `binding_changes`:
+ * the release is the same but applying it would change this workspace.
+ * `downgraded`: an admin moved back to an older release. `not_active`: the
+ * installation is off, so nothing upgrades it on its own.
+ * `previous_release_unavailable`: the installed release is gone from this
+ * server, so nothing can be compared. Any other value is the code of an
+ * error that stopped the upgrade (for example more access than allowed).
+ */
+export type ExtensionUpgradeHoldReason =
+  | 'release_changes'
+  | 'schema_changes'
+  | 'view_changes'
+  | 'binding_changes'
+  | 'downgraded'
+  | 'not_active'
+  | 'previous_release_unavailable'
+  | (string & {});
+export type ExtensionAvailableUpgrade = {
+  version: string;
+  digest: string;
+  /**
+   * `automatic`: the background pass applies it within about a minute.
+   * `needs_approval`: an admin reviews and applies it.
+   */
+  mode: 'automatic' | 'needs_approval';
+  /** Why it needs approval, when known. Only with `needs_approval`. */
+  reason?: ExtensionUpgradeHoldReason;
 };
 export type ExtensionConnectionMethod = 'oauth' | 'key';
 /** A standalone app's sidebar link, for a member of a workspace where it is active (spec 8). */

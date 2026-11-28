@@ -52,6 +52,7 @@ import {
   detailKey,
   errorText,
   hasInstallationSettings,
+  holdText,
   type Installation,
   initialSettings,
   installedRelease,
@@ -61,7 +62,6 @@ import {
   runtimeMissing,
   stateLabel,
   status,
-  upgradeFor,
   useExtensions,
   useRefreshExtensions,
 } from './model.js';
@@ -108,7 +108,6 @@ export function ExtensionPage() {
     <InstalledExtension
       installation={installation}
       release={installedRelease(data.releases, installation)}
-      upgrade={upgradeFor(data.newest, installation)}
     />
   );
 }
@@ -116,12 +115,11 @@ export function ExtensionPage() {
 function InstalledExtension({
   installation,
   release,
-  upgrade,
 }: {
   installation: Installation;
   release: Release | undefined;
-  upgrade: Release | undefined;
 }) {
+  const upgrade = installation.availableUpgrade;
   const { session } = useWorkspace();
   const accountState = useAccount();
   const navigate = useNavigate();
@@ -218,10 +216,10 @@ function InstalledExtension({
               </Link>
             </Button>
           ) : null}
-          {admin && upgrade ? (
+          {admin && upgrade?.mode === 'needs_approval' ? (
             <Button size="small" variant="primary" asChild>
               <Link to="/extensions/$id/upgrade" params={{ id: installation.id }}>
-                Upgrade to {upgrade.manifest.version}
+                Upgrade to {upgrade.version}
               </Link>
             </Button>
           ) : null}
@@ -271,10 +269,15 @@ function InstalledExtension({
         <Muted>Version {installation.version}</Muted>
       </Row>
       {action.error ? <Notice error>{action.error.message}</Notice> : null}
-      {upgrade ? (
-        <Notice>
-          Version {upgrade.manifest.version} is available. Review what it changes before you
-          upgrade.
+      {upgrade?.mode === 'needs_approval' ? (
+        <Notice announce={false}>
+          Version {upgrade.version} is available. {holdText(upgrade.reason)} Review what it changes
+          before you upgrade.
+        </Notice>
+      ) : upgrade ? (
+        <Notice announce={false}>
+          Upgrading to version {upgrade.version}. It changes only the extension's code, so it
+          applies on its own within a minute or so.
         </Notice>
       ) : null}
       {runtimeMissing(installation) ? (

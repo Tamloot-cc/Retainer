@@ -50,7 +50,7 @@ import {
   installedRelease,
   optionLabel,
   type Release,
-  upgradeFor,
+  upgradeRelease,
   useExtensions,
   useRefreshExtensions,
 } from './model.js';
@@ -1070,7 +1070,7 @@ function ChangePage({ mode }: { mode: Exclude<SetupMode, 'install'> }) {
   const release = !installation
     ? undefined
     : mode === 'upgrade'
-      ? upgradeFor(data.newest, installation)
+      ? upgradeRelease(data.releases, installation)
       : currentRelease;
   const toDetail = () => void navigate({ to: '/extensions/$id', params: { id } });
   const problem = !installation

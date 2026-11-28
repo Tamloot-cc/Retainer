@@ -1,5 +1,4 @@
 import {
-  compareVersions,
   type ExtensionManifest,
   MODEL_USE_NOTICE,
   newestReleases,
@@ -53,8 +52,14 @@ export function useExtensions() {
   const installations = useQuery({
     queryKey: [...queryKey, 'installations'],
     queryFn: ({ signal }) => api.extensions(signal),
+    // Fast while one is changing state; while the server will upgrade one on
+    // its own, about twice per pass (once a minute), so the card settles.
     refetchInterval: (q) =>
-      q.state.data?.installations.some((i) => BUSY.includes(i.state)) ? 3000 : false,
+      q.state.data?.installations.some((i) => BUSY.includes(i.state))
+        ? 3000
+        : q.state.data?.installations.some((i) => i.availableUpgrade?.mode === 'automatic')
+          ? 30_000
+          : false,
   });
   const error = catalog.error ?? installations.error;
   const data = useMemo(
@@ -97,16 +102,32 @@ export const installedRelease = (releases: Release[], installation: Installation
       r.manifest.version === installation.version,
   );
 
-/** A newer release than the installed one, if there is one to upgrade to. */
-export function upgradeFor(newest: Map<string, Release>, installation: Installation) {
-  const candidate = newest.get(installation.registrationId);
-  return candidate &&
-    installation.state !== 'configuring' &&
-    !isGone(installation) &&
-    compareVersions(candidate.manifest.version, installation.version) > 0
-    ? candidate
-    : undefined;
-}
+/**
+ * The release the server offers as an installation's upgrade
+ * (`availableUpgrade`). The server decides, by the rules of its automatic
+ * pass: only a release it can run, and whether it waits for an admin.
+ */
+export const upgradeRelease = (releases: Release[], installation: Installation) =>
+  releases.find(
+    (r) =>
+      r.manifest.universalId === installation.registrationId &&
+      r.digest === installation.availableUpgrade?.digest,
+  );
+
+const HOLD_TEXT: Record<string, string> = {
+  release_changes: 'It asks for different access, settings or data than the installed version.',
+  schema_changes: 'It would change fields in this workspace.',
+  view_changes: 'It would change the views it added.',
+  binding_changes: 'It would change where it writes data.',
+  downgraded:
+    'An admin moved this extension back to an earlier version, so newer ones wait for review.',
+  not_active: 'The extension is not running, so it does not upgrade on its own.',
+  previous_release_unavailable:
+    'This server no longer has the installed version to compare it with.',
+};
+/** Plain words for why an upgrade waits for an admin; other reasons are error codes. */
+export const holdText = (reason: string | undefined) =>
+  reason ? (HOLD_TEXT[reason] ?? `It stopped with ${reason.replaceAll('_', ' ')}.`) : undefined;
 
 /** Whether the runtime that runs this extension is missing while it should be running. */
 export const runtimeMissing = (installation: Installation) =>
