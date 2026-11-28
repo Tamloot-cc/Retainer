@@ -1,4 +1,5 @@
 import { type RoutineDraft, type RoutineReport, routineReportSchema } from '@retainer/shared';
+import { type FlowStep, parseRoutineFlow } from './routine-flow.js';
 
 /**
  * A `retainer-routine` fence (routines-in-chat spec §4.2): only what the
@@ -13,9 +14,19 @@ export type RoutineFence = {
   summary: string;
   report: RoutineReport;
   routine?: string;
+  flow?: FlowStep[];
 };
 
-const KEYS = new Set(['source', 'preview', 'name', 'description', 'summary', 'report', 'routine']);
+const KEYS = new Set([
+  'source',
+  'preview',
+  'name',
+  'description',
+  'summary',
+  'report',
+  'routine',
+  'flow',
+]);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIMITS = { name: 200, description: 10000, summary: 500 } as const;
 
@@ -53,6 +64,7 @@ export function parseRoutineFence(raw: string): RoutineFence {
     (typeof record.routine !== 'string' || !ID.test(record.routine))
   )
     throw new Error('The draft’s routine must be an ID.');
+  const flow = parseRoutineFlow(record.flow);
   return {
     source: record.source,
     preview: record.preview as string | null,
@@ -61,6 +73,7 @@ export function parseRoutineFence(raw: string): RoutineFence {
     summary: text(record.summary, 'summary'),
     report: report(record.report),
     ...(record.routine ? { routine: record.routine as string } : {}),
+    ...(flow ? { flow } : {}),
   };
 }
 

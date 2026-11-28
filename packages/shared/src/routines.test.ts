@@ -4,6 +4,7 @@ import {
   describeFilter,
   isReservedRoutineName,
   routineFacts,
+  routineFactsStart,
   routineManifestSchema,
 } from './routines.js';
 
@@ -79,6 +80,26 @@ describe('routine facts', () => {
         (key) => names.field('deal', key),
       ),
     ).toBe('(Stage is one of ["a","b"] or not (Amount is empty))');
+  });
+
+  it('picks the trigger and condition out of the facts', () => {
+    const manifest = routineManifestSchema.parse({
+      when: { kind: 'record', object: 'deal', on: ['updated'], fields: ['f_stage'] },
+      if: { f_stage: { eq: 'Won' } },
+      uses: { tools: [], model: false },
+    });
+    expect(routineFactsStart(manifest, routineFacts(manifest, names))).toEqual([
+      { kind: 'Trigger', label: "Runs when a deal's Stage changes." },
+      { kind: 'Condition', label: 'Only when the deal matches: Stage is "Won".' },
+    ]);
+    expect(routineFactsStart(manifest, [])).toBeUndefined();
+
+    const schedule = routineManifestSchema.parse({
+      when: { kind: 'schedule', cron: '0 8 * * *' },
+      uses: { tools: [], model: false },
+    });
+    const facts = routineFacts(schedule, names);
+    expect(routineFactsStart(schedule, facts)).toEqual([{ kind: 'Trigger', label: facts[0] }]);
   });
 
   it('refuses manifests outside the grammar', () => {

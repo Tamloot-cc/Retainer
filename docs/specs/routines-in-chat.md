@@ -295,13 +295,14 @@ The agent answers with a `retainer-routine` fence holding JSON:
 | `summary`     | Yes      | One sentence on what the code does, the agent's                                     |
 | `report`      | Yes      | The verdict (`full` or `partial`) and the gaps, with the fixed gap codes            |
 | `routine`     | No       | The routine this is a new version of (§6)                                           |
+| `flow`        | No       | The agent's flow chart of the code (§4.3)                                           |
 
 These are a `propose_routine` input with `sourceId` for the manifest and
-the code, plus `preview`. The text limits are that input's.
+the code, plus `preview` and `flow`. The proposal's text limits are that input's.
 
 - **Everything Retainer vouches for comes from Retainer.** The fence
   carries only what the agent wrote: the name, the description, the
-  summary and the report. The facts, the code, the match count and the
+  summary, the report and the flow. The facts, the code, the match count and the
   dry run are read by the card from the IDs. A fence cannot make the card
   show facts the manifest does not have.
 - **A change is a whole new draft**, as with views. Any change to the
@@ -312,6 +313,26 @@ the code, plus `preview`. The text limits are that input's.
   saved, as today.
 - An unfinished or malformed fence, or one naming a source the card cannot
   load, shows as a notice in the card's place, never as raw JSON.
+
+### 4.3 Flow chart trial
+
+The agent includes `flow` in new drafts after writing the code. It describes
+the code's meaningful reads, writes, tool calls, model calls and decisions
+in plain words. It is an array of 1–12 steps with unique `id`s (1–32
+letters, digits, underscores or hyphens), a `kind` (`read`, `write`, `tool`,
+`model`, `decision` or `end`), a single-line `label` (up to 56 characters), and
+a `next` array. The first step is the entry. Links point to reachable steps
+by ID and never form cycles. A decision has at least two distinct targets
+and each link has a distinct single-line label up to 20 characters, for
+example `{ "to": "finish", "label": "No" }`. An end has no links. Other
+steps have one link with `to` and no branch label.
+
+Above the dry run, the card shows the trigger and any manifest condition
+in Retainer's words, then the flow labeled "Written by the agent." Missing
+or invalid flows are omitted. The chart has a text equivalent that also
+fits narrow cards when the diagram would be too wide. Retainer validates
+the shape of the graph. Its content comes from the agent, and stays in
+the chat fence when the person proposes.
 
 ## 5. The card
 

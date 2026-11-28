@@ -13,6 +13,21 @@ const fence = {
   summary: "Creates one task for the deal's owner.",
   report: { verdict: 'full', gaps: [] },
 };
+const flow = [
+  { id: 'read', kind: 'read', label: 'Read the deal owner', next: [{ to: 'owner' }] },
+  {
+    id: 'owner',
+    kind: 'decision',
+    label: 'Does the deal have an owner?',
+    next: [
+      { to: 'task', label: 'Yes' },
+      { to: 'skip', label: 'No' },
+    ],
+  },
+  { id: 'task', kind: 'write', label: 'Create a thank-you task', next: [{ to: 'done' }] },
+  { id: 'skip', kind: 'end', label: 'Leave the deal alone', next: [] },
+  { id: 'done', kind: 'end', label: 'Finish', next: [] },
+];
 const draftText = (value: object) =>
   `Here’s the routine.\n\n\`\`\`retainer-routine\n${JSON.stringify(value)}\n\`\`\``;
 const run = {
@@ -46,11 +61,16 @@ const run = {
 const draft = (over: object = {}) => ({
   sourceId: SOURCE,
   manifest: {
-    when: { kind: 'record', object: 'deal', on: ['updated'] },
+    when: { kind: 'record', object: 'deal', on: ['updated'], fields: ['stage'] },
+    if: { stage: { eq: 'Won' } },
     uses: { tools: [], model: false },
   },
   code: 'export async function main() {\n  // creates the task\n}',
-  facts: ["Runs when a deal's Stage changes.", 'Writes as an agent.'],
+  facts: [
+    "Runs when a deal's Stage changes.",
+    'Only when the deal matches: Stage is "Won".',
+    'Writes as an agent.',
+  ],
   ok: true,
   problems: [],
   count: { kind: 'record', value: 4 },
@@ -98,7 +118,7 @@ test.describe('routines built in chat', () => {
     let proposals: object[] = [];
     const seen = await stubRoutes(page, () => draft({ proposals }));
     retainer.anthropic?.enqueue({
-      blocks: [{ type: 'text', text: draftText(fence) }],
+      blocks: [{ type: 'text', text: draftText({ ...fence, flow }) }],
       stopReason: 'end_turn',
     });
     await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
@@ -108,6 +128,26 @@ test.describe('routines built in chat', () => {
     await expect(page.getByRole('region', { name: "The agent's summary" })).toContainText(
       fence.summary,
     );
+    const chart = page.getByRole('region', { name: 'Routine flow' });
+    await expect(chart.getByText('Only when the deal matches: Stage is "Won".')).toBeVisible();
+    await expect(chart.getByRole('heading', { name: 'Written by the agent' })).toBeVisible();
+    await expect(chart.getByRole('list', { name: 'Routine steps' })).toContainText(
+      'No → Leave the deal alone',
+    );
+    const branch = chart.getByText('Yes', { exact: true });
+    await expect(branch).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+    await expect(branch).toBeVisible();
+    expect(await chart.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(
+      (await chart.boundingBox())?.width ?? 0,
+    );
+    await page.setViewportSize({ width: 320, height: 844 });
+    await expect(branch).toHaveCount(0);
+    await expect(chart.getByText('No → Leave the deal alone', { exact: true })).toBeVisible();
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 1440, height: 1000 });
     const dry = page.getByRole('region', { name: 'Dry run', exact: true });
     await expect(dry).toContainText('4 changes in the last 30 days matched the trigger');
     await expect(dry.getByText('Done', { exact: true })).toBeVisible();
@@ -128,6 +168,7 @@ test.describe('routines built in chat', () => {
     ];
     await page.getByRole('button', { name: 'Propose', exact: true }).click();
     await expect(page.getByText(/Proposed, waiting for an admin/)).toBeVisible();
+    await expect(chart).toBeVisible();
     expect(seen.proposed).toEqual([
       {
         sourceId: SOURCE,
@@ -140,6 +181,7 @@ test.describe('routines built in chat', () => {
     // Reopening the chat shows it as proposed and starts no dry run.
     await page.reload();
     await expect(page.getByText(/Proposed, waiting for an admin/)).toBeVisible();
+    await expect(chart).toBeVisible();
     await expect(page.getByRole('button', { name: 'Propose', exact: true })).toHaveCount(0);
     expect(seen.previews).toBe(0);
   });
@@ -155,6 +197,7 @@ test.describe('routines built in chat', () => {
     });
     await ask(page, retainer.url, retainer.keys.user, 'Change my won-deal routine.');
     await expect(page.getByText(/No stored dry run/)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Routine flow' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Propose new version', exact: true }).click();
     await expect.poll(() => seen.proposed.length).toBe(1);
     expect(seen.proposed[0]).toMatchObject({ sourceId: SOURCE, routineId: ROUTINE });
@@ -179,12 +222,13 @@ test.describe('routines built in chat', () => {
       });
     });
     retainer.anthropic?.enqueue({
-      blocks: [{ type: 'text', text: draftText(fence) }],
+      blocks: [{ type: 'text', text: draftText({ ...fence, flow: [{ id: 'unfinished' }] }) }],
       stopReason: 'end_turn',
     });
     await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
     const dry = page.getByRole('region', { name: 'Dry run', exact: true });
     await expect(dry.getByText('Done', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole('region', { name: 'Routine flow' })).toHaveCount(0);
     expect(polls).toBeGreaterThanOrEqual(2);
     expect(seen.drafts).toBe(1);
     expect(seen.previews).toBe(0);

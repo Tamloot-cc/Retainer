@@ -21,6 +21,17 @@ const fence = {
   report: { verdict: 'full', gaps: [] },
 };
 const json = (value: unknown) => JSON.stringify(value);
+const finish = { id: 'finish', kind: 'end', label: 'Finish', next: [] };
+const skip = { id: 'skip', kind: 'end', label: 'Skip the deal', next: [] };
+const decision = {
+  id: 'owner',
+  kind: 'decision',
+  label: 'Does the deal have an owner?',
+  next: [
+    { to: 'finish', label: 'Yes' },
+    { to: 'skip', label: 'No' },
+  ],
+};
 
 const proposal = (over: Partial<RoutineDraft['proposals'][number]> = {}) => ({
   routineId: ROUTINE,
@@ -53,6 +64,31 @@ const draft = (over: Partial<RoutineDraft> = {}): RoutineDraft => ({
 });
 
 describe('a routine fence', () => {
+  it('parses branching steps and keeps them out of the proposal body', () => {
+    const parsed = parseRoutineFence(json({ ...fence, flow: [decision, skip, finish] }));
+    expect(parsed.flow).toEqual([decision, finish, skip]);
+    expect(proposeBody(parsed)).toEqual(proposeBody(parseRoutineFence(json(fence))));
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', []],
+    ['too many steps', Array.from({ length: 13 }, (_, i) => ({ ...finish, id: `${i}` }))],
+    ['unknown kind', [{ ...finish, kind: 'trigger' }]],
+    ['duplicate id', [decision, finish, finish, skip]],
+    ['blank label', [{ ...finish, label: ' ' }]],
+    ['long label', [{ ...finish, label: 'x'.repeat(57) }]],
+    [
+      'unlabeled branch',
+      [{ ...decision, next: [{ to: 'finish' }, decision.next[1]] }, finish, skip],
+    ],
+    ['missing target', [decision, finish, { ...skip, id: 'elsewhere' }]],
+    ['unreachable step', [finish, skip]],
+    ['cycle', [decision, finish, { ...skip, kind: 'read', next: [{ to: 'owner' }] }]],
+  ])('omits a %s flow without breaking the fence', (_name, flow) => {
+    expect(parseRoutineFence(json({ ...fence, flow }))).toEqual(parseRoutineFence(json(fence)));
+  });
+
   it('parses into a propose body by source, never with code', () => {
     const parsed = parseRoutineFence(json(fence));
     expect(proposeBody(parsed)).toEqual({
