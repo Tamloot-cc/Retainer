@@ -1,9 +1,11 @@
-import type { BuiltInView, EventColumn, ObjectView } from '@retainer/shared';
+import type { BuiltInView, EventColumn, FieldView, ObjectView } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
   ArrowUpRight,
   Brain,
+  ChevronDown,
+  ChevronRight,
   KeyRound,
   Lightbulb,
   Lock,
@@ -118,24 +120,63 @@ export function ObjectsTab() {
         <SplitView
           nav={
             <>
-              {entities.length ? <NavList label="Records">{entities.map(navItem)}</NavList> : null}
-              {eventTypes.length ? (
-                <NavList label="Activity">{eventTypes.map(navItem)}</NavList>
-              ) : null}
-              {builtIns.length ? (
-                <NavList label="Built-in">
-                  {builtIns.map((b) => (
-                    <NavItem
-                      key={b.name}
-                      icon={BUILT_IN_ICONS[b.name]}
-                      label={b.labelPlural}
-                      meta={b.fields.length}
-                      active={b.name === builtIn?.name}
-                      onSelect={() => select(b.name)}
-                    />
-                  ))}
-                </NavList>
-              ) : null}
+              {/* Grouped native options keep all objects reachable on touch screens. */}
+              <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium md:hidden">
+                Schema object
+                <span className="relative">
+                  <select
+                    className="min-h-11 w-full min-w-0 appearance-none rounded-md border border-input bg-background ps-3 pe-10 text-base text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                    value={object?.nameSingular ?? builtIn?.name}
+                    onChange={(event) => select(event.currentTarget.value)}
+                  >
+                    {[
+                      { label: 'Records', items: entities },
+                      { label: 'Activity', items: eventTypes },
+                      { label: 'Built-in', items: builtIns },
+                    ].map(({ label, items }) =>
+                      items.length ? (
+                        <optgroup key={label} label={label}>
+                          {items.map((item) => {
+                            const name = 'nameSingular' in item ? item.nameSingular : item.name;
+                            return (
+                              <option key={name} value={name}>
+                                {item.labelPlural}
+                              </option>
+                            );
+                          })}
+                        </optgroup>
+                      ) : null,
+                    )}
+                  </select>
+                  <ChevronDown
+                    size={16}
+                    aria-hidden
+                    className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  />
+                </span>
+              </label>
+              <div className="hidden md:block">
+                {entities.length ? (
+                  <NavList label="Records">{entities.map(navItem)}</NavList>
+                ) : null}
+                {eventTypes.length ? (
+                  <NavList label="Activity">{eventTypes.map(navItem)}</NavList>
+                ) : null}
+                {builtIns.length ? (
+                  <NavList label="Built-in">
+                    {builtIns.map((b) => (
+                      <NavItem
+                        key={b.name}
+                        icon={BUILT_IN_ICONS[b.name]}
+                        label={b.labelPlural}
+                        meta={b.fields.length}
+                        active={b.name === builtIn?.name}
+                        onSelect={() => select(b.name)}
+                      />
+                    ))}
+                  </NavList>
+                ) : null}
+              </div>
             </>
           }
         >
@@ -209,22 +250,40 @@ function BuiltInDetail({ builtIn }: { builtIn: BuiltInView }) {
         }
         description={builtIn.description}
       />
-      <Table
-        label={`${builtIn.labelPlural} fields`}
-        headers={[{ label: 'Field' }, { label: 'Type' }, { label: 'Description' }]}
-      >
-        {builtIn.fields.map((f) => (
-          <Tr key={f.name}>
-            <Td first>
-              <Code>{f.name}</Code>
-            </Td>
-            <Td>{f.type}</Td>
-            <Td>
-              <Muted>{f.description}</Muted>
-            </Td>
-          </Tr>
-        ))}
-      </Table>
+      <div className="@container">
+        <ul
+          aria-label={`${builtIn.labelPlural} fields`}
+          className="divide-y divide-border rounded-lg border border-border @min-[36rem]:hidden"
+        >
+          {builtIn.fields.map((field) => (
+            <li key={field.name} className="space-y-1 px-3 py-3 text-sm">
+              <Row>
+                <Code>{field.name}</Code>
+                <Muted>{field.type}</Muted>
+              </Row>
+              <p className="text-muted-foreground [overflow-wrap:anywhere]">{field.description}</p>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden @min-[36rem]:block">
+          <Table
+            label={`${builtIn.labelPlural} fields`}
+            headers={[{ label: 'Field' }, { label: 'Type' }, { label: 'Description' }]}
+          >
+            {builtIn.fields.map((f) => (
+              <Tr key={f.name}>
+                <Td first>
+                  <Code>{f.name}</Code>
+                </Td>
+                <Td>{f.type}</Td>
+                <Td>
+                  <Muted>{f.description}</Muted>
+                </Td>
+              </Tr>
+            ))}
+          </Table>
+        </div>
+      </div>
       <Section title="How agents use it">
         <PropertyList>
           <Property label="Written with">
@@ -287,7 +346,7 @@ function ObjectDetail({
         }
       />
       <Row>
-        <div className="pointer-coarse:[&>input]:min-h-11">
+        <div className="min-w-0 flex-1 sm:max-w-xs pointer-coarse:[&>input]:min-h-11 pointer-coarse:[&>input]:text-base">
           <Input
             type="search"
             aria-label="Filter fields"
@@ -302,75 +361,93 @@ function ObjectDetail({
         </Muted>
       </Row>
       {shown.length ? (
-        <Table
-          label={`${object.labelPlural} fields`}
-          headers={[
-            { label: 'Field' },
-            { label: 'Type' },
-            ...FLAGS.map((f) => ({ label: f.label, align: 'center' as const })),
-            { label: 'Owner' },
-          ]}
-        >
-          {shown.map((f) => {
-            const detail = typeDetail(f, schema.objects);
-            return (
-              <Tr
-                key={f.name}
-                data-schema-field={f.name}
-                selected={f.name === selectedField}
-                onOpen={() => onOpenField(f.name)}
-              >
-                <Td first>
-                  <Row>
-                    <TextButton
-                      className="pointer-coarse:min-h-11"
-                      onClick={() => onOpenField(f.name)}
-                    >
-                      {f.label}
-                    </TextButton>
-                    {f.name === object.labelField ? (
-                      <Tooltip content="Names this object’s records wherever they are referenced.">
-                        <KeyRound size={13} aria-label="Label field" />
-                      </Tooltip>
-                    ) : null}
-                    {f.readOnly ? (
-                      <Tooltip content="Read only: written by the server, not directly.">
-                        <Lock size={13} aria-label="Read only" />
-                      </Tooltip>
-                    ) : null}
-                    {f.coreRole || f.isProtected ? (
-                      <Tooltip
-                        content={
-                          f.coreRole
-                            ? CORE_ROLE_TEXT[f.coreRole]
-                            : 'Protected: Retainer depends on it. It can be renamed but not deleted.'
-                        }
-                      >
-                        <ShieldCheck
-                          size={13}
-                          aria-label={f.coreRole ? 'Core field' : 'Protected'}
-                        />
-                      </Tooltip>
-                    ) : null}
-                  </Row>
-                  <Code>{f.name}</Code>
-                </Td>
-                <Td>
-                  <FieldTypeLabel field={f} />
-                  {detail ? <Muted>{detail}</Muted> : null}
-                </Td>
-                {FLAGS.map((flag) => (
-                  <Td key={flag.label} align="center">
-                    <Check value={flag.on(f)} />
-                  </Td>
-                ))}
-                <Td>
-                  <OwnerBadge owner={f.owner} />
-                </Td>
-              </Tr>
-            );
-          })}
-        </Table>
+        <div className="@container">
+          <ul
+            aria-label={`${object.labelPlural} fields`}
+            className="divide-y divide-border rounded-lg border border-border @min-[42rem]:hidden"
+          >
+            {shown.map((field) => (
+              <CompactField
+                key={field.name}
+                field={field}
+                detail={typeDetail(field, schema.objects)}
+                isLabel={field.name === object.labelField}
+                onOpen={() => onOpenField(field.name)}
+              />
+            ))}
+          </ul>
+          <div className="hidden @min-[42rem]:block">
+            <Table
+              label={`${object.labelPlural} fields`}
+              headers={[
+                { label: 'Field' },
+                { label: 'Type' },
+                ...FLAGS.map((f) => ({ label: f.label, align: 'center' as const })),
+                { label: 'Owner' },
+              ]}
+            >
+              {shown.map((f) => {
+                const detail = typeDetail(f, schema.objects);
+                return (
+                  <Tr
+                    key={f.name}
+                    data-schema-field={f.name}
+                    selected={f.name === selectedField}
+                    onOpen={() => onOpenField(f.name)}
+                  >
+                    <Td first>
+                      <Row>
+                        <TextButton
+                          className="pointer-coarse:min-h-11"
+                          onClick={() => onOpenField(f.name)}
+                        >
+                          {f.label}
+                        </TextButton>
+                        {f.name === object.labelField ? (
+                          <Tooltip content="Names this object’s records wherever they are referenced.">
+                            <KeyRound size={13} aria-label="Label field" />
+                          </Tooltip>
+                        ) : null}
+                        {f.readOnly ? (
+                          <Tooltip content="Read only: written by the server, not directly.">
+                            <Lock size={13} aria-label="Read only" />
+                          </Tooltip>
+                        ) : null}
+                        {f.coreRole || f.isProtected ? (
+                          <Tooltip
+                            content={
+                              f.coreRole
+                                ? CORE_ROLE_TEXT[f.coreRole]
+                                : 'Protected: Retainer depends on it. It can be renamed but not deleted.'
+                            }
+                          >
+                            <ShieldCheck
+                              size={13}
+                              aria-label={f.coreRole ? 'Core field' : 'Protected'}
+                            />
+                          </Tooltip>
+                        ) : null}
+                      </Row>
+                      <Code>{f.name}</Code>
+                    </Td>
+                    <Td>
+                      <FieldTypeLabel field={f} />
+                      {detail ? <Muted>{detail}</Muted> : null}
+                    </Td>
+                    {FLAGS.map((flag) => (
+                      <Td key={flag.label} align="center">
+                        <Check value={flag.on(f)} />
+                      </Td>
+                    ))}
+                    <Td>
+                      <OwnerBadge owner={f.owner} />
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </Table>
+          </div>
+        </div>
       ) : (
         <Empty
           title={query ? 'No matching fields' : 'No fields'}
@@ -397,6 +474,46 @@ function ObjectDetail({
         </Section>
       ) : null}
     </>
+  );
+}
+
+function CompactField({
+  field,
+  detail,
+  isLabel,
+  onOpen,
+}: {
+  field: FieldView;
+  detail: string | null;
+  isLabel: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <li data-schema-field={field.name}>
+      <button
+        type="button"
+        onClick={onOpen}
+        className="flex min-h-11 w-full items-center gap-3 px-3 py-3 text-left text-sm hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <span className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
+          <span className="font-medium">{field.label}</span>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <Code>{field.name}</Code>
+            <FieldTypeLabel field={field} />
+            {detail ? <span className="min-w-0">{detail}</span> : null}
+          </span>
+          <span className="flex flex-wrap gap-1">
+            {isLabel ? <Badge>Label field</Badge> : null}
+            {FLAGS.filter((flag) => flag.on(field)).map((flag) => (
+              <Badge key={flag.label}>{flag.label}</Badge>
+            ))}
+            {field.readOnly ? <Badge>Read only</Badge> : null}
+            <OwnerBadge owner={field.owner} />
+          </span>
+        </span>
+        <ChevronRight size={16} aria-hidden className="shrink-0 text-muted-foreground" />
+      </button>
+    </li>
   );
 }
 

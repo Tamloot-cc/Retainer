@@ -156,8 +156,13 @@ test.describe('Sales workspace', () => {
     ).toHaveAttribute('data-color', 'coral');
     await capture(page, 'schema-light');
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(page.getByRole('combobox', { name: 'Schema object' })).toHaveValue('deal');
+    await expect(page.getByRole('list', { name: 'Deals fields' })).toBeInViewport();
     await noHorizontalOverflow(page);
     await capture(page, 'schema-mobile');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await capture(page, 'schema-mobile-dark');
   });
 });
 

@@ -1,7 +1,7 @@
 import type { CoreRole, FieldView, SchemaOwner } from '@retainer/shared';
 import { Bot, Building2, Cog, type LucideIcon } from 'lucide-react';
 import { fields } from '../../fields/index.js';
-import { Badge, Row } from '../../ui/index.js';
+import { Badge } from '../../ui/index.js';
 
 export const CORE_ROLE_TEXT: Record<CoreRole, string> = {
   title: 'Core field: the event’s title, which names it. It can be renamed but not deleted.',
@@ -27,9 +27,9 @@ export function OwnerBadge({ owner }: { owner: SchemaOwner }) {
 export function FieldTypeLabel({ field }: { field: FieldView }) {
   const type = fields[field.type];
   return (
-    <Row>
+    <span className="inline-flex min-w-0 items-center gap-2">
       <type.icon size={14} aria-hidden />
       {type.label}
-    </Row>
+    </span>
   );
 }
