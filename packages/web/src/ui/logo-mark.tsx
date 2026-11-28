@@ -147,8 +147,8 @@ export function LogoMark({
     >
       <svg
         viewBox={tile ? '-225 -225 1250 1250' : '32 32 736 736'}
-        width="100%"
-        height="100%"
+        width={size}
+        height={size}
         fill="none"
         aria-hidden
       >
@@ -189,7 +189,14 @@ export function LogoMark({
             <path className="mark-ring" d={RING} />
             <g className="mark-move">
               <g className="mark-pop">
-                <rect className="mark-upright mark-square" x="565" y="129" width="96" height="96" />
+                <rect
+                  className="mark-upright mark-square"
+                  fill="#ff603f"
+                  x="565"
+                  y="129"
+                  width="96"
+                  height="96"
+                />
               </g>
             </g>
           </g>

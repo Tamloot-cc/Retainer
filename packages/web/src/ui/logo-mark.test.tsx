@@ -220,6 +220,9 @@ describe('the splash', () => {
         ),
       ]);
     expect(drawing(page)).toEqual(drawing(container));
+    const svg = page.querySelector('.retainer-mark svg');
+    expect(svg?.getAttribute('width')).toBe('40');
+    expect(svg?.getAttribute('height')).toBe('40');
     expect(drawing(page).length).toBeGreaterThan(10);
     const style = page.querySelector<HTMLElement>('.retainer-mark')?.style;
     expect(style?.getPropertyValue('--mark-cycle')).toBe(`${CYCLE.working.ms}ms`);

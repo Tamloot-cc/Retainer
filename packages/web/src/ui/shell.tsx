@@ -39,6 +39,7 @@ import {
   MenuChoice,
   MenuChoices,
   MenuHeading,
+  MenuLink,
   MenuSeparator,
   MenuSteps,
 } from './menu.js';
@@ -82,7 +83,6 @@ type ShellProps = {
   accounts?: {
     workspaces: { id: string; name: string; href: string; current: boolean }[];
     onNewWorkspace?: () => void;
-    accountHref: string;
   };
   /** Entities are listed under Records, event types under Activity. */
   objects: ShellObject[];
@@ -550,10 +550,12 @@ function Sidebar({
         >
           {accounts ? (
             <>
-              <MenuAction onSelect={() => window.location.assign(accounts.accountHref)}>
-                <UserCog size={14} />
-                Your account
-              </MenuAction>
+              <MenuLink>
+                <Link to="/account">
+                  <UserCog size={14} />
+                  Your account
+                </Link>
+              </MenuLink>
               <MenuSeparator />
             </>
           ) : null}
