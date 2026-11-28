@@ -77,3 +77,8 @@ See `ARCHITECTURE.md` section 11 for the six test layers.
   to main that changes what ships deploys it once CI passes; docs, tests and
   the plugin don't (`.github/workflows/deploy-hosted.yml`). Only commits on
   main can be deployed.
+- To check a deploy, find the retainer-cloud `deploy-aws.yml` run whose log
+  has `Retainer <merge-sha>`. `Ship Retainer: true` and a green run mean it
+  shipped; `Ship Retainer: false (<reason>)` means nothing shipped and says
+  why. Then check `https://retainer.tamloot.cc/health`. A failed cloud run
+  is reported, not fixed in this repo.
