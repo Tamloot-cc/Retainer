@@ -3,7 +3,7 @@ import { Kbd } from './core.js';
 import { Dialog, Input } from './index.js';
 import { MODIFIER, VIEW_SHORTCUT } from './view-level.js';
 
-export type ShortcutPage = 'review' | 'record' | 'chat';
+export type ShortcutPage = 'review' | 'record' | 'event' | 'chat';
 
 const pageShortcuts = {
   review: {
@@ -22,6 +22,7 @@ const pageShortcuts = {
       ['Save field edit', `${MODIFIER}Enter`],
     ],
   },
+  event: { label: 'Event', entries: [['Post a comment in Comments', `${MODIFIER}Enter`]] },
   chat: {
     label: 'Chat',
     entries: [

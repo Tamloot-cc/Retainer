@@ -126,3 +126,20 @@ test('only people comment: an agent reads and is refused; others can only do wha
     r.request(`/comments/${written.id}`, { body: 'Rewritten.' }, r.keys.user, 'PATCH'),
   ).rejects.toThrow(/author/i);
 });
+
+test('the shortcut reference follows a record opened over the list or home feed', async ({
+  page,
+  retainer: r,
+}) => {
+  const acme = (await r.request('/objects/company/records', { values: { name: 'Acme' } })).record;
+  await signIn(page, r.url, r.keys.user);
+  for (const route of ['o/company', '']) {
+    await page.goto(`${r.url}/app/${route}?record=${acme.id}`);
+    await expect(page.getByRole('dialog', { name: 'Acme' })).toBeVisible();
+    await page.getByRole('button', { name: /^Account:/ }).click();
+    await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+    const reference = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    await expect(reference.getByText('Save field edit')).toBeVisible();
+    await expect(reference.getByText('Post a comment in Comments')).toBeVisible();
+  }
+});

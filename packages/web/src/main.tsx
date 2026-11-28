@@ -101,8 +101,17 @@ function Layout() {
       if (session.agentAvailable && matches.some((match) => match.routeId === '/chat'))
         return 'chat';
       if (!canMutate(session)) return;
-      if (matches.some((match) => match.routeId === '/review')) return 'review';
-      if (matches.some((match) => match.routeId === '/r/$id')) return 'record';
+      const page = matches.at(-1);
+      if (!page) return;
+      if (page.routeId === '/e/$id') return 'event';
+      if (
+        page.routeId === '/review' &&
+        (!page.search.tab || page.search.tab === 'pendingAssertions')
+      )
+        return 'review';
+      if (page.routeId === '/r/$id') return 'record';
+      if ((page.routeId === '/o/$object' || page.routeId === '/') && page.search.record)
+        return 'record';
     },
   });
   const here = typeof window === 'undefined' ? pathname : window.location.pathname;
