@@ -366,6 +366,7 @@ test('adding a passkey that also asks for a session finishes, on a one-connectio
 });
 
 test('an MCP draft selects its own workspace and opens the filtered view after sign-in', async ({
+  browser,
   page,
   context,
   accounts: a,
@@ -412,6 +413,8 @@ test('an MCP draft selects its own workspace and opens the filtered view after s
       requestInit: { headers: { authorization: `Bearer ${key}` } },
     }),
   );
+  // A signed-in tab can still refresh its session cookie after clearCookies().
+  const guest = await browser.newPage();
   try {
     const result = await callTool(client, 'prepare_build', {
       feature: 'view',
@@ -420,20 +423,19 @@ test('an MCP draft selects its own workspace and opens the filtered view after s
     expect(result.body).toMatchObject({ ok: true, summary: { count: 1 } });
     await page.goto(`${a.url}/app/w/${first.slug}/`);
     await expect(page.getByRole('button', { name: 'Workspace: First' })).toBeVisible();
-    await page.goto(result.body.previewUrl);
+    await page.goto(result.body.previewUrl, { waitUntil: 'commit' });
     await expect(page.getByRole('button', { name: 'Workspace: Second' })).toBeVisible();
-    await context.clearCookies();
-    await page.goto(result.body.previewUrl);
-    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
-    await a.signIn(context, profile);
-    await page.reload();
-    await expect(page.getByRole('heading', { name: 'Won deals' })).toBeVisible();
-    await page.getByRole('link', { name: 'Open', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Acme won' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Acme lost' })).toHaveCount(0);
-    await page.getByRole('link', { name: 'Review and save this view' }).click();
-    await page.getByRole('button', { name: 'Save view', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'Open saved view' })).toBeVisible();
+    await guest.goto(result.body.previewUrl);
+    await expect(guest.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await a.signIn(guest.context(), profile);
+    await guest.reload({ waitUntil: 'commit' });
+    await expect(guest.getByRole('heading', { name: 'Won deals' })).toBeVisible();
+    await guest.getByRole('link', { name: 'Open', exact: true }).click();
+    await expect(guest.getByRole('link', { name: 'Acme won' })).toBeVisible();
+    await expect(guest.getByRole('link', { name: 'Acme lost' })).toHaveCount(0);
+    await guest.getByRole('link', { name: 'Review and save this view' }).click();
+    await guest.getByRole('button', { name: 'Save view', exact: true }).click();
+    await expect(guest.getByRole('link', { name: 'Open saved view' })).toBeVisible();
     expect(
       (await callTool(client, 'get_build_status', { draftId: result.body.draftId })).body,
     ).toMatchObject({
@@ -441,6 +443,6 @@ test('an MCP draft selects its own workspace and opens the filtered view after s
       receipt: { savedId: expect.any(String), revision: expect.any(String) },
     });
   } finally {
-    await client.close();
+    await Promise.all([client.close(), guest.close()]);
   }
 });
