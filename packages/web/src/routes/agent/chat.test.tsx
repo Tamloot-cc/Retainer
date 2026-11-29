@@ -88,6 +88,18 @@ function chatAfterTurn(messages: unknown[], title: string | null = 'Who is Dana?
       messages: messages as never,
     });
 }
+/** The stream refuses every send before a turn starts, as the runtime does (agent spec §6.1). */
+function refuseTurns(code = 'turn_running') {
+  vi.spyOn(api, 'agentChatToken').mockResolvedValue({
+    token: 't',
+    expiresAt: '',
+    streamUrl: STREAM_URL,
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ code }), { status: 409 })),
+  );
+}
 const asked = (text: string) => ({ id: 'u2', role: 'user', parts: [{ type: 'text', text }] });
 
 /** A turn's ending as the chat read places it: after the turn's messages. */
@@ -436,15 +448,7 @@ describe('ChatPage', () => {
   it('explains a refused message: another turn is still running', async () => {
     router.params = { id: 'chat-1' };
     const detail = chat({ messages: [] });
-    vi.spyOn(api, 'agentChatToken').mockResolvedValue({
-      token: 't',
-      expiresAt: '',
-      streamUrl: STREAM_URL,
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ code: 'turn_running' }), { status: 409 })),
-    );
+    refuseTurns();
     show(<ChatPage />);
     await userEvent.type(await screen.findByRole('textbox', { name: 'Message' }), 'Hi{Enter}');
     expect(await screen.findByText(/still answering your last message/)).toBeTruthy();
@@ -466,15 +470,7 @@ describe('ChatPage', () => {
           }),
       );
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    vi.spyOn(api, 'agentChatToken').mockResolvedValue({
-      token: 't',
-      expiresAt: '',
-      streamUrl: STREAM_URL,
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ code: 'turn_running' }), { status: 409 })),
-    );
+    refuseTurns();
     show(<ChatPage />);
     await userEvent.type(await screen.findByRole('textbox', { name: 'Message' }), 'Hi{Enter}');
     expect(await screen.findByText(/still answering your last message/)).toBeTruthy();
@@ -577,15 +573,7 @@ describe('ChatPage', () => {
       ] as never,
     }));
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    vi.spyOn(api, 'agentChatToken').mockResolvedValue({
-      token: 't',
-      expiresAt: '',
-      streamUrl: STREAM_URL,
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ code: 'turn_stopping' }), { status: 409 })),
-    );
+    refuseTurns('turn_stopping');
     show(<ChatPage />);
     expect(await screen.findByText('Stopping…')).toBeTruthy();
     await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Hi{Enter}');

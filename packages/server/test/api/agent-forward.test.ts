@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -47,8 +47,11 @@ function stream() {
 }
 
 describe('the stream forward', () => {
-  it('ends the client stream with an error event when the agent connection drops', async () => {
+  beforeEach(() => {
     midEvent = false;
+  });
+
+  it('ends the client stream with an error event when the agent connection drops', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const response = await stream();
     expect(response.status).toBe(200);
