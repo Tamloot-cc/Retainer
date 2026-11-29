@@ -308,10 +308,12 @@ In the proposed standalone app, store the booking policy version, schedule time
 zone, booking lifecycle, resource allocations, holds and provider operation
 state. Edit scheduling inputs in the booking app so each rule and resource
 has one owner. Use Retainer's schema engine for CRM additions, such as
-booking ID, start and end times, location, contact link and outcome. Provision
-a generic Booking object for new installations. If a workspace already has
-an Appointment object that fits, map to it through reviewed schema setup.
-Write one CRM summary per booking. An outbox written with the booking
+booking ID, start and end times, location, contact link and outcome. Always
+provision Booking's own object with installation-owned fields, as the
+[booking extension spec](../specs/booking-extension.md) requires, even when a
+workspace already has an Appointment object: a generic object lets ordinary
+edits change Booking-owned times or outrank later projections. Write one CRM
+summary per booking. An outbox written with the booking
 transaction projects approved data through Retainer's normal APIs using a
 stable ID and version-aware retries. Project only what the workspace is authorized to see.
 The staff calendar and guest confirmations read directly from the
