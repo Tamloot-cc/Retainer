@@ -1,7 +1,8 @@
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import type { Metadata } from 'next';
 import { changelog } from '@/.source/server';
-import { ChangelogTimeline } from '@/components/changelog';
+import { ChangelogTimeline, changelogDayFormat } from '@/components/changelog';
+import { ChangelogContents } from '@/components/changelog-contents';
 import { layoutOptions } from '@/lib/layout-options';
 import { getMDXComponents } from '@/mdx-components';
 
@@ -12,11 +13,18 @@ export const metadata: Metadata = {
 
 export default function ChangelogPage() {
   const components = getMDXComponents();
-  const entries = changelog.map(({ info, title, date, body: MDX }) => ({
-    id: info.path.replace(/\.mdx?$/, ''),
-    title,
-    date: new Date(date),
-    body: <MDX components={components} />,
+  const entries = changelog
+    .map(({ info, title, date, body: MDX }) => ({
+      id: info.path.replace(/\.mdx?$/, ''),
+      title,
+      date: new Date(date),
+      body: <MDX components={components} />,
+    }))
+    .sort((a, b) => b.date.getTime() - a.date.getTime());
+  const toc = entries.map(({ id, date, title }) => ({
+    title: `${changelogDayFormat.format(date)} · ${title}`,
+    url: `#${id}`,
+    depth: 2,
   }));
 
   return (
@@ -24,10 +32,9 @@ export default function ChangelogPage() {
       {...layoutOptions}
       links={[{ text: 'Documentation', url: '/docs/' }, ...layoutOptions.links]}
     >
-      <div className="mx-auto w-full max-w-[900px] px-4 py-12 sm:px-6">
-        <h1 className="mb-6 text-3xl font-semibold tracking-tight">Changelog</h1>
+      <ChangelogContents toc={toc}>
         <ChangelogTimeline entries={entries} />
-      </div>
+      </ChangelogContents>
     </HomeLayout>
   );
 }
