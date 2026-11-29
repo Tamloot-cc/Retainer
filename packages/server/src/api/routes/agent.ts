@@ -150,6 +150,7 @@ export function agentStreamForward(app: Hono<AppEnv>, upstream: string | undefin
     c.status(response.status as 200);
     for (const [name, value] of out) c.header(name, value);
     const reader = body.getReader();
+    const stream = response.headers.get('content-type')?.startsWith('text/event-stream') ?? false;
     return honoStream(c, async (sink) => {
       let clientGone = false;
       sink.onAbort(() => {
@@ -176,7 +177,9 @@ export function agentStreamForward(app: Hono<AppEnv>, upstream: string | undefin
           break;
         }
         if (chunk.done) {
-          await write(held);
+          // A stream that ends partway through an event lost its connection all the
+          // same; a reply that isn't a stream (a JSON error) goes on as it is.
+          await write(held.length && stream ? LOST_UPSTREAM : held);
           break;
         }
         let bytes = chunk.value;

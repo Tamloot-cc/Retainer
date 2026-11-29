@@ -14,7 +14,7 @@ let agent: Server;
 let upstream: string;
 // How the fake agent sends its second event: not at all (it drops between
 // events), cut off partway, or split across two writes and then the drop.
-let second: 'none' | 'cut' | 'split' = 'none';
+let second: 'none' | 'cut' | 'split' | 'cut-then-end' | 'json' = 'none';
 const delta = `data: ${JSON.stringify({ type: 'text-delta', id: 't1', delta: 'Hello' })}\n\n`;
 
 beforeAll(async () => {
@@ -22,6 +22,12 @@ beforeAll(async () => {
   agent = createServer((req, res) => {
     req.resume();
     req.on('end', () => {
+      if (second === 'json') {
+        // A refusal: a JSON body with no blank line in it, ended cleanly.
+        res.writeHead(409, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ code: 'turn_running', message: 'another turn is running' }));
+        return;
+      }
       res.writeHead(200, {
         'content-type': 'text/event-stream',
         'x-vercel-ai-ui-message-stream': 'v1',
@@ -30,7 +36,8 @@ beforeAll(async () => {
       if (second !== 'none') res.write(delta.slice(0, 30));
       setTimeout(() => {
         if (second === 'split') res.write(delta.slice(30));
-        setTimeout(() => res.destroy(), 50);
+        // Ended cleanly partway through an event, or the connection drops.
+        setTimeout(() => (second === 'cut-then-end' ? res.end() : res.destroy()), 50);
       }, 50);
     });
   });
@@ -88,6 +95,30 @@ describe('the stream forward', () => {
       { type: 'text-delta', id: 't1', delta: 'Hello' },
       { type: 'error', errorText: 'connection to the agent was lost' },
     ]);
+  });
+});
+
+describe('the stream forward, ending cleanly', () => {
+  beforeEach(() => {
+    second = 'none';
+  });
+
+  it('sends the lost-connection error when the agent ends partway through an event', async () => {
+    second = 'cut-then-end';
+    expect(await events(await stream())).toEqual([
+      { type: 'start', messageId: 'm1' },
+      { type: 'error', errorText: 'connection to the agent was lost' },
+    ]);
+  });
+
+  it('passes on a reply that is not a stream as it is', async () => {
+    second = 'json';
+    const response = await stream();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      code: 'turn_running',
+      message: 'another turn is running',
+    });
   });
 });
 

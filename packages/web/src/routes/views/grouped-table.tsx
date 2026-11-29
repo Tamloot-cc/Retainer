@@ -202,6 +202,12 @@ function Section({
         ) : (
           <p className="px-3 py-2 text-sm text-muted-foreground">Loading records…</p>
         ))}
+      {/* A failed Show more keeps the rows; say so beside them (FRONTEND.md §6.4). */}
+      {open && query.error && query.data ? (
+        <Inset>
+          <QueryError error={query.error} />
+        </Inset>
+      ) : null}
       {open && query.hasNextPage && (
         <Button
           size="small"
