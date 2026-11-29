@@ -1,47 +1,30 @@
 import { randomUUID } from 'node:crypto';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { rm } from 'node:fs/promises';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { expect, inject, it } from 'vitest';
 import { runMigrations } from '../../src/db/migrate.js';
-import { databaseUrl } from '../helpers/db.js';
+import { databaseUrl, migrationsFolderBefore, retryingDeadlocks } from '../helpers/db.js';
 
 // Credentials issued before grant_generation existed bound to `generation`.
 // The upgrade keeps exactly the currently valid ones valid.
 
-const MIGRATIONS = fileURLToPath(new URL('../../drizzle', import.meta.url));
 const LAST_BEFORE_GRANT_GENERATION = '0087_extension_runtime_probe_index';
-
-async function migrationsBefore(tag: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'retainer-migrations-'));
-  await cp(MIGRATIONS, dir, { recursive: true });
-  const journalPath = join(dir, 'meta', '_journal.json');
-  const journal = JSON.parse(await readFile(journalPath, 'utf8')) as {
-    entries: { idx: number; tag: string }[];
-  };
-  const last = journal.entries.findIndex((entry) => entry.tag === tag);
-  journal.entries = journal.entries.slice(0, last + 1);
-  await writeFile(journalPath, JSON.stringify(journal));
-  return dir;
-}
 
 it('backfills grant_generation so current standalone credentials stay valid and stale ones stay revoked', async () => {
   const adminUrl = inject('adminDatabaseUrl');
   const name = `retainer_test_upgrade_${Math.random().toString(16).slice(2, 10)}`;
   const admin = postgres(adminUrl, { max: 1, onnotice: false });
   await admin.unsafe(`create database "${name}"`);
-  const folder = await migrationsBefore(LAST_BEFORE_GRANT_GENERATION);
+  const folder = await migrationsFolderBefore(LAST_BEFORE_GRANT_GENERATION);
   const url = databaseUrl(adminUrl, name);
   const sql = postgres(url, { max: 1, onnotice: false });
   try {
     for (const extension of ['pg_trgm', 'btree_gin', 'unaccent']) {
       await sql.unsafe(`create extension if not exists ${extension}`);
     }
-    await migrate(drizzle(sql), { migrationsFolder: folder });
+    await retryingDeadlocks(() => migrate(drizzle(sql), { migrationsFolder: folder }));
     const [organization] =
       await sql`insert into organizations (name) values ('Default') returning id`;
     const [workspace] = await sql`insert into workspaces (slug, name, organization_id)
@@ -58,7 +41,7 @@ it('backfills grant_generation so current standalone credentials stay valid and 
     await key(5, 'c'.repeat(64));
     await key(3, 'e'.repeat(64));
 
-    await runMigrations(url);
+    await retryingDeadlocks(() => runMigrations(url));
 
     const [row] =
       await sql`select generation,grant_generation from extension_installations where id=${installation}`;

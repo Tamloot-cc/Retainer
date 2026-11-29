@@ -387,7 +387,6 @@ export class Sources {
         // Stable lock order lets overlapping page reservations compete without per-item deadlocks.
         for (const externalId of [...input.externalIds].sort()) {
           const item = await reserveSourceItem(tx, caller.workspaceId, binding, externalId);
-          this.usable(binding, item);
           results.set(
             externalId,
             ['retracted', 'deleted'].includes(item.state)

@@ -1,47 +1,30 @@
 import { randomUUID } from 'node:crypto';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { rm } from 'node:fs/promises';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { expect, inject, it } from 'vitest';
 import { runMigrations } from '../../src/db/migrate.js';
-import { databaseUrl } from '../helpers/db.js';
+import { databaseUrl, migrationsFolderBefore, retryingDeadlocks } from '../helpers/db.js';
 
 // Removing `forget`, PR 2 (docs/specs/remove-forget.md §7): a database
 // populated with every kind of row `forget` left behind upgrades cleanly.
 
-const MIGRATIONS = fileURLToPath(new URL('../../drizzle', import.meta.url));
 const LAST_BEFORE_REMOVAL = '0168_routine_version_flow';
-
-async function migrationsBefore(tag: string): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'retainer-migrations-'));
-  await cp(MIGRATIONS, dir, { recursive: true });
-  const journalPath = join(dir, 'meta', '_journal.json');
-  const journal = JSON.parse(await readFile(journalPath, 'utf8')) as {
-    entries: { idx: number; tag: string }[];
-  };
-  const last = journal.entries.findIndex((entry) => entry.tag === tag);
-  journal.entries = journal.entries.slice(0, last + 1);
-  await writeFile(journalPath, JSON.stringify(journal));
-  return dir;
-}
 
 it('rewrites what forget left behind and removes its tables, values and privileges', async () => {
   const adminUrl = inject('adminDatabaseUrl');
   const name = `retainer_test_upgrade_${Math.random().toString(16).slice(2, 10)}`;
   const admin = postgres(adminUrl, { max: 1, onnotice: false });
   await admin.unsafe(`create database "${name}"`);
-  const folder = await migrationsBefore(LAST_BEFORE_REMOVAL);
+  const folder = await migrationsFolderBefore(LAST_BEFORE_REMOVAL);
   const url = databaseUrl(adminUrl, name);
   const sql = postgres(url, { max: 1, onnotice: false });
   try {
     for (const extension of ['pg_trgm', 'btree_gin', 'unaccent']) {
       await sql.unsafe(`create extension if not exists ${extension}`);
     }
-    await migrate(drizzle(sql), { migrationsFolder: folder });
+    await retryingDeadlocks(() => migrate(drizzle(sql), { migrationsFolder: folder }));
 
     const ws = randomUUID(),
       objectType = randomUUID(),
@@ -104,7 +87,7 @@ it('rewrites what forget left behind and removes its tables, values and privileg
         values (${ws}, 'user', 'admin', '{}'::jsonb)`;
     });
 
-    await runMigrations(url);
+    await retryingDeadlocks(() => runMigrations(url));
 
     expect(await sql`select status, code from routine_runs where id=${erasedRun}`).toEqual([
       { status: 'stopped', code: 'run_erased' },
@@ -116,15 +99,10 @@ it('rewrites what forget left behind and removes its tables, values and privileg
       { position: '1', operation: 'delete' },
       { position: '2', operation: 'create' },
     ]);
-    expect(
-      await sql`select id, source_item_id, change_snapshot->>'operation' as operation
-        from extension_jobs order by id`,
-    ).toEqual(
-      [
-        { id: citingJob, source_item_id: null, operation: null },
-        { id: forgetJob, source_item_id: live, operation: 'delete' },
-      ].sort((a, b) => a.id.localeCompare(b.id)),
-    );
+    const jobRow = (id: string) =>
+      sql`select source_item_id, change_snapshot->>'operation' as operation from extension_jobs where id=${id}`;
+    expect(await jobRow(citingJob)).toEqual([{ source_item_id: null, operation: null }]);
+    expect(await jobRow(forgetJob)).toEqual([{ source_item_id: live, operation: 'delete' }]);
     expect(await sql`select source_item_id from files where id=${file}`).toEqual([
       { source_item_id: null },
     ]);
@@ -174,11 +152,9 @@ it('rewrites what forget left behind and removes its tables, values and privileg
           and d.dbid = (select oid from pg_database where datname = current_database())`,
     ).toEqual([]);
     expect(
-      await sql`select has_table_privilege('retainer_app', 'comments', 'DELETE') as allowed`,
-    ).toEqual([{ allowed: false }]);
-    expect(
-      await sql`select has_table_privilege('retainer_app', 'comments', 'UPDATE') as allowed`,
-    ).toEqual([{ allowed: true }]);
+      await sql`select has_table_privilege('retainer_app', 'comments', 'DELETE') as delete,
+        has_table_privilege('retainer_app', 'comments', 'UPDATE') as update`,
+    ).toEqual([{ delete: false, update: true }]);
 
     // An event's channel and external ID can no longer be cleared.
     for (const column of ['channel', 'external_id'])

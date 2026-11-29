@@ -1,4 +1,8 @@
 import { randomBytes } from 'node:crypto';
+import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { afterAll, beforeAll, inject } from 'vitest';
 import { createSql, type Sql, type SqlOptions } from '../../src/db/client.js';
@@ -99,4 +103,41 @@ export function useTestDatabase(): TestDatabase {
     await db.drop?.();
   });
   return db;
+}
+
+/**
+ * A copy of the migrations folder whose journal ends at `tag`, for upgrade
+ * tests that populate a database on an older schema. The caller removes it.
+ */
+export async function migrationsFolderBefore(tag: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'retainer-migrations-'));
+  await cp(fileURLToPath(new URL('../../drizzle', import.meta.url)), dir, { recursive: true });
+  const journalPath = join(dir, 'meta', '_journal.json');
+  const journal = JSON.parse(await readFile(journalPath, 'utf8')) as {
+    entries: { idx: number; tag: string }[];
+  };
+  const last = journal.entries.findIndex((entry) => entry.tag === tag);
+  if (last < 0) throw new Error(`no migration tagged ${tag}`);
+  journal.entries = journal.entries.slice(0, last + 1);
+  await writeFile(journalPath, JSON.stringify(journal));
+  return dir;
+}
+
+/**
+ * Runs a migration again when Postgres picks it as a deadlock victim. Roles
+ * belong to the cluster, and two databases granting them from scratch at the
+ * same time can deadlock (0027 grants the control and runtime roles in
+ * opposite orders). Each migration run is one transaction, so a retry starts
+ * clean.
+ */
+export async function retryingDeadlocks<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      // Drizzle wraps the driver's error in its own, with the original as `cause`.
+      const { code, cause } = error as { code?: string; cause?: { code?: string } };
+      if (attempt >= 5 || (code ?? cause?.code) !== '40P01') throw error;
+    }
+  }
 }

@@ -12,7 +12,7 @@ import { runMigrations } from '../../src/db/migrate.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { createOrganization } from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
-import { databaseUrl, useTestDatabase } from '../helpers/db.js';
+import { databaseUrl, retryingDeadlocks, useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 const migrations = fileURLToPath(new URL('../../drizzle', import.meta.url));
@@ -39,7 +39,7 @@ it('preserves existing person grants and bootstraps concurrent/new workspaces be
     try {
       for (const extension of ['pg_trgm', 'btree_gin', 'unaccent'])
         await migrator.unsafe(`create extension if not exists ${extension}`);
-      await migrate(drizzle(migrator), { migrationsFolder: folder });
+      await retryingDeadlocks(() => migrate(drizzle(migrator), { migrationsFolder: folder }));
     } finally {
       await migrator.end();
     }

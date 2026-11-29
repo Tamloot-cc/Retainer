@@ -10,7 +10,7 @@ import { createSql, RUNTIME_ROLE } from '../../src/db/client.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { SecretCipher } from '../../src/extension-runtime/secrets.js';
-import { databaseUrl, useTestDatabase } from '../helpers/db.js';
+import { databaseUrl, retryingDeadlocks, useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 const actor = { type: 'user', id: 'member', name: 'Dana' };
@@ -164,7 +164,7 @@ describe('member connection persistence on real Postgres', () => {
         await sql.unsafe(`create extension ${extension}`);
       const migrationSql = createSql(url, { max: 1 });
       try {
-        await migrate(drizzle(migrationSql), { migrationsFolder: folder });
+        await retryingDeadlocks(() => migrate(drizzle(migrationSql), { migrationsFolder: folder }));
       } finally {
         await migrationSql.end();
       }
@@ -195,7 +195,7 @@ describe('member connection persistence on real Postgres', () => {
       await sql`insert into extension_jobs(workspace_id,installation_id,generation,release_digest,function_id,input,input_hash,dedupe_key) values(${workspace},${id},1,${digest},${fn},'{}','hash','before')`;
       await sql`insert into extension_pending_secrets(workspace_id,draft_installation_id,registration_id,name,envelope,created_by)
         values(${workspace},${id},${registration},'apiKey',${sql.json(envelope)},${sql.json(actor)})`;
-      await runMigrations(url);
+      await retryingDeadlocks(() => runMigrations(url));
       for (const table of [
         'extension_kv',
         'extension_secrets',

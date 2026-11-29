@@ -12,7 +12,7 @@ import { runMigrations } from '../../src/db/migrate.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { expectOtherCredentialDenied } from '../helpers/cli-routes.js';
-import { createTestDatabase } from '../helpers/db.js';
+import { createTestDatabase, retryingDeadlocks } from '../helpers/db.js';
 import { extensionFixture, testCompanyBinding } from '../helpers/extensions.js';
 import {
   authorize,
@@ -40,7 +40,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     for (const extension of ['pg_trgm', 'btree_gin', 'unaccent'])
       await db.owner.unsafe(`create extension ${extension}`);
     // Isolate the adapter because it changes postgres.js's JSON and date parsers.
-    await migrate(drizzle(db.connect()), { migrationsFolder: folder });
+    await retryingDeadlocks(() => migrate(drizzle(db.connect()), { migrationsFolder: folder }));
 
     const registration = startAccountsApp(db);
     const redirectUri = 'https://legacy.example/callback';
@@ -161,7 +161,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     const before =
       await db.owner`select id, reference_id, client_id from oauth_consents order by id`;
 
-    await runMigrations(db.url);
+    await retryingDeadlocks(() => runMigrations(db.url));
     app = makeApp();
     expect(
       await db.owner`select id, reference_id, client_id from oauth_consents order by id`,
