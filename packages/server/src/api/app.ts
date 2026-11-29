@@ -7,6 +7,7 @@ import { admitCliRoutes } from '../auth/cli-routes.js';
 import { authenticate } from '../auth/middleware.js';
 import { cliOAuthSettings, installationOAuthSettings, oauthSettings } from '../auth/oauth-token.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
+import { FeatureBuilds } from '../builds/service.js';
 import { publicOriginSchema } from '../config.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
@@ -34,6 +35,7 @@ import type { Webhooks } from '../webhooks/service.js';
 import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
+import { buildRoutes } from './routes/builds.js';
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
 import { dashboardRoutes } from './routes/dashboards.js';
@@ -181,10 +183,13 @@ export function createApp(deps: AppDeps) {
     fileStorage: deps.fileStorage,
     fileQuota: deps.fileQuota,
     routines: routinesAvailable ? routineConfig : undefined,
+    accounts: !!deps.accountsSecret,
   };
 
   // Before /v1's authentication: these routes take their own credentials.
-  const agentTools = deps.agent?.runtimeSecret ? agentToolHost(deps.sql, toolOptions) : undefined;
+  const agentTools = deps.agent?.runtimeSecret
+    ? agentToolHost(deps.sql, { ...toolOptions, buildSurface: 'chat' })
+    : undefined;
   const agent =
     deps.agent?.runtimeSecret && agentTools
       ? new AgentSessions(
@@ -254,6 +259,7 @@ export function createApp(deps: AppDeps) {
   retrievalRoutes(v1, deps.sql);
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
+  buildRoutes(v1, new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin));
   featureActivityRoutes(v1, deps.sql);
   agentChatRoutes(v1, agent, publicOrigin);
   extensionRoutes(v1, extensions, !deps.accountsSecret);
@@ -287,7 +293,7 @@ export function createApp(deps: AppDeps) {
     );
   }
   // /mcp and the agent briefing build the same server as the chat's tools.
-  const mcpOptions: InProcessMcpOptions = { ...toolOptions, publicOrigin };
+  const mcpOptions: InProcessMcpOptions = { ...toolOptions, publicOrigin, buildSurface: 'mcp' };
   agentBriefingRoutes(v1, deps.sql, mcpOptions);
   app.route('/v1', v1);
 

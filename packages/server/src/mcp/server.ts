@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/server';
+import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { ExtensionCatalog } from '../extensions/catalog.js';
@@ -10,6 +11,7 @@ import { Routines } from '../routines/service.js';
 import { VERSION } from '../version.js';
 import { SERVER_ICON } from './icon.js';
 import { INSTRUCTIONS } from './instructions.js';
+import { registerBuildTools } from './tools/builds.js';
 import { registerChangeTools } from './tools/changes.js';
 import { registerExtensionTools } from './tools/extensions.js';
 import { registerFileTools } from './tools/files.js';
@@ -39,6 +41,8 @@ export function createMcpServer(
     routines?: RoutineConfig | undefined;
     /** Where pinned MCP addresses live, for list_workspaces (accounts spec 4.7). */
     publicOrigin?: string | undefined;
+    buildSurface?: BuildSurface | undefined;
+    accounts?: boolean | undefined;
   } = {},
 ): McpServer {
   const server = new McpServer(
@@ -61,6 +65,15 @@ export function createMcpServer(
   registerFileTools(server, new Files(sql, options.fileStorage, options.fileQuota), caller);
   registerSetupTools(server, sql, caller, options.publicOrigin);
   registerReadTools(server, sql, caller);
+  if (options.buildSurface)
+    registerBuildTools(
+      server,
+      sql,
+      caller,
+      options.buildSurface,
+      !!options.accounts,
+      options.publicOrigin,
+    );
   registerChangeTools(server, sql, caller, catalog);
   registerWriteTools(server, sql, caller);
   if (options.routines) registerRoutineTools(server, new Routines(sql, options.routines), caller);

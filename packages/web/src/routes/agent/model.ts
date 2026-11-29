@@ -54,6 +54,11 @@ const READ_TOOLS = new Set([
   'query_records',
   'aggregate_records',
   'check_dashboard',
+  'prepare_build',
+  'get_build_status',
+  'list_dashboards',
+  'get_dashboard',
+  'prepare_routine_run',
   'list_views',
   'check_view',
   'get_guide',
@@ -218,6 +223,12 @@ export function toolLine(part: ToolPart): string {
       return verb('Finding saved views', 'Found saved views');
     case 'check_view':
       return verb('Checking the view', 'Checked the view');
+    case 'prepare_build':
+      return toolFinished(part) ? 'Prepared draft' : 'Preparing draft';
+    case 'get_build_status':
+      return toolFinished(part) ? 'Checked draft status' : 'Checking draft status';
+    case 'prepare_routine_run':
+      return toolFinished(part) ? 'Prepared routine run' : 'Preparing routine run';
     case 'check_dashboard':
       return verb('Checking the dashboard', 'Checked the dashboard');
     case 'get_record':

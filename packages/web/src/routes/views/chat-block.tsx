@@ -1,4 +1,5 @@
 import type { BuildContext } from '@retainer/sdk';
+import type { AggregateGroup, SavedView } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
@@ -54,31 +55,6 @@ export default function ViewChatBlock({
     complete && !streaming && !historical && !readOnly && (!!check || !!parsed.error),
     !!parsed.error || check?.ok === false || !!preview?.issues.length,
   );
-  const records = useQuery({
-    queryKey: [
-      session.workspace.id,
-      'records',
-      preview?.object,
-      'view-preview',
-      preview?.filter,
-      preview?.sort,
-      preview?.search,
-    ],
-    queryFn: ({ signal }) => {
-      if (!preview) throw new Error('Check the draft before previewing records.');
-      return api.queryRecords(
-        preview.object,
-        {
-          filter: preview.filter ?? undefined,
-          sort: preview.sort ?? undefined,
-          search: preview.search ?? undefined,
-          limit: 5,
-        },
-        signal,
-      );
-    },
-    enabled: !!preview && !preview.groupBy,
-  });
   const nav = (object: string, search: { view?: string; draft?: string }) =>
     navigate({ to: '/o/$object', params: { object }, search });
   const keep = useMutation({
@@ -167,33 +143,78 @@ export default function ViewChatBlock({
           </ul>
         </Notice>
       ) : preview && object ? (
-        <>
-          {preview.issues.length > 0 && <Notice>{preview.issues.join(' ')}</Notice>}
-          <SettingsSummary
-            view={preview}
-            object={object}
-            filters={preview.filter ? [{ text: describeFilter(preview.filter, object) }] : []}
-          />
-          <p className="text-xs font-medium">
-            {check?.ok &&
-              `${check.count.toLocaleString()} matching ${check.count === 1 ? 'record' : 'records'}`}
-          </p>
-          {records.error && <Notice error>{records.error.message}</Notice>}
-          <ul className="space-y-1 text-sm">
-            {preview.groupBy && check?.ok
-              ? check.groups?.slice(0, 5).map((group) => (
-                  <li key={group.overflow ? 'overflow' : (group.value ?? 'empty')}>
-                    {group.label} · {group.total.toLocaleString()}
-                  </li>
-                ))
-              : records.data?.records.map((record) => (
-                  <li key={record.id}>{recordTitle(record)}</li>
-                ))}
-          </ul>
-        </>
+        <ViewBuildPreview
+          preview={preview}
+          count={check?.ok ? check.count : undefined}
+          groups={check?.ok ? check.groups : undefined}
+        />
       ) : (
         <p className="text-xs text-muted-foreground">Checking view…</p>
       )}
     </DraftCard>
+  );
+}
+
+export function ViewBuildPreview({
+  preview,
+  count,
+  groups,
+}: {
+  preview: SavedView;
+  count?: number | undefined;
+  groups?: AggregateGroup[] | undefined;
+}) {
+  const { session, schema } = useWorkspace();
+  const object = objectByName(schema, preview.object);
+  const records = useQuery({
+    queryKey: [
+      session.workspace.id,
+      'records',
+      preview?.object,
+      'view-preview',
+      preview?.filter,
+      preview?.sort,
+      preview?.search,
+    ],
+    queryFn: ({ signal }) => {
+      if (!preview) throw new Error('Check the draft before previewing records.');
+      return api.queryRecords(
+        preview.object,
+        {
+          filter: preview.filter ?? undefined,
+          sort: preview.sort ?? undefined,
+          search: preview.search ?? undefined,
+          limit: 5,
+        },
+        signal,
+      );
+    },
+    enabled: !!preview && !preview.groupBy,
+  });
+  if (!object) return null;
+  return (
+    <>
+      {preview.issues.length > 0 && <Notice>{preview.issues.join(' ')}</Notice>}
+      <SettingsSummary
+        view={preview}
+        object={object}
+        filters={preview.filter ? [{ text: describeFilter(preview.filter, object) }] : []}
+      />
+      {count !== undefined && (
+        <p className="text-xs font-medium">
+          {count.toLocaleString()} matching {count === 1 ? 'record' : 'records'}
+        </p>
+      )}
+      {records.error && <Notice error>{records.error.message}</Notice>}
+      <ul className="space-y-1 text-sm">
+        {preview.groupBy
+          ? groups?.slice(0, 5).map((group) => (
+              <li key={group.overflow ? 'overflow' : (group.value ?? 'empty')}>
+                {group.label} · {group.total.toLocaleString()}
+              </li>
+            ))
+          : records.data?.records.map((record) => <li key={record.id}>{recordTitle(record)}</li>)}
+      </ul>
+    </>
   );
 }

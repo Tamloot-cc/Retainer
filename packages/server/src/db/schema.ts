@@ -3853,3 +3853,40 @@ export const agentTasks = pgTable(
     tenantPolicy('agent_tasks_workspace', t.workspaceId),
   ],
 ).enableRLS();
+
+/** Immutable definitions for agent builds; the series root carries its keep receipt. */
+export const featureBuildDrafts = pgTable(
+  'feature_build_drafts',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    chatId: uuid('chat_id'),
+    seriesId: uuid('series_id').notNull(),
+    feature: text('feature').notNull(),
+    reviewScope: text('review_scope').notNull(),
+    preparingActor: jsonb('preparing_actor').$type<Actor>().notNull(),
+    title: text('title').notNull(),
+    definition: jsonb('definition'),
+    target: jsonb('target'),
+    receipt: jsonb('receipt'),
+    createdAt: timestamptz('created_at').notNull().default(sql`clock_timestamp()`),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (t) => [
+    unique('feature_build_drafts_ws_id_uq').on(t.workspaceId, t.id),
+    tenantFk(
+      'feature_build_drafts_chat_fk',
+      [t.workspaceId, t.chatId],
+      [agentSessions.workspaceId, agentSessions.id],
+    ).onDelete('cascade'),
+    tenantFk(
+      'feature_build_drafts_series_fk',
+      [t.workspaceId, t.seriesId],
+      [t.workspaceId, t.id],
+    ).onDelete('cascade'),
+    index('feature_build_drafts_series_idx').on(t.workspaceId, t.seriesId),
+    index('feature_build_drafts_chat_idx').on(t.workspaceId, t.chatId),
+    index('feature_build_drafts_expiry_idx').on(t.expiresAt).where(sql`${t.chatId} is null`),
+    tenantPolicy('feature_build_drafts_workspace', t.workspaceId),
+  ],
+).enableRLS();

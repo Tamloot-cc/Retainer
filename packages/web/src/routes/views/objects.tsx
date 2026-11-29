@@ -1,6 +1,6 @@
 import type { ObjectView, QueryInput, RecordPage, UpdateViewInput } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
   BookmarkPlus,
   CalendarDays,
@@ -165,7 +165,17 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     enabled: !!search.draft,
     retry: false,
   });
-  const draftView = draft.data?.ok ? draft.data.preview : undefined;
+  const build = useQuery({
+    queryKey: [workspace, 'build', search.build],
+    queryFn: ({ signal }) => api.featureBuild(search.build ?? '', signal),
+    enabled: !!search.build,
+    retry: false,
+  });
+  const preparedView =
+    !build.data?.problems?.length && build.data?.view?.preview.object === objectName
+      ? build.data?.view?.preview
+      : undefined;
+  const draftView = search.build ? preparedView : draft.data?.ok ? draft.data.preview : undefined;
   const saved = search.view ? views.data?.views.find((v) => v.id === search.view) : undefined;
   const missingView = !!search.view && views.isSuccess && !saved;
   // An event list offers a calendar of when events happened without a saved view.
@@ -174,7 +184,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     key: '',
     patch: {},
   });
-  const settingsKey = search.draft ?? search.view ?? '';
+  const settingsKey = search.build ?? search.draft ?? search.view ?? '';
   const overrides = settings.key === settingsKey ? settings.patch : {};
   const base = draftView ?? saved;
   const active = base && applyChange(base, overrides);
@@ -189,6 +199,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
         {
           view: id,
           draft: undefined,
+          build: undefined,
           filter: undefined,
           sort: undefined,
           cursor: undefined,
@@ -210,11 +221,14 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   );
   // Until the view is known, nothing loads, so the wrong records never flash.
   const resolving =
-    opening || (!!search.view && views.isPending) || (!!search.draft && draft.isPending);
-  const brokenDraft = !!search.draft && !resolving && !draftView;
+    opening ||
+    (!!search.view && views.isPending) ||
+    (!!search.draft && draft.isPending) ||
+    (!!search.build && build.isPending);
+  const brokenDraft = !!(search.draft || search.build) && !resolving && !draftView;
   useSavedFeatureOpen(
     'view',
-    !resolving && !search.draft ? saved?.id : undefined,
+    !resolving && !search.draft && !search.build ? saved?.id : undefined,
     !!saved?.issues.length,
   );
 
@@ -487,13 +501,16 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     mutationFn: async () => {
       if (!saved) return;
       const current = await api.view(saved.id);
-      const context = { view: current.id, ...viewSettings(current) };
+      const context = {
+        target: { id: current.id, expectedUpdatedAt: current.updatedAt },
+        definition: { object: current.object, ...viewSettings(current) },
+      };
       const fence = '```';
       const chat = await newChat(
         [
           `I'd like to change my view "${current.name}" on the ${current.object} object. Use these settings as the starting point and ask me what to change.`,
           ...current.issues.map((issue) => `- ${issue}`),
-          `${fence}retainer-view\n${JSON.stringify(context, null, 2)}\n${fence}`,
+          `${fence}json\n${JSON.stringify(context, null, 2)}\n${fence}`,
         ].join('\n\n'),
       );
       await navigate({ to: '/chat/$id', params: { id: chat.id } });
@@ -547,6 +564,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
     },
   });
   async function saveChanges() {
+    if (search.build) return;
     if (draftView) return keep.mutate();
     const patch =
       overrides.search === undefined
@@ -623,7 +641,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
                   <Button variant="ghost" size="small" onClick={resetChanges}>
                     Reset
                   </Button>
-                  {writable && !view.error ? (
+                  {writable && !view.error && !search.build ? (
                     <Button
                       size="small"
                       disabled={keep.isPending}
@@ -766,6 +784,16 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           )}
         </div>
       )}
+      {search.build && preparedView && (
+        <Inset>
+          <Link
+            to="/builds/$workspaceId/$draftId"
+            params={{ workspaceId: workspace, draftId: search.build }}
+          >
+            Review and save this view
+          </Link>
+        </Inset>
+      )}
       {error || view.error || query.error || missingView || active?.issues.length || brokenDraft ? (
         <Inset>
           {error || view.error ? (
@@ -782,7 +810,8 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
           {active?.issues.length ? <Notice>{active.issues.join(' ')}</Notice> : null}
           {brokenDraft && (
             <Notice error>
-              {draft.error?.message ??
+              {build.error?.message ??
+                draft.error?.message ??
                 (draft.data && !draft.data.ok
                   ? draft.data.problems.map((problem) => problem.message).join(' ')
                   : 'This draft is unavailable.')}

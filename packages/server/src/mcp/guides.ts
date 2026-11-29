@@ -561,23 +561,20 @@ export const GUIDES = {
     title: 'Build and run saved views',
     promptIntro: 'Help me draft a live view of these records.',
     description:
-      'Draft a live table, board or calendar in chat, suggest views worth keeping, or find and run an existing view.',
+      'Build a live table, board or calendar in chat or over MCP, suggest views worth keeping, or find and run an existing view.',
     text: [
       '# Draft a live view',
-      'In Retainer web chat, show a draft as a card by using exactly the opening fence shown below. Do not use a json fence: the chat will treat it as ordinary code and the person will have no Open or Save buttons.',
-      '```retainer-view',
-      '{ "object": "deal", "name": "Closing this quarter", "description": "Deals closing in the current quarter.", "kind": "table", "filter": { "closeDate": { "within": "this_quarter" } } }',
-      '```',
+      'A definition example for prepare_build: {"object":"deal","name":"Closing this quarter","kind":"table","filter":{"closeDate":{"within":"this_quarter"}}}.',
       'A view is one object’s records that a person keeps and works through. Use a dashboard for charts and metrics, and answer a direct question in plain text.',
       'Call list_views first. Match existing views by name and description. Use query_records or aggregate_records with view: ID to run one. Tell the person about any issues before acting on its records.',
       'Use describe_schema and try the filter with query_records or aggregate_records. Use field names and stored option values. Omit columns for the default columns, or use columns: { "order": ["stage", "closeDate"] } with only the fields to show after the label.',
       'For an empty field use { "isNull": true }, including dates. Use { "or": [...] } for alternatives, for example { "or": [{ "stage": "proposal" }, { "closeDate": { "isNull": true } }] }.',
       'Apply the conditions the person asked for. For example, "deals closing this quarter" only needs the close date filter unless the person also asked for open deals.',
-      'Draft a JSON retainer-view fence with object, name, description (its purpose), kind (table, board or calendar), and the desired settings: filter, sort, columns, search, groupBy, groupAggregate, granularity, groupOrder, hideEmptyGroups, hiddenGroups or dateField.',
+      'Draft settings with object, name, description (its purpose), kind (table, board or calendar), and the desired settings: filter, sort, columns, search, groupBy, groupAggregate, granularity, groupOrder, hideEmptyGroups, hiddenGroups or dateField.',
       'A table can group by a filterable select, single relation or date; a board by a select or single relation; a calendar needs dateField. Dates group by day, week, month (default), quarter or year. Use groupOrder default, asc or desc.',
       'Use within for named periods such as this_quarter or rolling periods such as {last:30,unit:"day"}. For overdue use {lt:"today"}. For records untouched for 30 days use {lt:{ago:30,unit:"day"}}.',
-      'For a saved view use a JSON draft with view: ID and all changes from the saved view. Null clears a setting. With just view: ID, the card opens the saved view. Replace an unsaved draft with a full new draft.',
-      'Whenever you draft a view, call check_view with {draft: ...}; fix every problem before replying. Copy the exact JSON from the successful check_view call into a retainer-view fence after a short answer. If you change any settings after checking, call check_view again before answering. Never include visibility or position. The person saves the view.',
+      'For a saved view call list_views to read the exact view and send target: {id, expectedUpdatedAt: updatedAt}. Send changed settings or the full definition. Null clears a setting. Omit visibility and position.',
+      'Without prepare_build, call check_view with {draft: ...}; for a legacy web chat put the checked JSON in a retainer-view fence (for edits, name the saved view with view: ID).',
       'Suggesting: when the person asks for ideas rather than one view, suggest; do not draft yet. Call describe_schema and list_views for the object, and look at its records with aggregate_records and query_records: which fields are filled and how the records group. Answer with up to five ideas, each a short name, one line on what it lists, and why it fits, citing what you saw ("120 of 150 deals have a stage"). Skip ideas the data cannot support and near copies of existing views. Fewer is fine, even none: then say what is missing or which view already does the job. End by asking which one to draft.',
       'If a request does not say which object it means, ask one short question before drafting.',
     ].join('\n'),
@@ -592,7 +589,7 @@ export const GUIDES = {
   dashboards: {
     title: 'Build live dashboards',
     description:
-      'Write and check live OpenUI Lang dashboards, or suggest dashboards worth building. Only Retainer’s web app renders them.',
+      'Build live OpenUI Lang dashboards or suggest dashboards worth building. Retainer renders the prepared preview.',
     text: dashboardGuide,
     promptIntro: 'Help me draft a live dashboard from my workspace records.',
   },
@@ -605,6 +602,21 @@ export const GUIDES = {
     promptIntro: 'Log to Retainer what this chat taught you about our customers and work.',
   },
 } as const;
+
+const BUILD_WORKFLOW = [
+  '## Shared build workflow',
+  'If prepare_build is available, read this guide and inspect the current schema and relevant records. For ideas alone, stop before preparing a draft or running a dry run.',
+  'Before refining a prepared draft, call get_build_status. If pending, prepare another revision with revisesDraftId and the same target. If kept, read the saved item and prepare an edit using its exact current revision. Check whether the request still applies if the item moved after the keep. If you cannot read the receipt or saved item, clarify before creating another copy. For an expired draft, prepare it again.',
+  'Call prepare_build with feature, definition, and target only for an edit. Fix blocking problems and prepare again. Report preview warnings and limitations.',
+  'In a Retainer web chat, a successful prepare_build result renders the preview card. Reply briefly without a draft fence. In another client, present the returned Preview in Retainer link or path with a short description and limitations.',
+  'The person keeps the draft in Retainer. Routine proposals require admin approval.',
+].join('\n');
+
+export function guideText(name: keyof typeof GUIDES) {
+  return name === 'dashboards' || name === 'views'
+    ? `${BUILD_WORKFLOW}\n\n${GUIDES[name].text}`
+    : GUIDES[name].text;
+}
 
 type GuideName = keyof typeof GUIDES;
 

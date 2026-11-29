@@ -1,4 +1,3 @@
-import { RetainerApiError } from '@retainer/sdk';
 import { type SavedDashboard, sameActor, type UpdateDashboard } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
@@ -18,10 +17,8 @@ import {
   RelativeTime,
 } from '../../ui/index.js';
 import { Menu, MenuAction } from '../../ui/menu.js';
-import { type BlockHistory, extendMessageBlockHistory } from '../agent/chat-blocks.js';
 import { canStart } from '../agent/chats-search.js';
-import { firstMessages, newChat } from '../agent/first-message.js';
-import { agentKey, type ChatMessage } from '../agent/model.js';
+import { newChat } from '../agent/first-message.js';
 import { failedToLoad, QueryError } from '../state.js';
 import { dashboardKey } from './keys.js';
 
@@ -109,7 +106,8 @@ function firstDashboardMessage(dashboard: SavedDashboard) {
     issues
       ? `Fix my dashboard "${dashboard.name}". These queries need attention:\n${issues}`
       : `I'd like to change my dashboard "${dashboard.name}". Use this saved program as the starting point and ask me what to change.`,
-    `${fence}openui-lang\n${dashboard.program}\n${fence}`,
+    `Saved dashboard ID: ${dashboard.id}. Revision (expectedUpdatedAt): ${dashboard.updatedAt}.`,
+    `${fence}text\n${dashboard.program}\n${fence}`,
   ].join('\n\n');
 }
 
@@ -131,36 +129,13 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
       // The detail cache can still contain a program read before a schema rename.
       const current = await api.dashboard(dashboard.id);
       client.setQueryData(detail, current);
-      if (current.chatId && !current.issues.length) {
-        try {
-          const [chat, { matchesDashboardHistory }] = await Promise.all([
-            api.agentChat(current.chatId),
-            import('./program.js'),
-          ]);
-          // The chat page reads this instead of downloading the chat again.
-          client.setQueryData([...agentKey(session.workspace.id), 'chat', chat.id], chat);
-          const history = (chat.messages as ChatMessage[]).reduce<BlockHistory>(
-            (blocks, message) => extendMessageBlockHistory(blocks, message),
-            {},
-          );
-          if (!matchesDashboardHistory(history['openui-lang'] ?? [], current.program))
-            firstMessages.set(chat.id, firstDashboardMessage(current));
-          return { chatId: chat.id, current };
-        } catch (error) {
-          if (!(error instanceof RetainerApiError) || error.status !== 404) throw error;
-        }
-      }
       const chat = await newChat(firstDashboardMessage(current));
       return { chatId: chat.id, current };
     },
-    onSuccess: ({ chatId, current }) => {
+    onSuccess: ({ chatId }) => {
       void navigate({
         to: '/chat/$id',
         params: { id: chatId },
-        search: {
-          dashboard: current.id,
-          dashboardRevision: current.updatedAt,
-        },
       });
     },
   });
@@ -205,6 +180,13 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
           >
             {dashboard.issues.length ? 'Fix with the agent' : 'Edit with the agent'}
           </Button>
+          {dashboard.chatId && (
+            <Button asChild variant="outline" size="small">
+              <Link to="/chat/$id" params={{ id: dashboard.chatId }}>
+                Source chat
+              </Link>
+            </Button>
+          )}
           {editable ? (
             <Menu
               label="Dashboard actions"

@@ -1,6 +1,6 @@
 import type { AgentBriefing } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { GUIDE_NAMES, GUIDES } from '../../src/mcp/guides.js';
+import { GUIDE_NAMES, GUIDES, guideText } from '../../src/mcp/guides.js';
 import { INSTRUCTIONS } from '../../src/mcp/instructions.js';
 import { type McpTestClient, startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -56,7 +56,7 @@ describe('GET /v1/agent-briefing', () => {
       GUIDE_NAMES.map((name) => ({
         name,
         description: GUIDES[name].description,
-        markdown: GUIDES[name].text,
+        markdown: guideText(name),
       })),
     );
     // Each guide is what get_guide serves.

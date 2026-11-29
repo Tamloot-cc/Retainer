@@ -45,17 +45,29 @@ export const extensionToolName = (tool: string) => `${EXTENSION_PREFIX}${tool}`;
  * tool is called, never by removing it, so the tools block never changes.
  * Extension `write` and `send` tools aren't offered in v1 (D9).
  */
+export const pinsBuilds = (tools: readonly { name: string }[]) =>
+  tools.some((tool) => tool.name === 'prepare_build');
+
+export const WEB_BUILD_TOOLS = [
+  'prepare_build',
+  'get_build_status',
+  'list_dashboards',
+  'get_dashboard',
+] as const;
+
 export async function pinnedTools(
   tx: Tx,
   caller: Caller,
   host: RetainerToolHost,
   catalog: RuntimeCatalog | undefined,
   routines = false,
+  web = false,
 ): Promise<{ tools: PinnedTool[]; extensionTools: Record<string, ExtensionToolRef> }> {
-  const retainer = await host.list(
-    caller,
-    routines ? [...RETAINER_TOOL_NAMES, ...RETAINER_ROUTINE_TOOL_NAMES] : RETAINER_TOOL_NAMES,
-  );
+  const retainer = await host.list(caller, [
+    ...RETAINER_TOOL_NAMES,
+    ...(routines ? RETAINER_ROUTINE_TOOL_NAMES : []),
+    ...(web ? WEB_BUILD_TOOLS : []),
+  ]);
   const tools: PinnedTool[] = retainer.map((tool) => ({
     kind: 'retainer',
     name: tool.name,

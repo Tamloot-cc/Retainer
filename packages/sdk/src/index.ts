@@ -162,6 +162,35 @@ const isFailedChange = (body: unknown) =>
 /** Correlates a successful keep with a draft rendered in this chat. */
 export type BuildContext = { chatId: string; draftKey: string };
 
+export type FeatureBuildKind = 'dashboard' | 'view' | 'routine';
+export type FeatureBuildAction = 'pin' | 'save_view' | 'update' | 'save_as_new' | 'propose';
+export type FeatureBuildReceipt = {
+  draftId: string;
+  action: FeatureBuildAction;
+  savedId?: string;
+  revision?: string;
+  keptAt: string;
+};
+export type FeatureBuildProblem = { path?: string; statement?: string; message: string };
+export type FeatureBuildReview = {
+  feature: FeatureBuildKind;
+  draftId: string;
+  title: string;
+  expiresAt: string;
+  status: 'pending' | 'kept' | 'expired';
+  receipt?: FeatureBuildReceipt;
+  target?: { name?: string; visibility?: 'workspace' | 'private'; stale: boolean } | null;
+  actions?: FeatureBuildAction[];
+  problems?: FeatureBuildProblem[];
+  warnings?: FeatureBuildProblem[];
+  program?: string;
+  view?: {
+    preview: SavedView;
+    count?: number;
+    groups?: Extract<ViewCheckResult, { ok: true }>['groups'];
+  };
+};
+
 export class RetainerClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -352,6 +381,14 @@ export class RetainerClient {
   }
   view(id: string, signal?: AbortSignal) {
     return this.get<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {}, signal);
+  }
+  featureBuild(draftId: string, signal?: AbortSignal) {
+    return this.get<FeatureBuildReview>(`/v1/builds/${encodeURIComponent(draftId)}`, {}, signal);
+  }
+  keepFeatureBuild(draftId: string, action: FeatureBuildAction) {
+    return this.post<FeatureBuildReceipt>(`/v1/builds/${encodeURIComponent(draftId)}/keep`, {
+      action,
+    });
   }
   checkView(draft: unknown, object?: string, signal?: AbortSignal) {
     return this.post<ViewCheckResult>(
@@ -1547,6 +1584,7 @@ export type AgentChat = {
   status?: string;
 };
 export type AgentChatDetail = {
+  preparedBuilds?: boolean;
   id: string;
   title: string | null;
   running: boolean;

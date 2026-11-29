@@ -2,8 +2,27 @@ import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
 
-const draftText = (draft: object) =>
-  `Here’s the view.\n\n\`\`\`retainer-view\n${JSON.stringify(draft)}\n\`\`\``;
+function prepareView(
+  retainer: { anthropic?: import('../../agent/test/fake-anthropic.js').FakeAnthropic | undefined },
+  definition: object,
+  target?: { id: string; expectedUpdatedAt: string },
+) {
+  retainer.anthropic?.enqueue({
+    blocks: [
+      {
+        type: 'tool_use',
+        id: 'toolu_prepare_view',
+        name: 'prepare_build',
+        input: { feature: 'view', definition, ...(target ? { target } : {}) },
+      },
+    ],
+    stopReason: 'tool_use',
+  });
+  retainer.anthropic?.enqueue({
+    blocks: [{ type: 'text', text: 'The view is ready for review.' }],
+    stopReason: 'end_turn',
+  });
+}
 const groupedDraft = {
   object: 'deal',
   kind: 'table',
@@ -17,20 +36,14 @@ const groupedDraft = {
 test.describe('views built in chat', () => {
   test.use({ agentFixture: true, workspaceTemplate: 'sales' });
 
-  test('opens a checked draft unsaved, removes a setting and keeps it private', async ({
-    page,
-    retainer,
-  }) => {
+  test('opens a prepared draft unsaved and keeps it private', async ({ page, retainer }) => {
     await retainer.request('/objects/deal/records', {
       values: { name: 'Proposal one', stage: 'proposal' },
     });
     await retainer.request('/objects/deal/records', {
       values: { name: 'Closed deal', stage: 'won' },
     });
-    retainer.anthropic?.enqueue({
-      blocks: [{ type: 'text', text: draftText(groupedDraft) }],
-      stopReason: 'end_turn',
-    });
+    prepareView(retainer, groupedDraft);
     await signIn(page, retainer.url, retainer.keys.user);
     await page.getByRole('link', { name: 'Chat', exact: true }).click();
     await page.getByRole('textbox', { name: 'Message' }).fill('Draft my proposal review.');
@@ -40,23 +53,20 @@ test.describe('views built in chat', () => {
     await expect(page.getByLabel('View settings')).toContainText(
       'Stage is Proposal or Stage is Qualified',
     );
-    await page.getByRole('button', { name: 'Open', exact: true }).click();
-    await expect(page).toHaveURL(/draft=/);
+    await page.getByRole('link', { name: 'Open', exact: true }).click();
+    await expect(page).toHaveURL(/build=/);
     await expect(page.getByRole('link', { name: 'Proposal one', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Closed deal', exact: true })).toHaveCount(0);
     expect(
       (await retainer.request('/objects/deal/views', undefined, retainer.keys.user)).views,
     ).toEqual([]);
 
-    await page
-      .getByRole('button', { name: /Remove .*Stage is Proposal or Stage is Qualified/ })
-      .click();
-    await expect(page.getByRole('link', { name: 'Closed deal', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Review and save this view' }).click();
     await page.getByRole('button', { name: 'Save view', exact: true }).click();
-    await expect(page).toHaveURL(/view=/);
+    await expect(page.getByRole('link', { name: 'Open saved view' })).toBeVisible();
     const kept = await retainer.request('/objects/deal/views', undefined, retainer.keys.user);
     expect(kept.views).toMatchObject([
-      { name: 'Proposal review', visibility: 'private', filter: null },
+      { name: 'Proposal review', visibility: 'private', filter: groupedDraft.filter },
     ]);
   });
 
@@ -73,10 +83,7 @@ test.describe('views built in chat', () => {
       description: 'A working list of deals.',
       sort: [{ field: 'name', direction: 'asc' }],
     };
-    retainer.anthropic?.enqueue({
-      blocks: [{ type: 'text', text: draftText(draft) }],
-      stopReason: 'end_turn',
-    });
+    prepareView(retainer, draft);
     await signIn(page, retainer.url, retainer.keys.user);
     await page.getByRole('link', { name: 'Chat', exact: true }).click();
     await page.getByRole('textbox', { name: 'Message' }).fill('Draft a list of deals.');
@@ -97,16 +104,13 @@ test.describe('views built in chat', () => {
     page,
     retainer,
   }) => {
-    retainer.anthropic?.enqueue({
-      blocks: [{ type: 'text', text: draftText({ ...groupedDraft, groupBy: 'nonexistent' }) }],
-      stopReason: 'end_turn',
-    });
+    prepareView(retainer, { ...groupedDraft, groupBy: 'nonexistent' });
     await signIn(page, retainer.url, retainer.keys.user);
     await page.getByRole('link', { name: 'Chat', exact: true }).click();
     await page.getByRole('textbox', { name: 'Message' }).fill('Show my proposed view.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(page.getByText(/unknown field "nonexistent"/)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0);
+    await expect(page.getByText('The view is ready for review.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Save view', exact: true })).toHaveCount(0);
   });
 
@@ -120,15 +124,12 @@ test.describe('views built in chat', () => {
       },
       retainer.keys.user,
     );
-    retainer.anthropic?.enqueue({
-      blocks: [{ type: 'text', text: draftText({ view: kept.id, groupBy: 'stage' }) }],
-      stopReason: 'end_turn',
-    });
+    prepareView(retainer, { groupBy: 'stage' }, { id: kept.id, expectedUpdatedAt: kept.updatedAt });
     await signIn(page, retainer.url, retainer.keys.user);
     await page.goto(`${retainer.url}/app/o/deal?view=${kept.id}`);
     await page.getByRole('button', { name: 'View: Pipeline review' }).click();
     await page.getByRole('menuitem', { name: 'Edit with the agent' }).click();
-    await expect(page.getByLabel('You')).toContainText(`"view": "${kept.id}"`);
+    await expect(page.getByLabel('You')).toContainText(`"id": "${kept.id}"`);
     await page.getByRole('button', { name: 'Update “Pipeline review”' }).click();
     await expect
       .poll(

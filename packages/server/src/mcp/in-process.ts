@@ -1,4 +1,5 @@
 import { type AuthInfo, createMcpHandler } from '@modelcontextprotocol/server';
+import type { BuildSurface } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
@@ -14,6 +15,8 @@ export type InProcessMcpOptions = {
   fileQuota?: number | undefined;
   routines?: RoutineConfig | undefined;
   publicOrigin?: string | undefined;
+  buildSurface?: BuildSurface | undefined;
+  accounts?: boolean | undefined;
 };
 
 /**
