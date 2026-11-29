@@ -843,7 +843,8 @@ and with that the approvals `agent.md` §6.4 deferred.
 
 ## 15. Delivery and tests
 
-One PR if it stays reviewable, otherwise two in this order:
+One PR. Nothing here is useful alone: without the card nobody can start
+an enrollment, and without the inbox tab nobody can answer one. It holds:
 
 1. **Server, SDK and runner.** The trigger kind and manifest checks, the
    tables, the start, the timer scan, event matching, the five effects, the
@@ -876,7 +877,7 @@ answers its question in the inbox and stops it from the routine's page.
 The change touches routines, so `pnpm test:docker` runs before the push
 (`CLAUDE.md`).
 
-**The state machine.** Before the server PR merges, the enrollment's
+**The state machine.** Before the PR merges, the enrollment's
 status joins `docs/tla/routines/`, by the method of the
 `state-machine-audit` skill: a transition table from the code, the matrix
 of §10.4 with file and line, and a TLC model of the start, the four
