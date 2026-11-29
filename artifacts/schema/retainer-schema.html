@@ -221,13 +221,13 @@ svg .bar-alt { fill: var(--ws-line); }
 <main>
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
     <span class="eyebrow">Retainer · schema design</span>
-    <h1>Retainer schema: today and proposed</h1>
-    <p class="lead">Today every workspace is expected to have four built-in objects, and Retainer's own features and every extension find them by fixed IDs. The accepted design removes them: the workspace's schema is its own, core gives no field a special meaning, and each extension gets an approved plan of where its data goes.</p>
+    <h1>Retainer schema: no built-in objects</h1>
+    <p class="lead">Retainer used to expect four built-in objects in every workspace, and its own features and every extension found them by fixed IDs. That is gone. The workspace's schema is its own, core gives no field a special meaning, and each extension writes through an approved plan of where its data goes.</p>
     <div class="status">
       <span>Spec <b>docs/specs/no-built-in-objects.md</b></span>
-      <span>Status <b>accepted, 2026-11-22</b></span>
+      <span>Status <b>shipped in #154 and #157</b></span>
       <span>Reviewed <b>5 rounds, Claude Code + Codex</b></span>
-      <span>Built <b>not yet</b></span>
+      <span>Updated <b>2026-11-29, main def9d875</b></span>
     </div>
     <nav class="map" aria-label="Sections">
       <a href="#picture">1. Big picture</a>
@@ -239,7 +239,7 @@ svg .bar-alt { fill: var(--ws-line); }
       <a href="#review" class="sub">7. Install review</a>
       <a href="#plan" class="sub">8. The plan over time</a>
       <a href="#runtime" class="sub">9. At run time</a>
-      <a href="#delivery">10. Delivery</a>
+      <a href="#delivery">10. How it shipped</a>
       <a href="#history">11. How it was reviewed</a>
     </nav>
   </header>
@@ -248,17 +248,17 @@ svg .bar-alt { fill: var(--ws-line); }
   <section id="picture">
     <span class="eyebrow">1 · Big picture</span>
     <h2>Who decides the schema</h2>
-    <p class="prose">Today, Retainer assumes four objects exist. In the proposal, the agent designs the schema, and Retainer and its extensions adapt to it.</p>
+    <p class="prose">Before #157, Retainer assumed four objects existed. Now the agent designs the schema, and Retainer and its extensions adapt to it.</p>
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 400" role="img" aria-label="Today: Retainer core and extensions find Person, Company, Task and Conversation by fixed IDs; agent-made objects sit beside them. Proposed: the workspace has only its own objects; core lists linked records in any object, and each extension writes through an installation plan the admin approved.">
+      <svg viewBox="0 0 960 400" role="img" aria-label="Before: Retainer core and extensions found Person, Company, Task and Conversation by fixed IDs; agent-made objects sat beside them. Now: the workspace has only its own objects; core lists linked records in any object, and each extension writes through an installation plan the admin approved.">
         <defs>
           <marker id="h1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="h1f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-fixed"/></marker>
           <marker id="h1p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-plan"/></marker>
         </defs>
-        <text x="16" y="24" class="zlabel">TODAY</text>
-        <text x="500" y="24" class="zlabel">PROPOSED</text>
+        <text x="16" y="24" class="zlabel">BEFORE</text>
+        <text x="500" y="24" class="zlabel">NOW</text>
         <line x1="478" y1="10" x2="478" y2="392" class="life"/>
 
         <!-- today -->
@@ -299,7 +299,7 @@ svg .bar-alt { fill: var(--ws-line); }
         <line x1="380" y1="100" x2="395" y2="184" class="arrow-fixed" marker-end="url(#h1f)"/>
         <text x="148" y="134" class="small">find by fixed ID</text>
 
-        <!-- proposed -->
+        <!-- now -->
         <rect x="500" y="40" width="200" height="58" rx="8" class="b-trusted"/>
         <text x="600" y="64" text-anchor="middle">Retainer core</text>
         <text x="600" y="82" text-anchor="middle" class="small">no object has a special meaning</text>
@@ -348,19 +348,19 @@ svg .bar-alt { fill: var(--ws-line); }
 
     <div class="two">
       <div class="panel today">
-        <span class="tag">Today</span>
+        <span class="tag">Before</span>
         <ul class="ticks dot">
           <li><span>Four built-ins with fixed IDs, protected in every seeded workspace</span></li>
-          <li><span>Hosted workspaces start "from scratch" without them</span></li>
-          <li><span>Core features and every extension look them up by ID</span></li>
-          <li><span>Templates add to the built-ins, and upgrades keep them in sync</span></li>
+          <li><span>Hosted workspaces started "from scratch" without them</span></li>
+          <li><span>Core features and every extension looked them up by ID</span></li>
+          <li><span>Templates added to the built-ins, and upgrades kept them in sync</span></li>
         </ul>
       </div>
       <div class="panel next">
-        <span class="tag">Proposed</span>
+        <span class="tag">Now</span>
         <ul class="ticks dot">
-          <li><span>No built-ins. The four become a <code>starter</code> template</span></li>
-          <li><span>Core reads structure only: relations, field types. Open tasks become linked records</span></li>
+          <li><span>No built-ins. The four are the <code>starter</code> template</span></li>
+          <li><span>Core reads structure only: relations, field types. Open tasks are now linked records</span></li>
           <li><span>Extensions name nothing; each installation holds a plan</span></li>
           <li><span>A person approves every plan. A model may propose one</span></li>
         </ul>
@@ -372,7 +372,7 @@ svg .bar-alt { fill: var(--ws-line); }
   <section id="why">
     <span class="eyebrow">2 · What broke</span>
     <h2>Installing Tamloot in a workspace designed from scratch</h2>
-    <p class="prose">The Co-Retainer test workspace was designed by its agent. It has a <code>task</code> object, but not <em>the</em> built-in Task.</p>
+    <p class="prose">This is what started the change. The Co-Retainer test workspace was designed by its agent. It had a <code>task</code> object, but not <em>the</em> built-in Task.</p>
     <div class="chain">
       <div class="node w">New hosted workspace<small>no built-ins seeded</small></div>
       <span class="arr">→</span>
@@ -384,7 +384,7 @@ svg .bar-alt { fill: var(--ws-line); }
     </div>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>Also quietly off in that workspace</th><th>Needs</th><th>Code</th></tr></thead>
+        <thead><tr><th>Also quietly off in that workspace</th><th>Needed</th><th>Code, before the change</th></tr></thead>
         <tbody>
           <tr><th>Open tasks in <code>get_context</code></th><td>Task, its status, <code>done</code></td><td><code>retrieval/context.ts:200</code></td></tr>
           <tr><th>Open-task count on the record page</th><td>Task, its status</td><td><code>reads/records.ts:151</code></td></tr>
@@ -422,21 +422,21 @@ svg .bar-alt { fill: var(--ws-line); }
     <ol class="track">
       <li class="z-ws">
         <span class="n">1 · section 4</span>
-        <h3>Built-ins become a template</h3>
+        <h3>Built-ins became a template</h3>
         <p>New workspaces start empty. <code>starter</code> holds Person, Company, Task, Conversation as ordinary objects, applied once, only to an empty workspace.</p>
-        <span class="chip pr2">PR 2</span>
+        <span class="chip pr2">#157</span>
       </li>
       <li class="z-t">
         <span class="n">2 · section 5</span>
-        <h3>Open tasks become linked records</h3>
+        <h3>Open tasks became linked records</h3>
         <p>Every record linked to this one, in any object, with its select values. The agent decides what's open.</p>
-        <span class="chip pr1">PR 1</span>
+        <span class="chip pr1">#154</span>
       </li>
       <li class="z-p">
         <span class="n">3 · sections 6 to 9</span>
         <h3>Extensions bind through a plan</h3>
         <p>An extension declares what it reads and writes in its own words. Each installation holds an approved plan of where that goes.</p>
-        <span class="chip pr2">PR 2</span>
+        <span class="chip pr2">#157</span>
       </li>
     </ol>
   </section>
@@ -445,7 +445,7 @@ svg .bar-alt { fill: var(--ws-line); }
   <section id="workspace">
     <span class="eyebrow">4 · Layer: workspaces and templates</span>
     <h2>A template is a one-time copy onto an empty workspace</h2>
-    <p class="prose">After that, the schema belongs to the workspace. Releases never change it, and templates become designs an agent can borrow from.</p>
+    <p class="prose">After that, the schema belongs to the workspace. Releases never change it, and templates are designs an agent can borrow from. There are six: <code>starter</code>, and <code>sales</code>, <code>services</code>, <code>clinic</code>, <code>real_estate</code> and <code>recruiting</code>, which each extend Starter. Hosted sign-up offers a template when the workspace is created.</p>
     <div class="figure">
       <div class="scroll">
       <svg viewBox="0 0 960 250" role="img" aria-label="A new workspace has only hidden types. Either a person chooses a template at creation, applied on the trusted path, or an agent's apply_template becomes a proposal an admin approves, re-checked for emptiness at approval. Or the agent designs from scratch. Afterwards the schema is the workspace's own; only approved changes alter it, and upgrades touch hidden types only.">
@@ -485,7 +485,7 @@ svg .bar-alt { fill: var(--ws-line); }
     </div>
     <div class="tablewrap">
       <table>
-        <thead><tr><th></th><th>Today</th><th>Proposed</th></tr></thead>
+        <thead><tr><th></th><th>Before</th><th>Now</th></tr></thead>
         <tbody>
           <tr><th>New workspace</th><td class="was">Self-host: built-ins seeded. Hosted: "from scratch"</td><td class="now">Always empty apart from hidden types</td></tr>
           <tr><th>Person, Company, Task, Conversation</th><td class="was">Built in, protected, fixed IDs</td><td class="now">The <code>starter</code> template: ordinary objects</td></tr>
@@ -502,7 +502,7 @@ svg .bar-alt { fill: var(--ws-line); }
   <section id="open">
     <span class="eyebrow">5 · Layer: linked records</span>
     <h2>Retainer lists what links to a record. The agent judges it.</h2>
-    <p class="prose">Open tasks needed Retainer to know which object holds tasks and which status means done. Linked records need neither: they list every record that points to this one, or that it points to, in any object, with its select values.</p>
+    <p class="prose">Open tasks, the read this replaced, needed Retainer to know which object holds tasks and which status means done. Linked records need neither: they list every record that points to this one, or that it points to, in any object, with its select values.</p>
 
     <div class="figure">
       <h3>The linked records of Acme</h3>
@@ -521,16 +521,16 @@ svg .bar-alt { fill: var(--ws-line); }
 
     <div class="two">
       <div class="panel today">
-        <span class="tag">Today · open tasks</span>
+        <span class="tag">Before · open tasks</span>
         <ul class="ticks dot">
           <li><span>Only records of the built-in Task</span></li>
-          <li><span>Hides tasks whose status is <code>done</code></span></li>
-          <li><span>Tasks tab shown only when the built-in Task exists</span></li>
-          <li><span>Records linking to Acme that aren't tasks are missing from <code>get_context</code></span></li>
+          <li><span>Hid tasks whose status was <code>done</code></span></li>
+          <li><span>Tasks tab shown only when the built-in Task existed</span></li>
+          <li><span>Records linking to Acme that weren't tasks were missing from <code>get_context</code></span></li>
         </ul>
       </div>
       <div class="panel next">
-        <span class="tag">Proposed · linked records</span>
+        <span class="tag">Now · linked records</span>
         <ul class="ticks dot">
           <li><span>Any entity object, linked either way</span></li>
           <li><span>Each item shows its select values, done ones included</span></li>
@@ -646,7 +646,7 @@ svg .bar-alt { fill: var(--ws-line); }
     <h3>For each binding, the admin picks one</h3>
     <div class="cards3">
       <div class="dcard"><span class="q">Existing</span><p class="big">Use an object you have</p><p>Same class (entity or event). Hidden types, inverse relations, read-only and event core fields can't be bound.</p></div>
-      <div class="dcard"><span class="q">Create</span><p class="big">Make the suggested one</p><p>An ordinary workspace object, which you can reshape later. If the name is taken: <code>tamlootBooking</code>, "Bookings (Tamloot)".</p></div>
+      <div class="dcard"><span class="q">Create</span><p class="big">Make the suggested one</p><p>An ordinary workspace object, which you can reshape later. If the name is taken, the extension's name goes in front: <code>tamlootMeeting</code>, "Meetings (Tamloot)".</p></div>
       <div class="dcard"><span class="q">Skip</span><p class="big">Leave it out</p><p>Optional bindings only. Whatever uses it stays off, for example Tamloot's tasks.</p></div>
     </div>
 
@@ -655,22 +655,22 @@ svg .bar-alt { fill: var(--ws-line); }
         <h3><code>owned</code>: structure only the extension defines</h3>
         <p class="sub">Always created by the extension, as an installation contribution, never bound to something you already have. It says nothing about who may write values.</p>
         <ul class="ticks dot">
-          <li><span>Booking's <code>booking</code> object</span></li>
           <li><span>Last contact's <code>lastContact</code> fields, which a person can still correct</span></li>
+          <li><span>Booking's <code>booking</code> object, once Booking is built (it is still a proposal)</span></li>
         </ul>
       </div>
       <div class="panel">
-        <h3>How the six extensions declare it</h3>
+        <h3>How the five shipped extensions declare it</h3>
         <ul class="ticks dot">
           <li><span><b>Tamloot</b>: meeting, task (optional), person</span></li>
           <li><span><b>Granola</b>: meeting (url, medium, transcript), person</span></li>
           <li><span><b>Gmail</b>: email (medium = email), person, match only</span></li>
-          <li><span><b>Enrichment</b>: company, domain as lookup, outputs as fields</span></li>
+          <li><span><b>Exa Enrichment</b> (<code>exa-enrichment</code>): company, domain as lookup; person (optional); details as fields</span></li>
           <li><span><b>Last contact</b>: contact (read, any number of event types), person and company</span></li>
-          <li><span><b>Booking</b>: owned booking object, person as a read-only relation target</span></li>
         </ul>
       </div>
     </div>
+    <p class="note">Every binding field, and every object and field a binding creates, needs a description (#189). The configure model reads them to pick destinations, and created ones become part of the workspace schema. A release published before this rule keeps running where it is installed, but nothing new is planned from it (<code>release_retired</code>).</p>
   </section>
 
   <!-- 7 -->
@@ -748,6 +748,7 @@ svg .bar-alt { fill: var(--ws-line); }
       <dt>3 · History stays</dt><dd>A re-plan never moves imported data (below).</dd>
       <dt>4 · Uninstall</dt><dd>Releases everything. A reinstall proposes surviving destinations again and creates replacements for deleted owned parts.</dd>
     </div>
+    <p class="note">Upgrades: when the approved destinations still fit the new release, the upgrade review keeps them, so the admin doesn't choose them again (#209). Each installation also says whether an upgrade is available, and whether it will run on its own (<code>automatic</code>) or needs an admin (<code>needs_approval</code>) (#237).</p>
 
     <div class="figure">
       <h3>Rule 3: re-planning Tamloot's meetings from <code>meeting</code> to <code>call</code></h3>
@@ -853,25 +854,25 @@ svg .bar-alt { fill: var(--ws-line); }
 
   <!-- 10 -->
   <section id="delivery">
-    <span class="eyebrow">10 · Delivery</span>
-    <h2>Two PRs. The first stands alone.</h2>
+    <span class="eyebrow">10 · How it shipped</span>
+    <h2>Two PRs, both live. The first stood alone.</h2>
     <div class="two">
       <div class="panel" style="border-top:3px solid var(--accent)">
-        <span class="chip pr1">PR 1 · linked records</span>
+        <span class="chip pr1">#154 · linked records</span>
         <ul class="ticks dot">
-          <li><span>The linked read, on today's schema</span></li>
+          <li><span>The linked read, on the old schema</span></li>
           <li><span><code>linkedRecords</code> in <code>get_context</code>, replacing <code>openTasks</code></span></li>
           <li><span>The Linked tab on every entity record</span></li>
           <li><span>No migration needed</span></li>
         </ul>
       </div>
       <div class="panel" style="border-top:3px solid var(--plan)">
-        <span class="chip pr2">PR 2 · no built-ins and bindings</span>
+        <span class="chip pr2">#157 · no built-ins and bindings</span>
         <ul class="ticks dot">
           <li><span>No seed, <code>starter</code>, one-time templates, protection cleared</span></li>
           <li><span>Shared constants and <code>baseObject</code> removed with their last users</span></li>
           <li><span>Bindings, the plan, the bindings endpoint, install review, re-plans</span></li>
-          <li><span>All six extensions moved over; existing installations bound by migration</span></li>
+          <li><span>Five extensions moved over; the Booking contract dropped, as Booking isn't built yet. Existing installations bound by migration</span></li>
           <li><span>Rebuilt bundles and the hosted release steps</span></li>
         </ul>
       </div>

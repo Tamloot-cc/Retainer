@@ -186,15 +186,15 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
   <header class="prose" style="display:flex;flex-direction:column;gap:14px">
     <span class="eyebrow">Retainer · extension platform</span>
     <h1>Retainer extensions</h1>
-    <p class="lead">The two types of extension, then how hosted ones run in a sandbox, call a model through Retainer's proxy, publish tools that others call, and will later hand tasks to the workspace's own agent.</p>
+    <p class="lead">The two types of extension, then how hosted ones run in a sandbox, call a model through Retainer's proxy, publish tools that others call, and hand tasks to the workspace's own agent.</p>
     <nav class="map" aria-label="Sections">
       <a href="#types">1. Types</a>
       <a href="#big-picture">2. Hosted: big picture</a>
       <a href="#install">3. Installation</a>
       <a href="#run">4. Runtime</a>
       <a href="#tools">5. Tools</a>
-      <a href="#future">6. Future goal</a>
-      <a href="#path">7. Today → future</a>
+      <a href="#future">6. Workspace agent</a>
+      <a href="#path">7. Built → next</a>
     </nav>
   </header>
 
@@ -303,10 +303,10 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <h3>What starts hosted code: the trigger</h3>
     <div class="rules">
       <div class="rule"><span class="mono">LIFECYCLE</span><h3>Setting it up</h3><p><code>configure</code>, <code>install</code>, <code>uninstall</code>, and for member accounts <code>connect</code>, <code>disconnect</code>. Section 3.</p></div>
-      <div class="rule"><span class="mono">WORK</span><h3>Doing its job</h3><p><code>schedule</code> on a timer, <code>change</code> when a record changes, <code>job</code> queued by the extension, <code>route</code> for a provider's webhook.</p></div>
-      <div class="rule"><span class="mono">CALLED BY OTHERS</span><h3>Tools</h3><p><code>tool</code>: a routine, a person's button or later an agent calls it and gets data back. Section 5.</p></div>
+      <div class="rule"><span class="mono">WORK</span><h3>Doing its job</h3><p><code>schedule</code> on a timer, <code>change</code> when a record changes, <code>job</code> queued by the extension, <code>route</code> for a provider's webhook, <code>recordButton</code> when a person presses a button on a record.</p></div>
+      <div class="rule"><span class="mono">CALLED BY OTHERS</span><h3>Tools</h3><p><code>tool</code>: a routine, or the workspace agent (read tools only), calls it and gets data back. Section 5.</p></div>
     </div>
-    <p class="note">Any function can also declare <code>uses: ['model']</code> to call a model through Retainer's proxy (section 4). Routines and agents are not extensions: a routine is the workspace's own code, and an agent connects through MCP or an API key.</p>
+    <p class="note">Any function can also declare <code>uses: ['model']</code> to call a model through Retainer's proxy (section 4), or <code>uses: ['agent']</code> to hand a task to the workspace agent (section 6). Routines and agents are not extensions: a routine is the workspace's own code, and an agent connects through MCP or an API key.</p>
 
     <div class="tablewrap">
       <table>
@@ -315,12 +315,21 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
           <tr><th>Gmail</th><td>hosted</td><td>member</td><td><code>connect</code> <code>disconnect</code> <code>schedule</code> (every 5 min) <code>job</code> (one per email)</td></tr>
           <tr><th>Tamloot</th><td>hosted</td><td>member</td><td><code>connect</code> <code>disconnect</code> <code>schedule</code> <code>job</code></td></tr>
           <tr><th>Granola</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>uninstall</code> <code>schedule</code> <code>job</code> <code>route</code> (webhook)</td></tr>
-          <tr><th>Company enrichment</th><td>hosted</td><td>workspace</td><td><code>configure</code> <code>install</code> <code>change</code> <code>job</code>, with the model</td></tr>
+          <tr><th>Exa enrichment (companies and people)</th><td>hosted</td><td>workspace</td><td><code>configure</code> <code>install</code> <code>change</code> <code>job</code>, and two <code>recordButton</code> functions labelled "Enrich now", one for companies and one for people. All but <code>install</code> use the model</td></tr>
           <tr><th>Last contact</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>schedule</code> <code>change</code> <code>job</code></td></tr>
           <tr><th>Booking (planned)</th><td>standalone + functions</td><td>workspace</td><td><code>tool</code>: <code>booking_find_slots</code> <code>booking_get</code> <code>booking_create</code> <code>booking_move</code> <code>booking_cancel</code></td></tr>
         </tbody>
       </table>
     </div>
+
+    <h3>Record buttons</h3>
+    <dl class="spec">
+      <dt>Who</dt><dd>Hosted extensions with a <code>workspace</code> connection only. The button names a binding, such as <code>company</code>, and a label, such as "Enrich now".</dd>
+      <dt>Where</dt><dd>On the record sheet and the full record page, when the release is active, its connection works and the record's object is that binding's approved destination. A skipped destination shows no button.</dd>
+      <dt>Input</dt><dd><code>{ recordId }</code> and nothing else (<code>recordButtonInputSchema</code>). The server checks the record is live and in the destination, and the worker checks again before the run starts.</dd>
+      <dt>Presses</dt><dd>Anyone with workspace write access. Presses on the same record share one run; a press after that run ends starts a new one.</dd>
+      <dt>Endpoints</dt><dd><code>GET /v1/extensions/record-buttons?object=company</code> lists buttons, <code>POST /v1/extensions/:id/record-buttons/:functionId</code> queues a run, <code>GET /v1/extensions/:id/record-button-runs/:run</code> reads its status.</dd>
+    </dl>
 
     <h3>What this means for Booking and routines</h3>
     <div class="chain" aria-label="Booking to routine works; routine to Booking does not yet">
@@ -479,7 +488,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <h3>Edge cases</h3>
         <ul class="ticks dot">
           <li><span>No <code>configure</code> in the release: approvals 1 and 2 merge into one.</span></li>
-          <li><span>Enrichment's <code>configure</code>: checks the Exa key, samples the 20 latest companies, asks the model for a field (or Create / Skip) per output. Falls back to name and type matching.</span></li>
+          <li><span>Enrichment's <code>configure</code>: checks the Exa key, then asks the model where companies and people go and which field gets each detail (or Create / Skip), using sample values. Without a model, it matches company fields by API name and type.</span></li>
           <li><span>Suggestions pass <code>resolveMapping</code> before the form shows them.</span></li>
           <li><span>Admin can Skip suggestions or Continue later. The card shows "Waiting for your review".</span></li>
           <li><span>Unfinished after 14 days: cancelled, secrets deleted. Suggesting again doesn't reset the clock.</span></li>
@@ -528,12 +537,12 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="dcard">
         <span class="q">Code only</span>
         <span class="pill auto">Automatic</span>
-        <p><code>install</code> runs. Nothing to review.</p>
+        <p>Applied within about a minute; <code>install</code> runs again. The card says "Upgrading to X…" with no button.</p>
       </div>
       <div class="dcard">
         <span class="q">New output or setting</span>
         <span class="pill held">Held for admin</span>
-        <p><code>configure</code> runs with the access already approved.</p>
+        <p>The card offers "Upgrade to X" and says why. <code>configure</code> runs with the access already approved.</p>
       </div>
       <div class="dcard">
         <span class="q">More access</span>
@@ -542,7 +551,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       </div>
     </div>
     <div class="chain" aria-label="Held upgrade flow">
-      <div class="node t">Update available<small>card on the extension</small></div>
+      <div class="node t">Upgrade to X<small>card on the extension, with the reason it waits</small></div>
       <span class="arr">→</span>
       <div class="node t">Approve access<small>skipped with a valid saved approval</small></div>
       <span class="arr">→</span>
@@ -552,6 +561,11 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <span class="arr">→</span>
       <div class="node e">install + backfill<small>fills empty mapped fields, never overwrites</small></div>
     </div>
+    <ul class="ticks dot" style="font-size:0.88rem">
+      <li><span>The server sends <code>availableUpgrade</code> with each installation: version, digest, <code>mode</code> (<code>automatic</code> or <code>needs_approval</code>) and, when held, a <code>reason</code>. The held reason is stored in <code>upgrade_held_reason</code>.</span></li>
+      <li><span>Reasons: <code>release_changes</code> (the release asks for something different), <code>schema_changes</code>, <code>view_changes</code> or <code>binding_changes</code> (same release, but this workspace has drifted), <code>downgraded</code> (an admin moved back), <code>not_active</code>, <code>previous_release_unavailable</code>, or the code of the error that stopped the upgrade.</span></li>
+      <li><span>Disabled, failed (<code>setup_failed</code>) and uninstalled installations are never upgraded automatically.</span></li>
+    </ul>
     <p class="note">While held, runs stay on the current release; old releases stay deployed as immutable Lambda versions (snapshots on Compose). A bug fix bundled with a contract change waits too, so ship urgent fixes as their own code-only release.</p>
   </section>
 
@@ -563,7 +577,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
 
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 500" role="img" aria-label="Sequence of an enrichment run: the function reads from Retainer, searches Exa by name and domain, asks the model through Retainer's proxy, and writes the result with a confidence.">
+      <svg viewBox="0 0 960 500" role="img" aria-label="Sequence of a company enrichment run: the function reads from Retainer, searches Exa by name and domain, asks the model through Retainer's proxy, and writes the result with a confidence.">
         <defs>
           <marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="ah4k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-key"/></marker>
@@ -586,7 +600,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <line x1="242" y1="136" x2="408" y2="136" class="arrow" marker-end="url(#ah4)"/>
         <text x="250" y="128" class="small">read record, mapping</text>
         <path d="M242,176 C400,160 600,160 738,176" class="arrow" marker-end="url(#ah4)"/>
-        <text x="440" y="158" class="small">search name + domain: 5 results</text>
+        <text x="420" y="158" class="small">company: search name + domain, 5 results</text>
         <line x1="242" y1="222" x2="578" y2="222" class="arrow-key" marker-end="url(#ah4k)"/>
         <text x="250" y="214" class="small">messages.create(…), x-api-key = model token</text>
         <rect x="590" y="236" width="230" height="44" rx="6" class="z-trusted"/>
@@ -605,8 +619,25 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <text x="262" y="471" class="small">The pick comes from the extension's code and prompt. The platform only carries the call.</text>
       </svg>
       </div>
-      <p class="caption">Exactly one result on the record's domain? Enrichment takes it without a model call (<code>matched_shortcut</code>).</p>
+      <p class="caption">A company run. Exactly one result on the record's domain? Enrichment takes it without a model call (<code>matched_shortcut</code>).</p>
     </div>
+
+    <h3>How a person is found</h3>
+    <div class="chain" aria-label="People enrichment flow">
+      <div class="node t">Person record<small>LinkedIn address on it? Exa reads that profile directly, confidence 1</small></div>
+      <span class="arr">→</span>
+      <div class="node o">Two Exa searches, together<small>the name with the rest of the record (email, company, other values), and the name alone</small></div>
+      <span class="arr">→</span>
+      <div class="node e">One clear match?<small>same name and a role at the company: taken without the model (<code>matched_shortcut</code>)</small></div>
+      <span class="arr">→</span>
+      <div class="node k">Model picks a profile<small>never a <code>low</code> pick, and the name must match</small></div>
+      <span class="arr">→</span>
+      <div class="node t">Mapped write<small>fills only empty fields</small></div>
+    </div>
+    <ul class="ticks dot" style="font-size:0.88rem">
+      <li><span>A <code>high</code> pick is accepted. A <code>medium</code> pick is accepted only with a current role at the company, or when a person pressed "Enrich now".</span></li>
+      <li><span>An automatic run needs a company signal: the linked company, or the domain of a work email. A name alone finds namesakes. "Enrich now" runs without one.</span></li>
+    </ul>
 
     <div class="two">
       <div class="panel">
@@ -615,7 +646,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
 
 const anthropic = modelClient(invocation);
 const pick = await anthropic.messages.create({
-  model: 'claude-opus-5-5',
+  model: 'claude-haiku-5-5',
   max_tokens: 4000,
   messages: [{ role: 'user', content: prompt }],
 });</code></pre>
@@ -644,6 +675,7 @@ const pick = await anthropic.messages.create({
           <li><span>Read its own secrets (<code>sdk.extensionSecret</code>)</span></li>
           <li><span>Call the model, if declared and granted</span></li>
           <li><span>Run a full agent loop, each turn through the proxy</span></li>
+          <li><span>Hand a task to the workspace agent, if declared and granted (section 6)</span></li>
           <li><span>Queue child jobs and keep progress in installation KV</span></li>
           <li><span>Return JSON <code>output</code> on success, within the result's 64 KiB (section 5)</span></li>
         </ul>
@@ -681,9 +713,9 @@ const pick = await anthropic.messages.create({
     <dl class="spec">
       <dt>Proxy</dt><dd><code>POST /v1/messages</code>, <code>/v1/messages/count_tokens</code>, <code>GET /v1/models</code>. Allow-listed body fields and betas, ≤ 6 MB (else <code>413</code>), <code>no-store</code>, streamed.</dd>
       <dt>Grant</dt><dd><code>uses: ['model']</code> per function → admin approves → <code>granted_uses</code>. A release that adds a use is held.</dd>
-      <dt>Consent</dt><dd>"This extension sends data from your workspace to Anthropic, which Retainer uses to process it."</dd>
+      <dt>Consent</dt><dd>"When this extension uses a model, it sends the workspace data involved to Anthropic for processing."</dd>
       <dt>Usage</dt><dd><code>ai_usage</code>, kind <code>model</code>: tokens, request ID, <code>partial</code> flag, no content. Admins: Overview tab. Operator: <code>retainer-ops model usage</code>.</dd>
-      <dt>Enrichment</dt><dd><code>configure</code>, <code>enrich</code>, <code>backfill</code> use the model; <code>setup</code> doesn't. <code>claude-opus-5-5</code>, effort low. Failure → <code>no_match_model_*</code> or retry.</dd>
+      <dt>Enrichment</dt><dd><code>configure</code>, both "Enrich now" buttons, and the company and people <code>enrich</code> and <code>backfill</code> functions use the model; <code>setup</code> doesn't. <code>claude-haiku-5-5</code>, effort low. Failure → <code>no_match_model_*</code> or retry.</dd>
       <dt>No key</dt><dd>Self-hosted: <code>503 model_unavailable</code>. Hosted: <code>model</code> won't start, runs retry the 5xx.</dd>
       <dt>Spend</dt><dd>No limits in Retainer yet; monthly cap on Anthropic's side.</dd>
     </dl>
@@ -691,59 +723,62 @@ const pick = await anthropic.messages.create({
     <h3>Where it runs when hosted</h3>
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 780 360" role="img" aria-label="Hosted network. Inside the database VPC, with no internet: api and Postgres. Outside the VPC: extension functions, the model function that holds our key, and later the agent function. Each reaches Retainer only through api with its token. Extension functions and the agent reach the model function with a model token; the model function calls Anthropic with our key.">
+      <svg viewBox="0 0 780 360" role="img" aria-label="Hosted network. Inside the database VPC: api, Postgres and the agent function. api has no internet; the agent function reaches the internet through the NAT gateway. Outside the VPC: extension functions and the model function that holds our key for extension and routine model calls. Extension functions reach Retainer only through api with a run token, and the model function with a model token. The agent calls api with a turn token and Anthropic directly with its own key.">
         <defs>
           <marker id="ah6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="ah6k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-key"/></marker>
         </defs>
         <rect x="16" y="36" width="310" height="310" rx="12" class="z-trusted"/>
-        <text x="30" y="58" class="zlabel">DATABASE VPC · NO INTERNET</text>
+        <text x="30" y="58" class="zlabel">DATABASE VPC</text>
         <rect x="380" y="36" width="210" height="310" rx="12" class="z-ext"/>
         <text x="394" y="58" class="zlabel">OUTSIDE THE VPC</text>
         <rect x="610" y="36" width="160" height="310" rx="12" class="z-out"/>
         <text x="624" y="58" class="zlabel">INTERNET</text>
 
-        <rect x="36" y="150" width="120" height="80" rx="8" class="b-trusted"/>
-        <text x="96" y="186" text-anchor="middle">Postgres</text>
-        <text x="96" y="204" text-anchor="middle" class="small">jobs, records</text>
-        <rect x="186" y="72" width="124" height="258" rx="8" class="b-trusted"/>
-        <text x="248" y="190" text-anchor="middle">api</text>
-        <text x="248" y="208" text-anchor="middle" class="small">checks the token</text>
-        <text x="248" y="222" text-anchor="middle" class="small">on every call</text>
-        <line x1="158" y1="190" x2="184" y2="190" class="arrow" marker-end="url(#ah6)" marker-start="url(#ah6)"/>
+        <rect x="36" y="130" width="120" height="80" rx="8" class="b-trusted"/>
+        <text x="96" y="166" text-anchor="middle">Postgres</text>
+        <text x="96" y="184" text-anchor="middle" class="small">jobs, records</text>
+        <rect x="186" y="72" width="124" height="176" rx="8" class="b-trusted"/>
+        <text x="248" y="150" text-anchor="middle">api</text>
+        <text x="248" y="168" text-anchor="middle" class="small">no internet;</text>
+        <text x="248" y="182" text-anchor="middle" class="small">checks the token</text>
+        <text x="248" y="196" text-anchor="middle" class="small">on every call</text>
+        <line x1="158" y1="170" x2="184" y2="170" class="arrow" marker-end="url(#ah6)" marker-start="url(#ah6)"/>
+
+        <rect x="36" y="276" width="274" height="58" rx="8" class="b-new"/>
+        <text x="173" y="300" text-anchor="middle">agent</text>
+        <text x="173" y="318" text-anchor="middle" class="small">Mastra, own key, out through NAT</text>
+        <line x1="96" y1="274" x2="96" y2="212" class="arrow" marker-end="url(#ah6)"/>
+        <text x="104" y="248" class="small">mastra</text>
+        <text x="104" y="261" class="small">schema</text>
+        <line x1="248" y1="274" x2="248" y2="250" class="arrow" marker-end="url(#ah6)"/>
+        <text x="256" y="266" class="small">turn token</text>
 
         <rect x="400" y="72" width="170" height="58" rx="8" class="b-ext"/>
         <text x="485" y="97" text-anchor="middle">extension functions</text>
-        <text x="485" y="115" text-anchor="middle" class="small">today</text>
+        <text x="485" y="115" text-anchor="middle" class="small">one version per release</text>
         <rect x="400" y="176" width="170" height="66" rx="8" class="b-trusted"/>
         <text x="485" y="202" text-anchor="middle">model</text>
-        <text x="485" y="220" text-anchor="middle" class="small">only holder of our key</text>
-        <rect x="400" y="286" width="170" height="52" rx="8" class="b-new"/>
-        <text x="485" y="309" text-anchor="middle">agent</text>
-        <text x="485" y="326" text-anchor="middle" class="small">later (section 6)</text>
+        <text x="485" y="220" text-anchor="middle" class="small">proxy, holds our key</text>
 
         <rect x="626" y="72" width="130" height="58" rx="8" class="b-out"/>
         <text x="691" y="105" text-anchor="middle">Exa</text>
-        <rect x="626" y="176" width="130" height="66" rx="8" class="b-out-dash"/>
-        <text x="691" y="214" text-anchor="middle">Anthropic</text>
-        <rect x="626" y="286" width="130" height="52" rx="8" class="b-out"/>
-        <text x="691" y="316" text-anchor="middle">Gmail, calendar</text>
+        <rect x="626" y="176" width="130" height="162" rx="8" class="b-out-dash"/>
+        <text x="691" y="252" text-anchor="middle">Anthropic</text>
+        <text x="691" y="270" text-anchor="middle" class="small">our key</text>
 
         <line x1="398" y1="101" x2="312" y2="101" class="arrow" marker-end="url(#ah6)"/>
         <text x="322" y="93" class="small">run token</text>
         <line x1="398" y1="209" x2="312" y2="209" class="arrow" marker-end="url(#ah6)"/>
         <text x="322" y="201" class="small">usage</text>
-        <line x1="398" y1="312" x2="312" y2="312" class="arrow" marker-end="url(#ah6)"/>
-        <text x="322" y="304" class="small">task token</text>
 
         <line x1="485" y1="132" x2="485" y2="174" class="arrow-key" marker-end="url(#ah6k)"/>
         <text x="492" y="158" class="small">model token</text>
-        <line x1="485" y1="284" x2="485" y2="244" class="arrow-key" marker-end="url(#ah6k)"/>
-        <text x="492" y="268" class="small">model token</text>
 
         <line x1="572" y1="101" x2="624" y2="101" class="arrow" marker-end="url(#ah6)"/>
         <line x1="572" y1="209" x2="624" y2="209" class="arrow-key" marker-end="url(#ah6k)"/>
-        <line x1="572" y1="312" x2="624" y2="312" class="arrow" marker-end="url(#ah6)"/>
+        <line x1="312" y1="312" x2="624" y2="312" class="arrow-key" marker-end="url(#ah6k)"/>
+        <text x="400" y="304" class="small">direct, no proxy</text>
       </svg>
       </div>
       <p class="caption"><code>api</code> has no route to the internet, so the proxy is its own <code>model</code> function. Anything that reads outside content stays outside the VPC and reaches data only through <code>api</code>.</p>
@@ -753,6 +788,7 @@ const pick = await anthropic.messages.create({
       <li><span>Streams through a function URL with reserved concurrency. Skips the NAT gateway.</span></li>
       <li><span>A function URL can't tell when the caller leaves, so an abandoned call runs to <code>max_tokens</code> and is recorded whole (staging, 2026-11-14).</span></li>
       <li><span>Self-hosted: the same module in the server process, writing <code>ai_usage</code> directly.</span></li>
+      <li><span>The <code>agent</code> function (section 6) runs in the VPC to reach its own store, with a database role that sees only the <code>mastra</code> schema. Its only way out is the NAT gateway. It holds its own Anthropic key and calls Anthropic directly, not through the proxy. Self-hosted, it is an <code>agent</code> container.</span></li>
     </ul>
   </section>
 
@@ -760,7 +796,7 @@ const pick = await anthropic.messages.create({
   <section id="tools">
     <span class="eyebrow">5 · Tools</span>
     <h2>A tool is a function others call, and it returns data</h2>
-    <p class="prose">A tool is extension code with the new <code>tool</code> trigger, such as "is this address deliverable" or "send a WhatsApp message". A routine, a person's button or, later, an agent calls it with typed input and gets typed output back. It runs in its own job with its extension's credentials, so the caller never holds them. Like any function, it can declare <code>uses: ['model']</code>.</p>
+    <p class="prose">A tool is extension code with the <code>tool</code> trigger, such as "is this address deliverable" or "send a WhatsApp message". A routine (or a routine's button), or the workspace agent for <code>read</code> tools, calls it with typed input and gets typed output back. It runs in its own job with its extension's credentials, so the caller never holds them. Like any function, it can declare <code>uses: ['model']</code>.</p>
 
     <ol class="track five">
       <li class="z-e">
@@ -773,20 +809,20 @@ const pick = await anthropic.messages.create({
         <p>A <code>succeeded</code> result may carry JSON <code>output</code>.</p>
         <span class="chip ext">Built · #126</span>
       </li>
-      <li class="z-k">
+      <li class="z-e">
         <span class="n">3</span><h3>Invoke and poll</h3>
         <p>One call returns a call ID; the caller polls for status and output.</p>
-        <span class="chip gap">Next</span>
+        <span class="chip ext">Built · #128</span>
       </li>
-      <li class="z-k">
+      <li class="z-e">
         <span class="n">4</span><h3>Check values</h3>
         <p>Input checked before queueing, output against <code>outputSchema</code> on return.</p>
-        <span class="chip gap">Next</span>
+        <span class="chip ext">Built · #128</span>
       </li>
-      <li class="z-k">
+      <li class="z-e">
         <span class="n">5</span><h3>Hosted</h3>
-        <p>The server lists <code>tool</code> before any hosted bundle declares one.</p>
-        <span class="chip gap">Next</span>
+        <p>The hosted server accepts <code>tool</code> functions. No first-party extension publishes one yet.</p>
+        <span class="chip ext">Built</span>
       </li>
     </ol>
 
@@ -851,9 +887,9 @@ export const checkAddress = defineTool({
     </div>
     <p class="note">A routine dry run blocks every tool. Retainer trusts the declared effect: tool code keeps its extension's credentials and network access.</p>
 
-    <h3>Calling a tool (proposal, not built)</h3>
+    <h3>Calling a tool</h3>
     <div class="chain" aria-label="Tool call flow">
-      <div class="node o">Caller<small>routine code, a person's button; an MCP agent later</small></div>
+      <div class="node o">Caller<small>routine code; the workspace agent, <code>read</code> tools only</small></div>
       <span class="arr">→</span>
       <div class="node t">Invoke<small>checks input and approval, returns a call ID</small></div>
       <span class="arr">→</span>
@@ -864,19 +900,19 @@ export const checkAddress = defineTool({
     <ul class="ticks dot" style="font-size:0.88rem">
       <li><span>Polling, not waiting: a tool may run 120 s, and the hosted API answers within 30 s. The routine SDK hides it: <code>retainer.tools.&lt;name&gt;(input)</code>.</span></li>
       <li><span>A <code>member</code> tool runs only when a person starts it, with their own connection, checked again when the queued call runs.</span></li>
-      <li><span>Hosted today, <code>extensionServices</code> lists no <code>tool</code> kind, and an unlisted kind stops the catalog loading (the 2026-11-15 <code>connect</code> outage). The server change ships before any hosted bundle with a tool.</span></li>
+      <li><span>The hosted worker lists every trigger kind it runs, <code>tool</code> and <code>recordButton</code> included (<code>extension-control/configuration.ts</code>). An unlisted kind stops the catalog loading (the 2026-11-15 <code>connect</code> outage), so a new kind is added there first.</span></li>
     </ul>
   </section>
 
   <!-- 6 -->
   <section id="future">
-    <span class="eyebrow">6 · Future goal</span>
+    <span class="eyebrow">6 · Workspace agent</span>
     <h2>Extensions hand tasks to the workspace's agent</h2>
-    <p class="prose">Retainer gets its own agent with a prompt, memory, model choice, Retainer's tools and people's connections. An extension gives it a task and gets an answer back. It never sees the Gmail tokens.</p>
+    <p class="prose">Retainer has its own agent (shipped in #193). An extension function gives it a task with instructions, input, tools and an answer shape, then ends. When the task is done, Retainer calls the same function again with the answer. No first-party extension uses it yet.</p>
 
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 360" role="img" aria-label="The extension function sends a task to Retainer's agent endpoint. The agent harness calls the model with our key and uses tools: Retainer's API with the run's access, and the workspace's connections such as Gmail and calendar. When the task is done, a child job resumes the extension.">
+      <svg viewBox="0 0 960 360" role="img" aria-label="The extension function stages a task at Retainer's agent-tasks endpoint and returns waitFor. The agent runs the task with Mastra, calls Anthropic directly with our key, and uses tools: Retainer's API with the run's access, and read-only extension tools. When the task is done, the job queue calls the function again with the answer.">
         <defs>
           <marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="ah5k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-key"/></marker>
@@ -889,38 +925,38 @@ export const checkAddress = defineTool({
         <text x="820" y="34" class="zlabel">OUTSIDE</text>
 
         <rect x="30" y="70" width="155" height="70" rx="8" class="b-ext"/>
-        <text x="107" y="98" text-anchor="middle">enrich (run 1)</text>
-        <text x="107" y="117" text-anchor="middle" class="small">starts a task, ends</text>
+        <text x="107" y="98" text-anchor="middle">function (call 1)</text>
+        <text x="107" y="117" text-anchor="middle" class="small">start(), returns waitFor</text>
         <rect x="30" y="240" width="155" height="70" rx="8" class="b-ext"/>
-        <text x="107" y="268" text-anchor="middle">enrich (run 2)</text>
-        <text x="107" y="287" text-anchor="middle" class="small">child job: gets answer</text>
+        <text x="107" y="268" text-anchor="middle">function (call 2)</text>
+        <text x="107" y="287" text-anchor="middle" class="small">same input + agentResult</text>
 
         <rect x="250" y="70" width="140" height="70" rx="8" class="b-trusted"/>
-        <text x="320" y="98" text-anchor="middle">/runtime/agent</text>
-        <text x="320" y="117" text-anchor="middle" class="small">checks run token</text>
+        <text x="320" y="98" text-anchor="middle">agent-tasks</text>
+        <text x="320" y="117" text-anchor="middle" class="small">stages the task</text>
 
         <rect x="420" y="56" width="200" height="110" rx="8" class="b-new"/>
-        <text x="520" y="84" text-anchor="middle">Agent harness</text>
-        <text x="520" y="104" text-anchor="middle" class="small">workspace's prompt, memory,</text>
-        <text x="520" y="120" text-anchor="middle" class="small">model choice, tools</text>
-        <text x="520" y="144" text-anchor="middle" class="small">acts with the run's access</text>
+        <text x="520" y="84" text-anchor="middle">Agent (Mastra)</text>
+        <text x="520" y="104" text-anchor="middle" class="small">Claude Sonnet 5.5, the task's</text>
+        <text x="520" y="120" text-anchor="middle" class="small">instructions, tools, answer shape</text>
+        <text x="520" y="144" text-anchor="middle" class="small">acts as the installation</text>
 
         <rect x="420" y="200" width="160" height="56" rx="8" class="b-trusted"/>
         <text x="500" y="224" text-anchor="middle">Retainer tools</text>
-        <text x="500" y="242" text-anchor="middle" class="small">run's scopes only</text>
+        <text x="500" y="242" text-anchor="middle" class="small">read, write: run's access</text>
         <rect x="600" y="200" width="170" height="56" rx="8" class="b-trusted"/>
-        <text x="685" y="224" text-anchor="middle">Connections</text>
-        <text x="685" y="242" text-anchor="middle" class="small">Gmail, calendar…</text>
+        <text x="685" y="224" text-anchor="middle">Extension tools</text>
+        <text x="685" y="242" text-anchor="middle" class="small">read only, own job</text>
         <rect x="250" y="250" width="140" height="60" rx="8" class="b-trusted"/>
         <text x="320" y="276" text-anchor="middle">Job queue</text>
-        <text x="320" y="294" text-anchor="middle" class="small">task done → child job</text>
+        <text x="320" y="294" text-anchor="middle" class="small">task done → call again</text>
 
         <rect x="824" y="80" width="112" height="56" rx="8" class="b-out"/>
         <text x="880" y="104" text-anchor="middle">Anthropic</text>
-        <text x="880" y="122" text-anchor="middle" class="small">our key</text>
+        <text x="880" y="122" text-anchor="middle" class="small">our key, web search</text>
         <rect x="824" y="200" width="112" height="56" rx="8" class="b-out"/>
-        <text x="880" y="224" text-anchor="middle">Gmail,</text>
-        <text x="880" y="242" text-anchor="middle" class="small">Google Calendar</text>
+        <text x="880" y="224" text-anchor="middle">Outside APIs</text>
+        <text x="880" y="242" text-anchor="middle" class="small">through the tool</text>
 
         <line x1="185" y1="105" x2="248" y2="105" class="arrow" marker-end="url(#ah5)"/>
         <line x1="390" y1="105" x2="418" y2="105" class="arrow" marker-end="url(#ah5)"/>
@@ -932,63 +968,73 @@ export const checkAddress = defineTool({
         <line x1="250" y1="280" x2="187" y2="275" class="arrow" marker-end="url(#ah5)"/>
       </svg>
       </div>
-      <p class="caption">Amber: the only new piece. Everything else exists today.</p>
+      <p class="caption">Amber: the agent runtime, its own <code>agent</code> function hosted and an <code>agent</code> container self-hosted. It calls Anthropic directly, not through the model proxy.</p>
     </div>
 
     <div class="rules">
-      <div class="rule"><span class="mono">RULE 1</span><h3>Harness from the agent, authority from the run</h3><p>Its Retainer actions use the run's access (read-only in <code>configure</code>) and are recorded as the extension's. Already the rule for anything Retainer runs on a run's behalf.</p></div>
-      <div class="rule"><span class="mono">RULE 2</span><h3>Workspace agent, or a member's</h3><p>Runs are workspace-level and can't read personal memory. A member's agent with their Gmail needs that member to connect it.</p></div>
-      <div class="rule"><span class="mono">RULE 3</span><h3>Tasks are asynchronous</h3><p>Start a task and end; a child job resumes with the answer. No 300 s limit for agent work.</p></div>
+      <div class="rule"><span class="mono">RULE 1</span><h3>Authority from the run</h3><p>A task from an extension writes as that installation's actor. Its tools are a subset of the function's, and its writes keep the run's cause chain, so the usual loop guards apply.</p></div>
+      <div class="rule"><span class="mono">RULE 2</span><h3>The workspace agent only</h3><p>A task gets no personal memory and no person's accounts. A member's own agent, with their Gmail, is not built.</p></div>
+      <div class="rule"><span class="mono">RULE 3</span><h3>Tasks are asynchronous</h3><p>The function starts a task and ends. The task is one job of at most 14 minutes, not bound by the run's 300 s. The answer arrives as a new call.</p></div>
     </div>
 
     <div class="panel">
-      <h3>Extension code, later <span class="caption" style="font-weight:400">(illustrative)</span></h3>
-<pre><code>// run 1: hand the decision to the workspace's agent
-await agentClient(invocation).start({
-  task: 'Which of these search results is this company, if any?',
-  input: { company, results },
-  output: pickSchema,
-  resume: 'apply-pick',   // job to run when the answer is ready
-});
+      <h3>Extension code <span class="caption" style="font-weight:400">(shortened)</span></h3>
+<pre><code>import { agentClient, waitFor, withAgentResult } from '@retainer/extension';
 
-// run 2 (child job 'apply-pick')
-const { answer } = invocation.input;</code></pre>
+// the function declares uses: ['agent'] and agent: { tools: ['retainer.read', 'web.search'] }
+export default (invocation) =>
+  withAgentResult(invocation, {
+    // call 1: stage the task, wait for it, end
+    async run(invocation) {
+      const { taskId } = await agentClient(invocation).start({
+        instructions: 'Which of these search results is this company, if any?',
+        input: { company, results },
+        tools: ['retainer.read'],
+        output: pickSchema,
+      });
+      return waitFor(taskId);
+    },
+    // call 2: Retainer calls the function again with invocation.agentResult
+    async onAgentResult(result, invocation) {
+      if (result.status === 'failed') return fail(result.code);
+      return applyPick(result.answer);
+    },
+  });</code></pre>
+      <p class="sub"><code>start</code> only stages the task. Nothing runs until Retainer accepts the function's <code>waitFor</code> outcome; a staged task the function doesn't wait for is dropped. There is no separate resume job: the same function runs again with the same input. A failed task gives a code such as <code>timed_out</code>, <code>refused</code> or <code>invalid_output</code>.</p>
     </div>
 
-    <h3>How we'd build it</h3>
-    <span class="chosen-tag">Decided: Mastra as a library · Anthropic API · tasks as jobs on our queue</span>
+    <h3>How it is built</h3>
+    <span class="chosen-tag">Shipped (#193): Mastra as a library · Claude Sonnet 5.5 · a task is one job on our queue</span>
     <div class="chain">
-      <div class="node e">Extension<small><code>agent.start(task)</code></small></div>
+      <div class="node e">Extension<small><code>agentClient(invocation).start(task)</code></small></div>
       <span class="arr">→</span>
-      <div class="node t">/runtime/agent<small>checks the run token, creates the task</small></div>
+      <div class="node t">agent-tasks<small><code>POST /v1/extensions/:id/runtime/agent-tasks</code>, checks the run token</small></div>
       <span class="arr">→</span>
-      <div class="node t">Job queue<small>one job per step, state saved between, so no step nears Lambda's 15 min</small></div>
+      <div class="node t">Job queue<small>publishes the task's job once the function waits</small></div>
       <span class="arr">→</span>
-      <div class="node k">agent function<small>runs Mastra; worker container on self-host</small></div>
+      <div class="node k">agent function<small>runs Mastra, ≤ 14 min; <code>agent</code> container on self-host</small><span class="keychip">● own key</span></div>
       <span class="arr">→</span>
-      <div class="node t">model function<small>usage as kind <code>agent</code></small><span class="keychip">● our key</span></div>
-      <span class="arr">→</span>
-      <div class="node o">Anthropic</div>
+      <div class="node o">Anthropic<small>called directly, web search runs there</small></div>
     </div>
 
     <div class="two">
       <div class="panel">
         <h3>Why this way</h3>
         <ul class="ticks yes">
-          <li><span>Self-host runs the same code: same queue, same worker</span></li>
+          <li><span>Self-host runs the same code: same queue, an <code>agent</code> container</span></li>
           <li><span>Retries, leases and fencing already exist for jobs</span></li>
-          <li><span>Isolation and run access stay inside Retainer</span></li>
-          <li><span>Retainer is the memory; Mastra's memory and storage stay unused</span></li>
-          <li><span>Gmail tokens arrive through the secret broker, like extension secrets</span></li>
+          <li><span>The agent reaches Retainer's data only through the API, under the run's access</span></li>
+          <li><span>Mastra keeps its sessions in its own <code>mastra</code> schema, with a role that can read nothing else</span></li>
+          <li><span>The release declares the tool groups, and the admin approves them like <code>model</code></span></li>
         </ul>
       </div>
       <div class="panel">
         <h3>What it costs</h3>
         <ul class="ticks dot">
-          <li><span>A few runtime endpoints (claim a step, save state)</span></li>
-          <li><span>An HTTP round trip per step</span></li>
-          <li><span>A task token that works from anywhere until it expires</span></li>
-          <li><span>Outbound calls from outside the VPC can't be restricted or logged</span></li>
+          <li><span>The Anthropic key lives in the process that reads outside text (accepted)</span></li>
+          <li><span>A task gets at most 14 minutes; longer tasks wait for a real case</span></li>
+          <li><span>No web fetch yet: only Anthropic's web search</span></li>
+          <li><span>Outbound calls from the agent can't be restricted or logged</span></li>
           <li><span>Mastra: Apache-2.0 core only. Paid <code>ee/</code> (RBAC, Agent Builder, Studio SSO) stays off; configuring it without a key stops the server</span></li>
         </ul>
       </div>
@@ -997,19 +1043,19 @@ const { answer } = invocation.input;</code></pre>
 
   <!-- 7 -->
   <section id="path">
-    <span class="eyebrow">7 · Today → future</span>
-    <h2>Everything stays. Three things grow.</h2>
-    <p class="prose">The agent endpoint, <code>agentClient</code>, an <code>agent</code> field in the invocation and <code>agent</code>-kind tokens and usage rows are added next to what exists.</p>
+    <span class="eyebrow">7 · Built → next</span>
+    <h2>Everything stayed. Three things grew.</h2>
+    <p class="prose">The agent task endpoint, <code>agentClient</code>, <code>agentResult</code> in the invocation, tool calls and record buttons were added next to what existed.</p>
     <div class="tablewrap">
       <table>
-        <thead><tr><th>Today</th><th>Future</th><th>Existing extensions</th></tr></thead>
+        <thead><tr><th>Built</th><th>Next</th><th>Existing extensions</th></tr></thead>
         <tbody>
-          <tr><th><code>uses: ['model']</code>, <code>granted_uses</code></th><td>Gain <code>'agent'</code> and <code>'memberAgent'</code></td><td>Only those that want the agent: a new release, reviewed as an access change</td></tr>
-          <tr><th>300 s per run</th><td>Agent tasks run outside the run and resume through a child job</td><td class="y">No change</td></tr>
-          <tr><th><code>defineTool</code>, result <code>output</code> (#126)</th><td>Invoke and poll, value checks, the tool list, its own lane; hosted server lists <code>tool</code></td><td class="y">No change: <code>output</code> is optional</td></tr>
+          <tr><th><code>uses: ['model', 'agent']</code> with <code>agent.tools</code>, <code>granted_uses</code> (#193)</th><td>A member's own agent, with their accounts</td><td>Only those that want the agent: a new release, reviewed as an access change</td></tr>
+          <tr><th>300 s per run; agent tasks run as their own job, ≤ 14 min, and come back as a new call (#193)</th><td>Tasks longer than one job</td><td class="y">No change</td></tr>
+          <tr><th><code>defineTool</code>, result <code>output</code> (#126); invoke and poll, value checks (#128); hosted accepts <code>tool</code></th><td>The first published tools (Booking, planned); <code>write</code> and <code>send</code> tools for the agent</td><td class="y">No change: <code>output</code> is optional</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="note">Specs: <code>docs/specs/extensions-model-calls.md</code> (proxy §3, hosted §3.6, enrichment §6.7, workspace agent §11) and <code>docs/specs/extensions-tools.md</code> (tools, a proposal). Checked against main at #126, 2026-11-19; the types section on 2026-11-21.</p>
+    <p class="note">Specs: <code>docs/specs/extensions.md</code> (record buttons §5), <code>docs/extensions-execution.md</code> (upgrades), <code>docs/specs/extensions-model-calls.md</code> (proxy §3, hosted §3.6, enrichment §6.7), <code>docs/specs/agent.md</code> (tasks §9) and <code>docs/specs/extensions-tools.md</code> (tools). Updated 2026-11-29, checked against main at <code>def9d875</code>.</p>
   </section>
 </main>

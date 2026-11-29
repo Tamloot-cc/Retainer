@@ -209,7 +209,8 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <span class="eyebrow">Retainer · dashboards · docs/specs/dashboards.md</span>
     <h1>Dashboards</h1>
     <p class="lead">Ask the agent for a dashboard in plain words. It draws one live in the chat, and you pin it to keep it. A core feature, beside views and Routines.</p>
-    <span class="status">Proposed, not built yet</span>
+    <p class="lead"><b>New dashboard</b> on the Dashboards page, and <b>Open chat</b> on its empty state, open a starter chat (<code>/chat?new=dashboard</code>). It says how building works and offers one prompt: “Suggest a few dashboards I could build from this workspace’s data.”</p>
+    <span class="status">Shipped in #212 · live since 2026-11-27</span>
     <nav class="map" aria-label="Sections">
       <a href="#glance">1. At a glance</a>
       <a href="#program">2. A short program</a>
@@ -277,7 +278,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
       </div>
     </figure>
     <div class="rules">
-      <div class="rule"><span class="mono">Always current</span><p>A dashboard stores no numbers. Its queries run each time it opens.</p></div>
+      <div class="rule"><span class="mono">Always current</span><p>A dashboard stores no numbers. Its queries run each time it opens. A filter can name a period, such as <code>{closeDate: {within: "this_quarter"}}</code>, and the period is worked out on each run.</p></div>
       <div class="rule"><span class="mono">Your own access</span><p>Queries run as the viewer. Two people can see different numbers on the same dashboard.</p></div>
       <div class="rule"><span class="mono">The person saves</span><p>The agent never saves a dashboard. A dashboard only reads; it has no buttons that change data.</p></div>
     </div>
@@ -415,9 +416,10 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <li class="z-t"><span class="n">1</span><h3>Told once</h3><p>In a web chat, one line in the first message says dashboards can be shown here.</p></li>
       <li class="z-k"><span class="n">2</span><h3>Reads the guide</h3><p><code>get_guide("dashboards")</code>, about 4,000 tokens, only when a dashboard is asked for.</p></li>
       <li class="z-k"><span class="n">3</span><h3>Learns, then tries</h3><p><code>describe_schema</code>, then the real queries with <code>aggregate_records</code>.</p></li>
-      <li class="z-t"><span class="n">4</span><h3>Checks</h3><p><code>check_dashboard</code> returns the problems, and the agent fixes them.</p></li>
+      <li class="z-t"><span class="n">4</span><h3>Checks</h3><p><code>check_dashboard</code> returns the problems, and the agent fixes them. It also flags a count over a partial page of records, and a filter that compares a stored option to its label.</p></li>
       <li class="z-e"><span class="n">5</span><h3>Answers</h3><p>A sentence and the program. The chat draws it.</p></li>
     </ol>
+    <p class="note">Asked for ideas instead of one dashboard, the agent follows the guide’s <b>Suggesting</b> section: it looks at the data and offers up to five dashboards the data can support, then asks which one to build.</p>
     <h3>A change is a small patch, not a rewrite</h3>
     <div class="chain">
       <div class="node e"><b>The dashboard in the chat</b><small>9 lines</small></div>
@@ -458,14 +460,14 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div class="panel">
         <h3><code>aggregate_records</code></h3>
         <p class="sub">Counts and totals, whole or per group. For numbers and charts.</p>
-        <div class="chips"><span>count</span><span>sum</span><span>avg</span><span>min · max</span><span>50 groups, up to 200</span></div>
+        <div class="chips"><span>count</span><span>sum</span><span>avg</span><span>min · max</span><span>dates and relations: 50 groups, up to 200</span><span>options: all of them</span></div>
       </div>
     </div>
     <h3>Three ways to group</h3>
     <div class="rules">
-      <div class="rule"><span class="mono">By option</span><p>Deals by stage. Works today.</p><div class="chips"><span>Lead</span><span>Proposal</span><span>Won</span></div></div>
-      <div class="rule"><span class="mono">By date · new</span><p>Deals created per month, meetings per week. Empty periods show as zero.</p><div class="chips"><span>day</span><span>week</span><span>month</span><span>quarter</span><span>year</span></div></div>
-      <div class="rule"><span class="mono">By related record · new</span><p>Deals per company, largest first.</p><div class="chips"><span>Acme</span><span>Globex</span><span>No value</span></div></div>
+      <div class="rule"><span class="mono">By option</span><p>Deals by stage. Every option comes back unless <code>limit</code> is set.</p><div class="chips"><span>Lead</span><span>Proposal</span><span>Won</span></div></div>
+      <div class="rule"><span class="mono">By date</span><p>Deals created per month, meetings per week. Empty periods show as zero.</p><div class="chips"><span>day</span><span>week</span><span>month</span><span>quarter</span><span>year</span></div></div>
+      <div class="rule"><span class="mono">By related record</span><p>Deals per company, largest first.</p><div class="chips"><span>Acme</span><span>Globex</span><span>No value</span></div></div>
     </div>
     <div class="chain">
       <div class="node t"><b>The API returns a list</b><small><code>values: [{field, op, as: "pipeline", value}]</code></small></div>
@@ -475,6 +477,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div class="node e"><b>The program reads the name</b><small>never a field name, so renames are safe</small></div>
     </div>
     <p class="note">Money in more than one currency is never added up. The tile says "Mixed currencies".</p>
+    <p class="note">Filters on a date take <code>within</code>: a named period such as <code>"this_quarter"</code>, or the last or next few days or weeks. “Deals this quarter” stays this quarter.</p>
   </section>
 
   <!-- 7 -->
@@ -499,6 +502,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <span class="arr">→</span>
       <div class="node k"><b>Fix with the agent</b><small>opens a chat with the problem already in the message</small></div>
     </div>
+    <p class="note">Saving checks each query with the records API’s own rules for filters, sorting, aggregates, grouping and date granularity. If a schema change later breaks a saved query, such as turning off filtering on its sort field, that tile shows a note. The saved program is never rewritten.</p>
   </section>
 
   <!-- 8 -->
@@ -548,7 +552,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <!-- 9 -->
   <section id="card">
     <span class="eyebrow">9 · In the chat</span>
-    <h2>The card around the draft is built so that views and Routines can use it</h2>
+    <h2>Dashboards, views and Routines are all built in the chat, in one shared draft card</h2>
     <div class="anat">
       <div class="card-frame">
         <span class="zone-lab">The draft card · shared</span>
@@ -564,12 +568,12 @@ footer { font-size: 0.82rem; color: var(--muted); }
       </div>
       <div class="slot">
         <div class="rowx"><b>Dashboard</b><div class="btns"><span class="btn">Pin</span><span class="btn ghost">Update</span><span class="btn ghost">Save as new</span><span class="when now">now</span></div></div>
-        <div class="rowx"><b>View</b><div class="btns"><span class="btn ghost">Save</span><span class="when later">later</span></div></div>
-        <div class="rowx"><b>Routine</b><div class="btns"><span class="btn ghost">Propose</span><span class="when later">later</span></div></div>
+        <div class="rowx"><b>View</b><div class="btns"><span class="btn">Save view</span><span class="btn ghost">Update</span><span class="btn ghost">Save as new</span><span class="when now">now</span></div></div>
+        <div class="rowx"><b>Routine</b><div class="btns"><span class="btn">Propose</span><span class="when now">now</span></div></div>
         <div class="chain">
-          <div class="node k"><b><code>```openui-lang</code></b><small>a block in the agent's answer</small></div>
+          <div class="node k"><b><code>```openui-lang</code> · <code>```retainer-view</code> · <code>```retainer-routine</code></b><small>a block in the agent's answer</small></div>
           <span class="arr">→</span>
-          <div class="node e"><b>Dashboard renderer</b><small>loaded only when needed</small></div>
+          <div class="node e"><b>Dashboard, view or routine renderer</b><small>loaded only when needed</small></div>
         </div>
         <div class="chain">
           <div class="node k"><b>Any other block</b><small>a language the chat doesn't know</small></div>
@@ -578,7 +582,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         </div>
       </div>
     </div>
-    <p class="note">The same experience is planned for all three: describe it, see it live, keep it. Only the last button changes with the risk. That shared design is not written yet.</p>
+    <p class="note">All three work the same way: describe it, see it live, keep it. Only the last button changes with the risk: a routine is only proposed, and an admin approves it on the Routines page. Views came to the chat in #218 and Routines in #222. The shared design is <code>docs/specs/chat-builds.md</code> (decided).</p>
   </section>
 
   <!-- 10 -->
@@ -591,7 +595,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div class="limit"><b>≥ 60 s</b><small>between refreshes</small></div>
       <div class="limit"><b>200</b><small>rows per query</small></div>
       <div class="limit"><b>100</b><small>rows shown in a table</small></div>
-      <div class="limit"><b>50–200</b><small>groups per aggregate</small></div>
+      <div class="limit"><b>50–200</b><small>groups by date or relation</small></div>
       <div class="limit"><b>7</b><small>pie slices</small></div>
     </div>
     <div class="two">
@@ -613,21 +617,22 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <!-- 11 -->
   <section id="delivery">
     <span class="eyebrow">11 · Delivery</span>
-    <h2>One PR, in four parts</h2>
+    <h2>Shipped in one PR, #212, in four parts</h2>
     <div class="decide">
       <div class="dcard"><span class="q">Beyond dashboards</span><h3>Useful to every agent</h3><p><code>aggregate_records</code>, grouping by date and relation, and the chat's blocks and draft card.</p></div>
       <div class="dcard"><span class="q">Shared</span><h3>One list of parts</h3><p>The components and the data tool descriptions.</p></div>
       <div class="dcard"><span class="q">Server</span><h3>Store and check</h3><p>The <code>dashboards</code> table, routes, the save check, the guide and <code>check_dashboard</code>.</p></div>
       <div class="dcard"><span class="q">Web</span><h3>Draw and keep</h3><p>The chat block, Pin and Update, the Dashboards page and the charts.</p></div>
     </div>
-    <h3>Open questions, each with a recommendation</h3>
+    <h3>Open questions, as the spec has them now</h3>
     <div class="decide">
       <div class="dcard"><span class="q">Who can save</span><p>Only people who can write, as with views.</p><span class="pill keep">keep</span></div>
       <div class="dcard"><span class="q">Filters on a dashboard</span><p>A date range or an owner picker.</p><span class="pill later">later</span></div>
       <div class="dcard"><span class="q">Drag-and-resize layout</span><p>Tiles flow in rows for now; the agent reorders them.</p><span class="pill later">later</span></div>
-      <div class="dcard"><span class="q">Chart library</span><p>shadcn/ui charts on Recharts.</p><span class="pill keep">keep</span></div>
+      <div class="dcard"><span class="q">Chart library</span><p>Decided by the build: shadcn/ui charts on Recharts 3.</p><span class="pill keep">decided</span></div>
+      <div class="dcard"><span class="q">Relative dates</span><p>For “deals this quarter”, use <code>{closeDate: {within: "this_quarter"}}</code>, so the period is worked out on each query in the workspace’s time zone.</p><span class="pill keep">use within</span></div>
     </div>
   </section>
 
-  <footer>Source: <code>docs/specs/dashboards.md</code> (proposed), main at <code>1ca8d92f</code>, 2026-11-27. A spike proved the approach end to end: 6 of 6 eval turns passed.</footer>
+  <footer>Source: <code>docs/specs/dashboards.md</code> (shipped) and <code>docs/specs/chat-builds.md</code> (decided), main at <code>def9d875</code>, updated 2026-11-29. Shipped in #212 (<code>8c9a270b</code>), live 2026-11-27; follow-ups in #214, #218, #222 and #225. Before the build, a spike proved the approach end to end: 6 of 6 eval turns passed.</footer>
 </main>

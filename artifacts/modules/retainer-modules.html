@@ -525,7 +525,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
           <tr><th>Its own database tables</th><td><span class="y">Yes</span></td><td><span class="x">No</span>: it writes fields and records</td></tr>
           <tr><th>Tools for agents</th><td><span class="y">Yes</span></td><td><span class="y">Yes</span></td></tr>
           <tr><th>Talks to other services</th><td><span class="x">No</span></td><td><span class="y">Yes</span>, that's its main job</td></tr>
-          <tr><th>Calls a model</th><td><span class="x">No</span>. It can hand a task to the workspace agent (not built yet)</td><td><span class="y">Yes</span>, through the model proxy</td></tr>
+          <tr><th>Calls a model</th><td><span class="x">No</span>. It hands that step to an extension or a Routine. Handing a task to the workspace agent is a plug point not built yet</td><td><span class="y">Yes</span>, through the model proxy</td></tr>
           <tr><th>Who turns it on</th><td>The instance offers it, then a workspace admin switches it on</td><td>A workspace installs it and approves what it may do</td></tr>
           <tr><th>If it has a bug</th><td>It can hurt the whole server, so it gets the core's reviews and tests</td><td>Only its own run fails</td></tr>
           <tr><th>Removing it</th><td>Delete its folders. Its tables go; records it wrote stay</td><td>Uninstall. Records it wrote stay</td></tr>
@@ -607,6 +607,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
       </table>
     </div>
     <h3 style="margin-top:8px">The piece all three share: describe it, see it, keep it</h3>
+    <p class="prose muted">All three are built in the chat today. The flow below comes from <code>docs/specs/chat-builds.md</code>. Each feature page's <b>New</b> button opens a chat that suggests what to build.</p>
     <div class="flow">
       <div class="step agent">
         <span class="who">Person</span>
@@ -629,9 +630,9 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
     <div class="keep">
       <div class="box core"><b>A view</b><small>Only reads, and it's yours.</small><span class="btn">Save</span></div>
       <div class="box core"><b>A dashboard</b><small>Only reads, can be shared.</small><span class="btn">Pin</span></div>
-      <div class="box core"><b>A routine</b><small>Writes data and runs on its own, so a person approves it after a dry run.</small><span class="btn ghost">Propose → Approve</span></div>
+      <div class="box core"><b>A routine</b><small>Writes data and runs on its own, so an admin approves it after a dry run.</small><span class="btn ghost">Propose → Approve</span></div>
     </div>
-    <p class="note">These shared pieces must be in the core, because views and Routines are core and the core never imports a module. As a module, Dashboards would hold half of a feature whose other half is core. And a module system with one module is mostly overhead. The shared design is not written yet; views from a description is the next feature.</p>
+    <p class="note">These shared pieces must be in the core, because views and Routines are core and the core never imports a module. As a module, Dashboards would hold half of a feature whose other half is core. And a module system with one module is mostly overhead. The shared design is written (<code>docs/specs/chat-builds.md</code>), and dashboards, views and Routines are all built in the chat.</p>
   </section>
 
   <section id="recording">
@@ -1098,6 +1099,6 @@ data-tools.ts  tool descriptions</code></pre>
   </section>
 
   <footer>
-    <span>Full design, with code shapes, decisions and tests: <code>docs/specs/modules.md</code>. Dashboards as the first module: <code>docs/specs/dashboards.md</code>. The four places: <code>docs/research/extension-levels.md</code>.</span>
+    <span>Full design, with code shapes, decisions and tests: <code>docs/specs/modules.md</code>. Dashboards: <code>docs/specs/dashboards.md</code>. Building in the chat: <code>docs/specs/chat-builds.md</code>. The four places: <code>docs/research/extension-levels.md</code>.</span>
   </footer>
 </main>

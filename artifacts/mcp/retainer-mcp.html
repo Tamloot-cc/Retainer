@@ -250,9 +250,9 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
     <h1>Retainer MCP and the Claude Code plugin</h1>
     <p class="lead">How agents reach Retainer: one MCP endpoint on the server, a small stdio bridge for clients that need one, and a Claude Code plugin that adds the connection plus a hook that logs what your chats teach Claude.</p>
     <div class="status">
-      <span>Updated <b>2026-11-22</b></span>
-      <span>Tools <b>35</b></span>
-      <span>Guides <b>4</b></span>
+      <span>Updated <b>2026-11-29</b></span>
+      <span>Tools <b>41</b></span>
+      <span>Guides <b>7</b></span>
       <span>Plugin <b>0.2.1</b></span>
     </div>
     <nav class="map" aria-label="Sections">
@@ -277,7 +277,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       <div class="layer t">
         <span class="where">On the Retainer server · AGPL</span>
         <h3>MCP endpoint</h3>
-        <p>Streamable HTTP at <code>/mcp</code>. Server instructions, 35 tools, 4 guides that double as prompts. Each tool calls the same service as its REST route.</p>
+        <p>Streamable HTTP at <code>/mcp</code>. Server instructions, 41 tools, 7 guides that double as prompts. Each tool calls the same service as its REST route.</p>
         <span class="path">packages/server/src/mcp/</span>
       </div>
       <div class="layer l">
@@ -373,6 +373,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
         <span><i class="sw" style="background:var(--trusted)"></i>Retainer server</span>
       </div>
     </div>
+    <p class="note">Retainer's own workspace agent (the web chat) uses the same tools without going over the network. The server builds the same MCP server for the agent's caller and calls it in process (<code>mcp/agent-tools.ts</code>, <code>mcp/in-process.ts</code>), so names, descriptions, checks and errors match what a connected agent gets.</p>
   </section>
 
   <!-- 2 -->
@@ -381,7 +382,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
     <h2>Every call builds a fresh server for one caller</h2>
     <p class="prose">There are no MCP sessions. Each HTTP request is authenticated on its own, and the workspace and actor come from the credential, so no tool takes either as input.</p>
 
-    <div class="chain">
+    <div class="chain" aria-label="Request pipeline">
       <div class="node o"><span class="n">request</span>POST /mcp<small>Bearer API key or OAuth token</small></div>
       <span class="arr">→</span>
       <div class="node t"><span class="n">middleware</span>authenticate<small>same as REST · yields the caller: workspace, actor, scopes</small></div>
@@ -406,7 +407,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       "code": "invalid_request",
       "message": "what was wrong, what is allowed",
       "details": { … } } } }</code></pre>
-        <p class="sub">The server instructions end with "read the message and retry", so error text is written for agents to act on.</p>
+        <p class="sub">The server instructions end with "read the message and retry", so error text is written for agents to act on. During a write pause (a migration), a tool that writes answers <code>503</code> with <code>retryAfterSeconds</code>; reads keep working.</p>
       </div>
       <div class="panel">
         <h3>Deliberate choices</h3>
@@ -429,36 +430,36 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
 
     <div class="surface">
       <div class="sbox"><span class="big">1</span><h3>Server instructions</h3><p>Start with <code>describe_schema</code>, load memory, the write order after a conversation, when to log from chat.</p></div>
-      <div class="sbox"><span class="big">35</span><h3>Tools</h3><p>Seven families, below. 27 when routines are off.</p></div>
-      <div class="sbox"><span class="big">4</span><h3>Guides</h3><p>Read with <code>get_guide(name)</code>: discover_schema, schema_design, memory, log_from_chat.</p></div>
-      <div class="sbox"><span class="big">4</span><h3>Prompts</h3><p>The same guides, started by a person, e.g. <code>/mcp__retainer__discover_schema</code>.</p></div>
+      <div class="sbox"><span class="big">41</span><h3>Tools</h3><p>Seven families, below. 33 when routines are off.</p></div>
+      <div class="sbox"><span class="big">7</span><h3>Guides</h3><p>Read with <code>get_guide(name)</code>: discover_schema, schema_design, memory, views, routines, dashboards, log_from_chat.</p></div>
+      <div class="sbox"><span class="big">7</span><h3>Prompts</h3><p>The same guides, started by a person, e.g. <code>/mcp__retainer__discover_schema</code>.</p></div>
     </div>
 
     <div class="figure">
-      <h3>35 tools by the scope they need</h3>
-      <div class="scopebar" role="img" aria-label="25 read tools, 6 write tools, 4 schema:write tools">
-        <div class="sb-r" style="flex:25">read · 25</div>
-        <div class="sb-w" style="flex:6">write · 6</div>
+      <h3>41 tools by the scope they need</h3>
+      <div class="scopebar" role="img" aria-label="30 read tools, 7 write tools, 4 schema:write tools">
+        <div class="sb-r" style="flex:30">read · 30</div>
+        <div class="sb-w" style="flex:7">write · 7</div>
         <div class="sb-s" style="flex:4">schema · 4</div>
       </div>
-      <p class="caption">Most of the surface is reading. Only 10 tools change anything, and the 4 schema tools need <code>schema:write</code> on the key or token.</p>
+      <p class="caption">Most of the surface is reading. Only 11 tools change anything, and the 4 schema tools need <code>schema:write</code> on the key or token.</p>
     </div>
 
     <div class="families">
       <div class="fam">
-        <header><h3>Setup and guidance</h3><span class="count">4</span></header>
-        <p>Learn the workspace, start one from a template, read a guide.</p>
-        <div class="tools"><span class="t r">describe_schema</span><span class="t r">get_guide</span><span class="t r">list_templates</span><span class="t s">apply_template</span></div>
+        <header><h3>Setup and guidance</h3><span class="count">5</span></header>
+        <p>Learn the workspace, list the others you can reach, start one from a template, read a guide.</p>
+        <div class="tools"><span class="t r">list_workspaces</span><span class="t r">describe_schema</span><span class="t r">get_guide</span><span class="t r">list_templates</span><span class="t s">apply_template</span></div>
       </div>
       <div class="fam">
-        <header><h3>Read</h3><span class="count">7</span></header>
-        <p>Find records, then pull one record's context or history, or an event's full text.</p>
-        <div class="tools"><span class="t r">search</span><span class="t r">query_records</span><span class="t r">get_record</span><span class="t r">get_context</span><span class="t r">get_timeline</span><span class="t r">list_comments</span><span class="t r">get_event_content</span></div>
+        <header><h3>Read</h3><span class="count">11</span></header>
+        <p>Find and count records, pull one record's context, history or an event's full text, and check a view or dashboard before showing it.</p>
+        <div class="tools"><span class="t r">search</span><span class="t r">query_records</span><span class="t r">get_record</span><span class="t r">get_context</span><span class="t r">get_timeline</span><span class="t r">list_comments</span><span class="t r">get_event_content</span><span class="t r">aggregate_records</span><span class="t r">list_views</span><span class="t r">check_view</span><span class="t r">check_dashboard</span></div>
       </div>
       <div class="fam">
-        <header><h3>Write</h3><span class="count">5</span></header>
-        <p>Log what happened, write what was learned, grow the schema.</p>
-        <div class="tools"><span class="t w">log_event</span><span class="t w">upsert_record</span><span class="t w">remember</span><span class="t s">propose_schema_change</span><span class="t s">move_events</span></div>
+        <header><h3>Write</h3><span class="count">6</span></header>
+        <p>Log what happened, write what was learned (one record, or many with <code>upsert_records</code>: a result per item, an <code>idempotencyKey</code> per create), grow the schema.</p>
+        <div class="tools"><span class="t w">log_event</span><span class="t w">upsert_record</span><span class="t w">upsert_records</span><span class="t w">remember</span><span class="t s">propose_schema_change</span><span class="t s">move_events</span></div>
       </div>
       <div class="fam">
         <header><h3>Files</h3><span class="count">4</span></header>
@@ -477,7 +478,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       </div>
       <div class="fam">
         <header><h3>Routines</h3><span class="count">8</span></header>
-        <p>Write, check and dry-run a routine, then propose it for review.</p>
+        <p>Write, check and dry-run a routine, then propose it for review. <code>validate_routine</code> returns a <code>sourceId</code>; pass it to <code>preview_routine</code> and <code>propose_routine</code> instead of sending the code again.</p>
         <div class="tools"><span class="t r">get_routine_capabilities</span><span class="t r">validate_routine</span><span class="t r">preview_routine</span><span class="t r">get_routine_preview</span><span class="t r">get_routine_job</span><span class="t w">propose_routine</span><span class="t r">list_routines</span><span class="t r">get_routine</span></div>
         <span class="cond">Only registered when the server has routines on</span>
       </div>
@@ -488,12 +489,20 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       <span><span class="t s">schema:write</span></span>
     </div>
 
-    <h3>The four guides</h3>
+    <h3>The seven guides</h3>
     <div class="four">
       <div class="dcard"><span class="q">discover_schema</span><p>Explore the user's own data, propose a schema with evidence, apply it once they agree. Prompt takes an optional <code>sources</code>.</p></div>
       <div class="dcard"><span class="q">schema_design</span><p>Start lean; prefer events, facts and tasks over new objects; grow fields from evidence. Also how to review a schema.</p></div>
       <div class="dcard"><span class="q">memory</span><p>What goes in <code>workspace</code> (how the business works) vs <code>me</code> (the person), and what belongs on a record.</p></div>
       <div class="dcard"><span class="q">log_from_chat</span><p>What a chat holds that is worth keeping, which source to cite, and the order of writes. The hook points Claude here.</p></div>
+      <div class="dcard"><span class="q">views</span><p>Draft a table, board or calendar, check it with <code>check_view</code>, and answer in a <code>retainer-view</code> fence the web chat shows. Or find and run a saved view.</p></div>
+      <div class="dcard"><span class="q">routines</span><p>Draft, check and dry-run a routine from a description, then answer in a <code>retainer-routine</code> fence with a Propose button. Read before writing any routine.</p></div>
+      <div class="dcard"><span class="q">dashboards</span><p>Write a live dashboard in OpenUI Lang and check it with <code>check_dashboard</code>. Only Retainer's web app shows them.</p></div>
+    </div>
+    <p class="note">The views, routines and dashboards guides also have a "suggest" mode: when a person asks for ideas, the agent looks at the data and offers up to five, each with why it fits, before building anything. The web app's New buttons start a chat in this mode.</p>
+    <div class="panel">
+      <h3>The agent briefing</h3>
+      <p class="sub"><code>GET /v1/agent-briefing</code> returns what every connected agent is told: the server instructions, the tool list for this caller (taken from <code>tools/list</code> on a server built in process) and the guides. The web app's Agent view shows it. It is built from the same sources an agent gets, so it can't drift (<code>mcp/briefing.ts</code>).</p>
     </div>
   </section>
 
@@ -551,7 +560,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
         <text x="312" y="362" class="small">tool results</text>
       </svg>
       </div>
-      <p class="caption">One connection = one workspace. To use another, connect again and pick it. Disconnecting, removing the person or lowering their role applies on the next request.</p>
+      <p class="caption">One connection = one workspace. <code>list_workspaces</code> gives each workspace you can reach its own pinned address, <code>/mcp/w/&lt;id&gt;</code>; add that as a second connection to work there. Disconnecting, removing the person or lowering their role applies on the next request.</p>
     </div>
 
     <div class="two">
@@ -579,7 +588,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
     <p class="prose">Retainer never reads conversations. The agent does, then writes in a fixed order so every value can cite where it came from.</p>
 
     <h3>At the start of a session</h3>
-    <div class="chain">
+    <div class="chain" aria-label="Session start">
       <div class="node t">describe_schema<small>objects, fields, value formats, <code>initialized</code></small></div>
       <span class="arr">→</span>
       <div class="node k">Not initialized?<small>follow <code>discover_schema</code>, apply only after the user agrees</small></div>
@@ -590,7 +599,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
     </div>
 
     <h3>After a meeting, call, email thread or chat</h3>
-    <div class="chain">
+    <div class="chain" aria-label="Write order">
       <div class="node o"><span class="n">step 1</span>log_event<small>type, channel, time, title, summary, externalId, participants, about. Keep the id.</small></div>
       <span class="arr">→</span>
       <div class="node o"><span class="n">step 2</span>upsert_record<small><code>source</code> = that event, so an older email can't overwrite a newer value</small></div>
@@ -637,7 +646,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
     <h2>A connection plus one hook</h2>
     <p class="prose">The plugin has no tools of its own. It points Claude Code at the hosted <code>/mcp</code> and adds a background check after every turn.</p>
 
-    <div class="chain">
+    <div class="chain" aria-label="Install steps">
       <div class="node o"><span class="n">1</span>/plugin marketplace add<small><code>Tamloot-cc/Retainer</code></small></div>
       <span class="arr">→</span>
       <div class="node o"><span class="n">2</span>/plugin install<small><code>retainer@retainer</code></small></div>
@@ -856,6 +865,16 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       <li><span class="date">2026-11-09</span><span class="rail"></span><div class="ev">#70 log_from_chat: scheduled meetings, linking a new person</div></li>
       <li><span class="date">2026-11-17</span><span class="rail"></span><div class="ev">#116 Hosted onboarding<small>setup text at <code>/mcp/setup</code></small></div></li>
       <li><span class="date">2026-11-20</span><span class="rail"></span><div class="ev">#128 Routine tools<small>8 tools, registered when routines are on</small></div></li>
+      <li><span class="date">2026-11-23</span><span class="rail"></span><div class="ev">#166 Pinned addresses and list_workspaces<small><code>/mcp/w/&lt;id&gt;</code> signs in to one workspace</small></div></li>
+      <li><span class="date">2026-11-23</span><span class="rail"></span><div class="ev">#170 Reads keep working during a write pause<small>write tools answer 503 with <code>retryAfterSeconds</code></small></div></li>
+      <li><span class="date">2026-11-26</span><span class="rail"></span><div class="ev">#192 Workspace agent<small>uses the MCP tools in process</small></div></li>
+      <li><span class="date">2026-11-26</span><span class="rail"></span><div class="ev">#199 upsert_records<small>batch writes, a result per item</small></div></li>
+      <li><span class="date">2026-11-27</span><span class="rail"></span><div class="ev">#212 Live dashboards<small>aggregate_records, check_dashboard, the dashboards guide</small></div></li>
+      <li><span class="date">2026-11-28</span><span class="rail"></span><div class="ev">#218 Views from chat<small>list_views, check_view, the views guide</small></div></li>
+      <li><span class="date">2026-11-28</span><span class="rail"></span><div class="ev">#219 Agent briefing<small><code>GET /v1/agent-briefing</code> for the web Agent view</small></div></li>
+      <li><span class="date">2026-11-28</span><span class="rail"></span><div class="ev">#222 Routines from chat<small>the routines guide, <code>sourceId</code> from validate_routine</small></div></li>
+      <li><span class="date">2026-11-28</span><span class="rail"></span><div class="ev">#225 Suggest mode<small>New buttons open a chat that suggests what to build</small></div></li>
+      <li><span class="date">2026-11-28</span><span class="rail"></span><div class="ev">#227 Preview counts eligible records<small>preview_routine says how many records match</small></div></li>
     </ol>
     <div class="legend">
       <span><i class="sw" style="border:2px solid var(--accent);border-radius:50%"></i>Server MCP</span>
@@ -868,6 +887,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
         <table style="min-width:0">
           <thead><tr><th style="width:8rem">Date</th><th>Change</th></tr></thead>
           <tbody>
+            <tr><td class="mono">2026-11-29</td><td>Refreshed from main at <code>def9d875</code>: 41 tools (33 without routines), 7 guides and prompts, pinned workspace addresses, the workspace agent and the agent briefing, history through #227.</td></tr>
             <tr><td class="mono">2026-11-22</td><td><code>get_gmail_messages</code> became <code>get_event_content</code>: the full text of any event (an email thread, a Granola transcript), now also matched by <code>search</code>.</td></tr>
             <tr><td class="mono">2026-11-22</td><td><code>docs/agents.md</code> now lists tool groups instead of every tool, so it no longer drifts from the server.</td></tr>
             <tr><td class="mono">2026-11-22</td><td>First version, from main at <code>e831514</code>.</td></tr>

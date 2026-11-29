@@ -249,11 +249,12 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <rect x="710" y="172" width="240" height="286" rx="12" class="z-ext"/>
         <text x="724" y="194" class="zlabel">SANDBOX · ONE INSTALLATION</text>
 
-        <rect x="730" y="48" width="200" height="100" rx="8" class="b-trusted"/>
-        <text x="830" y="72" text-anchor="middle" style="font-weight:600">Workspace agent</text>
-        <text x="830" y="92" text-anchor="middle" class="small">Mastra loop · chats and tasks</text>
-        <text x="830" y="110" text-anchor="middle" class="small">calls Anthropic directly</text>
-        <text x="830" y="128" text-anchor="middle" class="small">DB: mastra schema only</text>
+        <rect x="730" y="44" width="200" height="110" rx="8" class="b-trusted"/>
+        <text x="830" y="64" text-anchor="middle" style="font-weight:600">Workspace agent</text>
+        <text x="830" y="82" text-anchor="middle" class="small">Mastra loop · chats and tasks</text>
+        <text x="830" y="100" text-anchor="middle" class="small">drafts views, dashboards, routines</text>
+        <text x="830" y="118" text-anchor="middle" class="small">calls Anthropic directly</text>
+        <text x="830" y="136" text-anchor="middle" class="small">DB: mastra schema only</text>
 
         <rect x="26" y="54" width="158" height="56" rx="8" class="b-out"/>
         <text x="105" y="78" text-anchor="middle">AI agents</text>
@@ -281,7 +282,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <rect x="240" y="300" width="200" height="136" rx="8" class="b-db"/>
         <text x="340" y="326" text-anchor="middle" style="font-weight:600">Postgres</text>
         <text x="340" y="346" text-anchor="middle" class="small">schema · records · memory</text>
-        <text x="340" y="364" text-anchor="middle" class="small">job queue · views · comments</text>
+        <text x="340" y="364" text-anchor="middle" class="small">jobs · views · dashboards · comments</text>
         <text x="340" y="382" text-anchor="middle" class="small">row-level security per workspace</text>
         <text x="340" y="400" text-anchor="middle" class="small">full-text search</text>
         <text x="340" y="420" text-anchor="middle" class="small">the only dependency</text>
@@ -368,6 +369,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="node e">Tools via the API<small>the caller's access, never more; writes as an <code>agent</code> acting for the caller</small></div>
     </div>
     <p class="note">Callers talk to Retainer, never to the agent. A task's run suspends while the agent works and resumes with its typed answer. The model proxy is unchanged; the agent holds its own Anthropic key.</p>
+    <p class="note">In a web chat the agent also builds things for the person: it drafts and checks views and dashboards, and drafts, checks and dry-runs routines. The person saves or approves the result. There is no separate routine builder any more.</p>
   </section>
 
   <!-- 3 -->
@@ -379,7 +381,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <div class="stack">
       <div class="layer l-meta">
         <div class="name">Schema (metadata)<small>The shape of the CRM, as rows</small></div>
-        <div class="tags"><span class="tag">object_types</span><span class="tag">fields</span><span class="tag">schema_changes</span><span class="tag">views</span></div>
+        <div class="tags"><span class="tag">object_types</span><span class="tag">fields</span><span class="tag">schema_changes</span><span class="tag">views</span><span class="tag">dashboards</span></div>
       </div>
       <div class="layer l-rec">
         <div class="name">Records<small>Current state, derived</small></div>
@@ -390,6 +392,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <div class="tags"><span class="tag">field_assertions</span><span class="tag">facts</span><span class="tag">fact_sources</span><span class="tag">event_records</span><span class="tag">event_links</span><span class="tag">event_moves</span><span class="tag">event_identity_tombstones</span><span class="tag">event_bodies</span></div>
       </div>
     </div>
+    <p class="note">Views and dashboards are display settings, not data. A dashboard is a stored OpenUI Lang program that can query several objects. When someone opens it, the browser runs its queries with that viewer's own credential, so each person sees only what they can read. It lives at <code>/v1/dashboards</code>; agents learn the language from the <code>dashboards</code> guide and test a program with <code>check_dashboard</code>.</p>
 
     <div class="figure">
       <div class="scroll">
@@ -726,11 +729,12 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
   <section id="read">
     <span class="eyebrow">8 · Reads</span>
     <div class="zoom"><span>Concept</span><span>System</span><span class="on">Data</span><span>Rules</span><span>Code</span></div>
-    <h2>Six ways to read, all assembled by rules</h2>
+    <h2>Seven ways to read, all assembled by rules</h2>
     <p class="prose">No read is summarized by a model: summarizing is the agent's job. There is no <code>ask</code> endpoint.</p>
     <div class="three">
       <div class="card"><span class="q">describe_schema</span><p>Objects, fields, built-ins, value formats, whether the workspace is initialized.</p></div>
       <div class="card"><span class="q">query_records</span><p>Filter, sort, page one object; <code>event</code> for every event type at once.</p></div>
+      <div class="card"><span class="q">aggregate_records</span><p>Count matches and compute totals, grouped by a select, a date or a single relation.</p></div>
       <div class="card"><span class="q">get_record</span><p>One record with links; an event with participants and <code>about</code>; newest comments.</p></div>
       <div class="card"><span class="q">search</span><p>Keywords across records, events (with their full text) and facts. Postgres full-text only.</p></div>
       <div class="card"><span class="q">get_context</span><p>A pack fitted to a token budget: fields, linked records, facts, recent events.</p></div>
@@ -749,7 +753,9 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <span class="arr">→</span>
       <div class="node k">No record hits?<small>trigram on labels: "Dana Levy" finds "Dana Levi"</small></div>
     </div>
-    <p class="note">A hit found only in an event's full text says <code>match: "content"</code> and ranks below title and summary matches. Beyond these six, MCP has tools for workspaces, the change feed, event full text, files, extensions and routines: 37 tools in all.</p>
+    <p class="note">A hit found only in an event's full text says <code>match: "content"</code> and ranks below title and summary matches. Beyond these seven, MCP has tools for workspaces, templates and guides, writes, comments, saved views, dashboards, the change feed, event full text, files, extensions and routines: 41 tools in all (33 when routines are off).</p>
+    <p class="note">Date filters take <code>within</code> for named or rolling periods (this week, the last 30 days) and relative days. They resolve when read, in the workspace's time zone (UTC by default), with weeks starting Monday. Dashboards and routine filters use the same rules.</p>
+    <p class="note">To see exactly what an agent is told, <code>GET /v1/agent-briefing</code> returns the server instructions, the tool list and every guide. It is read only.</p>
     <p class="note">No embeddings and no BM25: plain Postgres with <code>pg_trgm</code>, <code>btree_gin</code> and <code>unaccent</code>. Every index leads with <code>workspace_id</code>.</p>
 
     <h3>How a context pack fills its budget</h3>
@@ -923,7 +929,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="layer"><div class="name">Entry<small>start the server, CLI, Lambda</small></div><div class="tags"><span class="tag">index</span><span class="tag">cli</span><span class="tag">migrate</span><span class="tag">lambda</span><span class="tag">egress-proxy</span><span class="tag">extension-launcher</span><span class="tag">file-server</span></div></div>
       <div class="layer"><div class="name">Interfaces<small>the ways in</small></div><div class="tags"><span class="tag">api</span><span class="tag">mcp</span><span class="tag">worker</span><span class="tag">operator</span><span class="tag">auth</span><span class="tag">http</span><span class="tag">accounts</span><span class="tag">egress</span><span class="tag">model</span><span class="tag">launcher</span><span class="tag">extension-control</span><span class="tag">webhooks</span></div></div>
       <div class="layer l-meta"><div class="name">Admin<small>schema, workspaces, extensions, agent sessions</small></div><div class="tags"><span class="tag">schema-engine</span><span class="tag">templates</span><span class="tag">workspaces</span><span class="tag">extensions</span><span class="tag">routines</span><span class="tag">agent-sessions</span></div></div>
-      <div class="layer"><div class="name">Features<small>built on records and memory</small></div><div class="tags"><span class="tag">views</span><span class="tag">comments</span><span class="tag">retrieval</span><span class="tag">reads</span></div></div>
+      <div class="layer"><div class="name">Features<small>built on records and memory</small></div><div class="tags"><span class="tag">views</span><span class="tag">dashboards</span><span class="tag">comments</span><span class="tag">retrieval</span><span class="tag">reads</span></div></div>
       <div class="layer l-rec"><div class="name">Core<small>the write rules</small></div><div class="tags"><span class="tag">records</span><span class="tag">memory</span><span class="tag">privacy</span><span class="tag">files</span><span class="tag">sources</span><span class="tag">changes</span></div></div>
       <div class="layer l-mem"><div class="name">Foundation<small>database, reading a schema</small></div><div class="tags"><span class="tag">db</span><span class="tag">schema</span><span class="tag">caller</span><span class="tag">idempotency</span><span class="tag">stable-json</span><span class="tag">config</span><span class="tag">errors</span><span class="tag">log</span><span class="tag">version</span><span class="tag">extension-runtime</span><span class="tag">routine-runtime</span><span class="tag">agent-runtime</span><span class="tag">file-storage</span></div></div>
     </div>
