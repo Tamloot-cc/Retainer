@@ -1,8 +1,8 @@
 # Google Calendar extension
 
-Status: proposal, 2026-11-29. Not implemented. Extends
-[extensions.md](extensions.md). Connects through the OAuth member
-connections built for Tamloot
+Status: proposal, 2026-11-30. Not implemented. The first provider of the
+core [calendar](calendar.md). Extends [extensions.md](extensions.md).
+Connects through the OAuth member connections built for Tamloot
 ([extensions-tamloot-connect.md](extensions-tamloot-connect.md) §4), and
 uses [extension tools](extensions-tools.md) to schedule meetings from the
 [agent chat](agent.md) and from [routines](routines.md). Prior art:
@@ -11,18 +11,23 @@ the Twenty repo.
 
 ## 1. Goal
 
-Each member connects their Google Calendar. Retainer then shows their
-meetings with the people it knows, past and upcoming, on the Person record
-and to every agent. When Dana has a renewal call on
-Tuesday, the meeting appears on her record today, and an agent preparing
-for it can find it.
+Each member connects their Google Calendar. Their meetings with the people
+Retainer knows become calendar entries, past and upcoming, on the Person
+record and for every agent. Their other events count only as busy time,
+with no details. When Dana has a renewal call on Tuesday, the meeting
+appears on her record today, and an agent preparing for it can find it.
 
 A member can also schedule by asking. They tell the agent "book 30 minutes
-with Dana next Tuesday afternoon", and the agent creates the event in the
-member's calendar. Google emails Dana the invitation, as if the member had
-created it in Google Calendar. Rescheduling and cancelling work the same
-way. A routine can do it too, from its creator's calendar. There is no form
-to fill in.
+with Dana next Tuesday afternoon". The agent finds a free time with core's
+busy times and creates the event in the member's calendar. Google emails
+Dana the invitation, as if the member had created it in Google Calendar.
+Rescheduling and cancelling work the same way. A routine can do it too,
+from its creator's calendar. There is no form to fill in.
+
+Core owns entries, joining one meeting across members' calendars, busy
+times and how entries are read ([calendar.md](calendar.md)). This spec
+covers what is Google's: connecting, syncing, and the tools that write to
+Google.
 
 ## 2. Decisions
 
@@ -32,11 +37,9 @@ to fill in.
 | How does a member connect?            | OAuth member connection, the Tamloot path. No key to paste.                                                       |
 | Who exchanges and refreshes tokens?   | The bundle, in its job functions, as Tamloot does. Tokens live in the secret broker.                             |
 | Which calendar?                       | The member's primary calendar only in v1.                                                                        |
-| What does a meeting become?           | A record of a new owned **Meeting** object, not an event. Meetings can be in the future; events cannot (§5).     |
-| Which meetings are synced?            | Those with at least one guest or organizer who matches exactly one Person. Personal events never leave Google.   |
-| One meeting in three calendars?       | One Meeting record. The server joins calendar copies by organizer, iCalUID and instance (§6).                     |
-| Who can schedule?                     | The agent chat, from the person's own calendar, and routines, from their creator's calendar (§9). No form.       |
-| Does the agent ask before sending?    | No approval step in v1. It sends when the request is clear and asks in plain words when it isn't (§9.1).         |
+| Where do meetings go?                 | Entries of a **Meeting** calendar type that the binding creates (§5). Core joins copies and keeps busy blocks.   |
+| Who can schedule?                     | The agent chat, from the person's own calendar, and routines, from their creator's calendar (§8). No form.       |
+| Does the agent ask before sending?    | No approval step in v1. It sends when the request is clear and asks in plain words when it isn't (§8.1).        |
 | Does disconnect revoke at Google?     | No. It deletes Retainer's tokens. Revoking at Google would cut off the member's other workspaces (§3.4).         |
 | Self-hosted?                          | Available when the operator configures their own Google client. Otherwise the extension shows as unavailable.    |
 
@@ -67,7 +70,7 @@ list `calendar.events`, and its redirect URIs must include
 `http://localhost:8787/app/connect/callback`. Workspaces can neither see nor
 set any of this.
 
-`authorizationParams` is new (§10, item 1). Google gives a refresh token
+`authorizationParams` is new (§9, item 1). Google gives a refresh token
 only with `access_type=offline`, and reliably on a repeat connect only with
 `prompt=consent`.
 
@@ -99,15 +102,17 @@ exchanges it, using `GET …/runtime/oauth-client`. Then `connect`:
    stable provider account ID. The email is a display label only. A
    reconnect with a different `sub` is refused with `account_mismatch`;
    connecting another Google account takes a disconnect and a new
-   connection (extensions.md §10).
+   connection (extensions.md §10). Verifying creates the member's calendar
+   in core (calendar.md §3.3), named after the email, with the time zone
+   Google reports for it.
 3. Stores the tokens in the `oauthTokens` connection secret, and queues the
-   first full sync (§7.1).
+   first full sync (§6.1).
 
 Before the member goes to Google, the Connections tab says what is shared:
 "Meetings on your primary calendar with people in this workspace, from the
 last {historyDays} days and the year ahead: title, time, guests, location,
 meeting link and description. Everyone in the workspace and its agents can
-see them. Meetings with no one from this workspace stay private."
+see them. For your other events, only the times you are busy are shared."
 
 ### 3.4 Tokens, reconnect and disconnect
 
@@ -119,167 +124,95 @@ see them. Meetings with no one from this workspace stay private."
   connection shows **Needs reconnect** and its schedules stop (Tamloot
   connect §3).
 - Disconnect fences runs and deletes the tokens, as for every member
-  connection. It does not call Google's revoke endpoint. Revoking a refresh
-  token ends the member's whole grant to our client, which would also break
-  their Calendar connection in other workspaces. The manifest's `revokeUrl`
-  is `https://myaccount.google.com/connections`, so the member can remove
+  connection. Core freezes the member's copies and deletes their busy
+  blocks (calendar.md §5.4). Disconnect does not call Google's revoke
+  endpoint. Revoking a refresh token ends the member's whole grant to our
+  client, which would also break their Calendar connection in other
+  workspaces. The manifest's `revokeUrl` is
+  `https://myaccount.google.com/connections`, so the member can remove
   Retainer at Google themselves.
-- Meetings already synced stay (§6.3).
 
-## 4. What syncs
+## 4. What is sent
 
-- **One calendar.** The member's primary calendar. Other calendars are
-  deferred.
-- **A window.** Meetings that start within the last **Days of calendar
+The bundle sends core a copy of each event on the member's primary
+calendar in the window, and core decides what it becomes (calendar.md §5.3).
+
+- **A window.** Events that start within the last **Days of calendar
   history** (an installation setting, default 90, 0 for none) and the next
   365 days. The past bound is fixed when the member connects, as Gmail's is.
-  The future bound rolls forward each day (§7.2). A meeting that ages out of
+  The future bound rolls forward each day (§6.2). An entry that ages out of
   the window stays in Retainer.
-- **Only meetings with known people.** A meeting qualifies when at least
-  one guest or its organizer has an email that matches exactly one live
-  Person through the approved emails field. Compare trimmed and lowercased.
-  The member themselves (`self`), meeting rooms (`resource`) and the
-  connected account's own address never count. Calendar creates no People.
-- **Only real meetings.** Skip `eventType` other than `default`: focus time,
-  out of office, working location, birthdays and events Gmail added from
-  email. Skip a meeting the member declined.
-- **What is kept:** title, start and end, all-day flag, status, organizer,
-  guest emails, the matched People, location, the meeting link (Meet or
-  another conference link), the description as plain text (HTML stripped, at
-  most 8,000 characters) and the link to open it in Google Calendar.
-  Attachments, reminders, colours and each guest's reply are not kept.
-- **Private events** are synced like the rest: the member chose to connect
-  and can see them (§13, question 3).
+- **Which events.** Every `eventType` except `workingLocation` and
+  `birthday`, which do not take time. Focus time and out of office have no
+  guests, so core keeps them as busy blocks.
+- **The copy.** The key is the organizer's email, the `iCalUID` and, for one
+  occurrence of a recurring meeting, its `originalStartTime`. `self` carries
+  whether the member organizes it and their response, so a declined meeting
+  frees their time. `transparency: transparent` becomes `showAs: free`. An
+  all-day event is sent with its dates and the calendar's time zone.
+  Guests are sent with their response; rooms are marked `resource`.
+- **Text.** The title, and the description as `summary`: plain text, HTML
+  stripped, at most 8,000 characters. The binding fields carry the
+  location, the meeting link (Meet or another conference link) and the link
+  to open it in Google Calendar. Attachments, reminders and colours are not
+  sent.
+- **Private events** are sent like the rest: the member chose to connect,
+  and core keeps details only when a guest is a known Person (§11,
+  question 1).
 
-A Person or an email added later is picked up by the next daily
-reconciliation (§7.2), within 24 hours.
+A Person or an email added later turns a busy block into an entry at the
+next daily reconciliation (§6.2), within 24 hours.
 
-## 5. The Meeting object
+## 5. The Meeting type
 
-### 5.1 Why an object, not an event
+Calendar contributes an owned `meeting` binding of class `calendar` with
+`qualify: participants`, and reads a `person` binding to match guests, as
+Gmail does. The binding creates **Meeting** with a universal ID that an
+Outlook provider can reuse, so both write the same type. Its own fields,
+all `installationOwned`:
 
-A meeting on a calendar can be moved or cancelled, and most of the useful
-ones are in the future. `occurred_at` may not be in the future
-(ARCHITECTURE.md §4.1), and an event records something that happened. A
-scheduled meeting has a state that changes, which makes it an object
-(ARCHITECTURE.md §1.3, "Object or event"), like Booking's summary
-([booking-extension.md](booking-extension.md) §5).
+| Field         | Type  | Note                                                          |
+| ------------- | ----- | ------------------------------------------------------------- |
+| `location`    | text  | At most 500 characters                                        |
+| `meetingLink` | links | Meet or other conference link                                 |
+| `googleLink`  | links | Opens the meeting in Google Calendar, for those who are on it |
+
+Everything else is core: title, summary, times, status, participants with
+their responses, and the calendars it occupies (calendar.md §3). Meetings
+are managed entries, so a person cannot move one in Retainer; they ask the
+agent, which moves it in Google (§7.2).
 
 Calendar does not also log a Conversation for a meeting that took place.
-Granola and Tamloot already log one for meetings they record, and two
-entries for one meeting would crowd the timeline (§13, question 1).
+Granola and Tamloot already log one for meetings they record. Whether past
+entries count as contact is a core question (calendar.md §12, question 1).
 
-### 5.2 Bindings
+## 6. Sync
 
-Calendar contributes an owned `meeting` binding and reads a `person`
-binding, as Gmail does.
-
-| Field         | Type                    | Note                                                                                 |
-| ------------- | ----------------------- | ------------------------------------------------------------------------------------ |
-| `title`       | text                    | Label field. "(No title)" when Google has none                                        |
-| `startsAt`    | date_time               | For an all-day meeting, the start of its first day in the calendar's time zone       |
-| `endsAt`      | date_time               |                                                                                      |
-| `allDay`      | boolean                 |                                                                                      |
-| `status`      | text                    | `confirmed`, `tentative` or `cancelled` (§6.2)                                       |
-| `organizer`   | emails                  |                                                                                      |
-| `guests`      | emails                  | Every guest's address, matched or not, rooms excluded                                 |
-| `attendees`   | relation, many to many  | The matched People. Targets the `person` binding; its inverse is `meetings`           |
-| `location`    | text                    | At most 500 characters                                                               |
-| `meetingLink` | links                   | Meet or other conference link                                                        |
-| `description` | text                    | Plain text, at most 8,000 characters                                                 |
-| `googleLink`  | links                   | Opens the meeting in Google Calendar, for those who are on it                        |
-| `meetingKey`  | text, unique            | The join key (§6.1)                                                                  |
-
-Every field is `installationOwned`. Only Calendar writes them, and the web
-app shows them read-only, which also turns off drag in a calendar view. To
-fix a wrong link to a Person, fix that Person's email. `status` is text with
-documented values, not a select, for the reason Booking gives.
-
-The release contributes no views. Meetings show on a Person through the
-`meetings` inverse field, in their record context, and to agents through
-`query_records`, `get_record` and search.
-
-Routines react to Meetings with ordinary `record` triggers, for example
-"when a meeting with a customer is created, make a prep task".
-
-## 6. One meeting, many calendars
-
-### 6.1 Copies
-
-When three members of a workspace are on the same customer call, each of
-their calendars holds its own copy of it. Each copy is synced from its own
-connection. Retainer keeps every copy and shows one Meeting.
-
-Copies of one meeting share a key: SHA-256 of the organizer's lowercased
-email, the iCalUID and, for one instance of a recurring meeting, its
-original start time. iCalUID is the RFC 5545 UID, so an Outlook calendar
-extension could later join the same Meetings.
-
-The server keeps copies in a new table, `calendar_copies`: one row per
-connection and Google event ID, holding the meeting key, the normalized copy,
-Google's `updated` time, the connection generation, and a `state` of `live`,
-`withdrawn` or `frozen`. RLS by workspace, like its siblings.
-
-### 6.2 Which copy wins
-
-For each changed copy the server locks the meeting key, saves the copy and
-recomputes the Meeting in the same transaction:
-
-1. The organizer's own copy (`organizer.self`) wins while it is live.
-2. Otherwise the live copy with the latest `updated` wins.
-3. Otherwise the frozen copy with the latest `updated` wins (§6.3).
-4. `attendees` is the union of matched People across live and frozen
-   copies.
-5. `status` comes from the winning copy. With no live or frozen copy left,
-   it is `cancelled`.
-
-A copy is withdrawn when Google reports it cancelled, the member declines,
-it no longer qualifies (§4), or a full scan no longer finds it (§7.2). A
-withdrawn copy drops out of steps 1 to 4. So a meeting the organizer
-cancels becomes `cancelled`, and a meeting one guest declines stays as it
-was for the others.
-
-If no copy qualifies when the first one arrives, no Meeting is created. A
-Meeting is never deleted by sync: it stays, with `cancelled` or with an
-empty `attendees`, and keeps its history.
-
-### 6.3 Disconnect
-
-Disconnect marks the connection's copies `frozen`. They keep their last
-values, so a member leaving does not cancel their past meetings, but a live
-copy from another member wins over them. Reconnecting the same Google
-account makes them live again at the next full sync. Uninstall follows the
-owned-object rules in extensions.md §7.
-
-## 7. Sync
-
-### 7.1 Incremental sync, every 5 minutes
+### 6.1 Incremental sync, every 5 minutes
 
 A `schedule` function per connection lists the primary calendar with
 `singleEvents=true`, `showDeleted=true` and the stored sync token, the
-settings Twenty uses. Each page goes to the server as one batch of at most
-50 copies. The sync token is saved only after the last page is accepted.
-The bundle drops copies outside the window before sending; the server
-checks the window again.
+settings Twenty uses. Each page goes to `POST /v1/calendar/copies` as one
+batch of at most 50 copies. The sync token is saved only after the last
+page is accepted, and then the bundle reports the calendar synced
+(calendar.md §5.5). The bundle drops events outside the window; core does
+not need them. A cancelled event is sent with `gone: true`.
 
 The first sync has no token: it lists the window with `timeMin` and
 `timeMax` and keeps the `nextSyncToken` from its last page. A `410 Gone`
-means the token expired: run a full sync. A cancelled copy in a page
-withdraws that copy.
+means the token expired: run a full sync.
 
-### 7.2 Reconciliation, daily
+### 6.2 Reconciliation, daily
 
-A second `schedule` function lists the whole window again with
-`singleEvents=true`. It does three things the sync token misses:
+A second `schedule` function rescans the whole window as a core scan
+(calendar.md §5.6). It catches three things the sync token misses:
 
-- Instances of a recurring meeting that have just come inside the future
+- Occurrences of a recurring meeting that have just come inside the future
   bound. They have not changed, so incremental sync never reports them.
-- Meetings that qualify since a Person or email was added.
-- Copies Google no longer returns. The scan fixes its start time first, and
-  withdraws only this connection's copies, inside the window, last seen
-  before that time.
+- Busy blocks that now qualify because a Person or email was added.
+- Events Google no longer returns. Closing the scan withdraws them.
 
-### 7.3 Limits and health
+### 6.3 Limits and health
 
 - The bundle calls only `https://www.googleapis.com` and
   `https://oauth2.googleapis.com`, refuses redirects, caps response sizes
@@ -289,36 +222,31 @@ A second `schedule` function lists the whole window again with
   on the server, so the 5-minute schedule spreads its start across
   connections.
 - The Connections tab shows the last complete sync and any failure, as for
-  Gmail and Granola.
+  Gmail and Granola. Core marks the calendar stale after 30 minutes without
+  one, and busy answers say so.
 - Push notifications (`events.watch`) are deferred. Polling every 5 minutes
   with a sync token is cheap and works on private self-hosted servers.
 
-## 8. Scheduling tools
+## 7. Scheduling tools
 
-Calendar publishes four `member` tools ([extensions-tools.md](extensions-tools.md)
+Calendar publishes three `member` tools ([extensions-tools.md](extensions-tools.md)
 §2). Each runs with one member's own connection and acts as them in Google:
-the person chatting, or a routine's creator (§9).
+the person chatting, or a routine's account owner (§8). To find a free time,
+the agent uses core's `find_busy_times`, which sees every member's calendar
+(calendar.md §6), not a Google tool.
 
 | Tool                            | Effect | Does                                                              |
 | ------------------------------- | ------ | ----------------------------------------------------------------- |
-| `google_calendar_busy`          | `read` | The member's busy times in a range, and their calendar's time zone |
 | `google_calendar_create_event`  | `send` | Creates an event on the primary calendar and sends invites         |
 | `google_calendar_update_event`  | `send` | Moves, renames or changes guests of a meeting they organize       |
 | `google_calendar_cancel_event`  | `send` | Cancels a meeting they organize and tells the guests              |
 
-`google_calendar_busy` takes `from` and `to` (at most 31 days apart) and
-returns `{ timeZone, busy: [{ start, end }] }`, from the member's own events
-on their primary calendar, including the personal ones that never sync. It
-returns no titles or guests. The time zone is the `timeZone` that Google's
-event list returns for the calendar. The agent uses both to find a free
-slot and to read "Tuesday afternoon" in the member's time.
+The descriptions are written for an agent (extensions-tools.md §5): "Call
+this only when the person asked for this meeting, and the guests, the day
+and the time are clear. If anything is unclear, ask the person first.
+Google emails every guest."
 
-The descriptions are written for an agent (extensions-tools.md §5). Create,
-update and cancel say: "Call this only when the person asked for this
-meeting, and the guests, the day and the time are clear. If anything is
-unclear, ask the person first. Google emails every guest."
-
-### 8.1 Create
+### 7.1 Create
 
 ```ts
 // input
@@ -334,7 +262,7 @@ unclear, ask the person first. Google emails every guest."
   notify?: 'all' | 'externalOnly' | 'none'; // default 'all'
 }
 // output
-{ meeting: string | null; eventId: string; googleLink: string; meetingLink: string | null }
+{ entry: string | null; eventId: string; googleLink: string; meetingLink: string | null }
 ```
 
 - A `person` guest is invited at the primary address of the Person's
@@ -349,18 +277,18 @@ unclear, ask the person first. Google emails every guest."
   base32hex of its SHA-256, which fits Google's ID rules. A retried call
   sends the same ID. Google answers `409` for an ID it already has; the
   tool then reads that event and returns it. The Meet request ID is the
-  call key too. A routine's key is its effect key. A chat's key is
-  described in §9.1.
-- The tool sends the new copy to the server, like a sync page does, so the
-  Meeting appears at once and `meeting` is its record ID. It is `null` when
-  no guest is a Person, as such a meeting does not qualify.
+  call key too. A routine's key is its effect key; a chat's key is
+  described in §8.1.
+- The tool sends the new copy to core, like a sync page does, so the entry
+  appears at once and `entry` is its record ID. It is `null` when no guest
+  is a Person: core keeps such a meeting as busy time only.
 
-### 8.2 Update and cancel
+### 7.2 Update and cancel
 
-Both take `meeting`, a Meeting record ID, and `notify`. Update also takes
-any of `title`, `start`, `end`, `timeZone`, `addGuests`, `removeGuests`,
-`description`, `location`. The tool asks the server for this connection's
-copy of that meeting:
+Both take `entry`, a Meeting entry ID, and `notify`. Update also takes any
+of `title`, `start`, `end`, `timeZone`, `addGuests`, `removeGuests`,
+`description`, `location`. The tool asks core for this connection's copy of
+that entry:
 
 - No live copy: `not_on_calendar`.
 - The member is not the organizer: `not_organizer`. A guest's change to
@@ -368,17 +296,16 @@ copy of that meeting:
 
 Update patches the event; repeating the same patch changes nothing. Cancel
 deletes it with `sendUpdates`; a `404` or `410` on a retry means it is
-already gone, and the call succeeds. Both send the new copy to the server.
+already gone, and the call succeeds. Both send the new copy to core.
 
-## 9. Who can schedule, and from where
+## 8. Who can schedule
 
-### 9.1 The agent chat
+### 8.1 The agent chat
 
-A person's chat gets their own Calendar tools, the `read` tool and the three
-`send` tools, when they have a live connection. The `send` tools also need
-the person's role to allow writes, like Retainer's own write tools. A
-person without a connection gets none, and the agent tells them to connect
-Google Calendar on the Connections tab when they ask to schedule.
+A person's chat gets their own Calendar tools when they have a live
+connection and their role allows writes, like Retainer's own write tools.
+A person without a connection gets none, and the agent tells them to
+connect Google Calendar on the Connections tab when they ask to schedule.
 
 There is no approval step in v1. The agent sends when the person asked for
 the meeting and the guests, the day and the time are clear. Otherwise it
@@ -400,7 +327,7 @@ same event ID, so Google keeps one event. Asking again in a later message
 is a new request and makes a new event. A resample that changes the
 arguments can still send twice; that risk is accepted for v1.
 
-### 9.2 Routines: the creator's calendar
+### 8.2 Routines: the creator's calendar
 
 A routine belongs to the workspace, writes as an agent and keeps running
 after its creator or approver leaves ([routines.md](routines.md) §5.3).
@@ -430,7 +357,9 @@ a routine that lists a `member` tool uses one member's connection, its
 A routine's dry run calls no tools, and its test run does not call `send`
 tools (routines.md §5.1), so a test never emails anyone.
 
-## 10. Platform changes
+## 9. Platform changes
+
+Besides the core calendar ([calendar.md](calendar.md) §10):
 
 1. **Fixed authorize parameters.** `authorizationParams` in an OAuth client's
    operator configuration: string pairs added to the authorize address. The
@@ -440,46 +369,38 @@ tools (routines.md §5.1), so a test never emails anyone.
 2. **Member tools in the agent chat, without approval.** A chat offers the
    person's own `member` tools: `read` ones, and `send` ones when their role
    allows writes. This amends [agent.md](agent.md) D9 and §8.1, which offer
-   only workspace `read` tools. The call key of §9.1. Approvals stay
+   only workspace `read` tools. The call key of §8.1. Approvals stay
    deferred (agent.md §6.4).
-3. **Calendar copies on the server** (`sources/calendar.ts`, AGPL), like
-   `sources/gmail.ts`: `POST /v1/extensions/:id/calendar/copies` (a batch of
-   at most 50, live run only, fenced by the connection generation),
-   `POST …/calendar/withdraw` for the reconciliation, and
-   `GET …/calendar/copies?meeting=` for the tools. The `calendar_copies`
-   table and the recompute of §6.2. Provider-neutral names, so an Outlook
-   extension can reuse it.
-4. **A routine's account owner.** A routine version that lists `member`
+3. **A routine's account owner.** A routine version that lists `member`
    tools stores one account owner, by default its creator, with that
-   member's consent (§9.2). Its runs use the owner's connection, checked
+   member's consent (§8.2). Its runs use the owner's connection, checked
    when each tool job starts. This amends extensions-tools.md §4 and the
    `member_account` refusal of routines.md, which allow member tools only
    in manual runs. Gmail can use the same owner when it gains sending.
 
-## 11. Delivery
+## 10. Delivery
 
-Two PRs:
+Calendar ships in PRs 2 and 3 of the core calendar's delivery
+(calendar.md §11):
 
 | PR | Contains |
 | --- | --- |
-| 1 | Sync: platform changes 1 and 3, the bundle's connect, disconnect and sync functions, the Meeting object, docs |
-| 2 | Scheduling: the four tools, platform changes 2 and 4, the builder's and approval screen's account owner text |
-
-Code lives where the other first-party bundles do:
+| 2 | With core's provider pieces: platform change 1, the bundle's connect, disconnect, sync and reconciliation functions, the Meeting binding, docs |
+| 3 | Scheduling: the three tools, platform changes 2 and 3, the builder's and approval screen's account owner text |
 
 | Package | License | Gains |
 | --- | --- | --- |
 | `packages/runner` | MIT | The bundle: `google-calendar-contract.ts`, `google-calendar-provider.ts`, `google-calendar-oauth.ts`, `google-calendar.ts` |
-| `packages/server` | AGPL | `sources/calendar.ts`, the copies table, the OAuth parameters, member tools in chat, a routine's account owner |
+| `packages/server` | AGPL | The OAuth parameters, member tools in chat, a routine's account owner |
 | `packages/agent` | MIT | The chat's member tools and their call key |
 | `packages/web` | MIT | The Connections tab text, the account owner on the routine and approval screens |
 
-Generate the migrations with `pnpm db:generate --name calendar_copies` and,
-in PR 2, `--name routine_account_owner`.
+Generate the routine migration with `pnpm db:generate --name routine_account_owner`.
 
 Hosted rollout, in this order:
 
-1. A server release with the new OAuth parameter is live.
+1. A server release with the core calendar and the new OAuth parameter is
+   live.
 2. Add the redirect URIs and the `calendar.events` scope to our Google
    client (§3.1).
 3. In retainer-cloud: add Calendar's entry to the OAuth clients variable,
@@ -492,41 +413,32 @@ the same scope and their own redirect URI, and sets
 `RETAINER_EXTENSION_OAUTH_CLIENTS`. `docs/self-hosting.md` gets a short
 section. Without it, Calendar is listed as unavailable on that server.
 
-## 12. Acceptance tests
+### Acceptance tests
 
 Unit and integration tests against real Postgres, with a local fake of
-Google's OAuth and Calendar endpoints, as the accounts tests do.
+Google's OAuth and Calendar endpoints, as the accounts tests do. The core
+rules (one entry per meeting, busy blocks, managed entries) are tested in
+calendar.md; these test Google's side.
 
-- **Connect.** A member connects and sees their meetings with known People.
-  A grant without `calendar.events` fails with `calendar_scope_missing`.
-  A reconnect with another Google account is refused. An admin sees no
-  client ID or secret anywhere.
+- **Connect.** A member connects and gets a member calendar in core. A
+  grant without `calendar.events` fails with `calendar_scope_missing`. A
+  reconnect with another Google account is refused. An admin sees no client
+  ID or secret anywhere.
 - **Tokens.** An expired access token is refreshed and written back; a
   revoked grant shows **Needs reconnect** and stops the schedules.
   Disconnect deletes the tokens and calls no revoke endpoint.
-- **What syncs.** A meeting with a known Person syncs; one with only
-  strangers, the member alone, rooms, focus time or out of office does not.
-  A declined meeting does not. An email shared by two People matches
-  neither. A Person added later is linked after reconciliation.
-- **One Meeting.** Two members on the same meeting, syncing concurrently,
-  produce one Meeting whose attendees are the union. The organizer cancels:
-  the Meeting is `cancelled`. One guest declines: it is unchanged. A
-  recurring meeting gives one Meeting per instance in the window, and a
-  moved instance keeps its record.
-- **Disconnect.** After a member disconnects, their past meetings keep
-  their values; another member's live copy still updates a shared one. A
-  job from the old generation is refused.
+- **What is sent.** A meeting with a known Person becomes a Meeting entry
+  with location and links; a dentist appointment becomes a busy block; a
+  working location event is not sent. A declined meeting frees the member's
+  time. A recurring meeting gives one copy per occurrence in the window,
+  and a moved occurrence keeps its entry.
 - **Sync.** A `410` runs a full sync. A sync token is saved only after all
-  its pages are accepted. Reconciliation withdraws a copy Google no longer
-  returns, but not one changed after the scan began. An instance entering
-  the future bound appears within a day.
-- **Fields.** A person cannot edit a Meeting's fields or drag it in a
-  calendar view.
-- **Busy.** The busy tool returns times and the calendar's time zone, with
-  no titles or guests, including personal events that never sync.
+  its pages are accepted. An occurrence entering the future bound appears
+  within a day, and an event deleted in Google is withdrawn by the next
+  scan.
 - **Create from chat.** "Book 30 minutes with Dana next Tuesday at 3":
   Google gets one event with `sendUpdates=all` and a Meet request, and the
-  Meeting appears at once, linked to Dana. A Person without an email fails
+  entry appears at once, linked to Dana. A Person without an email fails
   before Google is called.
 - **No double sends.** A crashed step resampled with the same arguments
   creates no second event. The same request in a later message creates a
@@ -534,10 +446,10 @@ Google's OAuth and Calendar endpoints, as the accounts tests do.
 - **Update and cancel.** The organizer can move and cancel; a guest gets
   `not_organizer`. A cancel retried after success succeeds.
 - **Whose account in chat.** A call uses only the chatting person's
-  connection, whatever the arguments say. A person without a connection
-  gets no Calendar tools; a person whose role cannot write gets only the
-  busy tool. A member removed from the workspace, or whose connection was
-  revoked, before the job starts is refused.
+  connection, whatever the arguments say. A person without a connection, or
+  whose role cannot write, gets no Calendar tools. A member removed from the
+  workspace, or whose connection was revoked, before the job starts is
+  refused.
 - **Routines.** A routine built by Dana sends from Dana's calendar. The
   approval screen names her. An admin cannot approve a version that names
   another member without that member's consent. A routine built by an API
@@ -547,18 +459,14 @@ Google's OAuth and Calendar endpoints, as the accounts tests do.
 - **Hosted.** The bundle loads in the hosted catalog with the OAuth client
   set, and a live connect, sync and create pass on retainer.tamloot.cc.
 
-## 13. Open questions
+## 11. Open questions
 
-1. **A Conversation for a meeting that took place?** It would count toward
-   "last contacted" for people who don't use Granola or Tamloot, but it
-   would show twice for those who do. Recommendation: not in v1; let
-   last-contact read Meetings later instead.
-2. **Skip private events?** Recommendation: no, the member chose to share
+1. **Skip private events?** Recommendation: no, the member chose to share
    (basics only).
-3. **More than the primary calendar?** Recommendation: later, with a
+2. **More than the primary calendar?** Recommendation: later, with a
    calendar picker on the connection, when someone asks.
 
-## 14. Check these first
+## 12. Check these first
 
 - Our Google client's consent screen is verified for `calendar.events`. If
   not, Google shows members an "unverified app" warning and caps the app at
@@ -569,13 +477,13 @@ Google's OAuth and Calendar endpoints, as the accounts tests do.
 - The ID token's `email` for a Workspace account with aliases is the
   primary address, which is what Google puts in `self` guest entries.
 
-## 15. Deferred
+## 13. Deferred
 
-Other calendars, Outlook and CalDAV, push notifications, finding a time
-across several members' calendars (free/busy), replying to invitations,
-attachments, each guest's reply status, approvals before sending (agent.md
-§6.4), a scheduling form, connected MCP agents calling the tools, and
-creating People from meeting guests.
+Other calendars, push notifications, replying to invitations, attachments,
+approvals before sending (agent.md §6.4), connected MCP agents calling the
+tools, Google Workspace rooms as resource calendars, publishing entries
+written in Retainer to Google automatically, and creating People from
+meeting guests.
 
 ## References
 

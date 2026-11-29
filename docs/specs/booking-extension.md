@@ -39,8 +39,9 @@ but a person cannot edit or drag its times there. A staff link opens the live
 booking for changes. This keeps a CRM edit from silently diverging from the
 reservation (section 5).
 
-This spec uses Booking-owned resource schedules. A shared Calendar primitive
-can be introduced independently. Booking writes to Retainer through the
+This spec uses Booking-owned resource schedules. The core
+[calendar](calendar.md) is the shared Calendar primitive; Booking adopts it
+in a later revision (calendar.md §8). Booking writes to Retainer through the
 standalone REST grant, using `@retainer/sdk`. [Routines](routines.md) react to
 the summary through `record` triggers. Booking's release also includes small
 hosted [tool functions](extensions-tools.md) that call Booking's API
@@ -359,7 +360,7 @@ has been verified.
 | Holds and approval | Add a short, bounded hold with expiry. A hold owns an allocation and converts it to a booking once, without releasing its claims. Holds take the same resource locks as bookings. Expire conflicting holds under those locks before admission. Add staff approval with an explicit capacity policy for pending requests. |
 | Payments | Accept deposits, full payment, or package entitlements during a hold. Verify provider callbacks, deduplicate effects, and reconcile late payments, cancellations and refunds. A late callback cannot reclaim an expired slot. |
 | Availability and assignment | Add resource-specific time zones, fair or weighted host routing, larger role combinations, and multi-day bookings. An external calendar connector can supply busy-only intervals with freshness. Treat a slot as unknown when a required source is stale. Suppress unknown slots on public pages and show the cause to staff. |
-| Calendar sync and shared Calendar | Add Google or Outlook invite delivery and reconciliation, with a policy for external edits. When a shared Calendar contract exists, publish Booking entries and consume authorized availability from other sources. Keep the final capacity check in Booking. |
+| Calendar sync and shared Calendar | Add Google or Outlook invite delivery and reconciliation, with a policy for external edits. Through the core [calendar](calendar.md), publish Booking entries and read members' busy times. Keep the final capacity check in Booking. |
 | Complex bookings | Add group sessions, where many bookings share one allocation with a seat limit counted inside the session. Add recurring series with explicit partial or all-or-none booking, and multi-service visits with claims per segment, each tied to its role. |
 | Waitlists and disruptions | Match people by preferences, expiry and priority. Start with a staff shortlist, then add expiring offers and automatic backfill. Claim a freed slot through the regular booking command. |
 | Guest and staff surfaces | Show Booking's staff pages inside Retainer's own page, reusing the V1 sign-in. Send guest email from the business's own domain or Gmail. Add an optional workspace directory, embeds, branding, locale and custom domains. Add configurable intake, guest verification and matching, attendance, branch roles, check-in or pickup, and utilization reporting. |
