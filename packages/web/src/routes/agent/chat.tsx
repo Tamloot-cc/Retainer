@@ -284,7 +284,9 @@ export function ChatPage() {
     refetchInterval: (query) =>
       query.state.data?.running || query.state.data?.stopping ? 2500 : false,
   });
-  if (detail.error)
+  // A failed background refetch (focus, polling, the one after a send) leaves the
+  // page that is showing: unmounting it would drop a live turn or a refused message.
+  if (detail.error && !detail.data)
     return (
       <Page title="Chat" eyebrow="Chat" eyebrowLink={{ to: '/chat' }}>
         <QueryError error={detail.error} retry={() => void detail.refetch()} />
@@ -367,8 +369,11 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
         if (isAbort || ending === 'cancelled') setOutcome(null);
         else if (isError || (ending && ending !== 'completed')) setOutcome('error');
         else if (last?.role === 'assistant') setOutcome('done');
-        if (isError && !received.current && last?.role === 'user')
+        // Moved, not copied: until the saved copy lands it would show twice.
+        if (isError && !received.current && last?.role === 'user') {
+          setMessages(shown.slice(0, -1));
           setRefused((before) => [...before, last]);
+        }
         void turnSettled();
       },
     });

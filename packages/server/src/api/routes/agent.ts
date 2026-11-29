@@ -93,8 +93,11 @@ export function agentRuntimeRoutes(app: Hono<AppEnv>, agent: AgentSessions) {
   );
 }
 
-/** A UI message stream error event, for a stream the agent stopped sending mid-turn. */
-const LOST_UPSTREAM = `data: ${JSON.stringify({
+/**
+ * A UI message stream error event, for a stream the agent stopped sending mid-turn.
+ * It starts with a blank line, so it can't run on from a partly forwarded event.
+ */
+const LOST_UPSTREAM = `\n\ndata: ${JSON.stringify({
   type: 'error',
   errorText: 'connection to the agent was lost',
 })}\n\n`;
