@@ -1,5 +1,10 @@
-import { type RoutineDraft, type RoutineReport, routineReportSchema } from '@retainer/shared';
-import { type FlowStep, parseRoutineFlow } from './routine-flow.js';
+import {
+  parseRoutineFlow,
+  type RoutineDraft,
+  type RoutineFlowStep,
+  type RoutineReport,
+  routineReportSchema,
+} from '@retainer/shared';
 
 /**
  * A `retainer-routine` fence (routines-in-chat spec §4.2): only what the
@@ -14,7 +19,7 @@ export type RoutineFence = {
   summary: string;
   report: RoutineReport;
   routine?: string;
-  flow?: FlowStep[];
+  flow?: RoutineFlowStep[];
 };
 
 const KEYS = new Set([
@@ -86,6 +91,7 @@ export function proposeBody(fence: RoutineFence) {
     summary: fence.summary,
     report: fence.report,
     ...(fence.routine ? { routineId: fence.routine } : {}),
+    ...(fence.flow ? { flow: fence.flow } : {}),
   };
 }
 
@@ -99,9 +105,25 @@ const sameReport = (a: RoutineReport, b: RoutineReport) =>
       gap.fix === b.gaps[i]?.fix,
   );
 
+/** The same chart, step by step; stored JSON does not keep key order, so no stringify. */
+const sameFlow = (a: RoutineFlowStep[] = [], b: RoutineFlowStep[] = []) =>
+  a.length === b.length &&
+  a.every((step, i) => {
+    const other = b[i];
+    return (
+      step.id === other?.id &&
+      step.kind === other.kind &&
+      step.label === other.label &&
+      step.next.length === other.next.length &&
+      step.next.every(
+        (link, j) => link.to === other.next[j]?.to && link.label === other.next[j]?.label,
+      )
+    );
+  });
+
 /**
  * The proposal this card made, if the person made it (§5.3): same source,
- * proposed by the viewer, the same words and the same target. The source
+ * proposed by the viewer, the same words, chart and target. The source
  * alone is not enough: a draft that changed only its name shares it.
  */
 export function matchingProposal(fence: RoutineFence, proposals: RoutineDraft['proposals']) {
@@ -112,6 +134,7 @@ export function matchingProposal(fence: RoutineFence, proposals: RoutineDraft['p
       proposal.description === fence.description &&
       proposal.summary === fence.summary &&
       sameReport(proposal.report, fence.report) &&
+      sameFlow(proposal.flow ?? undefined, fence.flow) &&
       (fence.routine ? proposal.routineId === fence.routine : proposal.number === 1),
   );
 }

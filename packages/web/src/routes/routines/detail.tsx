@@ -166,6 +166,7 @@ function Routine({ routine }: { routine: RoutineDetail }) {
     : decide.error
       ? 'approve or reject a routine'
       : 'run or discard held runs';
+  const canEdit = canWrite && !archived && session.agentAvailable === true;
   const busy = state.isPending || decide.isPending || held.isPending || runNow.isPending;
   return (
     <Page
@@ -178,31 +179,48 @@ function Routine({ routine }: { routine: RoutineDetail }) {
       }
       description={`Described as: “${routine.description}”`}
       actions={
-        admin && !archived ? (
-          <Menu
-            label="Routine actions"
-            align="end"
-            trigger={
-              <Button size="iconSmall" aria-label="Routine actions" disabled={busy}>
-                <Ellipsis size={16} />
-              </Button>
-            }
-          >
-            {routine.status === 'active' && active?.manifest.when.kind === 'schedule' ? (
-              <MenuAction onSelect={() => setConfirmRunNow(true)}>Run now…</MenuAction>
-            ) : null}
-            {routine.status === 'active' ? (
-              <MenuAction onSelect={() => state.mutate('pause')}>Pause</MenuAction>
-            ) : null}
-            {stopped && active && !needsApproval(routine.pausedReason) ? (
-              <MenuAction onSelect={() => state.mutate('resume')}>Resume</MenuAction>
-            ) : null}
-            <MenuSeparator />
-            <MenuAction destructive onSelect={() => setConfirmArchive(true)}>
-              Archive…
-            </MenuAction>
-          </Menu>
-        ) : null
+        <>
+          {canEdit ? (
+            <Button
+              variant="outline"
+              size="small"
+              disabled={editChat.isPending}
+              onClick={() => editChat.mutate(editRoutineMessage(routine))}
+            >
+              Edit with the agent
+            </Button>
+          ) : null}
+          {admin && !archived ? (
+            <Menu
+              label="Routine actions"
+              align="end"
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="iconSmall"
+                  aria-label="Routine actions"
+                  disabled={busy}
+                >
+                  <Ellipsis size={16} />
+                </Button>
+              }
+            >
+              {routine.status === 'active' && active?.manifest.when.kind === 'schedule' ? (
+                <MenuAction onSelect={() => setConfirmRunNow(true)}>Run now…</MenuAction>
+              ) : null}
+              {routine.status === 'active' ? (
+                <MenuAction onSelect={() => state.mutate('pause')}>Pause</MenuAction>
+              ) : null}
+              {stopped && active && !needsApproval(routine.pausedReason) ? (
+                <MenuAction onSelect={() => state.mutate('resume')}>Resume</MenuAction>
+              ) : null}
+              <MenuSeparator />
+              <MenuAction destructive onSelect={() => setConfirmArchive(true)}>
+                Archive…
+              </MenuAction>
+            </Menu>
+          ) : null}
+        </>
       }
     >
       <Row>
@@ -221,9 +239,15 @@ function Routine({ routine }: { routine: RoutineDetail }) {
         </Notice>
       ) : null}
       {routine.status === 'draft' && !proposals.length ? (
-        <Notice>No version waits for review. Ask the agent for a new one below.</Notice>
+        <Notice>
+          No version waits for review.{' '}
+          {canEdit
+            ? 'Use Edit with the agent to draft one.'
+            : 'An agent connected over MCP can draft one.'}
+        </Notice>
       ) : null}
       {error ? <Notice error>{errorText(error, errorAction)}</Notice> : null}
+      {editChat.error ? <Notice error>{errorText(editChat.error, 'start a chat')}</Notice> : null}
       {outcome ? <Notice onDismiss={() => setOutcome(null)}>{outcome}</Notice> : null}
       {routine.heldRuns ? (
         <Panel title="Held runs">
@@ -275,36 +299,27 @@ function Routine({ routine }: { routine: RoutineDetail }) {
               ) : null}
               <VersionDetails version={version} />
               {admin ? (
-                <>
-                  {active ? (
-                    <Muted>
-                      Approving replaces version {active.number}. Its runs that have not started yet
-                      are discarded.
-                    </Muted>
-                  ) : null}
-                  <Row>
-                    <Button
-                      variant="primary"
-                      disabled={busy || archived}
-                      onClick={() => setApproving(version)}
-                    >
-                      Approve version {version.number}…
-                    </Button>
-                    <Button
-                      disabled={busy}
-                      onClick={() => decide.mutate({ version, decision: 'reject' })}
-                    >
-                      Reject
-                    </Button>
-                    <Button disabled={busy || archived} onClick={() => setDryRun(version)}>
-                      Dry run…
-                    </Button>
-                    <Button disabled={busy || archived} onClick={() => setTesting(version)}>
-                      Test on a record…
-                    </Button>
-                  </Row>
-                  <TestLine />
-                </>
+                <Row>
+                  <Button
+                    variant="primary"
+                    disabled={busy || archived}
+                    onClick={() => setApproving(version)}
+                  >
+                    Approve version {version.number}…
+                  </Button>
+                  <Button
+                    disabled={busy}
+                    onClick={() => decide.mutate({ version, decision: 'reject' })}
+                  >
+                    Reject
+                  </Button>
+                  <Button disabled={busy || archived} onClick={() => setDryRun(version)}>
+                    Dry run…
+                  </Button>
+                  <Button disabled={busy || archived} onClick={() => setTesting(version)}>
+                    Test on a record…
+                  </Button>
+                </Row>
               ) : (
                 <Muted>A workspace admin reviews and approves it.</Muted>
               )}
@@ -323,48 +338,18 @@ function Routine({ routine }: { routine: RoutineDetail }) {
             ) : null}
             <VersionDetails version={active} />
             {admin && !archived ? (
-              <>
-                <Row>
-                  {stopped &&
-                  needsApproval(routine.pausedReason) &&
-                  routine.pausedReason !== 'check_failed' ? (
-                    <Button variant="primary" disabled={busy} onClick={() => setApproving(active)}>
-                      Approve again…
-                    </Button>
-                  ) : null}
-                  <Button disabled={busy} onClick={() => setTesting(active)}>
-                    Test on a record…
-                  </Button>
-                </Row>
-                <TestLine />
-              </>
-            ) : null}
-          </Stack>
-        </Panel>
-      ) : null}
-      {canWrite && !archived ? (
-        <Panel title="Change what it does">
-          <Stack>
-            <Muted>
-              {session.agentAvailable === true
-                ? 'The agent drafts a new version in the chat and dry-runs it.'
-                : 'An agent connected over MCP can draft a new version.'}
-              {active
-                ? ' The approved version keeps running until an admin approves the new one.'
-                : ''}
-            </Muted>
-            {session.agentAvailable === true ? (
               <Row>
-                <Button
-                  disabled={editChat.isPending}
-                  onClick={() => editChat.mutate(editRoutineMessage(routine))}
-                >
-                  Edit with the agent
+                {stopped &&
+                needsApproval(routine.pausedReason) &&
+                routine.pausedReason !== 'check_failed' ? (
+                  <Button variant="primary" disabled={busy} onClick={() => setApproving(active)}>
+                    Approve again…
+                  </Button>
+                ) : null}
+                <Button disabled={busy} onClick={() => setTesting(active)}>
+                  Test on a record…
                 </Button>
               </Row>
-            ) : null}
-            {editChat.error ? (
-              <Notice error>{errorText(editChat.error, 'start a chat')}</Notice>
             ) : null}
           </Stack>
         </Panel>
@@ -480,15 +465,6 @@ function Routine({ routine }: { routine: RoutineDetail }) {
         </Dialog>
       ) : null}
     </Page>
-  );
-}
-
-function TestLine() {
-  return (
-    <Muted small>
-      A test makes real writes. A tool that sends something, such as a message, is reported, not
-      called.
-    </Muted>
   );
 }
 

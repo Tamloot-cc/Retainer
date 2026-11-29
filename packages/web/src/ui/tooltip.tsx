@@ -1,5 +1,6 @@
 // biome-ignore-all lint/a11y/useSemanticElements: Sourced-value triggers can contain relation links; native buttons would nest interactive controls.
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
+import { Info } from 'lucide-react';
 import { type ReactElement, type ReactNode, useRef, useState } from 'react';
 export function Tooltip({ children, content }: { children: ReactNode; content: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -47,6 +48,17 @@ export function Tooltip({ children, content }: { children: ReactNode; content: R
         </TooltipPrimitive.Portal>
       </TooltipPrimitive.Root>
     </TooltipPrimitive.Provider>
+  );
+}
+
+/** An info button beside `label` that says `children` in plain words. */
+export function InfoHint({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="flex shrink-0 items-center text-muted-foreground hover:text-foreground">
+      <Tooltip content={children}>
+        <Info size={13} aria-label={`About ${label}`} />
+      </Tooltip>
+    </span>
   );
 }
 

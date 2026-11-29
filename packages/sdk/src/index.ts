@@ -73,6 +73,7 @@ import type {
   RoutineCheckResult,
   RoutineDetail,
   RoutineDraft,
+  RoutineFlowStep,
   RoutinePreview,
   RoutineProblem,
   RoutineReport,
@@ -1418,6 +1419,8 @@ export class RetainerClient {
       summary: string;
       report: RoutineReport;
       routineId?: string;
+      /** The builder's flow chart of the code, kept with the version. */
+      flow?: RoutineFlowStep[];
     },
     build?: BuildContext,
   ) {

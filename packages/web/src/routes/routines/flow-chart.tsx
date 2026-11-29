@@ -1,3 +1,4 @@
+import { type RoutineFlowStep, type RoutineManifest, routineFactsStart } from '@retainer/shared';
 import { ArrowDown } from 'lucide-react';
 import {
   type CSSProperties,
@@ -9,7 +10,6 @@ import {
   useState,
 } from 'react';
 import { layoutFlow, roundedPath } from '../../ui/diagram-layout.js';
-import type { FlowStep } from './routine-flow.js';
 
 function Node({
   title,
@@ -36,14 +36,24 @@ function Node({
   );
 }
 
-/** Shown only when the draft's facts include the trigger (and condition, if any). */
+/** Whether the facts include the trigger (and condition, if any) a chart starts from. */
+export const hasFlowStart = (version: { manifest: RoutineManifest; facts: string[] }) =>
+  !!routineFactsStart(version.manifest, version.facts);
+
+/**
+ * The trigger and condition in Retainer's words, then the agent's steps. The
+ * caller frames and titles it; it draws nothing unless `hasFlowStart`.
+ */
 export function FlowChart({
-  start,
+  manifest,
+  facts,
   flow,
 }: {
-  start: { kind: string; label: string }[];
-  flow: FlowStep[];
+  manifest: RoutineManifest;
+  facts: string[];
+  flow: RoutineFlowStep[];
 }) {
+  const start = routineFactsStart(manifest, facts) ?? [];
   const arrow = useId();
   const body = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -78,8 +88,7 @@ export function FlowChart({
 
   return (
     <section aria-label="Routine flow" className="flex min-w-0 flex-col gap-2">
-      <h4 className="text-xs font-medium">Routine flow</h4>
-      <div className="flex min-w-0 flex-col items-center rounded-lg border border-border p-2">
+      <div className="flex min-w-0 flex-col items-center">
         <h5 className="mb-2 text-xs font-medium">In Retainer’s words</h5>
         {start.map(({ kind, label }) => (
           <div key={kind} className="flex w-full max-w-xs flex-col items-center">

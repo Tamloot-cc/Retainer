@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { parseRoutineFlow } from '@retainer/shared';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
 
@@ -163,6 +164,8 @@ test.describe('routines built in chat', () => {
         description: fence.description,
         summary: fence.summary,
         report: fence.report,
+        // Stored as the server parses it, entry first.
+        flow: parseRoutineFlow(flow),
         state: 'proposed',
         builtBy: { type: 'user', id: 'x' },
         byYou: true,
@@ -187,6 +190,8 @@ test.describe('routines built in chat', () => {
         description: fence.description,
         summary: fence.summary,
         report: fence.report,
+        // The chart goes with the proposal, entry first, so the routine page shows it.
+        flow: parseRoutineFlow(flow),
       },
     ]);
     // Reopening the chat shows it as proposed and starts no dry run.

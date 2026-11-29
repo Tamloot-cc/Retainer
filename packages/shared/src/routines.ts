@@ -3,6 +3,7 @@ import type { Actor } from './actor.js';
 import { agentToolGroupSchema } from './agent-tasks.js';
 import type { AggregateOp, FilterOperator } from './api.js';
 import type { FieldType } from './field-types.js';
+import type { RoutineFlowStep } from './routine-flow.js';
 
 /**
  * Routines (docs/specs/routines.md): a standing instruction for a workspace,
@@ -895,6 +896,8 @@ export type RoutineVersionView = {
   description?: string;
   summary: string;
   report: RoutineReport;
+  /** The builder's flow chart of the code; only its shape is checked. */
+  flow?: RoutineFlowStep[];
   rank: string | null;
   manifest: RoutineManifest;
   code: string;
@@ -1000,6 +1003,7 @@ export type RoutineDraft = {
     description: string | null;
     summary: string;
     report: RoutineReport;
+    flow: RoutineFlowStep[] | null;
     state: RoutineVersionView['state'];
     builtBy: Actor;
     byYou: boolean;

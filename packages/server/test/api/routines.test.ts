@@ -400,6 +400,64 @@ describe('routines', () => {
     expect(assertion?.actor?.name).toContain(original.name);
   });
 
+  it("keeps the agent's flow chart with its version, and refuses a chart that is not one", async () => {
+    const s = await setup();
+    const source = TIER_ROUTINE(s.key('tier'), s.key('name'));
+    const { routineId } = await activate(s, source);
+    const decision = {
+      id: 'acme',
+      kind: 'decision',
+      label: 'Is it Acme?',
+      next: [
+        { to: 'tier', label: 'Yes' },
+        { to: 'done', label: 'No' },
+      ],
+    };
+    const tier = {
+      id: 'tier',
+      kind: 'write',
+      label: 'Set the tier to gold',
+      next: [{ to: 'done' }],
+    };
+    const done = { id: 'done', kind: 'end', label: 'Finish', next: [] };
+    const propose = (flow: unknown) =>
+      s.app.request('/v1/routines', {
+        key: s.keys.agent,
+        body: {
+          ...source,
+          routineId,
+          name: 'Tier Acme companies',
+          description: 'When a company called Acme is created, set its tier to gold.',
+          summary: 'Sets new Acme companies to the gold tier.',
+          report: { verdict: 'full', gaps: [] },
+          flow,
+        },
+      });
+    const cycle = await propose([decision, { ...tier, next: [{ to: 'acme' }] }, done]);
+    expect(cycle.status).toBe(400);
+    expect(JSON.stringify(cycle.body)).toContain('flow is not a valid chart');
+
+    // Stored entry first, each step before the steps it leads to.
+    const proposed = await propose([decision, done, tier]);
+    expect(proposed.status).toBe(201);
+    const get = () => s.app.request(`/v1/routines/${routineId}`, { key: s.keys.admin });
+    const versions = (await get()).body.versions as { id: string; flow?: unknown }[];
+    expect(versions.find((v) => v.id === proposed.body.versionId)?.flow).toEqual([
+      decision,
+      tier,
+      done,
+    ]);
+    // A version proposed without one has none.
+    expect(versions.find((v) => v.id !== proposed.body.versionId)).not.toHaveProperty('flow');
+
+    const approved = await s.app.request(
+      `/v1/routines/${routineId}/versions/${proposed.body.versionId}/approve`,
+      { key: s.keys.admin, body: {} },
+    );
+    expect(approved.status).toBe(200);
+    expect((await get()).body.activeVersion.flow).toEqual([decision, tier, done]);
+  });
+
   it('runs an approved routine on matching records only, writing as the routine', async () => {
     const s = await setup();
     const { routineId, versionId } = await activate(s, TIER_ROUTINE(s.key('tier'), s.key('name')));
@@ -2793,6 +2851,7 @@ describe('routines built in the chat (routines-in-chat spec)', () => {
   });
 
   it('the draft route reads facts, the check, the count, the dry run and proposals, queuing nothing', async () => {
+    const finish = { id: 'done', kind: 'end', label: 'Finish', next: [] };
     const s = await setup();
     const source = TIER_ROUTINE(s.key('tier'), s.key('name'));
     const { sourceId } = await validated(s, source);
@@ -2826,7 +2885,7 @@ describe('routines built in the chat (routines-in-chat spec)', () => {
     expect(await runs()).toBe(before);
     const proposed = await s.app.request('/v1/routines', {
       key: s.keys.agent,
-      body: { sourceId, ...meta },
+      body: { sourceId, ...meta, flow: [finish] },
     });
     const after = await s.app.request(`/v1/routines/drafts/${sourceId}`, { key: s.keys.agent });
     expect(after.body.preview).toBeNull();
@@ -2836,6 +2895,8 @@ describe('routines built in the chat (routines-in-chat spec)', () => {
         number: 1,
         state: 'proposed',
         name: meta.name,
+        // The card compares the stored chart, so a redrawn one is a new proposal.
+        flow: [finish],
         byYou: true,
       }),
     ]);

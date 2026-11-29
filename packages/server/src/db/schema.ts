@@ -3354,6 +3354,8 @@ export const routineVersions = pgTable(
     summary: text('summary').notNull(),
     /** The builder's verdict and gaps (§5.2). */
     report: jsonb('report').notNull(),
+    /** The builder's flow chart of the code (routines-in-chat spec §4.3); Retainer checks only its shape. */
+    flow: jsonb('flow'),
     /** Only `agent` in the first version (§6.4). */
     rank: text('rank').notNull().default('agent'),
     /** The SDK types it was last checked against (§5.3). */

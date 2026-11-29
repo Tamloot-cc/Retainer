@@ -570,6 +570,11 @@ Five mechanisms back it:
      builder. Retainer does not vouch for it.
    - **The code**, behind a link, with a diff from the active version when
      there is one.
+   - **The builder's flow chart**, when it drew one, folded away like the
+     code (routines-in-chat spec §4.3).
+
+   Where each part comes from is said behind an info button beside its
+   label, so the review leads with what the routine does.
 5. **A dry run on real records.** The preview runs the actual code on up to
    five recent records that match the trigger and pass its condition, with a
    token that cannot write (§5.1). It lists every write and tool call the code tried, in

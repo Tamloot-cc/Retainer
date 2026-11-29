@@ -331,8 +331,13 @@ Above the dry run, the card shows the trigger and any manifest condition
 in Retainer's words, then the flow labeled "Written by the agent." Missing
 or invalid flows are omitted. The chart has a text equivalent that also
 fits narrow cards when the diagram would be too wide. Retainer validates
-the shape of the graph. Its content comes from the agent, and stays in
-the chat fence when the person proposes.
+the shape of the graph. Its content comes from the agent. Propose sends it
+with the proposal, and Retainer keeps it with the version (it carries over
+when a version is approved again). The routine page shows it folded away
+under "Flow chart", with the trigger and condition in Retainer's words
+above the agent's steps. A version proposed without a flow shows no chart.
+`propose_routine` takes the same `flow` and refuses a chart that breaks
+these rules.
 
 ## 5. The card
 
