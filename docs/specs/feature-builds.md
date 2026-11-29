@@ -172,6 +172,12 @@ in the agent's first-message context. A chat URL alone cannot tell the agent
 which instance to edit. This replaces reopening a dashboard's source chat for
 edits. The source chat remains accessible from the saved dashboard where linked.
 
+Use the same tool-result rendering in the transcript for the **Run routine**
+card. Its result names an existing routine version and target records. Its
+button calls the existing manual-run endpoint with the person's credential.
+The invocation contract is in
+[Routines in chat §3.4](routines-in-chat.md#34-running-a-manual-routine-from-chat).
+
 ### Review page and lifetime
 
 MCP clients receive an ordinary link to `/app/builds/<workspaceId>/<draftId>`.
@@ -268,7 +274,9 @@ routine approval still happen through the saved feature's controls.
 
 Land the shared service, preview route, and dashboard and view adapters first.
 Move both surfaces onto each adapter together. Add the routine adapter using
-existing source and dry-run storage. For each feature switch the guide,
+existing source and dry-run storage. Ship **Run routine** with that adapter
+so new web chats pin `prepare_routine_run` alongside the shared build tools
+in the same release. For each feature switch the guide,
 first-message context, and tool descriptions together. Pin `prepare_build`
 and `get_build_status` on new web chats, plus the dashboard reads when
 available. Keep the existing tool list on older chats. Give the shared guides
@@ -289,6 +297,8 @@ new cards and their keep actions come from prepared drafts.
   keeps for the same draft, race a revision against keeping its predecessor,
   and retry after a simulated lost response. Verify a failed keep
   leaves no saved instance or receipt, and a routine proposal stays inactive.
+  Verify that a manual run queues only after the person's click, refuses a
+  stale version, and returns the original run IDs on retry.
 - **Browser and live client.** Build, refine, preview, and keep each feature
   from Retainer chat and an external MCP conversation. Open the MCP link
   after sign-in and from a different active workspace. Check that a dashboard

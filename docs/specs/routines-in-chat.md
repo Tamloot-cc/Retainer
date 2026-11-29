@@ -133,7 +133,7 @@ routines are enabled:
 | `get_routine_preview`      | Yes         | The dry runs and what each tried                                   |
 | `list_routines`            | Yes         | To find a routine before making a near copy, and to edit one       |
 | `get_routine`              | Yes         | The versions, with manifest, code, facts and report                |
-| `prepare_routine_run`      | Yes         | Check an active manual routine and its target records for a Run button (§3.3) |
+| `prepare_routine_run`      | Planned     | Check an active manual routine and its target records for a Run button (§3.4) |
 | `propose_routine`          | **No**      | The Propose button proposes (`chat-builds.md` rule 1)              |
 
 - The tools match the MCP tools in name and behaviour, as every agent tool
@@ -220,7 +220,12 @@ The agent's own requests count against the agent's limits (`agent.md`
 §10), not the routine model cap. Only the dry run's model calls count
 there (§7).
 
-### 3.3 Running a manual routine from chat
+### 3.4 Running a manual routine from chat
+
+Planned for the routine adapter rollout in
+[Building with agents §6](feature-builds.md#6-rollout-and-acceptance).
+The **Run routine** card shares the web chat's rendering of tool results.
+It starts an existing approved routine through the manual-run endpoint.
 
 When a person asks to run an existing routine, the agent looks up the active
 manual routine and the records the person named. Ask a short question if the
