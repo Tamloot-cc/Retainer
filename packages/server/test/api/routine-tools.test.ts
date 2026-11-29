@@ -446,6 +446,29 @@ describe('routine tool calls', () => {
     expect(job).toEqual({ status: 'cancelled', code: 'caller_stopped' });
   });
 
+  it('closes the attempt of a tool job whose caller stopped after its lease expired', async () => {
+    // Found by the TLA+ model in docs/tla/extension-jobs: the caller_stopped
+    // cancel left the dead attempt open, so the run page showed it running.
+    const s = await setup();
+    const { token } = await s.press();
+    const started = await s.app.request('/v1/routines/runtime/effects', {
+      key: token,
+      body: {
+        position: 1,
+        operation: 'tool',
+        args: { name: 'check_address', input: { address: 'x@y.z' } },
+      },
+    });
+    const callId = started.body.tool.callId as string;
+    expect(await s.queue.claim(s.workspace, callId, 'tool-runner')).not.toBe(null);
+    await db.owner`update extension_jobs set lease_until=clock_timestamp()-interval '1 second' where id=${callId}`;
+    await s.app.request(`/v1/routines/${s.routineId}/pause`, { key: s.keys.admin, body: {} });
+    expect(await s.queue.claim(s.workspace, callId, 'tool-runner-2')).toBe(null);
+    const open = await db.owner`
+      select 1 from extension_attempts where job_id=${callId} and finished_at is null`;
+    expect(open).toHaveLength(0);
+  });
+
   it("retention clears a routine's tool jobs after 7 days", async () => {
     const s = await setup();
     const second = await s.press(await s.another());

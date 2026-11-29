@@ -9,11 +9,11 @@ import {
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitRun } from '../extension-runtime/admission.js';
 import { releaseAvailability } from '../extension-runtime/availability.js';
-import { lockExtension, lockQueue } from '../extension-runtime/locks.js';
+import { lockQueue } from '../extension-runtime/locks.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { SecretBroker } from '../extension-runtime/secrets.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';

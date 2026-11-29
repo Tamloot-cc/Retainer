@@ -117,6 +117,21 @@ export async function lockSchemaExclusive(tx: Tx, workspaceId: string): Promise<
   await tx`select pg_advisory_xact_lock(${SCHEMA_LOCK_CLASS}::int4, hashtext(${workspaceId}))`;
 }
 
+/**
+ * An extension's lock: shared by admitted runs and by an agent task's answer
+ * to an extension job, exclusive for control transitions. Always after schema.
+ */
+export async function lockExtension(
+  tx: Tx,
+  workspace: string,
+  registration: string,
+  shared = false,
+) {
+  const key = `${workspace}:${registration}`;
+  if (shared) await tx`select pg_advisory_xact_lock_shared(21061::int4, hashtext(${key}))`;
+  else await tx`select pg_advisory_xact_lock(21061::int4, hashtext(${key}))`;
+}
+
 /** Advisory-lock class for one consolidator run per workspace at a time (4.2). */
 const CONSOLIDATOR_LOCK_CLASS = 0x5243; // "RC"
 

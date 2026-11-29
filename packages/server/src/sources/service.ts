@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller, admitRun } from '../extension-runtime/admission.js';
 import {
@@ -16,7 +16,7 @@ import {
   requireBindingCreation,
   type StoredBindingPlan,
 } from '../extension-runtime/bindings.js';
-import { cancelRuns, lockExtension } from '../extension-runtime/locks.js';
+import { cancelRuns } from '../extension-runtime/locks.js';
 import { requestHash } from '../idempotency.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent, retractEventClaims } from '../memory/events.js';
@@ -198,8 +198,13 @@ export class Sources {
       const [i] = await tx`select registration_id from extension_installations where id=${id}`;
       if (!i) throw notFound('installation source');
       await lockExtension(tx, caller.workspaceId, i.registration_id);
-      const [current] = await tx`select generation from extension_installations where id=${id}`;
+      const [current] =
+        await tx`select generation,state from extension_installations where id=${id}`;
       if (!current) throw notFound('installation source');
+      // Disconnecting would move an uninstall back to disabled and cancel its
+      // cleanup, and a configuring installation has no source yet.
+      if (['configuring', 'uninstalling', 'uninstalled'].includes(current.state))
+        throw new AppError(409, 'installation_disabled', 'the extension is not installed');
       await cancelRuns(tx, id, current.generation + 1);
       await tx`delete from source_bindings where installation_id=${id}`;
       await tx`delete from source_sync_state where installation_id=${id}`;

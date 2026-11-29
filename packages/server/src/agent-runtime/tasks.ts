@@ -5,10 +5,11 @@ import {
   type AgentTaskRequest,
   agentTaskRequestSchema,
 } from '@retainer/shared';
-import { jsonValue, type Tx } from '../db/tx.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { JOB_TOKEN_PREFIX, mintToken } from './tokens.js';
-import { cancelTurn, GRACE_MS, TURN_MS } from './turns.js';
+import { cancelTurn, GRACE_MS, lockSession, TURN_MS } from './turns.js';
 
 /**
  * Agent tasks (agent spec §9): code hands the workspace agent instructions,
@@ -210,6 +211,8 @@ export async function deliverTask(
   tx: Tx,
   sessionId: string,
 ): Promise<{ jobToken: string; attempt: number } | null> {
+  // It may end the task (deliveries used up): its caller's locks come first.
+  await lockTaskCaller(tx, sessionId);
   const [task] = await tx<TaskRow[]>`
     select * from agent_tasks where session_id = ${sessionId}
       and expires_at > clock_timestamp()
@@ -248,6 +251,30 @@ export function taskDeadline(task: Pick<TaskRow, 'expires_at'>, notAfter?: Date)
 }
 
 /**
+ * Takes the locks a task's caller changes under, in their order, before any
+ * session, turn or task row: a routine run's row, which pausing locks before
+ * it cancels the task and its turn; and an extension's lock shared, under
+ * which control transitions cancel jobs and then their tasks. Every path that
+ * can end a task takes these first, or the two deadlock. Returns the task's
+ * workspace, or null when there is no such task.
+ */
+export async function lockTaskCaller(tx: Tx, sessionId: string) {
+  const [owner] = await tx<
+    { workspace_id: string; routine_run_id: string | null; registration_id: string | null }[]
+  >`
+    select t.workspace_id, t.routine_run_id, i.registration_id from agent_tasks t
+    left join extension_jobs j on j.id = t.extension_job_id
+    left join extension_installations i on i.id = j.installation_id
+    where t.session_id = ${sessionId}`;
+  if (!owner) return null;
+  if (owner.routine_run_id)
+    await tx`select id from routine_runs where id = ${owner.routine_run_id} for update`;
+  if (owner.registration_id)
+    await lockExtension(tx, owner.workspace_id, owner.registration_id, true);
+  return owner.workspace_id;
+}
+
+/**
  * Ends a task, once (§9.2, step 3): its answer or error code goes where its
  * caller finds it, and the caller is woken once, in this transaction.
  *
@@ -258,6 +285,9 @@ export function taskDeadline(task: Pick<TaskRow, 'expires_at'>, notAfter?: Date)
  *
  * A task already ended, or whose caller no longer waits for it (cancelled,
  * expired), changes nothing: its answer is dropped.
+ *
+ * The caller has taken `lockTaskCaller` first, before any session, turn or
+ * task row, as every path that ends a task does.
  */
 export async function completeTask(tx: Tx, sessionId: string, result: TaskResult) {
   const [task] = await tx<TaskRow[]>`
@@ -355,30 +385,54 @@ export async function cancelJobTasks(tx: Tx, jobIds: string[], code = 'cancelled
 }
 
 /**
- * Maintenance for tasks and waiting runs (§9.2): a task past its expiry, or
- * whose deliveries ran out, ends as `timed_out` (a waiting run then resumes
- * and `ai.agent` throws that code), and a run still waiting past its own
- * expiry ends as `expired` with its task cancelled.
+ * Ends tasks past their expiry, or whose deliveries ran out, as `timed_out`
+ * (a waiting run then resumes and `ai.agent` throws that code), and a run
+ * still waiting past its own expiry as `expired` with its task cancelled.
+ * Each task ends in its own transaction, after its caller's locks: a batch
+ * would hold one caller's locks while it waits for the next one's, which a
+ * pause or a member removal may hold in the other order. The due check runs
+ * again under the locks, since a claim may have renewed the lease meanwhile.
+ * Locks go caller, session, turn, task, as on a close and a claim.
  */
-export async function expireTasks(tx: Tx) {
-  const due = await tx<{ session_id: string }[]>`
+export async function expireTasks(sql: Sql, workspace: string) {
+  const due = await inWorkspace(
+    sql,
+    workspace,
+    (tx) => tx<{ session_id: string }[]>`
     select session_id from agent_tasks
-    where (state in ('staged', 'queued', 'running') and expires_at <= clock_timestamp())
-      or (state = 'running' and lease_until <= clock_timestamp() and attempts >= ${TASK_ATTEMPTS})
-    limit 100`;
-  for (const { session_id } of due) {
-    await cancelTurn(tx, session_id);
-    await completeTask(tx, session_id, { status: 'failed', code: 'timed_out' });
-  }
-  const runs = await tx<{ id: string }[]>`
-    update routine_runs set status = 'expired', code = 'run_expired', fence = fence + 1,
-      finished_at = clock_timestamp(), lease_owner = null, lease_until = null,
-      input = nullif(input - 'triggerRecord', '{}'::jsonb)
-    where status = 'waiting' and expires_at <= clock_timestamp()
-    returning id`;
-  await cancelRunTasks(
-    tx,
-    runs.map((run) => run.id),
-    'run_expired',
+    where ${taskDue(tx)}
+    order by session_id limit 100`,
   );
+  for (const { session_id } of due)
+    await inWorkspace(sql, workspace, async (tx) => {
+      // The order every path that ends a task shares: caller, session, turn,
+      // task. A claim renews the lease only under the session's lock, so
+      // once it is held a fresh read of the task is current; a close (which
+      // holds the turn, then the task) just finishes first.
+      await lockTaskCaller(tx, session_id);
+      await lockSession(tx, session_id);
+      const [still] = await tx`
+        select session_id from agent_tasks where session_id = ${session_id} and ${taskDue(tx)}`;
+      if (!still) return;
+      await cancelTurn(tx, session_id);
+      await completeTask(tx, session_id, { status: 'failed', code: 'timed_out' });
+    });
+  await inWorkspace(sql, workspace, async (tx) => {
+    const runs = await tx<{ id: string }[]>`
+      update routine_runs set status = 'expired', code = 'run_expired', fence = fence + 1,
+        finished_at = clock_timestamp(), lease_owner = null, lease_until = null,
+        input = nullif(input - 'triggerRecord', '{}'::jsonb)
+      where status = 'waiting' and expires_at <= clock_timestamp()
+      returning id`;
+    await cancelRunTasks(
+      tx,
+      runs.map((run) => run.id),
+      'run_expired',
+    );
+  });
 }
+
+/** A task past its expiry, or running with a dead lease and no deliveries left. */
+const taskDue = (tx: Tx) => tx`(
+  (state in ('staged', 'queued', 'running') and expires_at <= clock_timestamp())
+  or (state = 'running' and lease_until <= clock_timestamp() and attempts >= ${TASK_ATTEMPTS}))`;

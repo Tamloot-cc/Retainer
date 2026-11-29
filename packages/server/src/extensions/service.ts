@@ -27,6 +27,7 @@ import type { Sql } from '../db/client.js';
 import {
   inWorkspace,
   jsonValue,
+  lockExtension as lockInstallation,
   lockSchemaExclusive,
   lockSchemaShared,
   type Tx,
@@ -47,12 +48,7 @@ import {
 import { disconnectConnection } from '../extension-runtime/connections.js';
 import { hashInstallationKey, mintInstallationKey } from '../extension-runtime/credentials.js';
 import { sweepPartialReleases } from '../extension-runtime/lifecycle.js';
-import {
-  cancelRuns,
-  failDisconnectCleanup,
-  lockExtension as lockInstallation,
-  lockQueue,
-} from '../extension-runtime/locks.js';
+import { cancelRuns, failDisconnectCleanup, lockQueue } from '../extension-runtime/locks.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { pendingSecrets, type SecretBroker } from '../extension-runtime/secrets.js';
 import { log } from '../log.js';
@@ -1543,6 +1539,12 @@ export class Extensions {
     if (input.replaceSourceAccount) {
       await tx`delete from source_bindings where installation_id=${row.id}`;
       await tx`update webhook_bindings set state='retired',updated_at=clock_timestamp() where installation_id=${row.id} and state<>'retired'`;
+    } else {
+      // A route this release no longer declares can never be bound or
+      // delivered again: retire it, or it holds its account hint forever.
+      const routes = (manifest.webhooks ?? []).map((hook) => hook.route);
+      await tx`update webhook_bindings set state='retired',updated_at=clock_timestamp()
+        where installation_id=${row.id} and state<>'retired' and route<>all(${routes}::text[])`;
     }
     for (const [name, reference] of Object.entries(plan.refs)) {
       const [adopted] = await tx<

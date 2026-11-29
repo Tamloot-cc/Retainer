@@ -1775,6 +1775,42 @@ describe('routines', () => {
       select count from routine_model_days where workspace_id=${s.workspace}`;
     expect(day?.count).toBe(3);
   });
+  it('pauses a routine whose runs keep dying before they report', async () => {
+    // Found by the case matrix in docs/tla/routines: a run that used its last
+    // attempt failed in the claim without counting toward the pause (§6.2).
+    const s = await setup();
+    const { routineId } = await activate(s, {
+      manifest: {
+        when: { kind: 'manual', object: 'company', label: 'Go' },
+        uses: { tools: [], model: false },
+      },
+      code: `export async function main() {
+  return null;
+}
+`,
+    });
+    const records = await Promise.all(
+      ['One', 'Two', 'Three'].map((n) => createCompany(s.app, s.keys.admin, `Dying ${n}`)),
+    );
+    const pressed = await s.app.request(`/v1/routines/${routineId}/run`, {
+      key: s.keys.admin,
+      body: { recordIds: records },
+    });
+    expect(pressed.status).toBe(202);
+    for (const runId of pressed.body.runs as string[]) {
+      // As a run whose runner died on its last attempt leaves it.
+      await db.owner`update routine_runs set status='running',attempt=${ROUTINE_LIMITS.attempts},
+        lease_owner='gone',lease_until=clock_timestamp()-interval '1 second' where id=${runId}`;
+      expect(await s.executor.claim(s.workspace, runId)).toBe(null);
+    }
+    const runs = await db.owner<{ status: string; code: string }[]>`
+      select status, code from routine_runs where routine_id=${routineId}`;
+    expect(runs.every((r) => r.status === 'failed' && r.code === 'retry_exhausted')).toBe(true);
+    const [routine] = await db.owner<{ status: string; paused_reason: string }[]>`
+      select status, paused_reason from routines where id=${routineId}`;
+    expect(routine).toEqual({ status: 'needs_attention', paused_reason: 'failing' });
+  });
+
   it('a refused call keeps its position, so code that catches it goes on', async () => {
     const s = await setup();
     const tier = s.key('tier');

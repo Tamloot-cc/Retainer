@@ -388,6 +388,23 @@ describe('managed source evidence with real RLS Postgres', () => {
       failedItems: 0,
     });
   });
+  it('refuses to disconnect the source of an extension being uninstalled', async () => {
+    // Found by the TLA+ model in docs/tla/extension-installs: disconnect used
+    // to set disabled from any state, cancelling the uninstall's cleanup job.
+    const h = await setup();
+    await h.app.request(`${h.base}/uninstall`, { key: h.keys.admin, method: 'POST' });
+    const disconnect = await h.app.request(`${h.base}/source/disconnect`, {
+      key: h.keys.admin,
+      body: {},
+    });
+    expect(disconnect.status).toBe(409);
+    expect(
+      (await db.owner`select state from extension_installations where id=${h.id}`)[0],
+    ).toMatchObject({ state: 'uninstalling' });
+    expect(
+      await db.owner`select id from extension_jobs where installation_id=${h.id} and trigger_kind='uninstall' and status='queued'`,
+    ).toHaveLength(1);
+  });
   it('rejects forged scan completion, bounds changes, unrelated installation credentials and stale leases', async () => {
     const h = await setup(),
       scan = scanInput(),

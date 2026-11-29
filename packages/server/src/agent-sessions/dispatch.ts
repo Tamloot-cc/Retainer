@@ -1,4 +1,4 @@
-import { deliverTask, expireTasks } from '../agent-runtime/tasks.js';
+import { deliverTask } from '../agent-runtime/tasks.js';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace } from '../db/tx.js';
@@ -108,11 +108,6 @@ export class AgentTaskDispatcher {
     }
     return { delivered };
   }
-}
-
-/** Ends tasks and waiting runs past their expiry, in one workspace (§9.2). */
-export async function expireWorkspaceTasks(sql: Sql, workspace: string) {
-  await inWorkspace(sql, workspace, (tx) => expireTasks(tx));
 }
 
 /**

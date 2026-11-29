@@ -2,10 +2,10 @@ import { admitAgentTurn } from '../agent-runtime/turns.js';
 import type { Caller, InstallationBinding, RunBinding } from '../caller.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Tx } from '../db/tx.js';
+import { lockExtension } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitRoutine } from '../routine-runtime/admission.js';
 import { isPartialReleaseJob } from './lifecycle.js';
-import { lockExtension } from './locks.js';
 
 /** Called after the schema lock, before idempotency or record locks. */
 export async function admitRun(

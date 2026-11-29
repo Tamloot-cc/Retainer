@@ -35,10 +35,20 @@ export class FileMaintenance {
         >`select f.id from files f where f.storage_id=${this.storage.id} and f.state in ('pending','ready') and f.expires_at<=clock_timestamp()
           and not exists(select 1 from file_references ref where ref.file_id=f.id)
           order by f.expires_at,f.id limit 100 for update skip locked`;
+        // A record write can attach a file after that statement's snapshot and
+        // commit before the row lock is taken; Postgres rechecks the row only
+        // if it was updated, and attaching only share-locks it. Check again
+        // with a fresh snapshot: the lock now blocks any new attachment.
+        const orphans = expired.length
+          ? await tx<
+              { id: string }[]
+            >`select f.id from files f where f.id=any(${expired.map((r) => r.id)}::uuid[])
+            and not exists(select 1 from file_references ref where ref.file_id=f.id)`
+          : [];
         await queueFileErasure(
           tx,
           workspace,
-          expired.map((r) => r.id),
+          orphans.map((r) => r.id),
         );
       });
       for (let count = 0; count < 100; count++) {

@@ -734,6 +734,30 @@ describe('transactional change dispatch with real Postgres', () => {
   });
 });
 describe('change trigger coalescing and throttling (R9)', () => {
+  it("never coalesces a change into the job that carries an agent task's answer", async () => {
+    // Found by the TLA+ model in docs/tla/extension-jobs: the merge rewrote the
+    // child's dedupe key, which is how the executor finds the answer.
+    const h = await setup(),
+      id = h.ids[0];
+    if (!id) throw new Error('installation missing');
+    const person = await h.person('Waiting person');
+    await h.queue.dispatchChanges(h.workspace.id, id);
+    await h.edit(h.keys.admin, person, 'Before the answer');
+    await h.queue.dispatchChanges(h.workspace.id, id);
+    const [child] = (await h.changeJobs(id)).slice(-1);
+    if (!child) throw new Error('change job missing');
+    // As completeTask queues the answer's child job (agent spec §9.2).
+    const task = randomUUID();
+    await db.owner`update extension_jobs set agent_task_id=${task},dedupe_key=${`agent-result:${task}`} where id=${child.id}`;
+    await h.edit(h.keys.admin, person, 'After the answer');
+    const dispatched = await h.queue.dispatchChanges(h.workspace.id, id);
+    expect(dispatched.queued).toBe(1);
+    expect(dispatched.coalesced ?? 0).toBe(0);
+    const [kept] = await db.owner<{ dedupe_key: string }[]>`
+      select dedupe_key from extension_jobs where id=${child.id}`;
+    expect(kept?.dedupe_key).toBe(`agent-result:${task}`);
+  });
+
   it('coalesces 50 edits to one record into one queued job carrying the latest change', async () => {
     const h = await setup(),
       id = h.ids[0];

@@ -7,6 +7,7 @@ import { factsOf, logEventFor, remember, retractFactFor } from '../../src/memory
 import { reviewPage } from '../../src/reads/review.js';
 import {
   createRecord,
+  deleteRecord,
   dismissSuggestion,
   mergeRecord,
   patchRecord,
@@ -16,7 +17,7 @@ import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { consolidateWorkspace } from '../../src/worker/consolidate.js';
 import { startWorker } from '../../src/worker/index.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 let app: Sql;
@@ -151,21 +152,15 @@ describe('fact dedupe (4.2)', () => {
 
     // Hold the canonical fact, let the consolidator find the pair and wait
     // on it, then retract the fact and let go.
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const retraction = db.owner.begin(async (tx) => {
-      await tx`select id from facts where id = ${original.fact.id} for update`;
-      locked();
-      await released;
-      await tx`update facts set deleted_at = now() where id = ${original.fact.id}`;
-    });
-    await isLocked;
+    const retraction = await holdLock(
+      db,
+      async (tx) => {
+        await tx`select id from facts where id = ${original.fact.id} for update`;
+      },
+      async (tx) => {
+        await tx`update facts set deleted_at = now() where id = ${original.fact.id}`;
+      },
+    );
     const run = consolidateWorkspace(app, ws);
     for (let i = 0; i < 100; i++) {
       const [waiting] = await db.owner<{ count: number }[]>`
@@ -174,8 +169,7 @@ describe('fact dedupe (4.2)', () => {
       if ((waiting?.count ?? 0) > 0) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    release();
-    await retraction;
+    await retraction.release();
     expect(await run).toMatchObject({ supersededFacts: 0 });
 
     const live = (await factsOf(app, caller(ws), dana.id, 10)).facts;
@@ -203,6 +197,43 @@ describe('fact dedupe (4.2)', () => {
 });
 
 describe('merge suggestions (4.2)', () => {
+  it('leaves no pending suggestion for a record deleted while the consolidator runs', async () => {
+    // Found by the case matrix in docs/tla/review-and-approvals. A delete that
+    // commits while the consolidator's insert runs has already closed the
+    // suggestions it could see, and the foreign key accepts a soft-deleted row.
+    const ws = await newWorkspace();
+    const a = await createRecord(app, caller(ws), 'person', {
+      name: 'Noa Barak',
+      emails: email(),
+      phones: '+972 54 999 1100',
+    });
+    const b = await createRecord(app, caller(ws), 'person', {
+      name: 'Noa B.',
+      emails: email(),
+      phones: '+972-54-999-1100',
+    });
+    // A delete in flight: it holds B for update, as deleteRecord does, and
+    // commits B's deletion while the consolidator's insert waits on B's key.
+    const deleting = await holdLock(
+      db,
+      async (tx) => {
+        await tx`select id from records where id = ${b.id} for update`;
+      },
+      async (tx) => {
+        await tx`update records set deleted_at = clock_timestamp() where id = ${b.id}`;
+      },
+    );
+    const consolidating = consolidateWorkspace(app, ws);
+    await lockWaiters(db, 1);
+    await deleting.release();
+    await consolidating;
+    const pending = (await suggestions(ws)).filter(
+      (row) => row.status === 'pending' && [row.a, row.b].includes(b.id),
+    );
+    expect(pending).toEqual([]);
+    expect(pair(a.id, b.id)).toHaveLength(2);
+  });
+
   it('suggests records sharing a phone or a domain, and similar names, once per pair', async () => {
     const ws = await newWorkspace();
     const dana = await createRecord(app, caller(ws), 'person', {

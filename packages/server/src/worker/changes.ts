@@ -1,8 +1,8 @@
 import { retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockSchemaShared } from '../db/tx.js';
+import { inWorkspace, lockExtension, lockSchemaShared } from '../db/tx.js';
 import { failInstallation } from '../extension-runtime/lifecycle.js';
-import { lockExtension, lockQueue } from '../extension-runtime/locks.js';
+import { lockQueue } from '../extension-runtime/locks.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { Extensions } from '../extensions/service.js';
 import type { RoutineMaintenance } from './routines.js';

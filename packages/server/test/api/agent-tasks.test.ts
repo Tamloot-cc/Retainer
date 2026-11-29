@@ -2,9 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { agentClient } from '@retainer/extension';
 import { executeRoutine } from '@retainer/runner/routine';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { completeTask, expireTasks, TASK_EXPIRY_MARGIN_MS } from '../../src/agent-runtime/tasks.js';
+import {
+  completeTask,
+  expireTasks,
+  lockTaskCaller,
+  TASK_EXPIRY_MARGIN_MS,
+  type TaskResult,
+} from '../../src/agent-runtime/tasks.js';
 import { AgentTaskDispatcher } from '../../src/agent-sessions/dispatch.js';
-import { inWorkspace } from '../../src/db/tx.js';
+import { maintainAgents } from '../../src/agent-sessions/maintenance.js';
+import { inWorkspace, lockExtension, type Tx } from '../../src/db/tx.js';
 import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
@@ -13,9 +20,15 @@ import { pauseRoutine } from '../../src/routines/runs.js';
 import { RoutineExecutor } from '../../src/worker/routines.js';
 import { RUNTIME_SECRET, saveChatHistory } from '../helpers/agent.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
 import { testRunTokens } from '../helpers/model.js';
+
+/** As every production path does: the caller's locks, then the task. */
+const completeAsCaller = async (tx: Tx, sessionId: string, result: TaskResult) => {
+  await lockTaskCaller(tx, sessionId);
+  return completeTask(tx, sessionId, result);
+};
 
 /**
  * Agent tasks (agent spec §9, §15 "Tasks"): `retainer.ai.agent` parks a
@@ -175,7 +188,7 @@ async function setup() {
 const runtimeBase = (id: string) => `/v1/agent/runtime/sessions/${id}`;
 
 /** The agent runtime's side of a task job: claim with the job token. */
-async function claimJob(s: Setup, taskId: string) {
+async function claimJob(s: Pick<Setup, 'app' | 'dispatcher' | 'delivered'>, taskId: string) {
   s.delivered.length = 0;
   await s.dispatcher.tick();
   const delivery = s.delivered.find((d) => d.sessionId === taskId);
@@ -201,7 +214,12 @@ async function claimJob(s: Setup, taskId: string) {
   };
 }
 
-const close = (s: Setup, id: string, turnToken: string, body: Record<string, unknown>) =>
+const close = (
+  s: Pick<Setup, 'app'>,
+  id: string,
+  turnToken: string,
+  body: Record<string, unknown>,
+) =>
   s.app.request(`${runtimeBase(id)}/close`, {
     key: turnToken,
     body: { errorCode: null, durationMs: 1000, ...body },
@@ -365,7 +383,7 @@ describe('agent tasks from a routine', () => {
     const { runId, taskId } = await s.park();
     const done = (round: string) =>
       inWorkspace(s.app.sql, s.workspace, (tx) =>
-        completeTask(tx, taskId, { status: 'completed', answer: { round } }),
+        completeAsCaller(tx, taskId, { status: 'completed', answer: { round } }),
       );
     const ended = await Promise.all([done('A'), done('B'), done('C')]);
     expect(ended.filter(Boolean)).toHaveLength(1);
@@ -395,11 +413,113 @@ describe('agent tasks from a routine', () => {
     expect(tool.status).toBe(409);
   });
 
+  it('pauses a routine while its task completes, without a deadlock', async () => {
+    // Found by the TLA+ model in docs/tla/routines: completing locked the task,
+    // then the run; pausing locks the run, then the task.
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    const holder = await holdLock(db, async (tx) => {
+      await tx`select id from routine_runs where id = ${runId} for update`;
+    });
+    const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
+      pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
+    );
+    await lockWaiters(db, 1); // the pause waits for the run
+    const completing = inWorkspace(s.app.sql, s.workspace, (tx) =>
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
+    );
+    await lockWaiters(db, 2); // the completion waits for the run too, behind the pause
+    await holder.release();
+    const [paused, completed] = await Promise.allSettled([pausing, completing]);
+    expect(paused).toMatchObject({ status: 'fulfilled', value: true });
+    expect(completed).toMatchObject({ status: 'fulfilled', value: false });
+    expect(await s.run(runId)).toMatchObject({ status: 'stopped' });
+  });
+
+  it('pauses a routine while the runtime closes its task turn, without a deadlock', async () => {
+    // The runtime's close locks the turn before it completes the task; pausing
+    // cancels the task and then its turn. Both take the run's lock first.
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    const claimed = await claimJob(s, taskId);
+    expect(claimed.status).toBe(200);
+    const holder = await holdLock(db, async (tx) => {
+      await tx`select id from routine_runs where id = ${runId} for update`;
+    });
+    const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
+      pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
+    );
+    await lockWaiters(db, 1);
+    const closing = close(s, taskId, claimed.body.turnToken, {
+      status: 'completed',
+      answer: { round: 'Seed' },
+    });
+    await lockWaiters(db, 2);
+    await holder.release();
+    expect(await pausing).toBe(true);
+    expect((await closing).status).toBeLessThan(500);
+    expect(await s.run(runId)).toMatchObject({ status: 'stopped' });
+  });
+
+  it('pauses a routine while agent maintenance times out its task’s turn, without a deadlock', async () => {
+    // From the Codex review: maintenance timed out the turn and then waited
+    // for the task's run in one transaction; pausing holds the run and waits
+    // for that turn.
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    expect((await claimJob(s, taskId)).status).toBe(200);
+    await db.owner`update agent_turns set deadline = now() - interval '5 minutes' where session_id = ${taskId}`;
+    await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
+    const holder = await holdLock(db, async (tx) => {
+      await tx`select session_id from agent_tasks where session_id = ${taskId} for update`;
+    });
+    const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
+      pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
+    );
+    await lockWaiters(db, 1); // the pause holds the run and waits for the task
+    const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+    const maintaining = maintainAgents(s.app.sql, discovery, Date.now() + 30_000);
+    await lockWaiters(db, 2); // maintenance waits for the run
+    await holder.release();
+    const [paused, maintained] = await Promise.allSettled([pausing, maintaining]);
+    await discovery.end();
+    expect(paused).toMatchObject({ status: 'fulfilled', value: true });
+    expect(maintained.status).toBe('fulfilled');
+    expect(await s.run(runId)).toMatchObject({ status: 'stopped' });
+  });
+
+  it('leaves a task alone whose last delivery renewed its lease while expiry waited', async () => {
+    // From the Codex review: expiry read the dead lease, waited for the run a
+    // claim held, and then timed out the task the claim had just renewed.
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    expect((await claimJob(s, taskId)).status).toBe(200);
+    await db.owner`update agent_tasks set attempts = 3, lease_until = now() - interval '1 second' where session_id = ${taskId}`;
+    // As a claim does: the run first, then the task's renewed lease.
+    const claim = await holdLock(
+      db,
+      async (tx) => {
+        await tx`select id from routine_runs where id = ${runId} for update`;
+      },
+      async (tx) => {
+        await tx`update agent_tasks set lease_until = now() + interval '10 minutes' where session_id = ${taskId}`;
+      },
+    );
+    const expiring = expireTasks(s.app.sql, s.workspace);
+    await lockWaiters(db, 1);
+    await claim.release();
+    await expiring;
+    expect(
+      (await db.owner`select state from agent_tasks where session_id = ${taskId}`)[0],
+    ).toMatchObject({ state: 'running' });
+    expect(await s.effect(runId)).not.toMatchObject({ code: 'timed_out' });
+  });
+
   it('ends a task past its deadline as timed_out, which ai.agent throws', async () => {
     const s = await setup();
     const { runId, taskId } = await s.park();
     await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
-    await inWorkspace(s.app.sql, s.workspace, (tx) => expireTasks(tx));
+    await expireTasks(s.app.sql, s.workspace);
     expect(await s.effect(runId)).toMatchObject({ state: 'failed', code: 'timed_out' });
     await s.executor.tick();
     const run = await s.run(runId);
@@ -488,7 +608,7 @@ describe('agent tasks from a routine', () => {
       body: { values: { name: 'Acme Holdings' } },
     });
     await inWorkspace(s.app.sql, s.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
     );
     await s.executor.tick();
     expect(await s.run(runId)).toMatchObject({ status: 'diverged' });
@@ -507,7 +627,7 @@ describe('agent tasks from a routine', () => {
       body: { values: { name: 'Stop' } },
     });
     await inWorkspace(s.app.sql, s.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
     );
     await s.executor.tick();
     expect(await s.run(runId)).toMatchObject({ status: 'succeeded' });
@@ -627,7 +747,26 @@ describe('agent tasks from an extension', () => {
       );
       return { job, client };
     };
-    return { app, workspace: workspace.id, installationId, queue, start };
+    const delivered: { sessionId: string; jobToken: string }[] = [];
+    const dispatcher = new AgentTaskDispatcher(
+      app.sql,
+      db.connect({ role: 'retainer_executor', max: 1 }),
+      {
+        deliver: async (task) => {
+          delivered.push(task);
+        },
+      },
+    );
+    return {
+      app,
+      workspace: workspace.id,
+      keys,
+      installationId,
+      queue,
+      start,
+      dispatcher,
+      delivered,
+    };
   }
   const request = {
     instructions: 'Find the funding round.',
@@ -658,7 +797,7 @@ describe('agent tasks from an extension', () => {
     await db.owner`update extension_jobs set change_snapshot = '{"position": "7"}' where id = ${job.jobId}`;
     const done = () =>
       inWorkspace(e.app.sql, e.workspace, (tx) =>
-        completeTask(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
+        completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
       );
     await Promise.all([done(), done()]);
     const children = await db.owner<{ status: string; input: unknown; change_snapshot: unknown }[]>`
@@ -690,7 +829,7 @@ describe('agent tasks from an extension', () => {
     await e.queue.complete(job, { status: 'succeeded', wait: taskId });
     await db.owner`update extension_jobs set status = 'cancelled' where id = ${job.jobId}`;
     await inWorkspace(e.app.sql, e.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
     );
     const [task] = await db.owner<{ state: string; answer: unknown }[]>`
       select state, answer from agent_tasks where session_id = ${taskId}`;
@@ -698,6 +837,113 @@ describe('agent tasks from an extension', () => {
     const children = await db.owner`
       select 1 from extension_jobs where agent_task_id = ${taskId} and id <> ${job.jobId}`;
     expect(children).toHaveLength(0);
+  });
+
+  it('orders an answer with a control transition cancelling its invocation, without a deadlock', async () => {
+    // Found by the TLA+ model in docs/tla/extension-jobs: the answer locked the
+    // task, then the job; a control transition cancels the job, then the task.
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+    const [{ registration_id: registration } = { registration_id: '' }] = await db.owner<
+      { registration_id: string }[]
+    >`select registration_id from extension_installations where id = ${e.installationId}`;
+    const holder = await holdLock(db, async (tx) => {
+      await tx`select id from extension_jobs where id = ${job.jobId} for update`;
+    });
+    const disabling = inWorkspace(e.app.sql, e.workspace, async (tx) => {
+      await lockExtension(tx, e.workspace, registration);
+      await cancelRuns(tx, e.installationId);
+    });
+    await lockWaiters(db, 1); // the transition waits for the job
+    const answering = inWorkspace(e.app.sql, e.workspace, (tx) =>
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
+    );
+    await lockWaiters(db, 2);
+    await holder.release();
+    const [disabled, answered] = await Promise.allSettled([disabling, answering]);
+    expect(disabled.status).toBe('fulfilled');
+    expect(answered).toMatchObject({ status: 'fulfilled', value: false });
+    const live = await db.owner`
+      select 1 from extension_jobs where installation_id = ${e.installationId}
+        and status in ('queued', 'running', 'waiting')`;
+    expect(live).toHaveLength(0);
+  });
+
+  it('disables an extension while the runtime closes its waiting invocation’s task, without a deadlock', async () => {
+    // The production paths: the runtime's close locks the turn before it
+    // completes the task; disabling cancels the job, then its task and turn.
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+    const claimed = await claimJob(e, taskId);
+    expect(claimed.status).toBe(200);
+    const holder = await holdLock(db, async (tx) => {
+      await tx`select id from extension_jobs where id = ${job.jobId} for update`;
+    });
+    const disabling = e.app.request(`/v1/extensions/${e.installationId}/disable`, {
+      key: e.keys.admin,
+      method: 'POST',
+    });
+    await lockWaiters(db, 1); // the disable holds the extension lock and waits for the job
+    const closing = close(e, taskId, claimed.body.turnToken, {
+      status: 'completed',
+      answer: { round: 'Series A' },
+    });
+    await lockWaiters(db, 2);
+    await holder.release();
+    expect((await disabling).status).toBe(200);
+    expect((await closing).status).toBeLessThan(500);
+    const live = await db.owner`
+      select 1 from extension_jobs where installation_id = ${e.installationId}
+        and status in ('queued', 'running', 'waiting')`;
+    expect(live).toHaveLength(0);
+  });
+
+  it('expires an extension’s task while the runtime closes its turn, without a deadlock', async () => {
+    // From the Claude review: an extension's caller lock is shared, so the
+    // close (turn, then task) and the expiry passed it together; expiry then
+    // locked the task before the turn.
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+    const claimed = await claimJob(e, taskId);
+    expect(claimed.status).toBe(200);
+    await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
+    const holder = await holdLock(db, async (tx) => {
+      await tx`select session_id from agent_tasks where session_id = ${taskId} for update`;
+    });
+    const expiring = expireTasks(e.app.sql, e.workspace);
+    await lockWaiters(db, 1); // expiry waits for the task
+    const closing = close(e, taskId, claimed.body.turnToken, {
+      status: 'completed',
+      answer: { round: 'Series A' },
+    });
+    await lockWaiters(db, 2);
+    await holder.release();
+    const [expired, closed] = await Promise.allSettled([expiring, closing]);
+    expect(expired.status).toBe('fulfilled');
+    expect(closed.status).toBe('fulfilled');
+    if (closed.status === 'fulfilled') expect(closed.value.status).toBeLessThan(500);
+    expect(
+      (await db.owner`select state from agent_tasks where session_id = ${taskId}`)[0]?.state,
+    ).not.toBe('running');
+  });
+
+  it('refuses agent tasks from configure and cleanup runs', async () => {
+    // Found by the case matrix in docs/tla/extension-jobs: their answer could
+    // not be delivered, and a waiting cleanup escaped every cancel rule.
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    await db.owner`update extension_jobs set trigger_kind = 'configure' where id = ${job.jobId}`;
+    // A configure run, as the admission sees it; disconnect and uninstall
+    // runs take the same refusal.
+    await expect(client.start(request)).rejects.toMatchObject({ status: 403 });
+    const staged = await db.owner`select 1 from agent_tasks where extension_job_id = ${job.jobId}`;
+    expect(staged).toHaveLength(0);
   });
 
   it('cancels the task of a waiting invocation that is cancelled', async () => {

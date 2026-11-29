@@ -22,6 +22,7 @@ import { normalizeFieldValue, prepareValues } from '../records/values.js';
 import { sameValue } from '../records/winner.js';
 import {
   insertRecord,
+  type LockedRecord,
   lockRecordsForUpdate,
   type RemovedClaim,
   releaseAndRecompute,
@@ -496,17 +497,24 @@ export async function retractEventClaims(
   }
   const ids = [...eventIds];
   // No new claim can cite the events now: writers lock their source first.
-  const affected = await tx<{ record_id: string }[]>`
+  const affectedRecords = async () =>
+    (
+      await tx<{ record_id: string }[]>`
     select distinct record_id from field_assertions
     where workspace_id = ${context.workspaceId} and source_record_id = any(${ids}::uuid[])
       and record_id <> all(${ids}::uuid[])
       and status in ('active', 'superseded', 'pending_review')
-    union select record_id from source_tasks where source_event_id=any(${ids}::uuid[]) and state='synced'`;
-  const locked = await lockRecordsForUpdate(
-    tx,
-    context.workspaceId,
-    affected.map((a) => a.record_id),
-  );
+    union select record_id from source_tasks where source_event_id=any(${ids}::uuid[]) and state='synced'`
+    ).map((a) => a.record_id);
+  // The first read takes no lock, so a merge that commits before the lock is
+  // granted can move a citing claim to a record not yet locked. Read again
+  // under the locks until the set is stable; a locked record keeps its claims.
+  const locked: LockedRecord[] = [];
+  for (let pending = await affectedRecords(); pending.length > 0; ) {
+    locked.push(...(await lockRecordsForUpdate(tx, context.workspaceId, pending)));
+    const held = new Set(locked.map((r) => r.id));
+    pending = (await affectedRecords()).filter((id) => !held.has(id));
+  }
   await detachEditedTasks(tx, context, locked, ids);
   const retracted = await tx<RemovedClaim[]>`
     with target as (

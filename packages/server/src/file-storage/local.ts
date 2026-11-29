@@ -155,6 +155,19 @@ export function createFileServer(options: {
     origins = options.allowedOrigins ?? [];
   const ready = mkdir(options.directory, { recursive: true, mode: 0o700 });
   void ready.catch(() => {});
+  // An upload publishes its bytes and then their sidecar; an erasure between
+  // the two would leave the sidecar behind. Both run under the key's lock,
+  // so an erasure sees both or neither. One process serves the volume.
+  const busy = new Map<string, Promise<unknown>>();
+  const underKey = <T>(key: string, step: () => Promise<T>): Promise<T> => {
+    const run = (busy.get(key) ?? Promise.resolve()).then(step, step);
+    const settled = run.catch(() => {});
+    busy.set(key, settled);
+    void settled.then(() => {
+      if (busy.get(key) === settled) busy.delete(key);
+    });
+    return run;
+  };
   const server = createServer(async (req, res) => {
     const origin = req.headers.origin;
     if (origin && origins.includes(origin)) {
@@ -208,15 +221,17 @@ export function createFileServer(options: {
       res.setHeader('x-content-type-options', 'nosniff');
       if (action === 'erase') {
         // Atomic replacement unlinks any open old inode. Retained zero-byte marker blocks late uploads.
-        temporary = join(options.directory, `${key}.${randomUUID()}.pending`);
-        const marker = await open(temporary, 'wx', 0o600);
-        await marker.close();
-        await rename(temporary, path);
-        temporary = undefined;
-        for (const name of await readdir(options.directory))
-          if (name.startsWith(`${key}.`) && name.endsWith('.pending'))
-            await unlink(join(options.directory, name)).catch(() => {});
-        await unlink(`${path}.metadata`).catch(() => {});
+        await underKey(key, async () => {
+          temporary = join(options.directory, `${key}.${randomUUID()}.pending`);
+          const marker = await open(temporary, 'wx', 0o600);
+          await marker.close();
+          await rename(temporary, path);
+          temporary = undefined;
+          for (const name of await readdir(options.directory))
+            if (name.startsWith(`${key}.`) && name.endsWith('.pending'))
+              await unlink(join(options.directory, name)).catch(() => {});
+          await unlink(`${path}.metadata`).catch(() => {});
+        });
         res.writeHead(204);
         res.end();
         return;
@@ -250,13 +265,16 @@ export function createFileServer(options: {
           await handle.close();
         }
         // Hard-link is exclusive; neither another upload nor erasure can be overwritten.
-        await link(temporary, path);
-        const sidecar = await open(`${path}.metadata`, 'wx', 0o600);
-        try {
-          await sidecar.writeFile(JSON.stringify({ mediaType: metadata.mediaType }));
-        } finally {
-          await sidecar.close();
-        }
+        const bytesAt = temporary;
+        await underKey(key, async () => {
+          await link(bytesAt, path);
+          const sidecar = await open(`${path}.metadata`, 'wx', 0o600);
+          try {
+            await sidecar.writeFile(JSON.stringify({ mediaType: metadata.mediaType }));
+          } finally {
+            await sidecar.close();
+          }
+        });
         res.writeHead(201);
         res.end();
         return;
