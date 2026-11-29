@@ -741,12 +741,18 @@ export class Extensions {
     // Reinstall may target any compatible catalog release: the additive plan below
     // reuses the retained schema bindings, and the suppression namespace is keyed
     // by registration, so an installed release that is gone never strands it.
+
+    // Changing a saved account setting needs a reconnect. One that an upgrade
+    // adds has no saved value yet, so it is set and reviewed in the upgrade.
     if (
       existing &&
       existing.state !== 'configuring' &&
       !input.reconnect &&
       Object.entries(manifest.settings).some(
-        ([key, def]) => def.reconnect && hash(existing.settings[key]) !== hash(input.settings[key]),
+        ([key, def]) =>
+          def.reconnect &&
+          (Object.hasOwn(existing.settings, key) || existing.release_digest === release.digest) &&
+          hash(existing.settings[key]) !== hash(input.settings[key]),
       )
     )
       throw conflict('connection_required', 'account settings require explicit reconnect');

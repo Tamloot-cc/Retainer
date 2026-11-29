@@ -123,6 +123,21 @@ const moved = extensionFixture({
   ],
   views: [{ universalId: viewId, binding: 'company', name: 'Moved', kind: 'table', fields: [] }],
 });
+// Adds a reconnect setting the installed release never had.
+const region = {
+  type: 'string' as const,
+  label: 'Region',
+  options: ['us', 'eu'],
+  required: true,
+  secret: false,
+  reconnect: true,
+};
+const regional = extensionFixture({
+  ...base,
+  version: '7.0.0',
+  settings: { ...base.settings, region },
+});
+const regionalNext = extensionFixture({ ...regional, version: '7.1.0' });
 // A release published before descriptions were required, as the catalog retains it.
 const undescribed = {
   ...base,
@@ -130,10 +145,12 @@ const undescribed = {
   bindings: [ownedTestObject({ ...item, fields: [title, { ...status, description: undefined }] })],
 };
 const catalog = new ExtensionCatalog(
-  [undescribed, base, next, bad, grant, renamed, reviewed, moved].map((manifest) => ({
-    manifest,
-    actorCeiling: 'integration',
-  })),
+  [undescribed, base, next, bad, grant, renamed, reviewed, moved, regional, regionalNext].map(
+    (manifest) => ({
+      manifest,
+      actorCeiling: 'integration',
+    }),
+  ),
 );
 let t: TestApp;
 beforeAll(() => {
@@ -201,6 +218,31 @@ describe('additive extension upgrades', () => {
       }),
     ]);
     expect((await sdk.extension(installed.id)).version).toBe('1.0.0');
+  });
+  it('sets a reconnect setting a release adds in the upgrade, but reconnects to change a saved one', async () => {
+    const { sdk, installed, input } = await setup();
+    const upgrade = {
+      ...input,
+      installationId: installed.id,
+      version: '7.0.0',
+      settings: { ...input.settings, region: 'us' },
+    };
+    const plan = await sdk.previewExtension(upgrade);
+    await sdk.upgradeExtension(installed.id, { ...upgrade, planDigest: plan.planDigest }, 'add');
+    expect(await sdk.extension(installed.id)).toMatchObject({
+      version: '7.0.0',
+      settings: { enabled: true, region: 'us' },
+    });
+    await expect(
+      sdk.previewExtension({
+        ...upgrade,
+        version: '7.1.0',
+        settings: { enabled: true, region: 'eu' },
+      }),
+    ).rejects.toMatchObject({ code: 'connection_required' });
+    await expect(sdk.previewExtension({ ...upgrade, version: '7.1.0' })).resolves.toMatchObject({
+      planDigest: expect.any(String),
+    });
   });
   it('plans no new install or downgrade from a release without descriptions', async () => {
     const { sdk, installed, input } = await setup();
