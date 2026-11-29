@@ -59,7 +59,7 @@ type Item = {
   task_write_revision?: number;
   id: string;
   account_id: string;
-  external_id: string | null;
+  external_id: string;
   state: string;
   provider_revision: string | null;
 };
@@ -210,12 +210,6 @@ export class Sources {
   }
   private usable(binding: Binding, item: Item) {
     if (item.account_id !== binding.account_id) throw notFound('source item');
-    // Items `forget` erased before its removal; they go with their migration.
-    if (item.state === 'erased' || !item.external_id)
-      throw conflict(
-        'source_erased',
-        'this source identity was erased and cannot be imported again',
-      );
   }
   async connection(caller: Caller, id: string) {
     const run = this.runtime(caller, id);
@@ -388,28 +382,23 @@ export class Sources {
               state: string;
               providerRevision: string | null;
             }
-          | { externalId: string; code: 'source_erased' | 'source_deleted' }
+          | { externalId: string; code: 'source_deleted' }
         >();
         // Stable lock order lets overlapping page reservations compete without per-item deadlocks.
         for (const externalId of [...input.externalIds].sort()) {
-          try {
-            const item = await reserveSourceItem(tx, caller.workspaceId, binding, externalId);
-            this.usable(binding, item);
-            results.set(
-              externalId,
-              ['retracted', 'deleted'].includes(item.state)
-                ? { externalId, code: 'source_deleted' }
-                : {
-                    externalId,
-                    sourceItemId: item.id,
-                    state: item.state,
-                    providerRevision: item.provider_revision,
-                  },
-            );
-          } catch (error) {
-            if (!(error instanceof AppError) || error.code !== 'source_erased') throw error;
-            results.set(externalId, { externalId, code: 'source_erased' });
-          }
+          const item = await reserveSourceItem(tx, caller.workspaceId, binding, externalId);
+          this.usable(binding, item);
+          results.set(
+            externalId,
+            ['retracted', 'deleted'].includes(item.state)
+              ? { externalId, code: 'source_deleted' }
+              : {
+                  externalId,
+                  sourceItemId: item.id,
+                  state: item.state,
+                  providerRevision: item.provider_revision,
+                },
+          );
         }
         return {
           items: input.externalIds.map((externalId) => {

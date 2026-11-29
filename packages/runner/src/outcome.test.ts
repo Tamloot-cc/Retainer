@@ -53,7 +53,7 @@ describe('handler outcome classification', () => {
       expect(transient(new RetainerApiError(status, 'x', 'x'))).not.toBeInstanceOf(RetryLater);
     for (const code of ['revision_conflict', 'source_revision_conflict', 'lease_expired'])
       expect(transient(new RetainerApiError(409, code, 'x'))).toBeInstanceOf(RetryLater);
-    for (const code of ['idempotency_conflict', 'installation_disabled', 'suppressed'])
+    for (const code of ['idempotency_conflict', 'installation_disabled', 'source_retracted'])
       expect(transient(new RetainerApiError(409, code, 'x'))).not.toBeInstanceOf(RetryLater);
     expect(transient(new TypeError('fetch failed'))).toBeInstanceOf(RetryLater);
     expect(transient(new TypeError('x is undefined'))).not.toBeInstanceOf(RetryLater);

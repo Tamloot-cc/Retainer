@@ -65,7 +65,7 @@ describe('participant retry identity and eligibility', () => {
     expect(canRematchParticipant({ ...row, unmatched_reason: 'phone_only' }, dana, [], null)).toBe(
       true,
     );
-    for (const unmatched_reason of ['suppressed', 'deleted_record', 'ambiguous'] as const) {
+    for (const unmatched_reason of ['deleted_record', 'ambiguous'] as const) {
       expect(canRematchParticipant({ ...row, unmatched_reason }, dana, [A], A)).toBe(false);
     }
     expect(canRematchParticipant({ ...row, record_id: A }, dana, [], null)).toBe(false);

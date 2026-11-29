@@ -178,18 +178,6 @@ describe('commit-ordered minimal record changes with real Postgres', () => {
       expect.objectContaining({ recordId: b.body.id, operation: 'merge', mergedIntoId: a.body.id }),
     );
   });
-  it('still reads a leftover forget change whose record is gone', async () => {
-    const h = await setup(),
-      start = (await h.list()).body.nextCursor,
-      gone = await h.create('Forgotten before the removal');
-    // What `forget` left behind: its changes rewritten to `forget`, the record hard-deleted.
-    await db.owner`update record_changes set operation='forget',related_record_ids='[]'::jsonb
-      where workspace_id=${h.workspace.id} and record_id=${gone.body.id}`;
-    await db.owner`delete from records where id=${gone.body.id}`;
-    const feed = await h.list(start);
-    expect(feed.status).toBe(200);
-    expect(feed.body.changes).toMatchObject([{ recordId: gone.body.id, operation: 'forget' }]);
-  });
   it('returns 410 for lost retained history and never calls privacy gaps cursor expiration', async () => {
     const h = await setup(),
       initial = (await h.list()).body.nextCursor;

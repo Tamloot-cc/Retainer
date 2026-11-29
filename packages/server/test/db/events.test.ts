@@ -111,18 +111,20 @@ describe('storage invariants', () => {
     ).rejects.toThrow();
   });
 
-  it('keeps event columns immutable, except that channel and external ID can be erased', async () => {
-    const call = await log({ externalId: externalId() });
-    await expect(
+  it('keeps event columns immutable, channel and external ID included', async () => {
+    const id = externalId();
+    const call = await log({ externalId: id });
+    for (const change of [
       db.owner`update event_records set occurred_at = now() where record_id = ${call.id}`,
-    ).rejects.toThrow();
-    await expect(
       db.owner`update event_records set channel = 'gmail' where record_id = ${call.id}`,
-    ).rejects.toThrow();
-    await db.owner`
-      update event_records set channel = null, external_id = null where record_id = ${call.id}`;
-    const read = await readEvent(app, as(AGENT), call.id);
-    expect(read.event).toMatchObject({ channel: null, externalId: null });
+      db.owner`update event_records set channel = null where record_id = ${call.id}`,
+      db.owner`update event_records set external_id = null where record_id = ${call.id}`,
+      db.owner`update event_records set external_id = 'another' where record_id = ${call.id}`,
+    ])
+      await expect(change).rejects.toThrow(/immutable/);
+    expect(
+      await db.owner`select channel, external_id from event_records where record_id = ${call.id}`,
+    ).toEqual([{ channel: expect.any(String), external_id: id }]);
   });
 
   it('refuses a retry that waited on a delete of the same event', async () => {

@@ -262,7 +262,7 @@ export async function executeGmail(
       }
       if (
         error instanceof RetainerApiError &&
-        ['source_erased', 'source_deleted', 'source_retracted'].includes(error.code)
+        ['source_deleted', 'source_retracted'].includes(error.code)
       )
         return { status: 'succeeded' };
       throw error;

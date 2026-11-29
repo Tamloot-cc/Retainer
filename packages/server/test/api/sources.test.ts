@@ -482,38 +482,6 @@ describe('managed source evidence with real RLS Postgres', () => {
       ).status,
     ).toBe(400);
   });
-  it('refuses a leftover erased source item by its old ID and reserves the same upstream item anew', async () => {
-    const h = await setup(),
-      old = await h.item('erased-before-the-removal');
-    expect((await h.sync(old.key, old.itemId, '1', null)).status).toBe(200);
-    // What `forget` left behind: the item kept, its upstream identity cleared.
-    await db.owner`update source_items set state='erased',external_id=null,provider_revision=null
-      where id=${old.itemId}`;
-    const read = await h.app.request(`${h.base}/source-items/${old.itemId}`, { key: old.key });
-    expect(read.status).toBe(409);
-    expect(read.body.error.code).toBe('source_erased');
-    const write = await h.sync(old.key, old.itemId, '2', null, h.event('After the removal'));
-    expect(write.status).toBe(409);
-    expect(write.body.error.code).toBe('source_erased');
-    await expect(
-      h.queue.enqueue(h.workspace.id, h.id, {
-        functionId: h.syncId,
-        input: { sourceItemId: old.itemId },
-        dedupeKey: randomUUID(),
-      }),
-    ).rejects.toMatchObject({ status: 404 });
-    await h.queue.complete(old.run, { status: 'succeeded' });
-    const scan = await h.start();
-    const fresh = await h.reserve(scan.key, 'erased-before-the-removal');
-    expect(fresh).not.toBe(old.itemId);
-    const page = await h.app.request(`${h.base}/source-items/batch`, {
-      key: scan.key,
-      body: { sourceAccountId: h.accountId, externalIds: ['erased-before-the-removal'] },
-    });
-    expect(page.body.items).toEqual([
-      expect.objectContaining({ externalId: 'erased-before-the-removal', sourceItemId: fresh }),
-    ]);
-  });
   it('repairs transient unavailability by replaying the same current immutable receipt', async () => {
     const h = await setup(),
       source = await h.item();

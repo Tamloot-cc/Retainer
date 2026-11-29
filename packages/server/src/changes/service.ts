@@ -14,8 +14,7 @@ export type ChangeRow = {
   /** Null only for a schema-level change. */
   record_id: string | null;
   object_type_id: string;
-  /** `forget` only on changes written before its removal, until their migration. */
-  operation: ChangeOperation | 'forget';
+  operation: ChangeOperation;
   field_keys: string[];
   related_record_ids: string[];
   origin_installation_id: string | null;
@@ -76,7 +75,7 @@ export class Changes {
     const visible = new Set(records.map((r) => r.id));
     // Tombstones and schema changes outlive their record or object type.
     const outlives = (r: ChangeRow) =>
-      ['delete', 'merge', 'retract', 'forget', 'schema'].includes(r.operation);
+      ['delete', 'merge', 'retract', 'schema'].includes(r.operation);
     const changes = rows
       .filter(
         (r) =>

@@ -88,7 +88,6 @@ export const ROUTINE_RUN_STATUSES = [
   'stopped',
   'diverged',
   'budget_exhausted',
-  'erased',
   'discarded',
 ] as const;
 export type RoutineRunStatus = (typeof ROUTINE_RUN_STATUSES)[number];
@@ -406,7 +405,6 @@ export const ROUTINE_STOP_CODES = {
   budget_exhausted: 'budget_exhausted',
   // A dry run's model call past half the day's cap (routines-in-chat spec §7).
   dry_run_budget: 'budget_exhausted',
-  run_erased: 'erased',
 } as const satisfies Record<string, RoutineRunStatus>;
 
 // ---------------------------------------------------------------------------

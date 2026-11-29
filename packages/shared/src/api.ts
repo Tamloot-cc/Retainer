@@ -371,12 +371,7 @@ export type PresentedFact = FactPlace & {
 export type FactSource =
   | { event: string; internal?: never; quote: string | null }
   | { event: null; internal: true; quote: null };
-export type UnmatchedReason =
-  | 'no_match'
-  | 'phone_only'
-  | 'deleted_record'
-  | 'ambiguous'
-  | 'suppressed';
+export type UnmatchedReason = 'no_match' | 'phone_only' | 'deleted_record' | 'ambiguous';
 export type MatchedParticipant = {
   /** The participant link's ID, for `DELETE /v1/events/:id/participants/:participantId`. */
   id: string;
@@ -408,7 +403,7 @@ export type EventDetails = {
     previousEventId: string | null;
   };
   occurredAt: string;
-  /** Null once a privacy request erased the event's raw identity (2.1). */
+  /** Null only on an event whose identity `forget` cleared before its removal. */
   channel: string | null;
   externalId: string | null;
   /** The core title and summary, whatever the fields are named. */

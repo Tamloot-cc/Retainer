@@ -130,7 +130,7 @@ const unmatched = response<UnmatchedParticipant>()(
     id,
     handle: text.nullable(),
     role: text.nullable(),
-    reason: z.enum(['no_match', 'phone_only', 'deleted_record', 'ambiguous', 'suppressed']),
+    reason: z.enum(['no_match', 'phone_only', 'deleted_record', 'ambiguous']),
     candidates: z.array(id).optional(),
   }),
 );

@@ -7,7 +7,6 @@ export type ChangeOperation =
   | 'retract'
   | 'supersede'
   | 'review'
-  | 'forget'
   /**
    * Schema-level: a field or object type was deleted (deprecated) or an
    * object's label field changed. `recordId` is null, `objectTypeId` names

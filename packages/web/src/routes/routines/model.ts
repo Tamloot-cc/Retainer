@@ -103,7 +103,6 @@ const RUN_STATUS: Record<RoutineRunStatus, { label: string; tone: Tone }> = {
   stopped: { label: 'Stopped', tone: 'neutral' },
   diverged: { label: 'Stopped on retry', tone: 'error' },
   budget_exhausted: { label: 'Out of budget', tone: 'error' },
-  erased: { label: 'Ended by an erase', tone: 'neutral' },
   discarded: { label: 'Discarded', tone: 'neutral' },
 };
 export const runStatus = (status: RoutineRunStatus) =>
@@ -135,7 +134,6 @@ const RUN_STATUS_TEXT: Partial<Record<RoutineRunStatus, string>> = {
   diverged:
     'A retry took a different path from the first attempt, so it stopped to avoid doing anything twice.',
   budget_exhausted: 'It used up its write budget and did nothing more.',
-  erased: 'Workspace data was erased for privacy while it ran, so it ended.',
   failed: 'What it did before failing is not undone; the calls below show each step.',
 };
 

@@ -484,10 +484,7 @@ async function outcome(
         code: error.code,
         ...(error.retry ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
       });
-    if (
-      error instanceof RetainerApiError &&
-      ['source_erased', 'source_deleted'].includes(error.code)
-    )
+    if (error instanceof RetainerApiError && error.code === 'source_deleted')
       return finish({ status: 'succeeded' });
     if (
       error instanceof RetainerApiError &&

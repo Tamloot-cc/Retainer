@@ -3797,7 +3797,7 @@
               },
               "reason": {
                 "type": "string",
-                "enum": ["no_match", "phone_only", "deleted_record", "ambiguous", "suppressed"]
+                "enum": ["no_match", "phone_only", "deleted_record", "ambiguous"]
               },
               "candidates": {
                 "type": "array",

@@ -639,26 +639,6 @@ describe('transactional change dispatch with real Postgres', () => {
     expect(owned.status).toBe(200);
     expect(owned.body.recordId).toBe(person);
   });
-  it('still reads a leftover forget change from a queued change job whose record is gone', async () => {
-    const h = await setup(),
-      id = h.ids[0];
-    if (!id) throw new Error('installation missing');
-    const person = await h.person('Forgotten before the removal');
-    await h.queue.dispatchChanges(h.workspace.id, id);
-    const active = await h.claim(id, person);
-    // What `forget` left behind: the job's snapshot names `forget`, the record is hard-deleted.
-    await db.owner`update extension_jobs
-      set change_snapshot=jsonb_set(change_snapshot,'{operation}','"forget"')
-      where id=${active.run.jobId}`;
-    await db.owner`delete from records where id=${person}`;
-    // Pruned from the feed, so only the job's own snapshot can answer.
-    await db.owner`delete from record_changes where record_id=${person}`;
-    const owned = await h.app.request(`/v1/changes/${active.pending.input.changePosition}`, {
-      key: active.key,
-    });
-    expect(owned.status).toBe(200);
-    expect(owned.body).toMatchObject({ recordId: person, operation: 'forget' });
-  });
   it('marks expired dispatch history for a rescan and prunes only bounded terminal diagnostics', async () => {
     const h = await setup(),
       id = h.ids[0];

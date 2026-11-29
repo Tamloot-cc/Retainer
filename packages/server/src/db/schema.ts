@@ -999,12 +999,7 @@ export const eventRecords = pgTable(
  * Why a participant was not matched to a record (4.1, 6.2). `ambiguous`:
  * the handle is claimed by more than one live record (1.2).
  */
-export const UNMATCHED_REASONS = [
-  'no_match',
-  'phone_only',
-  'deleted_record',
-  'ambiguous',
-] as const;
+export const UNMATCHED_REASONS = ['no_match', 'phone_only', 'deleted_record', 'ambiguous'] as const;
 export type UnmatchedReason = (typeof UNMATCHED_REASONS)[number];
 
 /**
@@ -1059,7 +1054,6 @@ export const eventLinks = pgTable(
     ),
   ],
 );
-
 
 /**
  * `retracted`: the source event was deleted, so the assertion no longer
@@ -1422,8 +1416,6 @@ export const idempotencyKeys = pgTable(
     index('idempotency_keys_expiry_idx').on(t.expiresAt),
   ],
 );
-
-
 
 /**
  * Events moved from one event type to another (1.3): who moved which
@@ -2723,7 +2715,6 @@ export const sourceReceipts = pgTable(
     }),
   ],
 ).enableRLS();
-
 
 /** Allocated only at transaction end; a cursor can never pass an uncommitted lower position. */
 export const changeCounters = pgTable(

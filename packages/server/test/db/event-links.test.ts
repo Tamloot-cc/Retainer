@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { type Actor, INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
@@ -241,20 +240,6 @@ describe('logging an event again adds links (1.3)', () => {
       id: first.participants.unmatched[0]?.id,
       recordId: dana.id,
     });
-  });
-
-  it('writes and matches an email suppressed before forget was removed', async () => {
-    // A leftover suppression row, as forget left it: a keyed HMAC of the handle.
-    const address = email();
-    const key = 'old-suppression-key-0123456789abcdef';
-    await db.owner`insert into suppressions (workspace_id, kind, hmac) values (${workspaceId},
-      'email', ${createHmac('sha256', key).update(`${workspaceId}\nemail\n${address}`).digest('hex')})`;
-    const dana = await createRecord(app, as(AGENT), 'person', { emails: address });
-    const first = await log({ externalId: externalId(), participants: [{ handle: address }] });
-    expect(first.participants.matched).toEqual([
-      expect.objectContaining({ handle: address, recordId: dana.id }),
-    ]);
-    expect(first.participants.unmatched).toEqual([]);
   });
 
   it('only resolves an ambiguous row with an explicit current candidate', async () => {
