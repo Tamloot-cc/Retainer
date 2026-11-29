@@ -2940,3 +2940,150 @@ describe('routines built in the chat (routines-in-chat spec)', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('shared routine builds and manual actions', () => {
+  const source = {
+    manifest: {
+      when: { kind: 'manual', object: 'company', label: 'Review' },
+      uses: { tools: [], model: false },
+    },
+    code: 'export async function main({ record }: RoutineContext<"company">) { return record.id; }\n',
+  };
+  const text = {
+    name: 'Review company',
+    description: 'Review the selected company on demand.',
+    summary: 'Reads the selected company.',
+    report: { verdict: 'full', gaps: [] },
+  };
+
+  it('binds dry runs to the checked source and actor, and keeps only an inactive proposal', async () => {
+    const s = await setup();
+    await createCompany(s.app, s.keys.admin, 'Company in the draft');
+    const mcp = await s.app.mcpClient(s.keys.agent);
+    try {
+      const validation = (await mcp.call('validate_routine', { ...source, wait: 0 })).body;
+      await s.executor.tick();
+      expect((await mcp.call('get_routine_job', { jobId: validation.jobId })).body.valid).toBe(
+        true,
+      );
+      const wrong = await s.app.request('/v1/routines/preview', {
+        key: s.keys.boss,
+        body: { sourceId: validation.sourceId },
+      });
+      const prepared = (previewId: string) =>
+        mcp.call('prepare_build', {
+          feature: 'routine',
+          definition: { ...text, sourceId: validation.sourceId, previewId },
+        });
+      expect((await prepared(wrong.body.previewId)).body).toMatchObject({
+        error: { code: 'preview_mismatch' },
+      });
+      const own = (await mcp.call('preview_routine', { sourceId: validation.sourceId })).body;
+      const draft = (await prepared(own.previewId)).body;
+      const [check] = await db.owner<{ expires_at: Date }[]>`
+        select finished_at + interval '7 days' as expires_at from routine_runs where id = ${validation.jobId}`;
+      expect(draft).toMatchObject({
+        ok: true,
+        feature: 'routine',
+        summary: { dryRun: 'pending' },
+        expiresAt: check?.expires_at.toISOString(),
+      });
+      const auth = await s.app.request('/auth/session', {
+        headers: { 'X-Retainer-Client': 'web' },
+        body: { key: s.keys.admin },
+      });
+      const headers = {
+        'X-Retainer-Client': 'web',
+        cookie: auth.headers.get('set-cookie')?.split(';')[0] ?? '',
+      };
+      const path = `/v1/builds/${draft.draftId}`;
+      const runs = await db.owner`select id from routine_runs where workspace_id = ${s.workspace}`;
+      expect((await s.app.request(path, { headers })).body).toMatchObject({
+        status: 'pending',
+        actions: ['propose'],
+        routine: { checked: { preview: { available: true, done: false } } },
+      });
+      expect((await s.app.request(path, { headers })).status).toBe(200);
+      expect(
+        await db.owner`select id from routine_runs where workspace_id = ${s.workspace}`,
+      ).toHaveLength(runs.length);
+      const keep = () => s.app.request(`${path}/keep`, { headers, body: { action: 'propose' } });
+      const [first, again] = await Promise.all([keep(), keep()]);
+      expect(first.status, JSON.stringify(first.body)).toBe(200);
+      expect(again.body).toEqual(first.body);
+      const saved = await s.app.request(`/v1/routines/${first.body.savedId}`, {
+        key: s.keys.admin,
+      });
+      expect(saved.body).toMatchObject({
+        activeVersion: null,
+        versions: [{ id: first.body.revision, state: 'proposed' }],
+        runs: [],
+      });
+    } finally {
+      await mcp.close();
+    }
+  });
+
+  it('only queues on the person’s run, rejects a changed version, and replays the original run IDs', async () => {
+    const s = await setup();
+    const first = await activate(s, source);
+    const recordId = await createCompany(s.app, s.keys.admin, 'Exact company');
+    const mcp = await s.app.mcpClient(s.keys.agent);
+    try {
+      const prepare = async () =>
+        (
+          await mcp.call('prepare_routine_run', {
+            routineId: first.routineId,
+            recordIds: [recordId],
+          })
+        ).body;
+      const firstAction = await prepare();
+      expect(firstAction).toMatchObject({
+        versionId: first.versionId,
+        versionNumber: 1,
+        records: [{ id: recordId, label: 'Exact company' }],
+      });
+      const queued = () =>
+        db.owner`select id from routine_runs where routine_id = ${first.routineId} and mode = 'run'`;
+      expect(await queued()).toHaveLength(0);
+      const next = await s.app.request('/v1/routines', {
+        key: s.keys.admin,
+        body: { ...source, ...text, routineId: first.routineId },
+      });
+      expect(next.status).toBe(201);
+      const run = (action: { actionId: string; versionId: string }, key = s.keys.admin) =>
+        s.app.request(`/v1/routines/${first.routineId}/run`, {
+          key,
+          headers: { 'Idempotency-Key': action.actionId },
+          body: { recordIds: [recordId], expectedVersionId: action.versionId },
+        });
+      const approve = () =>
+        s.app.request(`/v1/routines/${first.routineId}/versions/${next.body.versionId}/approve`, {
+          key: s.keys.admin,
+          body: {},
+        });
+      expect((await approve()).status).toBe(200);
+      expect((await run(firstAction)).body).toMatchObject({
+        error: { code: 'routine_version_changed' },
+      });
+      expect(await queued()).toHaveLength(0);
+      const action = await prepare();
+      expect((await run(action, s.keys.agent)).status).toBe(403);
+      const [started, retry] = await Promise.all([run(action), run(action)]);
+      expect(started.status).toBe(202);
+      expect(retry.body).toEqual(started.body);
+      expect(await queued()).toEqual([{ id: started.body.runs[0] }]);
+      expect(
+        (
+          await s.app.request(`/v1/routines/${first.routineId}/pause`, {
+            key: s.keys.admin,
+            body: {},
+          })
+        ).status,
+      ).toBe(200);
+      expect((await run(action)).body).toEqual(started.body);
+    } finally {
+      await mcp.close();
+    }
+  });
+});

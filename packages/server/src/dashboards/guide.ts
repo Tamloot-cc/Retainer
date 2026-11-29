@@ -17,8 +17,8 @@ export const dashboardGuide = dashboardLibrary.prompt({
   // dashboard reads above and keep the language and component signatures.
   toolCalls: false,
   builtinFunctions: true,
-  inlineMode: true,
-  editMode: true,
+  inlineMode: false,
+  editMode: false,
   bindings: false,
   additionalRules: [
     'Learn the current schema with describe_schema and try the reads with query_records and aggregate_records.',
@@ -30,8 +30,9 @@ export const dashboardGuide = dashboardLibrary.prompt({
     'For a category breakdown, query with groupBy and read groups.label and groups.total or groups.<alias>. Never enumerate options or issue a query per option.',
     'For time charts, group on a date such as createdAt or occurredAt, and choose day, week, month, quarter or year. A Series takes one value per label.',
     'Money carries its currency. Use the optional percent format only for values from 0 to 100.',
-    'Suggesting: when the person asks for ideas rather than one dashboard, suggest; do not write a program yet. Call describe_schema and look at the data with aggregate_records and query_records: which objects and fields are filled, and how they group. Answer with up to five ideas, each a short name, one line on what it shows, and why it fits, citing what you saw ("212 deals, 80% with a stage and amount"). Skip ideas the data cannot support, such as revenue by month when no record has an amount. Fewer is fine, even none: then say what is missing. End by asking which one to build.',
-    'Whenever you write or edit a dashboard, call check_dashboard with the complete merged program before answering. Fix reported problems before replying. When editing, send only changed statements in the answer fence. For a new independent dashboard, include the root and all statements it needs.',
+    'Suggesting: when the person asks for ideas rather than one dashboard, suggest; do not write a program yet. Call list_dashboards if available and check for duplicates. Call describe_schema and look at the data with aggregate_records and query_records: which objects and fields are filled, and how they group. Answer with up to five ideas, each a short name, one line on what it shows, and why it fits, citing what you saw ("212 deals, 80% with a stage and amount"). Skip ideas the data cannot support, such as revenue by month when no record has an amount. Fewer is fine, even none: then say what is missing. End by asking which one to build.',
+    'Use get_dashboard to read the saved target before drafting an edit. Send target: {id, expectedUpdatedAt: updatedAt}. For prepare_build, always send a name and the complete OpenUI program, including the root and every statement it needs, even if only one tile changes.',
+    'Without prepare_build, call check_dashboard on the complete merged program before answering. Fix problems before replying. Put dashboard code in an openui-lang fenced block and any explanation outside the fence. For a new dashboard, include the root and every statement it needs. For an edit, include only changed and new statements. Use the same names for replacements so the chat merges them with the unchanged statements.',
   ],
   examples: [
     `\`\`\`openui-lang\n${EXAMPLE_DASHBOARD}\n\`\`\``,

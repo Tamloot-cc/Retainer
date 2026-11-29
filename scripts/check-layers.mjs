@@ -37,7 +37,15 @@ const LAYERS = [
   ['features', ['views', 'dashboards', 'comments', 'retrieval', 'reads']],
   [
     'admin',
-    ['schema-engine', 'templates', 'workspaces', 'extensions', 'routines', 'agent-sessions'],
+    [
+      'schema-engine',
+      'templates',
+      'workspaces',
+      'extensions',
+      'routines',
+      'agent-sessions',
+      'builds',
+    ],
   ],
   [
     'interfaces',

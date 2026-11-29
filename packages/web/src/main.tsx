@@ -298,6 +298,7 @@ function validateSearch(raw: Record<string, unknown>): ViewSearch {
     'record',
     'view',
     'draft',
+    'build',
     'month',
     'object',
     'field',
@@ -400,6 +401,11 @@ const accountRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   accountRoute,
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/builds/$workspaceId/$draftId',
+    component: lazyRouteComponent(() => import('./routes/builds/preview.js'), 'BuildReviewPage'),
+  }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
@@ -756,6 +762,7 @@ const LazyConnectCallback = lazy(() =>
 const LazyCliApproval = lazy(() =>
   import('./accounts/cli-approval.js').then((m) => ({ default: m.CliApprovalPage })),
 );
+const BUILD_REVIEW_PATH = /^\/app(\/builds\/([0-9a-f-]{36})\/[0-9a-f-]{36})\/?$/i;
 const CLI_APPROVAL_PATH = /^\/app\/cli\/approve\/([0-9a-f-]{36})$/i;
 const LazyYourAccount = lazy(() =>
   import('./accounts/your-account.js').then((m) => ({ default: m.YourAccount })),
@@ -775,6 +782,13 @@ function AccountsApp({ account }: { account: Account }) {
   if (!workspaceSlug && (path === '/app/account' || path === '/app/account/'))
     return <LazyYourAccount account={account} />;
   const reachable = allWorkspaces(account);
+  const build = BUILD_REVIEW_PATH.exec(path);
+  if (build) {
+    const destination = reachable.find(({ workspace }) => workspace.id === build[2]);
+    if (!destination) return <LazyNoAccess account={account} />;
+    window.location.replace(workspaceHref(destination.workspace.slug, build[1]));
+    return null;
+  }
   if (workspaceSlug) {
     const here = reachable.find(({ workspace }) => workspace.slug === workspaceSlug);
     if (!here) return <LazyNoAccess account={account} />;
@@ -848,7 +862,8 @@ function App() {
           // all, but not the error of a sign-in that failed.
           <LazySignIn
             {...(window.location.pathname.startsWith('/app/oauth/') ||
-            CLI_APPROVAL_PATH.test(window.location.pathname)
+            CLI_APPROVAL_PATH.test(window.location.pathname) ||
+            BUILD_REVIEW_PATH.test(window.location.pathname)
               ? { returnTo: window.location.pathname + withoutSignInError(window.location.search) }
               : {})}
           />

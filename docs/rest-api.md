@@ -453,3 +453,34 @@ The response lists what happened:
 `id` names the move's entry in the workspace's move log (who moved which
 events, with the field mapping; never values). It is `null` for a dry run, or
 when `from` had no live events.
+
+## Prepared builds
+
+A Retainer web chat or eligible MCP connection prepares a dashboard, view
+or routine through `prepare_build`. The returned link opens the browser
+review for the recorded workspace and reviewer.
+
+| Method | Path | Scope | Result |
+| --- | --- | --- | --- |
+| GET | `/v1/builds/:id` | read | Current preview, allowed actions, expiry or keep receipt |
+| POST | `/v1/builds/:id/keep` | write | Receipt for the chosen draft and action |
+
+Both routes take the browser session. The keep body contains only
+`{ "action": "pin" }`, with `save_view`, `update`, `save_as_new` and
+`propose` also supported when offered by the preview. The saved ID and
+expected revision come from the stored draft. The same action retried on
+the same draft returns its receipt. A differing action or series revision
+returns `409 build_kept`. Drafts outside the reviewer's scope return 404.
+Keeping expires after seven days, or earlier for a routine whose check expires.
+The receipt identifies the saved item and revision when the reviewer can
+read it. Routine receipts identify the proposed version and leave approval
+on the Routines page.
+
+### Running a manual routine
+
+`POST /v1/routines/:id/run` with `write` queues runs as the person for the
+1–50 `recordIds` in the body. A reviewed action sends the optional
+`expectedVersionId` and `Idempotency-Key` header. The server compares the
+version under the routine lock and returns `409 routine_version_changed`
+if the active version changed. A retry with the same key and parameters
+returns the original run IDs for 24 hours.

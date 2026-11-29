@@ -1,5 +1,7 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { signIn, submitKey } from './helpers.js';
 
 const program = [
   'root = Dashboard("Company snapshot", [count, Metric("Deals tracked", pipeline.total), chart])',
@@ -8,6 +10,28 @@ const program = [
   'count = Metric("Companies tracked", companies.total)',
   'chart = BarChart("Pipeline by stage", pipeline.groups.label, pipeline.groups.total)',
 ].join('\n');
+
+function prepareDashboard(
+  retainer: { anthropic?: import('../../agent/test/fake-anthropic.js').FakeAnthropic | undefined },
+  definition: { name: string; program: string },
+  target?: { id: string; expectedUpdatedAt: string },
+) {
+  retainer.anthropic?.enqueue({
+    blocks: [
+      {
+        type: 'tool_use',
+        id: 'toolu_prepare_dashboard',
+        name: 'prepare_build',
+        input: { feature: 'dashboard', definition, ...(target ? { target } : {}) },
+      },
+    ],
+    stopReason: 'tool_use',
+  });
+  retainer.anthropic?.enqueue({
+    blocks: [{ type: 'text', text: 'The dashboard is ready for review.' }],
+    stopReason: 'end_turn',
+  });
+}
 
 test.describe('saved dashboards', () => {
   test.use({ agentFixture: true, workspaceTemplate: 'sales' });
@@ -61,12 +85,7 @@ test.describe('saved dashboards', () => {
     await retainer.request('/objects/deal/records', {
       values: { name: 'First deal', stage: 'lead' },
     });
-    retainer.anthropic?.enqueue({
-      blocks: [
-        { type: 'text', text: `Here’s your dashboard.\n\n\`\`\`openui-lang\n${program}\n\`\`\`` },
-      ],
-      stopReason: 'end_turn',
-    });
+    prepareDashboard(retainer, { name: 'Company snapshot', program });
     await signIn(page, retainer.url, retainer.keys.user);
     await page.getByRole('link', { name: 'Chat', exact: true }).click();
     const previewSignal = page.waitForResponse(
@@ -81,14 +100,15 @@ test.describe('saved dashboards', () => {
     const activity = await previewSignal;
     expect(activity.status()).toBe(204);
     const keepSignal = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/v1/dashboards') && response.request().method() === 'POST',
+      (response) => response.url().includes('/v1/builds/') && response.url().endsWith('/keep'),
     );
-    await page.getByRole('button', { name: 'Pin to Dashboards' }).click();
-    expect((await keepSignal).request().postDataJSON().build).toEqual(
-      activity.request().postDataJSON().build,
+    await page.getByRole('button', { name: 'Pin', exact: true }).click();
+    const keepResponse = await keepSignal;
+    expect(keepResponse.request().postDataJSON()).toEqual({ action: 'pin' });
+    expect(activity.request().postDataJSON().build.draftKey).toContain(
+      (await keepResponse.json()).draftId,
     );
-    const saved = page.getByRole('link', { name: 'Saved' });
+    const saved = page.getByRole('link', { name: 'Open dashboard' });
     await expect(saved).toBeVisible();
     const ownerChat = new URL(page.url()).pathname;
     await page.reload();
@@ -141,23 +161,23 @@ test.describe('saved dashboards', () => {
       await expect(denied.getByText('You can’t read deals')).toBeVisible();
       await expect(denied.getByText('0', { exact: true })).toHaveCount(0);
 
-      retainer.anthropic?.enqueue({
-        blocks: [
-          {
-            type: 'text',
-            text: 'I relabelled the metric.\n\n```openui-lang\ncount = Metric("Companies in CRM", companies.total)\n```',
-          },
-        ],
-        stopReason: 'end_turn',
-      });
+      const id = url.split('/').at(-1) ?? '';
+      const current = await retainer.request(`/dashboards/${id}`, undefined, retainer.keys.writer);
+      prepareDashboard(
+        retainer,
+        { name: current.name, program: program.replace('Companies tracked', 'Companies in CRM') },
+        { id, expectedUpdatedAt: current.updatedAt },
+      );
       await second.getByRole('button', { name: 'Edit with the agent' }).click();
       const updatedMetric = second.getByRole('region', { name: 'Companies in CRM' });
       await expect(updatedMetric.getByText('2', { exact: true })).toBeVisible();
       expect(new URL(second.url()).pathname).not.toBe(ownerChat);
-      const last = retainer.anthropic?.requests.at(-1)?.body as { messages?: unknown[] };
+      const last = retainer.anthropic?.requests.findLast((request) =>
+        JSON.stringify(request.body).includes('starting point'),
+      )?.body as { messages?: unknown[] };
       expect(JSON.stringify(last.messages)).toContain('starting point');
       await second.getByRole('button', { name: 'Update “Company snapshot”' }).click();
-      await expect(second.getByRole('link', { name: 'Saved' })).toBeVisible();
+      await expect(second.getByRole('link', { name: 'Open dashboard' })).toBeVisible();
       await page.reload();
       await expect(
         page.getByRole('region', { name: 'Companies in CRM' }).getByText('2', { exact: true }),
@@ -171,13 +191,13 @@ test.describe('saved dashboards', () => {
     retainer,
   }) => {
     const key = retainer.keys.user;
-    const chat = await retainer.request('/agent/chats', { client: 'web' }, key);
+    const chatId = await retainer.createLegacyChat(key);
     const selected = await retainer.request(
       '/dashboards',
       {
         name: 'Company snapshot',
         program,
-        chatId: chat.id,
+        chatId,
       },
       key,
     );
@@ -187,25 +207,30 @@ test.describe('saved dashboards', () => {
       {
         name: 'Latest snapshot',
         program: otherProgram,
-        chatId: chat.id,
+        chatId,
       },
       key,
     );
-    retainer.anthropic?.enqueue({
-      blocks: [
-        {
-          type: 'text',
-          text: '```openui-lang\ncount = Metric("Companies in CRM", companies.total)\n```',
-        },
-      ],
-      stopReason: 'end_turn',
-    });
+    prepareDashboard(
+      retainer,
+      { name: selected.name, program: program.replace('Companies tracked', 'Companies in CRM') },
+      { id: selected.id, expectedUpdatedAt: selected.updatedAt },
+    );
     await signIn(page, retainer.url, key);
     await page.goto(`${retainer.url}/app/dashboards/${selected.id}`);
+    await page.getByRole('link', { name: 'Source chat' }).click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === `/app/chat/${chatId}` &&
+        url.searchParams.get('dashboard') === selected.id &&
+        url.searchParams.get('dashboardRevision') === selected.updatedAt,
+    );
+    await page.goBack();
     await page.getByRole('button', { name: 'Edit with the agent' }).click();
-    await expect(page).toHaveURL(new RegExp(`/chat/${chat.id}\\?`));
+    await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
+    expect(new URL(page.url()).pathname).not.toBe(`/app/chat/${chatId}`);
     await page.getByRole('button', { name: 'Update “Company snapshot”' }).click();
-    await expect(page.getByRole('link', { name: 'Saved' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Open dashboard' })).toHaveAttribute(
       'href',
       `/app/dashboards/${selected.id}`,
     );
@@ -214,75 +239,47 @@ test.describe('saved dashboards', () => {
     expect(changed.program).toContain('Companies in CRM');
     expect(untouched.updatedAt).toBe(latest.updatedAt);
   });
-  test('continues an existing dashboard chat after its queried object is renamed', async ({
+  test('previews an MCP draft after sign-in and resolves renamed objects by ID', async ({
     page,
     retainer,
   }) => {
-    const key = retainer.keys.user;
-    retainer.anthropic?.enqueue({
-      blocks: [{ type: 'text', text: `\`\`\`openui-lang\n${program}\n\`\`\`` }],
-      stopReason: 'end_turn',
-    });
-    await signIn(page, retainer.url, key);
-    await page.getByRole('link', { name: 'Chat', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Message' }).fill('Show a company dashboard.');
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await page.getByRole('button', { name: 'Pin to Dashboards' }).click();
-    const saved = page.getByRole('link', { name: 'Saved' });
-    await expect(saved).toBeVisible();
-    const chat = new URL(page.url()).pathname;
-    await retainer.request(
-      '/schema/changes',
-      {
-        operations: [
-          { op: 'rename_object', object: 'company', nameSingular: 'client', namePlural: 'clients' },
-        ],
-      },
-      key,
+    const client = new Client({ name: 'browser-test', version: '1' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${retainer.url}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${retainer.keys.agent}` } },
+      }),
     );
-    await saved.click();
-    retainer.anthropic?.enqueue({
-      blocks: [
+    try {
+      const result = await callTool(client, 'prepare_build', {
+        feature: 'dashboard',
+        definition: { name: 'Company snapshot', program },
+      });
+      expect(result.body.ok).toBe(true);
+      await retainer.request(
+        '/schema/changes',
         {
-          type: 'text',
-          text: '```openui-lang\ncount = Metric("Clients tracked", companies.total)\n```',
+          operations: [
+            {
+              op: 'rename_object',
+              object: 'company',
+              nameSingular: 'client',
+              namePlural: 'clients',
+            },
+          ],
         },
-      ],
-      stopReason: 'end_turn',
-    });
-    await page.getByRole('button', { name: 'Edit with the agent' }).click();
-    await expect(page.getByRole('region', { name: 'Clients tracked' })).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe(chat);
-    const id = chat.split('/').at(-1);
-    await expect
-      .poll(async () => (await retainer.request(`/agent/chats/${id}`, undefined, key)).running)
-      .toBe(false);
-    // The former schema name appears only in the historical draft.
-    // Loading the chat again must read the live dashboard, never the old one.
-    const queriedObjects: string[] = [];
-    page.on('request', (request) => {
-      const object = new URL(request.url()).pathname.match(
-        /\/v1\/objects\/([^/]+)\/aggregate$/,
-      )?.[1];
-      if (object) queriedObjects.push(object);
-    });
-    const liveRead = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === '/v1/objects/client/aggregate' && response.ok(),
-    );
-    await page.reload();
-    await liveRead;
-    await expect(page.getByText('Previous draft. Live data is paused.')).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Companies tracked' })).toBeVisible();
-    expect(queriedObjects).not.toContain('company');
-    const updates = page.getByRole('button', { name: 'Update “Company snapshot”' });
-    // The preview streams before its save actions appear.
-    await expect(updates).toHaveCount(2);
-    await updates.last().click();
-    const lastSaved = page.getByRole('link', { name: 'Saved' }).last();
-    await expect(lastSaved).toBeVisible();
-    await lastSaved.click();
-    await expect(page.getByRole('region', { name: 'Clients tracked' })).toBeVisible();
+        retainer.keys.user,
+      );
+      await retainer.request('/objects/client/records', { values: { name: 'Acme' } });
+      await page.goto(`${retainer.url}${result.body.previewPath}`);
+      await submitKey(page, retainer.keys.user);
+      await expect(
+        page.getByRole('region', { name: 'Companies tracked' }).getByText('1', { exact: true }),
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Pin', exact: true }).click();
+      await expect(page.getByRole('link', { name: 'Open dashboard' })).toBeVisible();
+    } finally {
+      await client.close();
+    }
   });
 
   test('New dashboard opens the chat’s starter and sends its suggestion prompt', async ({

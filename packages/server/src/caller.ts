@@ -137,3 +137,8 @@ export type RoutineCaller = {
    */
   effect?: boolean;
 };
+
+/** The person whose private views and dashboards the caller also sees: the one an agent acts for, or the signed-in person (rule 1.4.4). */
+export function viewReader(caller: Caller): Actor | undefined {
+  return caller.viewReader ?? (caller.person && { type: 'user', id: caller.person.id });
+}

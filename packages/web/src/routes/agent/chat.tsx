@@ -506,6 +506,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
             scroller
             exchangeKeys={exchangeKeys.current}
             chatId={chat.id}
+            preparedBuilds={chat.preparedBuilds === true}
             messages={refused.length > 0 ? [...messages, ...refused] : messages}
             streaming={status === 'streaming'}
             waiting={awaitingAnswer}

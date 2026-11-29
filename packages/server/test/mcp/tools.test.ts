@@ -30,6 +30,7 @@ const ROUTINE_TOOLS = [
   'validate_routine',
   'get_routine_job',
   'preview_routine',
+  'prepare_routine_run',
   'get_routine_preview',
   'propose_routine',
   'list_routines',
@@ -44,8 +45,10 @@ const TOOLS = [
   'describe_schema',
   'download_file',
   'finalize_file',
+  'get_build_status',
   'get_change',
   'get_context',
+  'get_dashboard',
   'get_event_content',
   'get_extension',
   'get_file',
@@ -54,6 +57,7 @@ const TOOLS = [
   'get_timeline',
   'list_changes',
   'list_comments',
+  'list_dashboards',
   'list_extension_connections',
   'list_extension_runs',
   'list_extensions',
@@ -62,6 +66,7 @@ const TOOLS = [
   'list_workspaces',
   'log_event',
   'move_events',
+  'prepare_build',
   'preview_extension',
   'propose_schema_change',
   'query_records',
@@ -390,6 +395,16 @@ describe('the discover_schema guide', () => {
       expect([...named].filter((word) => !known.has(word))).toEqual([]);
     },
   );
+
+  it('explains both the prepared dashboard and legacy fenced edit workflows', async () => {
+    const { body } = await agent.call<string>('get_guide', { name: 'dashboards' });
+    expect(body).toContain('For prepare_build, always send a name and the complete OpenUI program');
+    expect(body).toContain(
+      'Without prepare_build, call check_dashboard on the complete merged program',
+    );
+    expect(body).toContain('Put dashboard code in an openui-lang fenced block');
+    expect(body).toContain('For an edit, include only changed and new statements');
+  });
 
   it('rejects an unknown guide and lists the known ones', async () => {
     const res = await agent.call('get_guide', { name: 'import_data' });

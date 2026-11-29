@@ -34,7 +34,12 @@ const wait = z
  * dry run and a proposal. An agent can never approve: a person does, in the
  * app or with an admin key.
  */
-export function registerRoutineTools(server: McpServer, routines: Routines, caller: Caller) {
+export function registerRoutineTools(
+  server: McpServer,
+  routines: Routines,
+  caller: Caller,
+  showRunAction = false,
+) {
   server.registerTool(
     'get_routine_capabilities',
     {
@@ -49,7 +54,7 @@ export function registerRoutineTools(server: McpServer, routines: Routines, call
     'validate_routine',
     {
       description:
-        'Check a routine before proposing it: the manifest completely (objects, fields, filters, cron, tools, model), the code for imports and main, then a full TypeScript type-check in the sandbox. Answers valid with problems that point at the manifest path or code line:column, and a sourceId for the checked manifest and code (pass it to preview_routine and propose_routine instead of sending them again); if the sandbox is still working, poll get_routine_job with the jobId.',
+        'Check a routine before proposing it: the manifest completely (objects, fields, filters, cron, tools, model), the code for imports and main, then a full TypeScript type-check in the sandbox. Answers valid with problems that point at the manifest path or code line:column, and a sourceId for the checked manifest and code (pass it to preview_routine and propose_routine or prepare_build instead of sending them again); if the sandbox is still working, poll get_routine_job with the jobId.',
       inputSchema: sourceInputSchema.extend({ wait }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -112,7 +117,7 @@ export function registerRoutineTools(server: McpServer, routines: Routines, call
     'propose_routine',
     {
       description:
-        "Save a routine for a person to review and approve. It must have passed validate_routine against the workspace's current types; pass its sourceId, or the manifest and code. Pass the person's description in their words, a one-sentence summary, and an honest report: verdict full, partial (list each gap with a gap code and what would fix it) or not_possible. Pass routineId to propose a new version of an existing routine. A proposal does nothing until an admin approves it.",
+        "Submit a routine proposal explicitly for existing automation. For interactive builds, use prepare_build and ask the person to Propose in Retainer. It must have passed validate_routine against the workspace's current types; pass its sourceId, or the manifest and code. Pass the person's description in their words, a one-sentence summary, and an honest report: verdict full, partial (list each gap with a gap code and what would fix it) or not_possible. Pass routineId to propose a new version of an existing routine. A proposal does nothing until an admin approves it.",
       inputSchema: proposeInputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
@@ -137,4 +142,19 @@ export function registerRoutineTools(server: McpServer, routines: Routines, call
     },
     ({ id }) => run(caller, 'read', () => routines.get(caller, id)),
   );
+  if (showRunAction)
+    server.registerTool(
+      'prepare_routine_run',
+      {
+        description:
+          'Review an existing approved active manual routine and 1–50 exact target records. Find the routine and records first; ask if ambiguous. This queues nothing. Retainer web chat shows a Run routine button. In MCP, direct the person to the routine button on the record.',
+        inputSchema: z.strictObject({
+          routineId: z.uuid(),
+          recordIds: z.array(z.uuid()).min(1).max(50),
+        }),
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      },
+      ({ routineId, recordIds }) =>
+        run(caller, 'read', () => routines.prepareRun(caller, routineId, recordIds)),
+    );
 }

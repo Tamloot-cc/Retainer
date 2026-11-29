@@ -9,6 +9,7 @@ import {
   routineFacts,
   routineFlowSchema,
   routineReportSchema,
+  sameActor,
   type ToolContract,
   type ToolEffect,
 } from '@retainer/shared';
@@ -24,7 +25,9 @@ import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
+import { admitCaller } from '../extension-runtime/admission.js';
 import { toolContract } from '../extensions/tools.js';
+import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
@@ -236,11 +239,17 @@ export class Routines {
 
   /** A check of this source against these types that passed, if one did. */
   private async checkPassed(tx: Tx, sourceId: string, typesFingerprint: string) {
-    const [row] = await tx<{ id: string }[]>`
-      select id from routine_runs where source_id=${sourceId} and mode='check' and status='succeeded'
+    return (await this.acceptedCheck(tx, sourceId, typesFingerprint))?.id;
+  }
+
+  private async acceptedCheck(tx: Tx, sourceId: string, typesFingerprint: string) {
+    const [row] = await tx<{ id: string; expires_at: Date }[]>`
+      select id, finished_at + interval '7 days' as expires_at from routine_runs
+      where source_id=${sourceId} and mode='check' and status='succeeded'
         and output->>'valid'='true' and output->>'typesFingerprint'=${typesFingerprint}
+        and finished_at + interval '7 days' > clock_timestamp()
       order by created_at desc limit 1`;
-    return row?.id;
+    return row;
   }
 
   /**
@@ -300,80 +309,105 @@ export class Routines {
     options: { previewId?: string | undefined; routineId?: string | undefined } = {},
   ) {
     readScope(caller);
-    return this.tx(caller, async (tx) => {
-      const [source] = await tx<{ id: string; manifest: unknown; code: string }[]>`
-        select id,manifest,code from routine_sources where id=${sourceId}`;
-      if (!source) throw notFound('routine draft');
-      const { manifest, problems, schema, caps } = await this.staticCheck(tx, caller, source);
-      if (options.routineId) {
-        const [routine] = await tx<{ status: string }[]>`
-          select status from routines where id=${options.routineId}`;
-        if (!routine || routine.status === 'archived')
-          problems.push({
-            part: 'manifest',
-            code: 'routine_archived',
-            message: routine ? 'this routine is archived' : 'this routine no longer exists',
-          });
-      }
-      const ok =
-        !problems.length && !!(await this.checkPassed(tx, source.id, caps.typesFingerprint));
-      // A manifest with problems has no normalized form: show it as stored.
-      const shown = (problems.length ? source.manifest : manifest) as RoutineManifest;
-      const count = problems.some((p) => p.part === 'manifest')
-        ? null
-        : await draftCount(tx, caller.workspaceId, schema, manifest);
-      let preview: { available: false } | ({ available: true } & PreviewRuns) | null = null;
-      if (options.previewId) {
-        const found = await previewRuns(tx, options.previewId);
-        if (found.rows.some((run) => run.source_id !== source.id))
-          throw new AppError(409, 'preview_mismatch', 'this dry run is of another routine draft');
-        preview = found.rows.length
-          ? { available: true, done: found.done, runs: found.runs }
-          : { available: false };
-      }
-      const versions = await tx<
-        (Pick<
-          VersionRow,
-          | 'id'
-          | 'routine_id'
-          | 'number'
-          | 'name'
-          | 'description'
-          | 'summary'
-          | 'report'
-          | 'flow'
-          | 'state'
-          | 'built_by'
-        > & {
-          created_at: Date;
-        })[]
-      >`select id,routine_id,number,name,description,summary,report,flow,state,built_by,created_at
-        from routine_versions where source_id=${source.id} order by created_at,id`;
-      return {
-        sourceId: source.id,
-        manifest: shown,
-        code: source.code,
-        facts: safeFacts(shown, factsNames(caps)),
-        ok,
-        problems,
-        count,
-        preview,
-        proposals: versions.map((v) => ({
-          routineId: v.routine_id,
-          versionId: v.id,
-          number: v.number,
-          name: v.name,
-          description: v.description,
-          summary: v.summary,
-          report: v.report,
-          flow: v.flow,
-          state: v.state,
-          builtBy: v.built_by,
-          byYou: v.built_by.type === caller.actor.type && v.built_by.id === caller.actor.id,
-          createdAt: v.created_at.toISOString(),
-        })),
-      };
-    });
+    return this.tx(caller, (tx) => this.draftInTransaction(tx, caller, sourceId, options));
+  }
+
+  async draftInTransaction(
+    tx: Tx,
+    caller: Caller,
+    sourceId: string,
+    options: { previewId?: string | undefined; routineId?: string | undefined } = {},
+    buildOwner?: { actor: Actor; personId: string | null },
+  ) {
+    const [source] = await tx<{ id: string; manifest: unknown; code: string }[]>`
+      select id,manifest,code from routine_sources where id=${sourceId}`;
+    if (!source) throw notFound('routine draft');
+    const { manifest, problems, schema, caps } = await this.staticCheck(tx, caller, source);
+    if (options.routineId) {
+      const [routine] = await tx<{ status: string }[]>`
+        select status from routines where id=${options.routineId}`;
+      if (!routine || routine.status === 'archived')
+        problems.push({
+          part: 'manifest',
+          code: 'routine_archived',
+          message: routine ? 'this routine is archived' : 'this routine no longer exists',
+        });
+    }
+    const check = problems.length
+      ? undefined
+      : await this.acceptedCheck(tx, source.id, caps.typesFingerprint);
+    // A manifest with problems has no normalized form: show it as stored.
+    const shown = (problems.length ? source.manifest : manifest) as RoutineManifest;
+    const count = problems.some((p) => p.part === 'manifest')
+      ? null
+      : await draftCount(tx, caller.workspaceId, schema, manifest);
+    let preview: { available: false } | ({ available: true } & PreviewRuns) | null = null;
+    if (options.previewId) {
+      const found = await previewRuns(tx, options.previewId);
+      if (
+        found.rows.some(
+          (run) =>
+            run.source_id !== source.id ||
+            (buildOwner &&
+              (buildOwner.personId
+                ? run.initiator_user_id !== buildOwner.personId
+                : !run.initiated_by || !sameActor(run.initiated_by, buildOwner.actor))),
+        )
+      )
+        throw new AppError(
+          409,
+          'preview_mismatch',
+          'This dry run does not belong to this source and reviewer',
+        );
+      preview = found.rows.length
+        ? { available: true, done: found.done, runs: found.runs }
+        : { available: false };
+    }
+    const versions = buildOwner
+      ? []
+      : await tx<
+          (Pick<
+            VersionRow,
+            | 'id'
+            | 'routine_id'
+            | 'number'
+            | 'name'
+            | 'description'
+            | 'summary'
+            | 'report'
+            | 'flow'
+            | 'state'
+            | 'built_by'
+          > & {
+            created_at: Date;
+          })[]
+        >`select id,routine_id,number,name,description,summary,report,flow,state,built_by,created_at
+      from routine_versions where source_id=${source.id} order by created_at,id`;
+    return {
+      sourceId: source.id,
+      manifest: shown,
+      code: source.code,
+      facts: safeFacts(shown, factsNames(caps)),
+      ok: !!check,
+      ...(buildOwner ? { checkedUntil: check?.expires_at.toISOString() } : {}),
+      problems,
+      count,
+      preview,
+      proposals: versions.map((v) => ({
+        routineId: v.routine_id,
+        versionId: v.id,
+        number: v.number,
+        name: v.name,
+        description: v.description,
+        summary: v.summary,
+        report: v.report,
+        flow: v.flow,
+        state: v.state,
+        builtBy: v.built_by,
+        byYou: v.built_by.type === caller.actor.type && v.built_by.id === caller.actor.id,
+        createdAt: v.created_at.toISOString(),
+      })),
+    };
   }
 
   /** A preview's dry runs and what each tried, in order. */
@@ -405,32 +439,52 @@ export class Routines {
     readScope(caller);
     if (!caller.scopes.includes('write') && !caller.scopes.includes('admin'))
       throw forbidden('proposing a routine needs write access');
-    return this.tx(caller, async (tx) => {
-      const source = await resolveSource(tx, input);
-      const { manifest, problems, caps } = await this.staticCheck(tx, caller, source);
-      if (problems.length)
-        throw new AppError(422, 'invalid_routine', 'the routine does not pass its checks', {
-          problems,
-        });
-      const sourceId = await saveSource(tx, caller.workspaceId, manifest, source.code);
-      if (!(await this.checkPassed(tx, sourceId, caps.typesFingerprint)))
-        throw new AppError(
-          409,
-          'not_validated',
-          'validate this manifest and code first (validate_routine) and wait until it passes',
-        );
-      const proposal = await insertProposal(
-        tx,
-        caller.workspaceId,
-        caller.actor,
-        input,
-        manifest,
-        sourceId,
-        caps,
+    return this.tx(caller, (tx) => this.proposeInTransaction(tx, caller, input, build));
+  }
+
+  async proposeInTransaction(
+    tx: Tx,
+    caller: Caller,
+    input: ProposeInput,
+    build?: z.infer<typeof buildContextSchema>,
+    expectedVersionId?: string | null,
+  ) {
+    const source = await resolveSource(tx, input);
+    const { manifest, problems, caps } = await this.staticCheck(tx, caller, source);
+    if (problems.length)
+      throw new AppError(422, 'invalid_routine', 'the routine does not pass its checks', {
+        problems,
+      });
+    const sourceId = await saveSource(tx, caller.workspaceId, manifest, source.code);
+    if (!(await this.checkPassed(tx, sourceId, caps.typesFingerprint)))
+      throw new AppError(
+        409,
+        'not_validated',
+        'validate this manifest and code first (validate_routine) and wait until it passes',
       );
-      await recordBuild(tx, caller, 'routine', build, 'keep', proposal.versionId);
-      return proposal;
-    });
+    const proposal = await insertProposal(
+      tx,
+      caller.workspaceId,
+      caller.actor,
+      input,
+      manifest,
+      sourceId,
+      caps,
+      expectedVersionId,
+    );
+    await recordBuild(tx, caller, 'routine', build, 'keep', proposal.versionId);
+    return proposal;
+  }
+
+  async buildTarget(tx: Tx, id: string) {
+    const [routine] = await tx<
+      { name: string; status: string; active_version_id: string | null }[]
+    >`
+      select name, status, active_version_id from routines where id = ${id}`;
+    if (!routine) throw notFound('routine');
+    if (routine.status === 'archived')
+      throw new AppError(409, 'routine_archived', 'This routine is archived');
+    return { name: routine.name, revision: routine.active_version_id };
   }
 
   async list(caller: Caller) {
@@ -784,27 +838,66 @@ export class Routines {
     return this.woken(tested, () => true);
   }
 
+  /** The reviewed version and exact live records for a person's manual-run action. */
+  async prepareRun(caller: Caller, routineId: string, recordIds: string[]) {
+    readScope(caller);
+    return this.tx(caller, async (tx) => {
+      await admitCaller(tx, caller);
+      const { routine, version } = await manualVersion(tx, routineId);
+      const schema = await getSchema(tx, caller.workspaceId);
+      const ids = [...new Set(recordIds)];
+      for (const id of ids) await requireRecordFor(tx, schema, version.manifest, id);
+      const rows = await tx<{ id: string; label: string | null }[]>`
+        select id, label from records where id = any(${ids}::uuid[])`;
+      const labels = new Map(rows.map((row) => [row.id, row.label]));
+      return {
+        actionId: crypto.randomUUID(),
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        routineId,
+        versionId: version.id,
+        versionNumber: version.number,
+        name: version.name ?? routine.name,
+        summary: version.summary,
+        records: ids.map((id) => ({ id, label: labels.get(id) ?? null })),
+      };
+    });
+  }
+
   /** A person presses a routine's button on one or more records (§4.2, `manual`). */
-  async runManual(caller: Caller, routineId: string, recordIds: string[]) {
+  async runManual(
+    caller: Caller,
+    routineId: string,
+    recordIds: string[],
+    options: { expectedVersionId?: string | undefined; idempotencyKey?: string | undefined } = {},
+  ) {
     readScope(caller);
     if (caller.actor.type !== 'user') throw forbidden('only a person presses a routine button');
     if (!caller.scopes.includes('write') && !caller.scopes.includes('admin'))
       throw forbidden('running a routine needs write access');
     const pressed = this.tx(caller, async (tx) => {
-      // Enqueue before a competing pause, or observe the pause and refuse.
-      const [routine] = await tx<RoutineRow[]>`
-        select * from routines where id=${routineId} for no key update`;
-      if (!routine || !routine.active_version_id) throw notFound('routine');
-      if (routine.status !== 'active')
-        throw new AppError(409, 'routine_paused', 'the routine is not active');
-      const [version] = await tx<VersionRow[]>`
-        select v.*,s.manifest,s.code from routine_versions v join routine_sources s on s.id=v.source_id
-        where v.id=${routine.active_version_id}`;
-      if (version?.manifest.when.kind !== 'manual')
-        throw new AppError(409, 'not_manual', 'this routine has no button');
+      const ids = [...new Set(recordIds)];
+      const { expectedVersionId, idempotencyKey } = options;
+      const claim =
+        idempotencyKey === undefined
+          ? undefined
+          : await claimIdempotencyKey(
+              tx,
+              caller,
+              `routine.manual:${caller.actor.type}:${caller.actor.id}`,
+              idempotencyKey,
+              requestHash({
+                routineId,
+                recordIds: ids.toSorted(),
+                expectedVersionId: expectedVersionId ?? null,
+              }),
+            );
+      if (claim?.kind === 'replay') return claim.result as { runs: string[] };
+
+      // Enqueue before a competing pause or approval, or observe the change and refuse.
+      const { version } = await manualVersion(tx, routineId, { expectedVersionId });
       const schema = await getSchema(tx, caller.workspaceId);
       const runs: string[] = [];
-      for (const recordId of [...new Set(recordIds)]) {
+      for (const recordId of ids) {
         await requireRecordFor(tx, schema, version.manifest, recordId);
         runs.push(
           await queueRun(tx, caller.workspaceId, {
@@ -819,7 +912,9 @@ export class Routines {
           }),
         );
       }
-      return { runs };
+      const result = { runs };
+      if (claim) await storeIdempotentResult(tx, claim.id, result);
+      return result;
     });
     return this.woken(pressed, (result) => result.runs.length > 0);
   }
@@ -837,13 +932,13 @@ export class Routines {
       // and a second press waits, then fires its own tick.
       const [routine] = await tx<RoutineRow[]>`
         select * from routines where id=${routineId} for no key update`;
-      if (!routine || !routine.active_version_id) throw notFound('routine');
+      if (!routine?.active_version_id) throw notFound('routine');
       if (routine.status !== 'active')
         throw new AppError(409, 'routine_paused', 'the routine is not active');
       const [version] = await tx<VersionRow[]>`
         select v.*,s.manifest,s.code from routine_versions v join routine_sources s on s.id=v.source_id
         where v.id=${routine.active_version_id}`;
-      if (!version || version.manifest.when.kind !== 'schedule')
+      if (version?.manifest.when.kind !== 'schedule')
         throw new AppError(409, 'not_schedule', 'only a schedule routine runs now');
       const [now] = await tx<{ at: Date }[]>`select clock_timestamp() as at`;
       // A schedule that no longer fits the workspace pauses in the tick, as a
@@ -911,14 +1006,21 @@ export async function insertProposal(
   manifest: RoutineManifest,
   sourceId: string,
   caps: Capabilities,
+  expectedVersionId?: string | null,
 ) {
   let routineId = input.routineId;
   if (routineId) {
-    const [routine] = await tx<{ id: string; status: string }[]>`
-      select id,status from routines where id=${routineId} for no key update`;
+    const [routine] = await tx<{ id: string; status: string; active_version_id: string | null }[]>`
+      select id,status,active_version_id from routines where id=${routineId} for no key update`;
     if (!routine) throw notFound('routine');
     if (routine.status === 'archived')
       throw new AppError(409, 'routine_archived', 'this routine is archived');
+    if (expectedVersionId !== undefined && routine.active_version_id !== expectedVersionId)
+      throw new AppError(
+        409,
+        'routine_version_changed',
+        'The active version changed. Read the routine again.',
+      );
   } else {
     const [created] = await tx<{ id: string }[]>`
       insert into routines(workspace_id,name,description,created_by)
@@ -960,6 +1062,31 @@ export async function workspaceZone(tx: Tx): Promise<string> {
   const [row] = await tx<{ zone: string | null }[]>`
     select settings->>'timeZone' as zone from workspaces where id=nullif(current_setting('app.workspace_id',true),'')::uuid`;
   return row?.zone ?? 'UTC';
+}
+
+/** An active approved manual version; callers that queue hold the routine lock. */
+async function manualVersion(
+  tx: Tx,
+  routineId: string,
+  lock?: { expectedVersionId: string | undefined },
+) {
+  const [routine] = await tx<RoutineRow[]>`
+    select * from routines where id = ${routineId} ${lock ? tx`for no key update` : tx``}`;
+  if (!routine?.active_version_id) throw notFound('routine');
+  if (lock?.expectedVersionId && routine.active_version_id !== lock.expectedVersionId)
+    throw new AppError(
+      409,
+      'routine_version_changed',
+      'The approved version changed. Ask the agent to prepare the run again.',
+    );
+  if (routine.status !== 'active')
+    throw new AppError(409, 'routine_paused', 'the routine is not active');
+  const [version] = await tx<VersionRow[]>`
+    select v.*,s.manifest,s.code from routine_versions v join routine_sources s on s.id=v.source_id
+    where v.id=${routine.active_version_id}`;
+  if (version?.manifest.when.kind !== 'manual')
+    throw new AppError(409, 'not_manual', 'this routine has no button');
+  return { routine, version };
 }
 
 /** A record the routine's trigger object holds, live and visible. */

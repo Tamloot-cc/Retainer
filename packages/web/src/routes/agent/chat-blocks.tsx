@@ -122,6 +122,7 @@ export function ChatAnswer({
   partKey,
   streaming,
   latestBlockOffset,
+  preparedBuilds,
 }: {
   text: string;
   history: BlockHistory;
@@ -129,7 +130,12 @@ export function ChatAnswer({
   partKey?: string;
   streaming: boolean;
   latestBlockOffset?: number;
+  preparedBuilds?: boolean;
 }) {
+  if (preparedBuilds)
+    return (
+      <Markdown className="text-sm leading-relaxed">{streaming ? remend(text) : text}</Markdown>
+    );
   return chatSegments(text).map((segment) => {
     if (segment.type === 'markdown') {
       if (!segment.text.trim()) return null;

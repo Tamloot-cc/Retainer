@@ -338,6 +338,9 @@ export const test = base.extend<
       anthropic: FakeAnthropic | undefined;
       keys: { user: string; writer: string; agent: string; reader: string; other: string };
       restrictReads: (active: boolean) => void;
+      createLegacyChat: (key: string) => Promise<string>;
+      passRoutineCheck: (jobId: string) => Promise<void>;
+      finishRoutinePreview: (previewId: string) => Promise<void>;
       request: (path: string, body?: unknown, key?: string, method?: string) => Promise<any>;
       /** Runs the consolidator once, which suggests merges. */
       consolidate: () => Promise<unknown>;
@@ -1021,6 +1024,24 @@ export const test = base.extend<
         keys: { user, writer, agent, reader, other: otherKey },
         request,
         restrictReads,
+        createLegacyChat: async (key) => {
+          const { id } = await request('/agent/chats', { client: 'web' }, key);
+          await owner`update agent_sessions set tools = (
+            select jsonb_agg(tool order by position)
+            from jsonb_array_elements(tools) with ordinality as pinned(tool, position)
+            where tool->>'name' not in ('prepare_build', 'get_build_status', 'list_dashboards', 'get_dashboard', 'prepare_routine_run')
+          ) where id = ${id}`;
+          return id;
+        },
+        passRoutineCheck: async (jobId) => {
+          await owner`update routine_runs set status = 'succeeded', finished_at = clock_timestamp(),
+            output = jsonb_build_object('valid', true, 'typesFingerprint', input->>'typesFingerprint')
+            where id = ${jobId} and mode = 'check'`;
+        },
+        finishRoutinePreview: async (previewId) => {
+          await owner`update routine_runs set status = 'succeeded', finished_at = clock_timestamp()
+            where preview_id = ${previewId} and mode = 'dry'`;
+        },
         consolidate: () => consolidateWorkspace(sql, workspace.id),
         sourceEvidence,
         activateMembers,

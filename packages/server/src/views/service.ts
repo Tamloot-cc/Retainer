@@ -16,7 +16,7 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import { type buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
-import type { Caller } from '../caller.js';
+import { type Caller, viewReader } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import type { StoredViewConfig } from '../db/schema.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -652,11 +652,6 @@ export function presentView(tx: Tx, object: CompiledObject, row: ViewRow): Saved
   };
 }
 
-/** The person whose private views the caller also sees: the one an agent acts for, or the signed-in person. */
-function viewReader(caller: Caller): Actor | undefined {
-  return caller.viewReader ?? (caller.person && { type: 'user', id: caller.person.id });
-}
-
 /** Views the caller may see: the workspace's, and their own private ones (rule 1.4.4). */
 function visibleTo(tx: Tx, actor: Actor, reader?: Actor) {
   return tx`(v.visibility = 'workspace'
@@ -740,11 +735,7 @@ export async function createView(
   return withViews(
     sql,
     caller,
-    async (tx) => {
-      const saved = await createViewInTransaction(tx, caller, objectName, input);
-      await recordBuild(tx, caller, 'view', build, 'keep', saved.id);
-      return saved;
-    },
+    (tx) => createViewInTransaction(tx, caller, objectName, input, build),
     true,
   );
 }
@@ -755,6 +746,7 @@ export async function createViewInTransaction(
   caller: Caller,
   objectName: string,
   input: CreateViewInput,
+  build?: z.infer<typeof buildContextSchema>,
 ): Promise<SavedView> {
   const schema = await getSchema(tx, caller.workspaceId);
   const object = requireObject(schema, objectName);
@@ -776,6 +768,7 @@ export async function createViewInTransaction(
         ${tx.json(caller.actor)})
       returning *`;
   if (!row) throw new Error('view insert returned no row');
+  await recordBuild(tx, caller, 'view', build, 'keep', row.id);
   return presentView(tx, object, row);
 }
 
@@ -863,44 +856,53 @@ export async function updateView(
   return withViews(
     sql,
     caller,
-    async (tx, schema) => {
-      const { row, object } = await loadView(tx, schema, caller, id, true);
-      if (input.visibility !== undefined && input.visibility !== row.visibility) {
-        if (!sameActor(row.created_by, caller.actor))
-          throw forbidden('only the person or agent that created a view can change who sees it');
-      }
-      if (input.expectedUpdatedAt && input.expectedUpdatedAt !== row.updated_at.toISOString())
-        throw new AppError(
-          409,
-          'view_changed',
-          'This view changed. Review the latest version and try again.',
-        );
-      const kind = input.kind ?? row.kind;
-      const config = nextConfig(tx, object, row.config, kind, input);
-      delete config.issues;
-      await checkRelationGroups(tx, schema, object, config, true);
-      // Check the kind's field when the request changes either, so a view
-      // whose field was removed can still be renamed or moved.
-      if (input.kind !== undefined || input.groupBy === null || input.dateField === null)
-        requireKindField(kind, presentView(tx, object, { ...row, config }));
-      const [updated] = await tx<ViewRow[]>`
-      update views set
-        name = ${input.name ?? row.name},
-        description = ${input.description === undefined ? row.description : input.description},
-        kind = ${kind},
-        visibility = ${input.visibility ?? row.visibility},
-        position = ${input.position ?? row.position},
-        config = ${tx.json(jsonValue(config))},
-        updated_by = ${tx.json(caller.actor)},
-        updated_at = greatest(clock_timestamp(), updated_at + interval '1 millisecond')
-      where id = ${id}
-      returning *`;
-      if (!updated) throw notFound(`view ${id}`);
-      await recordBuild(tx, caller, 'view', build, 'keep', updated.id);
-      return presentView(tx, object, updated);
-    },
+    (tx, schema) => updateViewInTransaction(tx, schema, caller, id, input, build),
     true,
   );
+}
+
+export async function updateViewInTransaction(
+  tx: Tx,
+  schema: CompiledSchema,
+  caller: Caller,
+  id: string,
+  input: UpdateViewInput,
+  build?: z.infer<typeof buildContextSchema>,
+): Promise<SavedView> {
+  const { row, object } = await loadView(tx, schema, caller, id, true);
+  if (input.visibility !== undefined && input.visibility !== row.visibility) {
+    if (!sameActor(row.created_by, caller.actor))
+      throw forbidden('only the person or agent that created a view can change who sees it');
+  }
+  if (input.expectedUpdatedAt && input.expectedUpdatedAt !== row.updated_at.toISOString())
+    throw new AppError(
+      409,
+      'view_changed',
+      'This view changed. Review the latest version and try again.',
+    );
+  const kind = input.kind ?? row.kind;
+  const config = nextConfig(tx, object, row.config, kind, input);
+  delete config.issues;
+  await checkRelationGroups(tx, schema, object, config, true);
+  // Check the kind's field when the request changes either, so a view
+  // whose field was removed can still be renamed or moved.
+  if (input.kind !== undefined || input.groupBy === null || input.dateField === null)
+    requireKindField(kind, presentView(tx, object, { ...row, config }));
+  const [updated] = await tx<ViewRow[]>`
+  update views set
+    name = ${input.name ?? row.name},
+    description = ${input.description === undefined ? row.description : input.description},
+    kind = ${kind},
+    visibility = ${input.visibility ?? row.visibility},
+    position = ${input.position ?? row.position},
+    config = ${tx.json(jsonValue(config))},
+    updated_by = ${tx.json(caller.actor)},
+    updated_at = greatest(clock_timestamp(), updated_at + interval '1 millisecond')
+  where id = ${id}
+  returning *`;
+  if (!updated) throw notFound(`view ${id}`);
+  await recordBuild(tx, caller, 'view', build, 'keep', updated.id);
+  return presentView(tx, object, updated);
 }
 
 export async function deleteView(
@@ -1034,34 +1036,7 @@ export async function checkView(
           created_at: before?.created_at ?? now,
           updated_at: before?.updated_at ?? now,
         });
-        const result = await aggregateRecords(
-          tx,
-          caller.workspaceId,
-          schema,
-          object,
-          {
-            filter: preview.filter ?? undefined,
-            search: preview.search ?? undefined,
-            groupBy: preview.groupBy ?? undefined,
-            granularity: preview.granularity ?? undefined,
-            aggregates: preview.groupAggregate ? [preview.groupAggregate] : [],
-          },
-          undefined,
-          { hidden: preview.hiddenGroups },
-        );
-        return {
-          ok: true as const,
-          problems: [],
-          count: result.total,
-          groups:
-            result.groups &&
-            displayViewGroups(
-              result.groups,
-              preview,
-              object.fieldsByName.get(preview.groupBy ?? ''),
-            ),
-          preview,
-        };
+        return previewViewInTransaction(tx, caller, schema, object, preview);
       },
       { schema: true },
     );
@@ -1076,4 +1051,168 @@ export async function checkView(
           : 'draft';
     return { ok: false as const, problems: [{ path, message: error.message }] };
   }
+}
+
+async function previewViewInTransaction(
+  tx: Tx,
+  caller: Caller,
+  schema: CompiledSchema,
+  object: CompiledObject,
+  preview: SavedView,
+) {
+  const result = await aggregateRecords(
+    tx,
+    caller.workspaceId,
+    schema,
+    object,
+    {
+      filter: preview.filter ?? undefined,
+      search: preview.search ?? undefined,
+      groupBy: preview.groupBy ?? undefined,
+      granularity: preview.granularity ?? undefined,
+      aggregates: preview.groupAggregate ? [preview.groupAggregate] : [],
+    },
+    undefined,
+    { hidden: preview.hiddenGroups },
+  );
+  return {
+    ok: true as const,
+    problems: [] as [],
+    count: result.total,
+    groups:
+      result.groups &&
+      displayViewGroups(result.groups, preview, object.fieldsByName.get(preview.groupBy ?? '')),
+    preview,
+  };
+}
+
+export const createViewBuildSchema = createDraftSchema.required({ object: true });
+export const editViewBuildSchema = editDraftSchema.omit({ view: true });
+
+export type StoredViewBuild = {
+  objectId: string;
+  name: string;
+  description: string | null;
+  kind: SavedView['kind'];
+  config: StoredViewConfig;
+};
+
+export async function prepareViewBuild(
+  tx: Tx,
+  caller: Caller,
+  schema: CompiledSchema,
+  input: z.infer<typeof createViewBuildSchema> | z.infer<typeof editViewBuildSchema>,
+  target?: { id: string; expectedUpdatedAt: string },
+) {
+  const saved = target && (await loadView(tx, schema, caller, target.id));
+  if (saved && saved.row.updated_at.toISOString() !== target?.expectedUpdatedAt)
+    throw new AppError(409, 'view_changed', 'Read the current view and prepare again');
+  const named = 'object' in input ? requireObject(schema, input.object) : undefined;
+  const object = saved ? saved.object : named;
+  if (!object || (named && named.id !== object.id))
+    throw invalidView('Choose the object of the view being edited', { path: 'object' });
+  const before = saved?.row;
+  const kind = input.kind ?? before?.kind;
+  const name = input.name ?? before?.name;
+  if (!kind || !name) throw invalidView('A view requires a name and layout');
+  const config = nextConfig(tx, object, named ? {} : (before?.config ?? {}), kind, input);
+  delete config.issues;
+  const definition: StoredViewBuild = {
+    objectId: object.id,
+    kind,
+    config,
+    name,
+    description:
+      input.description === undefined
+        ? named
+          ? null
+          : (before?.description ?? null)
+        : input.description,
+  };
+  const checked = await inspectViewBuild(tx, caller, schema, definition);
+  if (!('count' in checked))
+    throw invalidView('View settings are invalid', { problems: checked.problems });
+  return { definition, count: checked.count };
+}
+
+export async function resolveViewBuild(
+  tx: Tx,
+  caller: Caller,
+  schema: CompiledSchema,
+  draft: StoredViewBuild,
+) {
+  const object = schema.objectsById.get(draft.objectId);
+  if (!object || object.hidden || object.state.status !== 'active')
+    throw invalidView('The view’s object is no longer available', { path: 'object' });
+  const now = new Date();
+  const preview = presentView(tx, object, {
+    id: '',
+    object_type_id: object.id,
+    name: draft.name,
+    description: draft.description,
+    kind: draft.kind,
+    config: draft.config,
+    visibility: 'private',
+    position: 0,
+    created_by: caller.actor,
+    updated_by: caller.actor,
+    created_at: now,
+    updated_at: now,
+  });
+  const problems = preview.issues.map((message) => ({ path: 'view', message }));
+  try {
+    requireKindField(draft.kind, preview);
+    const config = nextConfig(tx, object, {}, draft.kind, preview);
+    await checkRelationGroups(tx, schema, object, config, true);
+  } catch (error) {
+    if (!(error instanceof AppError) || error.status >= 500) throw error;
+    problems.push({ path: 'view', message: error.message });
+  }
+  return { preview, problems, object };
+}
+
+export async function inspectViewBuild(
+  tx: Tx,
+  caller: Caller,
+  schema: CompiledSchema,
+  draft: StoredViewBuild,
+) {
+  const { preview, problems, object } = await resolveViewBuild(tx, caller, schema, draft);
+  if (problems.length) return { preview, problems };
+  return { ...(await previewViewInTransaction(tx, caller, schema, object, preview)), problems };
+}
+
+export function viewBuildSettings(view: SavedView) {
+  const {
+    name,
+    description,
+    kind,
+    search,
+    filter,
+    sort,
+    columns,
+    groupBy,
+    granularity,
+    groupOrder,
+    hideEmptyGroups,
+    hiddenGroups,
+    groupAggregate,
+    dateField,
+  } = view;
+  return {
+    name,
+    description,
+    kind,
+    search,
+    filter,
+    sort,
+    columns,
+    groupBy,
+    granularity,
+    groupOrder,
+    hideEmptyGroups,
+    hiddenGroups,
+    groupAggregate,
+    dateField,
+  };
 }

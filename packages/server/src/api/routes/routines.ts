@@ -143,11 +143,20 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
     c.json(await routines.runNow(c.get('caller'), idParam(c)), 202),
   );
   app.post('/routines/:id/run', requireScope('write'), async (c) => {
-    const { recordIds } = await readBody(
+    const { recordIds, expectedVersionId } = await readBody(
       c,
-      z.strictObject({ recordIds: z.array(z.uuid()).min(1).max(50) }),
+      z.strictObject({
+        recordIds: z.array(z.uuid()).min(1).max(50),
+        expectedVersionId: z.uuid().optional(),
+      }),
     );
-    return c.json(await routines.runManual(c.get('caller'), idParam(c), recordIds), 202);
+    return c.json(
+      await routines.runManual(c.get('caller'), idParam(c), recordIds, {
+        expectedVersionId,
+        idempotencyKey: c.req.header('idempotency-key'),
+      }),
+      202,
+    );
   });
 }
 

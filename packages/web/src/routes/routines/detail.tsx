@@ -355,7 +355,9 @@ function Routine({ routine }: { routine: RoutineDetail }) {
         </Panel>
       ) : null}
       <Section title="Recent runs">
-        <Runs routineId={routine.id} runs={routine.runs} />
+        <div id="runs">
+          <Runs routineId={routine.id} runs={routine.runs} />
+        </div>
       </Section>
       {testing ? (
         <TestDialog routineId={routine.id} version={testing} onClose={() => setTesting(null)} />

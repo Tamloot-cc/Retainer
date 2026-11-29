@@ -1,5 +1,9 @@
 # The workspace agent: spec
 
+[Building with agents](feature-builds.md) defines the prepared-build flow
+for new Retainer web chats and MCP. The earlier chat flow below applies to
+chats pinned before that rollout where it describes draft handoffs.
+
 Status: **proposed**, 2026-11-25. Nothing here is built. Revised the same
 day: the chat comes first, background tasks suspend and resume instead of
 waiting inside their run, and Mastra's built-ins are used wherever they fit

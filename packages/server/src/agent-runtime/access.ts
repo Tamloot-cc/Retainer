@@ -116,6 +116,7 @@ export async function agentCaller(
     const owner = key.acts_for_user ? key.acts_for_user : `key:${key.actor.id}`;
     return {
       workspaceId,
+      apiKey: { hash: access.hash },
       actor: agentActor(owner, key.acts_for_name ?? key.actor.name ?? key.actor.id),
       scopes: agentScopes(key.scopes),
       ...(!key.acts_for_user ? { viewReader: key.actor } : {}),

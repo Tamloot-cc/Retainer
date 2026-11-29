@@ -497,19 +497,22 @@ Report honestly how much of the description the routine does: "full", "partial" 
 - partial: draft what is possible, with the gaps in the report.
 
 ## The draft
-In Retainer's web chat, answer with a short sentence and a retainer-routine fence. Use exactly this opening fence; a json fence shows no Propose button:
-\`\`\`retainer-routine
-{ "source": "<sourceId>", "preview": "<previewId or null>", "name": "Thank-you task for won deals", "description": "When a deal moves to Won, create a task for its owner to send a thank-you note within two days.", "summary": "Creates one task for the deal's owner, due two days after the deal is won.", "report": { "verdict": "full", "gaps": [] }, "flow": [{ "id": "task", "kind": "write", "label": "Create a thank-you task", "next": [{ "to": "done" }] }, { "id": "done", "kind": "end", "label": "Finish", "next": [] }] }
-\`\`\`
+Use prepare_build with feature "routine" and definition containing sourceId, previewId (or null), name, description, summary, report, and optionally flow. Retainer reads the checked source and the existing dry run. A text-only revision reuses both.
 - report is { "verdict": "full" | "partial", "gaps": [{ "part": "<the words of the description>", "reason": "<a gap code>", "fix": "<what would make it possible>" }] }, with exactly these keys.
-- source and preview are the IDs Retainer answered. The card reads the facts, the code and the dry run from them, so never restate them.
+- sourceId and previewId are the IDs Retainer answered. Report known gaps and dry-run failures, and leave the full facts and code for the preview.
 - description is saved with the routine as the lasting statement of what the person wants. Write everything they asked for across the chat, in their terms, not only the last change.
 - summary is one sentence of what the code does. name is short.
 - Include flow in every draft. Write it after the code, following what that code actually does. Use one step per meaningful read, write, tool call, model call and decision, with plain-language labels (up to 56 characters, no code identifiers). Retainer adds the manifest trigger and condition itself.
 - flow is an array of at most 12 steps, each with a unique id (1–32 letters, digits, underscores or hyphens), kind ("read", "write", "tool", "model", "decision" or "end"), label and next. Put the entry step first; every step must be reachable from it. An ordinary step has one next link { "to": "<step id>" }. A decision has at least two links to distinct steps, each with a distinct label (up to 20 characters, such as "Yes" and "No"). An end has an empty next array. Show loops as a single activity or passage through the loop, without linking back to an earlier step.
-- To change a routine, read it with get_routine and add "routine": "<routine id>". The draft becomes a new version for an admin to approve; the active version keeps running meanwhile. A routine that paused because the workspace changed is repaired this way: translate its description again against the current capabilities.
-- Any change to the manifest or code is a new source: validate and preview again, then send a whole new fence.
-- You cannot propose or approve. The person presses Propose on the card; an admin approves on the Routines page. Outside the web app, an agent connected over MCP proposes with propose_routine, passing the same flow.
+- To change a routine, read it with get_routine and pass target: { id, expectedVersionId: activeVersion.id }, using null if there is no active version. The draft becomes a new version for an admin to approve; the active version keeps running meanwhile. A routine that paused because the workspace changed is repaired this way: translate its description again against the current capabilities.
+- Any change to the manifest or code is a new source: validate and preview again, then prepare a new draft.
+- The person presses Propose; an admin approves on the Routines page. Direct MCP propose_routine remains available for automation explicitly submitting proposals.
+
+### Fallback for a chat pinned without prepare_build
+Use a retainer-routine fence with the same text and report fields, but rename sourceId to source, previewId to preview, and put an edit's routine ID in routine. The person proposes from the legacy card.
+
+## Run an approved manual routine
+For a request to run an existing routine now, use list_routines and get_routine and resolve the exact record IDs the person named. Ask one short question if the routine or targets are ambiguous. Call prepare_routine_run with the routine ID and 1–50 record IDs. Say that you prepared the action. Retainer web chat shows the version and records for the person's Run routine click. In MCP or a chat without the action tool, direct the person to the routine's button on the record.
 
 ## Building from a view
 Find the view with list_views. Copy the view's filter into the manifest; it does not follow later view edits. Relative dates remain relative. Do not copy a view with issues until the person reviews it. A schedule has no search: if a view has a saved search, explain that and get agreement on an equivalent filter before building.
@@ -561,23 +564,20 @@ export const GUIDES = {
     title: 'Build and run saved views',
     promptIntro: 'Help me draft a live view of these records.',
     description:
-      'Draft a live table, board or calendar in chat, suggest views worth keeping, or find and run an existing view.',
+      'Build a live table, board or calendar in chat or over MCP, suggest views worth keeping, or find and run an existing view.',
     text: [
       '# Draft a live view',
-      'In Retainer web chat, show a draft as a card by using exactly the opening fence shown below. Do not use a json fence: the chat will treat it as ordinary code and the person will have no Open or Save buttons.',
-      '```retainer-view',
-      '{ "object": "deal", "name": "Closing this quarter", "description": "Deals closing in the current quarter.", "kind": "table", "filter": { "closeDate": { "within": "this_quarter" } } }',
-      '```',
+      'A definition example for prepare_build: {"object":"deal","name":"Closing this quarter","kind":"table","filter":{"closeDate":{"within":"this_quarter"}}}.',
       'A view is one object’s records that a person keeps and works through. Use a dashboard for charts and metrics, and answer a direct question in plain text.',
       'Call list_views first. Match existing views by name and description. Use query_records or aggregate_records with view: ID to run one. Tell the person about any issues before acting on its records.',
       'Use describe_schema and try the filter with query_records or aggregate_records. Use field names and stored option values. Omit columns for the default columns, or use columns: { "order": ["stage", "closeDate"] } with only the fields to show after the label.',
       'For an empty field use { "isNull": true }, including dates. Use { "or": [...] } for alternatives, for example { "or": [{ "stage": "proposal" }, { "closeDate": { "isNull": true } }] }.',
       'Apply the conditions the person asked for. For example, "deals closing this quarter" only needs the close date filter unless the person also asked for open deals.',
-      'Draft a JSON retainer-view fence with object, name, description (its purpose), kind (table, board or calendar), and the desired settings: filter, sort, columns, search, groupBy, groupAggregate, granularity, groupOrder, hideEmptyGroups, hiddenGroups or dateField.',
+      'Draft settings with object, name, description (its purpose), kind (table, board or calendar), and the desired settings: filter, sort, columns, search, groupBy, groupAggregate, granularity, groupOrder, hideEmptyGroups, hiddenGroups or dateField.',
       'A table can group by a filterable select, single relation or date; a board by a select or single relation; a calendar needs dateField. Dates group by day, week, month (default), quarter or year. Use groupOrder default, asc or desc.',
       'Use within for named periods such as this_quarter or rolling periods such as {last:30,unit:"day"}. For overdue use {lt:"today"}. For records untouched for 30 days use {lt:{ago:30,unit:"day"}}.',
-      'For a saved view use a JSON draft with view: ID and all changes from the saved view. Null clears a setting. With just view: ID, the card opens the saved view. Replace an unsaved draft with a full new draft.',
-      'Whenever you draft a view, call check_view with {draft: ...}; fix every problem before replying. Copy the exact JSON from the successful check_view call into a retainer-view fence after a short answer. If you change any settings after checking, call check_view again before answering. Never include visibility or position. The person saves the view.',
+      'For a saved view call list_views to read the exact view and send target: {id, expectedUpdatedAt: updatedAt}. Send changed settings or the full definition. Null clears a setting. Omit visibility and position.',
+      'Without prepare_build, call check_view with {draft: ...}; for a legacy web chat put the checked JSON in a retainer-view fence (for edits, name the saved view with view: ID).',
       'Suggesting: when the person asks for ideas rather than one view, suggest; do not draft yet. Call describe_schema and list_views for the object, and look at its records with aggregate_records and query_records: which fields are filled and how the records group. Answer with up to five ideas, each a short name, one line on what it lists, and why it fits, citing what you saw ("120 of 150 deals have a stage"). Skip ideas the data cannot support and near copies of existing views. Fewer is fine, even none: then say what is missing or which view already does the job. End by asking which one to draft.',
       'If a request does not say which object it means, ask one short question before drafting.',
     ].join('\n'),
@@ -592,7 +592,7 @@ export const GUIDES = {
   dashboards: {
     title: 'Build live dashboards',
     description:
-      'Write and check live OpenUI Lang dashboards, or suggest dashboards worth building. Only Retainer’s web app renders them.',
+      'Build live OpenUI Lang dashboards or suggest dashboards worth building. Retainer renders the prepared preview.',
     text: dashboardGuide,
     promptIntro: 'Help me draft a live dashboard from my workspace records.',
   },
@@ -605,6 +605,21 @@ export const GUIDES = {
     promptIntro: 'Log to Retainer what this chat taught you about our customers and work.',
   },
 } as const;
+
+const BUILD_WORKFLOW = [
+  '## Shared build workflow',
+  'If prepare_build is available, read this guide and inspect the current schema and relevant records. For ideas alone, stop before preparing a draft or running a dry run.',
+  'Before refining a prepared draft, call get_build_status. If pending, send the complete revised draft with revisesDraftId and the same target. If kept, read the saved item and prepare an edit using its exact current revision. Check whether the request still applies if the item moved after the keep. If you cannot read the receipt or saved item, clarify before creating another copy. For an expired unkept draft, prepare it again with revisesDraftId while the ID is still known.',
+  'Call prepare_build with feature, definition, and target only for an edit. Fix blocking problems and prepare again. Report preview warnings and limitations.',
+  'In a Retainer web chat, a successful prepare_build result renders the preview card. Reply briefly without a draft fence. In another client, present the returned Preview in Retainer link or path with a short description and limitations.',
+  'The person keeps the draft in Retainer. Routine proposals require admin approval.',
+].join('\n');
+
+export function guideText(name: keyof typeof GUIDES) {
+  return name === 'dashboards' || name === 'views' || name === 'routines'
+    ? `${BUILD_WORKFLOW}\n\n${GUIDES[name].text}`
+    : GUIDES[name].text;
+}
 
 type GuideName = keyof typeof GUIDES;
 

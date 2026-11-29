@@ -22,6 +22,7 @@ export type ViewSearch = {
   /** Object list: the saved view shown; absent for all records. */
   view?: string;
   draft?: string;
+  build?: string;
   /** Calendar view: the month shown, `yyyy-MM`. */
   month?: string;
   /** Schema page: the selected object (singular API name). */

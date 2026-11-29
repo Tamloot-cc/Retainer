@@ -46,6 +46,7 @@ export function chatContext(input: {
   client?: 'web' | 'cli' | 'task' | null;
   /** The chat pinned the routine tools (routines-in-chat spec §3.2). */
   routines?: boolean;
+  builds?: boolean;
   date: { words: string; zone: string };
 }): string {
   const list = (names: string[]) => (names.length ? names.join(', ') : 'none yet');
@@ -57,9 +58,11 @@ export function chatContext(input: {
     `- ${datePart(input.date)}`,
     ...(input.client === 'web'
       ? [
-          input.routines
-            ? '- This chat is in Retainer’s web app, which can show dashboards, views and routine drafts; read get_guide("dashboards"), get_guide("views") or get_guide("routines") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence; for checked routines, a ```retainer-routine fence with the flow from the routines guide.'
-            : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
+          input.builds
+            ? `- This chat can render prepared dashboards and views${input.routines ? ' and routine proposals' : ''}. Read get_guide("dashboards"), get_guide("views")${input.routines ? ' or get_guide("routines")' : ''} before drafting one or suggesting ideas for one. Use prepare_build to show a draft, and get_build_status before refining it.${input.routines ? ' For a request to run an approved manual routine now, prepare_routine_run shows a card for the person to review and run.' : ''}`
+            : input.routines
+              ? '- This chat is in Retainer’s web app, which can show dashboards, views and routine drafts; read get_guide("dashboards"), get_guide("views") or get_guide("routines") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence; for checked routines, a ```retainer-routine fence with the flow from the routines guide.'
+              : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
         ]
       : []),
   ].join('\n');

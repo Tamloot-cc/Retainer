@@ -457,11 +457,11 @@ set for one object, shown as a table, a board or a calendar. Source:
   in the dialog. The summary shows grouping, sort, columns, saved search
   and filters the regular chips cannot show. Removing a setting is an
   unsaved change until **Save view** is pressed.
-- **Chat drafts.** The `retainer-view` card checks JSON against the current
-  schema and previews real records or groups with the viewer's access.
-  **Open** shows the draft on the object page as unsaved settings in `?draft=`.
-  A new view is saved private from either surface. **Edit with the agent**
-  opens a new chat carrying the saved settings and any repair issues.
+- **Prepared views.** A view draft from chat or MCP previews real records or
+  groups with the viewer's access. **Open** shows the filtered object page
+  using `?build=<draftId>`. **Save view** makes a private view. **Edit with
+  the agent** opens a chat with the saved ID, revision, settings and repair
+  issues.
 - **Calendar.** A month of whole weeks, starting on the viewer's first day
   of the week (`Intl.Locale` week info), with records on the day of a date
   or date-time field (a date-time on the viewer's local day). The month is
@@ -854,34 +854,37 @@ A person's chats with the workspace agent ([agent spec](docs/specs/agent.md)
   task that ended before it saved anything says so, and a call refused before
   it got a task says why.
 
-- **A routine draft** (`retainer-routine` fence, `routes/routines/chat-block.tsx`;
-  [routines-in-chat.md](docs/specs/routines-in-chat.md) §5): the name and
-  description, Retainer's facts, the agent's summary and report, the
-  trigger's count and the stored dry run, all read from
-  `GET /v1/routines/drafts/:sourceId`, and the code folded away. Opening it
-  never starts a check or a dry run. **Propose** (or **Propose new
-  version**) proposes as the person; a reopened card that finds its own
-  proposal says "Proposed", "Approved" or "Rejected" and links to it. A
-  draft whose check no longer holds, or whose routine is archived, shows why
-  and no Propose.
-- **Routines** has **New routine**, a plain chat, and a routine's page has
-  **Edit with the agent**, a chat whose first message carries the routine
-  and why it paused. On a server without the agent the page says an agent
-  connected over MCP builds routines.
+- **A routine draft** shows the written summary and report, Retainer's
+  facts, the current eligibility count, any attached dry run and the
+  collapsed code. Opening a draft reads the existing output. **Propose**
+  saves an inactive proposal for an admin, including when the active
+  version continues to run. **Edit with the agent** opens a new chat with
+  the routine, its active revision and any pause reason.
+- **Run routine** shows the approved manual routine's version and the
+  exact records. Clicking **Run routine** queues runs as the person and
+  links to the result. If the approved version changed, prepare the action
+  again.
 
 ### 5.11 Dashboards — `/app/dashboards`
 
-Available alongside Chat. The agent can stream an `openui-lang` block as a
-live draft. Its queries run through the API using the viewer's session. Pin
-keeps the draft, and a later draft can update the dashboard or be saved
-separately. The chart library loads when a chart is displayed. Charts offer
-the same data in a table.
+Dashboard drafts render through the dashboard's live queries under the
+viewer's session. **Pin** keeps a private dashboard. An edit names the
+saved dashboard and revision and offers **Update** or **Save as new**.
+Charts also offer their data in a table.
 
-The list links to `/app/dashboards/:id`. The detail page shows current data
-and provides rename, sharing and deletion controls according to the
-viewer's access. **Edit with the agent** resumes the viewer's source chat
-or starts a chat using the saved program. **Fix with the agent** includes
-the issues that the API found. See the [dashboards spec](docs/specs/dashboards.md).
+The saved dashboard detail offers rename, sharing, deletion and access to
+the source chat when available. **Edit with the agent** opens a new chat
+with the saved ID, revision, program and any issues.
+
+### 5.12 Reviewing prepared builds
+
+The same preview card renders successful build tool results in web chat
+and at `/app/builds/<workspaceId>/<draftId>` for MCP links. The link opens
+the named workspace after sign-in. The preview reads the draft by ID and
+the Keep button sends only the action. Chat history keeps older previews
+available on demand. Chats pinned before prepared builds still render
+their original dashboard, view and routine fences.
+See [Building with agents](docs/specs/feature-builds.md).
 
 ### Not in v1
 

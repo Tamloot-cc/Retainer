@@ -1,3 +1,4 @@
+import type { FeatureBuildKind } from '@retainer/sdk';
 import {
   ArrowUpRight,
   BookOpen,
@@ -64,6 +65,7 @@ import {
   turnEnd,
   webResults,
 } from './model.js';
+import { type ToolCard, ToolResultCards, toolCards } from './tool-results.js';
 
 const EMPTY_BLOCK_HISTORY: BlockHistory = {};
 
@@ -406,6 +408,7 @@ function AssistantParts({
   history,
   chatId,
   latestBlockPart,
+  preparedBuilds,
   latestBlockOffset,
   hasMark,
 }: {
@@ -414,6 +417,7 @@ function AssistantParts({
   chatId?: string;
   /** Where the chat's latest block is, when it is in this message. */
   latestBlockPart?: number | undefined;
+  preparedBuilds: boolean;
   latestBlockOffset?: number | undefined;
   streaming: boolean;
   stopping: boolean;
@@ -449,6 +453,7 @@ function AssistantParts({
               partKey={`${message.id}:${textPart++}`}
               latestBlockOffset={latestBlockPart === segment.index ? latestBlockOffset : undefined}
               streaming={streaming && last}
+              preparedBuilds={preparedBuilds}
             />
           );
         }
@@ -521,13 +526,19 @@ const AgentMessage = memo(function AgentMessage({
   history,
   chatId,
   latestBlockPart,
+  preparedBuilds,
   latestBlockOffset,
+  cards,
+  latestCards,
 }: {
   message: ChatMessage;
   history: BlockHistory;
   chatId?: string;
   latestBlockPart?: number | undefined;
+  preparedBuilds: boolean;
   latestBlockOffset?: number | undefined;
+  cards?: ToolCard[] | undefined;
+  latestCards: Partial<Record<FeatureBuildKind, string>>;
   answering: boolean;
   last: boolean;
   actions: boolean;
@@ -546,9 +557,13 @@ const AgentMessage = memo(function AgentMessage({
         history={history}
         chatId={chatId}
         latestBlockPart={latestBlockPart}
+        preparedBuilds={preparedBuilds}
         latestBlockOffset={latestBlockOffset}
         hasMark={Boolean(mood)}
       />
+      {chatId && cards?.length ? (
+        <ToolResultCards cards={cards} latest={latestCards} chatId={chatId} answering={answering} />
+      ) : null}
       {actions && !answering && (answer || onRetry) ? (
         <MessageFooter pinned={last}>
           {answer ? <CopyMessage text={answer} label="Copy answer" /> : null}
@@ -576,6 +591,7 @@ export function ChatMessages({
   messages,
   chatId,
   streaming = false,
+  preparedBuilds = false,
   mood = 'idle',
   mark = true,
   waiting = false,
@@ -589,6 +605,7 @@ export function ChatMessages({
   chatId?: string;
   /** The last message is still arriving. */
   streaming?: boolean;
+  preparedBuilds?: boolean;
   mood?: LogoMood;
   /** False for a saved trace: nothing is happening, so no mark moves and there are no actions. */
   mark?: boolean;
@@ -612,6 +629,17 @@ export function ChatMessages({
       return previous;
     });
   }, [messages]);
+  const { cardsByMessage, latestCards } = useMemo(() => {
+    const latestCards: Partial<Record<FeatureBuildKind, string>> = {};
+    const cardsByMessage = new Map<string, ToolCard[]>();
+    for (const message of messages) {
+      if (message.role !== 'assistant') continue;
+      const cards = toolCards(message);
+      if (cards.length) cardsByMessage.set(message.id, cards);
+      for (const card of cards) if (card.type === 'build') latestCards[card.feature] = card.draftId;
+    }
+    return { cardsByMessage, latestCards };
+  }, [messages]);
   const latestBlock = useMemo(() => latestChatBlock(messages), [messages]);
   const turns = messages.flatMap((message, index) => {
     const last = index === messages.length - 1;
@@ -632,6 +660,9 @@ export function ChatMessages({
         node: (
           <AgentMessage
             message={message}
+            cards={cardsByMessage.get(message.id)}
+            latestCards={latestCards}
+            preparedBuilds={preparedBuilds}
             history={histories[index] ?? EMPTY_BLOCK_HISTORY}
             chatId={chatId}
             {...(latestBlock?.messageIndex === index

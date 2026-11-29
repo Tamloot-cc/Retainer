@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { RETAINER_ROUTINE_TOOL_NAMES, RETAINER_TOOL_NAMES, WEB_MAX_USES } from '@retainer/agent';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { taskTools } from '../../src/agent-sessions/tasks.js';
+import { WEB_BUILD_TOOLS } from '../../src/agent-sessions/tools.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { agentToolHost } from '../../src/mcp/agent-tools.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
@@ -76,10 +77,16 @@ describe('the chat’s routine tools', () => {
   it('pins the routine group without propose_routine, and names the guide on the web', async () => {
     const chat = await turn(withRoutines, keys.writer);
     const names = chat.session.tools.map((tool) => tool.name);
-    expect(names).toEqual([...RETAINER_TOOL_NAMES, ...RETAINER_ROUTINE_TOOL_NAMES, 'web_search']);
+    expect(names).toEqual([
+      ...RETAINER_TOOL_NAMES,
+      ...RETAINER_ROUTINE_TOOL_NAMES,
+      ...WEB_BUILD_TOOLS,
+      'prepare_routine_run',
+      'web_search',
+    ]);
     expect(names).not.toContain('propose_routine');
     expect(chat.addedParts[0]).toMatch(/get_guide\("routines"\)/);
-    expect(chat.addedParts[0]).toMatch(/retainer-routine/);
+    expect(chat.addedParts[0]).toMatch(/prepare_build/);
     const proposed = await chat.call('propose_routine', {});
     expect(proposed.body).toMatchObject({ ok: false, error: { code: 'tool_not_available' } });
   });
@@ -97,7 +104,7 @@ describe('the chat’s routine tools', () => {
   it('pins none of them, and leaves the guide out, where routines are off', async () => {
     const chat = await turn(without, keys.writer);
     const names = chat.session.tools.map((tool) => tool.name);
-    expect(names).toEqual([...RETAINER_TOOL_NAMES, 'web_search']);
+    expect(names).toEqual([...RETAINER_TOOL_NAMES, ...WEB_BUILD_TOOLS, 'web_search']);
     expect(chat.addedParts[0]).not.toMatch(/get_guide\("routines"\)/);
   });
 

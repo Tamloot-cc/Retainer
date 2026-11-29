@@ -11,7 +11,7 @@ import {
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
 import { buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
-import type { Caller } from '../caller.js';
+import { type Caller, viewReader } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -58,9 +58,12 @@ type Row = {
 };
 const ownerOf = (caller: Caller) => agentAccessOf(caller, { keys: true })?.owner ?? null;
 
-function visible(tx: Tx, { actor }: Caller) {
+function visible(tx: Tx, caller: Caller, delegated = false) {
+  const { actor } = caller;
+  const reader = delegated ? viewReader(caller) : undefined;
   return tx`(d.visibility = 'workspace'
-    or (d.created_by ->> 'type' = ${actor.type} and d.created_by ->> 'id' = ${actor.id}))`;
+    or (d.created_by ->> 'type' = ${actor.type} and d.created_by ->> 'id' = ${actor.id})
+    ${reader ? tx`or (d.created_by ->> 'type' = ${reader.type} and d.created_by ->> 'id' = ${reader.id})` : tx``})`;
 }
 
 async function ownedChat(tx: Tx, caller: Caller, id: string, lock = false) {
@@ -113,15 +116,21 @@ async function workspace<T>(
   });
 }
 
-async function load(tx: Tx, caller: Caller, id: string, lock = false): Promise<Row> {
+async function load(
+  tx: Tx,
+  caller: Caller,
+  id: string,
+  lock = false,
+  delegated = false,
+): Promise<Row> {
   const [row] = await tx<Row[]>`
-    select d.* from dashboards d where d.id = ${id} and ${visible(tx, caller)}
+    select d.* from dashboards d where d.id = ${id} and ${visible(tx, caller, delegated)}
     ${lock ? tx`for update` : tx``}`;
   if (!row) throw notFound('dashboard');
   return row;
 }
 
-function storedProgram(tx: Tx, program: string, schema: CompiledSchema) {
+export function storedDashboardProgram(tx: Tx, program: string, schema: CompiledSchema) {
   const result = translateDashboard(tx, program, schema, 'store');
   if (result.issues.length)
     throw new AppError(422, 'invalid_dashboard', 'Dashboard program is invalid', {
@@ -130,7 +139,7 @@ function storedProgram(tx: Tx, program: string, schema: CompiledSchema) {
   return result.program;
 }
 
-export async function listDashboards(sql: Sql, caller: Caller, chat?: string) {
+export async function listDashboards(sql: Sql, caller: Caller, chat?: string, delegated = false) {
   return workspace(sql, caller, 'read', async (tx) => {
     if (chat !== undefined && !(await ownedChat(tx, caller, chat))) throw notFound('chat');
     const rows = await tx<Omit<Row, 'program'>[]>`
@@ -138,15 +147,29 @@ export async function listDashboards(sql: Sql, caller: Caller, chat?: string) {
         s.id as chat_id
       from dashboards d left join agent_sessions s on s.id = d.chat_id
         and s.owner = ${ownerOf(caller)} and s.kind = 'chat' and s.status = 'open'
-      where ${visible(tx, caller)} ${chat ? tx`and s.id = ${chat}` : tx``}
+      where ${visible(tx, caller, delegated)} ${chat ? tx`and s.id = ${chat}` : tx``}
       order by d.position, d.created_at, d.id`;
     return { dashboards: rows.map((row) => summary(row, row.chat_id)) };
   });
 }
 
-export function readDashboard(sql: Sql, caller: Caller, id: string) {
-  return workspace(sql, caller, 'readSchema', async (tx) =>
-    present(tx, caller, await getSchema(tx, caller.workspaceId), await load(tx, caller, id)),
+export function readDashboard(sql: Sql, caller: Caller, id: string, delegated = false) {
+  return workspace(sql, caller, 'readSchema', (tx) =>
+    readDashboardInTransaction(tx, caller, id, delegated),
+  );
+}
+
+export async function readDashboardInTransaction(
+  tx: Tx,
+  caller: Caller,
+  id: string,
+  delegated = false,
+) {
+  return present(
+    tx,
+    caller,
+    await getSchema(tx, caller.workspaceId),
+    await load(tx, caller, id, false, delegated),
   );
 }
 
@@ -155,20 +178,26 @@ export function createDashboard(
   caller: Caller,
   input: z.infer<typeof createDashboardSchema>,
 ) {
-  return workspace(sql, caller, 'write', async (tx) => {
-    await validateChat(tx, caller, input.chatId);
-    const schema = await getSchema(tx, caller.workspaceId);
-    const program = storedProgram(tx, input.program, schema);
-    const [row] = await tx<Row[]>`
-      insert into dashboards (workspace_id, name, program, visibility, position, chat_id, created_by, updated_by)
-      values (${caller.workspaceId}, ${input.name}, ${program}, ${input.visibility},
-        (select coalesce(max(d.position), 0) + 1 from dashboards d where ${visible(tx, caller)}),
-        ${input.chatId ?? null}, ${tx.json(caller.actor)}, ${tx.json(caller.actor)})
-      returning *`;
-    if (!row) throw new Error('Dashboard insert returned no row');
-    await recordBuild(tx, caller, 'dashboard', input.build, 'keep', row.id);
-    return present(tx, caller, schema, row);
-  });
+  return workspace(sql, caller, 'write', (tx) => createDashboardInTransaction(tx, caller, input));
+}
+
+export async function createDashboardInTransaction(
+  tx: Tx,
+  caller: Caller,
+  input: z.infer<typeof createDashboardSchema>,
+) {
+  await validateChat(tx, caller, input.chatId);
+  const schema = await getSchema(tx, caller.workspaceId);
+  const program = storedDashboardProgram(tx, input.program, schema);
+  const [row] = await tx<Row[]>`
+    insert into dashboards (workspace_id, name, program, visibility, position, chat_id, created_by, updated_by)
+    values (${caller.workspaceId}, ${input.name}, ${program}, ${input.visibility},
+      (select coalesce(max(d.position), 0) + 1 from dashboards d where ${visible(tx, caller)}),
+      ${input.chatId ?? null}, ${tx.json(caller.actor)}, ${tx.json(caller.actor)})
+    returning *`;
+  if (!row) throw new Error('Dashboard insert returned no row');
+  await recordBuild(tx, caller, 'dashboard', input.build, 'keep', row.id);
+  return present(tx, caller, schema, row);
 }
 
 export function updateDashboard(
@@ -177,34 +206,45 @@ export function updateDashboard(
   id: string,
   input: z.infer<typeof updateDashboardSchema>,
 ) {
-  return workspace(sql, caller, 'write', async (tx) => {
-    // Chat deletion locks the chat, then clears the dashboard's foreign key.
-    await validateChat(tx, caller, input.chatId);
-    const before = await load(tx, caller, id, true);
-    if (before.updated_at.getTime() !== new Date(input.expectedUpdatedAt).getTime())
-      throw new AppError(409, 'dashboard_changed', 'This dashboard changed since you opened it');
-    if (
-      input.visibility &&
-      input.visibility !== before.visibility &&
-      !sameActor(before.created_by, caller.actor)
-    )
-      throw forbidden('Only the dashboard creator can change visibility');
-    const schema = await getSchema(tx, caller.workspaceId);
-    const program =
-      input.program === undefined ? before.program : storedProgram(tx, input.program, schema);
-    const [row] = await tx<Row[]>`
-      update dashboards set name = ${input.name ?? before.name}, program = ${program},
-        visibility = ${input.visibility ?? before.visibility}, position = ${input.position ?? before.position},
-        chat_id = ${input.chatId === undefined ? before.chat_id : input.chatId},
-        updated_by = ${tx.json(caller.actor)},
-        updated_at = greatest(date_trunc('milliseconds', clock_timestamp()),
-          date_trunc('milliseconds', updated_at) + interval '1 millisecond')
-      where id = ${id} returning *`;
-    if (!row) throw notFound('dashboard');
-    if (input.program !== undefined)
-      await recordBuild(tx, caller, 'dashboard', input.build, 'keep', row.id);
-    return present(tx, caller, schema, row);
-  });
+  return workspace(sql, caller, 'write', (tx) =>
+    updateDashboardInTransaction(tx, caller, id, input),
+  );
+}
+
+export async function updateDashboardInTransaction(
+  tx: Tx,
+  caller: Caller,
+  id: string,
+  input: z.infer<typeof updateDashboardSchema>,
+) {
+  // Chat deletion locks the chat, then clears the dashboard's foreign key.
+  await validateChat(tx, caller, input.chatId);
+  const before = await load(tx, caller, id, true);
+  if (before.updated_at.getTime() !== new Date(input.expectedUpdatedAt).getTime())
+    throw new AppError(409, 'dashboard_changed', 'This dashboard changed since you opened it');
+  if (
+    input.visibility &&
+    input.visibility !== before.visibility &&
+    !sameActor(before.created_by, caller.actor)
+  )
+    throw forbidden('Only the dashboard creator can change visibility');
+  const schema = await getSchema(tx, caller.workspaceId);
+  const program =
+    input.program === undefined
+      ? before.program
+      : storedDashboardProgram(tx, input.program, schema);
+  const [row] = await tx<Row[]>`
+    update dashboards set name = ${input.name ?? before.name}, program = ${program},
+      visibility = ${input.visibility ?? before.visibility}, position = ${input.position ?? before.position},
+      chat_id = ${input.chatId === undefined ? before.chat_id : input.chatId},
+      updated_by = ${tx.json(caller.actor)},
+      updated_at = greatest(date_trunc('milliseconds', clock_timestamp()),
+        date_trunc('milliseconds', updated_at) + interval '1 millisecond')
+    where id = ${id} returning *`;
+  if (!row) throw notFound('dashboard');
+  if (input.program !== undefined)
+    await recordBuild(tx, caller, 'dashboard', input.build, 'keep', row.id);
+  return present(tx, caller, schema, row);
 }
 
 export function deleteDashboard(sql: Sql, caller: Caller, id: string) {
@@ -216,6 +256,11 @@ export function deleteDashboard(sql: Sql, caller: Caller, id: string) {
 }
 
 export async function checkDashboard(sql: Sql, caller: Caller, program: string) {
+  const { blocking: _blocking, ...checked } = await checkDashboardForBuild(sql, caller, program);
+  return checked;
+}
+
+export async function checkDashboardForBuild(sql: Sql, caller: Caller, program: string) {
   const {
     issues: problems,
     queries,
@@ -226,9 +271,10 @@ export async function checkDashboard(sql: Sql, caller: Caller, program: string) 
     return { ...translateDashboard(tx, program, schema, 'store'), schema };
   });
   const checked: { statement: string; rows: number }[] = [];
-  if (problems.length) return { ok: false, problems, queries: checked };
+  if (problems.length) return { ok: false, problems, blocking: problems, queries: checked };
   const results = new Map<string, unknown>();
   const recordReads = new Map<string, DashboardRecordRead>();
+  const empty = new Set<string>();
   for (const query of queries) {
     const { statement } = query;
     try {
@@ -251,8 +297,10 @@ export async function checkDashboard(sql: Sql, caller: Caller, program: string) 
         );
         recordReads.set(statement, { args: query.args, truncated: page.nextCursor !== null });
         checked.push({ statement, rows: page.records.length });
-        if (!page.records.length)
+        if (!page.records.length) {
+          empty.add(statement);
           problems.push({ statement, message: 'The query returned no records' });
+        }
       } else {
         const { object, ...input } = query.args;
         const result = await aggregate(sql, caller, object, aggregateInputSchema.parse(input));
@@ -267,6 +315,12 @@ export async function checkDashboard(sql: Sql, caller: Caller, program: string) 
       problems.push({ statement, message });
     }
   }
-  if (parsed) problems.push(...checkDashboardMetrics(parsed, results, recordReads, schema));
-  return { ok: problems.length === 0, problems, queries: checked };
+  const metrics = parsed ? checkDashboardMetrics(parsed, results, recordReads, schema) : [];
+  problems.push(...metrics);
+  // Missing example rows and temporary read failures cannot establish that
+  // a metric is malformed. Check metrics with usable inputs before preparing.
+  for (const statement of empty) results.delete(statement);
+  const blocking =
+    parsed && empty.size ? checkDashboardMetrics(parsed, results, recordReads, schema) : metrics;
+  return { ok: problems.length === 0, problems, blocking, queries: checked };
 }

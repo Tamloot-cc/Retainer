@@ -190,7 +190,16 @@ try {
   });
   await admin.decideRoutineVersion(proposed.routineId, proposed.versionId, 'approve');
   const acme = (await admin.createRecord('company', { values: { name: 'Acme' } })).id;
-  const { runs } = await admin.runRoutine(proposed.routineId, [acme]);
+  await assert.rejects(
+    admin.runRoutine(proposed.routineId, [acme], {
+      expectedVersionId: randomUUID(),
+      actionId: randomUUID(),
+    }),
+    { status: 409, code: 'routine_version_changed' },
+  );
+  const action = { expectedVersionId: proposed.versionId, actionId: randomUUID() };
+  const { runs } = await admin.runRoutine(proposed.routineId, [acme], action);
+  assert.deepEqual(await admin.runRoutine(proposed.routineId, [acme], action), { runs });
   let run;
   for (let attempt = 0; attempt < 600; attempt++) {
     run = await admin.routineRun(proposed.routineId, runs[0]);
@@ -223,6 +232,7 @@ try {
       sandboxTypeCheck: true,
       approval: true,
       routineWrite: true,
+      manualVersionAndRetry: true,
       closedNetworks: networks.size,
       egressProxyAttached: false,
     }),

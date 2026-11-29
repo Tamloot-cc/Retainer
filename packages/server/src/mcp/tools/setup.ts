@@ -6,7 +6,7 @@ import type { Sql } from '../../db/client.js';
 import { describeSchema } from '../../schema-engine/service.js';
 import { applyTemplateFor, templatesFor } from '../../templates/service.js';
 import { reachableWorkspaces } from '../../workspaces/reachable.js';
-import { GUIDE_NAMES, GUIDES } from '../guides.js';
+import { GUIDE_NAMES, GUIDES, guideText } from '../guides.js';
 import { run } from '../shared.js';
 
 const applyTemplateInput = z.strictObject({
@@ -120,7 +120,7 @@ export function registerSetupTools(
       inputSchema: getGuideInput,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ name }) => run(caller, 'read', async () => GUIDES[name].text),
+    ({ name }) => run(caller, 'read', async () => guideText(name)),
   );
 
   for (const name of GUIDE_NAMES) {
@@ -137,7 +137,7 @@ export function registerSetupTools(
             content: {
               type: 'text',
               text:
-                `${guide.promptIntro} Follow this guide.\n\n${guide.text}` +
+                `${guide.promptIntro} Follow this guide.\n\n${guideText(name)}` +
                 (sources ? `\n\nStart with these sources: ${sources}` : ''),
             },
           },

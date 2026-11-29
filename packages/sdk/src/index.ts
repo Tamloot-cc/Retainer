@@ -162,6 +162,62 @@ const isFailedChange = (body: unknown) =>
 /** Correlates a successful keep with a draft rendered in this chat. */
 export type BuildContext = { chatId: string; draftKey: string };
 
+export type FeatureBuildKind = 'dashboard' | 'view' | 'routine';
+export type FeatureBuildAction = 'pin' | 'save_view' | 'update' | 'save_as_new' | 'propose';
+export type FeatureBuildReceipt = {
+  draftId: string;
+  action: FeatureBuildAction;
+  savedId?: string;
+  revision?: string;
+  keptAt: string;
+};
+export type FeatureBuildProblem = {
+  path?: string;
+  statement?: string;
+  part?: string;
+  at?: string;
+  message: string;
+};
+export type PreparedRoutineRun = {
+  actionId: string;
+  expiresAt: string;
+  routineId: string;
+  versionId: string;
+  versionNumber: number;
+  name: string;
+  summary: string;
+  records: { id: string; label: string | null }[];
+};
+
+export type FeatureBuildReview = {
+  feature: FeatureBuildKind;
+  draftId: string;
+  title: string;
+  expiresAt: string;
+  status: 'pending' | 'kept' | 'expired';
+  receipt?: FeatureBuildReceipt;
+  target?: { name?: string; visibility?: 'workspace' | 'private'; stale: boolean } | null;
+  actions?: FeatureBuildAction[];
+  problems?: FeatureBuildProblem[];
+  warnings?: FeatureBuildProblem[];
+  program?: string;
+  routine?: {
+    sourceId: string;
+    name: string;
+    description: string;
+    summary: string;
+    report: RoutineReport;
+    flow?: RoutineFlowStep[];
+    previewId?: string | null;
+    checked: RoutineDraft;
+  };
+  view?: {
+    preview: SavedView;
+    count?: number;
+    groups?: Extract<ViewCheckResult, { ok: true }>['groups'];
+  };
+};
+
 export class RetainerClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -352,6 +408,14 @@ export class RetainerClient {
   }
   view(id: string, signal?: AbortSignal) {
     return this.get<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {}, signal);
+  }
+  featureBuild(draftId: string, signal?: AbortSignal) {
+    return this.get<FeatureBuildReview>(`/v1/builds/${encodeURIComponent(draftId)}`, {}, signal);
+  }
+  keepFeatureBuild(draftId: string, action: FeatureBuildAction) {
+    return this.post<FeatureBuildReceipt>(`/v1/builds/${encodeURIComponent(draftId)}/keep`, {
+      action,
+    });
   }
   checkView(draft: unknown, object?: string, signal?: AbortSignal) {
     return this.post<ViewCheckResult>(
@@ -1526,10 +1590,20 @@ export class RetainerClient {
       {},
     );
   }
-  runRoutine(id: string, recordIds: string[]) {
-    return this.post<{ runs: string[] }>(`/v1/routines/${encodeURIComponent(id)}/run`, {
-      recordIds,
-    });
+  runRoutine(
+    id: string,
+    recordIds: string[],
+    reviewed?: { expectedVersionId: string; actionId: string },
+  ) {
+    return this.post<{ runs: string[] }>(
+      `/v1/routines/${encodeURIComponent(id)}/run`,
+      {
+        recordIds,
+        expectedVersionId: reviewed?.expectedVersionId,
+      },
+      undefined,
+      reviewed?.actionId,
+    );
   }
   routineButtons(object: string, signal?: AbortSignal) {
     return this.get<{ buttons: RoutineButton[] }>('/v1/routines/buttons', { object }, signal);
@@ -1547,6 +1621,7 @@ export type AgentChat = {
   status?: string;
 };
 export type AgentChatDetail = {
+  preparedBuilds?: boolean;
   id: string;
   title: string | null;
   running: boolean;

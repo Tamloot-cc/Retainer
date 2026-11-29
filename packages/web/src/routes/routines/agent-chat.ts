@@ -10,12 +10,27 @@ import { pausedText } from './model.js';
  * The agent reads the rest with `get_routine`.
  */
 export function editRoutineMessage(
-  routine: Pick<RoutineDetail, 'id' | 'name' | 'description' | 'status' | 'pausedReason'>,
+  routine: Pick<
+    RoutineDetail,
+    'id' | 'name' | 'description' | 'status' | 'pausedReason' | 'activeVersion' | 'versions'
+  >,
 ) {
+  const current =
+    routine.activeVersion ?? routine.versions.find(({ state }) => state === 'proposed');
+  const target = { id: routine.id, expectedVersionId: routine.activeVersion?.id ?? null };
+  const definition = current && {
+    manifest: current.manifest,
+    code: current.code,
+    summary: current.summary,
+    report: current.report,
+    flow: current.flow,
+  };
+  const context = JSON.stringify({ target, ...(definition && { definition }) }, null, 2);
   const paused = routine.status === 'paused' ? pausedText(routine) : null;
   return [
     `I'd like to change my routine "${routine.name}" (ID ${routine.id}). Read it with get_routine, then ask me what to change and draft a new version of it.`,
     `What it is meant to do: ${routine.description}`,
+    context.length < 80_000 ? context : JSON.stringify({ target }),
     ...(paused ? [`It needs attention: ${paused}`] : []),
   ].join('\n\n');
 }

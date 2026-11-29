@@ -65,6 +65,7 @@ import {
   CHAT_LIMITS,
   type ExtensionToolRef,
   pinnedTools,
+  pinsBuilds,
   pinsRoutines,
   type RetainerToolHost,
   type RetainerToolResult,
@@ -249,6 +250,7 @@ export class AgentSessions {
         this.host,
         this.extensions.catalog,
         this.config.routines,
+        client === 'web',
       );
       const [row] = await tx<SessionRow[]>`
         insert into agent_sessions (workspace_id, kind, client, owner, person_id, tools, extension_tools, system_blocks, limits)
@@ -321,6 +323,9 @@ export class AgentSessions {
       // Cancelled, and the runtime may still save the step it was on (§6.5).
       stopping: chat.turns.at(-1)?.stopping ?? false,
       messages: withTurnEndings(saved, endings),
+      ...(pinsBuilds(chat.row.tools as { name: string }[])
+        ? { preparedBuilds: true as const }
+        : {}),
     };
   }
 
@@ -430,6 +435,7 @@ export class AgentSessions {
       const [live] = await tx`
         select 1 from agent_turns where session_id = ${id} and stopped_at is null
           and deadline + make_interval(secs => ${GRACE_MS / 1000}) > clock_timestamp()`;
+      await tx`delete from feature_build_drafts where chat_id = ${id}`;
       if (live) await tx`update agent_sessions set status = 'deleted', title = '' where id = ${id}`;
       else await tx`delete from agent_sessions where id = ${id}`;
     });
@@ -618,6 +624,7 @@ export class AgentSessions {
         date,
         client: session.client,
         routines: pinsRoutines(session.tools as { name: string }[]),
+        builds: pinsBuilds(session.tools as { name: string }[]),
       }),
     ];
   }

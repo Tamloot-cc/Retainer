@@ -1,3 +1,8 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { createApiKey } from '../src/auth/keys.js';
+import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
+import { createWorkspace } from '../src/workspaces/workspaces.js';
+import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './accounts-fixtures.js';
 
 // Accounts mode in the browser (accounts spec 5, 8). Google is faked; the
@@ -358,4 +363,86 @@ test('adding a passkey that also asks for a session finishes, on a one-connectio
   await page.goto(`${a.url}/app/account`);
   await page.getByRole('button', { name: 'Add a passkey' }).click();
   await expect(page.getByText(/added/)).toBeVisible({ timeout: 10_000 });
+});
+
+test('an MCP draft selects its own workspace and opens the filtered view after sign-in', async ({
+  browser,
+  page,
+  context,
+  accounts: a,
+}) => {
+  const profile = { sub: 'build-owner', email: 'build-owner@example.test', name: 'Build Owner' };
+  await a.signIn(context, profile);
+  const [member] = await a.owner<
+    { id: string }[]
+  >`select id from users where email = ${profile.email}`;
+  if (!member) throw new Error('Sign-in did not create a user');
+  const organization = await createOrganization(a.owner, { name: 'Build workspace test' });
+  await setOrganizationMember(a.owner, {
+    organization: organization.id,
+    email: profile.email,
+    role: 'owner',
+  });
+  const first = await createWorkspace(a.owner, {
+    name: 'First',
+    organization: organization.id,
+    template: 'sales',
+  });
+  const second = await createWorkspace(a.owner, {
+    name: 'Second',
+    organization: organization.id,
+    template: 'sales',
+  });
+  const { key } = await createApiKey(a.owner, {
+    workspace: second.id,
+    name: 'Review helper',
+    actor: { type: 'agent', id: 'view-agent' },
+    scopes: ['read', 'write'],
+    actsForUser: member.id,
+  });
+  const make = (name: string, stage: string) =>
+    page.request.post(`${a.url}/v1/objects/deal/records`, {
+      headers: { authorization: `Bearer ${key}` },
+      data: { values: { name, stage } },
+    });
+  expect((await make('Acme won', 'won')).status()).toBe(201);
+  expect((await make('Acme lost', 'lost')).status()).toBe(201);
+  const client = new Client({ name: 'browser-test', version: '1' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${a.url}/mcp`), {
+      requestInit: { headers: { authorization: `Bearer ${key}` } },
+    }),
+  );
+  // A signed-in tab can still refresh its session cookie after clearCookies().
+  const guest = await browser.newPage();
+  try {
+    const result = await callTool(client, 'prepare_build', {
+      feature: 'view',
+      definition: { object: 'deal', kind: 'table', name: 'Won deals', filter: { stage: 'won' } },
+    });
+    expect(result.body).toMatchObject({ ok: true, summary: { count: 1 } });
+    await page.goto(`${a.url}/app/w/${first.slug}/`);
+    await expect(page.getByRole('button', { name: 'Workspace: First' })).toBeVisible();
+    await page.goto(result.body.previewUrl, { waitUntil: 'commit' });
+    await expect(page.getByRole('button', { name: 'Workspace: Second' })).toBeVisible();
+    await guest.goto(result.body.previewUrl);
+    await expect(guest.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await a.signIn(guest.context(), profile);
+    await guest.reload({ waitUntil: 'commit' });
+    await expect(guest.getByRole('heading', { name: 'Won deals' })).toBeVisible();
+    await guest.getByRole('link', { name: 'Open', exact: true }).click();
+    await expect(guest.getByRole('link', { name: 'Acme won' })).toBeVisible();
+    await expect(guest.getByRole('link', { name: 'Acme lost' })).toHaveCount(0);
+    await guest.getByRole('link', { name: 'Review and save this view' }).click();
+    await guest.getByRole('button', { name: 'Save view', exact: true }).click();
+    await expect(guest.getByRole('link', { name: 'Open saved view' })).toBeVisible();
+    expect(
+      (await callTool(client, 'get_build_status', { draftId: result.body.draftId })).body,
+    ).toMatchObject({
+      status: 'kept',
+      receipt: { savedId: expect.any(String), revision: expect.any(String) },
+    });
+  } finally {
+    await Promise.all([client.close(), guest.close()]);
+  }
 });

@@ -1,7 +1,7 @@
 import type { AgentBriefing } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { GUIDE_NAMES, GUIDES } from './guides.js';
+import { GUIDE_NAMES, GUIDES, guideText } from './guides.js';
 import { type InProcessMcpOptions, inProcessMcp, listTools } from './in-process.js';
 import { INSTRUCTIONS } from './instructions.js';
 
@@ -16,7 +16,7 @@ export function agentBriefing(sql: Sql, options: InProcessMcpOptions = {}) {
   const guides = GUIDE_NAMES.map((name) => ({
     name,
     description: GUIDES[name].description,
-    markdown: GUIDES[name].text,
+    markdown: guideText(name),
   }));
   return async (caller: Caller): Promise<AgentBriefing> => {
     const tools = await listTools(rpc, caller);
