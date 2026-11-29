@@ -16,6 +16,8 @@ the site to `out/` and `pnpm start` to preview that output.
   and add each page to its section's `meta.json`. To publish a guide from the root of
   `docs/`, list it as `../name` in a section's `meta.json`; that list is the only place
   the app learns which pages exist.
+- Add a file under [content/changelog](content/changelog) with `title` and
+  `date` (quoted `YYYY-MM-DD`) frontmatter to publish an entry at `/changelog/`.
 - The REST reference reads the contract in [rest-contract.ts](lib/rest-contract.ts).
   The build exports `/openapi.json`. Request schemas come from the server's
   validators. Common response schemas are checked against the public API types
