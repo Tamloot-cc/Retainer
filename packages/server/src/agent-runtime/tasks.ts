@@ -9,7 +9,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { JOB_TOKEN_PREFIX, mintToken } from './tokens.js';
-import { cancelTurn, GRACE_MS, TURN_MS } from './turns.js';
+import { cancelTurn, GRACE_MS, lockSession, TURN_MS } from './turns.js';
 
 /**
  * Agent tasks (agent spec §9): code hands the workspace agent instructions,
@@ -390,6 +390,7 @@ export async function cancelJobTasks(tx: Tx, jobIds: string[], code = 'cancelled
  * would hold one caller's locks while it waits for the next one's, which a
  * pause or a member removal may hold in the other order. The due check runs
  * again under the locks, since a claim may have renewed the lease meanwhile.
+ * Locks go caller, session, turn, task, as on a close and a claim.
  */
 export async function expireTasks(sql: Sql, workspace: string) {
   const due = await inWorkspace(
@@ -402,10 +403,14 @@ export async function expireTasks(sql: Sql, workspace: string) {
   );
   for (const { session_id } of due)
     await inWorkspace(sql, workspace, async (tx) => {
+      // The order every path that ends a task shares: caller, session, turn,
+      // task. A claim renews the lease only under the session's lock, so
+      // once it is held a fresh read of the task is current; a close (which
+      // holds the turn, then the task) just finishes first.
       await lockTaskCaller(tx, session_id);
+      await lockSession(tx, session_id);
       const [still] = await tx`
-        select session_id from agent_tasks where session_id = ${session_id} and ${taskDue(tx)}
-        for update`;
+        select session_id from agent_tasks where session_id = ${session_id} and ${taskDue(tx)}`;
       if (!still) return;
       await cancelTurn(tx, session_id);
       await completeTask(tx, session_id, { status: 'failed', code: 'timed_out' });

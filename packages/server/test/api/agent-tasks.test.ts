@@ -1008,6 +1008,59 @@ describe('agent tasks from an extension', () => {
     expect(live).toHaveLength(0);
   });
 
+  it('expires an extension’s task while the runtime closes its turn, without a deadlock', async () => {
+    // From the Claude review: an extension's caller lock is shared, so the
+    // close (turn, then task) and the expiry passed it together; expiry then
+    // locked the task before the turn.
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+    const claimed = await claimJob(e as unknown as Setup, taskId);
+    expect(claimed.status).toBe(200);
+    await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
+    const waiters = async (count: number) => {
+      for (let i = 0; i < 200; i++) {
+        const [row] = await db.owner<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where datname = ${db.name} and wait_event_type = 'Lock'`;
+        if ((row?.count ?? 0) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
+    };
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.owner.begin(async (tx) => {
+      await tx`select session_id from agent_tasks where session_id = ${taskId} for update`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const expiring = expireTasks(e.app.sql, e.workspace);
+    await waiters(1); // expiry waits for the task
+    const closing = close(e as unknown as Setup, taskId, claimed.body.turnToken, {
+      status: 'completed',
+      answer: { round: 'Series A' },
+    });
+    await waiters(2);
+    release();
+    await holder;
+    const [expired, closed] = await Promise.allSettled([expiring, closing]);
+    expect(expired.status).toBe('fulfilled');
+    expect(closed.status).toBe('fulfilled');
+    if (closed.status === 'fulfilled') expect(closed.value.status).toBeLessThan(500);
+    expect(
+      (await db.owner`select state from agent_tasks where session_id = ${taskId}`)[0]?.state,
+    ).not.toBe('running');
+  });
+
   it('refuses agent tasks from configure and cleanup runs', async () => {
     // Found by the case matrix in docs/tla/extension-jobs: their answer could
     // not be delivered, and a waiting cleanup escaped every cancel rule.
