@@ -48,12 +48,13 @@ jobs:
   npm:
     name: Publish to npm
     needs: [check, ci]
-    runs-on: blacksmith-4vcpu-ubuntu-2604
+    # npm trusted publishing only supports GitHub-hosted runners.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # npm trusted publishing and provenance
     steps:
-      - uses: useblacksmith/checkout@v1
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
