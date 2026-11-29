@@ -4,22 +4,25 @@ Status: proposal, 2026-11-29. Not implemented. Extends
 [extensions.md](extensions.md). Connects through the OAuth member
 connections built for Tamloot
 ([extensions-tamloot-connect.md](extensions-tamloot-connect.md) §4), and
-uses [extension tools](extensions-tools.md) to schedule meetings. Prior art:
+uses [extension tools](extensions-tools.md) to schedule meetings from the
+[agent chat](agent.md) and from [routines](routines.md). Prior art:
 Twenty's calendar module, `packages/twenty-server/src/modules/calendar` in
 the Twenty repo.
 
 ## 1. Goal
 
 Each member connects their Google Calendar. Retainer then shows their
-meetings with the people it knows: past and upcoming, on the Person record,
-in a calendar view, and to every agent. When Dana has a renewal call on
+meetings with the people it knows, past and upcoming, on the Person record
+and to every agent. When Dana has a renewal call on
 Tuesday, the meeting appears on her record today, and an agent preparing
 for it can find it.
 
-A member can also schedule from Retainer. They open Dana's record, choose
-**Schedule meeting**, pick a time and send. Google creates the event in the
-member's calendar and emails Dana the invitation, as if the member had
-created it in Google Calendar. Rescheduling and cancelling work the same way.
+A member can also schedule by asking. They tell the agent "book 30 minutes
+with Dana next Tuesday afternoon", and the agent creates the event in the
+member's calendar. Google emails Dana the invitation, as if the member had
+created it in Google Calendar. Rescheduling and cancelling work the same
+way. A routine can do it too, from its creator's calendar. There is no form
+to fill in.
 
 ## 2. Decisions
 
@@ -32,7 +35,8 @@ created it in Google Calendar. Rescheduling and cancelling work the same way.
 | What does a meeting become?           | A record of a new owned **Meeting** object, not an event. Meetings can be in the future; events cannot (§5).     |
 | Which meetings are synced?            | Those with at least one guest or organizer who matches exactly one Person. Personal events never leave Google.   |
 | One meeting in three calendars?       | One Meeting record. The server joins calendar copies by organizer, iCalUID and instance (§6).                     |
-| Who can schedule?                     | A person, from a form, with their own calendar. The agent chat comes with approvals; routines later (§9).        |
+| Who can schedule?                     | The agent chat, from the person's own calendar, and routines, from their creator's calendar (§9). No form.       |
+| Does the agent ask before sending?    | No approval step in v1. It sends when the request is clear and asks in plain words when it isn't (§9.1).         |
 | Does disconnect revoke at Google?     | No. It deletes Retainer's tokens. Revoking at Google would cut off the member's other workspaces (§3.4).         |
 | Self-hosted?                          | Available when the operator configures their own Google client. Otherwise the extension shows as unavailable.    |
 
@@ -191,8 +195,7 @@ app shows them read-only, which also turns off drag in a calendar view. To
 fix a wrong link to a Person, fix that Person's email. `status` is text with
 documented values, not a select, for the reason Booking gives.
 
-The release also contributes one view: **Upcoming meetings**, a calendar
-view of Meetings by `startsAt`. Meetings show on a Person through the
+The release contributes no views. Meetings show on a Person through the
 `meetings` inverse field, in their record context, and to agents through
 `query_records`, `get_record` and search.
 
@@ -292,15 +295,28 @@ A second `schedule` function lists the whole window again with
 
 ## 8. Scheduling tools
 
-Calendar publishes three `member` tools ([extensions-tools.md](extensions-tools.md)
-§2). Each runs with the calling person's own connection and acts as them in
-Google.
+Calendar publishes four `member` tools ([extensions-tools.md](extensions-tools.md)
+§2). Each runs with one member's own connection and acts as them in Google:
+the person chatting, or a routine's creator (§9).
 
-| Tool                            | Effect | Does                                                        |
-| ------------------------------- | ------ | ----------------------------------------------------------- |
-| `google_calendar_create_event`  | `send` | Creates an event on the primary calendar and sends invites   |
-| `google_calendar_update_event`  | `send` | Moves, renames or changes guests of a meeting they organize |
-| `google_calendar_cancel_event`  | `send` | Cancels a meeting they organize and tells the guests        |
+| Tool                            | Effect | Does                                                              |
+| ------------------------------- | ------ | ----------------------------------------------------------------- |
+| `google_calendar_busy`          | `read` | The member's busy times in a range, and their calendar's time zone |
+| `google_calendar_create_event`  | `send` | Creates an event on the primary calendar and sends invites         |
+| `google_calendar_update_event`  | `send` | Moves, renames or changes guests of a meeting they organize       |
+| `google_calendar_cancel_event`  | `send` | Cancels a meeting they organize and tells the guests              |
+
+`google_calendar_busy` takes `from` and `to` (at most 31 days apart) and
+returns `{ timeZone, busy: [{ start, end }] }`, from the member's own events
+on their primary calendar, including the personal ones that never sync. It
+returns no titles or guests. The time zone is the `timeZone` that Google's
+event list returns for the calendar. The agent uses both to find a free
+slot and to read "Tuesday afternoon" in the member's time.
+
+The descriptions are written for an agent (extensions-tools.md §5). Create,
+update and cancel say: "Call this only when the person asked for this
+meeting, and the guests, the day and the time are clear. If anything is
+unclear, ask the person first. Google emails every guest."
 
 ### 8.1 Create
 
@@ -333,7 +349,8 @@ Google.
   base32hex of its SHA-256, which fits Google's ID rules. A retried call
   sends the same ID. Google answers `409` for an ID it already has; the
   tool then reads that event and returns it. The Meet request ID is the
-  call key too.
+  call key too. A routine's key is its effect key. A chat's key is
+  described in §9.1.
 - The tool sends the new copy to the server, like a sync page does, so the
   Meeting appears at once and `meeting` is its record ID. It is `null` when
   no guest is a Person, as such a meeting does not qualify.
@@ -355,56 +372,63 @@ already gone, and the call succeeds. Both send the new copy to the server.
 
 ## 9. Who can schedule, and from where
 
-### 9.1 A person, from a form (v1)
+### 9.1 The agent chat
 
-Platform change §10, item 2. A tool can declare a **record action**:
+A person's chat gets their own Calendar tools, the `read` tool and the three
+`send` tools, when they have a live connection. The `send` tools also need
+the person's role to allow writes, like Retainer's own write tools. A
+person without a connection gets none, and the agent tells them to connect
+Google Calendar on the Connections tab when they ask to schedule.
 
-```ts
-action: { binding: 'person', input: 'guests', label: 'Schedule meeting' }
-```
+There is no approval step in v1. The agent sends when the person asked for
+the meeting and the guests, the day and the time are clear. Otherwise it
+asks in the chat first, in plain words. After sending, it says what it did:
+the title, the time in the member's time zone, the guests Google emailed,
+and the Meet link.
 
-The action shows in the record's "…" menu and its context menu
-([context-menu.md](context-menu.md)), next to extension buttons, on records
-of the binding's approved object. Choosing it opens a form built from the
-tool's input schema, with the record filled into the named input. Calendar
-declares three:
+The tool runs as the person whose chat it is. The member comes from the
+turn's credential, never from the model's arguments, and the server checks
+again when the job starts that they are still a member and the connection
+is still theirs and live (extensions-tools.md §4).
 
-| Label            | Tool                           | Shows on   |
-| ---------------- | ------------------------------ | ---------- |
-| Schedule meeting | `google_calendar_create_event` | A Person   |
-| Reschedule       | `google_calendar_update_event` | A Meeting  |
-| Cancel meeting   | `google_calendar_cancel_event` | A Meeting  |
+**No double sends after a crash.** A crashed step is sampled again
+([agent.md](agent.md) D5), and the new sample has a new tool call ID. So a
+chat call's key is not the tool call ID. It is the SHA-256 of the session,
+the person's message the turn answers, the tool name and its canonical
+input. A resampled step that makes the same call gets the same key and the
+same event ID, so Google keeps one event. Asking again in a later message
+is a new request and makes a new event. A resample that changes the
+arguments can still send twice; that risk is accepted for v1.
 
-The form needs a few widgets beyond text and switches: a date and time
-picker in the person's time zone (`format: 'date-time'`), a time zone that
-defaults to the browser's (`format: 'time-zone'`), and a guest picker that
-takes People from the binding or typed addresses
-(`format: 'record'`). A `send` tool's submit button reads **Send**, and the
-form says who Google will email.
+### 9.2 Routines: the creator's calendar
 
-The action is shown only to a member with a live connection; others see
-**Connect Google Calendar** in its place, which opens the Connections tab.
-The call runs as that member, with their connection, as extensions-tools.md
-§4 requires: the member comes from the session, never the payload, and the
-server checks again when the job starts that they are still a member and
-the connection is still theirs and live.
+A routine belongs to the workspace, writes as an agent and keeps running
+after its creator or approver leaves ([routines.md](routines.md) §5.3).
+Today it may use only workspace connections. Calendar needs one exception:
+a routine that lists a `member` tool uses one member's connection, its
+**account owner**. By default that is its creator.
 
-### 9.2 The agent chat (after approvals)
+- **The creator is told.** When a person builds a routine that sends
+  invites, the builder says "Invites will go out from your Google
+  Calendar", and asks them to connect first if they haven't. Building it
+  is their consent. A routine built without a person, by an API key or a
+  connected agent, cannot list `member` tools.
+- **The approver sees it.** The approval screen says "Sends from Dana's
+  Google Calendar". An admin approving someone else's routine does not
+  change whose calendar it uses.
+- **Only the owner's yes moves it.** A version that names another account
+  owner needs that member's consent before it can be approved. An admin
+  cannot pick a colleague's calendar on their behalf.
+- **Per routine.** The consent covers that routine only. A new version that
+  keeps the owner and the member tools needs no new consent.
+- **When the owner is gone, it pauses.** Each run checks, when the tool job
+  starts, that the owner is still a member, their connection is live and
+  still the same Google account. If not, the routine pauses with
+  `account_owner_unavailable`, shown like other pauses. Another member takes
+  it over by naming themselves the owner, which is their consent.
 
-"Book 30 minutes with Dana next Tuesday afternoon" is the natural way to
-use this. The workspace agent does not offer `send` tools until approvals
-exist ([agent.md](agent.md) §6.4, D9). When they do, a person's chat gets
-their own member tools: a read tool for their free time
-(`google_calendar_busy`, from their own events) and the three `send` tools,
-each paused for an approval card that shows the title, time, guests and
-whether Google will email them. This is PR 3 (§11).
-
-### 9.3 Routines (later)
-
-A standing routine cannot use a member's connection
-([extensions-tools.md](extensions-tools.md) §4), so "send an invite when a
-deal reaches Demo" is not possible in v1. It waits for the platform's
-"a member lets a routine use their account", which is deferred.
+A routine's dry run calls no tools, and its test run does not call `send`
+tools (routines.md §5.1), so a test never emails anyone.
 
 ## 10. Platform changes
 
@@ -413,13 +437,11 @@ deal reaches Demo" is not possible in v1. It waits for the platform's
    parameters the server sets itself (`response_type`, `client_id`,
    `redirect_uri`, `state`, `code_challenge`, `code_challenge_method`,
    `scope`, `login_hint`) are refused at startup.
-2. **A person calls a member tool.** The "A person" row of
-   extensions-tools.md §4, built:
-   `POST /v1/extensions/tools/:name/calls` (a person only, `write`), and
-   `GET …/calls/:id` to poll, bound to that person. The tool's optional
-   `action` declaration, the form and its three widgets (§9.1). The call
-   key is generated by the web app per form opening, so a double click
-   sends once.
+2. **Member tools in the agent chat, without approval.** A chat offers the
+   person's own `member` tools: `read` ones, and `send` ones when their role
+   allows writes. This amends [agent.md](agent.md) D9 and §8.1, which offer
+   only workspace `read` tools. The call key of §9.1. Approvals stay
+   deferred (agent.md §6.4).
 3. **Calendar copies on the server** (`sources/calendar.ts`, AGPL), like
    `sources/gmail.ts`: `POST /v1/extensions/:id/calendar/copies` (a batch of
    at most 50, live run only, fenced by the connection generation),
@@ -427,31 +449,37 @@ deal reaches Demo" is not possible in v1. It waits for the platform's
    `GET …/calendar/copies?meeting=` for the tools. The `calendar_copies`
    table and the recompute of §6.2. Provider-neutral names, so an Outlook
    extension can reuse it.
+4. **A routine's account owner.** A routine version that lists `member`
+   tools stores one account owner, by default its creator, with that
+   member's consent (§9.2). Its runs use the owner's connection, checked
+   when each tool job starts. This amends extensions-tools.md §4 and the
+   `member_account` refusal of routines.md, which allow member tools only
+   in manual runs. Gmail can use the same owner when it gains sending.
 
 ## 11. Delivery
 
-Three PRs:
+Two PRs:
 
 | PR | Contains |
 | --- | --- |
-| 1 | Sync: platform changes 1 and 3, the bundle's connect, disconnect and sync functions, the Meeting object and view, docs |
-| 2 | Scheduling from a form: the three tools, platform change 2, the web form and record actions |
-| 3 | The agent chat: member tools and approvals in a chat (agent.md §6.4), once approvals are built |
+| 1 | Sync: platform changes 1 and 3, the bundle's connect, disconnect and sync functions, the Meeting object, docs |
+| 2 | Scheduling: the four tools, platform changes 2 and 4, the builder's and approval screen's account owner text |
 
 Code lives where the other first-party bundles do:
 
 | Package | License | Gains |
 | --- | --- | --- |
 | `packages/runner` | MIT | The bundle: `google-calendar-contract.ts`, `google-calendar-provider.ts`, `google-calendar-oauth.ts`, `google-calendar.ts` |
-| `packages/extension` | MIT | `action` on tools, the new input formats |
-| `packages/server` | AGPL | `sources/calendar.ts`, the copies table, the tool call routes, the OAuth parameters |
-| `packages/web` | MIT | The tool form, record actions, the Connections tab text |
+| `packages/server` | AGPL | `sources/calendar.ts`, the copies table, the OAuth parameters, member tools in chat, a routine's account owner |
+| `packages/agent` | MIT | The chat's member tools and their call key |
+| `packages/web` | MIT | The Connections tab text, the account owner on the routine and approval screens |
 
-Generate the table's migration with `pnpm db:generate --name calendar_copies`.
+Generate the migrations with `pnpm db:generate --name calendar_copies` and,
+in PR 2, `--name routine_account_owner`.
 
 Hosted rollout, in this order:
 
-1. A server release with the new OAuth parameter and routes is live.
+1. A server release with the new OAuth parameter is live.
 2. Add the redirect URIs and the `calendar.events` scope to our Google
    client (§3.1).
 3. In retainer-cloud: add Calendar's entry to the OAuth clients variable,
@@ -494,16 +522,28 @@ Google's OAuth and Calendar endpoints, as the accounts tests do.
   the future bound appears within a day.
 - **Fields.** A person cannot edit a Meeting's fields or drag it in a
   calendar view.
-- **Create.** From Dana's record, a member schedules a meeting: Google gets
-  one event with `sendUpdates=all` and a Meet request, and the Meeting
-  appears at once, linked to Dana. A retried call creates no second event.
-  A Person without an email fails before Google is called.
+- **Busy.** The busy tool returns times and the calendar's time zone, with
+  no titles or guests, including personal events that never sync.
+- **Create from chat.** "Book 30 minutes with Dana next Tuesday at 3":
+  Google gets one event with `sendUpdates=all` and a Meet request, and the
+  Meeting appears at once, linked to Dana. A Person without an email fails
+  before Google is called.
+- **No double sends.** A crashed step resampled with the same arguments
+  creates no second event. The same request in a later message creates a
+  new one. A retried routine call creates no second event.
 - **Update and cancel.** The organizer can move and cancel; a guest gets
   `not_organizer`. A cancel retried after success succeeds.
-- **Whose account.** A call uses only the caller's connection. A member
-  without one sees **Connect Google Calendar**. A member removed from the
-  workspace, or whose connection was revoked, before the job starts is
-  refused. A routine cannot call these tools.
+- **Whose account in chat.** A call uses only the chatting person's
+  connection, whatever the arguments say. A person without a connection
+  gets no Calendar tools; a person whose role cannot write gets only the
+  busy tool. A member removed from the workspace, or whose connection was
+  revoked, before the job starts is refused.
+- **Routines.** A routine built by Dana sends from Dana's calendar. The
+  approval screen names her. An admin cannot approve a version that names
+  another member without that member's consent. A routine built by an API
+  key cannot list Calendar tools. When Dana disconnects or leaves, the next
+  run pauses the routine with `account_owner_unavailable`; another member
+  takes it over with their own calendar. A test run sends nothing.
 - **Hosted.** The bundle loads in the hosted catalog with the OAuth client
   set, and a live connect, sync and create pass on retainer.tamloot.cc.
 
@@ -513,12 +553,9 @@ Google's OAuth and Calendar endpoints, as the accounts tests do.
    "last contacted" for people who don't use Granola or Tamloot, but it
    would show twice for those who do. Recommendation: not in v1; let
    last-contact read Meetings later instead.
-2. **The agent chat in this release?** Scheduling by chat needs the
-   approvals of agent.md §6.4, which are not built. Recommendation: ship
-   PRs 1 and 2, then build approvals with PR 3.
-3. **Skip private events?** Recommendation: no, the member chose to share
+2. **Skip private events?** Recommendation: no, the member chose to share
    (basics only).
-4. **More than the primary calendar?** Recommendation: later, with a
+3. **More than the primary calendar?** Recommendation: later, with a
    calendar picker on the connection, when someone asks.
 
 ## 14. Check these first
@@ -536,7 +573,8 @@ Google's OAuth and Calendar endpoints, as the accounts tests do.
 
 Other calendars, Outlook and CalDAV, push notifications, finding a time
 across several members' calendars (free/busy), replying to invitations,
-attachments, each guest's reply status, routines that schedule, and
+attachments, each guest's reply status, approvals before sending (agent.md
+§6.4), a scheduling form, connected MCP agents calling the tools, and
 creating People from meeting guests.
 
 ## References
