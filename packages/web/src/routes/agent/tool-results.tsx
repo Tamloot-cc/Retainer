@@ -87,6 +87,7 @@ export function ToolResultCards({
       {card.type === 'build' ? (
         <BuildPreview
           draftId={card.draftId}
+          feature={card.feature}
           title={card.title}
           chatId={chatId}
           historical={latest[card.feature] !== card.draftId}

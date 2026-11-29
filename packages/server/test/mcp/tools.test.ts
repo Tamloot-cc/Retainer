@@ -396,6 +396,16 @@ describe('the discover_schema guide', () => {
     },
   );
 
+  it('explains both the prepared dashboard and legacy fenced edit workflows', async () => {
+    const { body } = await agent.call<string>('get_guide', { name: 'dashboards' });
+    expect(body).toContain('For prepare_build, always send a name and the complete OpenUI program');
+    expect(body).toContain(
+      'Without prepare_build, call check_dashboard on the complete merged program',
+    );
+    expect(body).toContain('Put dashboard code in an openui-lang fenced block');
+    expect(body).toContain('For an edit, include only changed and new statements');
+  });
+
   it('rejects an unknown guide and lists the known ones', async () => {
     const res = await agent.call('get_guide', { name: 'import_data' });
     expect(res.isError).toBe(true);

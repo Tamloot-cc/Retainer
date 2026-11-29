@@ -486,7 +486,8 @@ Interactive builds now use the [shared feature builder](feature-builds.md).
 The agent prepares a draft from a checked source and any attached dry run.
 The person proposes a new routine or version in Retainer, and an admin reviews
 it on the Routines page. Existing MCP automation may submit a proposal
-directly with `propose_routine`.
+directly with `propose_routine`. Both paths require a passing type-check for the
+current workspace types whose result is less than seven days old.
 
 Amended by [routines-in-chat.md](routines-in-chat.md) (2026-11-28): the
 built-in builder below is replaced by the workspace agent in the web app's

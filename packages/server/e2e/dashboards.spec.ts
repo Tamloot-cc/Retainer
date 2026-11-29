@@ -191,13 +191,13 @@ test.describe('saved dashboards', () => {
     retainer,
   }) => {
     const key = retainer.keys.user;
-    const chat = await retainer.request('/agent/chats', { client: 'web' }, key);
+    const chatId = await retainer.createLegacyChat(key);
     const selected = await retainer.request(
       '/dashboards',
       {
         name: 'Company snapshot',
         program,
-        chatId: chat.id,
+        chatId,
       },
       key,
     );
@@ -207,7 +207,7 @@ test.describe('saved dashboards', () => {
       {
         name: 'Latest snapshot',
         program: otherProgram,
-        chatId: chat.id,
+        chatId,
       },
       key,
     );
@@ -218,9 +218,17 @@ test.describe('saved dashboards', () => {
     );
     await signIn(page, retainer.url, key);
     await page.goto(`${retainer.url}/app/dashboards/${selected.id}`);
+    await page.getByRole('link', { name: 'Source chat' }).click();
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === `/app/chat/${chatId}` &&
+        url.searchParams.get('dashboard') === selected.id &&
+        url.searchParams.get('dashboardRevision') === selected.updatedAt,
+    );
+    await page.goBack();
     await page.getByRole('button', { name: 'Edit with the agent' }).click();
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
-    expect(new URL(page.url()).pathname).not.toBe(`/app/chat/${chat.id}`);
+    expect(new URL(page.url()).pathname).not.toBe(`/app/chat/${chatId}`);
     await page.getByRole('button', { name: 'Update “Company snapshot”' }).click();
     await expect(page.getByRole('link', { name: 'Open dashboard' })).toHaveAttribute(
       'href',

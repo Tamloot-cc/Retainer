@@ -682,10 +682,14 @@ export class FeatureBuilds {
           });
         const input = viewBuildSettings(view.preview);
         saved = target
-          ? await updateViewInTransaction(tx, schema, caller, target.id, {
-              ...input,
-              expectedUpdatedAt: target.expectedUpdatedAt,
-            })
+          ? await updateViewInTransaction(
+              tx,
+              schema,
+              caller,
+              target.id,
+              { ...input, expectedUpdatedAt: target.expectedUpdatedAt },
+              build,
+            )
           : await createViewInTransaction(tx, caller, view.preview.object, {
               ...input,
               visibility: 'private',

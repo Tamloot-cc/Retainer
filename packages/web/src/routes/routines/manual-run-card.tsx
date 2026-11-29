@@ -6,9 +6,25 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 
+function acknowledgedRuns(key: string): string[] | undefined {
+  try {
+    const stored: unknown = JSON.parse(window.sessionStorage.getItem(key) ?? 'null');
+    if (Array.isArray(stored) && stored.length > 0 && stored.every((id) => typeof id === 'string'))
+      return stored;
+  } catch {
+    // Storage can be unavailable in this browser.
+  }
+}
+
 export function ManualRunCard({ action }: { action: PreparedRoutineRun }) {
   const { session } = useWorkspace();
   const heading = useId();
+  const receiptKey = `retainer:run:${JSON.stringify([
+    session.workspace.id,
+    session.actor.type,
+    session.actor.id,
+    action.actionId,
+  ])}`;
   const deadline = Date.parse(action.expiresAt);
   const [expired, setExpired] = useState(() => deadline <= Date.now());
   useEffect(() => {
@@ -25,11 +41,18 @@ export function ManualRunCard({ action }: { action: PreparedRoutineRun }) {
           actionId: action.actionId,
         },
       ),
+    onSuccess: ({ runs }) => {
+      try {
+        window.sessionStorage.setItem(receiptKey, JSON.stringify(runs));
+      } catch {
+        // The mutation still shows the receipt when storage is unavailable.
+      }
+    },
   });
   const stale =
     run.error instanceof RetainerApiError && run.error.code === 'routine_version_changed';
   const canRun = canMutate(session) && session.actor.type === 'user';
-  const runs = run.data?.runs;
+  const runs = run.data?.runs ?? acknowledgedRuns(receiptKey);
   return (
     <DraftCard
       notice={run.error && <Notice error>{run.error.message}</Notice>}

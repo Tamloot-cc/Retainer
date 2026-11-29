@@ -182,7 +182,11 @@ function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
           </Button>
           {dashboard.chatId && (
             <Button asChild variant="outline" size="small">
-              <Link to="/chat/$id" params={{ id: dashboard.chatId }}>
+              <Link
+                to="/chat/$id"
+                params={{ id: dashboard.chatId }}
+                search={{ dashboard: dashboard.id, dashboardRevision: dashboard.updatedAt }}
+              >
                 Source chat
               </Link>
             </Button>

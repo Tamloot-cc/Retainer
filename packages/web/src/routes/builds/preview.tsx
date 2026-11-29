@@ -111,11 +111,13 @@ function KeptBuild({
 
 export function BuildPreview({
   draftId,
+  feature,
   title,
   chatId,
   historical = false,
 }: {
   draftId: string;
+  feature?: FeatureBuildKind;
   title?: string;
   chatId?: string;
   historical?: boolean;
@@ -124,13 +126,23 @@ export function BuildPreview({
   const client = useQueryClient();
   const heading = useId();
   const [opened, setOpened] = useState(false);
-  const enabled = !historical || opened;
+  const enabled = !historical || feature === 'routine' || opened;
   const queryKey = [session.workspace.id, 'build', draftId];
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => api.featureBuild(draftId, signal),
     enabled,
     retry: false,
+    refetchInterval: ({ state: { data, error } }) => {
+      const preview = data?.routine?.checked.preview;
+      return !historical &&
+        !error &&
+        data?.status === 'pending' &&
+        preview?.available &&
+        !preview.done
+        ? 2_000
+        : false;
+    },
   });
   const keep = useMutation({
     mutationFn: (action: FeatureBuildAction) => api.keepFeatureBuild(draftId, action),

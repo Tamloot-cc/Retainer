@@ -340,6 +340,7 @@ export const test = base.extend<
       restrictReads: (active: boolean) => void;
       createLegacyChat: (key: string) => Promise<string>;
       passRoutineCheck: (jobId: string) => Promise<void>;
+      finishRoutinePreview: (previewId: string) => Promise<void>;
       request: (path: string, body?: unknown, key?: string, method?: string) => Promise<any>;
       /** Runs the consolidator once, which suggests merges. */
       consolidate: () => Promise<unknown>;
@@ -1036,6 +1037,10 @@ export const test = base.extend<
           await owner`update routine_runs set status = 'succeeded', finished_at = clock_timestamp(),
             output = jsonb_build_object('valid', true, 'typesFingerprint', input->>'typesFingerprint')
             where id = ${jobId} and mode = 'check'`;
+        },
+        finishRoutinePreview: async (previewId) => {
+          await owner`update routine_runs set status = 'succeeded', finished_at = clock_timestamp()
+            where preview_id = ${previewId} and mode = 'dry'`;
         },
         consolidate: () => consolidateWorkspace(sql, workspace.id),
         sourceEvidence,

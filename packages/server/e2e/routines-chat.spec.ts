@@ -467,7 +467,13 @@ test.describe('prepared routines', () => {
       expectedVersionId: versionId,
     });
     expect(response.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
-    await expect(page.getByRole('link', { name: 'Open run' })).toBeVisible();
+    const runLink = page.getByRole('link', { name: 'Open run', exact: true });
+    await expect(runLink).toBeVisible();
+    const runHref = await runLink.getAttribute('href');
+    if (!runHref) throw new Error('The run link has no destination');
+    await page.reload();
+    await expect(runLink).toHaveAttribute('href', runHref);
+    await expect(run).toHaveCount(0);
     expect((await retainer.request(`/routines/${routineId}`, undefined, key)).runs).toHaveLength(1);
   });
   test('refines and proposes an MCP routine on the shared review page', async ({
@@ -526,7 +532,11 @@ test.describe('prepared routines', () => {
       await page.goto(`${retainer.url}${revised.previewPath}`);
       await submitKey(page, retainer.keys.user);
       await expect(page.getByRole('heading', { name: 'Review the chosen company' })).toBeVisible();
-      await expect(page.getByRole('region', { name: 'Dry run', exact: true })).toBeVisible();
+      const dryRun = page.getByRole('region', { name: 'Dry run', exact: true });
+      await expect(dryRun.getByText('Still running…')).toBeVisible();
+      await retainer.finishRoutinePreview(preview.previewId);
+      await expect(dryRun.getByText('Done', { exact: true })).toBeVisible();
+      await expect(dryRun.getByText('Still running…')).toHaveCount(0);
       await page.reload();
       await page.getByRole('button', { name: 'Propose', exact: true }).click();
       await expect(page.getByRole('link', { name: 'Review and approve' })).toBeVisible();

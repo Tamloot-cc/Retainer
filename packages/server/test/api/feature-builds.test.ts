@@ -70,6 +70,26 @@ const view = (name: string) => ({
   definition: { name, object: 'deal', kind: 'table', filter: { stage: 'won' } },
 });
 
+async function pinnedChat() {
+  const chat = (await app.request('/v1/agent/chats', { key: keys.writer, body: { client: 'web' } }))
+    .body;
+  const token = (
+    await app.request(`/v1/agent/chats/${chat.id}/token`, { key: keys.writer, method: 'POST' })
+  ).body;
+  const claim = (
+    await app.request(`/v1/agent/runtime/sessions/${chat.id}/claim`, {
+      key: RUNTIME_SECRET,
+      body: { streamToken: token.token },
+    })
+  ).body;
+  const call = (tool: string, input = {}) =>
+    app.request(`/v1/agent/runtime/sessions/${chat.id}/tools/${tool}`, {
+      key: claim.turnToken,
+      body: { toolCallId: randomUUID(), input },
+    });
+  return { chat, claim, call };
+}
+
 it('prepares through HTTP MCP and keeps privately with a separate browser key', async () => {
   const agent = await app.mcpClient(keys.agent);
   try {
@@ -155,22 +175,7 @@ it('prepares through the pinned web chat and refuses stale updates without settl
       body: dashboard('Original').definition,
     })
   ).body;
-  const chat = (await app.request('/v1/agent/chats', { key: keys.writer, body: { client: 'web' } }))
-    .body;
-  const token = (
-    await app.request(`/v1/agent/chats/${chat.id}/token`, { key: keys.writer, method: 'POST' })
-  ).body;
-  const claim = (
-    await app.request(`/v1/agent/runtime/sessions/${chat.id}/claim`, {
-      key: RUNTIME_SECRET,
-      body: { streamToken: token.token },
-    })
-  ).body;
-  const call = (tool: string, input = {}) =>
-    app.request(`/v1/agent/runtime/sessions/${chat.id}/tools/${tool}`, {
-      key: claim.turnToken,
-      body: { toolCallId: randomUUID(), input },
-    });
+  const { chat, claim, call } = await pinnedChat();
   expect(claim.addedParts[0]).toContain('prepare_build');
   expect((await call('get_dashboard', { id: saved.id })).body).toMatchObject({
     ok: true,
@@ -201,6 +206,62 @@ it('prepares through the pinned web chat and refuses stale updates without settl
       .status,
   ).toBe(204);
   expect((await writer.review(draft.draftId)).status).toBe(404);
+});
+
+it('records a chat view update and settles competing Keep actions with one write', async () => {
+  const writer = await browser('writer');
+  const { chat, call } = await pinnedChat();
+  const saved = await app.request('/v1/objects/deal/views', {
+    key: keys.writer,
+    body: { name: 'Before update', kind: 'table', visibility: 'private' },
+  });
+  expect(saved.status).toBe(201);
+  const id = saved.body.id;
+  async function prepare(name: string, expectedUpdatedAt: string) {
+    const result = await call('prepare_build', {
+      ...view(name),
+      target: { id, expectedUpdatedAt },
+    });
+    expect(result.body.output).toMatchObject({ ok: true });
+    return result.body.output.draftId;
+  }
+  const activity = () =>
+    db.owner`select event_key, target_id from feature_activity
+      where chat_id = ${chat.id} and feature = 'view' and event = 'keep'`;
+
+  const first = await prepare('Updated view', saved.body.updatedAt);
+  const updated = await writer.keep(first, 'update');
+  expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+  expect(updated.body.savedId).toBe(id);
+  expect(await activity()).toEqual([{ event_key: `${chat.id}:${first}:0:0`, target_id: id }]);
+
+  const next = await prepare('Competing edit', updated.body.revision);
+  const responses = await Promise.all([
+    writer.keep(next, 'update'),
+    writer.keep(next, 'save_as_new'),
+  ]);
+  expect(responses.map(({ status }) => status).sort()).toEqual([200, 409]);
+  const winner = responses.find(({ status }) => status === 200)?.body;
+  const conflict = responses.find(({ status }) => status === 409)?.body;
+  expect(conflict.error).toMatchObject({ code: 'build_kept', details: { receipt: winner } });
+  expect((await writer.keep(next, winner.action)).body).toEqual(winner);
+  const rows =
+    await db.owner`select id, name from views where id = ${id} or name = 'Competing edit'`;
+  expect(rows).toEqual(
+    winner.action === 'update'
+      ? [{ id, name: 'Competing edit' }]
+      : expect.arrayContaining([
+          { id, name: 'Updated view' },
+          { id: winner.savedId, name: 'Competing edit' },
+        ]),
+  );
+  expect(rows).toHaveLength(winner.action === 'update' ? 1 : 2);
+  expect(await activity()).toEqual(
+    expect.arrayContaining([
+      { event_key: `${chat.id}:${first}:0:0`, target_id: id },
+      { event_key: `${chat.id}:${next}:0:0`, target_id: winner.savedId },
+    ]),
+  );
 });
 
 it('removes expired standalone definitions and keeps the series while its newer revision is live', async () => {
