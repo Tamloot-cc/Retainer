@@ -45,17 +45,9 @@ jobs:
             ## Phase 1 — Understand
 
             - `gh pr view ${{ github.event.pull_request.number }}` for the title/description/intent.
-            - Save `gh pr diff ${{ github.event.pull_request.number }}` to a temporary file.
-              Use `gh pr diff ${{ github.event.pull_request.number }} --name-only` as the index
-              and inspect the saved diff in batches of related paths.
+            - `gh pr diff ${{ github.event.pull_request.number }}` for the full diff.
             - For each modified file, read enough surrounding code (not just the hunk) to
-              understand how the changed lines are actually called and used. Batch context
-              reads for related paths in the same tool call to leave turns for verification
-              and the final verdict.
-            - Review generated migration metadata alongside the source schema and migration SQL.
-              Compare generated JSON snapshots structurally with their predecessors, inspecting
-              the changed tables, constraints, indexes and policies rather than re-reading
-              the unchanged definitions repeated in each snapshot.
+              understand how the changed lines are actually called and used.
             - Read the root `CLAUDE.md` and any `CLAUDE.md` in the directories the PR touches.
               Treat these as the project's rules. (CLAUDE.md is guidance written for authoring
               code, so not every line is a review rule — only flag clear, explicit violations.)
