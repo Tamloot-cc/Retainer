@@ -9,8 +9,10 @@ Updated 2026-11-28: each feature page's **New** button opens a chat that
 explains the steps and offers one suggestion prompt (§5.2). Shipped.
 
 [Building with agents](feature-builds.md) proposes a shared successor to the
-build flow below. It covers the same web chat experience and adds MCP as a
-second entry point.
+build flow below. It would supersede the web-only scope (§2), the check, card,
+and keep handoffs for new builds (§§3–5.1), and the deferred MCP design (§6).
+The New starters and suggestions (§5.2) carry forward. This document describes
+the shipped web behavior until the proposal is adopted and implemented.
 
 ## 1. The pattern
 
