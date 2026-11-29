@@ -76,7 +76,6 @@ it('issues distinct CLI grants and fences their audiences and lifecycle', async 
   expect(firstClaims.cli_login).not.toBe(decodeJwt(second.access_token).cli_login);
   expect((await t.request('/account')).status).toBe(200);
   expect((await t.request('/v1/schema')).status).toBe(200);
-  expect((await t.request('/v1/records/me/forget', 'POST', {})).status).toBe(403);
   expect((await t.request('/account/auth/get-session')).status).toBe(403);
   expect((await t.request('/mcp', 'POST', {})).ok).toBe(false);
   const headers = { authorization: `Bearer ${t.login.access_token}` };
@@ -415,7 +414,6 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', `/account/passkeys/${id}/remove`],
     ['POST', `/account/cli/approvals/${id}/decide`],
     ['POST', `/v1/records/${id}/merge`],
-    ['POST', `/v1/records/${id}/forget`],
     ['POST', '/v1/events/move'],
     ['POST', '/v1/schema/changes'],
     ['POST', '/v1/objects/company/records'],

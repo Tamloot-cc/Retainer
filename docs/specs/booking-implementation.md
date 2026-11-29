@@ -99,8 +99,8 @@ standalone release with one tool.
    write path refuses any other writer, and `schema-engine/present.ts` marks
    the field `readOnly`, which already disables editing and calendar drag.
    Merge (`records/merge.ts`) and delete (`records/write.ts`) of a record whose
-   unique field is installation-owned are allowed only to that installation;
-   admin `forget` still works. Amend `ARCHITECTURE.md` write rules and
+   unique field is installation-owned are allowed only to that installation.
+   Amend `ARCHITECTURE.md` write rules and
    extensions.md.
 7. **Sidebar link and sign-in.** A `sidebarLink` in the manifest, rendered in
    `packages/web/src/ui/shell.tsx` for members of workspaces where the

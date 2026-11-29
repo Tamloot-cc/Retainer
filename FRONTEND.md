@@ -1,7 +1,7 @@
 # Retainer web app
 
 Status: implemented, including record creation, deletion, merges and suggested
-merges, `forget` and global
+merges and global
 search, plus saved views with table, board and calendar layouts (5.3b), and
 the Records and Activity split: event type lists, the activity feed,
 comments and developer view
@@ -149,7 +149,6 @@ which actors the REST and MCP APIs allow to edit or retract data.
 | Create, delete and merge records; dismiss merge suggestions            | `write` and a `user` actor        |
 | Approve or reject schema changes                                       | `admin` and a `user` actor        |
 | Apply a template                                                       | `schema:write` and a `user` actor |
-| Erase a record for privacy (`forget`)                                  | `admin` and a `user` actor        |
 
 A key with a non-`user` actor can sign in read-only, with a banner saying
 why actions are missing.
@@ -366,7 +365,7 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   `POST /v1/objects/:object/records` with an `Idempotency-Key` that lives as
   long as the form, so a retry after a lost response cannot create a second
   record. Server errors land on their field: `422 invalid_values` per field,
-  and a `409 unique_conflict` or `409 suppressed` on the field it names, with
+  and a `409 unique_conflict` on the field it names, with
   a link to the record that holds a conflicting value. The new record opens
   in the side sheet.
 - **Event type lists** use the same grid with event defaults. They sort by
@@ -634,12 +633,6 @@ dismissed.
   (`GET /v1/records/:id/delete-impact`, which follows cascading relations
   at any depth with the same traversal as the delete), and enables its
   button once that count is in. The report counts what the server deleted.
-- **Erase for privacy…** (`admin`) runs `forget` (ARCHITECTURE.md 2.1). The
-  dialog lists what is erased and that emails and phones are blocked from
-  coming back, and enables its button only once the person types the
-  record's label (or "erase" when it has none). The report gives the
-  server's counts and links the review candidates' records and events
-  (labels fetched for the first ten of each), and counts candidate facts.
 
 ### 5.5 Search — `⌘K`
 
@@ -656,7 +649,7 @@ select and it is set) and source beside it, time, title, summary, the
 type's other fields, participants (matched and unmatched with the reason),
 the records it is about (by label, each a link), and everything that cites
 it: field assertions and facts (9.1). The UI calls `channel` **Source**
-everywhere. A source or external ID erased for privacy says so.
+everywhere.
 Participants and `about` records can be added and removed (a person only).
 Delete (`DELETE /v1/events/:id`) shows the server's counts afterwards:
 retracted assertions, recomputed records and hidden facts. An event opened
@@ -1153,7 +1146,7 @@ Same rules as `ARCHITECTURE.md` section 11: a real database, never a mock.
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Unit       | Field modules: every type round-trips through its shared schema; money to micros; registry completeness; list URL state, columns, paging and footer totals; event list columns; feed filters in the URL, its query and day grouping; comment permissions, order and drafts; which tabs a record has and their counts; the developer view switch; saved views over the URL, board columns and calendar days; schema page descriptions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Vitest                                                                                                                           |
 | Component  | Displays and inputs per type, composite list editing, the inline property editor, Escape order and outside clicks in the side sheet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Vitest and Testing Library                                                                                                       |
-| End to end | Sign in; review accept, reject, bulk and keyboard; schema approval; inline and stale record edits; list sort, filters, columns and side sheet; list selection with bulk delete and merge, column totals and editing in the grid; saving a board view with column totals, moving a card and a calendar record from the keyboard, and saving or resetting a view's unsaved filter; ⌘K search across objects, events and facts; record creation and its field errors; delete with cascade warning; suggested and manual merges; erase for privacy; deleting an event; read-only keys; session replacement; the Records and Activity sidebar groups and event list explanations; activity feed filters; commenting on a company and on a conversation with a retried post, editing and deleting; an agent refused; event page tabs; an `about` link to an event refused; long text and still tabs in the sheet; developer view | Playwright against the real server and Postgres, a fresh database per test, seeded through the REST API with agent and user keys |
+| End to end | Sign in; review accept, reject, bulk and keyboard; schema approval; inline and stale record edits; list sort, filters, columns and side sheet; list selection with bulk delete and merge, column totals and editing in the grid; saving a board view with column totals, moving a card and a calendar record from the keyboard, and saving or resetting a view's unsaved filter; ⌘K search across objects, events and facts; record creation and its field errors; delete with cascade warning; suggested and manual merges; deleting an event;                    read-only keys; session replacement; the Records and Activity sidebar groups and event list explanations; activity feed filters; commenting on a company and on a conversation with a retried post, editing and deleting; an agent refused; event page tabs; an `about` link to an event refused; long text and still tabs in the sheet; developer view | Playwright against the real server and Postgres, a fresh database per test, seeded through the REST API with agent and user keys |
 
 Add coverage for inboxes larger than one page (including decisions between
 page loads), accurate totals and off-page review links; acceptance that leaves

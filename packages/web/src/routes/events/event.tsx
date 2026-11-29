@@ -97,7 +97,7 @@ export function EventPage() {
       }
       description={[
         type?.labelSingular ?? r.object,
-        e.channel ? `Source: ${e.channel}` : 'Source erased',
+        e.channel ? `Source: ${e.channel}` : null,
         new Date(e.occurredAt).toLocaleString(),
       ]
         .filter(Boolean)

@@ -2,7 +2,9 @@
 
 Status: **implemented** November 6, 2026. Open questions (7) remain open.
 What was decided beyond or differently from the text below, and why, is in
-section 10.
+section 10. `forget` was removed on November 29, 2026
+([remove-forget.md](remove-forget.md)); its mentions in sections 6 and 10
+are history.
 
 This spec amends the [conversations and Activity spec](conversations-and-activity.md)
 (D1, D7, 4.1, 5.4), the [merged schema, events and history spec](schema-events-and-history.md)
@@ -140,10 +142,6 @@ every workspace table. Comments sit outside the evidence model:
 - **Delete:** deleting a record hides its comments with it.
 - **Merge:** a merge moves the loser's comments to the survivor and keeps their
   authors and times.
-- **`forget`:** hard-deletes the comments on every record it erases.
-  - Comments on other records that mention the person by name are not found
-    automatically. This is the same limit `forget` has for free text in values.
-  - `forget` reports how many comments it removed.
 
 **Agents (C3):**
 
@@ -319,8 +317,7 @@ Phase 5 ships with or after phase 2, so people never lose their place to write.
   and gets 403 when it writes one.
 - A comment never appears in the Activity feed, the events query, a
   timeline or a fact's sources.
-- Merging two records keeps both records' comments on the survivor, and
-  `forget` removes the comments on erased records.
+- Merging two records keeps both records' comments on the survivor.
 - `log_event` with an event in `about` returns 422 `invalid_link`. Existing
   links to events still read and can be removed.
 - A new workspace has no `note` type. An existing workspace keeps its notes

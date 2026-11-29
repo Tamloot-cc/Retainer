@@ -6,7 +6,7 @@ import {
 } from '@retainer/extension';
 import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
 import type { Sql } from '../db/client.js';
-import { jsonValue, lockPrivacyShared, lockSchemaExclusive, type Tx } from '../db/tx.js';
+import { jsonValue, lockSchemaExclusive, type Tx } from '../db/tx.js';
 import { presentBindingPlan, type StoredBindingPlan } from '../extension-runtime/bindings.js';
 import { resolveBindingPlan } from '../extensions/bindings.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
@@ -314,7 +314,6 @@ export async function migrateExtensionBindings(
         continue;
       }
       if (!reportOnly) {
-        await lockPrivacyShared(tx, row.workspace_id);
         await lockSchemaExclusive(tx, row.workspace_id);
       }
       const { manifest } = release;

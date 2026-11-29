@@ -10,7 +10,6 @@ import {
   type WorkspaceRole,
 } from '@retainer/shared';
 import { type ApiKeyListing, type CreatedApiKey, createApiKey } from '../auth/keys.js';
-import { CLI_VIA } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { RUNTIME_ROLE } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
@@ -495,8 +494,8 @@ export async function removeFromWorkspace(
     // Apps they connected here stop working too, and stay disconnected if
     // they are added back (4.5).
     await endGrants(tx, tx`oc.user_id = ${userId} and oc.reference_id = ${workspace.id}`);
-    // Their personal memory here goes with them (personal memory spec 4.6).
-    await endLostMemberships(tx, [{ workspaceId: workspace.id, userId }], personActor(person));
+    // Their access here ends; their personal memory stays private to them (4.6).
+    await endLostMemberships(tx, [{ workspaceId: workspace.id, userId }]);
   });
 }
 
@@ -746,9 +745,9 @@ export async function setOrganizationRole(
     await tx`
       update organization_members set role = ${role}
       where organization_id = ${organizationId} and user_id = ${userId}`;
-    // A member keeps only the workspaces they have a role in: their personal
-    // memory in the others goes (personal memory spec 4.6).
-    await endLostMemberships(tx, before, personActor(person));
+    // A member keeps only the workspaces they have a role in: their access
+    // to the others ends (personal memory spec 4.6).
+    await endLostMemberships(tx, before);
   });
 }
 
@@ -788,16 +787,10 @@ export async function removeFromOrganization(
       tx`oc.user_id = ${userId} and oc.reference_id in
         (select id from workspaces where organization_id = ${organizationId})`,
     );
-    // Their personal memory in every workspace of it goes (personal memory 4.6).
-    await endLostMemberships(tx, before, personActor(person));
+    // Their access to every workspace of it ends (personal memory 4.6).
+    await endLostMemberships(tx, before);
   });
 }
-
-const personActor = (person: Person) => ({
-  type: 'user' as const,
-  id: person.id,
-  ...(person.cli ? { name: person.name, via: CLI_VIA } : {}),
-});
 
 // ---------------------------------------------------------------------------
 // Invitations (4.5): a link to copy; Retainer sends no email

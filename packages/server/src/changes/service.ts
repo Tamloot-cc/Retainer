@@ -14,7 +14,8 @@ export type ChangeRow = {
   /** Null only for a schema-level change. */
   record_id: string | null;
   object_type_id: string;
-  operation: ChangeOperation;
+  /** `forget` only on changes written before its removal, until their migration. */
+  operation: ChangeOperation | 'forget';
   field_keys: string[];
   related_record_ids: string[];
   origin_installation_id: string | null;
@@ -178,7 +179,7 @@ export class Changes {
             .sort();
           return { ...item, changedKeys };
         },
-        { privacy: true, schema: true },
+        { schema: true },
       );
       if (owned) return owned;
     }
@@ -205,7 +206,7 @@ export class Changes {
         const head = await readHead(tx, caller.workspaceId, input.after);
         return this.page(tx, schema, caller.workspaceId, head, limit);
       },
-      { privacy: true, schema: true },
+      { schema: true },
     );
   }
 }

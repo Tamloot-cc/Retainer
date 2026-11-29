@@ -82,7 +82,7 @@ cannot be undone, so when unsure, decide first.
 
 In that design the browser reaches the database through a generated API, and
 RLS with a signed token is the main access check. Retainer's rules cannot live
-there: deriving `records.data` from assertions, the schema engine, `forget`
+there: deriving `records.data` from assertions, the schema engine, write
 locking, identifier claims and idempotency all need server code. Agents need
 MCP, and self-hosters need plain Postgres.
 
@@ -121,7 +121,7 @@ rules and answering "can X do Y?". For Retainer:
   that. SpiceDB's Postgres connector is marked experimental, and it runs
   aggregates and sorting on the client.
 - **Two stores can disagree.** A record and its access rule cannot commit in one
-  transaction, and `forget` would have to clean both.
+  transaction, and deletes would have to clean both.
 - **It breaks deployment promises.** Self-hosters would run a second server. A
   managed service would need internet from functions that have none, and would
   hold access data outside the AWS account. The open-source product cannot depend
@@ -250,7 +250,7 @@ Workspace roles are bundles of the existing scopes. Routes keep calling
 | -------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `viewer`       | `read`                                   | Can see everything in this workspace                                                         |
 | `editor`       | `read`, `write`                          | Can also add and change records, comment and review                                          |
-| `admin`        | `read`, `write`, `schema:write`, `admin` | Can also change the workspace's structure, erase personal data, and manage people and agents |
+| `admin`        | `read`, `write`, `schema:write`, `admin` | Can also change the workspace's structure, and manage people and agents                      |
 
 Organization roles:
 
@@ -273,7 +273,7 @@ The full table of what each kind of caller can do:
 | Review assertions and merges          |        | Yes    | Yes   | Never               |
 | Non-destructive schema changes        |        |        | Yes   | With `schema:write` |
 | Destructive schema changes            |        |        | Yes   | Propose only        |
-| `forget`, moving events               |        |        | Yes   | Never               |
+| Moving events                         |        |        | Yes   | Never               |
 | Manage API keys and workspace members |        |        | Yes   | Never               |
 
 The human-only rules (`requireUser`, `canApproveDestructive`, the comment rule)
@@ -990,7 +990,7 @@ deployed install after each Better Auth upgrade that touches OAuth.
    so a person cannot edit comments written under the old one. _Decided November 8,
    2026: no mapping._ It would only serve backward compatibility.
 5. **Departed people's names** stay on past writes through the stored actor.
-   `forget` covers records, not actors. _Decided November 9, 2026: keep them._ A
+   Deletes cover records, not actors. _Decided November 9, 2026: keep them._ A
    workspace's history is its audit trail, so a person who leaves stays named on
    what they and the apps they connected wrote. Nothing erases a member's name
    from past writes. Set aside: an admin action that replaces the name with

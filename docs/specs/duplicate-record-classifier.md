@@ -294,8 +294,8 @@ closure caused by deletion/merge. Stale pending suggestions disappear until
 revalidated; their old explanations must not accompany new record values.
 
 Expose the decision and evidence consistently in REST/SDK review responses and
-the web UI. Validate evidence under current access rules on read. Source deletion,
-privacy erasure and workspace deletion must remove/invalidate affected evidence,
+the web UI. Validate evidence under current access rules on read. Source deletion
+and workspace deletion must remove/invalidate affected evidence,
 cached assessments and explanations. Treat text inside records as data, never
 as classifier instructions; omit payloads and credentials from operational logs.
 

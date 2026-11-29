@@ -107,7 +107,7 @@ the workspace or organization the action is in.
 | Create an API key                                                         |           |          | Yes             |
 | Approve a routine version                                                 |           |          | In the web app  |
 | Install, upgrade or configure an extension                                |           |          | In the web app  |
-| Delete an organization; enable an extension; archive a routine; `forget`; move events | | | Web app only |
+| Delete an organization; enable an extension; archive a routine; move events | | | Web app only |
 
 "Logged in" means reading only: a CLI token never has `write` or
 `schema:write`. Proposing schema changes and routines, previewing extensions
@@ -397,8 +397,8 @@ Some actions need the person's own click even when the person is present:
   version, which then runs as an agent indefinitely; installing, upgrading or
   configuring an extension, which grants it access.
 
-Deleting an organization, enabling an extension, archiving a routine,
-`forget` and moving events stay in the web app (and, for moving events, MCP
+Deleting an organization, enabling an extension, archiving a routine
+and moving events stay in the web app (and, for moving events, MCP
 as today); the CLI has no command for them.
 
 There are two kinds.
@@ -683,7 +683,7 @@ passkeys or deletes the person's account, the browser's decide endpoint,
 `POST /v1/records/:id/merge`,
 routine version approval, the extension commit routes (`POST /v1/extensions`,
 `…/:id/upgrade`, `…/:id/configure`, `…/:id/access`, `…/:id/turn-on`,
-`…/:id/enable`), routine `archive`, `forget`, event moves, and every `/v1`
+`…/:id/enable`), routine `archive`, event moves, and every `/v1`
 write not in the decision table.
 
 This list is the riskiest part of the change, so §11 tests every kind of

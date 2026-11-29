@@ -459,8 +459,7 @@ read access, shows the API's error in the tile.
 ### 6.5 Deletion and privacy
 
 Deleting a dashboard removes its row. Deleting a chat clears `chat_id` on
-dashboards saved from it, through the foreign key. A program holds no record values (§5.1), so
-erasing a person (`forget`) has nothing to remove from dashboards. A title
+dashboards saved from it, through the foreign key. A program holds no record values (§5.1). A title
 the agent wrote may name a company or a person, as a view's name may, and is
 left as it is.
 

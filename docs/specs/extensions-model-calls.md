@@ -291,8 +291,7 @@ The extension handles them, for example by throwing `RetryLater` on a 429.
 
 - The proxy never logs request or response bodies, and neither do handlers:
   the run list shows codes only, as today.
-- Nothing the model saw is stored in Retainer, so erasure has nothing new to
-  remove. `ai_usage` holds no content.
+- Nothing the model saw is stored in Retainer. `ai_usage` holds no content.
 
 ### 3.4 Usage
 

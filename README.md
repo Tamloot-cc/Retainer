@@ -43,10 +43,6 @@ docker compose -f docker/compose.yml exec retainer retainer-ops key create --wor
 
 Send the key as `Authorization: Bearer <key>` to the REST API under `/v1`.
 
-To erase a person on request (`POST /v1/records/:id/forget`), set
-`RETAINER_SUPPRESSION_KEY` to a long random secret (at least 32 characters)
-and keep it stable: erased emails and phones are stored only as an HMAC under
-this key, so a new key lets them back in. `openssl rand -hex 32` makes one.
 The consolidator runs per workspace every `RETAINER_CONSOLIDATE_INTERVAL_MINUTES`
 (default 60).
 
@@ -71,8 +67,7 @@ the browser Origin to this configured value; forwarded headers are not trusted.
 The setting also controls the cookie's public host and Secure handling.
 
 Non-user keys can browse read-only. People with a `write` key can create,
-delete and merge records and review suggested merges; erasing a person for a
-privacy request (`forget`) needs an `admin` key. ⌘K searches records, facts
+delete and merge records and review suggested merges. ⌘K searches records, facts
 and events across the workspace.
 
 ## Connect an agent

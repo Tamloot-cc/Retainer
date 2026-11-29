@@ -30,8 +30,6 @@ const pgPort = await freePort();
 const environment = {
   ...process.env,
   RETAINER_PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
-  RETAINER_SUPPRESSION_KEY: randomBytes(32).toString('hex'),
-  RETAINER_SUPPRESSION_PREVIOUS_KEYS: '',
   RETAINER_AGENT_RUNTIME_SECRET: randomBytes(32).toString('hex'),
   RETAINER_MASTRA_PASSWORD: randomBytes(16).toString('hex'),
   // A key that reaches nothing: this test makes no model call.

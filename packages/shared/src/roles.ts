@@ -22,8 +22,7 @@ export const WORKSPACE_ROLE_SCOPES: Record<WorkspaceRole, readonly Scope[]> = {
 export const WORKSPACE_ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
   viewer: 'Can see everything in this workspace',
   editor: 'Can also add and change records, comment and review',
-  admin:
-    "Can also change the workspace's structure, erase personal data, and manage people and agents",
+  admin: "Can also change the workspace's structure and manage people and agents",
 };
 
 export const ORGANIZATION_ROLE_DESCRIPTIONS: Record<OrganizationRole, string> = {

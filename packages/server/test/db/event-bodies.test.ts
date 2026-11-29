@@ -135,27 +135,3 @@ it('builds search text in the migration the way the write path does', async () =
     expect.objectContaining({ id, match: 'content' }),
   ]);
 });
-
-it('lists an event whose full text names a forgotten person for review', async () => {
-  const h = await setup();
-  const person = await h.app.request('/v1/objects/person/records', {
-    key: h.keys.admin,
-    body: { values: { name: 'Rina Cohen', emails: 'rina@erased.test' } },
-  });
-  expect(person.status).toBe(201);
-  const byName = await h.log('Standup', '2026-11-01T10:00:00Z');
-  const byEmail = await h.log('Notes', '2026-11-02T10:00:00Z');
-  const unrelated = await h.log('Other', '2026-11-03T10:00:00Z');
-  for (const [id, body] of [
-    [byName, 'Then Rina Cohen asked about the renewal.'],
-    [byEmail, 'Forwarded from rina@erased.test'],
-    [unrelated, 'Nothing about anyone.'],
-  ] as const)
-    await h.store({ eventId: id, threadId: null, occurredAt: '2026-11-01T10:00:00Z', body });
-  const forgotten = await h.app.request(`/v1/records/${person.body.id}/forget`, {
-    key: h.keys.admin,
-    body: {},
-  });
-  expect(forgotten.status, JSON.stringify(forgotten.body)).toBe(200);
-  expect([...forgotten.body.reviewCandidates.events].sort()).toEqual([byName, byEmail].sort());
-});

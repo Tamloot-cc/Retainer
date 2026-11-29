@@ -4,7 +4,7 @@ import type { Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
 import { lockExtension, lockQueue } from './locks.js';
 
-/** Caller holds schema and, when membership changes, privacy/member locks first. */
+/** Caller holds schema and, when membership changes, member locks first. */
 export async function disconnectConnection(tx: Tx, workspace: string, id: string) {
   const [candidate] =
     await tx`select c.installation_id,i.registration_id from extension_connections c

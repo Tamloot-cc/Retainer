@@ -7,7 +7,6 @@ import { requireBindingCreation, type StoredBindingPlan } from '../extension-run
 import { requestHash } from '../idempotency.js';
 import { joinEventThreads, storeEventBody } from '../memory/event-bodies.js';
 import { addEventLinks, logEvent } from '../memory/events.js';
-import { isEventIdentitySuppressed, isSuppressed, suppressedOf } from '../privacy/suppression.js';
 import { normalizeEmail } from '../records/derive.js';
 import type { WriteContext } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
@@ -85,11 +84,7 @@ export async function matchGmailPeople(
     );
   const values = addressSet([...addresses.from, ...addresses.to]);
   if (!values.length) return [];
-  const handles = values.map((value) => ({ kind: 'email' as const, value }));
-  const suppressed = await suppressedOf(tx, context.workspaceId, handles);
   // Ambiguity is evaluated across distinct live People, including non-unique email fields.
-  // A suppressed envelope never contributes body text.
-  if (handles.some((handle) => isSuppressed(suppressed, handle))) return [];
   const rows = await tx<{ email: string; record_id: string }[]>`
     select i.value as email, min(r.id::text)::uuid as record_id
     from record_identifiers i join records r on r.id=i.record_id and r.workspace_id=i.workspace_id
@@ -150,9 +145,6 @@ export async function appendGmailMessage(
     return { kind: 'no_match' as const };
 
   const identity = gmailIdentity(input, binding);
-  if (await isEventIdentitySuppressed(tx, workspaceId, channel, identity))
-    return { kind: 'removed' as const };
-
   const [prior] = await tx<{ id: string; object_type_id: string; deleted_at: Date | null }[]>`
     select d.message_id as id, r.object_type_id, r.deleted_at from gmail_deliveries d
     join records r on r.id = d.message_id and r.workspace_id = d.workspace_id

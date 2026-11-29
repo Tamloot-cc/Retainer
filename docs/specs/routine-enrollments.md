@@ -19,7 +19,7 @@ accepted this spec amends:
   an enrollment's runs, as the person who started the enrollment).
 - `routines-in-chat.md` §3.1 (three more chat tools) and `chat-builds.md`
   §3 (a card that starts something, beside the cards that build).
-- `ARCHITECTURE.md` §4.7 (enrollments) and §2.1 (`forget` reaches them).
+- `ARCHITECTURE.md` §4.7 (enrollments).
 - `FRONTEND.md` (the enrollment list on a routine's page, the start card,
   a fifth tab in the Review inbox) and `docs/rest-api.md` (§11.2 here).
 
@@ -370,7 +370,7 @@ session resumed on every wake-up was considered and left out:
   it, old email text included.
 - **Stale copies.** Old tool results show the record as it was. The agent
   should read again.
-- **`forget` does not reach agent sessions** (`agent.md` §5.4). That was
+- **Only its person deletes a session** (`agent.md` §5.4). That was
   accepted for a chat its person can delete, not for a long-lived session
   holding a client's emails.
 - **A session keeps the prompt and tools it was created with** (`agent.md`
@@ -493,7 +493,6 @@ answer "what is running for Dana?" with `list_enrollments`.
 | `finished` | The code finished it                                | No    |
 | `stopped`  | A person stopped it, or its routine was archived    | No    |
 | `expired`  | It reached its run limit or its time limit          | No    |
-| `erased`   | `forget` removed its record                         | No    |
 
 A record has at most one enrollment that is `active`, `asking` or `stuck`
 in a routine. Once it ends, the record can be enrolled again.
@@ -508,7 +507,6 @@ in a routine. Once it ends, the record can be enrolled again.
 | The routine is archived   | Its live enrollments end as `stopped`                                                   |
 | The record is merged away | The enrollment moves to the survivor. If the survivor has one too, this one stops       |
 | The record is deleted     | The enrollment ends as `stopped`, code `record_gone`                                    |
-| The record is forgotten   | The enrollment ends as `erased`; its input, state, log and questions are deleted        |
 
 A new version may expect a different shape of state. The guide tells the
 builder to accept the older shape (§14).
@@ -655,7 +653,6 @@ What must happen, case by case. These are acceptance tests (§15):
 | The run is retried after the send                 | The message is not sent again; the state is saved once                       |
 | The routine is paused for a week, then resumed    | No runs meanwhile; one run per enrollment whose timer came due               |
 | Dana's record is merged into another              | The enrollment continues on the survivor                                     |
-| Dana is forgotten                                 | The enrollment ends as `erased`; its input, state, log and question are gone |
 
 ## 13. Limits
 
@@ -693,7 +690,7 @@ Flagged, not solved, by the product owner's decision (§2):
 | Permissions | Anyone with `write` can start, stop and answer, and everyone sees every question. Limiting these to the starter and admins                                                         |
 | Permissions | Lending a member's account is implied by Start. A grant the person sees and can take back; what happens when the starter leaves                                                    |
 | Permissions | Runs read with the routine's workspace access, not the starter's per-record access (`ARCHITECTURE.md` §7.2)                                                                        |
-| Privacy     | State, notes and questions can hold text from other records. `forget` clears only the forgotten record's own enrollments                                                           |
+| Privacy     | State, notes and questions can hold text from other records. Erasing them, if erasure returns (`remove-forget.md` §12)                                                             |
 | Security    | Hidden instructions: a client's reply steers an agent whose answer decides what is sent from a person's account. The limits bound the damage and nothing more (`routines.md` §6.3) |
 | Security    | An approval step for a send inside Retainer: the draft shown in the inbox to edit, send or discard                                                                                 |
 | Product     | Notifications for a question or a stuck enrollment                                                                                                                                 |

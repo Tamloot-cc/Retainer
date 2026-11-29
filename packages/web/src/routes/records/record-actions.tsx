@@ -1,29 +1,11 @@
 import { RetainerApiError } from '@retainer/sdk';
-import type { ForgetResult, PresentedRecord, RecordReference } from '@retainer/shared';
+import type { PresentedRecord, RecordReference } from '@retainer/shared';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import {
-  Button,
-  Dialog,
-  EventLink,
-  Form,
-  FormField,
-  Input,
-  Muted,
-  Notice,
-  RecordLink,
-  Row,
-  Stack,
-} from '../../ui/index.js';
-import {
-  eventTitle,
-  QueryError,
-  recordTitle as title,
-  useRecordLabel,
-  useReport,
-} from '../state.js';
-import { describeImpact, forgetConfirmation } from './write-model.js';
+import { Button, Dialog, Muted, Notice, RecordLink, Row, Stack } from '../../ui/index.js';
+import { QueryError, recordTitle as title, useRecordLabel, useReport } from '../state.js';
+import { describeImpact } from './write-model.js';
 
 type ActionProps = {
   record: PresentedRecord;
@@ -221,121 +203,8 @@ export function BulkDeleteDialog({
   );
 }
 
-/** The hard delete for a privacy request (ARCHITECTURE.md 2.1). */
-export function ForgetDialog({ record, onClose, onGone }: ActionProps) {
-  const report = useReport();
-  const [typed, setTyped] = useState(''),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const word = forgetConfirmation(record);
-  async function erase() {
-    if (typed.trim() !== word || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const result = await api.forget(record.id);
-      report(<ForgetReport label={title(record)} result={result} />);
-      onGone();
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
-  }
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
-      title={`Erase ${title(record)} permanently?`}
-      description="For privacy requests. Unlike delete, nothing is kept and nothing can be restored."
-    >
-      <Form onSubmit={() => void erase()}>
-        {error ? <Notice error>{error}</Notice> : null}
-        <Stack>
-          <Muted>This erases, for good:</Muted>
-          <Muted>· the record and any records merged into it, with their history and facts;</Muted>
-          <Muted>· every event they took part in, whole, including what others said in it;</Muted>
-          <Muted>· values and facts on other records that came only from those events.</Muted>
-          <Muted>
-            Their emails and phones are blocked, so no record can add them again. Other records may
-            still mention them; you’ll get a list to check.
-          </Muted>
-        </Stack>
-        <FormField label={`Type “${word}” to confirm`}>
-          <Input
-            aria-label="Confirmation"
-            autoComplete="off"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-          />
-        </FormField>
-        <Row>
-          <Button type="submit" variant="destructive" disabled={busy || typed.trim() !== word}>
-            {busy ? 'Erasing…' : 'Erase permanently'}
-          </Button>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
-          </Button>
-        </Row>
-      </Form>
-    </Dialog>
-  );
-}
-
-const SHOWN = 10;
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** What `forget` removed, and the live rows that may still mention the person. */
-function ForgetReport({ label, result }: { label: string; result: ForgetResult }) {
-  const { session } = useWorkspace();
-  const deletionIds = result.storage?.deletionIds;
-  const storage = useQuery({
-    queryKey: [session.workspace.id, 'file-erasure', deletionIds],
-    queryFn: () => api.fileErasureStatus(deletionIds ?? []),
-    enabled: !!deletionIds?.length,
-    refetchInterval: (q) => (q.state.data?.pending === 0 ? false : 3000),
-  });
-  const pending = storage.data?.pending ?? result.storage?.pending ?? 0;
-  const { counts, reviewCandidates: c } = result;
-  const linked = [
-    ...c.records.map((id) => <CandidateRecord key={id} id={id} />),
-    ...c.events.map((id) => <CandidateEvent key={id} id={id} />),
-  ];
-  return (
-    <Stack>
-      <span>
-        {pending ? 'Erasure in progress for' : 'Erased'} {label}:{' '}
-        {plural(counts.records, 'record', 'records')}, {plural(counts.events, 'event', 'events')},{' '}
-        {plural(counts.facts, 'fact', 'facts')} and {plural(counts.assertions, 'value', 'values')}.{' '}
-        {plural(counts.suppressedHandles, 'email or phone is', 'emails and phones are')} blocked
-        from coming back.
-      </span>
-      {pending ? (
-        <Notice>
-          File access has been revoked. {pending} storage deletions are pending. Previously issued
-          download links expire within 60 seconds.
-        </Notice>
-      ) : result.storage ? (
-        <Muted>File storage erasure is complete.</Muted>
-      ) : null}
-      {storage.error ? <Notice>Storage erasure status is temporarily unavailable.</Notice> : null}
-      {linked.length || c.facts.length ? (
-        <Stack>
-          <span>These may still mention them. Check each one:</span>
-          <Row>{linked.slice(0, SHOWN)}</Row>
-          {linked.length > SHOWN ? <span>And {linked.length - SHOWN} more.</span> : null}
-          {c.facts.length ? (
-            <span>
-              {plural(c.facts.length, 'fact', 'facts')} on other records{' '}
-              {c.facts.length === 1 ? 'matches' : 'match'} their name or contact details.
-            </span>
-          ) : null}
-        </Stack>
-      ) : null}
-    </Stack>
-  );
-}
 /**
  * A link to a record by ID. With `references` (a page's map of the records it
  * names) it is named from the map, and a record missing from it shows as
@@ -360,15 +229,6 @@ function FetchedRecord({ id }: { id: string }) {
   const record = useRecordLabel(id);
   return <RecordLink id={id}>{record.data ? title(record.data) : 'Record'}</RecordLink>;
 }
-function CandidateEvent({ id }: { id: string }) {
-  const { session } = useWorkspace();
-  const event = useQuery({
-    queryKey: [session.workspace.id, 'event', id],
-    queryFn: ({ signal }) => api.event(id, signal),
-  });
-  return <EventLink id={id}>{eventTitle({ title: event.data?.event?.title ?? null })}</EventLink>;
-}
-
 /** After records are deleted: drop their own queries and refresh the rest. */
 export function dropRecords(client: QueryClient, workspace: string, ids: Iterable<string>) {
   for (const id of ids) client.removeQueries({ queryKey: [workspace, 'record', id] });

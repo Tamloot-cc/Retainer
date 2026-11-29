@@ -10,7 +10,6 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
 import { attachFileReferences, validateFileReferences } from '../files/references.js';
-import { isSuppressed, suppressedOf, suppressibleHandles } from '../privacy/suppression.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
 import { identifiersFor, searchTextOf } from './derive.js';
@@ -53,11 +52,6 @@ export type WriteOptions = {
   confidence?: number;
   /** Rejects the write if the record changed since (rule 2.5). */
   expectedUpdatedAt?: string;
-  /**
-   * Skips the suppression check (2.1). Only for values live records already
-   * hold, such as the combined emails a merge writes.
-   */
-  skipSuppressionCheck?: boolean;
 };
 
 /** What happened to each written field (6.2). */
@@ -269,53 +263,6 @@ async function checkRelationTargets(
 }
 
 /**
- * Emails and phones erased by `forget` cannot be written again (2.1). A
- * handle the record already holds is not new: another live record can
- * share a phone with the forgotten person and keeps it. The caller holds
- * the privacy lock in shared mode, so the check and the write commit
- * inside the same boundary as `forget`. The error names the field, never
- * the value.
- */
-async function checkSuppressed(
-  tx: Tx,
-  context: WriteContext,
-  record: LockedRecord,
-  writes: Map<FieldState, unknown>,
-): Promise<void> {
-  const handles = [...writes].flatMap(([field, value]) =>
-    suppressibleHandles(field, value).map((handle) => ({ field, handle })),
-  );
-  const suppressed = await suppressedOf(
-    tx,
-    context.workspaceId,
-    handles.map((h) => h.handle),
-  );
-  const hits = handles.filter((h) => isSuppressed(suppressed, h.handle));
-  if (hits.length === 0) return;
-  const held = await tx<{ value: string }[]>`
-    select value from record_identifiers
-    where record_id = ${record.id} and kind in ('email', 'phone')`;
-  const heldValues = new Set(held.map((h) => h.value));
-  const hit = hits.find((h) => !heldValues.has(h.handle.value));
-  if (hit) {
-    throw new AppError(
-      409,
-      'suppressed',
-      `a value of ${hit.field.name} was erased by a privacy request and cannot be stored again`,
-      {
-        field: hit.field.name,
-        errors: [
-          {
-            field: hit.field.name,
-            message: 'was erased by a privacy request and cannot be stored again',
-          },
-        ],
-      },
-    );
-  }
-}
-
-/**
  * The write path (rules 2.2–2.5). With the record row locked: insert one
  * assertion per field, recompute only the touched fields' winners, then
  * update `data`, `record_links`, `record_identifiers`, label and search in
@@ -353,7 +300,6 @@ export async function writeFields(
   refuseOwnedWrite(await readOnlyFieldsFor(tx, context, fieldIds), fields);
   await validateFileReferences(tx, context, record.id, writes);
   await checkRelationTargets(tx, context, object, writes);
-  if (!options.skipSuppressionCheck) await checkSuppressed(tx, context, record, writes);
 
   const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
   const observedAt = options.observedAt ?? (clock?.now as Date);
@@ -545,7 +491,7 @@ export async function recomputeFields(
   await applyWinners(tx, context, object, record, winners, claimed);
 }
 
-/** Locks records `FOR UPDATE` in sorted ID order (rule 2.5), for merges, retraction and `forget`. */
+/** Locks records `FOR UPDATE` in sorted ID order (rule 2.5), for merges and retraction. */
 export async function lockRecordsForUpdate(
   tx: Tx,
   workspaceId: string,
@@ -816,7 +762,7 @@ export async function softDeleteRecord(
  * unless the caller is that installation (extensions spec 8). Merging needs a
  * person, so in practice nobody merges such a record. A merge could
  * make two of the app's records resolve to one, and a person's delete would
- * strand the app's record. Admin `forget` erases through its own path.
+ * strand the app's record.
  */
 export async function refuseOwnedRecordChange(
   tx: Tx,

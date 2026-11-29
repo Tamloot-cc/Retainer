@@ -153,8 +153,8 @@ routines are enabled:
   like any other read (`agent.md` §5.3), so a dry run's results that the
   agent polled stay in the chat after routine retention has cleared them
   from the run (7 days). That is the rule for everything the agent reads:
-  the chat is the person's own, and it goes when the chat is deleted or
-  by `forget` (`agent.md` §5.4). No second, trimmed poll for the chat.
+  the chat is the person's own, and it goes when the chat is deleted
+  (`agent.md` §5.4). No second, trimmed poll for the chat.
 - No chat tool approves, tests, pauses or archives. Those stay with an
   admin on the Routines page.
 

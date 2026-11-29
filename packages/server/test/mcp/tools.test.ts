@@ -23,7 +23,6 @@ let fresh: McpTestClient;
 let freshAdminKey: string;
 let salesAgentKey: string;
 let salesUserKey: string;
-let salesAdminKey: string;
 const clients: McpTestClient[] = [];
 
 const ROUTINE_TOOLS = [
@@ -94,7 +93,6 @@ beforeAll(async () => {
   );
   salesAgentKey = sales.keys.agent;
   salesUserKey = sales.keys.user;
-  salesAdminKey = sales.keys.admin;
   const other = await t.setupWorkspace(
     { name: 'Other' },
     { agent: { actor: { type: 'agent', id: 'other' }, scopes: ['read', 'write'] } },
@@ -1434,8 +1432,8 @@ describe('finding and reading a record (5): search, then get_context', () => {
   });
 });
 
-describe('after a person merges and forgets (4.2, 2.1)', () => {
-  it('shows the survivor for a merged ID and never brings a forgotten person back', async () => {
+describe('after a person merges (4.2)', () => {
+  it('shows the survivor for a merged ID', async () => {
     // The agent created a duplicate; a person merges it over REST.
     const merav = await createPerson({ name: { first: 'Merav', last: 'Golan' } });
     const duplicate = await createPerson({ name: { first: 'Merav', last: 'Golan' } });
@@ -1449,34 +1447,5 @@ describe('after a person merges and forgets (4.2, 2.1)', () => {
     expect(read.body.id).toBe(merav.id);
     const emails = read.body.fields.emails as { primary: string; additional: string[] };
     expect(emails.additional).toHaveLength(1);
-
-    // She asks to be forgotten.
-    const forgotten = await t.request(`/v1/records/${merav.id}/forget`, {
-      key: salesAdminKey,
-      method: 'POST',
-    });
-    expect(forgotten.status).toBe(200);
-    const gone = await agent.call('get_record', { id: merav.id });
-    expect(gone.body.error.code).toBe('not_found');
-
-    // Later the agent logs a meeting with her: the handle is not stored, and
-    // creating her again is refused.
-    const logged = await agent.call('log_event', {
-      type: 'conversation',
-      channel: 'calendar',
-      occurredAt: '2026-10-30T09:00:00Z',
-      participants: [{ handle: emails.primary, role: 'customer' }],
-    });
-    expect(logged.body.participants.unmatched).toEqual([
-      { id: expect.any(String), handle: null, role: 'customer', reason: 'suppressed' },
-    ]);
-    const again = await agent.call('upsert_record', {
-      object: 'person',
-      match: { emails: emails.primary },
-      values: { name: { first: 'Merav', last: 'Golan' } },
-      ifMissing: 'create',
-    });
-    expect(again.isError).toBe(true);
-    expect(again.body.error.code).toBe('suppressed');
   });
 });

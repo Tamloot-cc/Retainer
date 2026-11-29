@@ -53,13 +53,13 @@ workspace a call acts on and who its writes are attributed to.
 | `read`         | Reading the schema, records, events, facts, search and context packs |
 | `write`        | Creating and updating records, logging events, `remember`, review    |
 | `schema:write` | Applying templates and requesting schema changes                     |
-| `admin`        | Everything above, plus deciding proposed schema changes and `forget` |
+| `admin`        | Everything above, plus deciding proposed schema changes              |
 
 The actor type matters as much as the scope:
 
 | Actor type    | Use for                  | Notes                                                                                                                                                                                                                                     |
 | ------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `user`        | People, and the web app  | Highest precedence. Only users can accept or reject pending values, merge records, dismiss merge suggestions and run `forget`; only a user with `admin` applies destructive schema changes or approves proposed ones.                     |
+| `user`        | People, and the web app  | Highest precedence. Only users can accept or reject pending values, merge records and dismiss merge suggestions; only a user with `admin` applies destructive schema changes or approves proposed ones.                                   |
 | `integration` | Syncs from other systems | Outranks agents, ranks below people.                                                                                                                                                                                                      |
 | `agent`       | AI agents                | Cannot silently overwrite a value a person or integration set: a newer agent value waits in review. Destructive schema changes it requests (rename, remove, make required or unique) are proposed, not applied, even with an `admin` key. |
 | `system`      | Retainer's own jobs      | Lowest precedence. Not for keys you hand out.                                                                                                                                                                                             |
@@ -77,8 +77,6 @@ when running from source.
 | `PORT`                                  | `8787`           | HTTP port.                                                                                                                                                                                                                                                                                                                                                  |
 | `LOG_LEVEL`                             | `info`           | `debug`, `info`, `warn` or `error`.                                                                                                                                                                                                                                                                                                                         |
 | `RETAINER_PUBLIC_ORIGIN`                | —                | The browser-facing origin when TLS ends at a reverse proxy, e.g. `https://retainer.example`. Used for CSRF checks and the session cookie. Forwarded headers are never trusted.                                                                                                                                                                              |
-| `RETAINER_SUPPRESSION_KEY`              | —                | Needed for `forget`. At least 32 characters (`openssl rand -hex 32`). Keep it stable: erased emails, phones and event identities are stored only as an HMAC under this key. To rotate it, move the old key to `RETAINER_SUPPRESSION_PREVIOUS_KEYS`; dropping an old key lets its erased handles back in and blocks logging events until it is listed again. |
-| `RETAINER_SUPPRESSION_PREVIOUS_KEYS`    | —                | Earlier suppression keys, comma-separated, still checked after a rotation so erased handles and events stay suppressed.                                                                                                                                                                                                                                     |
 | `RETAINER_CONSOLIDATE_INTERVAL_MINUTES` | `60`             | How often the consolidator dedupes facts and suggests merges in each workspace.                                                                                                                                                                                                                                                                             |
 | `RETAINER_WEB_DIR`                      | set in the image | Directory of the built web app, served at `/app`. Leave unset to serve no web app.                                                                                                                                                                                                                                                                          |
 | `RETAINER_DB_POOL_MAX`                  | `10`             | Database connections the API process opens. Lower it when many processes share one database.                                                                                                                                                                                                                                                                |
@@ -206,7 +204,7 @@ Everyone else gets a role in each workspace they are added to:
 | ------ | ---------------------------------------------------------------------------------------- |
 | Viewer | See everything in the workspace                                                          |
 | Editor | Also add and change records, comment and review                                          |
-| Admin  | Also change the workspace's structure, erase personal data, and manage people and agents |
+| Admin  | Also change the workspace's structure, and manage people and agents                      |
 
 People invite others from **Settings** in the web app, which gives a link to
 send; Retainer sends no email. The CLI can do the same for people who have
@@ -287,15 +285,9 @@ finish: keep `retainer-pg17.sql` and do not start the `retainer` container.
 
 ## Privacy requests
 
-`POST /v1/records/:id/forget` hard-deletes a person: the record with its
-facts and assertions, and the events they took part in, along with the
-claims and facts that rested only on those events. Their emails and phones
-are kept only as keyed hashes, so agents cannot recreate the person from old
-email, and so are the source IDs of erased events, so logging the same
-source again is refused. It needs a `user` key with the `admin` scope and
-`RETAINER_SUPPRESSION_KEY` set. The response gives counts only, plus other
-rows that may still mention the person for someone to review; Retainer does
-not edit free text on its own.
+Retainer has no hard delete for a privacy request. Deleting a record hides
+it but keeps its rows, and deleting the workspace removes everything. To
+erase one person, handle it by hand in the database.
 
 ### Read-only deployment preflight
 
@@ -343,7 +335,7 @@ Tamloot needs an OAuth client registered with Tamloot, which only the hosted
 service has (`RETAINER_EXTENSION_OAUTH_CLIENTS`).
 
 Optional [private file storage](files.md) uses a dedicated byte service and volume
-through `docker/compose.files.yml`, with signed transfers and durable erasure.
+through `docker/compose.files.yml`, with signed transfers and durable deletion.
 
 For isolated functions that upload transcripts, add
 `docker/compose.extensions-files.yml` after the execution and file overlays.

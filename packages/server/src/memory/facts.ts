@@ -447,11 +447,11 @@ async function supersedeFact(
 /**
  * A moved fact on its new record (4.9): same text, kind and validity, the
  * moving actor, and every live citation. An event citation is copied with
- * its quote, so retracting or erasing the event affects the copy exactly as
- * it would the original. An internal note is copied for the destination,
+ * its quote, so retracting the event affects the copy exactly as it would
+ * the original. An internal note is copied for the destination,
  * with the same text and time and the destination's privacy, so a shared
  * fact never cites a private note or a note about another record. A move
- * out of `me` publishes that copy, which outlives clearing personal memory.
+ * out of `me` publishes that copy.
  */
 async function copyFact(
   tx: Tx,

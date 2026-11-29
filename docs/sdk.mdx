@@ -253,7 +253,7 @@ maps one named differently. If the target has no field for some values, it
 throws `unmapped_fields` with `details.fields` listing them; list a field in
 `drop` to delete its values instead.
 
-## Review, merge and forget
+## Review and merge
 
 These need a key with a `user` actor.
 
@@ -264,9 +264,6 @@ await retainer.decideAssertion(inbox.pendingAssertions[0].id, 'accept');
 const [a, b] = inbox.mergeSuggestions[0].recordIds;
 await retainer.mergeRecords(a, { recordId: b }, 'merge-' + b); // b now reads as a
 await retainer.dismissMergeSuggestion(inbox.mergeSuggestions[1].id);
-
-// Privacy request: irreversible, needs the admin scope.
-const { counts, reviewCandidates } = await retainer.forget(personId);
 ```
 
 ## Errors

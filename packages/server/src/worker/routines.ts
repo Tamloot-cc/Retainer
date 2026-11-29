@@ -10,7 +10,7 @@ import {
 import { recordFirstLiveRun } from '../agent-runtime/feature-activity.js';
 import { maintainAgents } from '../agent-sessions/maintenance.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockPrivacyShared, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
 import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
 import { matchingRecords } from '../records/query.js';
@@ -138,7 +138,6 @@ export class RoutineExecutor {
 
   private async claimIn(workspace: string, id: string): Promise<ClaimedRun | null> {
     return inWorkspace(this.options.sql, workspace, async (tx) => {
-      await lockPrivacyShared(tx, workspace);
       await lockSchemaShared(tx, workspace);
       await tx`select rt.id from routines rt join routine_runs r on r.routine_id=rt.id
         where r.id=${id} and r.mode='run' for no key update of rt`;

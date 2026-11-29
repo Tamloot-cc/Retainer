@@ -100,7 +100,7 @@ test('a read-only person sees no actions that change records', async ({ page, re
   await grid.getByRole('link', { name: 'Dana Levi' }).click({ button: 'right' });
   await expect(menu(page).getByRole('menuitem', { name: 'Open in new tab' })).toBeVisible();
   await expect(menu(page).getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
-  for (const name of [/Delete/, /Merge/, /Erase/])
+  for (const name of [/Delete/, /Merge/])
     await expect(menu(page).getByRole('menuitem', { name })).toHaveCount(0);
 });
 

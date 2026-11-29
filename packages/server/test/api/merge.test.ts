@@ -7,7 +7,7 @@ import { addNoteType } from '../helpers/note-type.js';
 const db = useTestDatabase();
 let t: TestApp;
 let workspaceId: string;
-let keys: Record<'agent' | 'user' | 'admin' | 'agentAdmin' | 'reader', string>;
+let keys: Record<'agent' | 'user' | 'reader', string>;
 let otherKey: string;
 
 beforeAll(async () => {
@@ -17,8 +17,6 @@ beforeAll(async () => {
     {
       agent: { actor: { type: 'agent', id: 'inbox' }, scopes: ['read', 'write'] },
       user: { actor: { type: 'user', id: 'maya' }, scopes: ['read', 'write'] },
-      admin: { actor: { type: 'user', id: 'ops' }, scopes: ['admin'] },
-      agentAdmin: { actor: { type: 'agent', id: 'root-bot' }, scopes: ['admin'] },
       reader: { actor: { type: 'user', id: 'viewer' }, scopes: ['read'] },
     },
   );
@@ -166,110 +164,5 @@ describe('merge suggestions in review', () => {
       method: 'POST',
     });
     expect(missing.status).toBe(404);
-  });
-});
-
-describe('POST /v1/records/:id/forget', () => {
-  it('needs the admin scope and a user actor', async () => {
-    const id = await createPerson();
-    const write = await t.request(`/v1/records/${id}/forget`, { key: keys.user, method: 'POST' });
-    expect(write.status).toBe(403);
-    const agent = await t.request(`/v1/records/${id}/forget`, {
-      key: keys.agentAdmin,
-      method: 'POST',
-    });
-    expect(agent.status).toBe(403);
-    const foreign = await t.request(`/v1/records/${id}/forget`, { key: otherKey, method: 'POST' });
-    expect(foreign.status).toBe(404);
-  });
-
-  it('erases the events the person took part in and keeps those only about them', async () => {
-    const id = await createPerson({ name: 'Rina Erased', emails: 'rina@erased.test' });
-    const colleague = await createPerson({ name: 'Colleague Kept' });
-    const tookPart = await logEvent({
-      externalId: 'erase-call-1',
-      title: 'Pricing call',
-      participants: [{ handle: 'rina@erased.test' }, { recordId: colleague }],
-    });
-    const aboutOnly = await logEvent({ type: 'conversation', title: 'Board prep', about: [id] });
-    const mention = await logEvent({ type: 'conversation', title: 'Intro to Rina Erased' });
-    const cited = await t.request(`/v1/records/${colleague}`, {
-      key: keys.agent,
-      method: 'PATCH',
-      body: { values: { jobTitle: 'Buyer' }, source: tookPart },
-    });
-    expect(cited.status).toBe(200);
-    // An uncited fact: its internal note is erased with the person.
-    expect(
-      (
-        await t.request(`/v1/records/${id}/facts`, {
-          key: keys.agent,
-          body: { text: 'Prefers email.' },
-        })
-      ).status,
-    ).toBe(201);
-
-    const res = await t.request(`/v1/records/${id}/forget`, { key: keys.admin, method: 'POST' });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({
-      id,
-      forgotten: true,
-      counts: { records: 1, events: 2, facts: 1 },
-      recomputedRecordIds: [colleague],
-      reviewCandidates: { records: [], facts: [], events: [mention] },
-    });
-    expect(JSON.stringify(res.body)).not.toContain('rina@erased.test');
-
-    expect((await t.request(`/v1/events/${tookPart}`, { key: keys.reader })).status).toBe(404);
-    const kept = await t.request(`/v1/events/${aboutOnly}`, { key: keys.reader });
-    expect(kept.status).toBe(200);
-    expect(kept.body.event.about).toEqual([]);
-    const colleagueRead = await t.request(`/v1/records/${colleague}`, { key: keys.reader });
-    expect(colleagueRead.body.fields.jobTitle).toBeUndefined();
-    const history = await t.request(`/v1/records/${colleague}/events`, { key: keys.reader });
-    expect(history.body.items).toEqual([]);
-
-    // The erased event's identity stays suppressed.
-    const relog = await t.request('/v1/events', {
-      key: keys.agent,
-      body: {
-        type: 'conversation',
-        channel: 'phone',
-        externalId: 'erase-call-1',
-        occurredAt: '2026-10-01T09:00:00Z',
-        title: 'Pricing call',
-      },
-    });
-    expect(relog.status).toBe(409);
-    expect(relog.body.error.code).toBe('event_retracted');
-  });
-
-  it('erases the record and returns counts and review candidates only', async () => {
-    const id = await createPerson({ name: 'Avi Erased', emails: 'avi@erased.test' });
-    const res = await t.request(`/v1/records/${id}/forget`, { key: keys.admin, method: 'POST' });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({
-      id,
-      forgotten: true,
-      counts: {
-        records: 1,
-        events: 0,
-        facts: 0,
-        assertions: 2,
-        inboundRelations: 0,
-        suppressedHandles: 1,
-        comments: 0,
-      },
-      recomputedRecordIds: [],
-      reviewCandidates: { records: [], facts: [], events: [] },
-    });
-    expect((await t.request(`/v1/records/${id}`, { key: keys.reader })).status).toBe(404);
-    const again = await t.request('/v1/objects/person/records', {
-      key: keys.agent,
-      body: { values: { name: 'Avi', emails: 'avi@erased.test' } },
-    });
-    expect(again.status).toBe(409);
-    expect(again.body.error).toMatchObject({ code: 'suppressed', details: { field: 'emails' } });
-    expect(JSON.stringify(again.body)).not.toContain('avi@erased.test');
   });
 });

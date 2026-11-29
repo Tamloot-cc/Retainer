@@ -552,7 +552,7 @@ describe('Tamloot bundle through real API and Postgres with provider HTTP fixtur
     }
   }, 60000);
 
-  it('preserves edited tasks across a new meeting revision, recovers an expired cursor and suppresses erased sources', async () => {
+  it('preserves edited tasks across a new meeting revision and recovers an expired cursor', async () => {
     const h = await fixture();
     await h.connect();
     await h.drain();
@@ -573,21 +573,6 @@ describe('Tamloot bundle through real API and Postgres with provider HTTP fixtur
     expect((await h.poll()).every((r) => r.status === 'succeeded')).toBe(true);
     const read = await h.app.request(`/v1/records/${task!.record_id}`, { key: h.keys.admin });
     expect(read.body.fields.title).toBe('My action');
-    const [item] =
-      await db.owner`select v.event_id from source_revisions v join source_items s on s.id=v.item_id join source_bindings b on b.account_id=s.account_id where b.installation_id=${h.id} and v.is_current`;
-    expect(
-      (await h.app.request(`/v1/records/${item!.event_id}/forget`, { key: h.keys.admin, body: {} }))
-        .status,
-    ).toBe(200);
-    const count = (
-      await db.owner`select count(*)::int n from source_revisions v join source_items s on s.id=v.item_id join source_accounts a on a.id=s.account_id where a.workspace_id=${h.workspace}`
-    )[0]!.n;
-    expect((await h.poll()).every((r) => r.status === 'succeeded')).toBe(true);
-    expect(
-      (
-        await db.owner`select count(*)::int n from source_revisions v join source_items s on s.id=v.item_id join source_accounts a on a.id=s.account_id where a.workspace_id=${h.workspace}`
-      )[0]!.n,
-    ).toBe(count);
   }, 60000);
   it('backs off on 429 and marks revoked member credentials as needing reconnect', async () => {
     const h = await fixture(),

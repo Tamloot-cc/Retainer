@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { WORKSPACE_HEADER } from '../../src/auth/account-session.js';
 import {
   createOrganization,
   setOrganizationMember,
@@ -9,7 +8,6 @@ import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { type AccountsTestApp, ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
-import { loadDocsContract } from '../helpers/docs-contract.js';
 import { connect, fetchClientMetadata, mcpCall } from '../helpers/oauth.js';
 
 // Workspace and personal memory over REST and MCP (personal memory spec 4.4,
@@ -73,9 +71,15 @@ describe('key mode (M10)', () => {
       expect(res.status, path).toBe(422);
       expect(res.body.error.code, path).toBe('profile_not_supported');
     }
-    // Clear all is a signed-in person's, never a key's.
-    const cleared = await t.request('/v1/records/me/forget', { key, method: 'POST' });
-    expect(cleared.status).toBe(403);
+    // Forget, Clear all and the file erasure status are gone (remove-forget spec §3).
+    for (const path of [
+      '/v1/records/me/forget',
+      `/v1/records/${crypto.randomUUID()}/forget`,
+      '/v1/files/erasure-status',
+    ]) {
+      const res = await t.request(path, { key, method: 'POST', body: {} });
+      expect(res.status, path).toBe(404);
+    }
   });
 
   it('serves the memory tools over MCP, with the memory guide', async () => {
@@ -246,7 +250,7 @@ describe('accounts mode', () => {
     );
   });
 
-  it('lets a person remove their own facts and clear their memory, whatever their role', async () => {
+  it('lets a person remove their own facts, whatever their role', async () => {
     const key = await createKey(dana, false);
     const shared = (await (
       await withKey(key, '/v1/records/workspace/facts', 'POST', { text: 'Office closes at 6' })
@@ -278,27 +282,7 @@ describe('accounts mode', () => {
     expect(
       ((await (await v1(viewer, '/v1/records/me/facts')).json()) as { facts: unknown[] }).facts,
     ).toHaveLength(1);
-    // And clear it all: the retracted fact is deleted too.
-    const clearPath = '/v1/records/me/forget';
-    const contract = await loadDocsContract();
-    const parameters = contract.paths[clearPath]?.post?.parameters ?? [];
-    const headers = new Headers({ cookie: viewer.cookie, origin: ORIGIN });
-    for (const parameter of parameters.filter(
-      ({ in: location, required }) => location === 'header' && required,
-    )) {
-      const value = parameter.name === WORKSPACE_HEADER ? workspaceId : parameter.example;
-      if (typeof value !== 'string') throw new Error(`No example for ${parameter.name}`);
-      headers.set(parameter.name, value);
-    }
-    const cleared = await app.api.request(`${ORIGIN}${clearPath}`, { method: 'POST', headers });
-    expect(cleared.status).toBe(200);
-    expect(await cleared.json()).toMatchObject({ cleared: true, counts: { facts: 2 } });
-    expect(
-      ((await (await v1(viewer, '/v1/records/me/facts')).json()) as { facts: unknown[] }).facts,
-    ).toEqual([]);
-    // Workspace memory cannot be forgotten that way.
-    expect((await v1(dana, '/v1/records/workspace/forget', 'POST')).status).toBe(422);
-    // An OAuth agent cannot clear memory: its tools have no forget either.
+    // There is no clearing it all: facts go one at a time.
     const tools = await mcpCall(app.api, tokens.access_token, 'tools/list');
     expect(await tools.text()).not.toContain('"forget');
   });

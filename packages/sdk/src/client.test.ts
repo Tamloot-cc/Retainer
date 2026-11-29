@@ -79,7 +79,7 @@ describe('REST transport', () => {
   });
 });
 
-it('builds the retrieval, merge and forget requests', async () => {
+it('builds the retrieval and merge requests', async () => {
   const calls: { url: string; init?: RequestInit }[] = [];
   const client = new RetainerClient({
     baseUrl: 'http://localhost/',
@@ -93,14 +93,12 @@ it('builds the retrieval, merge and forget requests', async () => {
   await client.context('r1');
   await client.search({ query: 'renewal', limit: 5 });
   await client.mergeRecords('a', { recordId: 'b' }, 'merge-1');
-  await client.forget('a');
   await client.dismissMergeSuggestion('s1');
   expect(calls.map((c) => `${c.init?.method ?? 'GET'} ${c.url}`)).toEqual([
     'GET http://localhost/v1/records/r%201/context?tokenBudget=4000',
     'GET http://localhost/v1/records/r1/context',
     'POST http://localhost/v1/search',
     'POST http://localhost/v1/records/a/merge',
-    'POST http://localhost/v1/records/a/forget',
     'POST http://localhost/v1/review/merges/s1/dismiss',
   ]);
   expect(JSON.parse(calls[2]?.init?.body as string)).toEqual({ query: 'renewal', limit: 5 });

@@ -271,7 +271,7 @@ Things worth knowing:
   added and listed in `added`, so an agent that left the company out can log
   the same source again with it. Nothing is removed that way; a different
   payload is a conflict (`event_conflict`), and `event_retracted` means the
-  source was deleted or erased: don't log it again. Writes are independent short
+  source was deleted: don't log it again. Writes are independent short
   transactions, so an agent that stops halfway leaves consistent data and can
   resume.
 - **Events over time.** `query_records` on an event type lists its events by

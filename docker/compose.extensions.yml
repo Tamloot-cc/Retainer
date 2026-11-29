@@ -104,7 +104,6 @@ services:
       RETAINER_EXTENSION_LAUNCHER_ORIGIN: http://extension-launcher:9000
       RETAINER_MODEL_ORIGIN: "${RETAINER_MODEL_ORIGIN:-}"
       RETAINER_LAUNCHER_TOKEN: "${RETAINER_LAUNCHER_TOKEN:?set a random launcher token}"
-      RETAINER_SUPPRESSION_KEY: "${RETAINER_SUPPRESSION_KEY:-}"
     read_only: true
     cap_drop: [ALL]
     tmpfs:

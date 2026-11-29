@@ -5,14 +5,13 @@ import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import type { LogEventInput } from '../../src/memory/events.js';
 import {
-  clearMyMemory,
   factsOf,
   logEventFor,
   remember,
   retractEventFor,
   retractFactFor,
 } from '../../src/memory/service.js';
-import { createRecord, forget, mergeRecord } from '../../src/records/service.js';
+import { createRecord, mergeRecord } from '../../src/records/service.js';
 import { contextFor, searchFor, timelineFor } from '../../src/retrieval/service.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { keyCaller, sessionCaller, type Team, team } from '../helpers/people.js';
@@ -240,37 +239,26 @@ describe('moving a fact', () => {
     );
   });
 
-  it('lets retracting or erasing an inherited source affect the copy', async () => {
+  it('lets retracting an inherited source affect the copy', async () => {
     const acme = await company();
-    const contact = (
-      await createRecord(app, agent, 'person', { emails: `moved-${unique()}@acme.test` })
-    ).record;
-    const call = await log({ participants: [{ recordId: contact.id }] });
+    const kept = await log();
     const deleted = await log();
-    const a = await remember(app, dana, 'me', { text: 'Erased with the call', source: call.id });
+    const a = await remember(app, dana, 'me', { text: 'Kept with its call', source: kept.id });
     const b = await remember(app, dana, 'me', {
       text: 'Retracted with the call',
       source: deleted.id,
     });
-    const movedA = await remember(app, dana, acme.id, {
-      text: a.fact.content,
-      supersedes: a.fact.id,
-    });
+    await remember(app, dana, acme.id, { text: a.fact.content, supersedes: a.fact.id });
     const movedB = await remember(app, dana, acme.id, {
       text: b.fact.content,
       supersedes: b.fact.id,
     });
     await retractEventFor(app, agent, deleted.id);
     expect(await current(agent, acme.id)).toEqual([a.fact.content]);
-    await forget(app, user, contact.id);
-    expect(await current(agent, acme.id)).toEqual([]);
-    const left = await db.owner`
-      select id from facts where id = any(${[movedA.fact.id, a.fact.id]}::uuid[])`;
-    expect(left).toHaveLength(0);
     expect((await row(movedB.fact.id))?.replaced_at).toBeNull();
   });
 
-  it("copies an internal note with the destination's privacy and attachment, which outlives Clear all", async () => {
+  it("copies an internal note with the destination's privacy and attachment", async () => {
     const acme = await company();
     const viewer = await keyCaller(db, app, t.workspaceId, { worksFor: t.viewer });
     const personal = await remember(app, viewer, 'me', { text: 'Acme wants invoices by mail' });
@@ -295,7 +283,6 @@ describe('moving a fact', () => {
       select source_record_id as id from fact_sources where fact_id = ${personal.fact.id}`;
     expect(note?.id).not.toBe(old?.id);
 
-    await clearMyMemory(app, await sessionCaller(db, app, t.viewer, t.workspaceId));
     expect(await current(agent, acme.id)).toEqual(['Acme wants invoices by mail']);
     expect((await factsOf(app, agent, acme.id, 10)).facts[0]?.sources).toEqual([
       { event: null, internal: true, quote: null },
@@ -323,22 +310,18 @@ describe('moving a fact', () => {
     });
   });
 
-  it('never makes the old fact current again when its replacement is erased', async () => {
+  it('never makes the old fact current again when its replacement is retracted', async () => {
     const acme = await company();
     const old = await remember(app, agent, acme.id, { text: 'Old belief' });
-    const contact = (
-      await createRecord(app, agent, 'person', { emails: `replacement-${unique()}@acme.test` })
-    ).record;
-    const call = await log({ participants: [{ recordId: contact.id }] });
+    const call = await log();
     const replacement = await remember(app, agent, acme.id, {
       text: 'New belief',
       source: call.id,
       supersedes: old.fact.id,
     });
-    await forget(app, user, contact.id);
-    expect(await row(replacement.fact.id)).toBeUndefined();
+    await retractEventFor(app, agent, call.id);
     expect(await row(old.fact.id)).toMatchObject({
-      superseded_by: null,
+      superseded_by: replacement.fact.id,
       replaced_at: expect.any(Date),
     });
     expect(await current(agent, acme.id)).toEqual([]);

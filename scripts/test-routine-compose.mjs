@@ -49,8 +49,6 @@ const environment = {
   ...process.env,
   RETAINER_PUBLIC_ORIGIN: origin,
   RETAINER_EXTENSION_ISSUER: origin,
-  RETAINER_SUPPRESSION_KEY: randomBytes(32).toString('hex'),
-  RETAINER_SUPPRESSION_PREVIOUS_KEYS: '',
   RETAINER_LAUNCHER_TOKEN: randomBytes(32).toString('hex'),
   RETAINER_EXTENSION_CATALOG: '[]',
   RETAINER_EXTENSION_EXECUTABLES: JSON.stringify(executables),

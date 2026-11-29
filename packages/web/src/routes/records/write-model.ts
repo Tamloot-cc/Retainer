@@ -42,7 +42,7 @@ export function initialDraft(fields: FieldView[]): Record<string, unknown> {
 /**
  * Turns a creation form into request values. Empty optional fields are left
  * out; empty required ones and invalid values become per-field errors. The
- * server stays authoritative (uniqueness, relation targets, suppression).
+ * server stays authoritative (uniqueness, relation targets).
  */
 export function prepareCreateValues(
   fields: FieldView[],
@@ -68,8 +68,7 @@ export function prepareCreateValues(
 
 /**
  * Per-field errors from a failed write, keyed by field name. The server lists
- * them in `details.errors` for `invalid_values`, `unique_conflict` and
- * `suppressed` alike.
+ * them in `details.errors` for `invalid_values` and `unique_conflict` alike.
  */
 export function serverFieldErrors(details: unknown): Record<string, string> {
   const list = (details as { errors?: unknown } | undefined)?.errors;
@@ -93,11 +92,6 @@ export function describeImpact(impact: DeleteImpact['records'], objects: ObjectV
   return parts.length > 1
     ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
     : (parts[0] ?? '');
-}
-
-/** What the person types to confirm erasing a record: its label, or a fixed word. */
-export function forgetConfirmation(record: Pick<PresentedRecord, 'label'>): string {
-  return record.label?.trim() || 'erase';
 }
 
 export type MergeRow = {

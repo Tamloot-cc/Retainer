@@ -23,7 +23,8 @@ them. If accepted this spec amends:
 - `extensions-model-calls.md` §3.2.1 (a narrower list of allowed requests
   for a routine's model token) and §3.4 (`ai_usage` rows name the routine
   and the run).
-- `ARCHITECTURE.md` §2.1 (`forget` clears a routine run's stored results).
+- `ARCHITECTURE.md` §4.7 (routines). The `forget` hooks this spec added
+  were removed on 2026-11-29 ([remove-forget.md](remove-forget.md)).
 
 The write rules and the actor types in `ARCHITECTURE.md` do not change: a
 routine writes as an agent (§6.4).
@@ -407,7 +408,7 @@ Rules for the code:
 - **No imports and no network.** The SDK is the only way out.
 - **Writes cite their source.** When the triggering record is an event, each
   write cites it as its source unless the code names another event. The
-  values then carry the event's date, and forgetting the event removes them
+  values then carry the event's date, and deleting the event retracts them
   (§6.6).
 - **`run.at`, never the clock.** Code reads "now" from `run.at`, so a dry run
   and a retried run give the same answer.
@@ -896,21 +897,14 @@ Run history copies no CRM content except in `routine_run_results`:
   result can hold copied content. Results are kept while the run may still be
   retried, then for 7 days so a person can inspect the run, then deleted.
 - Code can read any record, and Retainer does not track reads, so it cannot
-  know which records a stored result drew on. `forget` therefore deletes
-  every stored tool and model result in the workspace, in the same deletion,
-  and advances the fence of each in-flight run in the workspace. From then
-  on that run's token is refused for every effect, so content it has already
-  read cannot be written anywhere, and the run ends as `erased`. This is how
-  `ARCHITECTURE.md` §2.1 already treats jobs: they carry IDs only and must
-  not resurrect deleted content. `forget` is rare and admin-only and results
-  live 7 days at most, so losing some inspection history is the accepted
-  price.
+  know which records a stored result drew on. Stored results go by their
+  7-day retention.
 - **What a routine wrote from an event goes with the event.** Its writes cite
-  the triggering event as their source (§4.4), and `forget` already deletes
-  claims whose source is an erased event (`privacy/forget.ts`). Tasks created
-  from a meeting's transcript therefore lose those values when the meeting is
-  forgotten. A value written from other records carries no such link, as
-  with any agent's write; `forget`'s existing review of mentions covers it.
+  the triggering event as their source (§4.4), and deleting an event
+  retracts the claims that cite it. Tasks created from a meeting's
+  transcript therefore lose those values when the meeting is deleted. A
+  value written from other records carries no such link, as with any
+  agent's write.
 
 ## 7. What routines share with extensions
 
@@ -973,7 +967,6 @@ flowchart TB
 | Files                      | `files`, `docs/files.md`                                          | Reading an attached file's text from code      | The closed run can reach the file service for downloads                                                                                                                                                    |
 | Propose, then approve      | Schema changes; the two-step install                              | Routine versions; the built-in builder         | None; the same pattern                                                                                                                                                                                     |
 | Run history screens        | `packages/web/src/routes/extensions`                              | The Routines page                              | Reuse the run list                                                                                                                                                                                         |
-| `forget`                   | `privacy`                                                         | Clears stored run results                      | Delete stored results and fence in-flight runs (§6.6)                                                                                                                                                      |
 
 Not shared: installations, releases, grants, settings, secrets, key-value
 storage, webhooks and source imports. A routine holds no secrets and stores
@@ -1159,8 +1152,8 @@ Five things in it matter:
 - **The first task created uses up the meeting.** From then on a corrected
   transcript does not create the tasks again. If the model finds nothing
   promised, nothing is written and the meeting stays unused.
-- **Each task cites the meeting as its source**, so forgetting the meeting
-  removes what the routine wrote from it (§6.6).
+- **Each task cites the meeting as its source**, so deleting the meeting
+  retracts what the routine wrote from it (§6.6).
 
 What the person reviews:
 
@@ -1218,7 +1211,7 @@ Each limit below follows from a choice made above.
 | Hidden instructions in incoming text can steer a model's answer | No safeguard in the first version beyond the structure (§6.3)                        |
 | Outside actions may repeat on a retry                           | At-least-once delivery, unless the tool honours the call's key                       |
 | A standing routine cannot act from a member's account           | Each member's connection is theirs alone; only a button they press uses it           |
-| Stored results are kept for days, not kept as history           | They copy CRM data, which `forget` must be able to remove                            |
+| Stored results are kept for days, not kept as history           | They copy CRM data                                                                   |
 | Failures are visible only on the Routines page for now          | Retainer has no notifications yet                                                    |
 | The builder can misread intent                                  | A model translates; the dry run and the test run are the check                       |
 | Nothing for one person only                                     | Routines are workspace-level and admin-approved                                      |
@@ -1254,9 +1247,8 @@ Left out of the first version on purpose, with the room left for each:
    hold and the schedule fan-out cap; the workspace time zone and zone-aware
    cron; runs with effect keys and expiry; the dry run and the test run;
    approval, versions, the re-check when types or a tool's contract change,
-   and the rules for changing version, pausing and resuming; stored results
-   and
-   `forget`; runs and history; the MCP calls for a person's own agent; the
+   and the rules for changing version, pausing and resuming; stored results;
+   runs and history; the MCP calls for a person's own agent; the
    Routines page. Buttons (`manual`) come here, and member tools with them.
 4. **The built-in builder.** The free-text box in the web app, with the
    per-call model token and the daily cap (§6.3): the builder is the first
@@ -1315,10 +1307,7 @@ each against real Postgres:
   carries `tools` or `mcp_servers`, or names another model, when it comes
   with a routine's model token. The same request with an extension's token
   passes.
-- **`forget` during a run.** Erasing a record removes every stored tool and
-  model result in the workspace, and a retry does not restore them. A run in
-  flight is refused its next write. Forgetting a meeting removes the values
-  a routine's tasks cited it for.
+- **Deleting a meeting** retracts the values a routine's tasks cited it for.
 - **Phase 5, the worked example** (§9.4), every case.
 
 ### 11.3 Hosted rollout
@@ -1455,10 +1444,8 @@ they left open:
   manifest flag and shows it to the approver. The agent reads the
   description in context, so a frequency like "once a week per deal"
   does not get treated as a once-per-record rule.
-- **A tool call's payloads are routine content.** `forget` redacts the input
-  and output of every routine tool job in the workspace and cancels the
-  unfinished ones; retention clears them 7 days after the run ends, and
-  cancels one the run left unfinished.
+- **A tool call's payloads are routine content.** Retention clears them 7
+  days after the run ends, and cancels one the run left unfinished.
 - **A preview counts records that pass the condition.** For record triggers,
   it finds matching changes in the last 30 days, resolves merged records to
   their survivors, and counts each live record once using its current values.
@@ -1582,10 +1569,10 @@ they left open:
   to the first attempt's start. `run.at` remains the trigger's effective time,
   which can be earlier for a scheduled run. The runner also receives the
   trigger record as it was when first claimed. This snapshot is retained
-  for retries and cleared when the run ends or on `forget`. Explicit reads
+  for retries and cleared when the run ends. Explicit reads
   by the code still fetch current records.
 - **Run output** (the value `main` returns and up to 50 log lines) is kept
-  on the run, cleared after 7 days and by `forget`, like stored results.
+  on the run, cleared after 7 days, like stored results.
 - **Configuration.** `RETAINER_ROUTINE_MODEL` (default `claude-opus-5-5`) and
   `RETAINER_ROUTINE_MODEL_CALLS_PER_DAY` (default 1000). The routine runner is
   an entry of `RETAINER_EXTENSION_EXECUTABLES` with the registration and

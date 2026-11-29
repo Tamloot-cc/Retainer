@@ -31,8 +31,6 @@ const environment = {
   RETAINER_PUBLIC_ORIGIN: origin,
   RETAINER_FILE_PUBLIC_ORIGIN: `http://127.0.0.1:${filePort}`,
   RETAINER_FILE_SIGNING_KEY: randomBytes(32).toString('base64'),
-  RETAINER_SUPPRESSION_KEY: randomBytes(32).toString('hex'),
-  RETAINER_SUPPRESSION_PREVIOUS_KEYS: '',
 };
 const override = resolve(temporary, 'ports.yml');
 writeFileSync(
@@ -105,50 +103,76 @@ try {
       bytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'),
     };
-  const intent = await sdk.createFileIntent(metadata, 'compose-file-upload');
-  assert.equal(
-    (await fetch(intent.upload.url, { method: 'PUT', headers: intent.upload.headers, body: bytes }))
-      .status,
-    201,
-  );
-  await sdk.finalizeFile(intent.id);
-  const event = await sdk.logEvent({
+  const upload = async (receipt) => {
+    const intent = await sdk.createFileIntent(metadata, receipt);
+    assert.equal(
+      (
+        await fetch(intent.upload.url, {
+          method: 'PUT',
+          headers: intent.upload.headers,
+          body: bytes,
+        })
+      ).status,
+      201,
+    );
+    await sdk.finalizeFile(intent.id);
+    return intent;
+  };
+  const psql = async (query) =>
+    (
+      await compose(
+        'exec',
+        '-T',
+        'postgres',
+        'psql',
+        '-U',
+        'retainer',
+        '-d',
+        'retainer',
+        '-tAc',
+        query,
+      )
+    ).trim();
+  // A referenced file is authorized for download.
+  const kept = await upload('compose-file-upload');
+  await sdk.logEvent({
     type: 'conversation',
     channel: 'fixture',
     externalId: 'compose-files',
     title: 'File fixture',
     occurredAt: '2026-11-11T10:00:00Z',
-    fields: { transcript: [intent.id] },
+    fields: { transcript: [kept.id] },
   });
-  const transfer = await sdk.downloadFile(intent.id);
+  const transfer = await sdk.downloadFile(kept.id);
   assert.equal(await (await fetch(transfer.url)).text(), bytes.toString());
-  const forgotten = await sdk.forget(event.id);
-  assert.equal(forgotten.storage?.pending, 1);
-  let denied = false;
-  try {
-    await sdk.downloadFile(intent.id);
-  } catch (error) {
-    denied = error.status === 404;
-  }
-  assert(denied, 'new downloads must be revoked before byte erasure');
-  const deletionIds = forgotten.storage.deletionIds;
-  let pending = 1;
+  // An upload nothing references expires, and the file worker deletes its bytes durably.
+  const orphan = await upload('compose-file-orphan');
+  assert.match(orphan.id, /^[0-9a-f-]{36}$/);
+  await psql(`update files set expires_at = now() - interval '1 hour' where id = '${orphan.id}'`);
+  let state = '';
   for (let n = 0; n < 1000; n++) {
-    pending = (await sdk.fileErasureStatus(deletionIds)).pending;
-    if (!pending) break;
+    state = await psql(
+      `select f.state || ':' || coalesce(d.status, 'none') from files f
+        left join file_deletions d on d.object_key = f.object_key and d.storage_id = f.storage_id
+        where f.id = '${orphan.id}'`,
+    );
+    if (state === 'erased:succeeded') break;
     await delay(100);
   }
-  assert.equal(pending, 0, 'the independent storage worker must confirm durable erasure');
-  assert(
-    [400, 404].includes((await fetch(transfer.url)).status),
-    'old download must be expired or refer to erased bytes',
-  );
+  assert.equal(state, 'erased:succeeded', 'the independent storage worker must confirm deletion');
   assert.equal(
-    (await fetch(intent.upload.url, { method: 'PUT', headers: intent.upload.headers, body: bytes }))
-      .status,
+    (
+      await fetch(orphan.upload.url, {
+        method: 'PUT',
+        headers: orphan.upload.headers,
+        body: bytes,
+      })
+    ).status,
     409,
-    'a late signed upload must not recreate erased bytes',
+    'a late signed upload must not recreate deleted bytes',
   );
+  // The referenced file is untouched.
+  assert.equal(await (await fetch((await sdk.downloadFile(kept.id)).url)).text(), bytes.toString());
   console.log(
     JSON.stringify({
       status: 'passed',
@@ -157,8 +181,7 @@ try {
       uploadFinalize: true,
       assertionReference: true,
       authorizedDownload: true,
-      revocationBeforeDeletion: true,
-      scheduledDurableErasure: true,
+      expiredUploadDeleted: true,
       lateUploadBlocked: true,
     }),
   );

@@ -571,49 +571,6 @@ endpoint({
 });
 endpoint({
   tag: 'Records',
-  method: 'post',
-  path: '/v1/records/me/forget',
-  operationId: 'clear-personal-memory',
-  summary: 'Clear your personal memory',
-  access: 'read',
-  description:
-    'The person must be signed in to the web app. Clears personal memory in the current workspace. If supplied, Origin must match the deployment origin.',
-  security: [{ secureSession: [] }, { localSession: [] }],
-  parameters: [
-    {
-      in: 'header',
-      name: 'X-Retainer-Client',
-      required: true,
-      schema: { type: 'string', const: 'web' },
-      example: 'web',
-    },
-    {
-      in: 'header',
-      name: 'X-Retainer-Workspace',
-      required: true,
-      schema: id,
-      example: simpleId,
-      description: 'ID of the workspace whose personal memory is cleared.',
-    },
-  ],
-  response: { schema: ref('ClearPersonalMemory') },
-  additionalResponses: {
-    '401': response('The sign-in session is missing or invalid.', ref('Error')),
-  },
-});
-endpoint({
-  tag: 'Records',
-  method: 'post',
-  path: '/v1/records/{id}/forget',
-  operationId: 'forget-person',
-  summary: 'Erase a person',
-  access: 'admin',
-  description: 'A user with admin scope can permanently erase a person for a privacy request.',
-  response: { schema: ref('ForgetResult') },
-});
-
-endpoint({
-  tag: 'Records',
   method: 'get',
   path: '/v1/records/{id}/linked',
   operationId: 'list-linked-records',
@@ -1042,22 +999,6 @@ endpoint({
   access: 'read',
   response: { schema: ref('FileTransfer') },
 });
-endpoint({
-  tag: 'Files',
-  method: 'post',
-  path: '/v1/files/erasure-status',
-  operationId: 'get-file-erasure-status',
-  summary: 'Check file erasure jobs',
-  access: 'admin',
-  response: {
-    schema: object({
-      pending: integer,
-      succeeded: integer,
-      jobs: array(object({ id, status: text, code: nullString })),
-    }),
-  },
-});
-
 export const contract: Document = {
   openapi: '3.2.0',
   info: {

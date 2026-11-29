@@ -485,11 +485,11 @@ The Exa lookup in `enrich` is unchanged by this spec.
 
 ### 8.1 Privacy of suggestions
 
-**P1 — erase copied CRM content.** Suggestions and explanations are untrusted
-extension output and may contain sampled record values. A workspace erasure clears
-all its saved suggestions and fences live runs through the existing privacy
-machinery. They are never treated as content-free telemetry. Runs cannot restore
-a cleared suggestion slot; the admin can request fresh suggestions afterward.
+**P1 — copied CRM content.** Suggestions and explanations are untrusted
+extension output and may contain sampled record values. They are never treated
+as content-free telemetry, and they go with the workspace when it is deleted.
+(This first cleared them on `forget`, which was removed on 2026-11-29,
+[remove-forget.md](remove-forget.md).)
 
 ## 9. Rule changes in other docs
 

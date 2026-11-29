@@ -2,11 +2,11 @@
 
 The default catalog is empty. The deterministic fixture exercises the execution
 platform; it is not a provider integration. Authorized files and durable byte
-erasure are implemented; see [file storage](files.md). Managed source identities,
-immutable revisions, staged upload ownership and source erasure are implemented
+deletion are implemented; see [file storage](files.md). Managed source identities,
+immutable revisions, staged upload ownership and source deletion are implemented
 as platform primitives. Commit-ordered change feeds and durable change triggers are also implemented.
 Verified public webhooks, reviewed reconnect/grant changes and deterministic last-contact are implemented. The Granola adapter and typed sync progress are implemented locally; standalone OAuth remains in development. Do not enable an ingestion adapter before its
-source/privacy prerequisites are implemented and tested. Hosted infrastructure
+source prerequisites are implemented and tested. Hosted infrastructure
 and deployment remain separate work in `retainer-cloud`.
 
 ## Local verification
@@ -270,7 +270,7 @@ newer catalog runs it at once. Restoring a release needs nothing beyond a worker
 can run it; there is no upgrade or generation change. Claim re-checks the pin and leaves
 the job queued if it cannot resolve it. An admin can still uninstall when the release
 cannot load: local access is revoked, callbacks/secrets are retired, and unavailable
-cleanup code is skipped. Expired jobs, uninstall cleanup deadlines and erasure are never
+cleanup code is skipped. Expired jobs, uninstall cleanup deadlines and file cleanup are never
 filtered and keep running.
 
 Where a process knows its deployed executables (it loads
@@ -328,7 +328,7 @@ that receives one rescans that type's current records.
 The dispatcher atomically queues a matching job and advances its own durable
 checkpoint. A job receives only `changePosition`; `get_change`/SDK `change`
 returns its currently authorized minimal snapshot even after public-feed pruning.
-Forget removes retained copies and fences live workers. Direct self-matches are
+Direct self-matches are
 counted and skipped; repeated installations in a cause chain or depth beyond
 eight are skipped with a visible `trigger_cycle_blocked` diagnostic.
 
@@ -345,7 +345,7 @@ entry point accepts only `{"task":"dispatch-record-changes"}` and holds the shar
 deployment lock. Its AWS schedule and IAM wiring belong in `retainer-cloud`.
 Retention expires abandoned jobs with a visible `job_expired` result, removes
 terminal diagnostics after 30 days and prunes only the expired feed prefix.
-Source replay receipts and suppression tombstones have separate durable lifetimes.
+Source replay receipts have a separate durable lifetime.
 
 ## Isolated verifier protocol (ingress wiring in progress)
 
@@ -449,7 +449,7 @@ last successful enumeration separately from pending/failed imports.
 The Granola transport, mapping, verifier and lifecycle have deterministic provider
 fixtures. API integration tests use real RLS Postgres, the secret broker and file
 byte storage. They cover backfill, edits, availability recovery, reviewed key
-rotation, uninstall and suppressed reimport after erasure. They do not call a
+rotation, uninstall and reimport after deletion. They do not call a
 real Granola account. Hosted deployment and provider-account acceptance remain
 separate launch evidence.
 

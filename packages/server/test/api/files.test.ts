@@ -157,53 +157,6 @@ describe('authorized immutable files with real Postgres and real byte service', 
     expect(retry.status).toBe(201);
     expect(retry.body.id).toBe(accepted?.body.id);
   });
-  it('forget revokes all shared copies and historical references before durable byte erasure', async () => {
-    const { key } = await setup(),
-      file = await upload(key);
-    const people = [];
-    for (const name of ['Forget me', 'Shared copy'])
-      people.push(
-        (
-          await t.request('/v1/objects/person/records', {
-            key,
-            body: { values: { name, attachments: [file.id] } },
-          })
-        ).body.record.id as string,
-      );
-    const oldDownload = await t.request(`/v1/files/${file.id}/download`, { key, method: 'POST' });
-    const erased = await t.request(`/v1/records/${people[0]}/forget`, { key, method: 'POST' });
-    expect(erased.status).toBe(200);
-    expect(erased.body.storage.pending).toBe(1);
-    expect(
-      (
-        await t.request('/v1/files/erasure-status', {
-          key,
-          body: { ids: erased.body.storage.deletionIds },
-        })
-      ).body.pending,
-    ).toBe(1);
-    expect((await t.request(`/v1/files/${file.id}/download`, { key, method: 'POST' })).status).toBe(
-      404,
-    );
-    const remaining = await t.request(`/v1/records/${people[1]}`, { key });
-    expect(remaining.body.fields.attachments).toEqual([]);
-    const [row] = await db.owner`select metadata,state from files where id=${file.id}`;
-    expect(row).toEqual({ metadata: {}, state: 'erasing' });
-    expect((await maintenance.tick()).erased).toBeGreaterThanOrEqual(1);
-    expect(
-      (
-        await t.request('/v1/files/erasure-status', {
-          key,
-          body: { ids: erased.body.storage.deletionIds },
-        })
-      ).body.pending,
-    ).toBe(0);
-    expect((await fetch(oldDownload.body.url)).status).toBe(404);
-    expect(
-      (await fetch(file.upload.url, { method: 'PUT', headers: file.upload.headers, body: bytes }))
-        .status,
-    ).toBe(409);
-  });
   it('binds upload ownership to live installation credentials and fences finalization after revocation', async () => {
     const manifests = [0, 1].map(() =>
       extensionFixture({
@@ -425,13 +378,7 @@ describe('authorized immutable files with real Postgres and real byte service', 
   it('keeps unavailable storage visibly pending, bounds a pass, and retries without exposing provider errors', async () => {
     const { key } = await setup(),
       file = await upload(key);
-    const record = (
-      await t.request('/v1/objects/person/records', {
-        key,
-        body: { values: { name: 'Pending storage', attachments: [file.id] } },
-      })
-    ).body.record.id;
-    const erased = await t.request(`/v1/records/${record}/forget`, { key, method: 'POST' });
+    await db.owner`update files set expires_at=clock_timestamp()-interval '1 hour' where id=${file.id}`;
     const unavailable: FileStorage = {
       id: storage.id,
       upload: storage.upload.bind(storage),
@@ -454,34 +401,20 @@ describe('authorized immutable files with real Postgres and real byte service', 
       unavailable,
     );
     expect(await worker.tick({ budgetMs: 100 })).toEqual({ erased: 0, failed: 1 });
-    const pending = await t.request('/v1/files/erasure-status', {
-      key,
-      body: { ids: erased.body.storage.deletionIds },
-    });
-    expect(pending.body.pending).toBe(1);
-    expect(JSON.stringify(pending.body)).not.toContain('sensitive provider');
-    expect(pending.body.jobs[0].code).toBe('storage_erasure_unavailable');
-    await db.owner`update file_deletions set available_at=clock_timestamp() where id=any(${erased.body.storage.deletionIds}::uuid[])`;
+    const jobs = () => db.owner<{ id: string; status: string; code: string | null }[]>`
+      select d.id,d.status,d.code from file_deletions d
+      join files f on f.object_key=d.object_key and f.storage_id=d.storage_id where f.id=${file.id}`;
+    const [pending] = await jobs();
+    expect(pending).toMatchObject({ status: 'queued', code: 'storage_erasure_unavailable' });
+    expect(JSON.stringify(await jobs())).not.toContain('sensitive provider');
+    await db.owner`update file_deletions set available_at=clock_timestamp() where id=${pending!.id}`;
     await maintenance.tick();
-    expect(
-      (
-        await t.request('/v1/files/erasure-status', {
-          key,
-          body: { ids: erased.body.storage.deletionIds },
-        })
-      ).body.pending,
-    ).toBe(0);
+    expect((await jobs())[0]?.status).toBe('succeeded');
   });
   it('claims an erasure once across competing workers without holding a DB transaction over storage I/O', async () => {
     const { key } = await setup(),
       file = await upload(key);
-    const record = (
-      await t.request('/v1/objects/person/records', {
-        key,
-        body: { values: { name: 'Competing storage', attachments: [file.id] } },
-      })
-    ).body.record.id;
-    await t.request(`/v1/records/${record}/forget`, { key, method: 'POST' });
+    await db.owner`update files set expires_at=clock_timestamp()-interval '1 hour' where id=${file.id}`;
     let release = () => {},
       entered = () => {},
       calls = 0;

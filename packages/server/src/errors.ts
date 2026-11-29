@@ -26,7 +26,7 @@ export const invalid = (message: string, details?: Record<string, unknown>) =>
   new AppError(400, 'invalid_request', message, details);
 
 /**
- * Decisions only a person makes: reviewing, merging, forgetting. An agent's
+ * Decisions only a person makes: reviewing, merging. An agent's
  * key scope is not a person's approval (3).
  */
 export function requireUser(actor: Actor, what: string): void {

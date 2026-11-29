@@ -1,5 +1,5 @@
 import type { Sql } from '../db/client.js';
-import { lockPrivacyShared, lockSchemaShared, type Tx } from '../db/tx.js';
+import { lockSchemaShared, type Tx } from '../db/tx.js';
 import { getSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import { searchTextOf } from './derive.js';
@@ -69,7 +69,6 @@ export async function rebuildSearchText(sql: Sql, { batch = 500 } = {}): Promise
 
 /** One resumable batch while the workspace keeps serving. Locked rows remain pending. */
 export async function backfillSearchTextBatch(tx: Tx, workspaceId: string, batch: number) {
-  await lockPrivacyShared(tx, workspaceId);
   const rebuilt = await rebuildBatch(tx, workspaceId, batch, true);
   const [remaining] = await tx<{ pending: boolean }[]>`
     select exists(select 1 from records where workspace_id = ${workspaceId}

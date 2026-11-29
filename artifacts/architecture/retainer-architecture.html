@@ -389,7 +389,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       </div>
       <div class="layer l-mem">
         <div class="name">Memory<small>Claims and evidence, kept forever</small></div>
-        <div class="tags"><span class="tag">field_assertions</span><span class="tag">facts</span><span class="tag">fact_sources</span><span class="tag">event_records</span><span class="tag">event_links</span><span class="tag">event_moves</span><span class="tag">event_identity_tombstones</span><span class="tag">event_bodies</span></div>
+        <div class="tags"><span class="tag">field_assertions</span><span class="tag">facts</span><span class="tag">fact_sources</span><span class="tag">event_records</span><span class="tag">event_links</span><span class="tag">event_moves</span><span class="tag">event_bodies</span></div>
       </div>
     </div>
     <p class="note">Views and dashboards are display settings, not data. A dashboard is a stored OpenUI Lang program that can query several objects. When someone opens it, the browser runs its queries with that viewer's own credential, so each person sees only what they can read. It lives at <code>/v1/dashboards</code>; agents learn the language from the <code>dashboards</code> guide and test a program with <code>check_dashboard</code>.</p>
@@ -486,7 +486,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     </ol>
     <div class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 300" role="img" aria-label="Inside one upsert_record call: authenticate the caller, take the workspace schema lock and privacy lock in shared mode, lock the record row, insert assertions, recompute the touched fields, then update data, links, identifiers and search, and commit.">
+      <svg viewBox="0 0 960 300" role="img" aria-label="Inside one upsert_record call: authenticate the caller, take the workspace schema lock in shared mode, lock the record row, insert assertions, recompute the touched fields, then update data, links, identifiers and search, and commit.">
         <defs>
           <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
@@ -501,8 +501,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <text x="240" y="104" text-anchor="middle" class="small">for RLS</text>
         <rect x="330" y="40" width="140" height="74" rx="8" class="b-key"/>
         <text x="400" y="64" text-anchor="middle">Workspace locks</text>
-        <text x="400" y="84" text-anchor="middle" class="small">1. privacy: shared</text>
-        <text x="400" y="100" text-anchor="middle" class="small">2. schema: shared</text>
+        <text x="400" y="92" text-anchor="middle" class="small">schema: shared</text>
         <rect x="495" y="40" width="140" height="74" rx="8" class="b-key"/>
         <text x="565" y="64" text-anchor="middle">Record lock</text>
         <text x="565" y="84" text-anchor="middle" class="small">FOR NO KEY UPDATE</text>
@@ -536,7 +535,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <text x="670" y="244" class="small">can win again if the winner is retracted.</text>
       </svg>
       </div>
-      <p class="note">Privacy lock first, then schema (<code>lockForWrite</code> in <code>db/tx.ts</code>), the same order extension imports use.</p>
+      <p class="note">The schema lock comes first (<code>lockForWrite</code> in <code>db/tx.ts</code>), the same order extension imports use.</p>
     </div>
     <div class="chain" aria-label="Participant resolution">
       <div class="node o">Handle<small><code>Dana@Acme.com</code></small></div>
@@ -547,7 +546,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <span class="arr">→</span>
       <div class="node e">matched<small>linked to the person</small></div>
       <span class="arr">or</span>
-      <div class="node k">unmatched<small><code>no_match</code> · <code>phone_only</code> · <code>ambiguous</code> · <code>deleted_record</code> · <code>suppressed</code></small></div>
+      <div class="node k">unmatched<small><code>no_match</code> · <code>phone_only</code> · <code>ambiguous</code> · <code>deleted_record</code></small></div>
     </div>
     <p class="note">The agent creates the people worth keeping, then logs the same event again with the new record ID. A retry with the same <code>(channel, externalId)</code> returns the same event and only adds links.</p>
     <p class="note">Several records at once: <code>upsert_records</code> (<code>POST /v1/records/upsert</code>) takes 1–50 items and returns one result or error per item, in order. Each item runs in its own short transaction, so locks are released between items; give each create its own <code>idempotencyKey</code>.</p>
@@ -610,7 +609,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="card"><span class="q">Rule 1</span><h3>Actor and source</h3><p>Every write has an actor. Every fact cites an event; without one, <code>remember</code> logs a hidden internal note to cite.</p></div>
       <div class="card"><span class="q">Rule 4</span><h3>Always recomputable</h3><p>Pending and rejected claims never count. Deleting an event retracts what cites it and recomputes the fields it was winning.</p></div>
       <div class="card"><span class="q">Rule 5</span><h3>Serialized per record</h3><p>A row lock around insert + recompute, so two agents never lose each other's values. Deadlocks retry up to three times. <code>updatedAt</code> has microsecond precision, so a stale-write check can't pass twice.</p></div>
-      <div class="card"><span class="q">Rule 7</span><h3>Installation-owned fields</h3><p>A binding can mark a field the app controls, such as an order's status. Anyone else, a person included, gets <code>403 installation_owned</code>; others see it <code>readOnly</code>. Only an admin's <code>forget</code> overrides it.</p></div>
+      <div class="card"><span class="q">Rule 7</span><h3>Installation-owned fields</h3><p>A binding can mark a field the app controls, such as an order's status. Anyone else, a person included, gets <code>403 installation_owned</code>; others see it <code>readOnly</code>. Only the app deletes or merges its own records.</p></div>
     </div>
   </section>
 
@@ -772,32 +771,28 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
 
   <!-- 9 -->
   <section id="privacy">
-    <span class="eyebrow">9 · Deletion and privacy</span>
+    <span class="eyebrow">9 · Deletion</span>
     <div class="zoom"><span>Concept</span><span>System</span><span>Data</span><span class="on">Rules</span><span>Code</span></div>
-    <h2>Soft delete by default, <code>forget</code> for privacy</h2>
-    <p class="prose">Deleting hides a record and retracts what its events supported. <code>forget</code> erases a person for real, and only a person with <code>admin</code> can run it.</p>
-    <ol class="track" style="--n:5">
-      <li class="k"><span class="n">1</span><h3>Suppress</h3><p>Emails and phones as keyed HMACs, so they can't come back.</p></li>
-      <li class="k"><span class="n">2</span><h3>Erase events</h3><p>Events they took part in, with what rested only on them, and whole threads. Tombstone the identity.</p></li>
-      <li class="k"><span class="n">3</span><h3>Fix the rest</h3><p>Remove inbound relations and recompute surviving records.</p></li>
-      <li class="k"><span class="n">4</span><h3>Hard delete</h3><p>Record, claims, facts, links, identifiers, comments, stored responses.</p></li>
-      <li class="t"><span class="n">5</span><h3>Audit</h3><p>Actor, time and counts only. No names or values.</p></li>
+    <h2>Delete hides, the workspace purge removes</h2>
+    <p class="prose">Retainer has no hard delete in v1. Deleting hides a record and retracts what its events supported. Deleting the workspace removes everything.</p>
+    <ol class="track" style="--n:3">
+      <li class="k"><span class="n">1</span><h3>Delete a record</h3><p>Hidden, its rows kept. It keeps its unique emails, so writes can't silently recreate it.</p></li>
+      <li class="k"><span class="n">2</span><h3>Delete an event</h3><p>Retracts the claims that cite it. Logging its identity again answers <code>event_retracted</code>.</p></li>
+      <li class="t"><span class="n">3</span><h3>Delete the workspace</h3><p>Hidden at once, purged for good 7 days later, agent chats included.</p></li>
     </ol>
     <div class="two">
       <div class="panel">
-        <h3>What makes it safe</h3>
+        <h3>What stays</h3>
         <ul class="ticks yes">
-          <li><span>A workspace privacy lock: writes take it shared, <code>forget</code> exclusively</span></li>
-          <li><span>The HMAC key lives outside the database (<code>RETAINER_SUPPRESSION_KEY</code>)</span></li>
-          <li><span>Routines: stored tool and model results are cleared, and queued or running runs end as <code>erased</code></span></li>
-          <li><span>Candidates for human review: other records mentioning the name, and events whose full text names them or carries their handles</span></li>
+          <li><span>A source item deleted upstream is kept or retracted, as the installation's <code>onSourceDelete</code> setting says</span></li>
+          <li><span>A person removes their own personal facts one at a time; their memory stays private to them if they leave</span></li>
+          <li><span>Expired uploads go through the durable file deletion queue</span></li>
         </ul>
       </div>
       <div class="panel">
         <h3>What it does not promise</h3>
         <ul class="ticks no">
-          <li><span>Finding every fact that mentions the person on another record</span></li>
-          <li><span>Redacting only one person from a shared meeting: the whole event goes</span></li>
+          <li><span>Erasing one person for a privacy request: the operator does it by hand in the database until the feature returns</span></li>
           <li><span>Agent chats: a chat's history goes only when its person deletes it (tasks after 7 days, everything with the workspace)</span></li>
           <li><span>Backups: the operator's responsibility</span></li>
         </ul>
@@ -900,7 +895,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       </div>
     </div>
     <p class="note">An MCP connection works in one workspace: picked when connecting to <code>/mcp</code>, or pinned by <code>/mcp/w/&lt;workspace ID&gt;</code>. <code>list_workspaces</code> gives each workspace's pinned address.</p>
-    <p class="note">Human-only actions check the actor, not the scope: <code>forget</code>, destructive schema changes, merges, accepting review items and moving events all need a <code>user</code>. An agent with an admin key still can't do them.</p>
+    <p class="note">Human-only actions check the actor, not the scope: destructive schema changes, merges, accepting review items and moving events all need a <code>user</code>. An agent with an admin key still can't do them.</p>
   </section>
 
   <!-- 12 -->
@@ -930,10 +925,10 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="layer"><div class="name">Interfaces<small>the ways in</small></div><div class="tags"><span class="tag">api</span><span class="tag">mcp</span><span class="tag">worker</span><span class="tag">operator</span><span class="tag">auth</span><span class="tag">http</span><span class="tag">accounts</span><span class="tag">egress</span><span class="tag">model</span><span class="tag">launcher</span><span class="tag">extension-control</span><span class="tag">webhooks</span></div></div>
       <div class="layer l-meta"><div class="name">Admin<small>schema, workspaces, extensions, agent sessions</small></div><div class="tags"><span class="tag">schema-engine</span><span class="tag">templates</span><span class="tag">workspaces</span><span class="tag">extensions</span><span class="tag">routines</span><span class="tag">agent-sessions</span></div></div>
       <div class="layer"><div class="name">Features<small>built on records and memory</small></div><div class="tags"><span class="tag">views</span><span class="tag">dashboards</span><span class="tag">comments</span><span class="tag">retrieval</span><span class="tag">reads</span></div></div>
-      <div class="layer l-rec"><div class="name">Core<small>the write rules</small></div><div class="tags"><span class="tag">records</span><span class="tag">memory</span><span class="tag">privacy</span><span class="tag">files</span><span class="tag">sources</span><span class="tag">changes</span></div></div>
+      <div class="layer l-rec"><div class="name">Core<small>the write rules</small></div><div class="tags"><span class="tag">records</span><span class="tag">memory</span><span class="tag">files</span><span class="tag">sources</span><span class="tag">changes</span></div></div>
       <div class="layer l-mem"><div class="name">Foundation<small>database, reading a schema</small></div><div class="tags"><span class="tag">db</span><span class="tag">schema</span><span class="tag">caller</span><span class="tag">idempotency</span><span class="tag">stable-json</span><span class="tag">config</span><span class="tag">errors</span><span class="tag">log</span><span class="tag">version</span><span class="tag">extension-runtime</span><span class="tag">routine-runtime</span><span class="tag">agent-runtime</span><span class="tag">file-storage</span></div></div>
     </div>
-    <p class="note">Imports point down only. Core folders may import each other (events are records); nothing else may form a cycle. Only <code>api</code>, <code>extension-control</code>, <code>operator</code> and <code>lambda</code> may import <code>model</code>. The core never imports <code>agent-sessions</code> or <code>agent-runtime</code>, so <code>forget</code> doesn't reach agent chats.</p>
+    <p class="note">Imports point down only. Core folders may import each other (events are records); nothing else may form a cycle. Only <code>api</code>, <code>extension-control</code>, <code>operator</code> and <code>lambda</code> may import <code>model</code>. The core never imports <code>agent-sessions</code> or <code>agent-runtime</code>.</p>
   </section>
 
 </main>

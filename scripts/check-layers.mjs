@@ -33,7 +33,7 @@ const LAYERS = [
       'file-storage',
     ],
   ],
-  ['core', ['records', 'memory', 'privacy', 'files', 'sources', 'changes']],
+  ['core', ['records', 'memory', 'files', 'sources', 'changes']],
   ['features', ['views', 'dashboards', 'comments', 'retrieval', 'reads']],
   [
     'admin',
@@ -72,8 +72,7 @@ const ACCOUNTS_ENTRIES = ['packages/server/src/index.ts', 'packages/server/src/l
  */
 const MODEL_IMPORTERS = ['api', 'extension-control', 'operator', 'lambda'];
 /**
- * The core never reaches the workspace agent: `forget` doesn't touch agent
- * sessions (agent spec §5.4), and the core never calls a model.
+ * The core never reaches the workspace agent: the core never calls a model.
  */
 const AGENT_MODULES = ['agent-runtime', 'agent-sessions'];
 

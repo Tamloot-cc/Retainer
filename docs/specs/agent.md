@@ -16,6 +16,9 @@ stores its own history with a `mastra`-only database role (D8), runs in
 its own function and calls Anthropic directly, leaving the model proxy
 untouched (D6, revised), and that `forget` doesn't reach agent sessions.
 After a review of that settled text, the same day: v1 is leaner (D9).
+`forget` itself was removed on 2026-11-29
+([remove-forget.md](remove-forget.md)), so a chat goes only by its own
+lifecycle (§5.4).
 Approvals and extension `write` and `send` tools wait, a task is one job
 of at most 14 minutes, transient model errors are retried, and a thinking
 block that fails Anthropic's history check is dropped instead of refused.
@@ -44,8 +47,7 @@ If accepted this spec amends:
   while the login is elevated (§6.7).
 - `accounts-and-access.md`, the workspace purge: it erases the agent's
   stored content in the transaction that deletes the workspace (§5.4).
-- `ARCHITECTURE.md` §2.1 (`forget` doesn't reach agent sessions, §5.4)
-  and §8 (a new package, two server modules, and the `agent` function,
+- `ARCHITECTURE.md` §8 (a new package, two server modules, and the `agent` function,
   which connects to the `mastra` schema with a role of its own, D8).
 
 The write rules and actor types in `ARCHITECTURE.md` don't change. The agent
@@ -213,10 +215,10 @@ Decided 2026-11-26 by the product owner:
   and write every workspace's chats and task sessions, because the
   `mastra` schema has no workspace column and the role is shared, but
   nothing else in the database.
-- **`forget` doesn't reach agent sessions.** Agent content goes only by its
-  own lifecycle: a person deleting a chat, a task's 7-day retention and
-  the hard workspace purge (§5.4). Accepted: content from a forgotten
-  record can stay in a chat until its person deletes it.
+- **Agent content goes only by its own lifecycle:** a person deleting a
+  chat, a task's 7-day retention and the hard workspace purge (§5.4).
+  Accepted: content from a deleted record can stay in a chat until its
+  person deletes it.
 
 Decided 2026-11-26 by the product owner, after a review of the settled
 spec:
@@ -584,8 +586,8 @@ Anthropic.
 - `packages/cli` gains `retainer agent chat`, a terminal client (§6.7).
 
 Both server modules join the layer list in `ARCHITECTURE.md` §8 and
-`scripts/check-layers.mjs`. Core imports nothing of the agent: `forget`
-doesn't reach agent sessions (§5.4). Retainer's core still never calls a
+`scripts/check-layers.mjs`. Core imports nothing of the agent (§5.4).
+Retainer's core still never calls a
 model.
 
 ## 5. Sessions and storage
@@ -705,10 +707,10 @@ logs codes and metadata only.
 - **A task's** messages are kept while the task runs, then for 7 days so a
   person can inspect it, then erased (below) by its session ID alone, the
   rule for routine run results (`routines.md` §6.6).
-- **`forget` doesn't reach agent sessions** (decided 2026-11-26). Agent
-  content goes only by its own lifecycle: chat delete, task retention and
-  the hard workspace purge. Content from a forgotten record can stay in a
-  chat until its person deletes it (accepted).
+- **Only its own lifecycle removes agent content** (decided 2026-11-26):
+  chat delete, task retention and the hard workspace purge. Content from a
+  deleted record can stay in a chat until its person deletes it
+  (accepted).
 - **One erasure, three callers.** `agent-runtime` holds it, so chat delete,
   the 7-day retention and the hard workspace purge run the same code. It
   deletes by real keys across every table in the `mastra` schema (threads,
@@ -731,8 +733,7 @@ logs codes and metadata only.
   row, the transaction rolls back, erasure included. A restore updates the
   same row, so it and the purge serialize in either order: a restore that
   wins leaves the chats intact, and a purge that wins leaves nothing to
-  restore. No lock is added (D9): the privacy lock orders writes against
-  `forget`, which doesn't reach agent sessions. Until the purge, a deleted
+  restore. No lock is added (D9). Until the purge, a deleted
   workspace keeps its chats.
 - **No other copy.** Mastra's tracing is off and its logger carries no
   content (§5.3), and the agent's calls don't pass through the model
@@ -1295,13 +1296,8 @@ Rules for waiting runs:
   in the queue included, so no answer arrives for a run that has already
   gone. Once its job starts, a task has at most 14 minutes (§9.3).
 - A waiting run uses no function and no lease; it is a row.
-- **Erasure and cancellation reach waiting runs.** `forget` ends waiting
-  runs as `erased` and deletes their pending answers, as it does for
-  other routine runs (today's `eraseRoutineContent` ends running runs,
-  and queued or held ones that hold a trigger snapshot or results; it
-  knows no waiting state yet). It leaves their tasks alone
-  (§5.4): a task's answer then finds no waiting run and is dropped.
-  Cancelling a run cancels its task.
+- **Cancellation reaches waiting runs.** Cancelling a run cancels its
+  task.
 
 **From an extension**, the function can't replay, so it returns
 `{ wait: taskId }` and ends. `agentClient(invocation).start(...)` only
@@ -1710,8 +1706,6 @@ serialized, atomic or idempotent (`CLAUDE.md`). Among them:
   chat of the same person stays whole.
 - A chat deleted while its turn is mid-step, with the step saved after the
   erasure: after the next sweep, nothing of the chat is left.
-- `forget` leaves agent sessions as they are, and ends a waiting run as
-  `erased` with its pending answer deleted.
 - The hard purge of one workspace erases its Mastra rows and leaves another
   workspace's.
 - **Concurrent:** a restore racing the purge, in both orders. A restore
@@ -1867,9 +1861,9 @@ Answered 2026-11-25:
   don't choose (§3.4).
 - Chats from the CLI: read-only, and the agent writes while that login is
   elevated, checked at each write, never on decision routes (§6.7).
-- `forget`: doesn't reach agent sessions; content from a forgotten record
-  can stay in a chat until its person deletes it (decided 2026-11-26,
-  §5.4).
+- Agent content: goes only by its own lifecycle; content from a deleted
+  record can stay in a chat until its person deletes it (decided
+  2026-11-26, §5.4).
 - Storage: `@mastra/pg`, run by the agent runtime as a `mastra`-only login
   role; the hosted `agent` function runs in the VPC (D8, decided
   2026-11-26, §3.2, §5.2, §13).

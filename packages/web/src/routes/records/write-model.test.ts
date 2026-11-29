@@ -4,7 +4,6 @@ import {
   creatableFields,
   defaultSurvivor,
   describeImpact,
-  forgetConfirmation,
   groupRecordHits,
   initialDraft,
   isWritable,
@@ -217,13 +216,6 @@ describe('describeImpact', () => {
       ),
     ).toBe('1 company, 1 person and 3 gone');
     expect(describeImpact([], [person])).toBe('');
-  });
-});
-
-describe('forgetConfirmation', () => {
-  it('asks for the label, or a fixed word when there is none', () => {
-    expect(forgetConfirmation({ label: ' Dana Levi ' })).toBe('Dana Levi');
-    expect(forgetConfirmation({ label: null })).toBe('erase');
   });
 });
 

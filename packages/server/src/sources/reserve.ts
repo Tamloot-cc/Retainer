@@ -1,7 +1,5 @@
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { isEventIdentitySuppressed } from '../privacy/suppression.js';
-import { sourceIdentityChannel } from './policy.js';
 
 export type SourceIdentityBinding = {
   account_id: string;
@@ -9,24 +7,13 @@ export type SourceIdentityBinding = {
   provider: string;
   namespace: string;
 };
-/** Caller already holds privacy/schema/installation admission. Reused inside atomic webhook acceptance. */
+/** Caller already holds schema/installation admission. Reused inside atomic webhook acceptance. */
 export async function reserveSourceItem(
   tx: Tx,
   workspace: string,
   binding: SourceIdentityBinding,
   externalId: string,
 ) {
-  const channel = sourceIdentityChannel(
-    binding.registration_id,
-    binding.provider,
-    binding.namespace,
-  );
-  if (await isEventIdentitySuppressed(tx, workspace, channel, externalId))
-    throw new AppError(
-      409,
-      'source_erased',
-      'this source identity was erased and cannot be imported again',
-    );
   const [item] = await tx<
     {
       id: string;

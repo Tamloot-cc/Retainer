@@ -7,7 +7,7 @@ import {
 import { canApproveDestructive } from '../caller.js';
 import { type CliDecision, recheckElevation } from '../db/cli.js';
 import type { ApiKeyScope, AppliedTemplate, SchemaChangeStatus } from '../db/schema.js';
-import { jsonValue, lockPrivacyShared, lockSchemaExclusive, type Tx } from '../db/tx.js';
+import { jsonValue, lockSchemaExclusive, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { type StoredBindingPlan, validateBindingPlan } from '../extension-runtime/bindings.js';
 import { getSchema } from '../schema/compiled.js';
@@ -219,7 +219,6 @@ export async function runSchemaChange(
   request: SchemaChangeRequest,
 ): Promise<SchemaChangeResult> {
   const { workspaceId, actor } = request;
-  await lockPrivacyShared(tx, workspaceId);
   await lockSchemaExclusive(tx, workspaceId);
   const current = await loadSchemaState(tx, workspaceId);
   if (request.template)
@@ -308,7 +307,6 @@ export async function decideSchemaChange(
   if (!canApproveDestructive(actor, input.scopes)) {
     throw forbidden('only a user key with admin scope can decide schema changes');
   }
-  await lockPrivacyShared(tx, workspaceId);
   await lockSchemaExclusive(tx, workspaceId);
   const [row] = await tx<ChangeRow[]>`
     select * from schema_changes where id = ${changeId} and workspace_id = ${workspaceId}

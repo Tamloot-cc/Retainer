@@ -393,7 +393,7 @@ describe('moving every event of a type', () => {
       limit: 50,
     });
     expect(moved.records.map((r) => r.id).sort()).toEqual(result.eventIds);
-    // The deleted event's identity is still suppressed.
+    // The deleted event's identity is still refused.
     const relog = await failure(
       logEventFor(app, w.as(AGENT), {
         type: 'conversation',

@@ -695,65 +695,6 @@ describe('verified public ingress with real Postgres', () => {
       await db.owner`select * from source_items where workspace_id=${h.workspace}`,
     ).toHaveLength(0);
   });
-  it('erases accepted receipts and rejects an in-flight or replayed forgotten source while unrelated notifications continue', async () => {
-    const h = await setup();
-    expect((await h.send('accepted-before-forget', 'pending-note')).status).toBe(202);
-    const [job] =
-      await db.owner`select id,source_item_id from extension_jobs where installation_id=${h.id} and trigger_kind='job'`;
-    const run = await h.queue.claim(h.workspace, job?.id, 'pending-source');
-    if (!run) throw new Error('source run missing');
-    const token = await tokens.issue(h.app.sql, run, manifest.universalId, ['read', 'write']);
-    const person = await h.app.request('/v1/objects/person/records', {
-      key: h.keys.admin,
-      body: { values: { name: 'Erase participant', emails: 'erase-hooks@fixture.test' } },
-    });
-    expect(person.status).toBe(201);
-    expect(
-      (
-        await h.app.request(`/v1/extensions/${h.id}/source-items/${job?.source_item_id}/prepare`, {
-          key: token,
-          body: { participants: ['erase-hooks@fixture.test'] },
-        })
-      ).status,
-    ).toBe(200);
-    let entered = () => {},
-      resume = () => {};
-    const started = new Promise<void>((resolve) => {
-        entered = resolve;
-      }),
-      paused = new Promise<void>((resolve) => {
-        resume = resolve;
-      });
-    verify = async (...args) => {
-      entered();
-      await paused;
-      return normal(...args);
-    };
-    const pending = h.send('during-forget', 'pending-note');
-    await started;
-    try {
-      expect(
-        (
-          await h.app.request(`/v1/records/${person.body.id}/forget`, {
-            key: h.keys.admin,
-            method: 'POST',
-          })
-        ).status,
-      ).toBe(200);
-    } finally {
-      resume();
-    }
-    expect((await pending).status).toBe(410);
-    verify = normal;
-    expect(
-      await db.owner`select * from webhook_receipts where workspace_id=${h.workspace}`,
-    ).toHaveLength(0);
-    expect((await h.send('replayed-after-forget', 'pending-note')).status).toBe(409);
-    expect(
-      await db.owner`select id from extension_jobs where installation_id=${h.id} and status in ('queued','running')`,
-    ).toHaveLength(0);
-    expect((await h.send('unrelated', 'surviving-note')).status).toBe(202);
-  });
   it('gives an explicitly disconnected account a fresh callback and preserves old receipt dedupe', async () => {
     const h = await setup();
     expect((await h.send('old-delivery', 'old-note')).status).toBe(202);

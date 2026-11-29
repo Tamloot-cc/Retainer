@@ -4,7 +4,6 @@ import { z } from 'zod';
 import type { EventLink, UnmatchedReason } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { isSuppressed, suppressedOf } from '../privacy/suppression.js';
 import { lockTargets, MAX_MERGE_HOPS } from '../records/write.js';
 import { type CompiledSchema, eventText } from '../schema/compiled.js';
 import { type Handle, parseHandle } from './handles.js';
@@ -385,8 +384,7 @@ export async function eventDetails(
 /**
  * The identity of a participant when a write is compared with what is
  * stored (1.3): the role, and the handle if there is one, else the record
- * (after merges). An erased handle is stored as null, so it is compared as
- * "suppressed" rather than by value.
+ * (after merges).
  */
 export function participantKey(
   role: string | null,
@@ -399,11 +397,11 @@ export function participantKey(
 /** Only safe unresolved rows may be retried; ambiguous rows need a current candidate. */
 export function canRematchParticipant(
   row: Pick<LinkRow, 'record_id' | 'unmatched_reason'>,
-  participant: NormalizedParticipant & { erased: boolean },
+  participant: NormalizedParticipant,
   candidateIds: readonly string[],
   recordId: string | null,
 ): boolean {
-  if (row.record_id || participant.erased) return false;
+  if (row.record_id) return false;
   return (
     row.unmatched_reason === 'no_match' ||
     row.unmatched_reason === 'phone_only' ||
@@ -474,28 +472,15 @@ export async function addLinks(
     resolveHandles?: boolean;
   },
 ): Promise<{ rows: LinkRow[]; changed: LinkRow[] }> {
-  // A handle erased by forget is never stored again (2.1). The caller holds
-  // the privacy lock in shared mode, so forget cannot run between this check
-  // and the commit.
-  const [suppressed, emailMatches] = await Promise.all([
-    suppressedOf(
-      tx,
-      workspaceId,
-      input.participants.flatMap((p) => (p.handle ? [p.handle] : [])),
-    ),
+  const emailMatches =
     input.resolveHandles === false
       ? new Map<string, EmailMatch>()
-      : matchEmails(tx, workspaceId, schema, [
+      : await matchEmails(tx, workspaceId, schema, [
           ...new Set(
             input.participants.flatMap((p) => (p.handle?.kind === 'email' ? [p.handle.value] : [])),
           ),
-        ]),
-  ]);
-  const kept = input.participants.map((p) =>
-    p.handle && isSuppressed(suppressed, p.handle)
-      ? { ...p, handle: null, erased: true }
-      : { ...p, erased: false },
-  );
+        ]);
+  const kept = input.participants;
   const records = await lockLinkTargets(tx, workspaceId, schema, [
     ...kept.flatMap((p) => (p.recordId ? [p.recordId] : [])),
     ...input.about,
@@ -514,15 +499,11 @@ export async function addLinks(
     queue.push(row);
     remaining.set(key, queue);
   }
-  const newParticipants: (NormalizedParticipant & { erased: boolean })[] = [];
-  const retries: { row: LinkRow; participant: NormalizedParticipant & { erased: boolean } }[] = [];
+  const newParticipants: NormalizedParticipant[] = [];
+  const retries: { row: LinkRow; participant: NormalizedParticipant }[] = [];
   for (const p of kept) {
     const key = participantKey(p.role, p.handle?.value ?? null, survivor(p.recordId));
-    // An erased handle may already be linked by an explicit ID. Prefer that
-    // row, then consume an unresolved suppressed row without reviving it.
-    const row =
-      remaining.get(key)?.shift() ??
-      (p.erased ? remaining.get(participantKey(p.role, null, null))?.shift() : undefined);
+    const row = remaining.get(key)?.shift();
     if (!row) {
       newParticipants.push(p);
       continue;
@@ -624,7 +605,7 @@ export async function addLinks(
         handle: p.handle?.value ?? null,
         role: p.role,
         record_id: matched ? resolution.recordId : null,
-        unmatched_reason: matched ? null : p.erased ? 'suppressed' : resolution.reason,
+        unmatched_reason: matched ? null : resolution.reason,
         link: 'participant',
       };
     }),

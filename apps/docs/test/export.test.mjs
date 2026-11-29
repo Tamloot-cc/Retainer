@@ -118,22 +118,6 @@ test('fact pages identify their target and record deletion requires the cascade 
   assert.ok(DeleteRecord.required.includes('deletedRecordIds'));
 });
 
-test('clearing personal memory uses a signed-in session', async () => {
-  const contract = JSON.parse(await readFile('out/openapi.json', 'utf8'));
-  const operation = contract.paths['/v1/records/me/forget'].post;
-  assert.deepEqual(operation.security, [{ secureSession: [] }, { localSession: [] }]);
-  const webHeader = operation.parameters.find(({ name }) => name === 'X-Retainer-Client');
-  assert.ok(webHeader?.required);
-  assert.equal(webHeader.schema.const, 'web');
-  const workspaceHeader = operation.parameters.find(({ name }) => name === 'X-Retainer-Workspace');
-  assert.ok(workspaceHeader?.required);
-  assert.equal(workspaceHeader.schema.format, 'uuid');
-  assert.equal(
-    operation.responses['200'].content['application/json'].schema.$ref,
-    '#/components/schemas/ClearPersonalMemory',
-  );
-});
-
 test('event reads and schema history expose their concrete response shapes', async () => {
   const contract = JSON.parse(await readFile('out/openapi.json', 'utf8'));
   const eventRead = contract.paths['/v1/events/{id}'].get;
@@ -165,27 +149,6 @@ test('event reads and schema history expose their concrete response shapes', asy
     schemas.SchemaChange.properties.request.items.$ref,
     '#/components/schemas/SchemaOperation',
   );
-});
-
-test('privacy erasure exposes its named counts', async () => {
-  const contract = JSON.parse(await readFile('out/openapi.json', 'utf8'));
-  const forget = contract.paths['/v1/records/{id}/forget'].post;
-  assert.equal(
-    forget.responses['200'].content['application/json'].schema.$ref,
-    '#/components/schemas/ForgetResult',
-  );
-  const counts = contract.components.schemas.ForgetResult.properties.counts;
-  assert.deepEqual(counts.required, [
-    'records',
-    'events',
-    'facts',
-    'assertions',
-    'inboundRelations',
-    'suppressedHandles',
-    'comments',
-  ]);
-  assert.equal(counts.properties.files.type, 'integer');
-  assert.equal(counts.properties.sourceItems.type, 'integer');
 });
 
 test('the CLI section and SDK reference are exported and searchable', async () => {

@@ -214,9 +214,8 @@ export async function setOrganizationMember(
       insert into organization_members (organization_id, user_id, role)
       values (${organization.id}, ${user.id}, ${role})
       on conflict (organization_id, user_id) do update set role = excluded.role`;
-    // A lower role can end their access to workspaces, and with it their
-    // personal memory there (personal memory spec 4.6).
-    await endLostMemberships(tx, before, OPERATOR_ACTOR);
+    // A lower role can end their access to workspaces (personal memory spec 4.6).
+    await endLostMemberships(tx, before);
     return { organization, userId: user.id, role };
   });
 }
@@ -278,8 +277,8 @@ export async function moveWorkspace(
     await endGrants(tx, tx`oc.reference_id = ${workspace.id}`);
     await tx`
       update workspaces set organization_id = ${organization.id} where id = ${workspace.id}`;
-    // People who lose it lose their personal memory in it (personal memory 4.6).
-    await endLostMemberships(tx, before, OPERATOR_ACTOR);
+    // People who lose access to it are ended there (personal memory 4.6).
+    await endLostMemberships(tx, before);
     return { organization, removedMembers: removed.length };
   });
 }
@@ -304,6 +303,3 @@ export async function endGrants(tx: Tx, where: ReturnType<Sql>): Promise<number>
     select count(*)::int as ended from ended`;
   return row?.ended ?? 0;
 }
-
-/** Who the operator's membership changes are recorded as. */
-const OPERATOR_ACTOR = { type: 'system' as const, id: 'operator' };

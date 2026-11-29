@@ -1,7 +1,7 @@
 import { ROUTINE_LIMITS, type RoutineManifest } from '@retainer/shared';
 import { retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockPrivacyShared, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { log } from '../log.js';
 import { compileFilter, matchingRecords } from '../records/query.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
@@ -192,7 +192,6 @@ async function dispatchRoutine(
   deadline: number,
 ) {
   return inWorkspace(sql, workspace, async (tx) => {
-    await lockPrivacyShared(tx, workspace);
     await lockSchemaShared(tx, workspace);
     const [routine] = await tx<ActiveRoutine[]>`
       select r.id,r.feed_position::text,v.id as version_id,v.source_id,s.manifest

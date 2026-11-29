@@ -351,39 +351,6 @@ describe('configuration before installation approval', () => {
     expect(stale.status).toBe(409);
   });
 
-  it('clears suggestions on erasure and fences a run that read the erased data', async () => {
-    const a = await setup();
-    const person = await t.request('/v1/objects/person/records', {
-      key: a.key,
-      body: { values: { name: 'Private name' } },
-    });
-    expect(person.status).toBe(201);
-    const { job, token } = await claim(a.workspace, a.id);
-    await t.request(`/v1/extensions/${a.id}/runtime/suggestions`, {
-      method: 'PUT',
-      key: token,
-      body: { settings: { enabled: false } },
-    });
-    const erased = await t.request(`/v1/records/${person.body.id}/forget`, {
-      key: a.key,
-      body: {},
-    });
-    expect(erased.status).toBe(200);
-    expect(
-      await db.owner`select 1 from extension_suggestions where installation_id=${a.id}`,
-    ).toHaveLength(0);
-    expect(
-      (
-        await t.request(`/v1/extensions/${a.id}/runtime/suggestions`, {
-          method: 'PUT',
-          key: token,
-          body: { settings: { enabled: true } },
-        })
-      ).status,
-    ).toBe(409);
-    await expect(queue().renew(job)).rejects.toMatchObject({ status: 409 });
-  });
-
   it("discards a failed attempt's partial suggestions before a successful retry", async () => {
     const a = await setup();
     const first = await claim(a.workspace, a.id);

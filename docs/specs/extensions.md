@@ -8,6 +8,9 @@ locally. Private hosted provisioning, immutable publication and prepared rollout
 are implemented locally too; hosted/AMI acceptance and launch remain. Granola is
 verified against provider fixtures, not a live account. Date: 2026-11-11.
 See [implementation progress](extensions-implementation.md) for completed and outstanding work.
+`forget` and its erasure of extension state were removed on 2026-11-29
+([remove-forget.md](remove-forget.md)); the review findings in section 1 keep
+them as history.
 
 This spec replaces the exported **Retainer Extensions** proposal supplied as
 `Retainer Extensions (1).html` (the [original artifact](https://claude.ai/artifact/LYCoHUAtziuj1dQM7ZYbFy)).
@@ -74,7 +77,6 @@ Retainer evidence: [schema engine](../../packages/server/src/schema-engine/engin
 [events](../../packages/server/src/memory/events.ts),
 [OAuth](../../packages/server/src/auth/oauth-token.ts),
 [worker](../../packages/server/src/worker/index.ts),
-[suppression](../../packages/server/src/privacy/suppression.ts),
 [idempotency](../../packages/server/src/idempotency.ts), and
 [architecture](../../ARCHITECTURE.md). In particular, schema `owner` currently
 means system/workspace/agent, and request idempotency expires after 24 hours.
@@ -270,13 +272,13 @@ role with no ordinary read grants. Generate migrations from Drizzle.
 | Secrets/connections    | Encrypted value, key version, installation, provider, refresh revision and status. Separate from KV and settings responses.                                                                                         |
 | KV                     | Installation/key, bounded JSON value (never `null`, 422; there is no delete), revision for compare-and-set. 64 KiB/value, 1 MiB/installation default. No transcripts, credentials or arbitrary record copies.       |
 | Jobs/attempts          | Workspace, installation/generation, release/function ID, input, dedupe key, causation, status, lease owner/fence/deadline, attempt, available time, outcome. Unique installation/generation/dedupe key.             |
-| Webhook receipts       | Route/account binding, delivery identity/digest, accepted time, job ID; unique binding/delivery ID. Payload retention bounded and erased with its source.                                                           |
+| Webhook receipts       | Route/account binding, delivery identity/digest, accepted time, job ID; unique binding/delivery ID. Payload retention bounded.                                                                                      |
 | Schedule state         | Installation/function, next due time, last scheduled occurrence; unique job key per scheduled UTC instant.                                                                                                          |
 | Change outbox/feed     | Workspace commit-ordered position, operation, record ID, changed field keys, origin installation, cause chain; no before/after record bodies.                                                                       |
-| Source items/revisions | Stable account-scoped external identity, current revision/event, provider ordering marker, content digest, accepted projection and suppression identity. Revision uniqueness is durable, not the request-idempotency TTL.                |
+| Source items/revisions | Stable account-scoped external identity, current revision/event, provider ordering marker, content digest and accepted projection.  Revision uniqueness is durable, not the request-idempotency TTL.                |
 | Files/references       | Workspace, immutable opaque ID, storage key, checksum, media type, byte length, upload state/expiry, reference edges and deletion state.                                                                            |
 
-Global lock order is deployment lock → privacy lock → schema lock → membership
+Global lock order is deployment lock → schema lock → membership
 lock (where needed) → installation lock → queue lease → source/connection identity
 locks → source item rows → event records → sorted target records → feed counter.
 Use shared/exclusive modes appropriate to the operation, skip unused locks, and
@@ -413,12 +415,12 @@ explicit job and connection errors.
 
 Disable revokes runs and stops scheduling immediately. Uninstall additionally
 queues restricted provider cleanup, removes secrets after cleanup or a 24-hour
-cleanup deadline, and retains records, assertions, source identity/tombstones,
+cleanup deadline, and retains records, assertions, source identities,
 schema and views. Cleanup failure must not restore data access. A cleanup token
 can use only the old provider connection and lifecycle acknowledgement, never CRM
 writes. Explicit data/schema deletion is a separate normal Retainer operation.
-Reinstall reuses surviving schema bindings and suppression namespace; it cannot
-resurrect forgotten sources or silently reset user customizations. It may target
+Reinstall reuses surviving schema bindings; it cannot
+resurrect deleted sources or silently reset user customizations. It may target
 any compatible catalog release of the same registration, not only the retained
 one, through the same additive plan, so a release dropped by a server upgrade
 never strands an uninstalled installation. An uninstalled installation is not
@@ -834,7 +836,7 @@ Unavailable work stays queued without consuming execution attempts or advancing
 schedule/change cursors, and never occupies the discovery window. A worker whose
 catalog can run the release sees it immediately, without changing installation
 generation or requiring upgrade; claim re-checks the pin and leaves an unresolvable job
-queued. Expired jobs, cleanup deadlines and erasure are never filtered and continue
+queued. Expired jobs, cleanup deadlines and file cleanup are never filtered and continue
 independently. Uninstall remains available when a release cannot load: revoke locally,
 retire callbacks and secrets, and skip unavailable provider cleanup code. Accepted:
 maintenance that finds an uninstalling installation whose release it cannot run
@@ -900,9 +902,7 @@ its subscription.
 Bindings are idempotent across retries for the same connected account. Explicit
 disconnect/uninstall retires their addresses; reconnect after disconnect or explicit account replacement creates a fresh opaque
 binding, even when the provider reuses a delivery ID. Ordinary disable retains
-the configured address but generation/state checks stop it immediately. Source
-erasure advances the retained binding's generation along with its source binding,
-so unrelated notifications continue and in-flight old verifications cannot commit.
+the configured address but generation/state checks stop it immediately.
 
 Verification consumes exact raw bytes, required headers, timestamp/replay checks
 and one candidate's secret. It has no CRM token or installation enumeration/KV API. Authorization, cookie,
@@ -926,7 +926,7 @@ job, then answer 202. Duplicate authenticated deliveries answer 202 with no new
 job. Reusing an authenticated delivery identity with a different body returns
 `409 delivery_conflict`. The verifier returns only delivery/source external
 identities; the server reserves the local source item and enqueues its ID in that
-same transaction. Erased/deleted sources are refused rather than acknowledged as
+same transaction. Deleted sources are refused rather than acknowledged as
 new work. Persistence unavailable means 503, never a false acknowledgement. Reject bad
 signatures with 401 and oversized bodies with 413 (256 KiB default). Rate-limit
 with 429 before invoking the verifier, in two layers (100/minute per binding by
@@ -946,7 +946,7 @@ A body not received within ten seconds returns 408; setup not yet active returns
 503 for normal deliveries. Only explicitly registered plain-text challenges can
 answer 200 without an ingestion job. Retain receipt dedupe for seven days; source
 idempotency remains permanent. Maintenance prunes retired callback metadata after
-30 days; pending physical file erasure has its separate durable lifetime. Routes must follow provider-specific signature
+30 days; pending physical file deletion has its separate durable lifetime. Routes must follow provider-specific signature
 contracts; the example header names are not a universal protocol.
 
 ### 9.4 Change feed and loop prevention
@@ -993,7 +993,7 @@ linked through dispatcher checkpoints; never rely on in-process notifications.
 
 `GET /v1/changes?after=<opaqueCursor>&limit=100` and `list_changes` return IDs,
 operation (`create`, `update`, `links`, `delete`, `merge`, `retract`,
-`supersede`, `review`, `forget` or `schema`), changed keys, origin, next cursor
+`supersede`, `review` or `schema`), changed keys, origin, next cursor
 and `headCursor`. Read scope required; authorize
 referenced records at read time. Tombstones contain only authorized minimal IDs.
 Retention is 30 days; expired cursors return `410 cursor_expired` with a rescan
@@ -1047,9 +1047,7 @@ in that change's chain. That is accepted, because the header can only suppress
 triggers, never cause one or reach data the app cannot read, and loops that slip
 past it are bounded by the throttle.
 Accepted trigger jobs retain only the authorized minimal change metadata, so
-public-feed pruning cannot strand accepted work. Erasure scrubs those copies and
-requeues every live run with a new fence (§11); KV entries that name an erased
-record, item or handle are deleted wherever they are. Preserve unrelated durable jobs and
+public-feed pruning cannot strand accepted work. Preserve unrelated durable jobs and
 keep immutable backfill bounds in job input. A dispatcher that has fallen behind
 retention stops with degraded `cursor_expired`; it never advances past the gap.
 Disable and re-enable only through the reviewed adapter catch-up path: activation captures a fresh dispatch head, and the adapter queues its current-record backfill while later changes remain durable.
@@ -1077,18 +1075,14 @@ the value without inventing a newer evidence time. No eligible event withdraws
 its own claims. Human values retain ordinary assertion precedence and review
 rules. Identical evidence/path is a no-op, including after a human rejection.
 
-Recomputation takes the privacy lock shared and schema lock exclusive before
+Recomputation takes the schema lock exclusive before
 installation/source/record admission, making the event/link snapshot and claim
 replacement atomic with competing writes. `assertion_dependencies` records the
-supporting event and, for a rollup, its intermediate record. Forget collects and
-hard-deletes dependent assertions before those support rows cascade, then
-recomputes affected fields in the same privacy transaction. A surviving event
-cannot preserve a company claim derived through a forgotten person. Subsequent
-work can restore a value from other surviving evidence.
+supporting event and, for a rollup, its intermediate record.
 
 Install or re-enable enqueues an initial paged scan after activation. Change handlers on the bound event and entity types recompute affected IDs and their current
 rollup targets. The scan processes 20 records per API transaction with a fixed
-upper record ID. Scan root/page/cursor/checkpoint lives only in erasable KV;
+upper record ID. Scan root/page/cursor/checkpoint lives only in KV;
 child job input is empty, and its dedupe key carries no contact ID. Clearing KV
 restarts with a new operational root so old successful child receipts cannot
 strand the new scan. A 15-minute coalesced schedule resumes stalled scans and
@@ -1165,18 +1159,14 @@ and keeps the accepted projection with each receipt for replay.
 Before enqueueing ingestion, reserve `{sourceAccountId, externalId}` through
 `POST /v1/extensions/:id/source-items`. The bounded `/source-items/batch`
 variant accepts at most 30 unique provider identities, returns results in input
-order, and reports `source_erased`/`source_deleted` per identity. Other validation
-or persistence errors roll back the whole batch. It takes one write admission,
-serializes with erasure and uses sorted item locks for competing pages. Reservation
+order, and reports `source_deleted` per identity. Other validation
+or persistence errors roll back the whole batch. It takes one write admission
+and uses sorted item locks for competing pages. Reservation
 alone creates no ingestion job or content. Jobs carry only the returned local
 `sourceItemId`; queue admission validates it against the current binding. The
-registered ingestion job may read the provider ID, stage participant emails with
-`/source-items/:item/prepare`, and upload files bound to that item. Staging is
-required for each job attempt before issuing an upload URL, so erasure can find
-pending transcripts even before the first event revision exists. Staged emails
-are suppression-checked and erased with the source. As in core event links, an
-erased participant is dropped from staging and import (not stored, linked or
-created, and left out of the content digest) while the rest of the event imports. A source job cannot import
+registered ingestion job may read the provider ID, call
+`/source-items/:item/prepare`, and upload files bound to that item. Preparing is
+required for each job attempt before issuing an upload URL. A source job cannot import
 another item's evidence or attach another item's uploads.
 
 The server returns its canonical content digest, including normalized fields and
@@ -1196,7 +1186,7 @@ checks; never infer ordering from webhook arrival time.
 
 **Decision: stable source item, immutable evidence revisions.** Each substantive
 edit creates a new event revision linked to the same source item, rather than
-rewriting evidence already cited. In one transaction, under privacy/schema/source
+rewriting evidence already cited. In one transaction, under schema/source
 and sorted record locks, import the new event, mark the former revision superseded,
 retract its derived assertions/facts through the existing source-retraction rules,
 and move the source item's current pointer. Preserve historical event/revision
@@ -1220,7 +1210,7 @@ choice of `keep` and `retract`, default the release's policy); the admin's
 choice then applies, from the next deletion, and can be changed in the
 installation's settings. `keep` retains the current
 evidence and records source unavailability; `retract` soft-retracts current source
-evidence and its derivatives through normal rules. Neither hard-erases data or
+evidence and its derivatives through normal rules. Neither hard-deletes data nor
 allows deleting unrelated events. A transient 404/permission error is not proof
 of deletion; require a verified deletion signal or provider-defined definitive
 lookup. Deleted/retracted identities are not silently recreated on future sync.
@@ -1242,8 +1232,7 @@ The server resolves schema bindings, locks the task account and affected source 
 before sorted task records, and reconciles a bounded prefix. Human assertion
 history permanently detaches a task; source retraction preserves its values as
 installation-ranked direct claims. Untouched missing tasks are soft-deleted.
-Incomplete lists never imply deletion. Durable task bindings survive KV loss;
-privacy erasure removes derived copies and suppresses their provider identities.
+Incomplete lists never imply deletion. Durable task bindings survive KV loss.
 See [managed task reconciliation](extensions-tamloot-implementation.md#47-managed-tasks-on-the-server).
 
 Catch-up starts 31 days back for Granola, with explicit larger backfills. A page
@@ -1257,7 +1246,7 @@ completion. `source.scanFunctionIds` pins the job/schedule functions allowed to
 start scans; the setup verifier can also start one after binding. The typed
 `source_sync_state` row stores only a scan UUID, fixed operation-clock bounds,
 generation and completion clocks. Provider cursors and page data remain in
-privacy-erased KV. Competing starts serialize per installation. Only the pinned
+KV. Competing starts serialize per installation. Only the pinned
 page job whose input exactly matches the current scan/generation can advance
 success in its atomic children/KV checkpoint. A rolled-back checkpoint cannot
 advertise completion. The read-only source-sync view reports current-generation
@@ -1279,9 +1268,9 @@ fixed catch-up lookback) and deliberately omit `created_after`, so later edits t
 old imported notes are discoverable. The watermark advances when enumeration
 completes even if some item imports failed; the two-day lookback lists those
 notes again, and revision dedupe skips live notes whose `updated_at` is unchanged.
-Cursors and recent cursor hashes remain in erased KV. Empty pages with `hasMore`
-continue; repeated cursors fail visibly. KV erasure starts a new random child
-identity epoch without weakening permanent source suppression.
+Cursors and recent cursor hashes remain in KV. Empty pages with `hasMore`
+continue; repeated cursors fail visibly. Clearing KV starts a new random child
+identity epoch.
 
 A note's `updated_at` orders revisions. Meeting time comes from calendar start,
 then the first transcript segment, then creation time. Only shared summary, title,
@@ -1303,7 +1292,7 @@ Uninstall cleans up owned endpoints within the existing cleanup deadline;
 provider outages remain visible and cannot imply successful remote cleanup.
 
 Webhook reuse is bound to the same provider-credential and signing-secret
-revisions in erasable operational KV. A rotated API key proves workspace scope
+revisions in operational KV. A rotated API key proves workspace scope
 again by creating the endpoint; listing an old workspace endpoint as a personal
 admin is not proof that the new key is workspace-scoped.
 
@@ -1318,14 +1307,14 @@ Create-people policy: `never` default, `contacted_first`, or `everyone`, with a
 standard visible setting. Enforce it server-side for the managed participant
 operation, not merely in the SDK. `contacted_first` needs explicit provider
 evidence of outbound contact/organizer identity, not presence on an attendee list.
-Always respect suppression, ambiguous matches and phone-only matching limits.
+Always respect ambiguous matches and phone-only matching limits.
 Because v1 `write` is coarse, this is trusted first-party behavior, not a general
 restriction against a malicious app using ordinary record writes.
 
-## 11. Files and privacy
+## 11. Files
 
 Add a `files` field type to shared types, validators, schema engine, SDK, REST/MCP,
-assertion handling, web rendering and erasure. A value is a bounded list of opaque
+assertion handling, web rendering and deletion. A value is a bounded list of opaque
 immutable file IDs, with display metadata obtained through authorized reads.
 Bytes never enter JSONB, assertion values, search indexes, job payloads or logs.
 File references do enter assertions and history. Shared transcript fields do not
@@ -1350,47 +1339,25 @@ remote URLs on behalf of a client. The UI shows transcript download/open; stream
 media is deferred. A source may also send a transcript's text as the event's
 `content` (ARCHITECTURE.md 1.3), which agents read and search; Granola does.
 
-Erasure first removes authorization and reference visibility in the DB transaction,
+File deletion first removes authorization and reference visibility in the DB transaction,
 then durable deletion jobs remove objects and their retained storage versions.
-Erasure must also prevent a previously signed or already-started upload from
+Deletion must also prevent a previously signed or already-started upload from
 recreating content. Immutable conditional uploads and an opaque zero-byte object
 barrier may be used; remove all content-bearing retained versions and preserve
 the barrier through concurrent retries. The barrier contains no filename or
 source identity. The maximum previously issued download window is 60 seconds. Do not declare
-physical erasure complete until storage deletion succeeds; expose pending/failure
-status. Shared references require explicit ownership tracking: preserve a blob
-only if an independent authorized source legitimately retains it, otherwise erase
-all copies/derivatives associated with the erased source. Do not deduplicate bytes
+physical deletion complete until storage deletion succeeds; expose pending/failure
+status. Do not deduplicate bytes
 across workspaces in v1.
 
-`forget` must include source revisions, file references/bytes, queued webhook/job
-payloads, provider identity mappings, feed derivatives and sensitive diagnostics.
-Use stable HMAC source-identity tombstones so a new revision or reinstall cannot
-bypass erasure; retain no raw forgotten identity in operational logs. Reads and
-imports acquire existing privacy locks. Ordinary KV is restricted to operational
-cursors/IDs; documented source-linked state must be deleted during forget. Arbitrary
-personal-data caching in KV is unsupported. Account/workspace purge cleans every
-new table and file namespace; remote provider deletion is a separate product
-operation and must never be implied by local erasure. Workspace deletion runs
-each hosted installation's uninstall cleanup first (section 7), which
-unregisters provider webhooks and subscriptions but deletes no provider data.
-
-For managed sources, erasure expands to every revision of each affected item and
-staged participant ownership before collecting files. It removes provider IDs,
-ordering markers, content digests, receipts and staged emails; keeps only an
-opaque erased item and keyed identity tombstone; clears the affected installation's
-KV; and advances its generation to fence fetched in-memory content. Erased-source
-jobs are cancelled and redacted. Unrelated durable jobs are retained/requeued under
-the new generation. Only installations bound to an affected source account or
-item advance their generation and lose all KV. Every running job in the
-workspace, in any installation, has its open attempt cancelled and is requeued
-with a new fence, because a run that only read the erased record could otherwise
-write its content back after erasure commits. Other installations keep their
-generation, queued jobs and KV, except that KV entries and job inputs naming an
-erased record, item, change or handle (email or phone) are deleted or redacted
-and cancelled, in every installation and generation. Backfill jobs must retain their non-sensitive requested date
-bounds independently of resettable KV cursors, so privacy recovery cannot silently
-shrink a requested scan. A setup interrupted by erasure requires setup retry.
+Ordinary KV is restricted to operational cursors/IDs; arbitrary personal-data
+caching in KV is unsupported. Account/workspace purge cleans every new table and
+file namespace; remote provider deletion is a separate product operation and must
+never be implied by local deletion. Workspace deletion runs each hosted
+installation's uninstall cleanup first (section 7), which unregisters provider
+webhooks and subscriptions but deletes no provider data. Backfill jobs retain
+their requested date bounds independently of resettable KV cursors, so clearing
+KV cannot silently shrink a requested scan.
 
 ## 12. Public interfaces and user experience
 
@@ -1430,7 +1397,7 @@ and model-facing instructions remain deferred.
 Important errors: `unsupported_manifest`, `incompatible_runtime`, `stale_plan`,
 `schema_binding_conflict`, `upgrade_conflict`, `grant_required`,
 `installation_disabled`, `lease_expired`, `source_revision_conflict`,
-`source_suppressed`, `connection_required`, `quota_exceeded`, `cursor_expired`,
+`connection_required`, `quota_exceeded`, `cursor_expired`,
 `release_not_loaded` (503: the answering process does not hold the run's release
 yet; retry), `release_retired` (409: the release predates required binding
 descriptions; it keeps running where installed, but nothing new is planned from
@@ -1537,8 +1504,8 @@ installed controls resolve their exact reviewed release.
    saved views, grants, settings/secrets, RLS, SDK and UI. No trigger activation.
 2. **Execution:** leased queue, scheduler, drivers, runtime broker, webhook verifier,
    fencing, limits and lifecycle sagas. Demonstrate a deterministic fixture adapter.
-3. **Ingestion safety:** files, source revisions, participant policy, suppression
-   and erasure across new stores. Do not launch Granola before these pass.
+3. **Ingestion safety:** files, source revisions, participant policy and
+   deletion across new stores. Do not launch Granola before these pass.
 4. **Reactive integrations:** transactional outbox/public feed, causation guards,
    last-contact; Granola backfill/webhook/edit/reconnect/uninstall scenarios.
 5. **Standalone and hosted launch:** installation OAuth for REST, Tamloot contract
@@ -1556,14 +1523,14 @@ fresh database. Add these required adversarial cases, not only happy paths:
 | Jobs           | Crash before/after provider call; lost acknowledgement; expired worker resumes after lease takeover; child enqueue/checkpoint atomicity; queue quota leaves cursor unchanged.                             |
 | Webhooks       | Forged account hint, ambiguous binding, bad raw-body signature, replay, duplicate delivery, verifier timeout and DB outage; 202 only follows durable acceptance.                                          |
 | Changes        | Concurrent transaction commits cannot be skipped by a cursor; dispatcher crash replays safely; A → B → A blocked; removed/merged records and field renames handled; private rows absent.                  |
-| Imports        | Same revision concurrent twice creates one event; edit retires old evidence/derivatives atomically; older fetched version cannot win; suppressed source never returns after reinstall.                    |
-| Files/privacy  | Cross-workspace IDs and forged finalize rejected; unattached upload collected; historical references retained; forget racing import/download/worker; storage deletion failures remain visible.            |
+| Imports        | Same revision concurrent twice creates one event; edit retires old evidence/derivatives atomically; older fetched version cannot win; deleted source is not recreated after reinstall.                    |
+| Files/privacy  | Cross-workspace IDs and forged finalize rejected; unattached upload collected; historical references retained; expiry racing import/download/worker; storage deletion failures remain visible.            |
 | Lifecycle      | Timeout after subscription creation does not duplicate hooks; uninstall works while provider is down; reconnect fences old account; rollback preserves data.                                              |
 | Deployment     | Main artifact/digest match, incompatible runner rejected, stopped migration fences all writers, worker recovery after outage, narrow IAM and no DB access from execution.                                 |
 
 Definition of done: an admin installs Granola, safely imports history and edits,
 receives and recovers missed notifications, inspects/retries failures, disables
-all further writes, uninstalls without deleting CRM data, and erases a source
+all further writes, uninstalls without deleting CRM data, and deletes a source
 without later reimport. Demonstrate this in Compose and hosted staging, plus a
 standalone app grant and deterministic last-contact trigger. No production or
 runtime implementation is implied by completion of this document.

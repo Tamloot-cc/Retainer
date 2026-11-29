@@ -9,10 +9,8 @@ import type {
 } from '@retainer/shared';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { lockMemberExclusive } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { claimIdempotencyKey, storeIdempotentResult } from '../idempotency.js';
-import { deletePersonalMemory, type PersonalMemoryCounts } from '../privacy/personal.js';
 import { getRecord } from '../records/read.js';
 import {
   eventsAmong,
@@ -43,7 +41,6 @@ import {
   retractFact,
 } from './facts.js';
 import { type MoveEventsInput, moveEvents } from './move.js';
-import { recheckPerson } from './profiles.js';
 
 /**
  * Memory writes and reads for one caller, shared by REST and MCP so both
@@ -176,7 +173,7 @@ class DryRun extends Error {
 
 /**
  * Moves events between event types (1.3). It follows the approval rule of
- * destructive schema changes and `forget` (3, 2.1): a `user` with the
+ * destructive schema changes (3): a `user` with the
  * `admin` scope moves them, and the request is the approval; an agent's key,
  * whatever its scope, is not a person's approval. Anyone who may propose
  * schema changes can run it as a dry run, which takes the same path and
@@ -276,30 +273,4 @@ export async function retractFactFor(
   authorize?: (personal: boolean) => void,
 ): Promise<{ id: string; deleted: true }> {
   return withWrite(sql, caller, (tx, context) => retractFact(tx, context, id, authorize));
-}
-
-/**
- * "Clear all" on Settings → Memory (personal memory spec 4.6): a person
- * deletes their own personal memory in this workspace. Signed in only: no
- * API key or OAuth agent can clear it, and it names no one, so nobody can
- * clear another person's. Any role may, viewers included. It keeps their
- * membership and their agents' keys. It holds their membership lock
- * exclusively, as a removal does, so no write of their memory interleaves.
- */
-export async function clearMyMemory(
-  sql: Sql,
-  caller: Caller,
-): Promise<{ cleared: true; counts: PersonalMemoryCounts }> {
-  const person = caller.person;
-  if (!caller.userId || person?.check.kind !== 'session' || person.id !== caller.userId) {
-    throw forbidden(
-      'only the person can clear their own memory, signed in to the web app; agents cannot clear it',
-    );
-  }
-  return withWrite(sql, caller, async (tx) => {
-    await lockMemberExclusive(tx, caller.workspaceId, person.id);
-    await recheckPerson(tx, caller.workspaceId, person);
-    const counts = await deletePersonalMemory(tx, caller.workspaceId, person.id, caller.actor);
-    return { cleared: true as const, counts };
-  });
 }

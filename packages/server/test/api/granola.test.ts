@@ -376,29 +376,9 @@ describe('Granola provider fixture through real API, RLS Postgres and file byte 
       )[0]?.count,
     ).toBe(1);
   });
-  it('suppresses reimport after source erasure and cancels queued source runs when settings change', async () => {
+  it('cancels queued source runs when settings change', async () => {
     const h = await setup();
     await h.drain();
-    const [revision] =
-      await db.owner`select event_id from source_revisions where workspace_id=${h.workspace.id}`;
-    expect(
-      (
-        await h.app.request(`/v1/records/${revision?.event_id}/forget`, {
-          key: h.keys.admin,
-          body: {},
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await db.owner`select state,external_id from source_items where workspace_id=${h.workspace.id}`
-      )[0],
-    ).toMatchObject({ state: 'erased', external_id: null });
-    expect(
-      (
-        await db.owner`select count(*)::int as count from extension_kv where installation_id=${h.id}`
-      )[0]?.count,
-    ).toBe(0);
     await h.queue.enqueue(h.workspace.id, h.id, {
       functionId: GRANOLA.scan,
       input: {
@@ -447,15 +427,5 @@ describe('Granola provider fixture through real API, RLS Postgres and file byte 
         .status,
     ).toBe(200);
     expect((await h.drain()).every((r) => r.status === 'succeeded')).toBe(true);
-    expect(
-      (
-        await db.owner`select count(*)::int as count from source_revisions where workspace_id=${h.workspace.id}`
-      )[0]?.count,
-    ).toBe(0);
-    expect(
-      (
-        await db.owner`select state,external_id from source_items where workspace_id=${h.workspace.id}`
-      )[0],
-    ).toMatchObject({ state: 'erased', external_id: null });
   });
 });

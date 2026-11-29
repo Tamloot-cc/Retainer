@@ -70,7 +70,6 @@ const environment = {
   ...process.env,
   RETAINER_PUBLIC_ORIGIN: origin,
   RETAINER_EXTENSION_ISSUER: origin,
-  RETAINER_SUPPRESSION_KEY: randomBytes(32).toString('hex'),
   RETAINER_LAUNCHER_TOKEN: randomBytes(32).toString('hex'),
   RETAINER_EXTENSION_SECRET_KEYS: withWebhook
     ? JSON.stringify({
@@ -86,7 +85,6 @@ const environment = {
         RETAINER_FILE_SIGNING_KEY: randomBytes(32).toString('base64'),
       }
     : {}),
-  RETAINER_SUPPRESSION_PREVIOUS_KEYS: '',
   RETAINER_EXTENSION_CATALOG: JSON.stringify(catalog),
   RETAINER_EXTENSION_EXECUTABLES: JSON.stringify(executables),
   RETAINER_EXTENSION_RUN_PUBLIC_KEY: JSON.stringify(keypair.publicKey.export({ format: 'jwk' })),

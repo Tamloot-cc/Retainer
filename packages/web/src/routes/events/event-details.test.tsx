@@ -208,10 +208,10 @@ describe('EventDetailsView', () => {
     expect(screen.queryByRole('button', { name: 'Add participant…' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
   });
-  it('shows unmatched reasons and erased identity, read-only without write access', async () => {
+  it('shows unmatched reasons and a missing identity, read-only without write access', async () => {
     renderIn(<EventDetailsView id="e1" event={event} editable={false} />);
     expect(screen.getByText('Phone only')).toBeTruthy();
-    expect(screen.getAllByText('Erased for privacy')).toHaveLength(2);
+    expect(screen.getAllByText('None')).toHaveLength(2);
     expect(await screen.findByRole('link', { name: 'Dana Levi' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add participant…' })).toBeNull();

@@ -485,7 +485,7 @@ anything. A reinstall is a re-plan: its review proposes every earlier
 destination that still passes §5.3 and binds the rest afresh. When an owned
 object or field was deleted, the reinstall creates a replacement with fresh
 schema IDs; the manifest key, not the universal ID, identifies the
-contribution. Source identities, receipts and suppression are kept, so the
+contribution. Source identities and receipts are kept, so the
 same provider accounts resume under the new plan, under rule 3.
 
 ### 5.6 At run time
@@ -518,7 +518,7 @@ await sdk.syncSourceEvent(id, {
 - **Source events** go to the object bound to `source.event`. When a
   revision is accepted, its receipt stores the projection it was accepted
   under: every key enabled in the plan, present or absent, with the
-  normalization rules (checksums for files, suppression before hashing). A
+  normalization rules (checksums for files). A
   replay of the same revision compares normalized values and presence within
   that projection only. Changed content still conflicts. A key first enabled
   after acceptance is ignored until the next revision. A newer revision with
@@ -535,11 +535,11 @@ await sdk.syncSourceEvent(id, {
   Managed ingestion resolves each participant itself and passes it on either
   matched (a record ID) or explicitly unresolved, always with its handle.
   There is no fallback to workspace-wide matching, so an email held only by
-  an unbound `vendor` never links. Suppression checks are unchanged, and so is
-  the public `log_event` resolver.
+  an unbound `vendor` never links. The public `log_event` resolver is
+  unchanged.
 - **Gmail** uses the same approved email field for its prefetch, its contact
-  additions (`records/write.ts:682`) and the final import. Message dedup and
-  suppression stay workspace-wide. When a duplicate message already lives in
+  additions (`records/write.ts:682`) and the final import. Message dedup stays
+  workspace-wide. When a duplicate message already lives in
   an event type other than the current destination, the delivery is
   acknowledged without changing the old event. Thread groups and their
   representative events stay within one destination.

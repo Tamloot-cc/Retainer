@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { compileSchema } from '../schema/compiled.js';
 import { sourceTaskBatchSchema } from './contract.js';
-import { taskIdentityChannel, taskSchema } from './tasks.js';
+import { taskSchema } from './tasks.js';
 
 describe('managed task contract', () => {
   it('rejects duplicate identities, unknown properties and unbounded snapshots', () => {
@@ -41,7 +41,7 @@ describe('managed task contract', () => {
       }).success,
     ).toBe(false);
   });
-  it('fails closed when reviewed bindings are absent and keeps task tombstones separate from source tombstones', () => {
+  it('fails closed when reviewed bindings are absent', () => {
     const result = taskSchema(compileSchema({ objects: [] }, 1), {
       provider: 'fixture',
       identity: 'account',
@@ -59,7 +59,5 @@ describe('managed task contract', () => {
     });
     expect(result.response.status).toBe('degraded');
     expect(result.response.errors.map((e) => e.field)).toContain('task');
-    expect(taskIdentityChannel('a', 'b', 'c')).not.toBe(taskIdentityChannel('a', 'bc', ''));
-    expect(taskIdentityChannel('a', 'b', 'c')).toMatch(/^retainer-task:/);
   });
 });
