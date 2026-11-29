@@ -1,6 +1,10 @@
 # Removing `forget`
 
-**Proposed 29 November 2026.** Remove `forget`, the hard delete for privacy
+**Proposed 29 November 2026.** PR 1 (#247) shipped on 29 November 2026.
+PR 2 adds migrations 0169 (data and privileges) and 0170 (schema) and
+removes every reader marked "until PR 2" below.
+
+Remove `forget`, the hard delete for privacy
 requests, together with everything that exists only to support it. Nothing
 replaces it: no lighter hard delete, and no frozen copy left in the code.
 The two smaller deletions of personal memory go with it: the "Clear all"

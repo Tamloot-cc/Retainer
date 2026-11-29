@@ -21,6 +21,12 @@ include breaking changes.
   a time. Leaving a workspace no longer deletes the person's personal
   memory there: it stays private to them and comes back if they are added
   back. See `docs/specs/remove-forget.md`.
+- **What `forget` left behind.** Migrations 0169 and 0170 rewrite its
+  leftover rows and drop its tables and database privileges. The error code
+  `source_erased`, the routine run status `erased` and stop code
+  `run_erased`, the change operation `forget` and the participant reason
+  `suppressed` no longer occur, and are gone from the shared types and the
+  SDK. An event's channel and external ID can no longer be changed at all.
 
 ## 0.1.1
 
