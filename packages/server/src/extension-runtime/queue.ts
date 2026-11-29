@@ -433,8 +433,9 @@ export class ExtensionQueue {
           release_digest: string;
           object_type_id: string | null;
           operation: string | null;
+          agent_task_id: string | null;
         }[]
-      >`select id,cause,coalesce(cause_depth,jsonb_array_length(cause)) as depth,status,attempt,generation,release_digest,
+      >`select id,cause,coalesce(cause_depth,jsonb_array_length(cause)) as depth,status,attempt,generation,release_digest,agent_task_id,
           change_snapshot->>'object_type_id' as object_type_id,change_snapshot->>'operation' as operation
         from extension_jobs where installation_id=${installation.id} and function_id=${functionId}
           and (change_snapshot->>'record_id')=${row.record_id} and status in ('queued','running') and trigger_kind='change'
@@ -443,6 +444,9 @@ export class ExtensionQueue {
         newest &&
         newest.status === 'queued' &&
         newest.attempt === 0 &&
+        // A child job carrying an agent task's answer is found by its dedupe
+        // key (agent spec §9.2): merging a change into it would lose the answer.
+        newest.agent_task_id === null &&
         newest.generation === installation.generation &&
         newest.release_digest === installation.release_digest &&
         newest.object_type_id === row.object_type_id &&
@@ -1131,6 +1135,7 @@ export class ExtensionQueue {
             and (r.mode<>'run' or rt.status='active')`;
         if (!live) {
           await tx`update extension_jobs set status='cancelled',code='caller_stopped',lease_owner=null,lease_until=null,run_until=null,updated_at=now() where id=${id}`;
+          await tx`update extension_attempts set status='cancelled',code='caller_stopped',finished_at=now() where job_id=${id} and finished_at is null`;
           return null;
         }
       }
@@ -1359,7 +1364,14 @@ export class ExtensionQueue {
         const [pending] =
           await tx`select 1 from extension_jobs where installation_id=${installation.id} and generation=${installation.generation}
           and trigger_kind in ('uninstall','disconnect') and not retainer_partial_release_job(trigger_kind,input) and status<>'succeeded' limit 1`;
-        if (!pending) {
+        // A workspace deletion moves to uninstalling before maintenance queues
+        // the uninstall job (startCleanup): until it exists and succeeds, the
+        // last disconnect must not finish the uninstall without its hook.
+        const [uninstall] = pending
+          ? []
+          : await tx`select 1 from extension_jobs where installation_id=${installation.id} and generation=${installation.generation}
+          and trigger_kind='uninstall' limit 1`;
+        if (!pending && uninstall) {
           await tx`update extension_installations set state='uninstalled',last_error=null,updated_at=now() where id=${installation.id}`;
           await tx`select retainer_finish_extension_cleanup(${installation.id}::uuid)`;
         }
@@ -1625,6 +1637,15 @@ export class ExtensionQueue {
   ) {
     const request = parseTaskRequest(raw);
     return this.withLease(lease, async (tx, installation, job) => {
+      // A configure run's answer goes to a suggestions row tied to this job,
+      // and cleanup must finish on its own generation: neither can wait for
+      // a task and resume as a new job.
+      if (['configure', 'uninstall', 'disconnect'].includes(job.trigger_kind))
+        throw new AppError(
+          403,
+          'agent_not_granted',
+          'configure and cleanup runs cannot hand tasks to the agent',
+        );
       const fn = this.manifest({
         ...installation,
         release_digest: job.release_digest,

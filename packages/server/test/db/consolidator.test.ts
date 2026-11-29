@@ -7,6 +7,7 @@ import { factsOf, logEventFor, remember, retractFactFor } from '../../src/memory
 import { reviewPage } from '../../src/reads/review.js';
 import {
   createRecord,
+  deleteRecord,
   dismissSuggestion,
   mergeRecord,
   patchRecord,
@@ -203,6 +204,60 @@ describe('fact dedupe (4.2)', () => {
 });
 
 describe('merge suggestions (4.2)', () => {
+  it('leaves no pending suggestion for a record deleted while the consolidator runs', async () => {
+    // Found by the case matrix in docs/tla/review-and-approvals. A delete that
+    // commits while the consolidator's insert runs has already closed the
+    // suggestions it could see, and the foreign key accepts a soft-deleted row.
+    const ws = await newWorkspace();
+    const a = await createRecord(app, caller(ws), 'person', {
+      name: 'Noa Barak',
+      emails: email(),
+      phones: '+972 54 999 1100',
+    });
+    const b = await createRecord(app, caller(ws), 'person', {
+      name: 'Noa B.',
+      emails: email(),
+      phones: '+972-54-999-1100',
+    });
+    const waiting = async () => {
+      for (let i = 0; i < 200; i++) {
+        const [row] = await db.owner<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where datname = ${db.name} and wait_event_type = 'Lock'`;
+        if ((row?.count ?? 0) >= 1) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('the consolidator never waited');
+    };
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // A delete in flight: it holds B for update, as deleteRecord does, and
+    // commits B's deletion while the consolidator's insert waits on B's key.
+    const deleting = db.owner.begin(async (tx) => {
+      await tx`select id from records where id = ${b.id} for update`;
+      locked();
+      await released;
+      await tx`update records set deleted_at = clock_timestamp() where id = ${b.id}`;
+    });
+    await isLocked;
+    const consolidating = consolidateWorkspace(app, ws);
+    await waiting();
+    release();
+    await deleting;
+    await consolidating;
+    const pending = (await suggestions(ws)).filter(
+      (row) => row.status === 'pending' && [row.a, row.b].includes(b.id),
+    );
+    expect(pending).toEqual([]);
+    expect(pair(a.id, b.id)).toHaveLength(2);
+  });
+
   it('suggests records sharing a phone or a domain, and similar names, once per pair', async () => {
     const ws = await newWorkspace();
     const dana = await createRecord(app, caller(ws), 'person', {

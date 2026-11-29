@@ -1,18 +1,10 @@
 import { cancelJobTasks } from '../agent-runtime/tasks.js';
 import type { Tx } from '../db/tx.js';
+
+export { lockExtension } from '../db/tx.js';
+
 import { finishMemberCleanup, recordCleanupFailure } from './lifecycle.js';
 
-/** Shared by admitted runs, exclusive for control transitions. Always after schema. */
-export async function lockExtension(
-  tx: Tx,
-  workspace: string,
-  registration: string,
-  shared = false,
-) {
-  const key = `${workspace}:${registration}`;
-  if (shared) await tx`select pg_advisory_xact_lock_shared(21061::int4, hashtext(${key}))`;
-  else await tx`select pg_advisory_xact_lock(21061::int4, hashtext(${key}))`;
-}
 /** Serializes quota checks, claims and checkpoint/KV changes within one installation. */
 export async function lockQueue(tx: Tx, workspace: string, installation: string) {
   await tx`select pg_advisory_xact_lock(21062::int4, hashtext(${`${workspace}:${installation}`}))`;

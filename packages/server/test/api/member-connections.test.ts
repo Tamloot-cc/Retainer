@@ -458,6 +458,33 @@ describe('member connection API, broker and execution with real Postgres', () =>
     expect((await t.request(`${h.base}/source-items`, { key: h.keys.dana })).status).toBe(404);
   });
 
+  it('reconnect cancels an invocation of the old generation that waits on an agent task', async () => {
+    // Found by the TLA+ model in docs/tla/extension-jobs: reconnect cancelled
+    // only queued and running jobs, as disconnect did not.
+    const h = await setup(),
+      c = await connecting(h, h.keys.dana, 'wait-key'),
+      id = await activate(h, c, 'wait-account');
+    await work(h, id);
+    // As a run that returned { wait } leaves it (the task itself is not needed here).
+    await db.owner`update extension_jobs set status='waiting',lease_owner=null,lease_until=null where id=${id}`;
+    const staged = await t.request(`${h.base}/connections/secrets`, {
+      key: h.keys.dana,
+      body: { connectionId: c.cid, name: 'apiKey', value: 'wait-key-2' },
+    });
+    const response = await t.request(`${h.base}/connections/${c.cid}/reconnect`, {
+      key: h.keys.dana,
+      body: {
+        settings: { days: 31 },
+        expectedGeneration: 1,
+        secretRefs: { apiKey: staged.body.pendingSecretId },
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(
+      (await db.owner`select status,code from extension_jobs where id=${id}`)[0],
+    ).toMatchObject({ status: 'cancelled', code: 'connection_reconnected' });
+  });
+
   it('reconnect fences the previous generation and refuses a different provider account', async () => {
     const h = await setup(),
       c = await connecting(h, h.keys.dana, 'old-key'),
@@ -1457,6 +1484,20 @@ describe('member upgrade hook input', () => {
     expect(run?.functionId).toBe(disconnectId);
     if (!run) throw new Error('cleanup missing');
     await h.queue.complete(run, { status: 'succeeded' });
+    // The uninstall hook has not run yet: maintenance queues it next. Found
+    // by the TLA+ model in docs/tla/extension-installs.
+    expect(
+      (await db.owner`select state from extension_installations where id=${h.id}`)[0],
+    ).toMatchObject({ state: 'uninstalling' });
+    const discovery = db.connect({ role: 'retainer_executor' });
+    try {
+      await h.queue.maintain(discovery);
+    } finally {
+      await discovery.end();
+    }
+    expect(
+      await db.owner`select status from extension_jobs where installation_id=${h.id} and trigger_kind='uninstall'`,
+    ).toHaveLength(1);
   });
 
   it.each([false, true])(

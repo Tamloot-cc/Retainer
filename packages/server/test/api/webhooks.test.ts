@@ -923,6 +923,47 @@ describe('verified public ingress with real Postgres', () => {
       await ready.close();
     }
   });
+  it('retires the binding of a route that an upgrade drops, freeing its account hint', async () => {
+    // Found by the case matrix in docs/tla/sources: adoption retired bindings
+    // only when the source account was replaced.
+    const h = await setup();
+    const next = extensionFixture({
+      ...manifest,
+      version: '1.0.1',
+      webhooks: manifest.webhooks?.filter((hook) => hook.route !== 'global-notes'),
+    });
+    const catalog = new ExtensionCatalog([
+      { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+      { manifest: next, actorCeiling: 'integration', runtimeEnabled: true },
+    ]);
+    const app = startTestApp(db, {
+      extensionCatalog: catalog,
+      extensionActivation: new Set(
+        [manifest, next].map((m) => catalog.get(m.universalId, m.version).digest),
+      ),
+      extensionSecrets: broker,
+      runTokens: tokens,
+    });
+    const input = {
+      installationId: h.id,
+      registrationId: next.universalId,
+      version: next.version,
+      settings: {},
+    };
+    const plan = await app.request('/v1/extensions/preview', { key: h.keys.admin, body: input });
+    expect(plan.status, JSON.stringify(plan.body)).toBe(200);
+    const upgraded = await app.request(`/v1/extensions/${h.id}/upgrade`, {
+      key: h.keys.admin,
+      headers: { 'Idempotency-Key': randomUUID() },
+      body: { ...input, planDigest: plan.body.planDigest },
+    });
+    expect(upgraded.status, JSON.stringify(upgraded.body)).toBe(200);
+    const bindings = await db.owner<{ route: string; state: string }[]>`
+      select route, state from webhook_bindings where installation_id=${h.id} order by route`;
+    expect(bindings.find((b) => b.route === 'global-notes')?.state).toBe('retired');
+    expect(bindings.find((b) => b.route === 'notes')?.state).not.toBe('retired');
+  });
+
   it('requires a new public route when a release changes its account locator contract', () => {
     const next = extensionFixture({
       ...manifest,

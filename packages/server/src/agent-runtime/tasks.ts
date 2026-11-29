@@ -5,7 +5,7 @@ import {
   type AgentTaskRequest,
   agentTaskRequestSchema,
 } from '@retainer/shared';
-import { jsonValue, type Tx } from '../db/tx.js';
+import { jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { JOB_TOKEN_PREFIX, mintToken } from './tokens.js';
 import { cancelTurn, GRACE_MS, TURN_MS } from './turns.js';
@@ -210,6 +210,8 @@ export async function deliverTask(
   tx: Tx,
   sessionId: string,
 ): Promise<{ jobToken: string; attempt: number } | null> {
+  // It may end the task (deliveries used up): its caller's locks come first.
+  await lockTaskCaller(tx, sessionId);
   const [task] = await tx<TaskRow[]>`
     select * from agent_tasks where session_id = ${sessionId}
       and expires_at > clock_timestamp()
@@ -248,6 +250,30 @@ export function taskDeadline(task: Pick<TaskRow, 'expires_at'>, notAfter?: Date)
 }
 
 /**
+ * Takes the locks a task's caller changes under, in their order, before any
+ * session, turn or task row: a routine run's row, which pausing locks before
+ * it cancels the task and its turn; and an extension's lock shared, under
+ * which control transitions cancel jobs and then their tasks. Every path that
+ * can end a task takes these first, or the two deadlock. Returns the task's
+ * workspace, or null when there is no such task.
+ */
+export async function lockTaskCaller(tx: Tx, sessionId: string) {
+  const [owner] = await tx<
+    { workspace_id: string; routine_run_id: string | null; registration_id: string | null }[]
+  >`
+    select t.workspace_id, t.routine_run_id, i.registration_id from agent_tasks t
+    left join extension_jobs j on j.id = t.extension_job_id
+    left join extension_installations i on i.id = j.installation_id
+    where t.session_id = ${sessionId}`;
+  if (!owner) return null;
+  if (owner.routine_run_id)
+    await tx`select id from routine_runs where id = ${owner.routine_run_id} for update`;
+  if (owner.registration_id)
+    await lockExtension(tx, owner.workspace_id, owner.registration_id, true);
+  return owner.workspace_id;
+}
+
+/**
  * Ends a task, once (§9.2, step 3): its answer or error code goes where its
  * caller finds it, and the caller is woken once, in this transaction.
  *
@@ -260,6 +286,7 @@ export function taskDeadline(task: Pick<TaskRow, 'expires_at'>, notAfter?: Date)
  * expired), changes nothing: its answer is dropped.
  */
 export async function completeTask(tx: Tx, sessionId: string, result: TaskResult) {
+  if (!(await lockTaskCaller(tx, sessionId))) return false;
   const [task] = await tx<TaskRow[]>`
     select * from agent_tasks where session_id = ${sessionId} for update`;
   if (!task || !['staged', 'queued', 'running'].includes(task.state)) return false;
@@ -365,8 +392,11 @@ export async function expireTasks(tx: Tx) {
     select session_id from agent_tasks
     where (state in ('staged', 'queued', 'running') and expires_at <= clock_timestamp())
       or (state = 'running' and lease_until <= clock_timestamp() and attempts >= ${TASK_ATTEMPTS})
-    limit 100`;
+    order by session_id limit 100`;
+  // One transaction locks each task's caller, task and turn in turn: a fixed
+  // order keeps two sweeps from taking them in opposite orders.
   for (const { session_id } of due) {
+    await lockTaskCaller(tx, session_id);
     await cancelTurn(tx, session_id);
     await completeTask(tx, session_id, { status: 'failed', code: 'timed_out' });
   }

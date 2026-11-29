@@ -8,6 +8,7 @@ import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
 import type { Sql } from '../db/client.js';
 import { jsonValue, lockSchemaExclusive, type Tx } from '../db/tx.js';
 import { presentBindingPlan, type StoredBindingPlan } from '../extension-runtime/bindings.js';
+import { disconnectConnection } from '../extension-runtime/connections.js';
 import { resolveBindingPlan } from '../extensions/bindings.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
 import { creationPolicy } from '../extensions/creation-policy.js';
@@ -246,6 +247,15 @@ async function uninstall(tx: Tx, row: Row) {
     where installation_id=${row.id} and status in ('queued','running')`;
   await tx`delete from extension_schedules where installation_id=${row.id}`;
   await tx`update webhook_bindings set state='retired',updated_at=now() where installation_id=${row.id}`;
+  // As an admin uninstall does: live member connections end, with their
+  // secrets, and the installation's secrets retire. The secret functions act
+  // only inside the workspace's scope; this transaction spans workspaces.
+  await tx`select set_config('app.workspace_id', ${row.workspace_id}, true)`;
+  const connections = await tx<{ id: string }[]>`
+    select id from extension_connections where installation_id=${row.id} and state<>'disconnected' order by id`;
+  for (const c of connections) await disconnectConnection(tx, row.workspace_id, c.id);
+  await tx`select retainer_retire_extension_secrets(${row.id}::uuid)`;
+  await tx`select set_config('app.workspace_id', '', true)`;
 }
 
 const needsBindings = (sql: Sql | Tx) => sql`

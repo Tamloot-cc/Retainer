@@ -21,3 +21,6 @@ deploy/aws/
 
 # Release-built extension metadata; never workspace uploads.
 artifacts/extensions/
+
+# TLC counterexample traces (scripts/tlc.sh)
+*_TTrace_*

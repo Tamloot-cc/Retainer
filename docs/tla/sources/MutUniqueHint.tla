@@ -1,0 +1,3 @@
+---- MODULE MutUniqueHint ----
+EXTENDS WebhookBindings
+====

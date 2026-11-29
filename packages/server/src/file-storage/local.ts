@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { link, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
+import { link, mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -256,6 +256,13 @@ export function createFileServer(options: {
           await sidecar.writeFile(JSON.stringify({ mediaType: metadata.mediaType }));
         } finally {
           await sidecar.close();
+        }
+        // An erasure between the link and the sidecar removed the sidecar
+        // before it existed: once the object is its zero-byte tombstone, the
+        // sidecar is ours to remove. An erasure after this check removes it.
+        if ((await stat(path)).size === 0) {
+          await unlink(`${path}.metadata`).catch(() => {});
+          throw Object.assign(new Error('erased during upload'), { code: 'EEXIST' });
         }
         res.writeHead(201);
         res.end();

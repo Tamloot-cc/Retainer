@@ -4,7 +4,7 @@ import { executeRoutine } from '@retainer/runner/routine';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { completeTask, expireTasks, TASK_EXPIRY_MARGIN_MS } from '../../src/agent-runtime/tasks.js';
 import { AgentTaskDispatcher } from '../../src/agent-sessions/dispatch.js';
-import { inWorkspace } from '../../src/db/tx.js';
+import { inWorkspace, lockExtension } from '../../src/db/tx.js';
 import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
@@ -395,6 +395,98 @@ describe('agent tasks from a routine', () => {
     expect(tool.status).toBe(409);
   });
 
+  it('pauses a routine while its task completes, without a deadlock', async () => {
+    // Found by the TLA+ model in docs/tla/routines: completing locked the task,
+    // then the run; pausing locks the run, then the task.
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    const waiters = async (count: number) => {
+      for (let i = 0; i < 200; i++) {
+        const [row] = await db.owner<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where datname = ${db.name} and wait_event_type = 'Lock'`;
+        if ((row?.count ?? 0) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
+    };
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.owner.begin(async (tx) => {
+      await tx`select id from routine_runs where id = ${runId} for update`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
+      pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
+    );
+    await waiters(1); // the pause waits for the run
+    const completing = inWorkspace(s.app.sql, s.workspace, (tx) =>
+      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
+    );
+    await waiters(2); // the completion waits for the run too, behind the pause
+    release();
+    await holder;
+    const [paused, completed] = await Promise.allSettled([pausing, completing]);
+    expect(paused).toMatchObject({ status: 'fulfilled', value: true });
+    expect(completed).toMatchObject({ status: 'fulfilled', value: false });
+    expect(await s.run(runId)).toMatchObject({ status: 'stopped' });
+  });
+
+  it('pauses a routine while the runtime closes its task turn, without a deadlock', async () => {
+    // The runtime's close locks the turn before it completes the task; pausing
+    // cancels the task and then its turn. Both take the run's lock first.
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    const claimed = await claimJob(s, taskId);
+    expect(claimed.status).toBe(200);
+    const waiters = async (count: number) => {
+      for (let i = 0; i < 200; i++) {
+        const [row] = await db.owner<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where datname = ${db.name} and wait_event_type = 'Lock'`;
+        if ((row?.count ?? 0) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
+    };
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.owner.begin(async (tx) => {
+      await tx`select id from routine_runs where id = ${runId} for update`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
+      pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
+    );
+    await waiters(1);
+    const closing = close(s, taskId, claimed.body.turnToken, {
+      status: 'completed',
+      answer: { round: 'Seed' },
+    });
+    await waiters(2);
+    release();
+    await holder;
+    expect(await pausing).toBe(true);
+    expect((await closing).status).toBeLessThan(500);
+    expect(await s.run(runId)).toMatchObject({ status: 'stopped' });
+  });
+
   it('ends a task past its deadline as timed_out, which ai.agent throws', async () => {
     const s = await setup();
     const { runId, taskId } = await s.park();
@@ -627,7 +719,26 @@ describe('agent tasks from an extension', () => {
       );
       return { job, client };
     };
-    return { app, workspace: workspace.id, installationId, queue, start };
+    const delivered: { sessionId: string; jobToken: string }[] = [];
+    const dispatcher = new AgentTaskDispatcher(
+      app.sql,
+      db.connect({ role: 'retainer_executor', max: 1 }),
+      {
+        deliver: async (task) => {
+          delivered.push(task);
+        },
+      },
+    );
+    return {
+      app,
+      workspace: workspace.id,
+      keys,
+      installationId,
+      queue,
+      start,
+      dispatcher,
+      delivered,
+    };
   }
   const request = {
     instructions: 'Find the funding round.',
@@ -698,6 +809,126 @@ describe('agent tasks from an extension', () => {
     const children = await db.owner`
       select 1 from extension_jobs where agent_task_id = ${taskId} and id <> ${job.jobId}`;
     expect(children).toHaveLength(0);
+  });
+
+  it('orders an answer with a control transition cancelling its invocation, without a deadlock', async () => {
+    // Found by the TLA+ model in docs/tla/extension-jobs: the answer locked the
+    // task, then the job; a control transition cancels the job, then the task.
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+    const [{ registration_id: registration } = { registration_id: '' }] = await db.owner<
+      { registration_id: string }[]
+    >`select registration_id from extension_installations where id = ${e.installationId}`;
+    const waiters = async (count: number) => {
+      for (let i = 0; i < 200; i++) {
+        const [row] = await db.owner<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where datname = ${db.name} and wait_event_type = 'Lock'`;
+        if ((row?.count ?? 0) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
+    };
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.owner.begin(async (tx) => {
+      await tx`select id from extension_jobs where id = ${job.jobId} for update`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const disabling = inWorkspace(e.app.sql, e.workspace, async (tx) => {
+      await lockExtension(tx, e.workspace, registration);
+      await cancelRuns(tx, e.installationId);
+    });
+    await waiters(1); // the transition waits for the job
+    const answering = inWorkspace(e.app.sql, e.workspace, (tx) =>
+      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
+    );
+    await waiters(2);
+    release();
+    await holder;
+    const [disabled, answered] = await Promise.allSettled([disabling, answering]);
+    expect(disabled.status).toBe('fulfilled');
+    expect(answered).toMatchObject({ status: 'fulfilled', value: false });
+    const live = await db.owner`
+      select 1 from extension_jobs where installation_id = ${e.installationId}
+        and status in ('queued', 'running', 'waiting')`;
+    expect(live).toHaveLength(0);
+  });
+
+  it('disables an extension while the runtime closes its waiting invocation’s task, without a deadlock', async () => {
+    // The production paths: the runtime's close locks the turn before it
+    // completes the task; disabling cancels the job, then its task and turn.
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+    const claimed = await claimJob(e as unknown as Setup, taskId);
+    expect(claimed.status).toBe(200);
+    const waiters = async (count: number) => {
+      for (let i = 0; i < 200; i++) {
+        const [row] = await db.owner<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where datname = ${db.name} and wait_event_type = 'Lock'`;
+        if ((row?.count ?? 0) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
+    };
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.owner.begin(async (tx) => {
+      await tx`select id from extension_jobs where id = ${job.jobId} for update`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const disabling = e.app.request(`/v1/extensions/${e.installationId}/disable`, {
+      key: e.keys.admin,
+      method: 'POST',
+    });
+    await waiters(1); // the disable holds the extension lock and waits for the job
+    const closing = close(e as unknown as Setup, taskId, claimed.body.turnToken, {
+      status: 'completed',
+      answer: { round: 'Series A' },
+    });
+    await waiters(2);
+    release();
+    await holder;
+    expect((await disabling).status).toBe(200);
+    expect((await closing).status).toBeLessThan(500);
+    const live = await db.owner`
+      select 1 from extension_jobs where installation_id = ${e.installationId}
+        and status in ('queued', 'running', 'waiting')`;
+    expect(live).toHaveLength(0);
+  });
+
+  it('refuses agent tasks from configure and cleanup runs', async () => {
+    // Found by the case matrix in docs/tla/extension-jobs: their answer could
+    // not be delivered, and a waiting cleanup escaped every cancel rule.
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    await db.owner`update extension_jobs set trigger_kind = 'configure' where id = ${job.jobId}`;
+    // A configure run, as the admission sees it; disconnect and uninstall
+    // runs take the same refusal.
+    await expect(client.start(request)).rejects.toMatchObject({ status: 403 });
+    const staged = await db.owner`select 1 from agent_tasks where extension_job_id = ${job.jobId}`;
+    expect(staged).toHaveLength(0);
   });
 
   it('cancels the task of a waiting invocation that is cancelled', async () => {

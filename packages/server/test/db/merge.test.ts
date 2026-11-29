@@ -474,4 +474,51 @@ describe('merges under concurrency (rule 2.5)', () => {
     expect(patchResult.status).toBe('fulfilled');
     expect((await readRecord(app, as(USER), dana.id)).fields.company).toBe(survivor);
   });
+
+  it('retracts a deleted event’s claim that a concurrent merge moved to the survivor', async () => {
+    // Found by the TLA+ model in docs/tla/review-and-approvals: the deletion
+    // reads which records cite the event before it locks them, so a merge
+    // that commits in between moves the claim to a record it never locked.
+    const a = await person({ name: 'Noa Levi' });
+    const b = await person({ name: 'Noa Levi' });
+    const call = await logCall('Intro');
+    await patchRecord(app, as(AGENT), b.id, { values: { jobTitle: 'CTO' }, source: call.id });
+
+    const waiters = async (count: number) => {
+      for (let i = 0; i < 200; i++) {
+        const [row] = await db.owner<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where datname = ${db.name} and wait_event_type = 'Lock'`;
+        if ((row?.count ?? 0) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
+    };
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.owner.begin(async (tx) => {
+      await tx`select id from records where id = ${b.id} for update`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const merging = mergeRecord(app, as(USER), a.id, { recordId: b.id });
+    await waiters(1); // the merge waits for B
+    const deleting = deleteRecord(app, as(USER), call.id);
+    await waiters(2); // the deletion has read {B} and waits for it, behind the merge
+    release();
+    await holder;
+    const [mergeResult, deleteResult] = await Promise.allSettled([merging, deleting]);
+    expect(mergeResult.status).toBe('fulfilled');
+    expect(deleteResult.status).toBe('fulfilled');
+
+    expect((await readRecord(app, as(USER), a.id)).fields.jobTitle).toBeUndefined();
+    await expectDataMatchesAssertions(a.id);
+  });
 });

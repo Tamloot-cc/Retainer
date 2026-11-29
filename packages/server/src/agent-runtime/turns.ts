@@ -259,8 +259,11 @@ export async function closeTurn(
   input: CloseInput,
   /** Runs in the close's transaction; `closed` is whether this close ended the running turn. */
   after?: (tx: Tx, closed: boolean) => Promise<void>,
+  /** Runs first in the close's transaction, before the turn is locked. */
+  before?: (tx: Tx) => Promise<unknown>,
 ): Promise<{ status: TurnStatus }> {
   return inWorkspace(sql, turnTokenWorkspace(token), async (tx) => {
+    await before?.(tx);
     const verified = await verifyTurnToken(tx, token, sessionId, { lock: true });
     const { turn } = verified;
     if (turn.status === 'running' && !verified.current)

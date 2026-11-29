@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -60,6 +60,7 @@ describe('dedicated byte service with real local storage', () => {
     expect(
       (await fetch(late.url, { method: 'PUT', headers: late.headers, body: bytes })).status,
     ).toBe(409);
+    await expect(access(join(directory, `${objectKey}.metadata`))).rejects.toThrow();
   });
   it('rejects altered destinations, unsigned requests, unexpected bytes and expired tickets', async () => {
     const other = 'b'.repeat(64),

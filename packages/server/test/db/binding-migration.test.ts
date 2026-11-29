@@ -142,6 +142,24 @@ it('reports without writing and applies the same bindings or uninstall decisions
   expect(await bindingsMigrationPending(db.owner, catalog)).toBe(false);
 });
 
+it('ends the live member connections of an installation it uninstalls', async () => {
+  // Found by the case matrix in docs/tla/extension-installs: the migration's
+  // uninstall left connections active, unlike an admin uninstall.
+  const deleted = await legacy('Deleted with a member', [
+    { op: 'delete_object', object: 'conversation' },
+  ]);
+  const [installation] = await db.owner<{ workspace_id: string }[]>`
+    select workspace_id from extension_installations where id=${deleted}`;
+  if (!installation) throw new Error('installation missing');
+  const connection = randomUUID();
+  await db.owner`insert into extension_connections (id,workspace_id,installation_id,owner,owner_id,state,settings)
+    values(${connection},${installation.workspace_id},${deleted},${db.owner.json(actor)},${actor.id},'active','{}')`;
+  await migrateExtensionBindings(db.owner, catalog, false);
+  const [row] = await db.owner<{ state: string }[]>`
+    select state from extension_connections where id=${connection}`;
+  expect(row?.state).toBe('disconnected');
+});
+
 it('uses a captured output choice after the old mapping column is dropped', async () => {
   const enrichment = enrichmentManifest({
     version: '2.0.0',

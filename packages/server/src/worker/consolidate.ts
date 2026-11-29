@@ -242,7 +242,7 @@ async function suggestMerges(
       limit ${cap}
     ) pair
     on conflict (workspace_id, record_a_id, record_b_id) do nothing
-    returning id`;
+    returning id, record_a_id, record_b_id`;
 
   await tx`select set_config('pg_trgm.similarity_threshold', ${String(NAME_SIMILARITY)}, true)`;
   const similar = await tx`
@@ -262,9 +262,33 @@ async function suggestMerges(
       limit ${cap}
     ) pair
     on conflict (workspace_id, record_a_id, record_b_id) do nothing
-    returning id`;
+    returning id, record_a_id, record_b_id`;
+  const added = [...shared, ...similar] as unknown as {
+    id: string;
+    record_a_id: string;
+    record_b_id: string;
+  }[];
+  // Each insert chose its pairs from its statement's snapshot. A delete or
+  // merge that commits during that statement has already closed the
+  // suggestions it could see, and the foreign key only needs the soft-deleted
+  // row to exist. Share-lock the records (deletes and merges lock them for
+  // update, so a later one waits for this commit and then sees these rows)
+  // and drop the rows whose record is no longer live.
+  let dropped = 0;
+  if (added.length > 0) {
+    const ids = [...new Set(added.flatMap((m) => [m.record_a_id, m.record_b_id]))].sort();
+    await tx`select id from records where id = any(${ids}::uuid[]) order by id for share`;
+    dropped = (
+      await tx`
+      delete from merge_suggestions m
+      where m.id = any(${added.map((m) => m.id)}::uuid[])
+        and exists (select 1 from records r
+          where r.id in (m.record_a_id, m.record_b_id) and r.deleted_at is not null)
+      returning m.id`
+    ).length;
+  }
   return {
-    added: shared.length + similar.length,
+    added: added.length - dropped,
     capped: shared.length >= cap || similar.length >= cap,
   };
 }

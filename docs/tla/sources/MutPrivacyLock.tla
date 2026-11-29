@@ -1,0 +1,3 @@
+---- MODULE MutPrivacyLock ----
+EXTENDS SourceItems
+====

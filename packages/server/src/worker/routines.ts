@@ -157,6 +157,10 @@ export class RoutineExecutor {
       }
       if (run.attempt >= ROUTINE_LIMITS.attempts) {
         await this.end(tx, id, 'failed', 'retry_exhausted');
+        // A run whose runner kept dying fails here, never reaching complete():
+        // it counts toward pausing a failing routine all the same (§6.2).
+        if (run.mode === 'run' && run.routine_id)
+          await countFailure(tx, run.routine_id, run.version_id);
         return null;
       }
       const schema = await getSchema(tx, workspace);
@@ -421,15 +425,19 @@ export class RoutineExecutor {
         await pauseRoutine(tx, row.routine_id, 'needs_attention', 'check_failed', row.version_id);
         return;
       }
-      if (status === 'failed') {
-        const [routine] = await tx<{ failures: number }[]>`
-          update routines set failures=failures+1 where id=${row.routine_id} and active_version_id=${row.version_id} returning failures`;
-        if ((routine?.failures ?? 0) >= FAILURES_BEFORE_PAUSE)
-          await pauseRoutine(tx, row.routine_id, 'needs_attention', 'failing', row.version_id);
-      } else if (status === 'succeeded')
+      if (status === 'failed') await countFailure(tx, row.routine_id, row.version_id);
+      else if (status === 'succeeded')
         await tx`update routines set failures=0 where id=${row.routine_id} and active_version_id=${row.version_id}`;
     });
   }
+}
+
+/** Counts a failed run of the active version; enough in a row pause the routine (§6.2). */
+async function countFailure(tx: Tx, routineId: string, versionId: string | null) {
+  const [routine] = await tx<{ failures: number }[]>`
+    update routines set failures=failures+1 where id=${routineId} and active_version_id=${versionId} returning failures`;
+  if ((routine?.failures ?? 0) >= FAILURES_BEFORE_PAUSE)
+    await pauseRoutine(tx, routineId, 'needs_attention', 'failing', versionId);
 }
 
 /**

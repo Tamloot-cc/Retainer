@@ -24,6 +24,7 @@ import { eraseAgentContent } from '../agent-runtime/erasure.js';
 import {
   completeTask,
   leaseTask,
+  lockTaskCaller,
   type TaskRow,
   taskDeadline,
   taskFirstMessage,
@@ -521,6 +522,8 @@ export class AgentSessions {
     // and the claim is refused after it: throwing inside would roll the
     // ending back, and every redelivery would try again.
     const claimed = await inWorkspace(this.sql, workspaceId, async (tx) => {
+      // It may end the task: the caller's locks come before the session's.
+      await lockTaskCaller(tx, sessionId);
       const session = await lockSession<SessionRow>(tx, sessionId);
       const [task] = await tx<TaskRow[]>`
         select * from agent_tasks where session_id = ${sessionId} for update`;
@@ -948,6 +951,8 @@ export class AgentSessions {
               },
         );
       },
+      // A task's close ends the task: its caller's locks come before the turn's.
+      (tx) => lockTaskCaller(tx, sessionId),
     );
   }
 }
