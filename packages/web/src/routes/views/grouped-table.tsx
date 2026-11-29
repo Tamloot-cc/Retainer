@@ -12,7 +12,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, GridFooter, Inset, Notice } from '../../ui/index.js';
-import { byCursor, QueryError } from '../state.js';
+import { byCursor, failedToLoad, QueryError } from '../state.js';
 import { formatAggregate } from './list-state.js';
 
 export function GroupedTable({
@@ -67,7 +67,7 @@ export function GroupedTable({
         : grouped;
     },
   });
-  if (totals.error)
+  if (failedToLoad(totals))
     return (
       <Inset>
         <QueryError error={totals.error} retry={() => void totals.refetch()} />
@@ -195,13 +195,19 @@ function Section({
       </summary>
       {open &&
         group.total > 0 &&
-        (query.error ? (
+        (failedToLoad(query) ? (
           <QueryError error={query.error} retry={() => void query.refetch()} />
         ) : query.data ? (
           render(query.data.pages)
         ) : (
           <p className="px-3 py-2 text-sm text-muted-foreground">Loading records…</p>
         ))}
+      {/* A failed Show more keeps the rows; say so beside them (FRONTEND.md §6.4). */}
+      {open && query.error && query.data ? (
+        <Inset>
+          <QueryError error={query.error} />
+        </Inset>
+      ) : null}
       {open && query.hasNextPage && (
         <Button
           size="small"

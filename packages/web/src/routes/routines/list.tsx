@@ -15,7 +15,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { canStart } from '../agent/chats-search.js';
-import { QueryError } from '../state.js';
+import { failedToLoad, QueryError } from '../state.js';
 import { routineStatus, useRoutines } from './model.js';
 import { TimeZoneLine } from './time-zone.js';
 
@@ -53,7 +53,7 @@ export function RoutinesPage() {
           </Muted>
         ) : null}
         <TimeZoneLine />
-        {routines.error ? (
+        {failedToLoad(routines) ? (
           <QueryError error={routines.error} retry={() => void routines.refetch()} />
         ) : !routines.data ? (
           <Loading>Loading routines…</Loading>

@@ -27,7 +27,7 @@ import {
 } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
-import { QueryError } from '../state.js';
+import { failedToLoad, QueryError } from '../state.js';
 import type { ChatsSearch } from './chats-search.js';
 import { firstMessages, newChat } from './first-message.js';
 import { ChatMessages } from './messages.js';
@@ -232,7 +232,7 @@ export function ChatsPage() {
         />
       </div>
       {start.error ? <Notice error>{sendErrorText(start.error)}</Notice> : null}
-      {chats.error ? (
+      {failedToLoad(chats) ? (
         <QueryError error={chats.error} retry={() => void chats.refetch()} />
       ) : !chats.data ? (
         <Loading>Loading your chats…</Loading>
@@ -284,7 +284,8 @@ export function ChatPage() {
     refetchInterval: (query) =>
       query.state.data?.running || query.state.data?.stopping ? 2500 : false,
   });
-  if (detail.error)
+  // A failed refetch keeps the chat: unmounting it would drop a live turn or a refused message.
+  if (failedToLoad(detail))
     return (
       <Page title="Chat" eyebrow="Chat" eyebrowLink={{ to: '/chat' }}>
         <QueryError error={detail.error} retry={() => void detail.refetch()} />
@@ -367,8 +368,11 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
         if (isAbort || ending === 'cancelled') setOutcome(null);
         else if (isError || (ending && ending !== 'completed')) setOutcome('error');
         else if (last?.role === 'assistant') setOutcome('done');
-        if (isError && !received.current && last?.role === 'user')
+        // Moved, not copied: until the saved copy lands it would show twice.
+        if (isError && !received.current && last?.role === 'user') {
+          setMessages(shown.slice(0, -1));
           setRefused((before) => [...before, last]);
+        }
         void turnSettled();
       },
     });

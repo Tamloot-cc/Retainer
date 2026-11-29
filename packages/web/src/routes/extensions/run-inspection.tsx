@@ -3,7 +3,7 @@ import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, type LucideIcon } from '
 import type { ReactNode } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { RecordLink } from '../../ui/index.js';
-import { objectLabel, QueryError, recordTitle } from '../state.js';
+import { failedToLoad, objectLabel, QueryError, recordTitle } from '../state.js';
 import { queryKey } from './model.js';
 import { type ExtensionRun, runTriggerLabel } from './run-details.js';
 
@@ -83,7 +83,7 @@ export function RunInspection({
     retry: false,
   });
   if (!open) return null;
-  if (inspection.error)
+  if (failedToLoad(inspection))
     return <QueryError error={inspection.error} retry={() => void inspection.refetch()} />;
   if (!inspection.data)
     return (

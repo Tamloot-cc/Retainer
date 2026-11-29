@@ -23,7 +23,7 @@ import {
   Section,
   Stack,
 } from '../../ui/index.js';
-import { QueryError } from '../state.js';
+import { failedToLoad, QueryError } from '../state.js';
 import { editRoutineMessage, useRoutineChat } from './agent-chat.js';
 import { DryRunDialog } from './dry-run.js';
 import {
@@ -56,7 +56,7 @@ export function RoutinePage() {
         ? 3000
         : false,
   });
-  if (routine.error)
+  if (failedToLoad(routine))
     return (
       <Page {...CRUMB} title="Routine">
         <QueryError error={routine.error} retry={() => void routine.refetch()} />

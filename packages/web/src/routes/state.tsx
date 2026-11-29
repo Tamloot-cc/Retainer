@@ -119,6 +119,17 @@ export const byCursor = {
   initialPageParam: undefined as string | undefined,
   getNextPageParam: (last: { nextCursor: string | null }) => last.nextCursor ?? undefined,
 };
+/**
+ * Whether a query has nothing to show because it failed: its first load, or a
+ * retry with no data yet. A failed refetch (window focus, polling, after an
+ * action) keeps the page that is showing, so a live turn, a form or a run's
+ * progress isn't swapped for an error. Show `QueryError` beside the data for that.
+ */
+export function failedToLoad<T extends { error: unknown; data: unknown }>(
+  query: T,
+): query is T & { error: NonNullable<T['error']> } {
+  return query.error != null && query.data === undefined;
+}
 export function QueryError({ error, retry }: { error: Error; retry?: () => void }) {
   return (
     <Notice error>

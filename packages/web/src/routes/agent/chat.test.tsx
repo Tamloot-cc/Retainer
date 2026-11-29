@@ -88,6 +88,18 @@ function chatAfterTurn(messages: unknown[], title: string | null = 'Who is Dana?
       messages: messages as never,
     });
 }
+/** The stream refuses every send before a turn starts, as the runtime does (agent spec §6.1). */
+function refuseTurns(code = 'turn_running') {
+  vi.spyOn(api, 'agentChatToken').mockResolvedValue({
+    token: 't',
+    expiresAt: '',
+    streamUrl: STREAM_URL,
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify({ code }), { status: 409 })),
+  );
+}
 const asked = (text: string) => ({ id: 'u2', role: 'user', parts: [{ type: 'text', text }] });
 
 /** A turn's ending as the chat read places it: after the turn's messages. */
@@ -436,21 +448,58 @@ describe('ChatPage', () => {
   it('explains a refused message: another turn is still running', async () => {
     router.params = { id: 'chat-1' };
     const detail = chat({ messages: [] });
-    vi.spyOn(api, 'agentChatToken').mockResolvedValue({
-      token: 't',
-      expiresAt: '',
-      streamUrl: STREAM_URL,
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ code: 'turn_running' }), { status: 409 })),
-    );
+    refuseTurns();
     show(<ChatPage />);
     await userEvent.type(await screen.findByRole('textbox', { name: 'Message' }), 'Hi{Enter}');
     expect(await screen.findByText(/still answering your last message/)).toBeTruthy();
     // No turn ran, so the saved copy doesn't have the message: it stays on screen.
     await waitFor(() => expect(detail).toHaveBeenCalledTimes(2));
     expect(screen.getByText('Hi', { selector: 'div' })).toBeTruthy();
+  });
+
+  it('shows a refused message once while the saved copy is still on its way', async () => {
+    router.params = { id: 'chat-1' };
+    let landed: (value: Awaited<ReturnType<typeof api.agentChat>>) => void = () => {};
+    const savedCopy = { id: 'chat-1', title: null, running: false, messages: [] };
+    vi.spyOn(api, 'agentChat')
+      .mockResolvedValueOnce(savedCopy)
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            landed = resolve;
+          }),
+      );
+    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    refuseTurns();
+    show(<ChatPage />);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Message' }), 'Hi{Enter}');
+    expect(await screen.findByText(/still answering your last message/)).toBeTruthy();
+    expect(screen.getAllByText('Hi', { selector: 'div' })).toHaveLength(1);
+    landed(savedCopy);
+    await waitFor(() => expect(api.agentChat).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByText('Hi', { selector: 'div' })).toHaveLength(1);
+  });
+
+  it('keeps the chat and a refused message when the refetch after it fails', async () => {
+    router.params = { id: 'chat-1' };
+    const detail = vi
+      .spyOn(api, 'agentChat')
+      .mockResolvedValueOnce({
+        id: 'chat-1',
+        title: 'Who is Dana?',
+        running: false,
+        messages: saved as never,
+      })
+      .mockRejectedValue(new Error('Bad gateway'));
+    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    vi.spyOn(api, 'agentChatToken').mockRejectedValue(new TypeError('Failed to fetch'));
+    show(<ChatPage />);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Message' }), 'Hi{Enter}');
+    await waitFor(() => expect(detail).toHaveBeenCalledTimes(2));
+    // The failed refetch doesn't swap the chat for an error: what was shown stays.
+    await waitFor(() => expect(screen.getByText('Hi', { selector: 'div' })).toBeTruthy());
+    expect(screen.getByText(/CTO/)).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy();
   });
 
   it('shows the saved answer when a started turn loses its stream before the first word', async () => {
@@ -524,15 +573,7 @@ describe('ChatPage', () => {
       ] as never,
     }));
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    vi.spyOn(api, 'agentChatToken').mockResolvedValue({
-      token: 't',
-      expiresAt: '',
-      streamUrl: STREAM_URL,
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify({ code: 'turn_stopping' }), { status: 409 })),
-    );
+    refuseTurns('turn_stopping');
     show(<ChatPage />);
     expect(await screen.findByText('Stopping…')).toBeTruthy();
     await userEvent.type(screen.getByRole('textbox', { name: 'Message' }), 'Hi{Enter}');

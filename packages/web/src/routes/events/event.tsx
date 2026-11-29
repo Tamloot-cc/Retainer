@@ -23,7 +23,7 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { MemoryTabs, useMemoryNav } from '../records/record-memory.js';
 import { useRecord } from '../records/record-view.js';
-import { classLabel, eventTitle, objectByName, QueryError } from '../state.js';
+import { classLabel, eventTitle, failedToLoad, objectByName, QueryError } from '../state.js';
 import { EventDetailsView } from './event-details.js';
 
 /**
@@ -73,7 +73,7 @@ export function EventPage() {
   if (!r?.event)
     return (
       <Page title="Event">
-        {query.error ? (
+        {failedToLoad(query) ? (
           <QueryError error={query.error} retry={() => void query.refetch()} />
         ) : r ? (
           <Notice error>This record is not an event.</Notice>
