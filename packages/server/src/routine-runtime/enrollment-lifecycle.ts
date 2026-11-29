@@ -2,6 +2,25 @@ import { cancelRunTasks } from '../db/agent-cancellation.js';
 import type { Tx } from '../db/tx.js';
 import { endEnrollment, fenceEnrollmentRuns, liveEnrollment } from './enrollments.js';
 
+/**
+ * Ends each enrollment before fencing its runs, so settling sees it ended and
+ * arms no timer, then cancels those runs' agent tasks once. The caller holds
+ * the routine row and the enrollments' rows, locked in ID order.
+ */
+export async function stopEnrollments(
+  tx: Tx,
+  ids: readonly string[],
+  status: 'stopped' | 'expired',
+  code: string,
+) {
+  const runs: string[] = [];
+  for (const id of ids) {
+    await endEnrollment(tx, id, status, code);
+    runs.push(...(await fenceEnrollmentRuns(tx, id, code)));
+  }
+  await cancelRunTasks(tx, runs, code);
+}
+
 /** The caller holds the routine row. Lock all affected enrollments before their runs. */
 export async function closeRoutineEnrollments(
   tx: Tx,
@@ -15,12 +34,17 @@ export async function closeRoutineEnrollments(
         select 1 from routine_runs r where r.enrollment_id=e.id and r.status in ('queued','running','waiting')
       ))
     order by e.id for no key update`;
+  if (!pause)
+    return stopEnrollments(
+      tx,
+      rows.map((row) => row.id),
+      'stopped',
+      code,
+    );
+  // A pause ends nothing: each stopped run gives its wake-up back.
   const runs: string[] = [];
-  for (const row of rows) {
-    if (!pause) await endEnrollment(tx, row.id, 'stopped', code);
-    runs.push(...(await fenceEnrollmentRuns(tx, row.id, code, pause)));
-  }
-  await cancelRunTasks(tx, runs, pause ? 'routine_paused' : code);
+  for (const row of rows) runs.push(...(await fenceEnrollmentRuns(tx, row.id, code, true)));
+  await cancelRunTasks(tx, runs, 'routine_paused');
 }
 
 /** Record mutations already hold all affected record locks in ID order. */
@@ -36,12 +60,12 @@ export async function stopDeletedEnrollments(tx: Tx, ids: readonly string[]) {
   const rows = await tx<{ id: string }[]>`
     select id from routine_enrollments where record_id=any(${[...ids]}::uuid[])
       and status ${liveEnrollment(tx)} order by id for no key update`;
-  const runs: string[] = [];
-  for (const row of rows) {
-    await endEnrollment(tx, row.id, 'stopped', 'record_gone');
-    runs.push(...(await fenceEnrollmentRuns(tx, row.id, 'record_gone')));
-  }
-  await cancelRunTasks(tx, runs, 'record_gone');
+  await stopEnrollments(
+    tx,
+    rows.map((row) => row.id),
+    'stopped',
+    'record_gone',
+  );
 }
 
 export async function moveEnrollments(tx: Tx, from: string, to: string) {

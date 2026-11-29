@@ -1,5 +1,3 @@
-export { cancelTurn } from '../db/agent-cancellation.js';
-
 import { randomUUID } from 'node:crypto';
 import type { AgentBinding } from '../caller.js';
 import type { Sql } from '../db/client.js';

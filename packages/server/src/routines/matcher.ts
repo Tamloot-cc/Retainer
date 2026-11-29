@@ -4,6 +4,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { log } from '../log.js';
 import { compileFilter, matchingRecords } from '../records/query.js';
+import { wakeableEnrollment } from '../routine-runtime/enrollments.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { nextInZone } from './cron.js';
 import { manifestResolves, mapFilter, objectFor } from './manifest.js';
@@ -257,7 +258,7 @@ async function dispatchRoutine(
             join records r on r.id=c.event_id and r.deleted_at is null
             join event_links l on l.event_id=r.id
             join routine_enrollments e on e.record_id=l.record_id and e.feed_position<c.position
-            where e.routine_id=${routine.id} and e.status in ('active','asking') and e.expires_at>statement_timestamp()
+            where e.routine_id=${routine.id} and e.status ${wakeableEnrollment(tx)} and e.expires_at>statement_timestamp()
             order by e.id,c.position desc
           )
           update routine_enrollments e

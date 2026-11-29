@@ -1,5 +1,6 @@
 import { type ExecutionResult, executionResultSchema } from '@retainer/extension';
 import {
+  isWakeableEnrollment,
   ROUTINE_LIMITS,
   ROUTINE_STOP_CODES,
   type RoutineInvocation,
@@ -334,7 +335,7 @@ export class RoutineExecutor {
       if (firstEnrollmentClaim) {
         wake = firstEnrollmentClaim.wake;
         wakeAt = firstEnrollmentClaim.wake_at;
-        if (!wake || !wakeAt || !['active', 'asking'].includes(firstEnrollmentClaim.status)) {
+        if (!wake || !wakeAt || !isWakeableEnrollment(firstEnrollmentClaim.status)) {
           await this.end(tx, id, 'discarded', 'enrollment_inactive');
           return null;
         }

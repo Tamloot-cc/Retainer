@@ -11,6 +11,12 @@ export const enrollmentStatuses = [
 ] as const;
 export type EnrollmentStatus = (typeof enrollmentStatuses)[number];
 export const liveEnrollmentStatuses = ['active', 'asking', 'stuck'] as const;
+/** The live statuses that still wake; a `stuck` enrollment waits for a person. */
+export const wakeableEnrollmentStatuses = ['active', 'asking'] as const;
+export const isLiveEnrollment = (status: EnrollmentStatus) =>
+  (liveEnrollmentStatuses as readonly EnrollmentStatus[]).includes(status);
+export const isWakeableEnrollment = (status: EnrollmentStatus) =>
+  (wakeableEnrollmentStatuses as readonly EnrollmentStatus[]).includes(status);
 
 export const enrollmentLimitsSchema = z.strictObject({
   runs: z.number().int().min(1).max(200).default(50),

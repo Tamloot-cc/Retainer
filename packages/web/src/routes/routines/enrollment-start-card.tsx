@@ -49,7 +49,7 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
     },
   });
   const stale = start.error instanceof RetainerApiError && [409, 422].includes(start.error.status);
-  const writable = canMutate(session) && session.actor.type === 'user';
+  const writable = canMutate(session);
   const labels = new Map(
     action.inputFields.map(({ key, description }) => [key, description ?? key]),
   );

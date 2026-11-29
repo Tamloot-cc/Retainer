@@ -14,6 +14,11 @@ import type { Tone } from '../../ui/index.js';
 
 /** Every routine query sits under this key, so one invalidation refreshes them all. */
 export const routinesKey = (workspace: string) => [workspace, 'routines'];
+export const enrollmentsKey = (workspace: string, routineId: string) => [
+  ...routinesKey(workspace),
+  'enrollments',
+  routineId,
+];
 
 export function useRoutines() {
   const { session } = useWorkspace();

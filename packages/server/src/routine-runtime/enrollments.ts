@@ -6,12 +6,21 @@ import {
   type EnrollmentSnapshot,
   type EnrollmentStatus,
   type EnrollmentTrigger,
-  liveEnrollmentStatuses,
+  isLiveEnrollment,
   type WakeReason,
 } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { stableJson } from '../stable-json.js';
 
-const DAY = 86_400_000;
+export const DAY = 86_400_000;
+const ENROLLMENT_JSON_BYTES = 16_384;
+
+/** An enrollment's input and its saved state are each at most 16 KiB. */
+export function checkEnrollmentJson(value: unknown, what: 'input' | 'state') {
+  if (Buffer.byteLength(stableJson(value)) > ENROLLMENT_JSON_BYTES)
+    throw new AppError(413, 'quota_exceeded', `enrollment ${what} exceeds 16 KiB`);
+}
 
 export type EnrollmentWake = EnrollmentTrigger & {
   cause?: string[];
@@ -40,7 +49,10 @@ export type EnrollmentRow = {
   code: string | null;
 };
 
+// SQL literals, not parameters, so the partial indexes on these sets apply.
+// They match `liveEnrollmentStatuses` and `wakeableEnrollmentStatuses`.
 export const liveEnrollment = (tx: Tx) => tx`in ('active','asking','stuck')`;
+export const wakeableEnrollment = (tx: Tx) => tx`in ('active','asking')`;
 
 const priority: Record<WakeReason, number> = { start: 0, answer: 1, event: 2, timer: 3 };
 
@@ -147,7 +159,7 @@ export async function settleEnrollmentRun(tx: Tx, runId: string, restore = false
   if (!wake) return;
   const row = await lockEnrollment(tx, run.enrollment_id);
   if (!row) return;
-  if (!liveEnrollmentStatuses.some((status) => row.status === status)) {
+  if (!isLiveEnrollment(row.status)) {
     if (!run.enrollment_ended) await logEnrollmentRun(tx, runId, row.id, 'none', null);
     return;
   }

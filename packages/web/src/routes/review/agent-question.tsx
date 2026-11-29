@@ -21,6 +21,7 @@ export function AgentQuestionCard({
   const [option, setOption] = useState('');
   const [text, setText] = useState('');
   const [validation, setValidation] = useState(false);
+  const options = [...new Set(item.options)];
   const answer = useMutation({
     mutationFn: () =>
       api.answerAgentQuestion(item.id, { text: text.trim(), ...(option ? { option } : {}) }),
@@ -58,7 +59,7 @@ export function AgentQuestionCard({
             }}
           >
             <Stack gap="small">
-              {item.options.length > 0 && (
+              {options.length > 0 && (
                 <div className="space-y-1">
                   <label className="block text-sm font-medium" htmlFor={`${id}-option`}>
                     Choose an option
@@ -73,7 +74,7 @@ export function AgentQuestionCard({
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
                   >
                     <option value="">Select an option</option>
-                    {Array.from(new Set(item.options)).map((entry) => (
+                    {options.map((entry) => (
                       <option key={entry}>{entry}</option>
                     ))}
                   </select>
@@ -99,7 +100,7 @@ export function AgentQuestionCard({
               </div>
               {validation && (
                 <p id={`${id}-error`} role="alert" className="text-sm">
-                  Enter a reply{item.options.length ? ' or choose an option' : ''}.
+                  Enter a reply{options.length ? ' or choose an option' : ''}.
                 </p>
               )}
               {answer.isError && <Notice error>{answer.error.message}</Notice>}
@@ -115,9 +116,9 @@ export function AgentQuestionCard({
               </div>
             </Stack>
           </form>
-        ) : item.options.length > 0 ? (
+        ) : options.length > 0 ? (
           <ul className="list-disc pl-5 text-sm">
-            {Array.from(new Set(item.options)).map((entry) => (
+            {options.map((entry) => (
               <li key={entry}>{entry}</li>
             ))}
           </ul>

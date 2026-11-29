@@ -5,15 +5,13 @@ import {
   type AgentTaskRequest,
   agentTaskRequestSchema,
 } from '@retainer/shared';
-import { cancelRunTasks, cancelTask } from '../db/agent-cancellation.js';
+import { cancelRunTasks, cancelTask, cancelTurn } from '../db/agent-cancellation.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { lockEnrollmentRun, settleEnrollmentRun } from '../routine-runtime/enrollments.js';
 import { JOB_TOKEN_PREFIX, mintToken } from './tokens.js';
-import { cancelTurn, GRACE_MS, lockSession, TURN_MS } from './turns.js';
-
-export { cancelRunTasks } from '../db/agent-cancellation.js';
+import { GRACE_MS, lockSession, TURN_MS } from './turns.js';
 
 /**
  * Agent tasks (agent spec §9): code hands the workspace agent instructions,

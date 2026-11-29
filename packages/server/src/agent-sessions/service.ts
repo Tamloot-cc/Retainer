@@ -40,7 +40,6 @@ import {
 import {
   admitAgentTurn,
   CLOSE_STATUSES,
-  cancelTurn,
   claimTurn,
   closeTurn,
   GRACE_MS,
@@ -51,6 +50,7 @@ import {
   verifyTurnToken,
 } from '../agent-runtime/turns.js';
 import type { AgentBinding, Caller } from '../caller.js';
+import { cancelTurn } from '../db/agent-cancellation.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import type { WorkspaceSettings } from '../db/schema.js';

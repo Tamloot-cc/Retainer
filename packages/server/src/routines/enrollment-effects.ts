@@ -3,14 +3,15 @@ import { z } from 'zod';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import {
+  checkEnrollmentJson,
   closeEnrollmentQuestion,
+  DAY,
   type EnrollmentRow,
   endEnrollment,
   enrollmentTimer,
   logEnrollmentRun,
   setEnrollmentWake,
 } from '../routine-runtime/enrollments.js';
-import { stableJson } from '../stable-json.js';
 
 const enrollmentEffects = {
   'enrollment.save': z.strictObject({ state: z.json() }),
@@ -33,8 +34,7 @@ export function isEnrollmentEffect(operation: string): operation is keyof typeof
 
 function enrollmentState(args: unknown) {
   const { state } = enrollmentEffects['enrollment.save'].parse(args);
-  if (Buffer.byteLength(stableJson(state)) > 16_384)
-    throw new AppError(413, 'quota_exceeded', 'enrollment state exceeds 16 KiB');
+  checkEnrollmentJson(state, 'state');
   return state;
 }
 
@@ -83,7 +83,7 @@ export async function performEnrollmentEffect(
         values(${workspace},${row.id},${row.record_id},${tx.json(jsonValue(row.started_by))},${question},
           ${options ? tx.json(options) : null})`;
       await tx`update routine_enrollments set status='asking' where id=${row.id}`;
-      next = await setEnrollmentWake(tx, row, enrollmentTimer(row, 3 * 86_400_000, wakeAt), {
+      next = await setEnrollmentWake(tx, row, enrollmentTimer(row, 3 * DAY, wakeAt), {
         kind: 'enrollment',
         reason: 'timer',
       });

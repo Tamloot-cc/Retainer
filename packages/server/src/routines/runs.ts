@@ -1,7 +1,6 @@
 import { type Actor, ROUTINE_LIMITS, type RoutineRunMode } from '@retainer/shared';
-import { cancelRunTasks } from '../agent-runtime/tasks.js';
+import { cancelRunTasks } from '../db/agent-cancellation.js';
 import { jsonValue, type Tx } from '../db/tx.js';
-
 import { closeRoutineEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 
 export { RUN_GRACE_SECONDS } from '../routine-runtime/admission.js';

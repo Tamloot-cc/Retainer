@@ -608,7 +608,7 @@ export function ReviewPage() {
               <AgentQuestionCard
                 key={item.id}
                 item={item}
-                writable={canWrite && session.actor.type === 'user'}
+                writable={canWrite}
                 onAnswered={() => {
                   setAnswerStatus(
                     `Answered the question for ${item.record.label ?? item.routine.name}.`,

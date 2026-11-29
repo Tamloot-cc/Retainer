@@ -1,4 +1,4 @@
-import { type EnrollmentView, liveEnrollmentStatuses } from '@retainer/shared';
+import { type EnrollmentView, isLiveEnrollment } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -17,7 +17,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { QueryError } from '../state.js';
-import { routinesKey } from './model.js';
+import { enrollmentsKey, routinesKey } from './model.js';
 
 const END_REASONS: Record<string, string> = {
   run_limit: 'Run limit reached.',
@@ -31,7 +31,7 @@ export function RoutineEnrollments({ routineId }: { routineId: string }) {
   const { session } = useWorkspace();
   const workspace = session.workspace.id;
   const query = useQuery({
-    queryKey: [...routinesKey(workspace), 'enrollments', routineId],
+    queryKey: enrollmentsKey(workspace, routineId),
     queryFn: ({ signal }) => api.routineEnrollments(routineId, signal),
     refetchInterval: (query) => (query.state.data?.enrollments.some(isLive) ? 5000 : false),
   });
@@ -57,7 +57,7 @@ export function RoutineEnrollments({ routineId }: { routineId: string }) {
 }
 
 function isLive(row: EnrollmentView) {
-  return liveEnrollmentStatuses.some((status) => row.status === status);
+  return isLiveEnrollment(row.status);
 }
 
 function EnrollmentRow({ row }: { row: EnrollmentView }) {
@@ -77,7 +77,7 @@ function EnrollmentRow({ row }: { row: EnrollmentView }) {
     onSuccess: (result) => {
       cache.setQueryData(detailKey, result);
       void cache.invalidateQueries({
-        queryKey: [...routinesKey(workspace), 'enrollments', row.routineId],
+        queryKey: enrollmentsKey(workspace, row.routineId),
       });
       void cache.invalidateQueries({ queryKey: [workspace, 'review'] });
     },
@@ -92,7 +92,7 @@ function EnrollmentRow({ row }: { row: EnrollmentView }) {
           {row.status[0]?.toUpperCase()}
           {row.status.slice(1)}
         </Badge>
-        {isLive(row) && canMutate(session) && session.actor.type === 'user' && (
+        {isLive(row) && canMutate(session) && (
           <Button
             size="small"
             variant="outline"

@@ -1,4 +1,5 @@
 import {
+  type EnrollmentInput,
   enrollmentInputSchema,
   type RoutineProblem,
   type RoutineRunView,
@@ -39,7 +40,7 @@ export function DryRunDialog({
   const sampleId = useId();
   const start = useMutation({
     mutationFn: () => {
-      let sampleInput: ReturnType<typeof enrollmentInputSchema.parse> | undefined;
+      let sampleInput: EnrollmentInput | undefined;
       if (enrollment) {
         try {
           sampleInput = enrollmentInputSchema.parse(JSON.parse(sample));

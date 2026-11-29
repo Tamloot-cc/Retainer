@@ -8,7 +8,6 @@ import {
   type RoutineManifest,
   type ToolContract,
 } from '@retainer/shared';
-import { cancelRunTasks } from '../agent-runtime/tasks.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -17,21 +16,22 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { validateInput } from '../extension-runtime/queue.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { matchingRecords } from '../records/query.js';
+import { stopEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import {
+  checkEnrollmentJson,
+  DAY,
   type EnrollmentRow,
   endEnrollment,
-  fenceEnrollmentRuns,
   liveEnrollment,
   lockEnrollment,
   setEnrollmentWake,
+  wakeableEnrollment,
 } from '../routine-runtime/enrollments.js';
 import { getSchema } from '../schema/compiled.js';
-import { stableJson } from '../stable-json.js';
 import type { RoutineConfig } from './capabilities.js';
 import { mapFilter, objectFor } from './manifest.js';
 import { hourlyAllowance, queueRun } from './runs.js';
 
-const DAY = 86_400_000;
 const START = { kind: 'enrollment', reason: 'start' } as const;
 const CAP = 500;
 
@@ -53,8 +53,7 @@ export function checkEnrollmentInput(
   when: Extract<RoutineManifest['when'], { kind: 'enrollment' }>,
   input: EnrollmentInput,
 ) {
-  if (Buffer.byteLength(stableJson(input)) > 16_384)
-    throw new AppError(413, 'quota_exceeded', 'enrollment input exceeds 16 KiB');
+  checkEnrollmentJson(input, 'input');
   if (when.input) validateInput(when.input, input);
 }
 
@@ -342,8 +341,7 @@ export class Enrollments {
       caller,
       async (tx) => {
         const row = await lockEnrollmentById(tx, id);
-        await endEnrollment(tx, row.id, 'stopped', 'stopped');
-        await cancelRunTasks(tx, await fenceEnrollmentRuns(tx, row.id, 'stopped'), 'stopped');
+        await stopEnrollments(tx, [row.id], 'stopped', 'stopped');
       },
       true,
     );
@@ -404,16 +402,16 @@ export async function dispatchEnrollments(sql: Sql, workspace: string, routineId
     const expired = await tx<{ id: string }[]>`select id from routine_enrollments
       where routine_id=${routineId} and status ${liveEnrollment(tx)} and expires_at<=statement_timestamp()
       order by id for no key update`;
-    const stopped: string[] = [];
-    for (const { id } of expired) {
-      await endEnrollment(tx, id, 'expired', 'time_limit');
-      stopped.push(...(await fenceEnrollmentRuns(tx, id, 'time_limit')));
-    }
-    await cancelRunTasks(tx, stopped, 'time_limit');
+    await stopEnrollments(
+      tx,
+      expired.map((row) => row.id),
+      'expired',
+      'time_limit',
+    );
     if (routine.status !== 'active' || !routine.version_id || !routine.source_id) return 0;
 
     const due = await tx<EnrollmentRow[]>`
-      select e.* from routine_enrollments e where e.routine_id=${routineId} and e.status in ('active','asking')
+      select e.* from routine_enrollments e where e.routine_id=${routineId} and e.status ${wakeableEnrollment(tx)}
         and e.wake_at<=statement_timestamp()
         and not exists (select 1 from routine_runs r where r.enrollment_id=e.id and r.status in ('queued','running','waiting'))
       order by e.wake_at,e.id for no key update`;

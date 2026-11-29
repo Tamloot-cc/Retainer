@@ -20,8 +20,8 @@ import {
   recordBuild,
   recordRoutineApproval,
 } from '../agent-runtime/feature-activity.js';
-import { cancelRunTasks } from '../agent-runtime/tasks.js';
 import type { Caller } from '../caller.js';
+import { cancelRunTasks } from '../db/agent-cancellation.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
