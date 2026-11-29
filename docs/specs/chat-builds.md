@@ -8,6 +8,10 @@ and [routines.md](routines.md), built in the chat as
 Updated 2026-11-28: each feature page's **New** button opens a chat that
 explains the steps and offers one suggestion prompt (§5.2). Shipped.
 
+[Building with agents](feature-builds.md) proposes a shared successor to the
+build flow below. It covers the same web chat experience and adds MCP as a
+second entry point.
+
 ## 1. The pattern
 
 People make three kinds of thing by describing them to the workspace agent.
@@ -263,7 +267,8 @@ asks for ideas grounded in the data, not a fixed list.
 
 - **MCP clients.** An MCP agent can draft and check today. To keep, it
   could hand the person a link that opens the draft in the web app, where
-  the card and its buttons are. Not designed yet.
+  the card and its buttons are. See the proposal in
+  [Building with agents](feature-builds.md).
 - **A describe box on feature pages**, if the New button (§5.2) still
   proves hard to find. It would open the chat with the person's words as
   the first message.
