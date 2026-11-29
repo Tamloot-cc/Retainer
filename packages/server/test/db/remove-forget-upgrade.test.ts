@@ -10,7 +10,7 @@ import { databaseUrl, migrationsFolderBefore, retryingDeadlocks } from '../helpe
 // Removing `forget`, PR 2 (docs/specs/remove-forget.md §7): a database
 // populated with every kind of row `forget` left behind upgrades cleanly.
 
-const LAST_BEFORE_REMOVAL = '0168_routine_version_flow';
+const LAST_BEFORE_REMOVAL = '0170_feature_build_drafts_access';
 
 it('rewrites what forget left behind and removes its tables, values and privileges', async () => {
   const adminUrl = inject('adminDatabaseUrl');

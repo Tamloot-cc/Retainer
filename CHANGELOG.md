@@ -21,7 +21,7 @@ include breaking changes.
   a time. Leaving a workspace no longer deletes the person's personal
   memory there: it stays private to them and comes back if they are added
   back. See `docs/specs/remove-forget.md`.
-- **What `forget` left behind.** Migrations 0169 and 0170 rewrite its
+- **What `forget` left behind.** Migrations 0171 and 0172 rewrite its
   leftover rows and drop its tables and database privileges. The error code
   `source_erased`, the routine run status `erased`, the change operation
   `forget` and the participant reason `suppressed` no longer occur, and are

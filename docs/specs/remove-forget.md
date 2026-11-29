@@ -1,7 +1,7 @@
 # Removing `forget`
 
 **Proposed 29 November 2026.** PR 1 (#247) shipped on 29 November 2026.
-PR 2 adds migrations 0169 (data and privileges) and 0170 (schema) and
+PR 2 adds migrations 0171 (data and privileges) and 0172 (schema) and
 removes every reader marked "until PR 2" below.
 
 Remove `forget`, the hard delete for privacy
