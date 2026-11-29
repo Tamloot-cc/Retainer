@@ -959,6 +959,22 @@
         "program": {
           "type": "string"
         },
+        "build": {
+          "type": "object",
+          "properties": {
+            "chatId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "draftKey": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,96}:\\d{1,6}:\\d{1,8}$"
+            }
+          },
+          "required": ["chatId", "draftKey"],
+          "additionalProperties": false
+        },
         "visibility": {
           "default": "private",
           "type": "string",
@@ -2563,6 +2579,22 @@
               "type": "null"
             }
           ]
+        },
+        "build": {
+          "type": "object",
+          "properties": {
+            "chatId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "draftKey": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,96}:\\d{1,6}:\\d{1,8}$"
+            }
+          },
+          "required": ["chatId", "draftKey"],
+          "additionalProperties": false
         },
         "position": {
           "type": "number"
