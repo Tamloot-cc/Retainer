@@ -1,6 +1,7 @@
 import { type Actor, ROUTINE_LIMITS, type RoutineRunMode } from '@retainer/shared';
-import { cancelRunTasks } from '../agent-runtime/tasks.js';
+import { cancelRunTasks } from '../db/agent-cancellation.js';
 import { jsonValue, type Tx } from '../db/tx.js';
+import { closeRoutineEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 
 export { RUN_GRACE_SECONDS } from '../routine-runtime/admission.js';
 
@@ -11,8 +12,10 @@ export const ONCE = new Date(0);
 
 export type QueueRun = {
   mode: RoutineRunMode;
-  triggerKind: 'record' | 'schedule' | 'manual' | 'test' | 'preview' | 'check';
+  triggerKind: 'record' | 'schedule' | 'manual' | 'test' | 'preview' | 'check' | 'enrollment';
   routineId?: string | null;
+  enrollmentId?: string;
+  enrollmentStart?: boolean;
   versionId?: string | null;
   sourceId?: string | null;
   recordId?: string | null;
@@ -32,13 +35,13 @@ export type QueueRun = {
 export async function queueRun(tx: Tx, workspace: string, run: QueueRun): Promise<string> {
   const [row] = await tx<{ id: string }[]>`
     insert into routine_runs(workspace_id,routine_id,version_id,source_id,mode,trigger_kind,record_id,preview_id,
-      input,change_position,cause,cause_depth,initiated_by,initiator_user_id,run_at,status)
+      input,change_position,cause,cause_depth,initiated_by,initiator_user_id,run_at,status,enrollment_id,enrollment_start)
     values(${workspace},${run.routineId ?? null},${run.versionId ?? null},${run.sourceId ?? null},${run.mode},
       ${run.triggerKind},${run.recordId ?? null},${run.previewId ?? null},
       ${run.input ? tx.json(jsonValue(run.input)) : null},${run.changePosition ?? null}::bigint,
       ${tx.json(run.cause ?? [])},${run.causeDepth ?? 0},
       ${run.initiatedBy ? tx.json(jsonValue(run.initiatedBy)) : null},${run.initiatorUserId ?? null},
-      ${run.runAt ?? new Date()},${run.held ? 'held' : 'queued'})
+      ${run.runAt ?? new Date()},${run.held ? 'held' : 'queued'},${run.enrollmentId ?? null},${run.enrollmentStart ?? false})
     returning id`;
   if (!row) throw new Error('run insert returned no row');
   return row.id;
@@ -64,6 +67,7 @@ export async function pauseRoutine(
       ${versionId === undefined ? tx`` : tx`and active_version_id=${versionId}`}
     returning id`;
   if (!paused) return false;
+  await closeRoutineEnrollments(tx, routineId, reason, true);
   await tx`update routine_runs set status='held',code=${reason}
     where routine_id=${routineId} and mode='run' and status='queued' and attempt=0`;
   const stopped = await tx<
@@ -91,7 +95,7 @@ export async function pauseRoutine(
 export async function hourlyAllowance(tx: Tx, routineId: string) {
   const [row] = await tx<{ count: number }[]>`
     select count(*)::int as count from routine_runs where routine_id=${routineId} and mode='run'
-      and trigger_kind<>'manual' and created_at>clock_timestamp()-interval '1 hour'`;
+      and trigger_kind<>'manual' and not enrollment_start and created_at>clock_timestamp()-interval '1 hour'`;
   return (row?.count ?? 0) < ROUTINE_LIMITS.runsPerHour;
 }
 

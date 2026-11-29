@@ -882,7 +882,12 @@ endpoint({
   response: { schema: ref('Deleted') },
 });
 
-const collections = ['pendingAssertions', 'unresolvedParticipants', 'mergeSuggestions'];
+const collections = [
+  'pendingAssertions',
+  'unresolvedParticipants',
+  'mergeSuggestions',
+  'agentQuestions',
+];
 endpoint({
   tag: 'Review',
   method: 'get',

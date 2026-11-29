@@ -1,4 +1,12 @@
-import { ArrowRight, Copy, type LucideIcon, PencilLine, Shapes, UsersRound } from 'lucide-react';
+import {
+  ArrowRight,
+  Copy,
+  type LucideIcon,
+  MessageSquareText,
+  PencilLine,
+  Shapes,
+  UsersRound,
+} from 'lucide-react';
 import { createContext, type ReactNode, useContext, useId } from 'react';
 import { Badge, cn } from './core.js';
 import { EntryQuote } from './entry.js';
@@ -35,6 +43,13 @@ export const REVIEW_CATEGORIES = [
     explanation:
       'Open the related activity to check its participants. These items are handled in the activity details.',
   },
+  {
+    value: 'agentQuestions',
+    label: 'Agent questions',
+    icon: MessageSquareText,
+    description: 'Questions from ongoing routines.',
+    explanation: 'Answer a question to give the routine what it needs for its next run.',
+  },
 ] as const;
 export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'];
 
@@ -59,7 +74,7 @@ export function ReviewWelcome() {
   );
 }
 
-/** All four explanations stay visible on phones; no category is hidden offscreen. */
+/** All explanations stay visible on phones; no category is hidden offscreen. */
 export function ReviewCategories({
   value,
   counts,
@@ -70,7 +85,7 @@ export function ReviewCategories({
   onChange: (value: ReviewCategory) => void;
 }) {
   return (
-    <nav aria-label="Review categories" className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+    <nav aria-label="Review categories" className="grid grid-cols-2 gap-2 lg:grid-cols-5">
       {REVIEW_CATEGORIES.map(({ value: id, label, description, icon: Icon }) => (
         <button
           key={id}

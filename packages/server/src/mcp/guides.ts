@@ -462,8 +462,10 @@ JSON:
     { "kind": "record", "object": "<object name>", "on": ["created" | "updated" | "links"], "fields"?: ["<field key>"], "oncePerRecord"?: true }
     { "kind": "schedule", "cron": "<5-field cron, at least 15 minutes apart>", "object"?: "<object name>", "filter"?: <filter>, "oncePerRecord"?: true }
     { "kind": "manual", "object": "<object name>", "label": "<button label>", "oncePerRecord"?: true }
-  "if"?: <filter>,           // checked by Retainer before the code runs; the code never starts when it fails
-  "expiry"?: { "field": "<date field key>" },  // the run is dropped once this date passes
+    { "kind": "enrollment", "object": "<object name>", "label"?: "<start label>", "input"?: <object schema>, "events"?: ["<event type>"] }
+  "limits"?: { "runs"?: <count>, "days"?: <count>, "tools"?: { "<tool name>": { "max"?: <count>, "gapHours"?: <hours> } } }, // enrollments only
+  "if"?: <filter>,           // checked at enrollment start, or before each fresh run for other triggers
+  "expiry"?: { "field": "<date field key>" },  // the run is dropped once this date passes; enrollments use limits.days
   "uses": { "tools": ["<tool name>"], "model": true | false },
   "agent"?: { "tools": ["retainer.read" | "retainer.write" | "web.search" | "tools.<tool name>"] }  // only when the code calls retainer.ai.agent
 }
@@ -473,7 +475,7 @@ A filter uses field keys: { "<key>": { "eq" | "neq" | "in" | "contains" | "gt" |
 
 ## The code
 - exports one function: export async function main({ retainer, record, run, trigger }: RoutineContext<'<object name>'>) { ... }
-  (RoutineContext without a type argument when there is no object).
+  (RoutineContext without a type argument when there is no object). For enrollment code use EnrollmentContext and include enrollment in the argument.
 - has no imports; retainer is the only way to read or change anything.
 - reads "now" from run.at, never from the clock; formats dates in run.timezone.
 - reads and writes values by field key, as the SDK types from get_routine_capabilities show.
@@ -487,7 +489,7 @@ A filter uses field keys: { "<key>": { "eq" | "neq" | "in" | "contains" | "gt" |
 
 ## Check, then preview once
 1. validate_routine with the manifest and code. Fix every problem and validate again until it answers valid: true. If it answers valid: null, poll get_routine_job with its jobId. Keep the sourceId it answers.
-2. preview_routine once, with { sourceId }. Then get_routine_preview with its previewId until done. A null previewId means there was nothing to run on; that is fine.
+2. preview_routine once, with { sourceId }. Include sampleInput for an enrollment. Then get_routine_preview with its previewId until done. A null previewId means there was nothing to run on; that is fine.
 3. Read the dry run. A run that failed, or that tried nothing where it should have acted, is a reason to fix the code and check again. A run stopped with dry_run_budget is not: today's model budget for dry runs is used up; finish the draft and say so.
 4. Do not preview again unless the manifest or the code changed. A dry run calls the model for real and counts toward the workspace's daily routine model calls.
 
@@ -513,6 +515,12 @@ Use a retainer-routine fence with the same text and report fields, but rename so
 
 ## Run an approved manual routine
 For a request to run an existing routine now, use list_routines and get_routine and resolve the exact record IDs the person named. Ask one short question if the routine or targets are ambiguous. Call prepare_routine_run with the routine ID and 1–50 record IDs. Say that you prepared the action. Retainer web chat shows the version and records for the person's Run routine click. In MCP or a chat without the action tool, direct the person to the routine's button on the record.
+
+For ongoing work on specific records, use an approved enrollment routine. Check list_routines for its input and choose exact record IDs. Agree on a goal and any guidance with the person, then call prepare_enrollment with the routineId, 1–20 recordIds and the input. The person presses Start in Retainer's web chat. In MCP or a chat without the tool, direct the person to a new Retainer web chat. Use list_enrollments to find ongoing work by routine or record and get_enrollment to read its log.
+
+To build one, use when.kind "enrollment" with when.object, optional when.input (a bounded object schema), and optional when.events for linked event types. Put the ceilings in limits: runs, days, and tool counts or minimum gaps. The condition is checked when a person starts. The routine's member tools use that person's connections. Preview the first run with sampleInput.
+
+Use EnrollmentContext<'<object name>'> for main. The run receives the record, trigger reason, input, state, last ten log lines, and any open question from its first claim. Build retainer.ai.agent input from these snapshots so replay matches. Pass state and log as data, and have the agent read the timeline live. Use enrollment.save for state (accept older shapes) and enrollment.note after the step. End each turn with one of enrollment.wake, enrollment.ask (questions go to the Review inbox), or enrollment.finish. Make no effects after the ending. Draft or send according to the approved tools and catch limit_reached or too_soon to choose a next step.
 
 ## Building from a view
 Find the view with list_views. Copy the view's filter into the manifest; it does not follow later view edits. Relative dates remain relative. Do not copy a view with issues until the person reviews it. A schedule has no search: if a view has a saved search, explain that and get agreement on an equivalent filter before building.

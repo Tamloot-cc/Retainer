@@ -1,3 +1,4 @@
+import type { EnrollmentSnapshot, EnrollmentTrigger } from '@retainer/shared';
 import {
   type PresentedRecord,
   ROUTINE_LIMITS,
@@ -37,11 +38,27 @@ import {
   type WriteContext,
   writeFields,
 } from '../records/write.js';
-import { runDeadline } from '../routine-runtime/admission.js';
+import {
+  admitRoutine,
+  enrollmentStarterIsMember,
+  runDeadline,
+} from '../routine-runtime/admission.js';
+import {
+  type EnrollmentRow,
+  type EnrollmentWake,
+  lockEnrollmentRun,
+  settleEnrollmentRun,
+} from '../routine-runtime/enrollments.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import { capabilities, type RoutineConfig } from './capabilities.js';
+import {
+  countEnrollmentTool,
+  isEnrollmentEffect,
+  performEnrollmentEffect,
+  validateEnrollmentEffect,
+} from './enrollment-effects.js';
 import { contextTypeFor, fieldFor, mapFilter, objectFor } from './manifest.js';
 import { pauseRoutine, useUp } from './runs.js';
 import { workspaceZone } from './service.js';
@@ -64,10 +81,13 @@ export type RuntimeConfig = RoutineConfig & {
 type RunState = {
   id: string;
   routine_id: string | null;
+  enrollment_id: string | null;
   version_id: string | null;
   source_id: string | null;
   mode: 'run' | 'test' | 'dry' | 'check';
   trigger_kind: string;
+  enrollment_ended: string | null;
+  enrollment_wake: EnrollmentWake | null;
   record_id: string | null;
   run_at: Date;
   started_at: Date | null;
@@ -81,7 +101,9 @@ type RunState = {
   initiator_user_id: string | null;
   initiated_by: { name?: string; id: string } | null;
   model_calls: number;
-  input: (Record<string, unknown> & { triggerRecord?: RoutineRecord }) | null;
+  input:
+    | (Record<string, unknown> & { triggerRecord?: RoutineRecord; enrollment?: EnrollmentSnapshot })
+    | null;
   manifest: RoutineManifest | null;
   code: string | null;
   types_fingerprint: string | null;
@@ -97,6 +119,21 @@ type ResultRow = {
   tool_job_id: string | null;
   agent_task_id?: string | null;
 };
+
+function publicWake(wake: EnrollmentWake | null): EnrollmentTrigger {
+  if (!wake) return { kind: 'enrollment', reason: 'start' };
+  if (wake.reason === 'event')
+    return { kind: 'enrollment', reason: wake.reason, event: wake.event };
+  if (wake.reason === 'answer')
+    return { kind: 'enrollment', reason: wake.reason, answer: wake.answer };
+  return { kind: 'enrollment', reason: wake.reason };
+}
+
+class ReplayWrite extends Error {
+  constructor(readonly response: RoutineEffectResponse) {
+    super('another transaction recorded this effect');
+  }
+}
 
 const WRITE_OPERATIONS = ['record.create', 'record.update', 'events.log', 'remember'];
 
@@ -165,7 +202,7 @@ export class RoutineRuntime {
   /** The run's row, its source and its version's fingerprint. */
   private async run(tx: Tx, runId: string, lock = false): Promise<RunState> {
     const [run] = await tx<RunState[]>`
-      select r.id,r.routine_id,r.version_id,r.source_id,r.mode,r.trigger_kind,r.record_id,r.run_at,r.started_at,r.expires_at,
+      select r.id,r.routine_id,r.enrollment_id,r.version_id,r.source_id,r.mode,r.trigger_kind,r.enrollment_ended,r.enrollment_wake,r.record_id,r.run_at,r.started_at,r.expires_at,
         ${runDeadline(tx)} as deadline,
         r.attempt,r.cause,r.cause_depth,r.initiator_user_id,r.initiated_by,r.model_calls,r.input,
         s.manifest,s.code,v.types_fingerprint,v.tool_contracts
@@ -194,14 +231,20 @@ export class RoutineRuntime {
           dryRun: run.mode === 'dry',
           attempt: run.attempt,
         },
-        trigger: {
-          kind: (['record', 'schedule', 'manual', 'test', 'preview'].includes(run.trigger_kind)
-            ? run.trigger_kind
-            : 'test') as RoutineRunContext['trigger']['kind'],
-          ...(run.trigger_kind === 'manual' && run.initiated_by
-            ? { pressedBy: run.initiated_by.name ?? run.initiated_by.id }
-            : {}),
-        },
+        ...(run.input?.enrollment ? { enrollment: run.input.enrollment } : {}),
+        trigger:
+          run.trigger_kind === 'enrollment'
+            ? publicWake(run.enrollment_wake)
+            : {
+                kind: (['record', 'schedule', 'manual', 'test', 'preview'].includes(
+                  run.trigger_kind,
+                )
+                  ? run.trigger_kind
+                  : 'test') as Exclude<RoutineRunContext['trigger']['kind'], 'enrollment'>,
+                ...(run.trigger_kind === 'manual' && run.initiated_by
+                  ? { pressedBy: run.initiated_by.name ?? run.initiated_by.id }
+                  : {}),
+              },
         ...(run.manifest ? { manifest: run.manifest } : {}),
         ...(run.code !== null ? { code: run.code } : {}),
         types: caps.types,
@@ -341,11 +384,13 @@ export class RoutineRuntime {
     runId: string,
     request: RoutineEffectRequest,
     hash: string,
+    requireNext = true,
   ): Promise<RoutineEffectResponse | ResultRow | null> {
     const [existing] = await tx<ResultRow[]>`
       select position,operation,args_hash,state,result,code,tool_job_id,agent_task_id from routine_run_results
       where run_id=${runId} and position=${request.position}`;
     if (!existing) {
+      if (!requireNext) return null;
       const [last] = await tx<{ max: number | null }[]>`
         select max(position) as max from routine_run_results where run_id=${runId}`;
       if (request.position !== (last?.max ?? 0) + 1)
@@ -428,6 +473,7 @@ export class RoutineRuntime {
       if (
         error instanceof AppError &&
         error.code !== 'run_diverged' &&
+        error.code !== 'run_ended' &&
         ((error.status >= 400 && error.status < 500 && error.status !== 429) ||
           error.code === 'operation_limit')
       )
@@ -454,21 +500,20 @@ export class RoutineRuntime {
       // The refusal rolls its transaction back; the run ends in one of its own.
       if (error instanceof AppError && error.code === 'run_diverged') {
         const { runId, fence } = this.binding(caller);
-        await inWorkspace(
-          this.sql,
-          caller.workspaceId,
-          (tx) =>
-            tx`with stopped as (
+        await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+          await lockEnrollmentRun(tx, runId);
+          await tx`with stopped as (
               update routine_runs set status='diverged',code='run_diverged',finished_at=clock_timestamp(),
                 lease_owner=null,lease_until=null,input=nullif(input-'triggerRecord','{}'::jsonb)
-              where id=${runId} and fence=${fence}::bigint and status='running'
+              where id=${runId} and fence=${fence}::bigint and status='running' and enrollment_ended is null
               returning id
             )
             update routine_run_results x set differs=x.differs or x.position=${request.position},
               result=case when x.operation='ai.agent' then null else x.result end
             from stopped where x.run_id=stopped.id
-              and (x.position=${request.position} or x.operation='ai.agent')`,
-        );
+              and (x.position=${request.position} or x.operation='ai.agent')`;
+          await settleEnrollmentRun(tx, runId);
+        });
       }
       throw error;
     }
@@ -478,8 +523,13 @@ export class RoutineRuntime {
   private async recordRefusal(caller: Caller, request: RoutineEffectRequest, code: string) {
     const { runId } = this.binding(caller);
     await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await admitCaller(tx, caller);
+      await lockSchemaShared(tx, caller.workspaceId);
+      // Match the effect path's lock order even though its failed transaction
+      // has already rolled back. A concurrent retry may still be admitting it.
+      await lockEnrollmentRun(tx, runId);
       const run = await this.run(tx, runId, true);
+      await admitCaller(tx, caller);
+      if (run.enrollment_ended) return;
       const [last] = await tx<{ max: number | null; taken: boolean | null }[]>`
         select max(position) as max,bool_or(position=${request.position}) as taken
         from routine_run_results where run_id=${run.id}`;
@@ -510,11 +560,32 @@ export class RoutineRuntime {
       return this.write(caller, binding, request, hash);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
-      await admitCaller(tx, caller);
+      const enrollment = await lockEnrollmentRun(tx, binding.runId);
       const run = await this.run(tx, binding.runId, true);
+      await admitCaller(tx, caller);
+      if (run.enrollment_ended) throw refused('run_ended', 'the enrollment run already ended');
       const found = await this.recorded(tx, run.id, request, hash);
       if (found && 'state' in found && !('position' in found)) return found;
       const started = found as ResultRow | null;
+      if (isEnrollmentEffect(request.operation)) {
+        if (!run.input?.enrollment) throw refused('not_enrollment', 'this run has no enrollment');
+        if (reporting) {
+          const ending = validateEnrollmentEffect(request.operation, request.args);
+          // Fence later effects within the preview run without writing enrollment state.
+          if (ending)
+            await tx`update routine_runs set enrollment_ended=${ending} where id=${run.id}`;
+        } else {
+          if (!enrollment) throw refused('not_enrollment', 'this run has no enrollment');
+          if (run.deadline && run.deadline.getTime() <= Date.now())
+            throw refused('run_expired', 'the attempt passed its deadline');
+          await performEnrollmentEffect(tx, caller.workspaceId, enrollment, run.id, request);
+          await this.record(tx, caller.workspaceId, run.id, request, hash, {
+            state: 'done',
+            result: null,
+          });
+          return { state: 'done', result: null, replayed: false };
+        }
+      }
       if (reporting) {
         // A dry run lists what the code tried and makes none of it (§5.1). A
         // tool call ends that record's dry run: what follows may depend on it.
@@ -527,7 +598,7 @@ export class RoutineRuntime {
         return { state: 'reported', stop };
       }
       if (request.operation === 'tool')
-        return this.tool(tx, caller, binding, run, request, hash, started);
+        return this.tool(tx, caller, binding, run, request, hash, started, enrollment);
       if (request.operation === 'ai.generate')
         return this.model(tx, caller, run, request, hash, started);
       if (request.operation === 'ai.agent')
@@ -548,19 +619,44 @@ export class RoutineRuntime {
     hash: string,
   ): Promise<RoutineEffectResponse> {
     const writer: Caller = { ...caller, routine: { ...binding, effect: true } };
-    return withWrite(this.sql, writer, async (tx, context) => {
-      const run = await this.run(tx, binding.runId, true);
-      const found = await this.recorded(tx, run.id, request, hash);
-      if (found && 'state' in found && !('position' in found)) return found;
-      await this.useRecord(tx, caller.workspaceId, run);
-      const { result, recordId } = await this.perform(tx, context, run, request);
-      await this.record(tx, caller.workspaceId, run.id, request, hash, {
-        state: 'done',
-        result,
-        recordId,
-      });
-      return { state: 'done', result, replayed: false };
-    });
+    try {
+      return await withWrite(
+        this.sql,
+        writer,
+        async (tx, context) => {
+          let run = await this.run(tx, binding.runId);
+          if (!run.enrollment_id) {
+            // Legacy runs retain their run-first lock order and once-per-record mark.
+            run = await this.run(tx, binding.runId, true);
+          }
+          const found = await this.recorded(tx, run.id, request, hash, !run.enrollment_id);
+          if (found && 'state' in found && !('position' in found)) return found;
+          await this.useRecord(tx, caller.workspaceId, run);
+          const { result, recordId } = await this.perform(tx, context, run, request);
+          if (run.enrollment_id) {
+            // Until this point the CRM writes are tentative. Take the run lock
+            // after the record locks so a delete or merge can fence atomically.
+            await lockEnrollmentRun(tx, run.id);
+            await tx`select id from routine_runs where id=${run.id} for update`;
+            await admitCaller(tx, writer, true);
+            const replay = await this.recorded(tx, run.id, request, hash);
+            if (replay && 'state' in replay && !('position' in replay))
+              throw new ReplayWrite(replay);
+          }
+          await this.record(tx, caller.workspaceId, run.id, request, hash, {
+            state: 'done',
+            result,
+            recordId,
+          });
+          return { state: 'done', result, replayed: false };
+        },
+        { deferEnrollmentLock: true },
+      );
+    } catch (error) {
+      // The exception rolls back tentative CRM rows and their change feed.
+      if (error instanceof ReplayWrite) return error.response;
+      throw error;
+    }
   }
 
   private async defaultSource(tx: Tx, context: WriteContext, run: RunState, source: unknown) {
@@ -654,6 +750,7 @@ export class RoutineRuntime {
     request: RoutineEffectRequest,
     hash: string,
     started: ResultRow | null,
+    enrollment: EnrollmentRow | undefined,
   ): Promise<RoutineEffectResponse> {
     if (started?.tool_job_id) return { state: 'pending', tool: { callId: started.tool_job_id } };
     const name = z
@@ -689,12 +786,17 @@ export class RoutineRuntime {
       const owner = run.initiator_user_id;
       const memberTest =
         run.mode === 'test' && run.manifest?.when.kind === 'manual' && !owner?.startsWith('key:');
-      if (!owner || (run.trigger_kind !== 'manual' && !memberTest))
+      if (
+        !owner ||
+        (run.trigger_kind !== 'manual' && run.trigger_kind !== 'enrollment' && !memberTest)
+      )
         throw new AppError(
           403,
           'member_account',
-          'a member tool needs a person to start a manual routine or its test',
+          'a member tool needs a person to start the run or enrollment',
         );
+      if (enrollment && !(await enrollmentStarterIsMember(tx, caller.workspaceId, owner)))
+        throw refused('member_account', 'the enrollment starter is not a workspace member');
       const [connection] = await tx<{ id: string }[]>`
         select id from extension_connections where installation_id=${tool.installationId}
           and owner_id=${owner} and state='active'`;
@@ -707,6 +809,7 @@ export class RoutineRuntime {
     const self = run.routine_id ?? run.id;
     // The call must end within this attempt (§8): past its deadline the run has ended.
     const expiresAt = run.deadline ?? new Date(Date.now() + ROUTINE_LIMITS.maxRunSeconds * 1000);
+    if (enrollment) await countEnrollmentTool(tx, enrollment, name);
     const jobId = await this.config.queue.enqueueTool(tx, caller.workspaceId, {
       installationId: tool.installationId,
       connectionId,
@@ -734,14 +837,14 @@ export class RoutineRuntime {
    * reached returned early: its page notes the answer unused.
    */
   private async markDelivered(caller: Caller, request: RoutineEffectRequest, hash: string) {
-    const { runId } = this.binding(caller);
-    await inWorkspace(
-      this.sql,
-      caller.workspaceId,
-      (tx) => tx`update routine_run_results set delivered=true
-        where run_id=${runId} and position=${request.position} and operation='ai.agent'
-          and args_hash=${hash} and state in ('done','failed') and not delivered`,
-    );
+    const binding = this.binding(caller);
+    await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, caller.workspaceId);
+      await admitRoutine(tx, caller.workspaceId, binding, { requireOpen: true });
+      await tx`update routine_run_results set delivered=true
+        where run_id=${binding.runId} and position=${request.position} and operation='ai.agent'
+          and args_hash=${hash} and state in ('done','failed') and not delivered`;
+    });
   }
 
   /**
@@ -919,7 +1022,7 @@ export class RoutineRuntime {
       throw new AppError(413, 'quota_exceeded', 'a model result exceeds 64 KiB');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
-      await admitCaller(tx, caller);
+      await admitRoutine(tx, caller.workspaceId, binding, { requireOpen: true });
       const [row] = await tx<ResultRow[]>`
         select * from routine_run_results where run_id=${binding.runId} and position=${position} for update`;
       if (!row || row.operation !== 'ai.generate') throw notFound('model call');
@@ -943,7 +1046,7 @@ export class RoutineRuntime {
     const binding = this.binding(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
-      await admitCaller(tx, caller);
+      await admitRoutine(tx, caller.workspaceId, binding, { requireOpen: true });
       const [row] = await tx<ResultRow[]>`
         select * from routine_run_results where run_id=${binding.runId} and position=${position} for update`;
       if (!row || row.operation !== 'ai.generate') throw notFound('model call');
@@ -967,7 +1070,7 @@ export class RoutineRuntime {
       caller.workspaceId,
       async (tx): Promise<RoutineEffectResponse | { failed: string }> => {
         await lockSchemaShared(tx, caller.workspaceId);
-        await admitCaller(tx, caller);
+        await admitRoutine(tx, caller.workspaceId, binding, { requireOpen: true });
         const [row] = await tx<ResultRow[]>`
         select * from routine_run_results where run_id=${binding.runId} and position=${position} for update`;
         if (!row || row.operation !== 'tool') throw notFound('tool call');

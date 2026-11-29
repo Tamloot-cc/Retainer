@@ -1,6 +1,7 @@
 import { type Actor, ROUTINE_LIMITS } from '@retainer/shared';
+import { z } from 'zod';
 import type { Caller, RoutineCaller } from '../caller.js';
-import type { Tx } from '../db/tx.js';
+import { lockMemberShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 
 /**
@@ -28,6 +29,16 @@ export const runDeadline = (tx: Tx) =>
   tx`least(r.expires_at,r.lease_until-${RUN_GRACE_SECONDS}*interval '1 second'
     -${ROUTINE_LIMITS.reportMarginMs}*interval '1 millisecond')`;
 
+/** Rechecks the starter independently of the session that started the enrollment. */
+export async function enrollmentStarterIsMember(tx: Tx, workspace: string, userId: string) {
+  if (!z.uuid().safeParse(userId).success) return false;
+  await lockMemberShared(tx, workspace, userId);
+  const [member] =
+    await tx`select 1 from retainer_agent_access(${userId}::uuid,${workspace}::uuid,null)
+    where role is not null`;
+  return !!member;
+}
+
 /** Why an effect was refused, as the code the run ends with (routines spec §6.2). */
 export const runRefused = (code: string, message: string) => new AppError(409, code, message);
 
@@ -43,7 +54,7 @@ export async function admitRoutine(
   tx: Tx,
   workspace: string,
   routine: RoutineCaller,
-  write = false,
+  { write = false, requireOpen = false, lock = true } = {},
 ): Promise<Pick<Caller, 'actor' | 'scopes'>> {
   const [run] = await tx<
     {
@@ -57,15 +68,16 @@ export async function admitRoutine(
       number: number | null;
       deleting: boolean;
       admits: boolean;
+      enrollment_ended: string | null;
     }[]
-  >`select r.status,r.fence::text,coalesce(r.expires_at>clock_timestamp(),true) as live,r.mode,
+  >`select r.status,r.fence::text,coalesce(r.expires_at>clock_timestamp(),true) as live,r.mode,r.enrollment_ended,
       coalesce(${runDeadline(tx)}>clock_timestamp(),true) as admits,
       rt.status as routine_status,coalesce(v.name,rt.name) as routine_name,
       r.initiated_by,v.number,
       w.deletion_scheduled_at is not null as deleting
     from routine_runs r join workspaces w on w.id=r.workspace_id
     left join routines rt on rt.id=r.routine_id left join routine_versions v on v.id=r.version_id
-    where r.id=${routine.runId} for share of r`;
+    where r.id=${routine.runId} ${lock ? tx`for share of r` : tx``}`;
   if (!run || run.deleting) throw runRefused('lease_expired', 'the routine run is not running');
   if (run.status === 'stopped') throw runRefused('routine_paused', 'the routine was paused');
   if (run.status !== 'running' || run.fence !== routine.fence || run.mode !== routine.mode)
@@ -76,6 +88,8 @@ export async function admitRoutine(
   const writes = run.mode === 'run' || run.mode === 'test';
   // A write has the attempt's one cutoff, as tool and model calls do (#131):
   // the grace after it is only for the executor to record the outcome.
+  if ((write || requireOpen) && run.enrollment_ended)
+    throw runRefused('run_ended', 'the enrollment run already ended');
   if (write && writes && routine.effect && !run.admits)
     throw runRefused('run_expired', 'the attempt passed its deadline');
   if (write && (!writes || !routine.effect))

@@ -18,6 +18,9 @@ import type {
 import type {
   CreateDashboard,
   DashboardSummary,
+  EnrollmentDetail,
+  EnrollmentInput,
+  EnrollmentView,
   OrganizationRole,
   SavedDashboard,
   UpdateDashboard,
@@ -1419,7 +1422,11 @@ export class RetainerClient {
   validateRoutine(input: { manifest: unknown; code: string }, wait = 15) {
     return this.post<RoutineCheckResult>(`/v1/routines/validate?wait=${wait}`, input);
   }
-  previewRoutine(input: { manifest: unknown; code: string } | { sourceId: string }) {
+  previewRoutine(
+    input: ({ manifest: unknown; code: string } | { sourceId: string }) & {
+      sampleInput?: EnrollmentInput;
+    },
+  ) {
     return this.post<{
       valid: boolean;
       problems: RoutineProblem[];
@@ -1603,6 +1610,44 @@ export class RetainerClient {
       },
       undefined,
       reviewed?.actionId,
+    );
+  }
+  startEnrollment(
+    routineId: string,
+    input: { recordIds: string[]; input: EnrollmentInput; expectedVersionId?: string },
+    actionId?: string,
+  ) {
+    return this.post<{ enrollments: string[] }>(
+      `/v1/routines/${encodeURIComponent(routineId)}/enrollments`,
+      input,
+      undefined,
+      actionId,
+    );
+  }
+  routineEnrollments(routineId: string, signal?: AbortSignal) {
+    return this.get<{ enrollments: EnrollmentView[] }>(
+      `/v1/routines/${encodeURIComponent(routineId)}/enrollments`,
+      {},
+      signal,
+    );
+  }
+  recordEnrollments(recordId: string, signal?: AbortSignal) {
+    return this.get<{ enrollments: EnrollmentView[] }>(
+      '/v1/enrollments',
+      { record: recordId },
+      signal,
+    );
+  }
+  enrollment(id: string, signal?: AbortSignal) {
+    return this.get<EnrollmentDetail>(`/v1/enrollments/${encodeURIComponent(id)}`, {}, signal);
+  }
+  stopEnrollment(id: string) {
+    return this.post<EnrollmentDetail>(`/v1/enrollments/${encodeURIComponent(id)}/stop`, {});
+  }
+  answerAgentQuestion(id: string, answer: { text?: string; option?: string }) {
+    return this.post<{ id: string; status: 'answered' }>(
+      `/v1/review/requests/${encodeURIComponent(id)}/answer`,
+      answer,
     );
   }
   routineButtons(object: string, signal?: AbortSignal) {

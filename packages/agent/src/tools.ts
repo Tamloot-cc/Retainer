@@ -43,6 +43,8 @@ export const RETAINER_ROUTINE_TOOL_NAMES = [
   'preview_routine',
   'get_routine_preview',
   'list_routines',
+  'list_enrollments',
+  'get_enrollment',
   'get_routine',
 ] as const;
 

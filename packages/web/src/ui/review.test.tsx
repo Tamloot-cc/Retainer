@@ -15,11 +15,11 @@ describe('Review inbox explanations', () => {
     render(
       <ReviewCategories
         value="pendingAssertions"
-        counts={{ pendingAssertions: 2, schema: 0, mergeSuggestions: 1 }}
+        counts={{ pendingAssertions: 2, schema: 0, mergeSuggestions: 1, agentQuestions: 1 }}
         onChange={onChange}
       />,
     );
-    expect(screen.getAllByRole('button')).toHaveLength(4);
+    expect(screen.getAllByRole('button')).toHaveLength(5);
     for (const category of REVIEW_CATEGORIES)
       expect(screen.getByText(category.description)).toBeTruthy();
     expect(
@@ -28,6 +28,8 @@ describe('Review inbox explanations', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Structure changes (0)' }));
     expect(onChange).toHaveBeenCalledWith('schema');
     expect(screen.getByRole('button', { name: 'Participant issues' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Agent questions (1)' }));
+    expect(onChange).toHaveBeenCalledWith('agentQuestions');
   });
   it('distinguishes a proposed value from the value the record currently holds', () => {
     render(<ReviewComparison current="CTO" proposed="CEO" />);

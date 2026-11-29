@@ -3312,6 +3312,112 @@ export const routineVersions = pgTable(
   ],
 ).enableRLS();
 
+export const routineEnrollments = pgTable(
+  'routine_enrollments',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    routineId: uuid('routine_id').notNull(),
+    recordId: uuid('record_id').notNull(),
+    status: text('status').notNull().default('active'),
+    input: jsonb('input').notNull(),
+    state: jsonb('state'),
+    limits: jsonb('limits').notNull(),
+    toolCounts: jsonb('tool_counts').notNull().default({}),
+    wakeAt: timestamptz('wake_at'),
+    wake: jsonb('wake'),
+    feedPosition: bigint('feed_position', { mode: 'number' }).notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    runCount: integer('run_count').notNull().default(0),
+    misses: integer('misses').notNull().default(0),
+    startedBy: jsonb('started_by').$type<Actor>().notNull(),
+    starterUserId: text('starter_user_id'),
+    outcome: text('outcome'),
+    code: text('code'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('routine_enrollments_ws_id_uq').on(t.workspaceId, t.id),
+    tenantFk(
+      'routine_enrollments_routine_fk',
+      [t.workspaceId, t.routineId],
+      [routines.workspaceId, routines.id],
+    ),
+    uniqueIndex('routine_enrollments_live_uq')
+      .on(t.routineId, t.recordId)
+      .where(sql`${t.status} in ('active','asking','stuck')`),
+    index('routine_enrollments_routine_idx').on(t.workspaceId, t.routineId),
+    index('routine_enrollments_record_idx').on(t.workspaceId, t.recordId),
+    index('routine_enrollments_wake_idx')
+      .on(t.wakeAt)
+      .where(sql`${t.status} in ('active','asking') and ${t.wakeAt} is not null`),
+    index('routine_enrollments_expiry_idx')
+      .on(t.expiresAt)
+      .where(sql`${t.status} in ('active','asking','stuck')`),
+    check(
+      'routine_enrollments_status',
+      sql`${t.status} in ('active','asking','stuck','finished','stopped','expired')`,
+    ),
+    check('routine_enrollments_wake_pair', sql`(${t.wake} is null) = (${t.wakeAt} is null)`),
+    tenantPolicy('routine_enrollments_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const routineEnrollmentLog = pgTable(
+  'routine_enrollment_log',
+  {
+    workspaceId: workspaceId(),
+    enrollmentId: uuid('enrollment_id').notNull(),
+    // Kept after the run's own retention period ends.
+    runId: uuid('run_id').primaryKey(),
+    at: timestamptz('at').notNull(),
+    reason: text('reason').notNull(),
+    note: text('note'),
+    ended: text('ended').notNull(),
+    wakeAt: timestamptz('wake_at'),
+  },
+  (t) => [
+    tenantFk(
+      'routine_enrollment_log_enrollment_fk',
+      [t.workspaceId, t.enrollmentId],
+      [routineEnrollments.workspaceId, routineEnrollments.id],
+    ),
+    index('routine_enrollment_log_workspace_idx').on(t.workspaceId),
+    index('routine_enrollment_log_enrollment_idx').on(t.enrollmentId, t.at),
+    tenantPolicy('routine_enrollment_log_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const agentRequests = pgTable(
+  'agent_requests',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    enrollmentId: uuid('enrollment_id'),
+    recordId: uuid('record_id').notNull(),
+    recipient: jsonb('recipient').$type<Actor>().notNull(),
+    question: text('question').notNull(),
+    options: jsonb('options').$type<string[]>(),
+    answer: jsonb('answer'),
+    answeredBy: jsonb('answered_by').$type<Actor>(),
+    closedAt: timestamptz('closed_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    tenantFk(
+      'agent_requests_enrollment_fk',
+      [t.workspaceId, t.enrollmentId],
+      [routineEnrollments.workspaceId, routineEnrollments.id],
+    ),
+    index('agent_requests_enrollment_idx').on(t.workspaceId, t.enrollmentId),
+    uniqueIndex('agent_requests_one_open_uq').on(t.enrollmentId).where(sql`${t.closedAt} is null`),
+    index('agent_requests_open_idx')
+      .on(t.workspaceId, t.createdAt)
+      .where(sql`${t.closedAt} is null`),
+    tenantPolicy('agent_requests_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 /**
  * One execution of a routine's code, and the sandbox jobs around it: a type
  * check, a dry run, a test run or the built-in builder (§5.1, §6.2). This is
@@ -3330,6 +3436,13 @@ export const routineRuns = pgTable(
     /** `record`, `schedule`, `manual`, `test` or `preview`. */
     triggerKind: text('trigger_kind').notNull(),
     recordId: uuid('record_id'),
+    enrollmentId: uuid('enrollment_id'),
+    enrollmentWake: jsonb('enrollment_wake'),
+    enrollmentWakeAt: timestamptz('enrollment_wake_at'),
+    enrollmentNote: text('enrollment_note'),
+    enrollmentEnded: text('enrollment_ended'),
+    enrollmentSettled: boolean('enrollment_settled').notNull().default(false),
+    enrollmentStart: boolean('enrollment_start').notNull().default(false),
     /** Groups the dry runs of one preview. */
     previewId: uuid('preview_id'),
     /** Build input (the description), never record content. */
@@ -3381,6 +3494,15 @@ export const routineRuns = pgTable(
       [t.workspaceId, t.sourceId],
       [routineSources.workspaceId, routineSources.id],
     ),
+    tenantFk(
+      'routine_runs_enrollment_fk',
+      [t.workspaceId, t.enrollmentId],
+      [routineEnrollments.workspaceId, routineEnrollments.id],
+    ),
+    uniqueIndex('routine_runs_enrollment_unfinished_uq')
+      .on(t.enrollmentId)
+      .where(sql`${t.enrollmentId} is not null and ${t.status} in ('queued','running','waiting')`),
+    index('routine_runs_enrollment_idx').on(t.workspaceId, t.enrollmentId),
     index('routine_runs_routine_idx').on(t.workspaceId, t.routineId, t.createdAt),
     index('routine_runs_due_idx')
       .on(t.availableAt)
@@ -3407,7 +3529,7 @@ export const routineRuns = pgTable(
     ),
     check(
       'routine_runs_trigger_kind',
-      sql`${t.triggerKind} in ('record', 'schedule', 'manual', 'test', 'preview', 'check')`,
+      sql`${t.triggerKind} in ('record', 'schedule', 'manual', 'test', 'preview', 'check', 'enrollment')`,
     ),
     check(
       'routine_runs_pinned',

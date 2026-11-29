@@ -24,6 +24,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
+import { enrollmentStarterIsMember } from '../routine-runtime/admission.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import {
@@ -1074,6 +1075,24 @@ export class ExtensionQueue {
       await lockSchemaShared(tx, workspace);
       const [candidate] = await tx<Job[]>`select * from extension_jobs where id=${id}`;
       if (!candidate) return null;
+      // Enrollment effects lock the run before the queue. Hold the same
+      // fence through admission so Stop cannot overtake this claim.
+      const caller = candidate as Job & {
+        caller_run_id?: string | null;
+        caller_user_id?: string | null;
+      };
+      const callerRun = caller.caller_run_id;
+      let callerCanUseMemberTool = true;
+      if (candidate.trigger_kind === 'tool' && callerRun) {
+        const [enrollmentRun] = await tx`select id from routine_runs where id=${callerRun}
+          and enrollment_id is not null for share`;
+        if (enrollmentRun && caller.caller_user_id)
+          callerCanUseMemberTool = await enrollmentStarterIsMember(
+            tx,
+            workspace,
+            caller.caller_user_id,
+          );
+      }
       let installation = await this.installation(tx, workspace, candidate.installation_id, false);
       installation = await this.connection(tx, installation, candidate.connection_id);
       const [job] = await tx<Job[]>`select * from extension_jobs where id=${id}
@@ -1127,13 +1146,12 @@ export class ExtensionQueue {
       // A routine's tool call repeats its caller's checks when it starts
       // (routines spec §8): the run still running and not expired, and a
       // run's routine active.
-      const callerRun = (job as Job & { caller_run_id?: string | null }).caller_run_id;
       if (job.trigger_kind === 'tool' && callerRun) {
         const [live] =
           await tx`select 1 from routine_runs r left join routines rt on rt.id=r.routine_id
-          where r.id=${callerRun} and r.status='running' and coalesce(r.expires_at>clock_timestamp(),true)
+          where r.id=${callerRun} and r.status='running' and r.enrollment_ended is null and coalesce(r.expires_at>clock_timestamp(),true)
             and (r.mode<>'run' or rt.status='active')`;
-        if (!live) {
+        if (!live || !callerCanUseMemberTool) {
           await tx`update extension_jobs set status='cancelled',code='caller_stopped',lease_owner=null,lease_until=null,run_until=null,updated_at=now() where id=${id}`;
           await tx`update extension_attempts set status='cancelled',code='caller_stopped',finished_at=now() where job_id=${id} and finished_at is null`;
           return null;

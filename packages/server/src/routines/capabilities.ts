@@ -119,7 +119,7 @@ export async function capabilities(
       ],
     },
     timezone: workspace?.settings.timeZone ?? 'UTC',
-    triggers: ['record', 'schedule', 'manual'],
+    triggers: ['record', 'schedule', 'manual', 'enrollment'],
     limits: ROUTINE_LIMITS,
     gapCodes: ROUTINE_GAP_CODES,
     types,

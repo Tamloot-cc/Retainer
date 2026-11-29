@@ -1,9 +1,10 @@
 import { ROUTINE_LIMITS, type RoutineManifest } from '@retainer/shared';
 import { retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { log } from '../log.js';
 import { compileFilter, matchingRecords } from '../records/query.js';
+import { wakeableEnrollment } from '../routine-runtime/enrollments.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { nextInZone } from './cron.js';
 import { manifestResolves, mapFilter, objectFor } from './manifest.js';
@@ -160,16 +161,21 @@ export async function dispatchRoutines(
   for (const { id } of routines) {
     if (Date.now() >= deadline) break;
     try {
-      const dispatched = await dispatchRoutine(sql, workspace, id, limit, deadline);
-      if (!dispatched) continue;
-      result.queued += dispatched.queued;
-      result.held += dispatched.held;
-      result.blocked += dispatched.blocked;
-      if (dispatched.cursorExpired)
-        log.warn('Routine change cursor expired; resumed at the retained floor', {
-          workspace,
-          routineId: id,
-        });
+      // Enrollment pages commit separately so a backlog does not hold the
+      // routine lock for the entire pass. A skipped lock leaves work for later.
+      do {
+        const dispatched = await dispatchRoutine(sql, workspace, id, limit, deadline);
+        if (!dispatched) break;
+        result.queued += dispatched.queued;
+        result.held += dispatched.held;
+        result.blocked += dispatched.blocked;
+        if (dispatched.cursorExpired)
+          log.warn('Routine change cursor expired; resumed at the retained floor', {
+            workspace,
+            routineId: id,
+          });
+        if (!('more' in dispatched) || !dispatched.more) break;
+      } while (Date.now() < deadline);
     } catch {
       result.failed++;
       log.error('Routine change dispatch failed', { workspace, routineId: id });
@@ -211,6 +217,60 @@ async function dispatchRoutine(
       held = 0,
       blocked = 0;
     const when = routine.manifest.when;
+    if (when.kind === 'enrollment') {
+      if (!manifestResolves(tx, schema, routine.manifest)) {
+        await pauseRoutine(tx, routine.id, 'needs_attention', 'check_failed');
+        return { queued, held, blocked, cursorExpired: false };
+      }
+      const eventIds = (when.events ?? []).flatMap((ref) => {
+        const event = objectFor(schema, ref);
+        return event ? [event.id] : [];
+      });
+      const cursorExpired = BigInt(routine.feed_position) < BigInt(floor);
+      const from = cursorExpired ? floor : routine.feed_position;
+      const changes = await tx<ChangeRow[]>`
+        select position::text,record_id,object_type_id,operation,field_keys,cause,cause_depth,merged_from_id
+        from record_changes where position>${from}::bigint and position<=${head}::bigint and object_type_id=any(${eventIds}::uuid[])
+          and merged_from_id is null and operation in ('create','update','links','supersede')
+        order by record_changes.position limit ${limit}`;
+      const events = [];
+      for (const change of changes) {
+        const depth = change.cause_depth ?? change.cause.length;
+        if (change.cause.includes(routine.id) || depth >= ROUTINE_LIMITS.chainDepth) {
+          blocked++;
+          continue;
+        }
+        if (change.record_id)
+          events.push({
+            position: change.position,
+            event_id: change.record_id,
+            cause: change.cause,
+            depth,
+          });
+      }
+      if (events.length) {
+        // A page can contain many changes for the same enrollment. Keep its
+        // newest matching event and apply one wake-up per enrollment.
+        await tx`
+          with newest as (
+            select distinct on (e.id) e.id,c.event_id,c.cause,c.depth
+            from jsonb_to_recordset(${tx.json(jsonValue(events))}) as c(position bigint,event_id uuid,cause jsonb,depth integer)
+            join records r on r.id=c.event_id and r.deleted_at is null
+            join event_links l on l.event_id=r.id
+            join routine_enrollments e on e.record_id=l.record_id and e.feed_position<c.position
+            where e.routine_id=${routine.id} and e.status ${wakeableEnrollment(tx)} and e.expires_at>statement_timestamp()
+            order by e.id,c.position desc
+          )
+          update routine_enrollments e
+          set wake_at=least(e.wake_at,statement_timestamp()),
+            wake=case when e.wake->>'reason' in ('start','answer') then e.wake
+              else jsonb_build_object('kind','enrollment','reason','event','event',n.event_id,'cause',n.cause,'depth',n.depth) end
+          from newest n where e.id=n.id`;
+      }
+      const last = changes.length < limit ? head : (changes.at(-1)?.position ?? head);
+      await tx`update routines set feed_position=${last}::bigint where id=${routine.id}`;
+      return { queued, held, blocked, cursorExpired, more: BigInt(last) < BigInt(head) };
+    }
     if (when.kind !== 'record') {
       await tx`update routines set feed_position=null where id=${routine.id}`;
       return { queued, held, blocked, cursorExpired: false };

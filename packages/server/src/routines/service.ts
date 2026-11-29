@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   type Actor,
+  enrollmentInputSchema,
   type FactsNames,
   type RoutineFlowStep,
   type RoutineManifest,
@@ -19,8 +20,8 @@ import {
   recordBuild,
   recordRoutineApproval,
 } from '../agent-runtime/feature-activity.js';
-import { cancelRunTasks } from '../agent-runtime/tasks.js';
 import type { Caller } from '../caller.js';
+import { cancelRunTasks } from '../db/agent-cancellation.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -29,10 +30,13 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { toolContract } from '../extensions/tools.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
+import { closeRoutineEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
+import { liveEnrollment, settleEnrollmentRun } from '../routine-runtime/enrollments.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import { type Capabilities, capabilities, type RoutineConfig } from './capabilities.js';
 import { nextInZone } from './cron.js';
+import { checkEnrollmentInput, Enrollments } from './enrollments.js';
 import { checkCode, checkManifest, fieldFor, objectFor } from './manifest.js';
 import { fireTick, previewTargets, recentTriggerCount, scheduleTargets } from './matcher.js';
 import { pauseRoutine, queueRun } from './runs.js';
@@ -55,6 +59,9 @@ export const sourceRefSchema = z.strictObject({
     .describe(
       'A sourceId that validate_routine or preview_routine answered, instead of manifest and code.',
     ),
+});
+export const previewInputSchema = sourceRefSchema.extend({
+  sampleInput: enrollmentInputSchema.optional(),
 });
 export const proposeInputSchema = sourceRefSchema.extend({
   routineId: z.uuid().optional(),
@@ -173,10 +180,14 @@ function requireAdmin(caller: Caller) {
 }
 
 export class Routines {
+  readonly enrollments: Enrollments;
+
   constructor(
     private readonly sql: Sql,
     private readonly config: RoutineConfig,
-  ) {}
+  ) {
+    this.enrollments = new Enrollments(sql, config);
+  }
 
   /**
    * Wakes the executor once the transaction that queued a run has committed,
@@ -256,12 +267,15 @@ export class Routines {
    * `preview_routine` (§5.2, item 5): the records eligible to run now,
    * and a dry run of the code on up to five of them.
    */
-  async preview(caller: Caller, input: SourceRef) {
+  async preview(caller: Caller, input: z.infer<typeof previewInputSchema>) {
     readScope(caller);
     const previewed = this.tx(caller, async (tx) => {
       const source = await resolveSource(tx, input);
       const { manifest, problems, schema } = await this.staticCheck(tx, caller, source);
       if (problems.length) return { valid: false as const, problems };
+      const now = new Date().toISOString();
+      const sampleInput = input.sampleInput ?? {};
+      if (manifest.when.kind === 'enrollment') checkEnrollmentInput(manifest.when, sampleInput);
       const sourceId = await saveSource(tx, caller.workspaceId, manifest, source.code);
       const { matched, records } = await previewTargets(tx, caller.workspaceId, schema, manifest);
       const previewId = crypto.randomUUID();
@@ -272,7 +286,21 @@ export class Routines {
         runs.push(
           await queueRun(tx, caller.workspaceId, {
             mode: 'dry',
-            triggerKind: 'preview',
+            triggerKind: manifest.when.kind === 'enrollment' ? 'enrollment' : 'preview',
+            ...(manifest.when.kind === 'enrollment'
+              ? {
+                  input: {
+                    enrollment: {
+                      id: previewId,
+                      startedAt: now,
+                      input: sampleInput,
+                      state: null,
+                      log: [],
+                      question: null,
+                    },
+                  },
+                }
+              : {}),
             sourceId,
             recordId,
             previewId,
@@ -604,6 +632,19 @@ export class Routines {
           };
         }
       }
+      const [live] = await tx`
+        select 1 from routine_enrollments e
+        join records r on r.id=e.record_id
+        join object_types o on o.id=r.object_type_id
+        where e.routine_id=${routineId} and e.status ${liveEnrollment(tx)}
+          and (${manifest.when.kind} <> 'enrollment' or o.universal_id::text <> ${manifest.when.object ?? null})
+        limit 1`;
+      if (live)
+        throw new AppError(
+          409,
+          'live_enrollments',
+          'stop the live enrollments before changing the trigger or object',
+        );
       const contracts: Record<string, ToolContract> = {};
       for (const name of manifest.uses.tools) {
         const tool = caps.installed.find((t) => t.name === name);
@@ -659,11 +700,15 @@ export class Routines {
   }
 
   private async discardUnstarted(tx: Tx, routineId: string) {
-    const [discarded] = await tx<{ count: number }[]>`
-      with gone as (update routine_runs set status='discarded',code='new_version',finished_at=clock_timestamp()
-        where routine_id=${routineId} and mode='run' and attempt=0 and status in ('queued','held') returning 1)
-      select count(*)::int as count from gone`;
-    return discarded?.count ?? 0;
+    await tx`select e.id from routine_enrollments e where e.routine_id=${routineId}
+      and exists (select 1 from routine_runs r where r.enrollment_id=e.id and r.attempt=0
+        and r.status in ('queued','held')) order by e.id for no key update`;
+    const discarded = await tx<{ id: string; enrollment_id: string | null }[]>`
+      update routine_runs set status='discarded',code='new_version',finished_at=clock_timestamp()
+      where routine_id=${routineId} and mode='run' and attempt=0 and status in ('queued','held')
+      returning id,enrollment_id`;
+    for (const row of discarded) if (row.enrollment_id) await settleEnrollmentRun(tx, row.id);
+    return discarded.length;
   }
 
   /** Active from now: the feed's head, the next schedule occurrence (§5.3, §6.1). */
@@ -680,7 +725,7 @@ export class Routines {
       manifest.when.kind === 'schedule' ? nextInZone(manifest.when.cron, new Date(), zone) : null;
     await tx`update routines r set status='active',paused_reason=null,paused_at=null,failures=0,
       name=coalesce(v.name,r.name),description=coalesce(v.description,r.description),
-      feed_position=${manifest.when.kind === 'record' ? head : null}::bigint,next_fire_at=${next},
+      feed_position=${manifest.when.kind === 'record' || (manifest.when.kind === 'enrollment' && manifest.when.events?.length) ? head : null}::bigint,next_fire_at=${next},
       active_version_id=v.id from routine_versions v where r.id=${routineId} and v.routine_id=r.id
         and v.id=${versionId}`;
   }
@@ -755,6 +800,7 @@ export class Routines {
         await tx`update routines set status='archived',paused_reason=null,next_fire_at=null,feed_position=null
         where id=${routineId} returning id`;
       if (!row) throw notFound('routine');
+      await closeRoutineEnrollments(tx, routineId, 'archived', false);
       await tx`update routine_runs set status='discarded',code='archived',finished_at=clock_timestamp(),
         input=nullif(input-'triggerRecord','{}'::jsonb) where routine_id=${routineId} and status in ('queued','held')`;
       const stopped = await tx<
@@ -822,6 +868,12 @@ export class Routines {
         version.types_fingerprint !== caps.typesFingerprint
       )
         throw new AppError(409, 'check_required', 'validate the routine again first');
+      if (manifest.when.kind === 'enrollment')
+        throw new AppError(
+          409,
+          'enrollment_test',
+          'preview the first run or start an enrollment on a test record',
+        );
       await requireRecordFor(tx, schema, manifest, recordId);
       const id = await queueRun(tx, caller.workspaceId, {
         mode: 'test',
@@ -1119,7 +1171,10 @@ async function draftCount(
   workspace: string,
   schema: Awaited<ReturnType<typeof getSchema>>,
   manifest: RoutineManifest,
-): Promise<{ kind: 'record' | 'schedule' | 'schedule_once' | 'manual'; value: number | null }> {
+): Promise<{
+  kind: 'record' | 'schedule' | 'schedule_once' | 'manual' | 'enrollment';
+  value: number | null;
+}> {
   const when = manifest.when;
   if (when.kind === 'record')
     return { kind: 'record', value: await recentTriggerCount(tx, schema, manifest) };
@@ -1130,7 +1185,7 @@ async function draftCount(
           value: (await scheduleTargets(tx, workspace, schema, manifest, 0)).matched,
         }
       : { kind: 'schedule_once', value: null };
-  return { kind: 'manual', value: null };
+  return { kind: when.kind, value: null };
 }
 
 export type RoutineRow = {

@@ -1,4 +1,9 @@
 import type { FeatureBuildKind, PreparedRoutineRun } from '@retainer/sdk';
+import {
+  enrollmentInputSchema,
+  enrollmentLimitsSchema,
+  type PreparedEnrollment,
+} from '@retainer/shared';
 import { lazy, Suspense } from 'react';
 import { Notice } from '../../ui/index.js';
 import { type ChatMessage, isToolPart, toolName } from './model.js';
@@ -10,6 +15,12 @@ const ManualRunCard = lazy(() =>
   import('../routines/manual-run-card.js').then((module) => ({ default: module.ManualRunCard })),
 );
 
+const EnrollmentStartCard = lazy(() =>
+  import('../routines/enrollment-start-card.js').then((module) => ({
+    default: module.EnrollmentStartCard,
+  })),
+);
+
 type BuildResult = {
   type: 'build';
   draftId: string;
@@ -17,7 +28,10 @@ type BuildResult = {
   title: string;
 };
 
-export type ToolCard = BuildResult | { type: 'run'; action: PreparedRoutineRun };
+export type ToolCard =
+  | BuildResult
+  | { type: 'run'; action: PreparedRoutineRun }
+  | { type: 'enrollment'; action: PreparedEnrollment };
 
 function reviewedRun(output: unknown): output is PreparedRoutineRun {
   const action = output as Partial<PreparedRoutineRun> | undefined;
@@ -42,12 +56,36 @@ function reviewedRun(output: unknown): output is PreparedRoutineRun {
   );
 }
 
+function reviewedEnrollment(output: unknown): output is PreparedEnrollment {
+  if (!reviewedRun(output) || output.records.length > 20) return false;
+  const action = output as Partial<PreparedEnrollment>;
+  return (
+    enrollmentInputSchema.safeParse(action.input).success &&
+    enrollmentLimitsSchema.safeParse(action.limits).success &&
+    Array.isArray(action.inputFields) &&
+    action.inputFields.every(
+      (field) =>
+        typeof field?.key === 'string' &&
+        (field.description === undefined || typeof field.description === 'string'),
+    ) &&
+    Array.isArray(action.tools) &&
+    action.tools.every(
+      (tool) =>
+        typeof tool?.name === 'string' &&
+        ['read', 'write', 'send'].includes(tool.effect) &&
+        ['workspace', 'member'].includes(tool.connection),
+    )
+  );
+}
+
 export function toolCards(message: ChatMessage): ToolCard[] {
   return message.parts.flatMap((part): ToolCard[] => {
     if (!isToolPart(part) || part.state !== 'output-available') return [];
     const name = toolName(part);
     if (name === 'prepare_routine_run')
       return reviewedRun(part.output) ? [{ type: 'run', action: part.output }] : [];
+    if (name === 'prepare_enrollment')
+      return reviewedEnrollment(part.output) ? [{ type: 'enrollment', action: part.output }] : [];
     if (name !== 'prepare_build') return [];
     const output = part.output as (Partial<BuildResult> & { ok?: boolean }) | null | undefined;
     if (
@@ -92,9 +130,11 @@ export function ToolResultCards({
           chatId={chatId}
           historical={latest[card.feature] !== card.draftId}
         />
-      ) : !answering ? (
+      ) : answering ? null : card.type === 'enrollment' ? (
+        <EnrollmentStartCard action={card.action} />
+      ) : (
         <ManualRunCard action={card.action} />
-      ) : null}
+      )}
     </Suspense>
   ));
 }

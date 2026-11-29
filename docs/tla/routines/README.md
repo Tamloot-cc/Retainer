@@ -481,3 +481,79 @@ though the comment on `cancelRunTasks` (`tasks.ts:369`) still lists
 not count as failures (they are not `failed`); retries of an old version
 survive an approval (§5.3); workspace deletion parks runs rather than
 failing them.
+
+## Enrollment lifecycle
+
+[RoutineEnrollment.tla](RoutineEnrollment.tla) models two enrollment IDs
+competing for the same routine and record, two queue slots, and one routine.
+It keeps enrollment status, next wake reason, open question, consecutive
+misses, and the run's stage, captured wake and committed ending. Lifecycle
+transactions serialize on the routine, so their committed changes are
+modeled as one transition. The separate lock model interleaves the lock
+requests themselves for a record writer, claim, and agent task. A claim
+releases its locks when a record is already locked by a writer. Enrollment
+CRM effects do their record writes tentatively before taking the routine,
+enrollment and run locks. A failed fence or a replay rolls the writes back.
+Event matching commits one bounded page at a time.
+
+Run the lifecycle and lock models with:
+
+```sh
+scripts/tlc.sh docs/tla/routines/RoutineEnrollment.tla
+scripts/tlc.sh docs/tla/routines/RoutineEnrollment.tla -config RoutineEnrollmentLocks.cfg
+```
+
+The normal configurations verify one live enrollment per record, one
+unfinished run, a pending or running turn for active enrollments and
+questions, no work for stuck enrollments, no new work after a terminal
+state, and no wait cycle in the modeled lock paths. The five
+`Enrollment-*.cfg` configurations remove one guard apiece. TLC rejects
+each mutant for the expected invariant.
+
+### Transitions in the implementation
+
+| Guard and transition | Other changes in the same transaction | First locks |
+| --- | --- | --- |
+| [Start](../../../packages/server/src/routines/enrollments.ts#L243) inserts an active row for an eligible record with no live enrollment | Saves reviewed input, limits, starter, feed position and start wake-up. Saves the idempotent response. | Records in ID order, then routine |
+| [Pass](../../../packages/server/src/routines/enrollments.ts#L396) queues a due wake-up on an active routine with an available run slot | Pins the version. Leaves the wake-up on the enrollment. | Routine, enrollments |
+| [Event match](../../../packages/server/src/routines/matcher.ts#L228) sees an active or asking enrollment and a listed linked event newer than its start | Merges the new wake-up. Advances the routine's cursor. | Routine, enrollment |
+| [Answer](../../../packages/server/src/routines/enrollments.ts#L353) sees an open question on an asking enrollment | Closes the request with the answer and its actor. Returns the enrollment to active and merges an answer wake-up. | Routine, enrollment |
+| [Claim](../../../packages/server/src/worker/routines.ts#L330) starts an unclaimed run on an active or asking enrollment | Increments the count, captures the enrollment and wake-up, and clears the wake-up. Replays use the same snapshot. | Routine, enrollment, run. Record lookup uses SKIP LOCKED. |
+| [Ending](../../../packages/server/src/routines/enrollment-effects.ts#L46) admits the first `wake`, `ask` or `finish` effect | Sets the timer, replaces the question, or closes the enrollment. Commits the effect, run ending, log and miss reset together. | Routine, enrollment, run |
+| [Settlement](../../../packages/server/src/routine-runtime/enrollments.ts#L132) sees a terminal run that has not already settled | Clears the snapshot. Restores a paused turn or records the miss and its fallback. A second miss closes the question and marks it stuck. | Routine, enrollment, run |
+| [Pause and archive](../../../packages/server/src/routine-runtime/enrollment-lifecycle.ts#L6) end unfinished runs | Pause restores the wake and run slot of a started run with no committed ending. Archive stops live enrollments. Both fence runs and cancel waiting tasks. | Routine, enrollments, runs, tasks |
+| [Approval](../../../packages/server/src/routines/service.ts#L702) discards unstarted runs | Preserves pending wake-ups and copied limits. An incompatible trigger or object is refused while any enrollment is live. | Routine, enrollments with queued runs, runs |
+| [Stop](../../../packages/server/src/routines/enrollments.ts#L339), [record deletion](../../../packages/server/src/routine-runtime/enrollment-lifecycle.ts#L33) and [expiry](../../../packages/server/src/routines/enrollments.ts#L396) close live rows | Clear wake-ups and questions. Fence runs and cancel tasks. | Record when deleting, routine, enrollment, run, task |
+| [Merge](../../../packages/server/src/routine-runtime/enrollment-lifecycle.ts#L47) moves the record | Moves the enrollment and question. On a live conflict, stops and fences the source enrollment first. | Both records, routines in ID order, enrollments, runs, tasks |
+| [Agent task completion](../../../packages/server/src/agent-runtime/tasks.ts#L265) resumes a waiting run | Queues the same run with the captured wake-up and keeps later wake-ups on the enrollment. | Routine, enrollment, run, session, turn, task |
+
+### Enrollment case matrix
+
+Code references in the transition table cover the named operations below.
+A finished, stopped, or expired row is terminal. A stuck row still
+counts toward the live limit.
+
+| Event | Active | Asking | Stuck | Terminal |
+| --- | --- | --- | --- | --- |
+| Start same record | Refused | Refused | Refused | New row |
+| Due timer | Claim a timer run | Claim a timer run with the question | No wake | No wake |
+| Listed event | Merge event wake | Merge event wake | Ignore | Ignore |
+| Answer | `not_open` | Close question and merge answer wake | `not_open` | `not_open` |
+| Run calls wake | Keep active with next wake | Keep question and next wake | No run | No run |
+| Run asks | Open question | Replace question | No run | No run |
+| Run finishes | Finished | Finished and close question | No run | No run |
+| First missed ending | Timer in 24 hours | Timer in 24 hours with question | No run | No run |
+| Second consecutive miss | Stuck | Stuck and close question | No run | No run |
+| Run limit | Expired | Expired and close question | No run | No change |
+| Time limit | Expired and fence | Expired, close question and fence | Expired | No change |
+| Stop | Stopped and fence | Stopped, close question and fence | Stopped | No change |
+| Pause or resume | Keep or restore wake | Keep question and wake | No change | No change |
+| Archive | Stopped and fence | Stopped, close question and fence | Stopped | No change |
+| Compatible approval | Keep wake or started run | Keep question and wake or started run | No change | No change |
+| Incompatible approval | Refused | Refused | Refused | Allowed when no other enrollment is live |
+| Merge | Move or stop on live conflict | Move or stop on live conflict | Move or stop on live conflict | Move |
+| Record delete | Stopped and fence | Stopped, close question and fence | Stopped | No change |
+
+The model abstracts wake times and version IDs. The Postgres tests exercise
+time clamps, approval races, two starts, event and answer races with claim,
+both start/merge orders, stopping and moving runs, and waiting task replay.

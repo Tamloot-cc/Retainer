@@ -332,6 +332,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_extension_installation_workspace: 'retainer_control',
     retainer_retire_extension_secrets: RUNTIME_ROLE,
     retainer_routine_changes_due: 'retainer_executor',
+    retainer_routine_enrollments_due: 'retainer_executor',
     retainer_routine_retention_due: 'retainer_executor',
     retainer_routine_runs_due: 'retainer_executor',
     retainer_routine_schedules_due: 'retainer_executor',

@@ -16,7 +16,7 @@ export async function moveRoutineRecord(tx: Tx, workspace: string, from: string,
     on conflict do nothing`;
   await tx`delete from routine_firings where workspace_id=${workspace} and record_id=${from}`;
   await tx`update routine_runs f set status='discarded',code='merged',finished_at=clock_timestamp(),updated_at=clock_timestamp()
-    where f.workspace_id=${workspace} and f.record_id=${from} and f.mode='run'
+    where f.workspace_id=${workspace} and f.record_id=${from} and f.mode='run' and f.enrollment_id is null
       and f.status in ('queued','held') and f.attempt=0
       and exists(select 1 from routine_runs s where s.workspace_id=${workspace} and s.routine_id=f.routine_id
         and s.version_id=f.version_id and s.record_id=${to} and s.mode='run'

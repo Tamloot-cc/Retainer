@@ -338,11 +338,26 @@ export type MergeSuggestionDecision = {
   id: string;
   status: 'dismissed';
 };
-export type ReviewCollection = 'pendingAssertions' | 'unresolvedParticipants' | 'mergeSuggestions';
+export type AgentQuestion = {
+  id: string;
+  enrollmentId: string;
+  routine: { id: string; name: string };
+  record: { id: string; label: string | null };
+  startedBy: Actor;
+  question: string;
+  options: string[];
+  createdAt: string;
+};
+export type ReviewCollection =
+  | 'pendingAssertions'
+  | 'unresolvedParticipants'
+  | 'mergeSuggestions'
+  | 'agentQuestions';
 export type ReviewQueue = {
   pendingAssertions: AssertionView[];
   unresolvedParticipants: UnresolvedParticipant[];
   mergeSuggestions: MergeSuggestion[];
+  agentQuestions: AgentQuestion[];
   totals: Record<ReviewCollection, number>;
   nextCursors: Record<ReviewCollection, string | null>;
 };

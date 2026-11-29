@@ -343,6 +343,7 @@ const reviewCollection = z.enum([
   'pendingAssertions',
   'unresolvedParticipants',
   'mergeSuggestions',
+  'agentQuestions',
 ]);
 const linkedRecord = z.object({
   id,
@@ -688,6 +689,18 @@ const responses = {
       pendingAssertions: z.array(assertion),
       unresolvedParticipants: z.array(unresolvedParticipant),
       mergeSuggestions: z.array(mergeSuggestion),
+      agentQuestions: z.array(
+        z.object({
+          id,
+          enrollmentId: id,
+          routine: z.object({ id, name: text }),
+          record: z.object({ id, label: text.nullable() }),
+          startedBy: actorSchema,
+          question: text,
+          options: z.array(text),
+          createdAt: timestamp,
+        }),
+      ),
       totals: z.record(reviewCollection, z.int()),
       nextCursors: z.record(reviewCollection, text.nullable()),
     }),

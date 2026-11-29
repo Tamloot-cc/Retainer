@@ -8,6 +8,7 @@ import { test as base, expect } from '@playwright/test';
 import { createAgentApp } from '@retainer/agent/runtime';
 import { recordButtonInputSchema } from '@retainer/extension';
 import { ENRICHMENT, ENRICHMENT_BINDINGS } from '@retainer/runner/enrichment-contract';
+import { executeRoutine } from '@retainer/runner/routine';
 import { tamlootManifest } from '@retainer/runner/tamloot-contract';
 import { generateKeyPair } from 'jose';
 import postgres from 'postgres';
@@ -22,6 +23,7 @@ import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { parseOAuthClients } from '../src/extensions/oauth-clients.js';
 import { createFileServer, LocalFileStorage } from '../src/file-storage/local.js';
 import { consolidateWorkspace } from '../src/worker/consolidate.js';
+import { RoutineExecutor } from '../src/worker/routines.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import {
   extensionFixture as manifestFixture,
@@ -340,6 +342,7 @@ export const test = base.extend<
       restrictReads: (active: boolean) => void;
       createLegacyChat: (key: string) => Promise<string>;
       passRoutineCheck: (jobId: string) => Promise<void>;
+      runRoutines: () => Promise<{ executed: number }>;
       finishRoutinePreview: (previewId: string) => Promise<void>;
       request: (path: string, body?: unknown, key?: string, method?: string) => Promise<any>;
       /** Runs the consolidator once, which suggests merges. */
@@ -1029,9 +1032,27 @@ export const test = base.extend<
           await owner`update agent_sessions set tools = (
             select jsonb_agg(tool order by position)
             from jsonb_array_elements(tools) with ordinality as pinned(tool, position)
-            where tool->>'name' not in ('prepare_build', 'get_build_status', 'list_dashboards', 'get_dashboard', 'prepare_routine_run')
+            where tool->>'name' not in ('prepare_build', 'get_build_status', 'list_dashboards', 'get_dashboard', 'prepare_routine_run', 'prepare_enrollment', 'list_enrollments', 'get_enrollment')
           ) where id = ${id}`;
           return id;
+        },
+        runRoutines: async () => {
+          if (!runTokens || !routineFixture) throw new Error('Enable the routine fixture first');
+          const discovery = createSql(dbUrl.toString(), { role: 'retainer_executor', max: 1 });
+          try {
+            return await new RoutineExecutor({
+              sql,
+              discoverySql: discovery,
+              tokens: runTokens,
+              driver: { invoke: (_executable, input, signal) => executeRoutine(input, signal) },
+              executable: { releaseDigest: 'a'.repeat(64) } as never,
+              apiOrigin: url,
+              owner: 'browser-enrollments',
+              config: { modelAvailable: false, ...(catalog ? { catalog: catalog.runtime } : {}) },
+            }).tick();
+          } finally {
+            await discovery.end();
+          }
         },
         passRoutineCheck: async (jobId) => {
           await owner`update routine_runs set status = 'succeeded', finished_at = clock_timestamp(),

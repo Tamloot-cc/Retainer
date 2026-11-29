@@ -1,7 +1,7 @@
 # Routine enrollments: spec
 
-Status: **proposal**, 2026-11-29. Not accepted and not built. This is a
-first version: the aim is something that works end to end. Permissions,
+Status: **v1 implementation**, 2026-11-29. This version covers the
+end-to-end enrollment workflow. Permissions,
 privacy and security are covered only as far as that needs; §14 lists what
 is left for the second version.
 
@@ -16,7 +16,7 @@ Builds on [routines.md](routines.md) (the routine, its runs and effects),
 [routines-in-chat.md](routines-in-chat.md) (building a routine and running
 one from the chat), [agent.md](agent.md) (the workspace agent and its
 tasks) and [extensions-tools.md](extensions-tools.md) (the tools a routine
-calls). If accepted this spec amends:
+calls). This spec amends:
 
 - `routines.md` §4.2 (a fourth trigger kind, `enrollment`), §4.4 (`main`
   also gets `enrollment`), §4.6 (new limits), §6.6 (new tables), §7 ("a
@@ -403,8 +403,9 @@ run comes after the resume.
   where another run would be held, it is discarded. A run discarded
   before its claim took nothing, so the wake-up is still there. A run a
   pause stops after its claim gives its wake-up back, with its reason and
-  what it carried. Neither is a miss (§4.3). After the resume a fresh run
-  takes the turn again, on the active version (§13 has the cost).
+  what it carried. Neither is a miss (§4.3). The interrupted turn returns
+  its run slot, and any admitted tool calls still count. After resume a
+  fresh run takes the turn again, on the active version (§13 has the cost).
 - **One step settles.** A run can end in the executor, inside an effect
   (`diverged`), in agent maintenance (a waiting run that expired), at the
   claim, or by a pause, an approval, an archive or a Stop. Each calls the

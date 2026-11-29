@@ -114,8 +114,8 @@ error the same way.
 
 List routes take `limit` and `cursor` and return `nextCursor`, which is `null`
 on the last page. `GET /v1/review` pages each collection separately with
-`pendingAssertionsCursor`, `unresolvedParticipantsCursor` and
-`mergeSuggestionsCursor`, and returns `nextCursors` and `totals` for each.
+`pendingAssertionsCursor`, `unresolvedParticipantsCursor`,
+`mergeSuggestionsCursor`, and `agentQuestionsCursor`, and returns `nextCursors` and `totals` for each.
 `GET /v1/events/:id/claims` does the same for assertions and facts with
 `assertionsCursor` and `factsCursor`.
 
@@ -195,7 +195,7 @@ The [generated API reference](api/index.mdx) has request and response schemas an
 | `GET /v1/events/:id/claims`                         | `read`           | Assertions and facts citing an event; `?own=false` omits its own     |
 | `GET /v1/events/:id/content`                        | `read`           | An event's full text, or its thread's, five parts a page (`?after=`) |
 | `POST /v1/search`                                   | `read`           | Keyword search across records, events and facts                      |
-| `GET /v1/review`                                    | `read`           | Pending values, merge suggestions, unresolved participants           |
+| `GET /v1/review`                                    | `read`           | Pending values, merge suggestions, unresolved participants, agent questions           |
 | `GET /v1/assertions/:id`                            | `read`           | One assertion with its review state                                  |
 | `POST /v1/assertions/:id/accept` · `/reject`        | `write`, user    | Decide a pending value                                               |
 | `POST /v1/review/merges/:id/merge`                   | `write`, user    | Accept a merge suggestion and choose the surviving record            |
@@ -484,3 +484,31 @@ on the Routines page.
 version under the routine lock and returns `409 routine_version_changed`
 if the active version changed. A retry with the same key and parameters
 returns the original run IDs for 24 hours.
+
+
+### Routine enrollments
+
+| Route | Access | Result |
+| --- | --- | --- |
+| `POST /v1/routines/:id/enrollments` | `write`, person | Starts one enrollment per record and returns `202 { enrollments: [id, ...] }` |
+| `GET /v1/routines/:id/enrollments` | `read` | Lists a routine's enrollments |
+| `GET /v1/enrollments?record=<id>` | `read` | Lists a record's enrollments |
+| `GET /v1/enrollments/:id` | `read` | Returns one enrollment with its run log |
+| `POST /v1/enrollments/:id/stop` | `write`, person | Stops a live enrollment and returns its updated detail |
+| `POST /v1/review/requests/:id/answer` | `write`, person | Answers an open agent question |
+
+To start, send 1–20 `recordIds` and an `input` JSON object matching the
+routine's approved schema. Send the card's `expectedVersionId` in the body
+and its action ID in the `Idempotency-Key` header. Start checks the entire
+batch before creating enrollments. A changed version returns
+`routine_version_changed`. A record with a live enrollment returns
+`already_enrolled`. Retainer replays the original response for the same
+person, key, and parameters within 24 hours.
+
+`GET /v1/review` returns open items in `agentQuestions`, with a total and
+cursor for that collection. Answer with `text`, one listed `option`, or
+both. Retainer records the answer's author from the credential. An answer
+to a closed question returns `not_open`.
+
+`POST /v1/routines/preview` accepts `sampleInput` for the first dry run of
+an enrollment. Its enrollment effects appear as reported calls.

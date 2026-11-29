@@ -1,5 +1,12 @@
-import type { RoutineProblem, RoutineRunView, RoutineVersionView } from '@retainer/shared';
+import {
+  type EnrollmentInput,
+  enrollmentInputSchema,
+  type RoutineProblem,
+  type RoutineRunView,
+  type RoutineVersionView,
+} from '@retainer/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useId, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import {
   Badge,
@@ -28,8 +35,25 @@ export function DryRunDialog({
   onClose: () => void;
 }) {
   const { session } = useWorkspace();
+  const enrollment = version.manifest.when.kind === 'enrollment';
+  const [sample, setSample] = useState('{}');
+  const sampleId = useId();
   const start = useMutation({
-    mutationFn: () => api.previewRoutine({ manifest: version.manifest, code: version.code }),
+    mutationFn: () => {
+      let sampleInput: EnrollmentInput | undefined;
+      if (enrollment) {
+        try {
+          sampleInput = enrollmentInputSchema.parse(JSON.parse(sample));
+        } catch {
+          throw new Error('Enter a valid JSON object for the sample input.');
+        }
+      }
+      return api.previewRoutine({
+        manifest: version.manifest,
+        code: version.code,
+        ...(sampleInput ? { sampleInput } : {}),
+      });
+    },
   });
   const previewId = start.data?.previewId ?? null;
   const preview = useQuery({
@@ -57,6 +81,20 @@ export function DryRunDialog({
               workspace’s daily model calls.
             </li>
           </ul>
+          {enrollment && (
+            <div className="space-y-1">
+              <label htmlFor={sampleId} className="block text-sm font-medium">
+                Sample enrollment input (JSON)
+              </label>
+              <textarea
+                id={sampleId}
+                rows={5}
+                value={sample}
+                onChange={(event) => setSample(event.target.value)}
+                className="w-full rounded-md border border-border bg-background p-2 font-mono text-sm"
+              />
+            </div>
+          )}
           {start.error ? <Notice error>{errorText(start.error, 'start a dry run')}</Notice> : null}
           <Row>
             <Button variant="primary" onClick={() => start.mutate()}>

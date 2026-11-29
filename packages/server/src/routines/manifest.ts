@@ -1,4 +1,5 @@
 import {
+  checkInputSchema,
   isReservedRoutineName,
   ROUTINE_LIMITS,
   type RoutineFilter,
@@ -90,7 +91,12 @@ export function manifestResolves(tx: Tx, schema: CompiledSchema, manifest: Routi
   if (when.kind === 'record' && when.fields?.some((key) => !active(key))) return false;
   if (when.kind === 'schedule' && when.filter && !filterResolves(tx, object, when.filter))
     return false;
-  if (manifest.if && !filterResolves(tx, object, manifest.if)) return false;
+  if (when.kind === 'enrollment' && when.events?.some((id) => !objectFor(schema, id)?.isEvent))
+    return false;
+  // Enrollment conditions govern admission only. Existing enrollments keep running if
+  // a field used only in the condition goes away, while checkStart reports it.
+  if (when.kind !== 'enrollment' && manifest.if && !filterResolves(tx, object, manifest.if))
+    return false;
   if (manifest.expiry && !active(manifest.expiry.field)) return false;
   return true;
 }
@@ -103,7 +109,8 @@ export function contextTypeFor(schema: CompiledSchema, manifest: RoutineManifest
       ? when.object
       : undefined;
   const object = ref ? objectFor(schema, ref) : undefined;
-  return object ? `RoutineContext<${JSON.stringify(object.name)}>` : 'RoutineContext';
+  const context = manifest?.when?.kind === 'enrollment' ? 'EnrollmentContext' : 'RoutineContext';
+  return object ? `${context}<${JSON.stringify(object.name)}>` : context;
 }
 
 export type CheckedManifest = { manifest: RoutineManifest; problems: RoutineProblem[] };
@@ -157,6 +164,29 @@ export function checkManifest(
         problem('when.fields', 'invalid_trigger', 'watched fields need "updated" in on');
     }
   }
+  if (when.kind === 'enrollment' && when.input) {
+    try {
+      checkInputSchema(when.input);
+    } catch (error) {
+      problem(
+        'when.input',
+        'invalid_input_schema',
+        error instanceof Error ? error.message : 'invalid input schema',
+      );
+    }
+  }
+  if (when.kind === 'enrollment' && when.events) {
+    when.events = [
+      ...new Set(
+        when.events.map((ref) => {
+          const event = objectFor(schema, ref);
+          if (!event?.isEvent)
+            problem('when.events', 'invalid_trigger', `"${ref}" is not an event type`);
+          return event?.state.universalId ?? ref;
+        }),
+      ),
+    ];
+  }
   if (when.kind === 'schedule') {
     const cron = cronProblem(when.cron);
     if (cron) problem('when.cron', 'over_limit', cron);
@@ -187,11 +217,11 @@ export function checkManifest(
     if (!tool) problem('uses.tools', 'no_tool', `no installed extension offers the tool "${name}"`);
     else if (tool.status === 'conflict')
       problem('uses.tools', 'no_tool', `two installed extensions offer "${name}"`);
-    else if (tool.connection === 'member' && when.kind !== 'manual')
+    else if (tool.connection === 'member' && when.kind !== 'manual' && when.kind !== 'enrollment')
       problem(
         'uses.tools',
         'member_account',
-        `"${name}" acts from a member's own account, so only a button that member presses can call it`,
+        `"${name}" acts from a member's own account, so a person must start the run or enrollment`,
       );
   }
   manifest.uses.tools = [...new Set(manifest.uses.tools)].sort();

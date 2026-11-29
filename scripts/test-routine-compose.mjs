@@ -209,6 +209,71 @@ try {
   assert.equal(run.status, 'succeeded', JSON.stringify(run));
   const record = await admin.record(acme);
   assert.equal(record.fields.tier, 'gold');
+  const enrollmentSource = {
+    manifest: {
+      when: { kind: 'enrollment', object: 'company' },
+      uses: { tools: [], model: false },
+    },
+    code: `export async function main({ enrollment, trigger }: EnrollmentContext<'company'>) {
+      if (trigger.reason === 'start') {
+        return enrollment.ask({ question: 'Close this follow-up?', options: ['Yes'] });
+      }
+      return enrollment.finish({ outcome: trigger.answer?.text ?? 'No answer' });
+    }`,
+  };
+  let enrollmentCheck = await agent.validateRoutine(enrollmentSource, 0);
+  for (let attempt = 0; attempt < 600 && enrollmentCheck.valid === null; attempt++) {
+    await delay(100);
+    enrollmentCheck = await agent.routineJob(enrollmentCheck.jobId);
+  }
+  assert.equal(enrollmentCheck.valid, true, JSON.stringify(enrollmentCheck));
+  const enrollmentRoutine = await agent.proposeRoutine({
+    ...enrollmentSource,
+    name: 'Company follow-up',
+    description: 'Follow up once the account owner answers.',
+    summary: 'Asks the owner and records their decision.',
+    report: { verdict: 'full', gaps: [] },
+  });
+  await admin.decideRoutineVersion(
+    enrollmentRoutine.routineId,
+    enrollmentRoutine.versionId,
+    'approve',
+  );
+  const { enrollments } = await admin.startEnrollment(
+    enrollmentRoutine.routineId,
+    {
+      recordIds: [acme],
+      input: {},
+      expectedVersionId: enrollmentRoutine.versionId,
+    },
+    randomUUID(),
+  );
+  let request;
+  for (let attempt = 0; attempt < 600; attempt++) {
+    request = (await admin.review()).agentQuestions.find(
+      (item) => item.enrollmentId === enrollments[0],
+    );
+    if (request) break;
+    await delay(100);
+  }
+  assert(request, 'enrollment did not reach the Review inbox');
+  await admin.answerAgentQuestion(request.id, { option: 'Yes' });
+  let enrollment;
+  for (let attempt = 0; attempt < 600; attempt++) {
+    enrollment = await admin.enrollment(enrollments[0]);
+    if (enrollment.status === 'finished') break;
+    await delay(100);
+  }
+  assert.equal(enrollment.status, 'finished', JSON.stringify(enrollment));
+  assert.equal(enrollment.outcome, 'Yes');
+  assert.deepEqual(
+    enrollment.log.map(({ reason, ended }) => ({ reason, ended })),
+    [
+      { reason: 'start', ended: 'ask' },
+      { reason: 'answer', ended: 'finish' },
+    ],
+  );
+
   // Every run network held the API and the runner, never the egress proxy.
   const api = (await docker('inspect', '-f', '{{.Id}}', `${project}-api`)).trim(),
     egress = (await docker('inspect', '-f', '{{.Id}}', `${project}-egress`)).trim();
@@ -233,6 +298,7 @@ try {
       approval: true,
       routineWrite: true,
       manualVersionAndRetry: true,
+      enrollmentStartAndAnswer: true,
       closedNetworks: networks.size,
       egressProxyAttached: false,
     }),

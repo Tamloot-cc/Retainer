@@ -3,6 +3,7 @@ import { SYSTEM_LIFECYCLE_FUNCTION_ID } from './protocol.js';
 import { parseServerRange, satisfiesServerRange } from './semver.js';
 import { verifierHeaderAllowed } from './webhook.js';
 
+export type { InputSchema } from '@retainer/shared';
 export { nextOccurrence } from './cron.js';
 export {
   compareVersions,
@@ -11,7 +12,15 @@ export {
   satisfiesServerRange,
 } from './semver.js';
 
-import { type Actor, agentToolGroupSchema, FIELD_TYPES, isInverseRelation } from '@retainer/shared';
+import {
+  type Actor,
+  agentToolGroupSchema,
+  checkInputSchema,
+  FIELD_TYPES,
+  type InputSchema,
+  inputSchema,
+  isInverseRelation,
+} from '@retainer/shared';
 import { z } from 'zod';
 
 /** The icons a sidebar link may name; the web app draws each. */
@@ -132,29 +141,6 @@ const object = z.strictObject({
   labelField: name.optional(),
   fields: z.array(field).max(200),
 });
-// A deliberately small JSON Schema subset. No refs, arbitrary keywords or executable defaults.
-export type InputSchema = {
-  type: 'object' | 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'null';
-  description?: string;
-  properties?: Record<string, InputSchema>;
-  required?: string[];
-  additionalProperties?: false;
-  items?: InputSchema;
-  maxLength?: number;
-  maxItems?: number;
-};
-const inputSchema: z.ZodType<InputSchema> = z.lazy(() =>
-  z.strictObject({
-    type: z.enum(['object', 'string', 'number', 'integer', 'boolean', 'array', 'null']),
-    description: z.string().max(2000).optional(),
-    properties: z.record(name, inputSchema).optional(),
-    required: z.array(name).max(100).optional(),
-    additionalProperties: z.literal(false).optional(),
-    items: inputSchema.optional(),
-    maxLength: z.number().int().min(1).max(65536).optional(),
-    maxItems: z.number().int().min(1).max(1000).optional(),
-  }),
-);
 // `then` would make the routine SDK's tools object look like a promise.
 const toolName = z
   .string()
@@ -564,35 +550,9 @@ function bounded(value: unknown, depth = 0, seen = new Set<object>()): void {
     throw new Error('unsupported_manifest: JSON values required');
   }
 }
-function checkInput(schema: InputSchema): void {
-  if (
-    schema.type !== 'object' &&
-    (schema.properties || schema.required || schema.additionalProperties !== undefined)
-  )
-    throw new Error('unsupported_manifest: object keywords require object type');
-  if (schema.type === 'object') {
-    if (schema.additionalProperties !== false)
-      throw new Error('unsupported_manifest: object inputs must reject additional properties');
-    if (
-      new Set(schema.required).size !== (schema.required?.length ?? 0) ||
-      schema.required?.some((key) => !Object.hasOwn(schema.properties ?? {}, key))
-    )
-      throw new Error('unsupported_manifest: required properties must exist and be unique');
-    for (const property of Object.values(schema.properties ?? {})) checkInput(property);
-  }
-  if (schema.type === 'array') {
-    if (!schema.items || !schema.maxItems)
-      throw new Error('unsupported_manifest: arrays need bounded items');
-    checkInput(schema.items);
-  } else if (schema.items || schema.maxItems !== undefined) {
-    throw new Error('unsupported_manifest: array keywords require array type');
-  }
-  if (schema.maxLength !== undefined && schema.type !== 'string')
-    throw new Error('unsupported_manifest: maxLength requires string type');
-}
 function checkFunction(fn: z.infer<typeof functionSchema>) {
-  checkInput(fn.inputSchema);
-  if (fn.trigger.kind === 'tool') checkInput(fn.trigger.outputSchema);
+  checkInputSchema(fn.inputSchema);
+  if (fn.trigger.kind === 'tool') checkInputSchema(fn.trigger.outputSchema);
   if (fn.trigger.kind === 'change') {
     const input = fn.inputSchema;
     if (

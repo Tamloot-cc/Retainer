@@ -139,7 +139,15 @@ try {
   const routine = await import('./routine.mjs');
   routineLoaded = true;
   if (typeof routine.main !== 'function') throw new Error('the routine does not export main');
-  const result = await routine.main({ retainer, record: context.record, run: context.run, trigger: context.trigger });
+  const enrollment = context.enrollment && Object.freeze({
+    ...context.enrollment,
+    save: (state) => effect('enrollment.save', { state }),
+    note: (text) => effect('enrollment.note', { text }),
+    wake: (input) => effect('enrollment.wake', input),
+    ask: (input) => effect('enrollment.ask', input),
+    finish: (input) => effect('enrollment.finish', input),
+  });
+  const result = await routine.main({ retainer, record: context.record, run: context.run, trigger: context.trigger, ...(enrollment && { enrollment }) });
   send({ kind: 'done', result: result === undefined ? null : result });
 } catch (error) {
   fail(error);

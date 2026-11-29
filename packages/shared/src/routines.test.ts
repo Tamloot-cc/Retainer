@@ -150,3 +150,44 @@ describe('describeCron', () => {
     expect(describeCron('0 */8 * * *')).toBe('every 8 hours, at 0 minutes past');
   });
 });
+
+describe('enrollment manifests', () => {
+  const manifest = {
+    when: { kind: 'enrollment', object: 'deal', events: ['meeting'] },
+    uses: { tools: ['send_email'], model: false },
+  };
+
+  it('shows enrollment limits, member accounts and linked events in approval facts', () => {
+    const parsed = routineManifestSchema.parse({
+      ...manifest,
+      if: { f_stage: { eq: 'won' } },
+      limits: { tools: { send_email: { max: 6, gapHours: 24 } } },
+    });
+    const facts = routineFacts(parsed, names);
+    expect(routineFactsStart(parsed, facts)?.map(({ kind }) => kind)).toEqual([
+      'Trigger',
+      'Condition',
+    ]);
+    expect(facts).toEqual(
+      expect.arrayContaining([
+        'Linked events can wake it: meeting.',
+        'Each enrollment runs at most 50 times over 30 days.',
+        'Calls "send_email" at most 6 times per enrollment.',
+        'Waits at least 24 hours between calls to "send_email".',
+      ]),
+    );
+  });
+
+  it('refuses manual flags and limits that cannot be enforced', () => {
+    for (const invalid of [
+      { when: { ...manifest.when, oncePerRecord: true } },
+      { expiry: { field: 'f_close' } },
+      { limits: { runs: 201 } },
+      { limits: { days: 366 } },
+      { limits: { tools: { unlisted: { max: 1 } } } },
+      { when: { ...manifest.when, input: { type: 'string' } } },
+      { when: { kind: 'manual', object: 'deal' }, limits: { runs: 1 } },
+    ])
+      expect(routineManifestSchema.safeParse({ ...manifest, ...invalid }).success).toBe(false);
+  });
+});
