@@ -171,7 +171,24 @@ export type FeatureBuildReceipt = {
   revision?: string;
   keptAt: string;
 };
-export type FeatureBuildProblem = { path?: string; statement?: string; message: string };
+export type FeatureBuildProblem = {
+  path?: string;
+  statement?: string;
+  part?: string;
+  at?: string;
+  message: string;
+};
+export type PreparedRoutineRun = {
+  actionId: string;
+  expiresAt: string;
+  routineId: string;
+  versionId: string;
+  versionNumber: number;
+  name: string;
+  summary: string;
+  records: { id: string; label: string | null }[];
+};
+
 export type FeatureBuildReview = {
   feature: FeatureBuildKind;
   draftId: string;
@@ -184,6 +201,16 @@ export type FeatureBuildReview = {
   problems?: FeatureBuildProblem[];
   warnings?: FeatureBuildProblem[];
   program?: string;
+  routine?: {
+    sourceId: string;
+    name: string;
+    description: string;
+    summary: string;
+    report: RoutineReport;
+    flow?: RoutineFlowStep[];
+    previewId?: string | null;
+    checked: RoutineDraft;
+  };
   view?: {
     preview: SavedView;
     count?: number;
@@ -1563,10 +1590,20 @@ export class RetainerClient {
       {},
     );
   }
-  runRoutine(id: string, recordIds: string[]) {
-    return this.post<{ runs: string[] }>(`/v1/routines/${encodeURIComponent(id)}/run`, {
-      recordIds,
-    });
+  runRoutine(
+    id: string,
+    recordIds: string[],
+    reviewed?: { expectedVersionId: string; actionId: string },
+  ) {
+    return this.post<{ runs: string[] }>(
+      `/v1/routines/${encodeURIComponent(id)}/run`,
+      {
+        recordIds,
+        expectedVersionId: reviewed?.expectedVersionId,
+      },
+      undefined,
+      reviewed?.actionId,
+    );
   }
   routineButtons(object: string, signal?: AbortSignal) {
     return this.get<{ buttons: RoutineButton[] }>('/v1/routines/buttons', { object }, signal);

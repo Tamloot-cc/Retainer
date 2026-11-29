@@ -257,6 +257,11 @@ export function deleteDashboard(sql: Sql, caller: Caller, id: string) {
 }
 
 export async function checkDashboard(sql: Sql, caller: Caller, program: string) {
+  const { blocking: _blocking, ...checked } = await checkDashboardForBuild(sql, caller, program);
+  return checked;
+}
+
+export async function checkDashboardForBuild(sql: Sql, caller: Caller, program: string) {
   const {
     issues: problems,
     queries,
@@ -267,9 +272,10 @@ export async function checkDashboard(sql: Sql, caller: Caller, program: string) 
     return { ...translateDashboard(tx, program, schema, 'store'), schema };
   });
   const checked: { statement: string; rows: number }[] = [];
-  if (problems.length) return { ok: false, problems, queries: checked };
+  if (problems.length) return { ok: false, problems, blocking: problems, queries: checked };
   const results = new Map<string, unknown>();
   const recordReads = new Map<string, DashboardRecordRead>();
+  const empty = new Set<string>();
   for (const query of queries) {
     const { statement } = query;
     try {
@@ -292,8 +298,10 @@ export async function checkDashboard(sql: Sql, caller: Caller, program: string) 
         );
         recordReads.set(statement, { args: query.args, truncated: page.nextCursor !== null });
         checked.push({ statement, rows: page.records.length });
-        if (!page.records.length)
+        if (!page.records.length) {
+          empty.add(statement);
           problems.push({ statement, message: 'The query returned no records' });
+        }
       } else {
         const { object, ...input } = query.args;
         const result = await aggregate(sql, caller, object, aggregateInputSchema.parse(input));
@@ -308,6 +316,12 @@ export async function checkDashboard(sql: Sql, caller: Caller, program: string) 
       problems.push({ statement, message });
     }
   }
-  if (parsed) problems.push(...checkDashboardMetrics(parsed, results, recordReads, schema));
-  return { ok: problems.length === 0, problems, queries: checked };
+  const metrics = parsed ? checkDashboardMetrics(parsed, results, recordReads, schema) : [];
+  problems.push(...metrics);
+  // Missing example rows and temporary read failures cannot establish that
+  // a metric is malformed. Check metrics with usable inputs before preparing.
+  for (const statement of empty) results.delete(statement);
+  const blocking =
+    parsed && empty.size ? checkDashboardMetrics(parsed, results, recordReads, schema) : metrics;
+  return { ok: problems.length === 0, problems, blocking, queries: checked };
 }

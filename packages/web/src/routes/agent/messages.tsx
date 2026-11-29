@@ -1,3 +1,4 @@
+import type { FeatureBuildKind } from '@retainer/sdk';
 import {
   ArrowUpRight,
   BookOpen,
@@ -64,7 +65,7 @@ import {
   turnEnd,
   webResults,
 } from './model.js';
-import { type BuildResult, ToolResultCards, toolCards } from './tool-results.js';
+import { type ToolCard, ToolResultCards, toolCards } from './tool-results.js';
 
 const EMPTY_BLOCK_HISTORY: BlockHistory = {};
 
@@ -536,8 +537,8 @@ const AgentMessage = memo(function AgentMessage({
   latestBlockPart?: number | undefined;
   preparedBuilds: boolean;
   latestBlockOffset?: number | undefined;
-  cards?: BuildResult[] | undefined;
-  latestCards: Partial<Record<BuildResult['feature'], string>>;
+  cards?: ToolCard[] | undefined;
+  latestCards: Partial<Record<FeatureBuildKind, string>>;
   answering: boolean;
   last: boolean;
   actions: boolean;
@@ -561,7 +562,7 @@ const AgentMessage = memo(function AgentMessage({
         hasMark={Boolean(mood)}
       />
       {chatId && cards?.length ? (
-        <ToolResultCards cards={cards} latest={latestCards} chatId={chatId} />
+        <ToolResultCards cards={cards} latest={latestCards} chatId={chatId} answering={answering} />
       ) : null}
       {actions && !answering && (answer || onRetry) ? (
         <MessageFooter pinned={last}>
@@ -629,13 +630,13 @@ export function ChatMessages({
     });
   }, [messages]);
   const { cardsByMessage, latestCards } = useMemo(() => {
-    const latestCards: Partial<Record<BuildResult['feature'], string>> = {};
-    const cardsByMessage = new Map<string, BuildResult[]>();
+    const latestCards: Partial<Record<FeatureBuildKind, string>> = {};
+    const cardsByMessage = new Map<string, ToolCard[]>();
     for (const message of messages) {
       if (message.role !== 'assistant') continue;
       const cards = toolCards(message);
       if (cards.length) cardsByMessage.set(message.id, cards);
-      for (const card of cards) latestCards[card.feature] = card.draftId;
+      for (const card of cards) if (card.type === 'build') latestCards[card.feature] = card.draftId;
     }
     return { cardsByMessage, latestCards };
   }, [messages]);

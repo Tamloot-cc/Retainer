@@ -35,10 +35,11 @@ const environment = {
   // A key that reaches nothing: this test makes no model call.
   ANTHROPIC_API_KEY: 'sk-ant-compose-test',
 };
+// The agent can pass its own health check while the API is still migrating.
 const override = resolve(temporary, 'ports.yml');
 writeFileSync(
   override,
-  `services:\n  postgres:\n    ports: !override ["127.0.0.1:${pgPort}:5432"]\n  retainer:\n    image: retainer:agent-review\n    ports: !override ["127.0.0.1:${port}:8787"]\n  agent:\n    image: retainer:agent-review\n`,
+  `services:\n  postgres:\n    ports: !override ["127.0.0.1:${pgPort}:5432"]\n  retainer:\n    image: retainer:agent-review\n    ports: !override ["127.0.0.1:${port}:8787"]\n    healthcheck:\n      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]\n      interval: 5s\n      timeout: 3s\n      retries: 10\n  agent:\n    image: retainer:agent-review\n`,
   { mode: 0o600 },
 );
 const base = [

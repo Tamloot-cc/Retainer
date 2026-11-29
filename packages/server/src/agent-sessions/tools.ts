@@ -67,6 +67,7 @@ export async function pinnedTools(
     ...RETAINER_TOOL_NAMES,
     ...(routines ? RETAINER_ROUTINE_TOOL_NAMES : []),
     ...(web ? WEB_BUILD_TOOLS : []),
+    ...(web && routines ? ['prepare_routine_run'] : []),
   ]);
   const tools: PinnedTool[] = retainer.map((tool) => ({
     kind: 'retainer',

@@ -1,13 +1,12 @@
 # Building with agents in chat and over MCP
 
-Status: **proposed**, 2026-11-29. Companion to [chat-builds.md](chat-builds.md).
-This spec proposes one build contract for both surfaces. The chat spec describes
-the shipped experience. If adopted, this contract replaces its draft format,
-validation handoff, and save flow for new builds.
+Status: **implemented**, 2026-11-29. This contract covers new web chats
+and eligible MCP connections. [Chat builds](chat-builds.md) describes the
+earlier draft handoff for chats with their original pinned tools.
 
-### What this proposal supersedes
+### What this contract supersedes
 
-| Shipped spec | Proposed change |
+| Earlier spec | Current behavior |
 | --- | --- |
 | [Chat builds](chat-builds.md) §§2–5.1 and §6 (MCP) | Building starts in chat or over MCP. The shared service replaces feature-specific draft handoffs and keep calls. The **New** starters and suggestions in §5.2 carry forward. |
 | [Dashboards](dashboards.md) §§5.1–5.3, 6.3, 8.1 and 8.3 | The agent sends a complete program, edits identify a target and revision, and chat renders after preparation. Keep uses the dashboard's save validation. |

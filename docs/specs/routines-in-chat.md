@@ -1,5 +1,9 @@
 # Routines built in the chat: spec
 
+[Building with agents](feature-builds.md) defines the prepared-build flow
+for new Retainer web chats and MCP. The earlier chat flow below applies to
+chats pinned before that rollout where it describes draft handoffs.
+
 Status: **built**, 2026-11-28 (§12 says where the build differs). Proposed
 the same day and decided as recommended (§11). Written after Views shipped in the chat
 (#218), as [chat-builds.md](chat-builds.md) §5.1 planned. It applies the
@@ -222,7 +226,7 @@ there (§7).
 
 ### 3.4 Running a manual routine from chat
 
-Planned for the routine adapter rollout in
+Implemented with the routine adapter in
 [Building with agents §6](feature-builds.md#6-rollout-and-acceptance).
 The **Run routine** card shares the web chat's rendering of tool results.
 It starts an existing approved routine through the manual-run endpoint.

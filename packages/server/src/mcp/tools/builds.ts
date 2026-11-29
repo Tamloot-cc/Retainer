@@ -5,10 +5,12 @@ import {
   canBuild,
   FeatureBuilds,
   prepareBuildSchema,
+  prepareDashboardOrViewSchema,
 } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
 import { listDashboards, readDashboard } from '../../dashboards/service.js';
 import type { Sql } from '../../db/client.js';
+import type { Routines } from '../../routines/service.js';
 import { run } from '../shared.js';
 
 export function registerBuildTools(
@@ -18,29 +20,8 @@ export function registerBuildTools(
   surface: BuildSurface,
   accounts: boolean,
   publicOrigin?: string,
+  routines?: Routines,
 ) {
-  if (!canBuild(caller, surface, accounts)) return;
-  const builds = new FeatureBuilds(sql, accounts, publicOrigin);
-  server.registerTool(
-    'prepare_build',
-    {
-      description:
-        'Check and store a private review draft for a dashboard or view. First read the feature guide. For edits read the exact saved revision, and for refinements call get_build_status first. A person reviews and keeps the result in Retainer.',
-      inputSchema: prepareBuildSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    },
-    (input) => run(caller, 'read', () => builds.prepare(caller, surface, input)),
-  );
-  server.registerTool(
-    'get_build_status',
-    {
-      description:
-        'Check whether an earlier draft from this conversation or connection was kept. Read the kept instance before preparing an edit.',
-      inputSchema: z.strictObject({ draftId: z.uuid() }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    ({ draftId }) => run(caller, 'read', () => builds.status(caller, surface, draftId)),
-  );
   server.registerTool(
     'list_dashboards',
     {
@@ -60,5 +41,27 @@ export function registerBuildTools(
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     ({ id }) => run(caller, 'read', () => readDashboard(sql, caller, id, true)),
+  );
+  if (!canBuild(caller, surface, accounts)) return;
+  const builds = new FeatureBuilds(sql, accounts, publicOrigin, routines);
+  server.registerTool(
+    'prepare_build',
+    {
+      description: `Check and store a review draft for a dashboard, view${routines ? ', or routine' : ''}. First read the feature guide. For edits read the exact saved revision, and for refinements call get_build_status first. A person reviews and keeps the result in Retainer.`,
+      inputSchema: routines ? prepareBuildSchema : prepareDashboardOrViewSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    (input: z.infer<typeof prepareBuildSchema>) =>
+      run(caller, 'read', () => builds.prepare(caller, surface, input)),
+  );
+  server.registerTool(
+    'get_build_status',
+    {
+      description:
+        'Check whether an earlier draft from this conversation or connection was kept. Read the kept instance before preparing an edit.',
+      inputSchema: z.strictObject({ draftId: z.uuid() }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ draftId }) => run(caller, 'read', () => builds.status(caller, surface, draftId)),
   );
 }

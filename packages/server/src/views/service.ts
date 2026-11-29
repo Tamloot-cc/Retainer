@@ -1124,7 +1124,7 @@ export async function prepareViewBuild(
   const kind = input.kind ?? before?.kind;
   const name = input.name ?? before?.name;
   if (!kind || !name) throw invalidView('A view requires a name and layout');
-  const config = nextConfig(tx, object, before?.config ?? {}, kind, input);
+  const config = nextConfig(tx, object, named ? {} : (before?.config ?? {}), kind, input);
   delete config.issues;
   const definition: StoredViewBuild = {
     objectId: object.id,
@@ -1132,7 +1132,11 @@ export async function prepareViewBuild(
     config,
     name,
     description:
-      input.description === undefined ? (before?.description ?? null) : input.description,
+      input.description === undefined
+        ? named
+          ? null
+          : (before?.description ?? null)
+        : input.description,
   };
   const checked = await inspectViewBuild(tx, caller, schema, definition);
   if (!('count' in checked))

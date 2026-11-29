@@ -1,5 +1,9 @@
 # Dashboards: spec
 
+[Building with agents](feature-builds.md) defines the prepared-build flow
+for new Retainer web chats and MCP. The earlier chat flow below applies to
+chats pinned before that rollout where it describes draft handoffs.
+
 Status: **shipped** in #212, live on 2026-11-27. Proposed 2026-11-26. A
 local spike (branch `spike/dashboards`) proved the approach end to end
 (§11). Revised the same day after a look at

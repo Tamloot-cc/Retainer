@@ -1,4 +1,5 @@
 import { type BuildContext, RetainerApiError } from '@retainer/sdk';
+import type { RoutineDraft, RoutineFlowStep, RoutineReport } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo } from 'react';
@@ -138,10 +139,6 @@ export default function RoutineChatBlock({
   const canPropose = canMutate(session);
   const admin = canMutate(session, 'admin');
   const proposed = state?.kind === 'proposed' ? state.proposal : undefined;
-  const count = data ? countText(data.count) : null;
-  const runs = data?.preview?.available ? data.preview.runs : [];
-  const { age, cleared, newest } = previewAge(runs);
-  const lastRan = newest === undefined ? undefined : new Date(newest).toISOString();
   return (
     <DraftCard
       notice={
@@ -198,55 +195,7 @@ export default function RoutineChatBlock({
               the agent to check it again.
             </Notice>
           ) : null}
-          <section aria-label="Retainer's facts" className="flex flex-col gap-1">
-            <h4 className="text-xs font-medium">What it does, in Retainer’s words</h4>
-            {data.facts.length ? (
-              <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
-                {data.facts.map((fact) => (
-                  <li key={fact}>{fact}</li>
-                ))}
-              </ul>
-            ) : (
-              <Muted small>Retainer could not describe this draft.</Muted>
-            )}
-          </section>
-          <section aria-label="The agent's summary" className="flex flex-col gap-1">
-            <h4 className="text-xs font-medium">Written by the agent</h4>
-            <p className="text-sm">{fence.summary}</p>
-            <Report report={fence.report} />
-          </section>
-          {fence.flow && hasFlowStart(data) ? (
-            <div className="flex min-w-0 flex-col gap-2">
-              <h4 className="text-xs font-medium">Routine flow</h4>
-              <div className="rounded-lg border border-border p-2">
-                <FlowChart manifest={data.manifest} facts={data.facts} flow={fence.flow} />
-              </div>
-            </div>
-          ) : null}
-          <section aria-label="Dry run" className="flex flex-col gap-1">
-            <h4 className="text-xs font-medium">Dry run</h4>
-            {count ? <Muted small>{count}</Muted> : null}
-            {data.preview?.available && !cleared ? (
-              <>
-                {age > DAY && lastRan ? (
-                  <Muted small>
-                    It last ran <RelativeTime at={lastRan} />.
-                  </Muted>
-                ) : null}
-                {pollError ? <Notice error>{pollError}</Notice> : null}
-                <DryRunList runs={data.preview.runs} done={data.preview.done} />
-                <Muted small>
-                  Records are read as they are today, and a model can answer differently next time.
-                </Muted>
-              </>
-            ) : (
-              <Muted small>
-                {cleared ? 'The dry run’s results are no longer kept.' : 'No stored dry run.'} An
-                admin can test it on a record before approving.
-              </Muted>
-            )}
-          </section>
-          <CodeBlock summary="Show the code" code={data.code} />
+          <RoutineDraftContent checked={data} definition={fence} pollError={pollError} />
           {!proposed && state.kind === 'ready' && !canPropose ? (
             <Muted small>A person with write access can propose this routine.</Muted>
           ) : null}
@@ -258,5 +207,80 @@ export default function RoutineChatBlock({
         </Stack>
       )}
     </DraftCard>
+  );
+}
+
+/** The shared routine preview for checked legacy and prepared builds. */
+export function RoutineDraftContent({
+  checked: data,
+  definition,
+  pollError,
+  prepared = false,
+}: {
+  checked: RoutineDraft;
+  definition: { summary: string; report: RoutineReport; flow?: RoutineFlowStep[] | undefined };
+  pollError?: string | undefined;
+  prepared?: boolean;
+}) {
+  const count = countText(data.count);
+  const runs = data.preview?.available ? data.preview.runs : [];
+  const { age, cleared, newest } = previewAge(runs);
+  const lastRan = newest === undefined ? undefined : new Date(newest).toISOString();
+  const missing = cleared
+    ? 'The dry run’s results are no longer kept.'
+    : !prepared
+      ? 'No stored dry run.'
+      : data.preview === null
+        ? 'No dry run attached.'
+        : 'The attached dry run is unavailable.';
+  return (
+    <>
+      <section aria-label="Retainer's facts" className="flex flex-col gap-1">
+        <h3 className="text-xs font-medium">What it does, in Retainer’s words</h3>
+        {data.facts.length ? (
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+            {data.facts.map((fact) => (
+              <li key={fact}>{fact}</li>
+            ))}
+          </ul>
+        ) : (
+          <Muted small>Retainer could not describe this draft.</Muted>
+        )}
+      </section>
+      <section aria-label="The agent's summary" className="flex flex-col gap-1">
+        <h3 className="text-xs font-medium">Written by the agent</h3>
+        <p className="text-sm">{definition.summary}</p>
+        <Report report={definition.report} />
+      </section>
+      {definition.flow && hasFlowStart(data) ? (
+        <div className="flex min-w-0 flex-col gap-2">
+          <h3 className="text-xs font-medium">Routine flow</h3>
+          <div className="rounded-lg border border-border p-2">
+            <FlowChart manifest={data.manifest} facts={data.facts} flow={definition.flow} />
+          </div>
+        </div>
+      ) : null}
+      <section aria-label="Dry run" className="flex flex-col gap-1">
+        <h3 className="text-xs font-medium">Dry run</h3>
+        {count ? <Muted small>{count}</Muted> : null}
+        {data.preview?.available && !cleared ? (
+          <>
+            {age > DAY && lastRan ? (
+              <Muted small>
+                It last ran <RelativeTime at={lastRan} />.
+              </Muted>
+            ) : null}
+            {pollError ? <Notice error>{pollError}</Notice> : null}
+            <DryRunList runs={data.preview.runs} done={data.preview.done} />
+            <Muted small>
+              Records are read as they are today, and a model can answer differently next time.
+            </Muted>
+          </>
+        ) : (
+          <Muted small>{missing} An admin can test it on a record before approving.</Muted>
+        )}
+      </section>
+      <CodeBlock summary="Show the code" code={data.code} />
+    </>
   );
 }

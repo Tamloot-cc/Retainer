@@ -65,6 +65,7 @@ export function createMcpServer(
   registerFileTools(server, new Files(sql, options.fileStorage, options.fileQuota), caller);
   registerSetupTools(server, sql, caller, options.publicOrigin);
   registerReadTools(server, sql, caller);
+  const routines = options.routines ? new Routines(sql, options.routines) : undefined;
   if (options.buildSurface)
     registerBuildTools(
       server,
@@ -73,10 +74,11 @@ export function createMcpServer(
       options.buildSurface,
       !!options.accounts,
       options.publicOrigin,
+      routines,
     );
   registerChangeTools(server, sql, caller, catalog);
   registerWriteTools(server, sql, caller);
-  if (options.routines) registerRoutineTools(server, new Routines(sql, options.routines), caller);
+  if (routines) registerRoutineTools(server, routines, caller, !!options.buildSurface);
 
   return server;
 }

@@ -1,5 +1,9 @@
 # Views built by the agent: spec
 
+[Building with agents](feature-builds.md) defines the prepared-build flow
+for new Retainer web chats and MCP. The earlier chat flow below applies to
+chats pinned before that rollout where it describes draft handoffs.
+
 Status: **decided**, 2026-11-28 (proposed 2026-11-27). Written after
 Dashboards shipped (#212), so it builds on the chat pieces that work made to share: chat blocks, the
 draft card, guides read on demand and a check before answering

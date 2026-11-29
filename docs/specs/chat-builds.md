@@ -1,5 +1,9 @@
 # Building in the chat: dashboards, views and Routines
 
+[Building with agents](feature-builds.md) defines the prepared-build flow
+for new Retainer web chats and MCP. The earlier chat flow below applies to
+chats pinned before that rollout where it describes draft handoffs.
+
 Status: **decided**, 2026-11-27. A short shared design, not a build spec.
 Each feature's own spec says how it does each step:
 [dashboards.md](dashboards.md) (shipped), [views.md](views.md) (shipped)
@@ -8,11 +12,9 @@ and [routines.md](routines.md), built in the chat as
 Updated 2026-11-28: each feature page's **New** button opens a chat that
 explains the steps and offers one suggestion prompt (§5.2). Shipped.
 
-[Building with agents](feature-builds.md) proposes a shared successor to the
-build flow below. It would supersede the web-only scope (§2), the check, card,
-and keep handoffs for new builds (§§3–5.1), and the deferred MCP design (§6).
-The New starters and suggestions (§5.2) carry forward. This document describes
-the shipped web behavior until the proposal is adopted and implemented.
+The shared build contract replaced the check, card and keep handoffs for new
+chats and added MCP review links. The New starters and suggestions in §5.2
+carry forward. The sections below describe the earlier handoff.
 
 ## 1. The pattern
 

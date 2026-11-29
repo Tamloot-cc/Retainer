@@ -1,8 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { EXAMPLE_DASHBOARD } from '@retainer/shared';
 import { beforeAll, expect, it } from 'vitest';
+import { createApiKey, revokeApiKey } from '../../src/auth/keys.js';
+import {
+  createOrganization,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../../src/workspaces/organizations.js';
+import { createWorkspace } from '../../src/workspaces/workspaces.js';
+import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
-import { startTestApp, type TestApp } from '../helpers/app.js';
+import { callTool, startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
@@ -192,4 +201,189 @@ it('prepares through the pinned web chat and refuses stale updates without settl
       .status,
   ).toBe(204);
   expect((await writer.review(draft.draftId)).status).toBe(404);
+});
+
+it('removes expired standalone definitions and keeps the series while its newer revision is live', async () => {
+  const agent = await app.mcpClient(keys.agent);
+  const writer = await browser('writer');
+  try {
+    const root = (await agent.call('prepare_build', view('Expiring view'))).body.draftId;
+    const revised = (
+      await agent.call('prepare_build', { ...view('Fresh revision'), revisesDraftId: root })
+    ).body.draftId;
+    await db.owner`update feature_build_drafts set expires_at = now() - interval '31 days' where id = ${root}`;
+    const executor = db.connect({ role: 'retainer_executor', max: 1 });
+    await executor`select retainer_prune_feature_build_drafts()`;
+    const rows =
+      await db.owner`select id, definition from feature_build_drafts where series_id = ${root}`;
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { id: root, definition: null },
+        { id: revised, definition: expect.any(Object) },
+      ]),
+    );
+    expect((await writer.review(root)).body.status).toBe('expired');
+    expect((await writer.keep(root, 'save_view')).status).toBe(410);
+    const renewed = (
+      await agent.call('prepare_build', {
+        ...view('Prepared again'),
+        revisesDraftId: root,
+      })
+    ).body;
+    expect(renewed.ok).toBe(true);
+    const kept = await writer.keep(revised, 'save_view');
+    expect(kept.status).toBe(200);
+    expect((await agent.call('get_build_status', { draftId: root })).body).toMatchObject({
+      status: 'kept',
+      receipt: { draftId: revised },
+    });
+  } finally {
+    await agent.close();
+  }
+});
+
+it('rechecks a view on keep after schema repair and leaves no view or receipt on failure', async () => {
+  const createField = await app.request('/v1/schema/changes', {
+    key: keys.writer,
+    body: {
+      operations: [
+        {
+          op: 'create_field',
+          object: 'deal',
+          field: { name: 'draftNote', label: 'Draft note', type: 'text', isFilterable: true },
+        },
+      ],
+    },
+  });
+  expect(createField.status).toBe(200);
+  const agent = await app.mcpClient(keys.agent);
+  const writer = await browser('writer');
+  try {
+    const draft = (
+      await agent.call('prepare_build', {
+        feature: 'view',
+        definition: {
+          object: 'deal',
+          name: 'Needs review',
+          kind: 'table',
+          filter: { draftNote: 'open' },
+        },
+      })
+    ).body;
+    expect(draft.ok).toBe(true);
+    const removed = await app.request('/v1/schema/changes', {
+      key: keys.writer,
+      body: { operations: [{ op: 'delete_field', object: 'deal', field: 'draftNote' }] },
+    });
+    expect(removed.status).toBe(200);
+    expect((await writer.review(draft.draftId)).body).toMatchObject({
+      actions: [],
+      status: 'pending',
+    });
+    expect((await writer.keep(draft.draftId, 'save_view')).status).toBe(422);
+    expect(await db.owner`select id from views where name = 'Needs review'`).toHaveLength(0);
+    expect((await agent.call('get_build_status', { draftId: draft.draftId })).body).toEqual({
+      status: 'pending',
+    });
+  } finally {
+    await agent.close();
+  }
+});
+
+it('enforces accounts-mode ownership, current roles and revocation on HTTP MCP and browser paths', async () => {
+  const accounts = startAccountsApp(db);
+  const email = 'draft-editor@example.test';
+  const [editor, admin] = await Promise.all([
+    accounts.signIn({ email }),
+    accounts.signIn({ email: 'draft-admin@example.test' }),
+  ]);
+  const org = await createOrganization(db.owner, { name: 'Draft access' });
+  await setOrganizationMember(db.owner, {
+    organization: org.id,
+    email: 'draft-admin@example.test',
+    role: 'owner',
+  });
+  await setOrganizationMember(db.owner, { organization: org.id, email, role: 'member' });
+  const workspace = await createWorkspace(db.owner, {
+    name: 'Role tests',
+    template: 'sales',
+    organization: org.id,
+  });
+  const role = (value: string) =>
+    setWorkspaceMember(db.owner, { workspace: workspace.id, email, role: value });
+  await role('editor');
+  const { id, key } = await createApiKey(db.owner, {
+    workspace: workspace.id,
+    name: 'MCP Delegate',
+    actor: { type: 'agent', id: 'delegate' },
+    scopes: ['read'],
+    actsForUser: editor.userId,
+  });
+  const unbound = await createApiKey(db.owner, {
+    workspace: workspace.id,
+    name: 'No Delegate',
+    actor: { type: 'agent', id: 'unbound' },
+    scopes: ['read'],
+  });
+  const connect = async (token: string) => {
+    const client = new Client({ name: 'accounts-test', version: '1' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('/mcp', ORIGIN), {
+        fetch: (url, init) => Promise.resolve(accounts.api.request(url.toString(), init)),
+        requestInit: { headers: { authorization: `Bearer ${token}` } },
+      }),
+    );
+    return client;
+  };
+  const agent = await connect(key);
+  const blind = await connect(unbound.key);
+  try {
+    expect((await blind.listTools()).tools.map(({ name }) => name)).not.toContain('prepare_build');
+    const { body: prepared } = await callTool(
+      agent,
+      'prepare_build',
+      dashboard('Delegated dashboard'),
+    );
+    expect(prepared.ok).toBe(true);
+    const review = (cookie: string) =>
+      accounts.v1(`/v1/builds/${prepared.draftId}`, { cookie, workspace: workspace.id });
+    const keep = () =>
+      accounts.v1(`/v1/builds/${prepared.draftId}/keep`, {
+        method: 'POST',
+        body: { action: 'pin' },
+        workspace: workspace.id,
+        cookie: editor.cookie,
+      });
+    expect((await review(admin.cookie)).status).toBe(404);
+    expect((await review(editor.cookie)).status).toBe(200);
+    await role('viewer');
+    expect(await (await review(editor.cookie)).json()).toMatchObject({ actions: [] });
+    expect((await keep()).status).toBe(403);
+    await role('editor');
+    const kept = await keep();
+    expect(kept.status).toBe(200);
+    const { savedId, revision } = (await kept.json()) as { savedId: string; revision: string };
+    expect((await callTool(agent, 'get_dashboard', { id: savedId })).body).toMatchObject({
+      updatedAt: revision,
+    });
+    const edited = await callTool(agent, 'prepare_build', {
+      ...dashboard('Edited delegated dashboard'),
+      target: { id: savedId, expectedUpdatedAt: revision },
+    });
+    expect(edited.body.ok).toBe(true);
+    await revokeApiKey(db.owner, id);
+    await expect(
+      callTool(agent, 'get_build_status', { draftId: edited.body.draftId }),
+    ).rejects.toThrow();
+    const retry = await accounts.v1(`/v1/builds/${edited.body.draftId}/keep`, {
+      method: 'POST',
+      body: { action: 'update' },
+      workspace: workspace.id,
+      cookie: editor.cookie,
+    });
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ savedId });
+  } finally {
+    await Promise.all([agent.close(), blind.close()]);
+  }
 });

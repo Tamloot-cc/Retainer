@@ -497,19 +497,22 @@ Report honestly how much of the description the routine does: "full", "partial" 
 - partial: draft what is possible, with the gaps in the report.
 
 ## The draft
-In Retainer's web chat, answer with a short sentence and a retainer-routine fence. Use exactly this opening fence; a json fence shows no Propose button:
-\`\`\`retainer-routine
-{ "source": "<sourceId>", "preview": "<previewId or null>", "name": "Thank-you task for won deals", "description": "When a deal moves to Won, create a task for its owner to send a thank-you note within two days.", "summary": "Creates one task for the deal's owner, due two days after the deal is won.", "report": { "verdict": "full", "gaps": [] }, "flow": [{ "id": "task", "kind": "write", "label": "Create a thank-you task", "next": [{ "to": "done" }] }, { "id": "done", "kind": "end", "label": "Finish", "next": [] }] }
-\`\`\`
+Use prepare_build with feature "routine" and definition containing sourceId, previewId (or null), name, description, summary, report, and optionally flow. Retainer reads the checked source and the existing dry run. A text-only revision reuses both.
 - report is { "verdict": "full" | "partial", "gaps": [{ "part": "<the words of the description>", "reason": "<a gap code>", "fix": "<what would make it possible>" }] }, with exactly these keys.
-- source and preview are the IDs Retainer answered. The card reads the facts, the code and the dry run from them, so never restate them.
+- sourceId and previewId are the IDs Retainer answered. Report known gaps and dry-run failures, and leave the full facts and code for the preview.
 - description is saved with the routine as the lasting statement of what the person wants. Write everything they asked for across the chat, in their terms, not only the last change.
 - summary is one sentence of what the code does. name is short.
 - Include flow in every draft. Write it after the code, following what that code actually does. Use one step per meaningful read, write, tool call, model call and decision, with plain-language labels (up to 56 characters, no code identifiers). Retainer adds the manifest trigger and condition itself.
 - flow is an array of at most 12 steps, each with a unique id (1–32 letters, digits, underscores or hyphens), kind ("read", "write", "tool", "model", "decision" or "end"), label and next. Put the entry step first; every step must be reachable from it. An ordinary step has one next link { "to": "<step id>" }. A decision has at least two links to distinct steps, each with a distinct label (up to 20 characters, such as "Yes" and "No"). An end has an empty next array. Show loops as a single activity or passage through the loop, without linking back to an earlier step.
-- To change a routine, read it with get_routine and add "routine": "<routine id>". The draft becomes a new version for an admin to approve; the active version keeps running meanwhile. A routine that paused because the workspace changed is repaired this way: translate its description again against the current capabilities.
-- Any change to the manifest or code is a new source: validate and preview again, then send a whole new fence.
-- You cannot propose or approve. The person presses Propose on the card; an admin approves on the Routines page. Outside the web app, an agent connected over MCP proposes with propose_routine, passing the same flow.
+- To change a routine, read it with get_routine and pass target: { id, expectedVersionId: activeVersion.id }, using null if there is no active version. The draft becomes a new version for an admin to approve; the active version keeps running meanwhile. A routine that paused because the workspace changed is repaired this way: translate its description again against the current capabilities.
+- Any change to the manifest or code is a new source: validate and preview again, then prepare a new draft.
+- The person presses Propose; an admin approves on the Routines page. Direct MCP propose_routine remains available for automation explicitly submitting proposals.
+
+### Fallback for a chat pinned without prepare_build
+Use a retainer-routine fence with the same text and report fields, but rename sourceId to source, previewId to preview, and put an edit's routine ID in routine. The person proposes from the legacy card.
+
+## Run an approved manual routine
+For a request to run an existing routine now, use list_routines and get_routine and resolve the exact record IDs the person named. Ask one short question if the routine or targets are ambiguous. Call prepare_routine_run with the routine ID and 1–50 record IDs. Say that you prepared the action. Retainer web chat shows the version and records for the person's Run routine click. In MCP or a chat without the action tool, direct the person to the routine's button on the record.
 
 ## Building from a view
 Find the view with list_views. Copy the view's filter into the manifest; it does not follow later view edits. Relative dates remain relative. Do not copy a view with issues until the person reviews it. A schedule has no search: if a view has a saved search, explain that and get agreement on an equivalent filter before building.
@@ -606,14 +609,14 @@ export const GUIDES = {
 const BUILD_WORKFLOW = [
   '## Shared build workflow',
   'If prepare_build is available, read this guide and inspect the current schema and relevant records. For ideas alone, stop before preparing a draft or running a dry run.',
-  'Before refining a prepared draft, call get_build_status. If pending, prepare another revision with revisesDraftId and the same target. If kept, read the saved item and prepare an edit using its exact current revision. Check whether the request still applies if the item moved after the keep. If you cannot read the receipt or saved item, clarify before creating another copy. For an expired draft, prepare it again.',
+  'Before refining a prepared draft, call get_build_status. If pending, send the complete revised draft with revisesDraftId and the same target. If kept, read the saved item and prepare an edit using its exact current revision. Check whether the request still applies if the item moved after the keep. If you cannot read the receipt or saved item, clarify before creating another copy. For an expired unkept draft, prepare it again with revisesDraftId while the ID is still known.',
   'Call prepare_build with feature, definition, and target only for an edit. Fix blocking problems and prepare again. Report preview warnings and limitations.',
   'In a Retainer web chat, a successful prepare_build result renders the preview card. Reply briefly without a draft fence. In another client, present the returned Preview in Retainer link or path with a short description and limitations.',
   'The person keeps the draft in Retainer. Routine proposals require admin approval.',
 ].join('\n');
 
 export function guideText(name: keyof typeof GUIDES) {
-  return name === 'dashboards' || name === 'views'
+  return name === 'dashboards' || name === 'views' || name === 'routines'
     ? `${BUILD_WORKFLOW}\n\n${GUIDES[name].text}`
     : GUIDES[name].text;
 }

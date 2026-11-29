@@ -1,7 +1,9 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import type { Page } from '@playwright/test';
 import { parseRoutineFlow } from '@retainer/shared';
+import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { signIn, submitKey } from './helpers.js';
 
 const SOURCE = '5f0c2a1e-0000-4000-8000-000000000001';
 const PREVIEW = 'a41e2a1e-0000-4000-8000-000000000002';
@@ -102,9 +104,15 @@ async function stubRoutes(page: Page, answer: () => object) {
   return seen;
 }
 
-async function ask(page: Page, url: string, key: string, text: string) {
-  await signIn(page, url, key);
-  await page.getByRole('link', { name: 'Chat', exact: true }).click();
+async function ask(
+  page: Page,
+  retainer: { url: string; createLegacyChat: (key: string) => Promise<string> },
+  key: string,
+  text: string,
+) {
+  const id = await retainer.createLegacyChat(key);
+  await signIn(page, retainer.url, key);
+  await page.goto(`${retainer.url}/app/chat/${id}`);
   await page.getByRole('textbox', { name: 'Message' }).fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
@@ -132,7 +140,7 @@ test.describe('routines built in chat', () => {
       stopReason: 'end_turn',
     });
     const requested = page.waitForRequest('**/v1/routines/drafts/**');
-    await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
+    await ask(page, retainer, retainer.keys.user, 'Thank won deals.');
     await requested;
     const messages = page.getByRole('region', { name: 'Messages' });
     await messages.focus();
@@ -163,7 +171,7 @@ test.describe('routines built in chat', () => {
     const previewSignal = page.waitForResponse((response) =>
       response.url().endsWith('/v1/feature-activity'),
     );
-    await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
+    await ask(page, retainer, retainer.keys.user, 'Thank won deals.');
     await expect(page.getByRole('heading', { name: fence.name, exact: true })).toBeVisible();
     const facts = page.getByRole('region', { name: "Retainer's facts" });
     await expect(facts).toContainText("Runs when a deal's Stage changes.");
@@ -249,7 +257,7 @@ test.describe('routines built in chat', () => {
       blocks: [{ type: 'text', text: draftText({ ...fence, preview: null, routine: ROUTINE }) }],
       stopReason: 'end_turn',
     });
-    await ask(page, retainer.url, retainer.keys.user, 'Change my won-deal routine.');
+    await ask(page, retainer, retainer.keys.user, 'Change my won-deal routine.');
     await expect(page.getByText(/No stored dry run/)).toBeVisible();
     await expect(page.getByRole('region', { name: 'Routine flow' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Propose new version', exact: true }).click();
@@ -279,7 +287,7 @@ test.describe('routines built in chat', () => {
       blocks: [{ type: 'text', text: draftText({ ...fence, flow: [{ id: 'unfinished' }] }) }],
       stopReason: 'end_turn',
     });
-    await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
+    await ask(page, retainer, retainer.keys.user, 'Thank won deals.');
     const dry = page.getByRole('region', { name: 'Dry run', exact: true });
     await expect(dry.getByText('Done', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole('region', { name: 'Routine flow' })).toHaveCount(0);
@@ -318,7 +326,7 @@ test.describe('routines built in chat', () => {
       blocks: [{ type: 'text', text: draftText(fence) }],
       stopReason: 'end_turn',
     });
-    await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
+    await ask(page, retainer, retainer.keys.user, 'Thank won deals.');
     await expect(page.getByText(/Couldn’t follow this dry run: boom/)).toBeVisible({
       timeout: 10_000,
     });
@@ -339,7 +347,7 @@ test.describe('routines built in chat', () => {
       blocks: [{ type: 'text', text: draftText(fence) }],
       stopReason: 'end_turn',
     });
-    await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
+    await ask(page, retainer, retainer.keys.user, 'Thank won deals.');
     await expect(page.getByText(/This draft needs a fresh check/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Propose', exact: true })).toHaveCount(0);
   });
@@ -364,5 +372,170 @@ test.describe('routines built in chat', () => {
     await expect(
       page.getByText('Suggest a few routines that would save time in this workspace.'),
     ).toBeVisible();
+  });
+});
+
+test.describe('prepared routines', () => {
+  test.use({ agentFixture: true, routineFixture: true, workspaceTemplate: 'sales' });
+
+  test('proposes a checked routine from chat and runs the approved version only on click', async ({
+    page,
+    retainer,
+  }) => {
+    const key = retainer.keys.user;
+    const company = await retainer.request(
+      '/objects/company/records',
+      { values: { name: 'Acme' } },
+      key,
+    );
+    const checked = await retainer.request(
+      '/routines/validate',
+      {
+        manifest: {
+          when: { kind: 'manual', object: 'company', label: 'Review' },
+          uses: { tools: [], model: false },
+        },
+        code: 'export async function main({ record }: RoutineContext<"company">) { return record.id; }',
+      },
+      key,
+    );
+    await retainer.passRoutineCheck(checked.jobId);
+    function answerWith(name: string, input: object, text: string) {
+      retainer.anthropic?.enqueue({
+        blocks: [{ type: 'tool_use', id: `toolu_${name}`, name, input }],
+        stopReason: 'tool_use',
+      });
+      retainer.anthropic?.enqueue({ blocks: [{ type: 'text', text }], stopReason: 'end_turn' });
+    }
+    const notice = 'Prepared the routine draft.';
+    answerWith(
+      'prepare_build',
+      {
+        feature: 'routine',
+        definition: {
+          name: 'Review a company',
+          description: 'Review the selected company on demand.',
+          sourceId: checked.sourceId,
+          summary: 'Reads a company.',
+          report: { verdict: 'full', gaps: [] },
+        },
+      },
+      notice,
+    );
+    await signIn(page, retainer.url, key);
+    await page.getByRole('link', { name: 'Chat', exact: true }).click();
+    const send = async (text: string) => {
+      await page.getByRole('textbox', { name: 'Message' }).fill(text);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+    };
+    await send('Make a manual company review');
+    await expect(page.getByText(notice)).toBeVisible();
+    await expect(page.getByText(/No dry run attached/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Review a company' })).toBeVisible();
+    await page.getByRole('button', { name: 'Propose', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Review and approve' })).toBeVisible();
+    const chatPath = new URL(page.url()).pathname;
+    const listed = await retainer.request('/routines', undefined, key);
+    expect(listed.routines).toMatchObject([{ name: 'Review a company', activeVersion: null }]);
+    const routineId = listed.routines[0].id;
+    const detail = await retainer.request(`/routines/${routineId}`, undefined, key);
+    const versionId = detail.versions[0].id;
+    await retainer.request(`/routines/${routineId}/versions/${versionId}/approve`, {}, key);
+    answerWith(
+      'prepare_routine_run',
+      { routineId, recordIds: [company.id] },
+      'Prepared the run for Acme.',
+    );
+    await page.goto(`${retainer.url}${chatPath}`);
+    await send('Run the company review on Acme');
+    const run = page.getByRole('button', { name: 'Run routine', exact: true });
+    await expect(run).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Review a company · Version 1' })).toBeVisible();
+    await expect(
+      page.getByRole('list', { name: 'Target records' }).getByRole('link', { name: 'Acme' }),
+    ).toHaveAttribute('href', `/app/r/${company.id}`);
+    expect((await retainer.request(`/routines/${routineId}`, undefined, key)).runs).toEqual([]);
+    const queued = page.waitForResponse((response) =>
+      response.url().endsWith(`/routines/${routineId}/run`),
+    );
+    await run.click();
+    const response = await queued;
+    expect(response.status()).toBe(202);
+    expect(response.request().postDataJSON()).toEqual({
+      recordIds: [company.id],
+      expectedVersionId: versionId,
+    });
+    expect(response.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(page.getByRole('link', { name: 'Open run' })).toBeVisible();
+    expect((await retainer.request(`/routines/${routineId}`, undefined, key)).runs).toHaveLength(1);
+  });
+  test('refines and proposes an MCP routine on the shared review page', async ({
+    page,
+    retainer,
+  }) => {
+    const key = retainer.keys.agent;
+    await retainer.request('/objects/company/records', { values: { name: 'Acme' } });
+    const client = new Client({ name: 'browser-test', version: '1' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${retainer.url}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${key}` } },
+      }),
+    );
+    try {
+      const checked = (
+        await callTool(client, 'validate_routine', {
+          manifest: {
+            when: { kind: 'manual', object: 'company', label: 'Review' },
+            uses: { tools: [], model: false },
+          },
+          code: 'export async function main({ record }: RoutineContext<"company">) { return record.id; }',
+          wait: 0,
+        })
+      ).body;
+      await retainer.passRoutineCheck(checked.jobId);
+      const preview = (await callTool(client, 'preview_routine', { sourceId: checked.sourceId }))
+        .body;
+      const definition = {
+        name: 'Review a company',
+        description: 'Review the selected company on demand.',
+        sourceId: checked.sourceId,
+        summary: 'Reads a company.',
+        previewId: preview.previewId,
+        report: { verdict: 'full', gaps: [] },
+      };
+      const first = (await callTool(client, 'prepare_build', { feature: 'routine', definition }))
+        .body;
+      expect(first.ok).toBe(true);
+      expect(
+        (await callTool(client, 'get_build_status', { draftId: first.draftId })).body.status,
+      ).toBe('pending');
+      const revised = (
+        await callTool(client, 'prepare_build', {
+          feature: 'routine',
+          definition: { ...definition, name: 'Review the chosen company' },
+          revisesDraftId: first.draftId,
+        })
+      ).body;
+      expect(revised).toMatchObject({ ok: true, summary: { dryRun: 'pending' } });
+      let newDryRuns = 0;
+      page.on('request', (request) => {
+        if (request.method() === 'POST' && request.url().endsWith('/v1/routines/preview'))
+          newDryRuns++;
+      });
+      await page.goto(`${retainer.url}${revised.previewPath}`);
+      await submitKey(page, retainer.keys.user);
+      await expect(page.getByRole('heading', { name: 'Review the chosen company' })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Dry run', exact: true })).toBeVisible();
+      await page.reload();
+      await page.getByRole('button', { name: 'Propose', exact: true }).click();
+      await expect(page.getByRole('link', { name: 'Review and approve' })).toBeVisible();
+      expect(newDryRuns).toBe(0);
+      expect(
+        (await callTool(client, 'get_build_status', { draftId: first.draftId })).body,
+      ).toMatchObject({ status: 'kept', receipt: { draftId: revised.draftId, action: 'propose' } });
+    } finally {
+      await client.close();
+    }
   });
 });

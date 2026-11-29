@@ -30,6 +30,7 @@ const ROUTINE_TOOLS = [
   'validate_routine',
   'get_routine_job',
   'preview_routine',
+  'prepare_routine_run',
   'get_routine_preview',
   'propose_routine',
   'list_routines',

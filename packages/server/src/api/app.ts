@@ -177,6 +177,7 @@ export function createApp(deps: AppDeps) {
   };
   // What connected agents and the chat get: one MCP server, routine tools
   // included where routines are enabled (routines-in-chat spec §3.1).
+  const routines = routinesAvailable ? new Routines(deps.sql, routineConfig) : undefined;
   const toolOptions: InProcessMcpOptions = {
     extensionCatalog: deps.extensionCatalog,
     extensionActivation: deps.extensionActivation,
@@ -259,7 +260,7 @@ export function createApp(deps: AppDeps) {
   retrievalRoutes(v1, deps.sql);
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
-  buildRoutes(v1, new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin));
+  buildRoutes(v1, new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin, routines));
   featureActivityRoutes(v1, deps.sql);
   agentChatRoutes(v1, agent, publicOrigin);
   extensionRoutes(v1, extensions, !deps.accountsSecret);
@@ -275,8 +276,8 @@ export function createApp(deps: AppDeps) {
   extensionDataRoutes(v1, deps.sql, extensions.catalog);
   webhookRuntime(v1, deps.webhooks);
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
-  if (routinesAvailable && deps.runTokens) {
-    routineRoutes(v1, new Routines(deps.sql, routineConfig), agent);
+  if (routines && deps.runTokens) {
+    routineRoutes(v1, routines, agent);
     routineRuntimeRoutes(
       v1,
       new RoutineRuntime(deps.sql, {
