@@ -77,6 +77,14 @@ it('rewrites what forget left behind and removes its tables, values and privileg
       for (const item of [erased, live])
         await tx`insert into source_receipts (workspace_id, item_id, key, content_digest, response)
           values (${ws}, ${item}, ${randomUUID()}, 'd', '{}'::jsonb)`;
+      await tx`insert into source_revisions (workspace_id, item_id, event_id, content_digest)
+        values (${ws}, ${erased}, ${event}, 'd')`;
+      await tx`insert into source_tasks (workspace_id, installation_id, account_id, external_id, item_id,
+          record_id, source_event_id)
+        values (${ws}, ${installation}, ${account}, 'task-1', ${erased}, ${randomUUID()}, ${event})`;
+      await tx`insert into webhook_receipts (workspace_id, binding_id, delivery_hash, body_digest,
+          source_item_id, job_id)
+        values (${ws}, ${randomUUID()}, 'h', 'd', ${erased}, ${citingJob})`;
       await tx`insert into source_participants (workspace_id, item_id, email)
         values (${ws}, ${live}, 'staged@example.com')`;
       const job = (id: string, source: string | null, snapshot: object | null) =>
@@ -125,6 +133,11 @@ it('rewrites what forget left behind and removes its tables, values and privileg
     ]);
     expect(await sql`select id from source_items`).toEqual([{ id: live }]);
     expect(await sql`select item_id from source_receipts`).toEqual([{ item_id: live }]);
+    for (const table of ['source_revisions', 'source_tasks', 'webhook_receipts'])
+      expect(await sql`select 1 from ${sql(table)}`).toHaveLength(0);
+    // The file keeps its row and its stored object: nothing is queued for deletion.
+    expect(await sql`select state from files where id=${file}`).toEqual([{ state: 'pending' }]);
+    expect(await sql`select 1 from file_deletions`).toHaveLength(0);
 
     // The schema: tables, check values and the erased identity rule are gone.
     for (const table of [

@@ -252,8 +252,10 @@ generated one for the schema. The generated one is never edited by hand.
 3. Drop the function `retainer_erase_private_derivatives`. Remove the
    `retainer_erasure` role's exception from the seven row-level security
    policies that carry it, and revoke its grants. The ordinary workspace
-   and person policies stay as they are. Drop the role itself only where no
-   other database in the cluster uses it.
+   and person policies stay as they are. The role itself stays, with no
+   privileges: roles belong to the cluster, and dropping it in a migration
+   races with other databases migrating at the same time. An administrator
+   may drop it once every database on the cluster has upgraded.
 4. Revoke the runtime role's `DELETE` on `comments`, which only `forget`
    used.
 5. Replace the event record trigger so that `channel` and `external_id` can

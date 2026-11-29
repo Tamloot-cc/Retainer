@@ -23,10 +23,11 @@ include breaking changes.
   back. See `docs/specs/remove-forget.md`.
 - **What `forget` left behind.** Migrations 0169 and 0170 rewrite its
   leftover rows and drop its tables and database privileges. The error code
-  `source_erased`, the routine run status `erased` and stop code
-  `run_erased`, the change operation `forget` and the participant reason
-  `suppressed` no longer occur, and are gone from the shared types and the
-  SDK. An event's channel and external ID can no longer be changed at all.
+  `source_erased`, the routine run status `erased`, the change operation
+  `forget` and the participant reason `suppressed` no longer occur, and are
+  gone from the shared types and the SDK. New runs no longer end with the
+  code `run_erased`; a run that did before now reads as `stopped` and keeps
+  that code. An event's channel and external ID can no longer be changed at all.
 
 ## 0.1.1
 
