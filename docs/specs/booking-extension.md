@@ -421,5 +421,5 @@ staff, guest and CRM paths end to end.
   duplicate provider callbacks, concurrent last-seat claims, external
   calendar staleness, and reminder cancellation or rescheduling.
 
-Background research: [booking feature inventory and precedents](../research/clinic-booking-features.md)
+Background research: [booking feature inventory and precedents](../research/booking-features.md)
 and [RapidOne feature mapping](../research/rapid-image-features.md).
