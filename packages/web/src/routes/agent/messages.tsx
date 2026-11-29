@@ -581,6 +581,7 @@ export function ChatMessages({
   waiting = false,
   stoppingMessageId,
   scroller = false,
+  exchangeKeys,
   onEdit,
   onRetry,
 }: {
@@ -596,6 +597,8 @@ export function ChatMessages({
   /** The saved answer whose runtime is still stopping. */
   stoppingMessageId?: string;
   scroller?: boolean;
+  /** Maps saved questions to the ID they had while streaming. */
+  exchangeKeys?: ReadonlyMap<string, string>;
   /** Puts one of the person's messages back in the message box. */
   onEdit?: (text: string) => void;
   /** Sends the last message again; offered under the last answer. */
@@ -662,8 +665,7 @@ export function ChatMessages({
   if (scroller) {
     // One item per question with everything that answers it, so the waiting
     // indicator becoming a streamed and then a saved reply never appends an
-    // anchor. Keyed by position: settling replaces the streamed message IDs,
-    // and exchanges are only ever appended.
+    // anchor. The runtime acknowledges each saved question with its ID.
     type Row = (typeof turns)[number];
     const exchanges: [Row, ...Row[]][] = [];
     for (const turn of turns) {
@@ -673,10 +675,9 @@ export function ChatMessages({
     }
     return exchanges.map((exchange, index) => (
       <MessageScrollerItem
-        // biome-ignore lint/suspicious/noArrayIndexKey: see the comment above.
-        key={index}
+        key={exchangeKeys?.get(exchange[0].id) ?? exchange[0].id}
         messageId={exchange[0].id}
-        scrollAnchor={exchange[0].user}
+        scrollAnchor={exchange[0].user && index === exchanges.length - 1}
         className="flex flex-col gap-6"
       >
         {exchange.map((turn) => (

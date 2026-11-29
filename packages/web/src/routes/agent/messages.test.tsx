@@ -17,7 +17,12 @@ describe('ChatMessages', () => {
   it('keeps the question anchored when the waiting indicator becomes an answer', () => {
     const transcript = (messages: ChatMessage[], waiting: boolean) => (
       <MessageScroller label="Messages">
-        <ChatMessages scroller waiting={waiting} messages={messages} />
+        <ChatMessages
+          scroller
+          exchangeKeys={new Map([['saved', 'u1']])}
+          waiting={waiting}
+          messages={messages}
+        />
       </MessageScroller>
     );
     const { rerender } = render(transcript([asked('Who is Dana?')], true));
@@ -30,6 +35,8 @@ describe('ChatMessages', () => {
       ),
     );
     expect(anchor?.contains(screen.getByText('The CTO.'))).toBe(true);
+    rerender(transcript([asked('A different question', 'replacement')], true));
+    expect(anchor?.isConnected).toBe(false);
   });
 
   it('while steps run, opens them under a line saying what the agent is doing now', () => {

@@ -328,7 +328,8 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
   const [stopError, setStopError] = useState<string | null>(null);
   // Messages refused before a turn started, shown after the saved ones until the next send.
   const [refused, setRefused] = useState<ChatMessage[]>([]);
-  const received = useRef(false);
+  const received = useRef<string | null>(null);
+  const exchangeKeys = useRef(new Map<string, string>());
   const detailKey = [...agentKey(session.workspace.id), 'chat', chat.id];
   // The list's titles and times, and this chat: its title (set by its first message)
   // and its saved messages, which replace the streamed ones once a turn ends.
@@ -344,13 +345,23 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
       transport,
       // The runtime sends `data-received` once it has claimed the turn and saved the message.
       onData: (part) => {
-        if (part.type === 'data-received') received.current = true;
+        if (
+          part.type === 'data-received' &&
+          part.data &&
+          typeof part.data === 'object' &&
+          'messageId' in part.data &&
+          typeof part.data.messageId === 'string'
+        ) {
+          received.current = part.data.messageId;
+        }
       },
       onFinish: ({ isAbort, isError, messages: shown }) => {
         // Refused before a turn started (another turn running or stopping, today's
         // limit, the agent unavailable): the saved copy has no trace of the message, so
         // it stays on screen after the saved copy, with the refusal.
         const last = shown.at(-1);
+        const question = shown.findLast((message) => message.role === 'user');
+        if (received.current && question) exchangeKeys.current.set(received.current, question.id);
         const ending =
           last?.role === 'assistant' ? last.parts.map(turnEnd).findLast(Boolean) : undefined;
         if (isAbort || ending === 'cancelled') setOutcome(null);
@@ -378,7 +389,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
 
   const send = (text: string) => {
     staleBefore.current = Number.POSITIVE_INFINITY;
-    received.current = false;
+    received.current = null;
     setRefused([]);
     clearError();
     setOutcome(null);
@@ -489,6 +500,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
         ) : (
           <ChatMessages
             scroller
+            exchangeKeys={exchangeKeys.current}
             chatId={chat.id}
             messages={refused.length > 0 ? [...messages, ...refused] : messages}
             streaming={status === 'streaming'}
