@@ -2,10 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { agentClient } from '@retainer/extension';
 import { executeRoutine } from '@retainer/runner/routine';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { completeTask, expireTasks, TASK_EXPIRY_MARGIN_MS } from '../../src/agent-runtime/tasks.js';
+import {
+  completeTask,
+  expireTasks,
+  lockTaskCaller,
+  TASK_EXPIRY_MARGIN_MS,
+  type TaskResult,
+} from '../../src/agent-runtime/tasks.js';
 import { AgentTaskDispatcher } from '../../src/agent-sessions/dispatch.js';
 import { maintainAgents } from '../../src/agent-sessions/maintenance.js';
-import { inWorkspace, lockExtension } from '../../src/db/tx.js';
+import { inWorkspace, lockExtension, type Tx } from '../../src/db/tx.js';
 import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
@@ -14,9 +20,15 @@ import { pauseRoutine } from '../../src/routines/runs.js';
 import { RoutineExecutor } from '../../src/worker/routines.js';
 import { RUNTIME_SECRET, saveChatHistory } from '../helpers/agent.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
 import { testRunTokens } from '../helpers/model.js';
+
+/** As every production path does: the caller's locks, then the task. */
+const completeAsCaller = async (tx: Tx, sessionId: string, result: TaskResult) => {
+  await lockTaskCaller(tx, sessionId);
+  return completeTask(tx, sessionId, result);
+};
 
 /**
  * Agent tasks (agent spec §9, §15 "Tasks"): `retainer.ai.agent` parks a
@@ -176,7 +188,7 @@ async function setup() {
 const runtimeBase = (id: string) => `/v1/agent/runtime/sessions/${id}`;
 
 /** The agent runtime's side of a task job: claim with the job token. */
-async function claimJob(s: Setup, taskId: string) {
+async function claimJob(s: Pick<Setup, 'app' | 'dispatcher' | 'delivered'>, taskId: string) {
   s.delivered.length = 0;
   await s.dispatcher.tick();
   const delivery = s.delivered.find((d) => d.sessionId === taskId);
@@ -202,7 +214,12 @@ async function claimJob(s: Setup, taskId: string) {
   };
 }
 
-const close = (s: Setup, id: string, turnToken: string, body: Record<string, unknown>) =>
+const close = (
+  s: Pick<Setup, 'app'>,
+  id: string,
+  turnToken: string,
+  body: Record<string, unknown>,
+) =>
   s.app.request(`${runtimeBase(id)}/close`, {
     key: turnToken,
     body: { errorCode: null, durationMs: 1000, ...body },
@@ -366,7 +383,7 @@ describe('agent tasks from a routine', () => {
     const { runId, taskId } = await s.park();
     const done = (round: string) =>
       inWorkspace(s.app.sql, s.workspace, (tx) =>
-        completeTask(tx, taskId, { status: 'completed', answer: { round } }),
+        completeAsCaller(tx, taskId, { status: 'completed', answer: { round } }),
       );
     const ended = await Promise.all([done('A'), done('B'), done('C')]);
     expect(ended.filter(Boolean)).toHaveLength(1);
@@ -401,40 +418,18 @@ describe('agent tasks from a routine', () => {
     // then the run; pausing locks the run, then the task.
     const s = await setup();
     const { runId, taskId } = await s.park();
-    const waiters = async (count: number) => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= count) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
-    };
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.owner.begin(async (tx) => {
+    const holder = await holdLock(db, async (tx) => {
       await tx`select id from routine_runs where id = ${runId} for update`;
-      locked();
-      await released;
     });
-    await isLocked;
     const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
       pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
     );
-    await waiters(1); // the pause waits for the run
+    await lockWaiters(db, 1); // the pause waits for the run
     const completing = inWorkspace(s.app.sql, s.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
     );
-    await waiters(2); // the completion waits for the run too, behind the pause
-    release();
-    await holder;
+    await lockWaiters(db, 2); // the completion waits for the run too, behind the pause
+    await holder.release();
     const [paused, completed] = await Promise.allSettled([pausing, completing]);
     expect(paused).toMatchObject({ status: 'fulfilled', value: true });
     expect(completed).toMatchObject({ status: 'fulfilled', value: false });
@@ -448,41 +443,19 @@ describe('agent tasks from a routine', () => {
     const { runId, taskId } = await s.park();
     const claimed = await claimJob(s, taskId);
     expect(claimed.status).toBe(200);
-    const waiters = async (count: number) => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= count) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
-    };
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.owner.begin(async (tx) => {
+    const holder = await holdLock(db, async (tx) => {
       await tx`select id from routine_runs where id = ${runId} for update`;
-      locked();
-      await released;
     });
-    await isLocked;
     const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
       pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
     );
-    await waiters(1);
+    await lockWaiters(db, 1);
     const closing = close(s, taskId, claimed.body.turnToken, {
       status: 'completed',
       answer: { round: 'Seed' },
     });
-    await waiters(2);
-    release();
-    await holder;
+    await lockWaiters(db, 2);
+    await holder.release();
     expect(await pausing).toBe(true);
     expect((await closing).status).toBeLessThan(500);
     expect(await s.run(runId)).toMatchObject({ status: 'stopped' });
@@ -497,39 +470,17 @@ describe('agent tasks from a routine', () => {
     expect((await claimJob(s, taskId)).status).toBe(200);
     await db.owner`update agent_turns set deadline = now() - interval '5 minutes' where session_id = ${taskId}`;
     await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
-    const waiters = async (count: number) => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= count) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
-    };
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.owner.begin(async (tx) => {
+    const holder = await holdLock(db, async (tx) => {
       await tx`select session_id from agent_tasks where session_id = ${taskId} for update`;
-      locked();
-      await released;
     });
-    await isLocked;
     const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
       pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
     );
-    await waiters(1); // the pause holds the run and waits for the task
+    await lockWaiters(db, 1); // the pause holds the run and waits for the task
     const discovery = db.connect({ role: 'retainer_executor', max: 1 });
     const maintaining = maintainAgents(s.app.sql, discovery, Date.now() + 30_000);
-    await waiters(2); // maintenance waits for the run
-    release();
-    await holder;
+    await lockWaiters(db, 2); // maintenance waits for the run
+    await holder.release();
     const [paused, maintained] = await Promise.allSettled([pausing, maintaining]);
     await discovery.end();
     expect(paused).toMatchObject({ status: 'fulfilled', value: true });
@@ -544,32 +495,19 @@ describe('agent tasks from a routine', () => {
     const { runId, taskId } = await s.park();
     expect((await claimJob(s, taskId)).status).toBe(200);
     await db.owner`update agent_tasks set attempts = 3, lease_until = now() - interval '1 second' where session_id = ${taskId}`;
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
     // As a claim does: the run first, then the task's renewed lease.
-    const claim = db.owner.begin(async (tx) => {
-      await tx`select id from routine_runs where id = ${runId} for update`;
-      locked();
-      await released;
-      await tx`update agent_tasks set lease_until = now() + interval '10 minutes' where session_id = ${taskId}`;
-    });
-    await isLocked;
+    const claim = await holdLock(
+      db,
+      async (tx) => {
+        await tx`select id from routine_runs where id = ${runId} for update`;
+      },
+      async (tx) => {
+        await tx`update agent_tasks set lease_until = now() + interval '10 minutes' where session_id = ${taskId}`;
+      },
+    );
     const expiring = expireTasks(s.app.sql, s.workspace);
-    for (let i = 0; i < 200; i++) {
-      const [row] = await db.owner<{ count: number }[]>`
-        select count(*)::int as count from pg_stat_activity
-        where datname = ${db.name} and wait_event_type = 'Lock'`;
-      if ((row?.count ?? 0) >= 1) break;
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    release();
-    await claim;
+    await lockWaiters(db, 1);
+    await claim.release();
     await expiring;
     expect(
       (await db.owner`select state from agent_tasks where session_id = ${taskId}`)[0],
@@ -670,7 +608,7 @@ describe('agent tasks from a routine', () => {
       body: { values: { name: 'Acme Holdings' } },
     });
     await inWorkspace(s.app.sql, s.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
     );
     await s.executor.tick();
     expect(await s.run(runId)).toMatchObject({ status: 'diverged' });
@@ -689,7 +627,7 @@ describe('agent tasks from a routine', () => {
       body: { values: { name: 'Stop' } },
     });
     await inWorkspace(s.app.sql, s.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Seed' } }),
     );
     await s.executor.tick();
     expect(await s.run(runId)).toMatchObject({ status: 'succeeded' });
@@ -859,7 +797,7 @@ describe('agent tasks from an extension', () => {
     await db.owner`update extension_jobs set change_snapshot = '{"position": "7"}' where id = ${job.jobId}`;
     const done = () =>
       inWorkspace(e.app.sql, e.workspace, (tx) =>
-        completeTask(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
+        completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
       );
     await Promise.all([done(), done()]);
     const children = await db.owner<{ status: string; input: unknown; change_snapshot: unknown }[]>`
@@ -891,7 +829,7 @@ describe('agent tasks from an extension', () => {
     await e.queue.complete(job, { status: 'succeeded', wait: taskId });
     await db.owner`update extension_jobs set status = 'cancelled' where id = ${job.jobId}`;
     await inWorkspace(e.app.sql, e.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
     );
     const [task] = await db.owner<{ state: string; answer: unknown }[]>`
       select state, answer from agent_tasks where session_id = ${taskId}`;
@@ -911,41 +849,19 @@ describe('agent tasks from an extension', () => {
     const [{ registration_id: registration } = { registration_id: '' }] = await db.owner<
       { registration_id: string }[]
     >`select registration_id from extension_installations where id = ${e.installationId}`;
-    const waiters = async (count: number) => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= count) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
-    };
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.owner.begin(async (tx) => {
+    const holder = await holdLock(db, async (tx) => {
       await tx`select id from extension_jobs where id = ${job.jobId} for update`;
-      locked();
-      await released;
     });
-    await isLocked;
     const disabling = inWorkspace(e.app.sql, e.workspace, async (tx) => {
       await lockExtension(tx, e.workspace, registration);
       await cancelRuns(tx, e.installationId);
     });
-    await waiters(1); // the transition waits for the job
+    await lockWaiters(db, 1); // the transition waits for the job
     const answering = inWorkspace(e.app.sql, e.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
+      completeAsCaller(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
     );
-    await waiters(2);
-    release();
-    await holder;
+    await lockWaiters(db, 2);
+    await holder.release();
     const [disabled, answered] = await Promise.allSettled([disabling, answering]);
     expect(disabled.status).toBe('fulfilled');
     expect(answered).toMatchObject({ status: 'fulfilled', value: false });
@@ -962,44 +878,22 @@ describe('agent tasks from an extension', () => {
     const { job, client } = await e.start();
     const { taskId } = await client.start(request);
     await e.queue.complete(job, { status: 'succeeded', wait: taskId });
-    const claimed = await claimJob(e as unknown as Setup, taskId);
+    const claimed = await claimJob(e, taskId);
     expect(claimed.status).toBe(200);
-    const waiters = async (count: number) => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= count) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
-    };
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.owner.begin(async (tx) => {
+    const holder = await holdLock(db, async (tx) => {
       await tx`select id from extension_jobs where id = ${job.jobId} for update`;
-      locked();
-      await released;
     });
-    await isLocked;
     const disabling = e.app.request(`/v1/extensions/${e.installationId}/disable`, {
       key: e.keys.admin,
       method: 'POST',
     });
-    await waiters(1); // the disable holds the extension lock and waits for the job
-    const closing = close(e as unknown as Setup, taskId, claimed.body.turnToken, {
+    await lockWaiters(db, 1); // the disable holds the extension lock and waits for the job
+    const closing = close(e, taskId, claimed.body.turnToken, {
       status: 'completed',
       answer: { round: 'Series A' },
     });
-    await waiters(2);
-    release();
-    await holder;
+    await lockWaiters(db, 2);
+    await holder.release();
     expect((await disabling).status).toBe(200);
     expect((await closing).status).toBeLessThan(500);
     const live = await db.owner`
@@ -1016,42 +910,20 @@ describe('agent tasks from an extension', () => {
     const { job, client } = await e.start();
     const { taskId } = await client.start(request);
     await e.queue.complete(job, { status: 'succeeded', wait: taskId });
-    const claimed = await claimJob(e as unknown as Setup, taskId);
+    const claimed = await claimJob(e, taskId);
     expect(claimed.status).toBe(200);
     await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
-    const waiters = async (count: number) => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= count) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
-    };
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.owner.begin(async (tx) => {
+    const holder = await holdLock(db, async (tx) => {
       await tx`select session_id from agent_tasks where session_id = ${taskId} for update`;
-      locked();
-      await released;
     });
-    await isLocked;
     const expiring = expireTasks(e.app.sql, e.workspace);
-    await waiters(1); // expiry waits for the task
-    const closing = close(e as unknown as Setup, taskId, claimed.body.turnToken, {
+    await lockWaiters(db, 1); // expiry waits for the task
+    const closing = close(e, taskId, claimed.body.turnToken, {
       status: 'completed',
       answer: { round: 'Series A' },
     });
-    await waiters(2);
-    release();
-    await holder;
+    await lockWaiters(db, 2);
+    await holder.release();
     const [expired, closed] = await Promise.allSettled([expiring, closing]);
     expect(expired.status).toBe('fulfilled');
     expect(closed.status).toBe('fulfilled');

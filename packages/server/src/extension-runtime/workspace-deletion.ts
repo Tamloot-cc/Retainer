@@ -1,7 +1,7 @@
-import { lockSchemaShared, type Tx } from '../db/tx.js';
+import { lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { type RuntimeCatalog, resolveRelease } from './availability.js';
 import { disconnectConnection } from './connections.js';
-import { cancelRuns, lockExtension } from './locks.js';
+import { cancelRuns } from './locks.js';
 
 type Pin = {
   id: string;

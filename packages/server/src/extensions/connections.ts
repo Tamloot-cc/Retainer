@@ -12,15 +12,20 @@ import {
   verifyNangoGmailGrant,
 } from '@retainer/extension/nango-gmail';
 import { z } from 'zod';
-import { cancelJobTasks } from '../agent-runtime/tasks.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { stampSchema } from '../db/pagination.js';
-import { inWorkspace, lockMemberShared, lockSchemaShared, type Tx } from '../db/tx.js';
+import {
+  inWorkspace,
+  lockExtension,
+  lockMemberShared,
+  lockSchemaShared,
+  type Tx,
+} from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
-import { disconnectConnection } from '../extension-runtime/connections.js';
+import { cancelConnectionJobs, disconnectConnection } from '../extension-runtime/connections.js';
 import { isPartialReleaseJob, supersedePartialRelease } from '../extension-runtime/lifecycle.js';
-import { lockExtension, lockQueue } from '../extension-runtime/locks.js';
+import { lockQueue } from '../extension-runtime/locks.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { SecretBroker } from '../extension-runtime/secrets.js';
 import { recheckPerson } from '../memory/profiles.js';
@@ -610,17 +615,7 @@ export class MemberConnections {
       if (reconnect) {
         // The new connect gives the sessions up (spec 4.7, table).
         await supersedePartialRelease(tx, cid);
-        await tx`update extension_attempts set status='cancelled',code='connection_reconnected',finished_at=clock_timestamp()
-          where finished_at is null and job_id in(select id from extension_jobs where connection_id=${cid})`;
-        // A job waiting on an agent task ends with its task, as on disconnect.
-        const cancelled = await tx<
-          { id: string }[]
-        >`update extension_jobs set status='cancelled',code='connection_reconnected',lease_owner=null,lease_until=null,run_until=null,updated_at=now()
-          where connection_id=${cid} and status in ('queued','running','waiting') returning id`;
-        await cancelJobTasks(
-          tx,
-          cancelled.map((job) => job.id),
-        );
+        await cancelConnectionJobs(tx, cid, 'connection_reconnected');
         await tx`delete from extension_schedules where connection_id=${cid}`;
         await tx`delete from source_sync_state where connection_id=${cid}`;
         await tx`update extension_connections set state='connecting',health='ok',last_error=null,generation=generation+1,settings_revision=settings_revision+1,

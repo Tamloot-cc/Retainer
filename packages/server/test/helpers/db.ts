@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
 import { afterAll, beforeAll, inject } from 'vitest';
 import { createSql, type Sql, type SqlOptions } from '../../src/db/client.js';
+import type { Tx } from '../../src/db/tx.js';
 
 declare module 'vitest' {
   interface ProvidedContext {
@@ -140,4 +141,51 @@ export async function retryingDeadlocks<T>(fn: () => Promise<T>): Promise<T> {
       if (attempt >= 5 || (code ?? cause?.code) !== '40P01') throw error;
     }
   }
+}
+
+/**
+ * Waits until at least `count` sessions on this database wait on a lock: the
+ * point a concurrency test lines the next operation up behind.
+ */
+export async function lockWaiters(db: TestDatabase, count: number): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    const [row] = await db.owner<{ count: number }[]>`
+      select count(*)::int as count from pg_stat_activity
+      where datname = ${db.name} and wait_event_type = 'Lock'`;
+    if ((row?.count ?? 0) >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`fewer than ${count} transactions are waiting on a lock`);
+}
+
+/**
+ * Takes row locks in a transaction of its own and holds them until
+ * `release`, which runs `then` (if any) before the commit and waits for it.
+ */
+export async function holdLock(
+  db: TestDatabase,
+  lock: (tx: Tx) => Promise<unknown>,
+  then?: (tx: Tx) => Promise<unknown>,
+): Promise<{ release: () => Promise<void> }> {
+  let locked!: () => void;
+  let release!: () => void;
+  const isLocked = new Promise<void>((resolve) => {
+    locked = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const holder = db.owner.begin(async (tx) => {
+    await lock(tx);
+    locked();
+    await released;
+    await then?.(tx);
+  });
+  await Promise.race([isLocked, holder]);
+  return {
+    release: async () => {
+      release();
+      await holder;
+    },
+  };
 }

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { cancelJobTasks } from '../agent-runtime/tasks.js';
-import type { Tx } from '../db/tx.js';
+import { lockExtension, type Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
-import { lockExtension, lockQueue } from './locks.js';
+import { lockQueue } from './locks.js';
 
 /** Caller holds schema and, when membership changes, member locks first. */
 export async function disconnectConnection(tx: Tx, workspace: string, id: string) {
@@ -15,16 +15,7 @@ export async function disconnectConnection(tx: Tx, workspace: string, id: string
   const [connection] = await tx`select c.*,i.generation as installation_generation,i.release_digest
     from extension_connections c join extension_installations i on i.id=c.installation_id where c.id=${id} for update of c`;
   if (!connection || connection.state === 'disconnected') return false;
-  await tx`update extension_attempts set status='cancelled',code='connection_disconnected',finished_at=clock_timestamp()
-    where finished_at is null and job_id in(select id from extension_jobs where connection_id=${id})`;
-  const cancelled = await tx<
-    { id: string }[]
-  >`update extension_jobs set status='cancelled',code='connection_disconnected',lease_owner=null,lease_until=null,run_until=null,updated_at=now()
-    where connection_id=${id} and status in ('queued','running','waiting') returning id`;
-  await cancelJobTasks(
-    tx,
-    cancelled.map((job) => job.id),
-  );
+  await cancelConnectionJobs(tx, id, 'connection_disconnected');
   await tx`delete from extension_schedules where connection_id=${id}`;
   await tx`delete from source_bindings where connection_id=${id}`;
   await tx`delete from source_sync_state where connection_id=${id}`;
@@ -48,4 +39,22 @@ export async function disconnectMemberConnections(tx: Tx, workspace: string, own
     await tx`select c.id from extension_connections c join extension_installations i on i.id=c.installation_id
     where c.owner_id=${owner} and c.state<>'disconnected' order by i.registration_id,i.id,c.id`;
   for (const row of rows) await disconnectConnection(tx, workspace, row.id);
+}
+
+/**
+ * Ends a connection's open work: its attempts and its queued, running and
+ * waiting jobs are cancelled with `code`, and a job waiting on an agent task
+ * ends with its task. Disconnect and reconnect both start with this.
+ */
+export async function cancelConnectionJobs(tx: Tx, connectionId: string, code: string) {
+  await tx`update extension_attempts set status='cancelled',code=${code},finished_at=clock_timestamp()
+    where finished_at is null and job_id in(select id from extension_jobs where connection_id=${connectionId})`;
+  const cancelled = await tx<
+    { id: string }[]
+  >`update extension_jobs set status='cancelled',code=${code},lease_owner=null,lease_until=null,run_until=null,updated_at=now()
+    where connection_id=${connectionId} and status in ('queued','running','waiting') returning id`;
+  await cancelJobTasks(
+    tx,
+    cancelled.map((job) => job.id),
+  );
 }

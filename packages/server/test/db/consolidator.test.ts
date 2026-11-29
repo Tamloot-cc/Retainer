@@ -17,7 +17,7 @@ import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { consolidateWorkspace } from '../../src/worker/consolidate.js';
 import { startWorker } from '../../src/worker/index.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 let app: Sql;
@@ -152,21 +152,15 @@ describe('fact dedupe (4.2)', () => {
 
     // Hold the canonical fact, let the consolidator find the pair and wait
     // on it, then retract the fact and let go.
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const retraction = db.owner.begin(async (tx) => {
-      await tx`select id from facts where id = ${original.fact.id} for update`;
-      locked();
-      await released;
-      await tx`update facts set deleted_at = now() where id = ${original.fact.id}`;
-    });
-    await isLocked;
+    const retraction = await holdLock(
+      db,
+      async (tx) => {
+        await tx`select id from facts where id = ${original.fact.id} for update`;
+      },
+      async (tx) => {
+        await tx`update facts set deleted_at = now() where id = ${original.fact.id}`;
+      },
+    );
     const run = consolidateWorkspace(app, ws);
     for (let i = 0; i < 100; i++) {
       const [waiting] = await db.owner<{ count: number }[]>`
@@ -175,8 +169,7 @@ describe('fact dedupe (4.2)', () => {
       if ((waiting?.count ?? 0) > 0) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    release();
-    await retraction;
+    await retraction.release();
     expect(await run).toMatchObject({ supersededFacts: 0 });
 
     const live = (await factsOf(app, caller(ws), dana.id, 10)).facts;
@@ -219,37 +212,20 @@ describe('merge suggestions (4.2)', () => {
       emails: email(),
       phones: '+972-54-999-1100',
     });
-    const waiting = async () => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= 1) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error('the consolidator never waited');
-    };
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
     // A delete in flight: it holds B for update, as deleteRecord does, and
     // commits B's deletion while the consolidator's insert waits on B's key.
-    const deleting = db.owner.begin(async (tx) => {
-      await tx`select id from records where id = ${b.id} for update`;
-      locked();
-      await released;
-      await tx`update records set deleted_at = clock_timestamp() where id = ${b.id}`;
-    });
-    await isLocked;
+    const deleting = await holdLock(
+      db,
+      async (tx) => {
+        await tx`select id from records where id = ${b.id} for update`;
+      },
+      async (tx) => {
+        await tx`update records set deleted_at = clock_timestamp() where id = ${b.id}`;
+      },
+    );
     const consolidating = consolidateWorkspace(app, ws);
-    await waiting();
-    release();
-    await deleting;
+    await lockWaiters(db, 1);
+    await deleting.release();
     await consolidating;
     const pending = (await suggestions(ws)).filter(
       (row) => row.status === 'pending' && [row.a, row.b].includes(b.id),

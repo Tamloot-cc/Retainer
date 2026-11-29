@@ -285,9 +285,11 @@ export async function lockTaskCaller(tx: Tx, sessionId: string) {
  *
  * A task already ended, or whose caller no longer waits for it (cancelled,
  * expired), changes nothing: its answer is dropped.
+ *
+ * The caller has taken `lockTaskCaller` first, before any session, turn or
+ * task row, as every path that ends a task does.
  */
 export async function completeTask(tx: Tx, sessionId: string, result: TaskResult) {
-  if (!(await lockTaskCaller(tx, sessionId))) return false;
   const [task] = await tx<TaskRow[]>`
     select * from agent_tasks where session_id = ${sessionId} for update`;
   if (!task || !['staged', 'queued', 'running'].includes(task.state)) return false;

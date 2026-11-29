@@ -16,7 +16,7 @@ import {
 } from '../../src/records/service.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { expectDataMatchesAssertions as expectDataCache } from '../helpers/records.js';
 
 const db = useTestDatabase();
@@ -437,37 +437,14 @@ describe('merges under concurrency (rule 2.5)', () => {
     const [merged, survivor] = [x.id, y.id].sort() as [string, string];
     const dana = await person({ company: merged });
 
-    const waiters = async (count: number) => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= count) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
-    };
-
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.owner.begin(async (tx) => {
+    const holder = await holdLock(db, async (tx) => {
       await tx`select id from records where id = ${survivor} for update`;
-      locked();
-      await released;
     });
-    await isLocked;
     const merging = mergeRecord(app, as(USER), survivor, { recordId: merged });
-    await waiters(1); // the merge holds the merged record, waiting for the survivor
+    await lockWaiters(db, 1); // the merge holds the merged record, waiting for the survivor
     const patching = patchRecord(app, as(USER), dana.id, { values: { company: merged } });
-    await waiters(2); // the patch holds Dana, waiting for the merged record
-    release();
-    await holder;
+    await lockWaiters(db, 2); // the patch holds Dana, waiting for the merged record
+    await holder.release();
 
     const [mergeResult, patchResult] = await Promise.allSettled([merging, patching]);
     expect(mergeResult.status).toBe('fulfilled');
@@ -484,36 +461,14 @@ describe('merges under concurrency (rule 2.5)', () => {
     const call = await logCall('Intro');
     await patchRecord(app, as(AGENT), b.id, { values: { jobTitle: 'CTO' }, source: call.id });
 
-    const waiters = async (count: number) => {
-      for (let i = 0; i < 200; i++) {
-        const [row] = await db.owner<{ count: number }[]>`
-          select count(*)::int as count from pg_stat_activity
-          where datname = ${db.name} and wait_event_type = 'Lock'`;
-        if ((row?.count ?? 0) >= count) return;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
-    };
-    let locked!: () => void;
-    let release!: () => void;
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holder = db.owner.begin(async (tx) => {
+    const holder = await holdLock(db, async (tx) => {
       await tx`select id from records where id = ${b.id} for update`;
-      locked();
-      await released;
     });
-    await isLocked;
     const merging = mergeRecord(app, as(USER), a.id, { recordId: b.id });
-    await waiters(1); // the merge waits for B
+    await lockWaiters(db, 1); // the merge waits for B
     const deleting = deleteRecord(app, as(USER), call.id);
-    await waiters(2); // the deletion has read {B} and waits for it, behind the merge
-    release();
-    await holder;
+    await lockWaiters(db, 2); // the deletion has read {B} and waits for it, behind the merge
+    await holder.release();
     const [mergeResult, deleteResult] = await Promise.allSettled([merging, deleting]);
     expect(mergeResult.status).toBe('fulfilled');
     expect(deleteResult.status).toBe('fulfilled');

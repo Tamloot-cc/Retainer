@@ -21,7 +21,7 @@ import {
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { overtaken, retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { getSchema } from '../schema/compiled.js';
@@ -42,7 +42,7 @@ import {
   supersedePartialRelease,
   sweepPartialReleases,
 } from './lifecycle.js';
-import { cancelRuns, failDisconnectCleanup, lockExtension, lockQueue } from './locks.js';
+import { cancelRuns, failDisconnectCleanup, lockQueue } from './locks.js';
 
 export type Lease = {
   connectionId?: string | null;
@@ -1361,17 +1361,16 @@ export class ExtensionQueue {
         return true;
       }
       if (job.trigger_kind === 'disconnect' && installation.state === 'uninstalling') {
-        const [pending] =
-          await tx`select 1 from extension_jobs where installation_id=${installation.id} and generation=${installation.generation}
-          and trigger_kind in ('uninstall','disconnect') and not retainer_partial_release_job(trigger_kind,input) and status<>'succeeded' limit 1`;
         // A workspace deletion moves to uninstalling before maintenance queues
         // the uninstall job (startCleanup): until it exists and succeeds, the
         // last disconnect must not finish the uninstall without its hook.
-        const [uninstall] = pending
-          ? []
-          : await tx`select 1 from extension_jobs where installation_id=${installation.id} and generation=${installation.generation}
-          and trigger_kind='uninstall' limit 1`;
-        if (!pending && uninstall) {
+        const [cleanup] = await tx<{ done: boolean }[]>`
+          select exists(select 1 from extension_jobs j where j.installation_id=${installation.id}
+              and j.generation=${installation.generation} and j.trigger_kind='uninstall')
+            and not exists(select 1 from extension_jobs j where j.installation_id=${installation.id}
+              and j.generation=${installation.generation} and j.trigger_kind in ('uninstall','disconnect')
+              and not retainer_partial_release_job(j.trigger_kind,j.input) and j.status<>'succeeded') as done`;
+        if (cleanup?.done) {
           await tx`update extension_installations set state='uninstalled',last_error=null,updated_at=now() where id=${installation.id}`;
           await tx`select retainer_finish_extension_cleanup(${installation.id}::uuid)`;
         }

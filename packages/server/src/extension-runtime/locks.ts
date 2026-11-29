@@ -1,8 +1,5 @@
 import { cancelJobTasks } from '../agent-runtime/tasks.js';
 import type { Tx } from '../db/tx.js';
-
-export { lockExtension } from '../db/tx.js';
-
 import { finishMemberCleanup, recordCleanupFailure } from './lifecycle.js';
 
 /** Serializes quota checks, claims and checkpoint/KV changes within one installation. */

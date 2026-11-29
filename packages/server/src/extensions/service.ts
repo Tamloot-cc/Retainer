@@ -27,6 +27,7 @@ import type { Sql } from '../db/client.js';
 import {
   inWorkspace,
   jsonValue,
+  lockExtension as lockInstallation,
   lockSchemaExclusive,
   lockSchemaShared,
   type Tx,
@@ -47,12 +48,7 @@ import {
 import { disconnectConnection } from '../extension-runtime/connections.js';
 import { hashInstallationKey, mintInstallationKey } from '../extension-runtime/credentials.js';
 import { sweepPartialReleases } from '../extension-runtime/lifecycle.js';
-import {
-  cancelRuns,
-  failDisconnectCleanup,
-  lockExtension as lockInstallation,
-  lockQueue,
-} from '../extension-runtime/locks.js';
+import { cancelRuns, failDisconnectCleanup, lockQueue } from '../extension-runtime/locks.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { pendingSecrets, type SecretBroker } from '../extension-runtime/secrets.js';
 import { log } from '../log.js';
