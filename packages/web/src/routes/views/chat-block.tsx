@@ -170,14 +170,13 @@ export function ViewBuildPreview({
     queryKey: [
       session.workspace.id,
       'records',
-      preview?.object,
+      preview.object,
       'view-preview',
-      preview?.filter,
-      preview?.sort,
-      preview?.search,
+      preview.filter,
+      preview.sort,
+      preview.search,
     ],
     queryFn: ({ signal }) => {
-      if (!preview) throw new Error('Check the draft before previewing records.');
       return api.queryRecords(
         preview.object,
         {
@@ -189,7 +188,7 @@ export function ViewBuildPreview({
         signal,
       );
     },
-    enabled: !!preview && !preview.groupBy,
+    enabled: !preview.groupBy,
   });
   if (!object) return null;
   return (

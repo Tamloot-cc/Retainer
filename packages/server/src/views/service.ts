@@ -16,7 +16,7 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import { type buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
-import type { Caller } from '../caller.js';
+import { type Caller, viewReader } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import type { StoredViewConfig } from '../db/schema.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -652,11 +652,6 @@ export function presentView(tx: Tx, object: CompiledObject, row: ViewRow): Saved
   };
 }
 
-/** The person whose private views the caller also sees: the one an agent acts for, or the signed-in person. */
-function viewReader(caller: Caller): Actor | undefined {
-  return caller.viewReader ?? (caller.person && { type: 'user', id: caller.person.id });
-}
-
 /** Views the caller may see: the workspace's, and their own private ones (rule 1.4.4). */
 function visibleTo(tx: Tx, actor: Actor, reader?: Actor) {
   return tx`(v.visibility = 'workspace'
@@ -740,11 +735,7 @@ export async function createView(
   return withViews(
     sql,
     caller,
-    async (tx) => {
-      const saved = await createViewInTransaction(tx, caller, objectName, input);
-      await recordBuild(tx, caller, 'view', build, 'keep', saved.id);
-      return saved;
-    },
+    (tx) => createViewInTransaction(tx, caller, objectName, input, build),
     true,
   );
 }
@@ -755,6 +746,7 @@ export async function createViewInTransaction(
   caller: Caller,
   objectName: string,
   input: CreateViewInput,
+  build?: z.infer<typeof buildContextSchema>,
 ): Promise<SavedView> {
   const schema = await getSchema(tx, caller.workspaceId);
   const object = requireObject(schema, objectName);
@@ -776,6 +768,7 @@ export async function createViewInTransaction(
         ${tx.json(caller.actor)})
       returning *`;
   if (!row) throw new Error('view insert returned no row');
+  await recordBuild(tx, caller, 'view', build, 'keep', row.id);
   return presentView(tx, object, row);
 }
 
@@ -863,9 +856,7 @@ export async function updateView(
   return withViews(
     sql,
     caller,
-    async (tx, schema) => {
-      return updateViewInTransaction(tx, schema, caller, id, input, build);
-    },
+    (tx, schema) => updateViewInTransaction(tx, schema, caller, id, input, build),
     true,
   );
 }

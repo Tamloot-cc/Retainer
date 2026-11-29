@@ -164,6 +164,7 @@ export function BuildPreview({
     !!data?.problems?.length || !!data?.warnings?.length,
   );
   const view = data?.view;
+  const openable = !!view && !data?.problems?.length;
   const actions = data?.actions ?? [];
   return (
     <DraftCard
@@ -171,9 +172,9 @@ export function BuildPreview({
       actions={
         enabled &&
         data?.status !== 'kept' &&
-        (actions.length > 0 || (view && !data?.problems?.length)) && (
+        (actions.length > 0 || openable) && (
           <>
-            {view && !data?.problems?.length && (
+            {view && openable && (
               <Link
                 to="/o/$object"
                 params={{ object: view.preview.object }}
@@ -238,7 +239,7 @@ export function BuildPreview({
           <BuildProblems problems={data.problems ?? []} />
           {data.program && <DashboardView program={data.program} />}
           <BuildProblems warning problems={data.warnings ?? []} />
-          {view && !data.problems?.length && <ViewBuildPreview {...view} />}
+          {view && openable && <ViewBuildPreview {...view} />}
           {data.routine && (
             <>
               <p className="text-sm text-muted-foreground">{data.routine.description}</p>

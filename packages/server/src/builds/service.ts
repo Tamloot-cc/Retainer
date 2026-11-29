@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { type Actor, sameActor } from '@retainer/shared';
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
-import { recordBuild } from '../agent-runtime/feature-activity.js';
 import { turnCancelled } from '../agent-runtime/turns.js';
 import type { Caller } from '../caller.js';
 import {
@@ -465,13 +464,13 @@ export class FeatureBuilds {
     const receipt = draft.receipt;
     if (!receipt) return null;
     if (!canRead(caller)) return receiptWithoutSavedItem(receipt);
-    const saved =
+    const exists =
       draft.feature === 'routine' && this.routines
-        ? await tx`select 1 from routine_versions where id = ${receipt.revision} and routine_id = ${receipt.savedId}`
-        : await this.readTarget(tx, caller, draft.feature, receipt.savedId, delegated);
-    return (Array.isArray(saved) ? saved.length : saved)
-      ? receipt
-      : receiptWithoutSavedItem(receipt);
+        ? (
+            await tx`select 1 from routine_versions where id = ${receipt.revision} and routine_id = ${receipt.savedId}`
+          ).length > 0
+        : !!(await this.readTarget(tx, caller, draft.feature, receipt.savedId, delegated));
+    return exists ? receipt : receiptWithoutSavedItem(receipt);
   }
 
   status(caller: Caller, surface: BuildSurface, id: string) {
@@ -690,13 +689,14 @@ export class FeatureBuilds {
               { ...input, expectedUpdatedAt: target.expectedUpdatedAt },
               build,
             )
-          : await createViewInTransaction(tx, caller, view.preview.object, {
-              ...input,
-              visibility: 'private',
-            });
+          : await createViewInTransaction(
+              tx,
+              caller,
+              view.preview.object,
+              { ...input, visibility: 'private' },
+              build,
+            );
       }
-      if (build && draft.feature === 'view' && !target)
-        await recordBuild(tx, caller, 'view', build, 'keep', saved.id);
       if (!build) {
         await tx`insert into feature_activity (workspace_id, feature, event, event_key, chat_id, target_id, actor_id)
           values (${caller.workspaceId}, ${draft.feature}, 'keep', ${id}, ${draft.chat_id}, ${draft.feature === 'routine' ? saved.updatedAt : saved.id}, ${agentAccessOf(caller, { keys: true })?.owner ?? caller.actor.id})

@@ -11,7 +11,7 @@ import {
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
 import { buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
-import type { Caller } from '../caller.js';
+import { type Caller, viewReader } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -58,10 +58,9 @@ type Row = {
 };
 const ownerOf = (caller: Caller) => agentAccessOf(caller, { keys: true })?.owner ?? null;
 
-function visible(tx: Tx, { actor, viewReader, person }: Caller, delegated = false) {
-  const reader = delegated
-    ? (viewReader ?? (person && { type: 'user', id: person.id }))
-    : undefined;
+function visible(tx: Tx, caller: Caller, delegated = false) {
+  const { actor } = caller;
+  const reader = delegated ? viewReader(caller) : undefined;
   return tx`(d.visibility = 'workspace'
     or (d.created_by ->> 'type' = ${actor.type} and d.created_by ->> 'id' = ${actor.id})
     ${reader ? tx`or (d.created_by ->> 'type' = ${reader.type} and d.created_by ->> 'id' = ${reader.id})` : tx``})`;

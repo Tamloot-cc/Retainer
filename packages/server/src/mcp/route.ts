@@ -32,7 +32,7 @@ export function mcpRoute(
   },
 ) {
   const { publicOrigin, oauth } = options;
-  const handler = mcpHandler(sql, { ...options, buildSurface: 'mcp' });
+  const handler = mcpHandler(sql, options);
   const serve = (c: Context<AppEnv>) => {
     const caller = c.get('caller');
     const authInfo: AuthInfo = {
