@@ -5,11 +5,18 @@ first version: the aim is something that works end to end. Permissions,
 privacy and security are covered only as far as that needs; §14 lists what
 is left for the second version.
 
+Revised 2026-11-29 against main at `7dfe30ec`, after four changes landed:
+the shared build flow ([feature-builds.md](feature-builds.md), #248), the
+**Run routine** card in the chat (`routines-in-chat.md` §3.4), the removal
+of `forget` (#247, #249) and the state machine audit (`docs/tla/`, #246).
+§18 lists what changed here.
+
 Builds on [routines.md](routines.md) (the routine, its runs and effects),
-[routines-in-chat.md](routines-in-chat.md) (drafts and cards in the chat),
-[agent.md](agent.md) (the workspace agent and its tasks) and
-[extensions-tools.md](extensions-tools.md) (the tools a routine calls). If
-accepted this spec amends:
+[feature-builds.md](feature-builds.md) and
+[routines-in-chat.md](routines-in-chat.md) (building a routine and running
+one from the chat), [agent.md](agent.md) (the workspace agent and its
+tasks) and [extensions-tools.md](extensions-tools.md) (the tools a routine
+calls). If accepted this spec amends:
 
 - `routines.md` §4.2 (a fourth trigger kind, `enrollment`), §4.4 (`main`
   also gets `enrollment`), §4.6 (new limits), §6.6 (new tables), §7 ("a
@@ -17,11 +24,13 @@ accepted this spec amends:
   state and log) and §10 ("Long runs and waits" is answered here).
 - `routines.md` §8 and `extensions-tools.md` §4 (a `member` tool may run in
   an enrollment's runs, as the person who started the enrollment).
-- `routines-in-chat.md` §3.1 (three more chat tools) and `chat-builds.md`
-  §3 (a card that starts something, beside the cards that build).
+- `routines-in-chat.md` §3.1 and §3.4 (three more chat tools, and a Start
+  card beside the Run routine card), `feature-builds.md` §4 (a second
+  tool-result card that acts) and `agent.md` §8.1 (the tool group).
 - `ARCHITECTURE.md` §4.7 (enrollments).
 - `FRONTEND.md` (the enrollment list on a routine's page, the start card,
   a fifth tab in the Review inbox) and `docs/rest-api.md` (§11.2 here).
+- `docs/tla/routines/` (the enrollment's states join the audit, §15).
 
 What does not change: a routine is a manifest and TypeScript code, only an
 admin approves a version, a run is short, a routine writes as an agent, and
@@ -57,8 +66,8 @@ sequenceDiagram
   participant R as Retainer
   participant X as Routine run
   P->>C: "Follow up with Dana until her homework is done"
-  C->>R: Check the start
-  C-->>P: Start card: the goal, the limits, whose account
+  C->>R: Prepare the start (checks only)
+  R-->>P: Start card: the goal, the limits, whose account
   P->>R: Start
   R->>X: Run (start)
   X->>R: Send the first message. Wake me in 3 days, or sooner if she replies
@@ -90,7 +99,8 @@ Decided with the product owner on 2026-11-29:
   (§6.3).
 - **The plan is approved in the chat.** No form on a record and no plan
   panel in this version: the chat suggests, and the person presses Start on
-  a card (§7).
+  a card (§7). The card works as the Run routine card does, which shipped
+  after this was decided.
 - **Questions go to the Review inbox**, as a new kind of item (§8).
 - **Draft or send is the builder's choice.** It is the tool the routine's
   code calls. Retainer adds no approval step for a send (§4.5).
@@ -231,6 +241,10 @@ A run should end by calling exactly one of `wake`, `ask` or `finish`.
 - A loop that simply stops when nothing schedules the next turn is fine
   for a person at a terminal. Here it would mean a client's follow-up dies
   with nobody told. So a missing ending is a fault Retainer catches.
+- **"Fails" means the run's last status**, after its retries: `failed`
+  (which now includes a run whose runner died on its last attempt,
+  `retry_exhausted`), `diverged`, `expired` or `budget_exhausted`. A run
+  that never started, or that a pause stopped, is not a miss (§5.5).
 - **Two runs in a row that end `none`** mark the enrollment `stuck`. It
   stops waking and shows on the routine's page (§9).
 - **The timer is a fallback.** `wake` means "look again then, if nothing
@@ -275,12 +289,26 @@ waits in the person's mailbox needs no screen in Retainer.
 
 ### 5.1 The start
 
-`POST /v1/routines/:id/enrollments` with a record and an input. Only a
-person can start, with `write` access, as for a routine's button. Retainer
-checks that the routine is active, the record is of the routine's object
-and passes the `if`, the input fits `when.input`, and the record has no
-live enrollment in this routine. It then creates the enrollment and queues
-its first run, reason `start`, in one transaction.
+`POST /v1/routines/:id/enrollments` with 1 to 20 `recordIds` and an
+`input`. Only a person can start, with `write` access, as for a routine's
+button. Holding the routine's row lock, as a manual run does, Retainer
+checks that:
+
+- the routine is active and its active version takes enrollments;
+- the active version is the `expectedVersionId`, when the request sends
+  one. If not, the start is refused with `routine_version_changed`, as a
+  manual run is (`routines/service.ts`, `manualVersion`);
+- each record is a live record of the routine's object and passes the `if`;
+- the input fits `when.input`;
+- no record has a live enrollment in this routine.
+
+It then creates one enrollment per record and queues each one's first run,
+reason `start`, in one transaction. A start is all or nothing: one record
+that fails a check refuses the request and names that record.
+
+An `Idempotency-Key` header makes a retry return the first answer, with
+the existing store and its 24 hours, scoped to the person, as on
+`POST /v1/routines/:id/run`.
 
 In the web app the only way to start is the card in the chat (§7).
 
@@ -324,6 +352,22 @@ Answering a question (§8) queues a run, reason `answer`, with the answer in
   queues the next. When several reasons meet, the run reports one, in this
   order: `answer`, `event`, `timer`.
 - A queued run clears the timer. The run sets the next one.
+- **A wake-up is never lost with its run.** The rule, which the model in
+  §15 checks: a live enrollment always has a timer or one unfinished run.
+  Today an unstarted run is discarded when a new version is approved and
+  held when the routine pauses, and a pause stops a run that had started
+  (`docs/tla/routines/README.md`). An enrollment's run is never held:
+  where another run would be held, it is discarded. When an enrollment's
+  run is discarded or stopped this way, the enrollment's timer is set to
+  now in the same transaction, so the next pass after the routine is
+  active queues a fresh run on the active version. None of these counts
+  as a miss (§4.3).
+- **Lock order.** Every path that changes an enrollment takes the
+  routine's row, then the enrollment's row, then its run's row, and only
+  then an agent task's locks. That is the order the audit fixed for
+  pausing against an agent task that finishes (`lockTaskCaller`,
+  `agent-runtime/tasks.ts`). Stop, answer, the timer pass, the event
+  matcher and a run's five effects all follow it.
 
 ## 6. Memory
 
@@ -381,17 +425,30 @@ history, and the log is on the enrollment.
 
 ## 7. Starting from the chat
 
+A start follows the **Run routine** card, which shipped after this spec
+was first written (`routines-in-chat.md` §3.4, `feature-builds.md` §4): a
+read-only tool prepares the action, the chat draws a card from the tool's
+result, and the person's press calls a normal route with their own
+session. No fence, and no chat tool that starts.
+
 ### 7.1 Tools
 
-Three tools join `retainer.routines`
-(`routines-in-chat.md` §3.1), and the MCP server:
+| Tool                 | Where                        | Does                                                                        |
+| -------------------- | ---------------------------- | --------------------------------------------------------------------------- |
+| `prepare_enrollment` | With `prepare_routine_run`   | Checks a start (§5.1) without making it, and answers what the card shows    |
+| `list_enrollments`   | With the other routine tools | A routine's enrollments, or a record's: status, next wake-up, last log line |
+| `get_enrollment`     | With the other routine tools | One enrollment with its log                                                 |
 
-| Tool               | In the chat | Does                                                                        |
-| ------------------ | ----------- | --------------------------------------------------------------------------- |
-| `check_enrollment` | Yes         | Checks a start (§5.1) without making it, and answers Retainer's facts       |
-| `list_enrollments` | Yes         | A routine's enrollments, or a record's: status, next wake-up, last log line |
-| `get_enrollment`   | Yes         | One enrollment with its log                                                 |
-| `start_enrollment` | **No**      | The Start button starts (`chat-builds.md` rule 1)                           |
+- `prepare_enrollment` is pinned on new web chats where routines are
+  enabled, as `prepare_routine_run` is (`agent-sessions/tools.ts`). A
+  chat keeps the tools it was created with (`agent.md` §8.3), so an older
+  chat cannot start one and says to open a new chat.
+- Over MCP the three tools read and check the same way. An MCP client has
+  no Start in this version (§14); the agent tells the person to ask in
+  Retainer's chat.
+- No tool starts, stops or answers. Tasks, routines and extensions do not
+  get `prepare_enrollment` through their read or write tool groups, as
+  with the build tools (`feature-builds.md` §3).
 
 `get_routine_capabilities` lists `enrollment` among the triggers, and
 `list_routines` shows which routines take enrollments and their input.
@@ -401,48 +458,76 @@ Three tools join `retainer.routines`
 1. The person asks: "follow up with Dana until she has done her homework,
    then set up the next session".
 2. The agent finds an active routine that takes enrollments for people.
-   If there is none it builds one first, as any routine: a draft, Propose,
-   an admin's approval (`routines-in-chat.md`). That happens once per kind
-   of work, not once per person.
+   If there is none it builds one first, as any routine: `prepare_build`,
+   the person's **Propose**, an admin's approval (`feature-builds.md`).
+   That happens once per kind of work, not once per person.
 3. The agent reads Dana's record and timeline and suggests an input: the
    goal, and guidance on how to go about it. The person can ask for
    changes in words.
-4. The agent calls `check_enrollment` and answers with a card.
+4. The agent calls `prepare_enrollment`. The chat shows the card when the
+   answer ends.
 
-### 7.3 The fence and the card
+### 7.3 The prepared start and the card
 
-```retainer-enrollment
+`prepare_enrollment` takes:
+
+| Key         | Required | Meaning                                         |
+| ----------- | -------- | ----------------------------------------------- |
+| `routineId` | Yes      | The routine to enroll in                        |
+| `recordIds` | Yes      | One to 20 records. Each gets its own enrollment |
+| `input`     | Yes      | The input every one of them starts with         |
+
+It runs the checks of §5.1 with `read` access and queues nothing. A record
+that cannot start (already enrolled, fails the `if`, not of the routine's
+object) is a problem that names the record, so the agent drops it and
+prepares again. On success it answers:
+
+```json
 {
-  "routine": "8c1e…",
-  "records": ["3f6a…"],
+  "actionId": "5d0c…",
+  "expiresAt": "2026-11-30T09:12:00Z",
+  "routineId": "8c1e…",
+  "versionId": "b71f…",
+  "versionNumber": 3,
+  "name": "Follow up",
+  "summary": "Works toward a goal with one person, by email.",
+  "records": [{ "id": "3f6a…", "label": "Dana Levi" }],
   "input": {
     "goal": "Find out whether Dana finished the exercises, then agree a time for the next session.",
     "guidance": "Friendly and short. Wait a few days between messages. Ask me before offering times."
-  }
+  },
+  "inputFields": [
+    { "key": "goal", "title": "What to achieve with this person" },
+    { "key": "guidance", "title": "How to go about it: tone, pace, what to avoid" }
+  ],
+  "limits": { "runs": 40, "days": 30, "tools": { "send_email": { "max": 6, "gapHours": 24 } } },
+  "tools": [{ "name": "send_email", "effect": "send", "connection": "member" }]
 }
 ```
 
-| Key       | Required | Meaning                                         |
-| --------- | -------- | ----------------------------------------------- |
-| `routine` | Yes      | The routine to enroll in                        |
-| `records` | Yes      | One to 20 records. Each gets its own enrollment |
-| `input`   | Yes      | The input every one of them starts with         |
+Everything in it is Retainer's: the facts are read from the approved
+version, and the input is the one Retainer checked. Nothing is stored for
+it, as for a prepared run.
 
 The card shows:
 
-- **Retainer's facts**, read from the IDs, not from the fence: the
-  routine's name, each record, the limits, the tools the routine may call
-  and whether each one sends, and whose account a member tool will use
+- **Retainer's facts**: the routine's name and version, each record, the
+  limits, the tools the routine may call and whether each one sends, and
+  that a member tool will use the account of whoever presses Start
   (§10.3).
 - **The input**, field by field, under the titles the routine's schema
   gives them. This is what the person approves: the plan is the input.
-- **Start.** It calls the start route once per record, with the person's
-  session. The card then shows "Started" for each, or why one was refused
-  (already enrolled, the routine is paused), and **Open**, the routine's
-  page.
+- **Start**, for 24 hours after preparation, for a person with `write`
+  access. It calls the start route once, with the card's records and
+  input, the reviewed version as `expectedVersionId` and the action ID as
+  the `Idempotency-Key`. So a double press or a lost response starts
+  nothing twice.
+- **After the press**: "Started" with **Open**, the routine's page. A
+  refusal shows its reason: the version changed, a record was enrolled
+  meanwhile, the routine is paused. The person then asks the agent to
+  prepare the start again.
 
-A change to the input is a new fence and a new card, as with every draft.
-A malformed fence shows as a notice in the card's place.
+A change to the input is a new `prepare_enrollment` call and a new card.
 
 ## 8. Questions in the Review inbox
 
@@ -497,19 +582,28 @@ answer "what is running for Dana?" with `list_enrollments`.
 A record has at most one enrollment that is `active`, `asking` or `stuck`
 in a routine. Once it ends, the record can be enrolled again.
 
+Becoming `stuck` closes the open question, as finishing and stopping do.
+The time limit ends an enrollment in any of the three live statuses.
+
 ### 10.2 What else changes around it
 
-| Event                     | What happens to enrollments                                                             |
-| ------------------------- | --------------------------------------------------------------------------------------- |
-| A person stops one        | It ends as `stopped`. Queued runs are discarded; a running run's next effect is refused |
-| A new version is approved | Live enrollments stay. Their next run uses the new version, with the saved state        |
-| The routine is paused     | Nothing wakes. Timers that came due fire once when it resumes                           |
-| The routine is archived   | Its live enrollments end as `stopped`                                                   |
-| The record is merged away | The enrollment moves to the survivor. If the survivor has one too, this one stops       |
-| The record is deleted     | The enrollment ends as `stopped`, code `record_gone`                                    |
+| Event                     | What happens to enrollments                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person stops one        | It ends as `stopped`. Queued runs are discarded; a running run's next effect is refused                                                                                                     |
+| A new version is approved | Live enrollments stay, with their saved state. A run that had started finishes on its own version (`routines.md` §5.3); an unstarted one is queued again on the new version (§5.5)          |
+| The routine is paused     | Nothing wakes, whether an admin paused it or its failures did. A run in hand is discarded or stopped and its wake-up kept (§5.5). On resume, each enrollment whose timer came due runs once |
+| The routine is archived   | Its live enrollments end as `stopped`                                                                                                                                                       |
+| The record is merged away | The enrollment moves to the survivor. If the survivor has one too, this one stops                                                                                                           |
+| The record is deleted     | The enrollment ends as `stopped`, code `record_gone`                                                                                                                                        |
+| The starter leaves        | Their connections are disconnected (`workspaces/leaving.ts`), so a member tool call is refused. The enrollment carries on (§14)                                                             |
 
 A new version may expect a different shape of state. The guide tells the
 builder to accept the older shape (§14).
+
+Events that arrive during a pause are not replayed. The routine's cursor
+resumes from the head of the feed, as a `record` routine's does, so a
+reply that came in during the pause is seen by the enrollment's next run,
+which reads the timeline itself.
 
 ### 10.3 Whose account
 
@@ -522,6 +616,34 @@ connection is still theirs and live (`extensions-tools.md` §4).
 Pressing Start is what lends the account, and the card says so. There is
 no separate grant and no screen to take it back in this version; stopping
 the enrollment ends it (§14).
+
+### 10.4 Every status and every event
+
+The state machine audit (`docs/tla/README.md`) asks that every status and
+event has a stated outcome. "Ended" is `finished`, `stopped` or `expired`.
+
+| Event                                  | `active`                    | `asking`                                        | `stuck`             | Ended                 |
+| -------------------------------------- | --------------------------- | ----------------------------------------------- | ------------------- | --------------------- |
+| A start for the same record            | Refused: `already_enrolled` | Refused                                         | Refused             | A new enrollment      |
+| The timer comes due                    | A run (`timer`)             | A run (`timer`), the question's fallback        | No timer is set     | No timer is set       |
+| A listed event arrives                 | A run (`event`)             | A run (`event`)                                 | Ignored             | Ignored               |
+| An answer is given                     | Refused: `not_open`         | The question closes; `active`; a run (`answer`) | Refused: `not_open` | Refused: `not_open`   |
+| A run ends with `wake`                 | Stays, with the new timer   | Stays; the question stays open                  | No run              | No run                |
+| A run ends with `ask`                  | `asking`                    | Stays; the new question replaces the old        | No run              | No run                |
+| A run ends with `finish`               | `finished`                  | `finished`; the question closes                 | No run              | No run                |
+| A run ends `none`, the first           | Stays; a timer 24 hours on  | Stays; a timer 24 hours on                      | No run              | No run                |
+| A run ends `none`, the second in a row | `stuck`                     | `stuck`; the question closes                    | No run              | No run                |
+| The run limit is reached               | `expired`                   | `expired`; the question closes                  | No run              | No run                |
+| The time limit is reached              | `expired`                   | `expired`; the question closes                  | `expired`           | No change             |
+| A person stops it                      | `stopped`                   | `stopped`; the question closes                  | `stopped`           | No change             |
+| The routine pauses or resumes          | Stays (§10.2)               | Stays                                           | Stays               | No change             |
+| The routine is archived                | `stopped`                   | `stopped`; the question closes                  | `stopped`           | No change             |
+| A new version is approved              | Stays (§10.2)               | Stays                                           | Stays               | No change             |
+| The record is merged away              | Moves, or `stopped` (§10.2) | The same                                        | The same            | Moves with the record |
+| The record is deleted                  | `stopped`                   | `stopped`; the question closes                  | `stopped`           | No change             |
+
+A `stuck` enrollment has one way out in this version: a person stops it
+and starts again, without its state (§14).
 
 ## 11. Stored data and routes
 
@@ -547,24 +669,25 @@ feed, as routines do not.
 
 ### 11.2 Routes
 
-| Route                                     | Scope   | Does                                     |
-| ----------------------------------------- | ------- | ---------------------------------------- |
-| `POST /v1/routines/:id/enrollments`       | `write` | Starts one (§5.1). A person only         |
-| `POST /v1/routines/:id/enrollments/check` | `read`  | The same checks, and Retainer's facts    |
-| `GET /v1/routines/:id/enrollments`        | `read`  | A routine's enrollments                  |
-| `GET /v1/enrollments?record=<id>`         | `read`  | A record's enrollments                   |
-| `GET /v1/enrollments/:id`                 | `read`  | One, with its log                        |
-| `POST /v1/enrollments/:id/stop`           | `write` | Stops it                                 |
-| `GET /v1/review`                          | `read`  | Gains the open questions and their count |
-| `POST /v1/review/requests/:id/answer`     | `write` | Answers a question                       |
+| Route                                 | Scope   | Does                                        |
+| ------------------------------------- | ------- | ------------------------------------------- |
+| `POST /v1/routines/:id/enrollments`   | `write` | Starts one per record (§5.1). A person only |
+| `GET /v1/routines/:id/enrollments`    | `read`  | A routine's enrollments                     |
+| `GET /v1/enrollments?record=<id>`     | `read`  | A record's enrollments                      |
+| `GET /v1/enrollments/:id`             | `read`  | One, with its log                           |
+| `POST /v1/enrollments/:id/stop`       | `write` | Stops it                                    |
+| `GET /v1/review`                      | `read`  | Gains the open questions and their count    |
+| `POST /v1/review/requests/:id/answer` | `write` | Answers a question                          |
 
-The runner's routes gain the enrollment in the run's context and the five
-effects of §4.2.
+Preparing a start is a tool and has no route, as preparing a run has none
+(`routines/service.ts`, `prepareRun`). The runner's routes gain the
+enrollment in the run's context and the five effects of §4.2.
 
 ### 11.3 Approval, preview and test
 
-- **Approval is unchanged.** An admin approves the routine's version once.
-  Starting an enrollment needs no admin.
+- **Approval is unchanged.** The routine is built like any other, through
+  `prepare_build` and **Propose** (`feature-builds.md`), and an admin
+  approves its version once. Starting an enrollment needs no admin.
 - **A preview dry-runs the first run only**, reason `start`, on up to five
   records, with a `sampleInput` the builder passes. Its enrollment effects
   are reported, not made. Later runs depend on what happens and cannot be
@@ -635,24 +758,31 @@ export async function main({ retainer, record, run, trigger, enrollment }: Routi
 
 What must happen, case by case. These are acceptance tests (§15):
 
-| Case                                              | Expected                                                                     |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Start for Dana                                    | One enrollment, one run (`start`); a message sent; a timer set               |
-| Start for Dana again while the first is live      | Refused: `already_enrolled`                                                  |
-| Start for Dana and for Omer                       | Two enrollments, each with its own state, log and timer                      |
-| Dana replies after a day                          | A run (`event`) at once, not at the timer; the timer is replaced             |
-| Nothing happens for three days                    | A run (`timer`); the agent decides again from what it finds                  |
-| The timer and a reply come due together           | One run, reason `event`                                                      |
-| The agent asks; the person answers in the inbox   | The question shows under Agent questions; a run (`answer`) with the answer   |
-| The agent asks; nobody answers for three days     | A run (`timer`) that sees the open question                                  |
-| A seventh send, with `max` 6                      | The call is refused; the code asks the person                                |
-| A send 2 hours after the last, with `gapHours` 24 | The call is refused: `too_soon`                                              |
-| A run returns without `wake`, `ask` or `finish`   | Logged as `none`; a wake-up 24 hours on. A second in a row: `stuck`          |
-| The 41st run, with `runs` 40                      | No run; the enrollment ends as `expired`                                     |
-| A person presses Stop during a run                | The run's next effect is refused; nothing more is sent; no further runs      |
-| The run is retried after the send                 | The message is not sent again; the state is saved once                       |
-| The routine is paused for a week, then resumed    | No runs meanwhile; one run per enrollment whose timer came due               |
-| Dana's record is merged into another              | The enrollment continues on the survivor                                     |
+| Case                                                     | Expected                                                                   |
+| -------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Start for Dana                                           | One enrollment, one run (`start`); a message sent; a timer set             |
+| Start for Dana again while the first is live             | Refused: `already_enrolled`                                                |
+| Start for Dana and Omer while Omer is enrolled           | Refused, naming Omer; nothing starts for Dana                              |
+| Start is pressed twice, or retried after a lost response | One enrollment; the second answer is the first's                           |
+| A new version is approved between the card and the press | Refused: `routine_version_changed`; nothing starts                         |
+| The card is 25 hours old                                 | No Start button; the card says to prepare it again                         |
+| Start for Dana and for Omer                              | Two enrollments, each with its own state, log and timer                    |
+| Dana replies after a day                                 | A run (`event`) at once, not at the timer; the timer is replaced           |
+| Nothing happens for three days                           | A run (`timer`); the agent decides again from what it finds                |
+| The timer and a reply come due together                  | One run, reason `event`                                                    |
+| The agent asks; the person answers in the inbox          | The question shows under Agent questions; a run (`answer`) with the answer |
+| The agent asks; nobody answers for three days            | A run (`timer`) that sees the open question                                |
+| A seventh send, with `max` 6                             | The call is refused; the code asks the person                              |
+| A send 2 hours after the last, with `gapHours` 24        | The call is refused: `too_soon`                                            |
+| A run returns without `wake`, `ask` or `finish`          | Logged as `none`; a wake-up 24 hours on. A second in a row: `stuck`        |
+| The 41st run, with `runs` 40                             | No run; the enrollment ends as `expired`                                   |
+| A person presses Stop during a run                       | The run's next effect is refused; nothing more is sent; no further runs    |
+| The run is retried after the send                        | The message is not sent again; the state is saved once                     |
+| The routine is paused for a week, then resumed           | No runs meanwhile; one run per enrollment whose timer came due             |
+| Dana replies while the routine is paused                 | No run; the next run after the resume sees the reply                       |
+| A new version is approved while a wake-up run is queued  | That run is discarded; a fresh one runs on the new version; no miss        |
+| The routine is paused while a run waits for the agent    | The run stops; one run after the resume; no miss                           |
+| Dana's record is merged into another                     | The enrollment continues on the survivor                                   |
 
 ## 13. Limits
 
@@ -660,6 +790,7 @@ What must happen, case by case. These are acceptance tests (§15):
 | -------------------------------------- | -------------------- | --------------------------------------------------- |
 | Live enrollments in one routine        | 500                  | Bounds the timer scan and the cost of one routine   |
 | Records one card can start             | 20                   | One press, one screenful                            |
+| Life of a prepared start               | 24 hours             | As for a prepared run                               |
 | Runs of one enrollment                 | 50, at most 200      | Bounds a loop and the spend on one record           |
 | Life of one enrollment                 | 30 days, at most 365 | Nothing runs forever by accident                    |
 | Shortest wake-up ahead                 | 15 minutes           | The shortest schedule interval, for the same reason |
@@ -688,13 +819,15 @@ Flagged, not solved, by the product owner's decision (§2):
 | Area        | What is open                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Permissions | Anyone with `write` can start, stop and answer, and everyone sees every question. Limiting these to the starter and admins                                                         |
-| Permissions | Lending a member's account is implied by Start. A grant the person sees and can take back; what happens when the starter leaves                                                    |
+| Permissions | Lending a member's account is implied by Start. A grant the person sees and can take back; whether an enrollment stops when its starter leaves                                     |
 | Permissions | Runs read with the routine's workspace access, not the starter's per-record access (`ARCHITECTURE.md` §7.2)                                                                        |
 | Privacy     | State, notes and questions can hold text from other records. Erasing them, if erasure returns (`remove-forget.md` §12)                                                             |
 | Security    | Hidden instructions: a client's reply steers an agent whose answer decides what is sent from a person's account. The limits bound the damage and nothing more (`routines.md` §6.3) |
 | Security    | An approval step for a send inside Retainer: the draft shown in the inbox to edit, send or discard                                                                                 |
 | Product     | Notifications for a question or a stuck enrollment                                                                                                                                 |
 | Product     | A panel on the record, a button with a form, "check now", and changing a live enrollment's input or limits                                                                         |
+| Product     | Starting from an MCP client, with a review link as prepared builds have (`feature-builds.md` §4)                                                                                   |
+| Product     | Waking a `stuck` enrollment after a repair, with its state kept                                                                                                                    |
 | Product     | Writing to an enrollment from the chat, as a wake-up of its own                                                                                                                    |
 | Product     | Quiet hours and working days for wake-ups and sends                                                                                                                                |
 | Product     | Not waking for the enrollment's own sent mail (§5.3)                                                                                                                               |
@@ -716,14 +849,22 @@ One PR if it stays reviewable, otherwise two in this order:
    tables, the start, the timer scan, event matching, the five effects, the
    limits, the snapshot, the member-tool rule, the lifecycle of §10, REST
    and MCP, and the routines guide.
-2. **Web and chat.** The start card and its fence, the enrollment list on
-   the routine's page, and the Agent questions tab.
+2. **Web and chat.** The start card, drawn from the tool's result beside
+   the Run routine card (`routes/agent/tool-results.tsx`), the enrollment
+   list on the routine's page, and the Agent questions tab.
 
 Every case in §12 is an integration test against real Postgres. Rules
 described as serialized or atomic get a test that runs the competing
 operations at once (`CLAUDE.md`):
 
 - two starts for one record and routine: one enrollment;
+- two presses of one card, with its key: one enrollment and one answer;
+- a start against an approval of a new version: started on the reviewed
+  version, or refused;
+- an approval while a wake-up run is queued: the enrollment still has a
+  timer or a run afterwards;
+- a pause while an enrollment's run waits for an agent task that is
+  finishing: both settle, with no deadlock;
 - a timer and an event due together: one run;
 - an answer and a timer due together: one run, reason `answer`;
 - a stop during a run: every later effect of that run is refused;
@@ -732,6 +873,20 @@ operations at once (`CLAUDE.md`):
 
 A Playwright test (`pnpm test:web`) starts an enrollment from a card,
 answers its question in the inbox and stops it from the routine's page.
+The change touches routines, so `pnpm test:docker` runs before the push
+(`CLAUDE.md`).
+
+**The state machine.** Before the server PR merges, the enrollment's
+status joins `docs/tla/routines/`, by the method of the
+`state-machine-audit` skill: a transition table from the code, the matrix
+of §10.4 with file and line, and a TLC model of the start, the four
+wake-ups, a run's endings, stop, pause, resume, approve and archive. It
+checks at least:
+
+- one live enrollment per routine and record;
+- a live enrollment has a timer or one unfinished run (§5.5);
+- an ended enrollment never starts a run;
+- no deadlock, with the lock order of §5.5.
 
 Hosted rollout: `enrollment` is a trigger kind inside a routine's
 manifest, not an extension trigger kind, so the catalog check that caused
@@ -764,9 +919,22 @@ Done differently on purpose:
 
 ## 17. Open questions
 
-| Question                                                               | Recommended                                                                |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Is "enrollment" the word people see?                                   | Keep it in the code. On screen say "Running for Dana" and "Started by you" |
-| Should a routine with no `when.events` still wake on any linked event? | No. Events wake only what the manifest lists, so the cost is visible       |
-| Should `ask` be able to name who the question is for?                  | Not yet. It is for the starter; everyone can see and answer (§14)          |
-| Does an enrollment count toward the routine's failure pause?           | Yes, as any run does, until real use shows one record pausing the rest     |
+| Question                                                                  | Recommended                                                                                                          |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Is "enrollment" the word people see?                                      | Keep it in the code. On screen say "Running for Dana" and "Started by you"                                           |
+| Should a routine with no `when.events` still wake on any linked event?    | No. Events wake only what the manifest lists, so the cost is visible                                                 |
+| Should `ask` be able to name who the question is for?                     | Not yet. It is for the starter; everyone can see and answer (§14)                                                    |
+| Does an enrollment's failed run count toward the routine's failure pause? | Yes, as any failed run does (`countFailure`, `worker/routines.ts`), until real use shows one record pausing the rest |
+
+## 18. Changes in the 2026-11-29 revision
+
+| Section       | Change                                                                                                              | Because of                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| §7, §11.2     | A start is prepared by a tool and drawn from its result. The fence, `check_enrollment` and the check route are gone | The Run routine card and the shared build flow (#248)                                      |
+| §5.1          | One start request for up to 20 records, all or nothing, with `expectedVersionId` and an `Idempotency-Key`           | The manual-run route gained both                                                           |
+| §7.1          | Older chats cannot start; an MCP client can check and list but not start                                            | Tools are pinned per chat; no review link yet                                              |
+| §5.5          | A wake-up is never lost with its run; the lock order                                                                | The audit's tables show unstarted runs discarded or held, and the deadlock it fixed (#246) |
+| §4.3          | What counts as a failed run                                                                                         | `retry_exhausted` now counts as a failure (#246)                                           |
+| §10           | Events during a pause; the starter leaving; every status and event                                                  | The audit's "every case specified" pass                                                    |
+| §15           | More concurrent tests; the TLC model                                                                                | The same                                                                                   |
+| §10, §12, §14 | `forget` and the `erased` status are gone (done in #247)                                                            | `forget` was removed (#247, #249)                                                          |
