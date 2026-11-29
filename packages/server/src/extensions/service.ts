@@ -742,8 +742,13 @@ export class Extensions {
     // reuses the retained schema bindings, and the suppression namespace is keyed
     // by registration, so an installed release that is gone never strands it.
 
-    // Changing a saved account setting needs a reconnect. One that an upgrade
-    // adds has no saved value yet, so it is set and reviewed in the upgrade.
+    // Changing an account setting needs a reconnect, unless the installed
+    // release never declared it: a setting an upgrade adds is set and reviewed
+    // in the upgrade. An installed release the catalog no longer holds counts
+    // as declaring every setting.
+    const installedSettings = existing
+      ? this.catalog.find(existing.registration_id, existing.version)?.manifest.settings
+      : undefined;
     if (
       existing &&
       existing.state !== 'configuring' &&
@@ -751,7 +756,7 @@ export class Extensions {
       Object.entries(manifest.settings).some(
         ([key, def]) =>
           def.reconnect &&
-          (Object.hasOwn(existing.settings, key) || existing.release_digest === release.digest) &&
+          (!installedSettings || Object.hasOwn(installedSettings, key)) &&
           hash(existing.settings[key]) !== hash(input.settings[key]),
       )
     )

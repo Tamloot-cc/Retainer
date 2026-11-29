@@ -123,7 +123,7 @@ const moved = extensionFixture({
   ],
   views: [{ universalId: viewId, binding: 'company', name: 'Moved', kind: 'table', fields: [] }],
 });
-// Adds a reconnect setting the installed release never had.
+// Adds reconnect settings the installed release never had.
 const region = {
   type: 'string' as const,
   label: 'Region',
@@ -135,7 +135,11 @@ const region = {
 const regional = extensionFixture({
   ...base,
   version: '7.0.0',
-  settings: { ...base.settings, region },
+  settings: {
+    ...base.settings,
+    region,
+    account: { type: 'string', label: 'Account', required: false, secret: false, reconnect: true },
+  },
 });
 const regionalNext = extensionFixture({ ...regional, version: '7.1.0' });
 // A release published before descriptions were required, as the catalog retains it.
@@ -219,7 +223,7 @@ describe('additive extension upgrades', () => {
     ]);
     expect((await sdk.extension(installed.id)).version).toBe('1.0.0');
   });
-  it('sets a reconnect setting a release adds in the upgrade, but reconnects to change a saved one', async () => {
+  it('sets a reconnect setting a release adds in the upgrade, but reconnects to change a declared one', async () => {
     const { sdk, installed, input } = await setup();
     const upgrade = {
       ...input,
@@ -238,6 +242,14 @@ describe('additive extension upgrades', () => {
         ...upgrade,
         version: '7.1.0',
         settings: { enabled: true, region: 'eu' },
+      }),
+    ).rejects.toMatchObject({ code: 'connection_required' });
+    // Declared by the installed release but never set: a first value still reconnects.
+    await expect(
+      sdk.previewExtension({
+        ...upgrade,
+        version: '7.1.0',
+        settings: { ...upgrade.settings, account: 'other' },
       }),
     ).rejects.toMatchObject({ code: 'connection_required' });
     await expect(sdk.previewExtension({ ...upgrade, version: '7.1.0' })).resolves.toMatchObject({
