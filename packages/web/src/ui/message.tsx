@@ -79,8 +79,8 @@ export function Bubble({ className, ...props }: ComponentProps<'div'>) {
 
 /**
  * A chat's scrolling thread (shadcn/ui Message Scroller). It opens at the
- * end, follows a reply while the person stays at the bottom, and settles a
- * new question near the top so its answer streams in under it.
+ * latest question, follows a reply while the person stays at the bottom, and
+ * settles a new question near the top so its answer streams in under it.
  */
 export function MessageScroller({
   className,
@@ -96,7 +96,7 @@ export function MessageScroller({
   label: string;
 }) {
   return (
-    <Scroller.Provider autoScroll defaultScrollPosition="end">
+    <Scroller.Provider autoScroll defaultScrollPosition="last-anchor">
       <Scroller.Root
         data-slot="message-scroller"
         className={cn('relative flex size-full min-h-0 flex-col overflow-hidden', className)}
@@ -124,13 +124,17 @@ export function MessageScroller({
   );
 }
 
-/** One message in a `MessageScroller`. The person's messages are anchors. */
+/**
+ * One item in a `MessageScroller`; `scrollAnchor` marks where reopening and
+ * new questions settle. Items before the last skip rendering while off
+ * screen; the last stays measurable so the scroller can follow and anchor it.
+ */
 export function MessageScrollerItem({ className, ...props }: ComponentProps<typeof Scroller.Item>) {
   return (
     <Scroller.Item
       data-slot="message-scroller-item"
       className={cn(
-        'min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem] [content-visibility:auto]',
+        'min-w-0 shrink-0 [&:has(~[data-slot=message-scroller-item])]:[contain-intrinsic-size:auto_10rem] [&:has(~[data-slot=message-scroller-item])]:[content-visibility:auto]',
         className,
       )}
       {...props}

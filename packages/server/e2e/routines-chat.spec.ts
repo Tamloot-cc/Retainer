@@ -111,6 +111,41 @@ async function ask(page: Page, url: string, key: string, text: string) {
 test.describe('routines built in chat', () => {
   test.use({ agentFixture: true, routineFixture: true, workspaceTemplate: 'sales' });
 
+  test('keeps the reader in place while a draft card loads below them', async ({
+    page,
+    retainer,
+  }) => {
+    const card = Promise.withResolvers<void>();
+    await page.route('**/v1/routines/drafts/**', async (route) => {
+      await card.promise;
+      await route.fulfill({ json: draft() });
+    });
+    const introduction = Array.from({ length: 45 }, (_, i) => `Preparation step ${i + 1}.`).join(
+      '\n\n',
+    );
+    retainer.anthropic?.enqueue({
+      blocks: [{ type: 'text', text: `${introduction}\n\n${draftText({ ...fence, flow })}` }],
+      stopReason: 'end_turn',
+    });
+    const requested = page.waitForRequest('**/v1/routines/drafts/**');
+    await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
+    await requested;
+    const messages = page.getByRole('region', { name: 'Messages' });
+    await messages.focus();
+    await page.keyboard.press('End');
+    await expect.poll(() => messages.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.keyboard.press('Home');
+    await expect.poll(() => messages.evaluate((el) => el.scrollTop)).toBe(0);
+    card.resolve();
+    await expect(messages.getByRole('heading', { name: fence.name, exact: true })).toBeAttached();
+    await expect(messages.getByRole('region', { name: "Retainer's facts" })).toContainText(
+      "Runs when a deal's Stage changes.",
+    );
+    await expect(messages.getByText('Preparation step 1.', { exact: true })).toBeInViewport();
+    await page.getByRole('button', { name: 'Scroll to the latest message' }).click();
+    await expect(messages.getByRole('button', { name: 'Propose', exact: true })).toBeInViewport();
+  });
+
   test('shows Retainer’s facts, the agent’s words and the stored dry run, then proposes as the person', async ({
     page,
     retainer,

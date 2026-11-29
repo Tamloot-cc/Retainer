@@ -13,7 +13,7 @@ import {
   Search,
   Wrench,
 } from 'lucide-react';
-import { memo, type ReactNode, useMemo, useState } from 'react';
+import { Fragment, memo, type ReactNode, useMemo, useState } from 'react';
 import { Button, CopyButton, JsonBlock, LogoMark, type LogoMood, Notice } from '../../ui/index.js';
 import {
   Bubble,
@@ -569,8 +569,8 @@ const AgentMessage = memo(function AgentMessage({
  * showing `mood`; one moving mark per chat is enough.
  * Also renders a task's saved messages read-only.
  *
- * In a `MessageScroller` (`scroller`), each message is one of its items and
- * the person's messages are its anchors; otherwise they're a list.
+ * In a `MessageScroller` (`scroller`), each question and its answer share
+ * one anchored item; otherwise they're a list.
  */
 export function ChatMessages({
   messages,
@@ -659,12 +659,32 @@ export function ChatMessages({
         </AgentTurn>
       ),
     });
-  if (scroller)
-    return turns.map((turn) => (
-      <MessageScrollerItem key={turn.id} messageId={turn.id} scrollAnchor={turn.user}>
-        {turn.node}
+  if (scroller) {
+    // One item per question with everything that answers it, so the waiting
+    // indicator becoming a streamed and then a saved reply never appends an
+    // anchor. Keyed by position: settling replaces the streamed message IDs,
+    // and exchanges are only ever appended.
+    type Row = (typeof turns)[number];
+    const exchanges: [Row, ...Row[]][] = [];
+    for (const turn of turns) {
+      const current = exchanges.at(-1);
+      if (turn.user || !current) exchanges.push([turn]);
+      else current.push(turn);
+    }
+    return exchanges.map((exchange, index) => (
+      <MessageScrollerItem
+        // biome-ignore lint/suspicious/noArrayIndexKey: see the comment above.
+        key={index}
+        messageId={exchange[0].id}
+        scrollAnchor={exchange[0].user}
+        className="flex flex-col gap-6"
+      >
+        {exchange.map((turn) => (
+          <Fragment key={turn.id}>{turn.node}</Fragment>
+        ))}
       </MessageScrollerItem>
     ));
+  }
   return (
     <ol className="flex flex-col gap-6" aria-label="Messages">
       {turns.map((turn) => (
