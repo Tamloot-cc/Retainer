@@ -65,6 +65,35 @@ test.describe('with the agent', () => {
     await expect(page.getByText('No chats yet')).toBeVisible();
   });
 
+  test('reopens a long reply at its question and can jump to the end', async ({
+    page,
+    retainer: r,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const question = 'Walk me through the company history.';
+    const paragraphs = Array.from({ length: 60 }, (_, i) => `Company milestone number ${i + 1}.`);
+    r.anthropic?.enqueue({
+      blocks: [{ type: 'text', text: paragraphs.join('\n\n') }],
+      stopReason: 'end_turn',
+    });
+    await signIn(page, r.url, r.keys.user);
+    await page.goto(`${r.url}/app/chat`);
+    await page.getByRole('textbox', { name: 'Message' }).fill(question);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const messages = page.getByRole('region', { name: 'Messages' });
+    const end = messages.getByText('Company milestone number 60.');
+    await expect(end).toBeAttached();
+    const id = new URL(page.url()).pathname.split('/').at(-1);
+    await expect
+      .poll(async () => (await r.request(`/agent/chats/${id}`, undefined, r.keys.user)).running)
+      .toBe(false);
+    await page.reload();
+    await expect(messages.getByText(question)).toBeInViewport();
+    await expect(end).not.toBeInViewport();
+    await page.getByRole('button', { name: 'Scroll to the latest message' }).click();
+    await expect(end).toBeInViewport();
+  });
+
   test('scrolls a wide Markdown table inside a narrow chat', async ({ page, retainer: r }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     r.anthropic?.enqueue({

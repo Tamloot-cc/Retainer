@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MessageScroller } from '../../ui/message.js';
 import { ChatMessages } from './messages.js';
 import type { ChatMessage } from './model.js';
 
@@ -13,6 +14,31 @@ afterEach(() => {
 });
 
 describe('ChatMessages', () => {
+  it('keeps the question anchored when the waiting indicator becomes an answer', () => {
+    const transcript = (messages: ChatMessage[], waiting: boolean) => (
+      <MessageScroller label="Messages">
+        <ChatMessages
+          scroller
+          exchangeKeys={new Map([['saved', 'u1']])}
+          waiting={waiting}
+          messages={messages}
+        />
+      </MessageScroller>
+    );
+    const { rerender } = render(transcript([asked('Who is Dana?')], true));
+    const anchor = screen.getByText('Who is Dana?').closest('[data-scroll-anchor=true]');
+    expect(anchor?.contains(screen.getByText('Thinking'))).toBe(true);
+    rerender(
+      transcript(
+        [asked('Who is Dana?', 'saved'), answered([{ type: 'text', text: 'The CTO.' }])],
+        false,
+      ),
+    );
+    expect(anchor?.contains(screen.getByText('The CTO.'))).toBe(true);
+    rerender(transcript([asked('A different question', 'replacement')], true));
+    expect(anchor?.isConnected).toBe(false);
+  });
+
   it('while steps run, opens them under a line saying what the agent is doing now', () => {
     render(
       <ChatMessages
