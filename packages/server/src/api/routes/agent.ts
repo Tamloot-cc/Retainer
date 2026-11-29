@@ -93,14 +93,18 @@ export function agentRuntimeRoutes(app: Hono<AppEnv>, agent: AgentSessions) {
   );
 }
 
-/**
- * A UI message stream error event, for a stream the agent stopped sending mid-turn.
- * It starts with a blank line, so it can't run on from a partly forwarded event.
- */
-const LOST_UPSTREAM = `\n\ndata: ${JSON.stringify({
+/** A UI message stream error event, for a stream the agent stopped sending mid-turn. */
+const LOST_UPSTREAM = `data: ${JSON.stringify({
   type: 'error',
   errorText: 'connection to the agent was lost',
 })}\n\n`;
+
+/** Where the last complete SSE event in `bytes` ends (after its blank line), or 0. */
+function completeEvents(bytes: Uint8Array) {
+  for (let i = bytes.length - 1; i > 0; i--)
+    if (bytes[i] === 10 && bytes[i - 1] === 10) return i + 1;
+  return 0;
+}
 
 /**
  * Self-hosted: the server forwards a chat's stream to the agent container
@@ -151,21 +155,39 @@ export function agentStreamForward(app: Hono<AppEnv>, upstream: string | undefin
       sink.onAbort(() => {
         clientGone = true;
       });
+      const write = async (data: Uint8Array | string) => {
+        if (clientGone || data.length === 0) return;
+        await sink.write(data).catch(() => {
+          clientGone = true;
+        });
+      };
+      // Only whole events are passed on: the agent writes `data: …\n\n`, and the
+      // bytes after the last blank line wait for the chunk that completes them.
+      let held = new Uint8Array(0);
       for (;;) {
         let chunk: Awaited<ReturnType<typeof reader.read>>;
         try {
           chunk = await reader.read();
         } catch {
-          // The agent's connection dropped mid-turn (a crash, a redeploy): end the
+          // The agent's connection dropped mid-turn (a crash, a redeploy): drop the
+          // event it was cut off in, which the client can't parse, and end the
           // client's stream with an error event it can show, instead of failing here.
-          if (!clientGone) await sink.write(LOST_UPSTREAM).catch(() => {});
+          await write(LOST_UPSTREAM);
           break;
         }
-        if (chunk.done) break;
-        if (!clientGone)
-          await sink.write(chunk.value).catch(() => {
-            clientGone = true;
-          });
+        if (chunk.done) {
+          await write(held);
+          break;
+        }
+        let bytes = chunk.value;
+        if (held.length) {
+          bytes = new Uint8Array(held.length + chunk.value.length);
+          bytes.set(held);
+          bytes.set(chunk.value, held.length);
+        }
+        const end = completeEvents(bytes);
+        await write(bytes.subarray(0, end));
+        held = bytes.slice(end);
       }
     });
   });

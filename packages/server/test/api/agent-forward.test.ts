@@ -12,8 +12,10 @@ import { useTestDatabase } from '../helpers/db.js';
 const db = useTestDatabase();
 let agent: Server;
 let upstream: string;
-// Whether the fake agent stops partway through an event, not between two.
-let midEvent = false;
+// How the fake agent sends its second event: not at all (it drops between
+// events), cut off partway, or split across two writes and then the drop.
+let second: 'none' | 'cut' | 'split' = 'none';
+const delta = `data: ${JSON.stringify({ type: 'text-delta', id: 't1', delta: 'Hello' })}\n\n`;
 
 beforeAll(async () => {
   // A fake agent container: one event, then the connection drops mid-turn.
@@ -25,8 +27,11 @@ beforeAll(async () => {
         'x-vercel-ai-ui-message-stream': 'v1',
       });
       res.write(`data: ${JSON.stringify({ type: 'start', messageId: 'm1' })}\n\n`);
-      if (midEvent) res.write('data: {"type":"text-delta","id":"t1","del');
-      setTimeout(() => res.destroy(), 50);
+      if (second !== 'none') res.write(delta.slice(0, 30));
+      setTimeout(() => {
+        if (second === 'split') res.write(delta.slice(30));
+        setTimeout(() => res.destroy(), 50);
+      }, 50);
     });
   });
   await new Promise<void>((resolve) => agent.listen(0, '127.0.0.1', resolve));
@@ -48,7 +53,7 @@ function stream() {
 
 describe('the stream forward', () => {
   beforeEach(() => {
-    midEvent = false;
+    second = 'none';
   });
 
   it('ends the client stream with an error event when the agent connection drops', async () => {
@@ -65,15 +70,36 @@ describe('the stream forward', () => {
     errors.mockRestore();
   });
 
-  it('keeps the error event whole when the agent stops partway through an event', async () => {
-    midEvent = true;
+  it('drops an event the agent was cut off in, so the client can parse the error after it', async () => {
+    second = 'cut';
     const response = await stream();
-    // Each event is the text between blank lines; the cut-off one is dropped by the
-    // browser, and the error is still an event of its own.
-    const events = (await response.text()).split('\n\n').filter((event) => event.trim());
-    expect(events.at(-1)).toBe(
-      `data: ${JSON.stringify({ type: 'error', errorText: 'connection to the agent was lost' })}`,
-    );
-    expect(events.at(-2)).toContain('"del');
+    // What the browser's parser gets: every event is whole JSON, and the error is last.
+    expect(await events(response)).toEqual([
+      { type: 'start', messageId: 'm1' },
+      { type: 'error', errorText: 'connection to the agent was lost' },
+    ]);
+  });
+
+  it('passes on an event that arrives in two pieces once it is whole', async () => {
+    second = 'split';
+    const response = await stream();
+    expect(await events(response)).toEqual([
+      { type: 'start', messageId: 'm1' },
+      { type: 'text-delta', id: 't1', delta: 'Hello' },
+      { type: 'error', errorText: 'connection to the agent was lost' },
+    ]);
   });
 });
+
+/** The stream's events, each parsed as the UI message stream's JSON. */
+async function events(response: Response) {
+  const text = await response.text();
+  expect(text.endsWith('\n\n')).toBe(true);
+  return text
+    .split('\n\n')
+    .filter(Boolean)
+    .map((event) => {
+      expect(event.startsWith('data: ')).toBe(true);
+      return JSON.parse(event.slice('data: '.length));
+    });
+}
