@@ -112,8 +112,8 @@ previously signed or already-started upload from recreating deleted content.
 Concurrent reclaimed workers retain each other's barriers. Storage lifecycle
 rules must preserve that protection; a delete followed by a late upload is not
 successful deletion. Already-issued downloads have a maximum 60-second
-window. Managed ingestion uploads additionally require a local source item and
-staged participant ownership bound to the live item job attempt. The managed source
+window. Managed ingestion uploads additionally require a local source item prepared
+by the live item job attempt. The managed source
 primitives are implemented; no provider integration is advertised yet.
 
 ## Verification

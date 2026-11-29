@@ -399,7 +399,8 @@ show the thread through its newest one.
 `get_event_content` and `GET /v1/events/:id/content` return the text, five
 parts per page; any event of a thread returns the whole thread. An event
 with a body has `content: true` in its `event` details. Search matches the
-body too (5.1). A body is deleted with its event.
+body too (5.1). Deleting an event hides its body; the text stays stored
+until the workspace is deleted.
 
 #### Rollups
 

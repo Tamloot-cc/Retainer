@@ -650,8 +650,9 @@ describe('transactional change dispatch with real Postgres', () => {
     await db.owner`update extension_jobs
       set change_snapshot=jsonb_set(change_snapshot,'{operation}','"forget"')
       where id=${active.run.jobId}`;
-    await db.owner`update record_changes set operation='forget' where record_id=${person}`;
     await db.owner`delete from records where id=${person}`;
+    // Pruned from the feed, so only the job's own snapshot can answer.
+    await db.owner`delete from record_changes where record_id=${person}`;
     const owned = await h.app.request(`/v1/changes/${active.pending.input.changePosition}`, {
       key: active.key,
     });

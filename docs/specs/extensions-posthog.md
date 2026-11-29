@@ -223,10 +223,11 @@ Member connections, files, webhooks and the change feed are not needed.
 ## 7. Uninstall and deletion
 
 Uninstall keeps the written fields, events and their provenance, as for every
-extension. Nothing needs cleaning up in PostHog. Retainer has no hard delete
-in v1, so a person deleted in Retainer can be written again by a later sync
-when their email matches no live record. Deleting a person in PostHog does not remove anything from Retainer in
-v1; the values stay as the last known state.
+extension. Nothing needs cleaning up in PostHog. A person deleted in
+Retainer is not written again: the sync upserts with `ifMissing: "fail"`, so
+an email that matches no live record is skipped as unmatched. Deleting a
+person in PostHog does not remove anything from Retainer in v1; the values
+stay as the last known state.
 
 ## 8. Later
 
