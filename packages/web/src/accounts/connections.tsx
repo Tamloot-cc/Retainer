@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { account as accountApi, type Connection } from '../api/account.js';
-import { QueryError } from '../routes/state.js';
+import { failedToLoad, QueryError } from '../routes/state.js';
 import { Button, Dialog, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
 import { APP_SCOPE_WORDS, shortDate as date } from './format.js';
 
@@ -37,7 +37,7 @@ export function ConnectedApps({
     onSettled: () => setEnding(null),
   });
   if (!list.data)
-    return list.error ? (
+    return failedToLoad(list) ? (
       <QueryError error={list.error} retry={() => void list.refetch()} />
     ) : (
       <Notice>Loading connected apps…</Notice>

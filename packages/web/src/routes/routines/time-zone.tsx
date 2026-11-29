@@ -11,7 +11,7 @@ import {
   SelectMenu,
   Stack,
 } from '../../ui/index.js';
-import { QueryError } from '../state.js';
+import { failedToLoad, QueryError } from '../state.js';
 import { errorText, routinesKey, useTimeZone } from './model.js';
 
 /** Every IANA zone this browser knows, UTC first. */
@@ -49,7 +49,7 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
       onSaved?.();
     },
   });
-  if (current.error)
+  if (failedToLoad(current))
     return <QueryError error={current.error} retry={() => void current.refetch()} />;
   if (!current.data) return <Muted>Loading the time zone…</Muted>;
   const value = chosen ?? current.data;

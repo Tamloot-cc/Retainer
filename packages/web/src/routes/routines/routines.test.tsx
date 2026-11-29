@@ -11,7 +11,7 @@ import type {
   Session,
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -668,6 +668,38 @@ describe('routine run page', () => {
     );
     expect(screen.getAllByText('Test').length).toBeGreaterThan(0);
   });
+});
+
+describe('a run page that checks back', () => {
+  it('keeps showing the run when one check fails, instead of an error', async () => {
+    router.params = { id: 'routine-1', run: 'run-7' };
+    const read = vi
+      .spyOn(api, 'routineRun')
+      .mockResolvedValueOnce(
+        run({
+          id: 'run-7',
+          status: 'running',
+          finishedAt: null,
+          calls: [
+            {
+              position: 1,
+              operation: 'record.create',
+              state: 'done',
+              code: null,
+              differs: false,
+              recordId: null,
+            },
+          ],
+        }),
+      )
+      .mockRejectedValue(new Error('Bad gateway'));
+    mount(<RoutineRunPage />);
+    expect(await screen.findByRole('list', { name: 'Calls' })).toBeTruthy();
+    // The page checks a running run every 2 s; the next check fails.
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    expect(screen.getByRole('list', { name: 'Calls' })).toBeTruthy();
+    expect(screen.queryByText('Bad gateway')).toBeNull();
+  }, 10_000);
 });
 
 describe('what a run did, in words', () => {

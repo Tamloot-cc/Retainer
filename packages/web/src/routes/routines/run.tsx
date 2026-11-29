@@ -18,7 +18,7 @@ import {
   Section,
 } from '../../ui/index.js';
 import { AgentTrace } from '../agent/trace.js';
-import { QueryError, recordTitle, useRecordLabel } from '../state.js';
+import { failedToLoad, QueryError, recordTitle, useRecordLabel } from '../state.js';
 import {
   callError,
   callStateText,
@@ -58,7 +58,7 @@ export function RoutineRunPage() {
     eyebrow: 'Routine',
     eyebrowLink: { to: '/routines/$id', params: { id } },
   } as const;
-  if (run.error)
+  if (failedToLoad(run))
     return (
       <Page {...crumb} title="Run">
         <QueryError error={run.error} retry={() => void run.refetch()} />

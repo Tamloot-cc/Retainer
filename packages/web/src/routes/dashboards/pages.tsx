@@ -22,7 +22,7 @@ import { type BlockHistory, extendMessageBlockHistory } from '../agent/chat-bloc
 import { canStart } from '../agent/chats-search.js';
 import { firstMessages, newChat } from '../agent/first-message.js';
 import { agentKey, type ChatMessage } from '../agent/model.js';
-import { QueryError } from '../state.js';
+import { failedToLoad, QueryError } from '../state.js';
 import { dashboardKey } from './keys.js';
 
 const DashboardView = lazy(() =>
@@ -50,7 +50,7 @@ export function DashboardsPage() {
         ) : undefined
       }
     >
-      {list.error ? (
+      {failedToLoad(list) ? (
         <QueryError error={list.error} retry={() => void list.refetch()} />
       ) : !list.data ? (
         <Loading>Loading dashboards…</Loading>
@@ -330,7 +330,7 @@ export function DashboardPage() {
   if (!dashboard.data)
     return (
       <Page title="Dashboard" eyebrow="Dashboards" eyebrowLink={{ to: '/dashboards' }}>
-        {dashboard.error ? (
+        {failedToLoad(dashboard) ? (
           <QueryError error={dashboard.error} retry={() => void dashboard.refetch()} />
         ) : (
           <Loading>Loading dashboard…</Loading>

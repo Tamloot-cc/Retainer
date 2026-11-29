@@ -43,7 +43,14 @@ import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js
 import { EventDetailsView } from '../events/event-details.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { RoutineButtons } from '../routines/record-buttons.js';
-import { classLabel, objectByName, QueryError, recordTitle, relationsTo } from '../state.js';
+import {
+  classLabel,
+  failedToLoad,
+  objectByName,
+  QueryError,
+  recordTitle,
+  relationsTo,
+} from '../state.js';
 import { RecordActions } from './actions.js';
 import { type MemoryNav, type MemoryState, MemoryTabs, pointsAt } from './record-memory.js';
 import { isWritable } from './write-model.js';
@@ -168,7 +175,7 @@ export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }
           requestedId={id}
           nav={{ ...nav, set: (change) => setMemory({ ...nav, ...change }) }}
         />
-      ) : record.error ? (
+      ) : failedToLoad(record) ? (
         <QueryError error={record.error} retry={() => void record.refetch()} />
       ) : (
         <Notice>Loading record…</Notice>

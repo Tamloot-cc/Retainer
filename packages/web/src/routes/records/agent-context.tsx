@@ -25,7 +25,14 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { ViaLabel } from '../events/event-details.js';
-import { eventTitle, objectByName, objectLabel, QueryError, useRecordLabel } from '../state.js';
+import {
+  eventTitle,
+  failedToLoad,
+  objectByName,
+  objectLabel,
+  QueryError,
+  useRecordLabel,
+} from '../state.js';
 
 /**
  * The budgets the tab offers (agent view spec §5): what an agent gets by
@@ -97,7 +104,8 @@ export function AgentContextPanel({ record }: { record: PresentedRecord }) {
     queryFn: ({ signal }) => api.context(record.id, { tokenBudget: budget }, signal),
     placeholderData: keepPreviousData,
   });
-  if (query.error) return <QueryError error={query.error} retry={() => void query.refetch()} />;
+  if (failedToLoad(query))
+    return <QueryError error={query.error} retry={() => void query.refetch()} />;
   if (!query.data) return <EntryLoading label="Loading agent context…" />;
   return (
     <AgentContextView

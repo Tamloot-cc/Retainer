@@ -17,7 +17,7 @@ import {
 } from '../api/account.js';
 import { useWorkspace } from '../api/client.js';
 import { TimeZoneSetting } from '../routes/routines/time-zone.js';
-import { QueryError, useView } from '../routes/state.js';
+import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
   Button,
   Checkbox,
@@ -159,7 +159,7 @@ function MembersTab({ state }: { state: AccountState }) {
     onError: (e) => setError(e.message),
   });
   if (!members.data)
-    return members.error ? (
+    return failedToLoad(members) ? (
       <QueryError error={members.error} retry={() => void members.refetch()} />
     ) : (
       <Notice>Loading members…</Notice>
@@ -483,7 +483,7 @@ function AgentsTab({ state }: { state: AccountState }) {
         </Button>
       </div>
       {!keys.data ? (
-        keys.error ? (
+        failedToLoad(keys) ? (
           <QueryError error={keys.error} retry={() => void keys.refetch()} />
         ) : (
           <Notice>Loading keys…</Notice>
@@ -828,7 +828,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const owner = state.organization.role === 'owner';
   if (!details.data)
-    return details.error ? (
+    return failedToLoad(details) ? (
       <QueryError error={details.error} retry={() => void details.refetch()} />
     ) : (
       <Notice>Loading the organization…</Notice>

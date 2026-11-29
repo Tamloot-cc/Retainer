@@ -994,6 +994,11 @@ workspace query group. On `412`, refetch the record before offering an explicit
 retry. Refetch active data on window focus to pick up agent and reviewer writes
 from other clients; mutation responses are not a substitute for fresh reads.
 
+A failed refetch (on focus, polling or after a mutation) keeps what is shown.
+A screen puts `QueryError` in place of its content only when it has nothing
+loaded (`failedToLoad` in `routes/state.tsx`). A section that keeps showing
+its data may show the error beside it.
+
 ---
 
 ## 7. Provenance

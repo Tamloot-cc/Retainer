@@ -41,7 +41,7 @@ import {
   ReviewCardHeader,
   ReviewIcon,
 } from '../../ui/review.js';
-import { QueryError, useView } from '../state.js';
+import { failedToLoad, QueryError, useView } from '../state.js';
 import { BindingSummary } from './bindings.js';
 import { ExtensionIcon, extensionName } from './branding.js';
 import { MemberConnectionPanel } from './connections.js';
@@ -422,7 +422,8 @@ function ModelUsage({ installationId }: { installationId: string }) {
     queryKey: [...queryKey, 'usage', installationId],
     queryFn: ({ signal }) => api.extensionUsage(installationId, signal),
   });
-  if (usage.error) return <QueryError error={usage.error} retry={() => void usage.refetch()} />;
+  if (failedToLoad(usage))
+    return <QueryError error={usage.error} retry={() => void usage.refetch()} />;
   if (!usage.data) return <Muted>Loading model use…</Muted>;
   const model = usage.data.model;
   if (!model.requests) return <Muted>No model calls yet this month.</Muted>;
@@ -543,7 +544,8 @@ function MappingSummary({
     queryKey: detailKey(installation.id),
     queryFn: ({ signal }) => api.extension(installation.id, signal),
   });
-  if (detail.error) return <QueryError error={detail.error} retry={() => void detail.refetch()} />;
+  if (failedToLoad(detail))
+    return <QueryError error={detail.error} retry={() => void detail.refetch()} />;
   if (!release.manifest.bindings || !detail.data?.bindingChoices)
     return <Muted>Loading destinations…</Muted>;
   const name = extensionName(release.manifest.universalId, release.manifest.name);
@@ -588,7 +590,8 @@ export function SourceSyncStatus({ installationId }: { installationId: string })
     queryFn: ({ signal }) => api.sourceSyncStatus(installationId, signal),
     refetchInterval: 15000,
   });
-  if (status.error) return <QueryError error={status.error} retry={() => void status.refetch()} />;
+  if (failedToLoad(status))
+    return <QueryError error={status.error} retry={() => void status.refetch()} />;
   if (!status.data) return <Muted>Loading source progress…</Muted>;
   return (
     <section aria-label="Source sync progress" className="flex flex-col gap-1 text-sm">
