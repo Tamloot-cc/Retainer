@@ -112,7 +112,7 @@ export class AgentTaskDispatcher {
 
 /** Ends tasks and waiting runs past their expiry, in one workspace (§9.2). */
 export async function expireWorkspaceTasks(sql: Sql, workspace: string) {
-  await inWorkspace(sql, workspace, (tx) => expireTasks(tx));
+  await expireTasks(sql, workspace);
 }
 
 /**

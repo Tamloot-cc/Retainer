@@ -254,6 +254,11 @@ async function uninstall(tx: Tx, row: Row) {
   const connections = await tx<{ id: string }[]>`
     select id from extension_connections where installation_id=${row.id} and state<>'disconnected' order by id`;
   for (const c of connections) await disconnectConnection(tx, row.workspace_id, c.id);
+  // An uninstalled installation runs no code, so a disconnect hook could
+  // never run (the executor fails it as cleanup_deadline_expired): it is
+  // cancelled here, with the reason on record.
+  await tx`update extension_jobs set status='cancelled',code='installation_changed',updated_at=now()
+    where installation_id=${row.id} and trigger_kind='disconnect' and status='queued'`;
   await tx`select retainer_retire_extension_secrets(${row.id}::uuid)`;
   await tx`select set_config('app.workspace_id', '', true)`;
 }

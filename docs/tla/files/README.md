@@ -148,14 +148,16 @@ Each `await` in the byte server is a point where the other request can run,
 so this interleaving is possible. Impact: no content survives (`<key>` is the
 barrier, and HEAD/GET return 404 for size 0). But a `{mediaType}` file stays on
 the volume forever after erasure, while `erasure.ts:32` treats metadata as
-something to remove right away. Suggested fix: write the sidecar before the
-exclusive `link` (as a temp file that is renamed or linked first), or make
-erase sweep `<key>.metadata` again after its `.pending` sweep and have the
-upload delete its sidecar if `<key>` is no longer its own inode.
-`SidecarFix` models the first option. Reproduce in
-`src/file-storage/local.test.ts`: fire an upload and an erase for the same key
-concurrently many times (a new key each time), and assert after both finish
-that the object is the barrier and `<key>.metadata` does not exist.
+something to remove right away.
+
+**Fix.** The byte server runs an upload's `link` and sidecar write, and the
+whole erase, under a per-key lock (`underKey` in `local.ts`), so an erase sees
+both or neither. One process serves the volume, and a crash ends both
+requests, so no crash window is left. `SidecarFix` models this: the link and
+the sidecar are one action. An earlier version wrote the sidecar and then
+checked for the tombstone; the Codex review showed a crash between the two
+left the sidecar behind. The window is inside one request, so no test can
+force it (the local storage test covers an erase before the upload only).
 
 ## Suspected (not confirmed)
 

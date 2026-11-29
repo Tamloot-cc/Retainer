@@ -152,12 +152,18 @@ it('ends the live member connections of an installation it uninstalls', async ()
     select workspace_id from extension_installations where id=${deleted}`;
   if (!installation) throw new Error('installation missing');
   const connection = randomUUID();
-  await db.owner`insert into extension_connections (id,workspace_id,installation_id,owner,owner_id,state,settings)
-    values(${connection},${installation.workspace_id},${deleted},${db.owner.json(actor)},${actor.id},'active','{}')`;
+  await db.owner`insert into extension_connections (id,workspace_id,installation_id,owner,owner_id,state,settings,disconnect_function_id)
+    values(${connection},${installation.workspace_id},${deleted},${db.owner.json(actor)},${actor.id},'active','{}',${randomUUID()})`;
   await migrateExtensionBindings(db.owner, catalog, false);
   const [row] = await db.owner<{ state: string }[]>`
     select state from extension_connections where id=${connection}`;
   expect(row?.state).toBe('disconnected');
+  // Its disconnect hook can't run on an uninstalled installation: it ends
+  // cancelled with the reason, not queued for the executor to fail.
+  expect(
+    await db.owner`select status,code from extension_jobs
+      where connection_id=${connection} and trigger_kind='disconnect'`,
+  ).toEqual([{ status: 'cancelled', code: 'installation_changed' }]);
 });
 
 it('uses a captured output choice after the old mapping column is dropped', async () => {

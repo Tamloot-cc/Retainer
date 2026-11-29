@@ -4,6 +4,7 @@ import { executeRoutine } from '@retainer/runner/routine';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { completeTask, expireTasks, TASK_EXPIRY_MARGIN_MS } from '../../src/agent-runtime/tasks.js';
 import { AgentTaskDispatcher } from '../../src/agent-sessions/dispatch.js';
+import { maintainAgents } from '../../src/agent-sessions/maintenance.js';
 import { inWorkspace, lockExtension } from '../../src/db/tx.js';
 import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
@@ -487,11 +488,100 @@ describe('agent tasks from a routine', () => {
     expect(await s.run(runId)).toMatchObject({ status: 'stopped' });
   });
 
+  it('pauses a routine while agent maintenance times out its task’s turn, without a deadlock', async () => {
+    // From the Codex review: maintenance timed out the turn and then waited
+    // for the task's run in one transaction; pausing holds the run and waits
+    // for that turn.
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    expect((await claimJob(s, taskId)).status).toBe(200);
+    await db.owner`update agent_turns set deadline = now() - interval '5 minutes' where session_id = ${taskId}`;
+    await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
+    const waiters = async (count: number) => {
+      for (let i = 0; i < 200; i++) {
+        const [row] = await db.owner<{ count: number }[]>`
+          select count(*)::int as count from pg_stat_activity
+          where datname = ${db.name} and wait_event_type = 'Lock'`;
+        if ((row?.count ?? 0) >= count) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`fewer than ${count} transactions are waiting on a lock`);
+    };
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.owner.begin(async (tx) => {
+      await tx`select session_id from agent_tasks where session_id = ${taskId} for update`;
+      locked();
+      await released;
+    });
+    await isLocked;
+    const pausing = inWorkspace(s.app.sql, s.workspace, (tx) =>
+      pauseRoutine(tx, s.routineId, 'paused', 'paused_by_admin'),
+    );
+    await waiters(1); // the pause holds the run and waits for the task
+    const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+    const maintaining = maintainAgents(s.app.sql, discovery, Date.now() + 30_000);
+    await waiters(2); // maintenance waits for the run
+    release();
+    await holder;
+    const [paused, maintained] = await Promise.allSettled([pausing, maintaining]);
+    await discovery.end();
+    expect(paused).toMatchObject({ status: 'fulfilled', value: true });
+    expect(maintained.status).toBe('fulfilled');
+    expect(await s.run(runId)).toMatchObject({ status: 'stopped' });
+  });
+
+  it('leaves a task alone whose last delivery renewed its lease while expiry waited', async () => {
+    // From the Codex review: expiry read the dead lease, waited for the run a
+    // claim held, and then timed out the task the claim had just renewed.
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    expect((await claimJob(s, taskId)).status).toBe(200);
+    await db.owner`update agent_tasks set attempts = 3, lease_until = now() - interval '1 second' where session_id = ${taskId}`;
+    let locked!: () => void;
+    let release!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // As a claim does: the run first, then the task's renewed lease.
+    const claim = db.owner.begin(async (tx) => {
+      await tx`select id from routine_runs where id = ${runId} for update`;
+      locked();
+      await released;
+      await tx`update agent_tasks set lease_until = now() + interval '10 minutes' where session_id = ${taskId}`;
+    });
+    await isLocked;
+    const expiring = expireTasks(s.app.sql, s.workspace);
+    for (let i = 0; i < 200; i++) {
+      const [row] = await db.owner<{ count: number }[]>`
+        select count(*)::int as count from pg_stat_activity
+        where datname = ${db.name} and wait_event_type = 'Lock'`;
+      if ((row?.count ?? 0) >= 1) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    release();
+    await claim;
+    await expiring;
+    expect(
+      (await db.owner`select state from agent_tasks where session_id = ${taskId}`)[0],
+    ).toMatchObject({ state: 'running' });
+    expect(await s.effect(runId)).not.toMatchObject({ code: 'timed_out' });
+  });
+
   it('ends a task past its deadline as timed_out, which ai.agent throws', async () => {
     const s = await setup();
     const { runId, taskId } = await s.park();
     await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
-    await inWorkspace(s.app.sql, s.workspace, (tx) => expireTasks(tx));
+    await expireTasks(s.app.sql, s.workspace);
     expect(await s.effect(runId)).toMatchObject({ state: 'failed', code: 'timed_out' });
     await s.executor.tick();
     const run = await s.run(runId);

@@ -271,13 +271,12 @@ async function suggestMerges(
   // Each insert chose its pairs from its statement's snapshot. A delete or
   // merge that commits during that statement has already closed the
   // suggestions it could see, and the foreign key only needs the soft-deleted
-  // row to exist. Share-lock the records (deletes and merges lock them for
-  // update, so a later one waits for this commit and then sees these rows)
-  // and drop the rows whose record is no longer live.
+  // row to exist. The foreign key's check key-share-locks both records until
+  // commit, so a later delete or merge (which locks them for update) waits
+  // and then sees these rows; this fresh statement drops the rows whose
+  // record died before that.
   let dropped = 0;
   if (added.length > 0) {
-    const ids = [...new Set(added.flatMap((m) => [m.record_a_id, m.record_b_id]))].sort();
-    await tx`select id from records where id = any(${ids}::uuid[]) order by id for share`;
     dropped = (
       await tx`
       delete from merge_suggestions m

@@ -23,10 +23,13 @@ export async function maintainAgents(sql: Sql, discovery: Sql, deadline: number)
     select * from retainer_agent_maintenance_due(100)`;
   for (const { workspace_id: workspace } of due) {
     if (Date.now() >= deadline) return;
+    // Each in its own transaction: a turn timed out here must not stay locked
+    // while expiry waits for its task's caller, which a pause may hold while
+    // it waits for that turn.
+    await inWorkspace(sql, workspace, (tx) => timeOutTurns(tx));
+    // Tasks past their expiry or attempts, and runs waiting past theirs (§9.2).
+    await expireTasks(sql, workspace);
     await inWorkspace(sql, workspace, async (tx) => {
-      await timeOutTurns(tx);
-      // Tasks past their expiry or attempts, and runs waiting past theirs (§9.2).
-      await expireTasks(tx);
       await tx`delete from agent_stream_tokens where expires_at <= clock_timestamp()`;
       const expired = await tx<{ id: string }[]>`
         select s.id from agent_sessions s

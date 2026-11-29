@@ -22,7 +22,7 @@ CONSTANTS
   Workers,        \* deletion workers, e.g. {w1, w2}
   CollectorFix,   \* TRUE: collector rechecks references after locking (suggested fix)
   LocalSidecar,   \* TRUE: local adapter writes a .metadata sidecar after linking bytes
-  SidecarFix,     \* TRUE: upload writes the sidecar before the exclusive link
+  SidecarFix,     \* TRUE: link and sidecar run under the key's lock, so erasure can't fall between
   MaxFence
 
 VARIABLES
