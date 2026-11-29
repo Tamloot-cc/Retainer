@@ -41,6 +41,7 @@ const proposal = (over: Partial<RoutineDraft['proposals'][number]> = {}) => ({
   description: fence.description,
   summary: fence.summary,
   report: { verdict: 'full' as const, gaps: [] },
+  flow: null,
   state: 'proposed' as const,
   builtBy: { type: 'user' as const, id: 'dana' },
   byYou: true,
@@ -139,6 +140,18 @@ describe('a reopened card', () => {
     expect(
       matchingProposal(parsed, [proposal({ report: { verdict: 'partial', gaps: [] } })]),
     ).toBeUndefined();
+    // The chart is part of what was proposed: a redrawn or dropped chart is a new proposal.
+    const charted = parseRoutineFence(json({ ...fence, flow: [decision, skip, finish] }));
+    const stored = charted.flow ?? null;
+    expect(matchingProposal(charted, [proposal({ flow: stored })])).toBeTruthy();
+    // Stored JSON comes back with its keys in another order.
+    const reordered =
+      stored?.map(({ next, label, kind, id }) => ({ next, label, kind, id })) ?? null;
+    expect(matchingProposal(charted, [proposal({ flow: reordered })])).toBeTruthy();
+    expect(matchingProposal(charted, [proposal()])).toBeUndefined();
+    expect(matchingProposal(parsed, [proposal({ flow: stored })])).toBeUndefined();
+    const relabeled = stored?.map((step) => ({ ...step, label: `${step.label}!` })) ?? null;
+    expect(matchingProposal(charted, [proposal({ flow: relabeled })])).toBeUndefined();
     // A new draft matches only a routine's first version.
     expect(matchingProposal(parsed, [proposal({ number: 2 })])).toBeUndefined();
     const edit = parseRoutineFence(json({ ...fence, routine: ROUTINE }));

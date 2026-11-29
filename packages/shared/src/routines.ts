@@ -1003,6 +1003,7 @@ export type RoutineDraft = {
     description: string | null;
     summary: string;
     report: RoutineReport;
+    flow: RoutineFlowStep[] | null;
     state: RoutineVersionView['state'];
     builtBy: Actor;
     byYou: boolean;

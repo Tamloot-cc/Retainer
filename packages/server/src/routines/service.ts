@@ -341,12 +341,13 @@ export class Routines {
           | 'description'
           | 'summary'
           | 'report'
+          | 'flow'
           | 'state'
           | 'built_by'
         > & {
           created_at: Date;
         })[]
-      >`select id,routine_id,number,name,description,summary,report,state,built_by,created_at
+      >`select id,routine_id,number,name,description,summary,report,flow,state,built_by,created_at
         from routine_versions where source_id=${source.id} order by created_at,id`;
       return {
         sourceId: source.id,
@@ -365,6 +366,7 @@ export class Routines {
           description: v.description,
           summary: v.summary,
           report: v.report,
+          flow: v.flow,
           state: v.state,
           builtBy: v.built_by,
           byYou: v.built_by.type === caller.actor.type && v.built_by.id === caller.actor.id,

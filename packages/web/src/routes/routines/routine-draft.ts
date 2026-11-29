@@ -105,9 +105,25 @@ const sameReport = (a: RoutineReport, b: RoutineReport) =>
       gap.fix === b.gaps[i]?.fix,
   );
 
+/** The same chart, step by step; stored JSON does not keep key order, so no stringify. */
+const sameFlow = (a: RoutineFlowStep[] = [], b: RoutineFlowStep[] = []) =>
+  a.length === b.length &&
+  a.every((step, i) => {
+    const other = b[i];
+    return (
+      step.id === other?.id &&
+      step.kind === other.kind &&
+      step.label === other.label &&
+      step.next.length === other.next.length &&
+      step.next.every(
+        (link, j) => link.to === other.next[j]?.to && link.label === other.next[j]?.label,
+      )
+    );
+  });
+
 /**
  * The proposal this card made, if the person made it (§5.3): same source,
- * proposed by the viewer, the same words and the same target. The source
+ * proposed by the viewer, the same words, chart and target. The source
  * alone is not enough: a draft that changed only its name shares it.
  */
 export function matchingProposal(fence: RoutineFence, proposals: RoutineDraft['proposals']) {
@@ -118,6 +134,7 @@ export function matchingProposal(fence: RoutineFence, proposals: RoutineDraft['p
       proposal.description === fence.description &&
       proposal.summary === fence.summary &&
       sameReport(proposal.report, fence.report) &&
+      sameFlow(proposal.flow ?? undefined, fence.flow) &&
       (fence.routine ? proposal.routineId === fence.routine : proposal.number === 1),
   );
 }

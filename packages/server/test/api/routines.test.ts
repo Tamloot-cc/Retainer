@@ -2851,6 +2851,7 @@ describe('routines built in the chat (routines-in-chat spec)', () => {
   });
 
   it('the draft route reads facts, the check, the count, the dry run and proposals, queuing nothing', async () => {
+    const finish = { id: 'done', kind: 'end', label: 'Finish', next: [] };
     const s = await setup();
     const source = TIER_ROUTINE(s.key('tier'), s.key('name'));
     const { sourceId } = await validated(s, source);
@@ -2884,7 +2885,7 @@ describe('routines built in the chat (routines-in-chat spec)', () => {
     expect(await runs()).toBe(before);
     const proposed = await s.app.request('/v1/routines', {
       key: s.keys.agent,
-      body: { sourceId, ...meta },
+      body: { sourceId, ...meta, flow: [finish] },
     });
     const after = await s.app.request(`/v1/routines/drafts/${sourceId}`, { key: s.keys.agent });
     expect(after.body.preview).toBeNull();
@@ -2894,6 +2895,8 @@ describe('routines built in the chat (routines-in-chat spec)', () => {
         number: 1,
         state: 'proposed',
         name: meta.name,
+        // The card compares the stored chart, so a redrawn one is a new proposal.
+        flow: [finish],
         byYou: true,
       }),
     ]);
