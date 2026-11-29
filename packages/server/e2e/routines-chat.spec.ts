@@ -115,9 +115,12 @@ test.describe('routines built in chat', () => {
     page,
     retainer,
   }) => {
-    const card = Promise.withResolvers<void>();
+    let releaseCard!: () => void;
+    const card = new Promise<void>((resolve) => {
+      releaseCard = resolve;
+    });
     await page.route('**/v1/routines/drafts/**', async (route) => {
-      await card.promise;
+      await card;
       await route.fulfill({ json: draft() });
     });
     const introduction = Array.from({ length: 45 }, (_, i) => `Preparation step ${i + 1}.`).join(
@@ -136,7 +139,7 @@ test.describe('routines built in chat', () => {
     await expect.poll(() => messages.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     await page.keyboard.press('Home');
     await expect.poll(() => messages.evaluate((el) => el.scrollTop)).toBe(0);
-    card.resolve();
+    releaseCard();
     await expect(messages.getByRole('heading', { name: fence.name, exact: true })).toBeAttached();
     await expect(messages.getByRole('region', { name: "Retainer's facts" })).toContainText(
       "Runs when a deal's Stage changes.",
