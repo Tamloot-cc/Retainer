@@ -24,10 +24,10 @@ jobs:
   # Four jobs run side by side; the slowest sets CI's time.
   check:
     name: Lint, typecheck
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       # Dependabot may bump only the first FROM of a multi-stage Dockerfile.
       - name: Both Dockerfile stages use the same Node image
         run: |
@@ -46,7 +46,7 @@ jobs:
 
   test:
     name: Unit and integration tests
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     services:
       postgres:
@@ -77,7 +77,7 @@ jobs:
           docker restart "$pg"
           until docker exec "$pg" pg_isready -U retainer; do sleep 1; done
           docker exec "$pg" psql -U retainer -Atc "show max_connections"
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -89,7 +89,7 @@ jobs:
 
   web:
     name: Web app (Playwright)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     services:
       postgres:
@@ -120,7 +120,7 @@ jobs:
           docker restart "$pg"
           until docker exec "$pg" pg_isready -U retainer; do sleep 1; done
           docker exec "$pg" psql -U retainer -Atc "show max_connections"
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -143,10 +143,10 @@ jobs:
   docker:
     name: Docker (extensions, files)
     if: inputs.docker == true
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
