@@ -133,6 +133,7 @@ routines are enabled:
 | `get_routine_preview`      | Yes         | The dry runs and what each tried                                   |
 | `list_routines`            | Yes         | To find a routine before making a near copy, and to edit one       |
 | `get_routine`              | Yes         | The versions, with manifest, code, facts and report                |
+| `prepare_routine_run`      | Yes         | Check an active manual routine and its target records for a Run button (§3.3) |
 | `propose_routine`          | **No**      | The Propose button proposes (`chat-builds.md` rule 1)              |
 
 - The tools match the MCP tools in name and behaviour, as every agent tool
@@ -218,6 +219,39 @@ the model for a routine's own `ai.generate` calls.
 The agent's own requests count against the agent's limits (`agent.md`
 §10), not the routine model cap. Only the dry run's model calls count
 there (§7).
+
+### 3.3 Running a manual routine from chat
+
+When a person asks to run an existing routine, the agent looks up the active
+manual routine and the records the person named. Ask a short question if the
+routine or the intended records are unclear. `prepare_routine_run` takes the
+routine ID and 1–50 record IDs. It reads the approved version and verifies
+that each target is a live record of the routine's object. It returns the
+routine and version IDs, name, summary, and record IDs and labels. It queues
+nothing. The tool is available where routines are enabled, with the same
+read-only behavior in MCP. A chat created before the tool was available
+can direct the person to the manual button on the record.
+
+Web chat renders the result as a **Run routine** card once the answer ends.
+The card shows the routine and target records. A person with write access
+can press **Run routine** to start it. Retainer uses the person's normal
+manual-run endpoint and identity, including any member tool connections.
+The endpoint compares the reviewed version to the active version while
+holding the existing routine lock. If it changed, the card asks the person
+to prepare a new run. Paused, archived, and non-manual routines remain
+ineligible. Scheduled **Run now** stays on the Routines page for admins.
+
+The card offers **Run routine** for 24 hours after preparation. Send the
+reviewed version as `expectedVersionId` and the tool result's action ID as
+the `Idempotency-Key` header on `POST /v1/routines/:id/run`. Reuse the existing
+write idempotency store, scoped to the reviewer, so double clicks and lost
+responses return the original run IDs within its retention window. Both
+inputs are optional for existing manual-run callers.
+The card links to the run for one record or the routine's runs for several.
+Starting another intentional run uses a new card. The routine still follows
+its normal condition, once-per-record rule, and effect permissions. The
+agent reports that it prepared the action. The app reports that it queued
+runs after the person presses the button.
 
 ## 4. The draft
 

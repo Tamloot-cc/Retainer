@@ -1126,7 +1126,7 @@ of the agent's.
 | ---------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------- | ---------------------- |
 | `retainer.read`  | `search`, `query_records`, `aggregate_records`, `check_dashboard`, `list_views`, `check_view`, `get_record`, `get_context`, `get_timeline`, `describe_schema`, `get_event_content`, `get_guide` | Agent runtime, through the API     | Yes         | If listed              |
 | `retainer.write` | `upsert_record`, `upsert_records`, `log_event`, `remember`                                                                       | Same                               | Yes         | If listed              |
-| `retainer.routines` | `get_routine_capabilities`, `validate_routine`, `get_routine_job`, `preview_routine`, `get_routine_preview`, `list_routines`, `get_routine` ([routines-in-chat.md](routines-in-chat.md) §3.1) | Same | Where routines are enabled | No |
+| `retainer.routines` | `get_routine_capabilities`, `validate_routine`, `get_routine_job`, `preview_routine`, `get_routine_preview`, `list_routines`, `get_routine`, `prepare_routine_run` ([routines-in-chat.md](routines-in-chat.md) §3.1) | Same | Where routines are enabled | No |
 | `web.search`     | Anthropic's `web_search_20250305`, as an AI SDK provider tool                                                  | At Anthropic                       | Yes         | If listed              |
 | `tools.<name>`   | Extension tools declared `read` (`extensions-tools.md`)                                                        | Through Retainer, as their own job | `read` only | `read` only, if listed |
 
