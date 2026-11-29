@@ -484,7 +484,7 @@ export async function executeGranola(
         ...(error.retry ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
       };
     if (error instanceof RetainerApiError) {
-      if (['source_erased', 'source_deleted'].includes(error.code)) return { status: 'succeeded' };
+      if (error.code === 'source_deleted') return { status: 'succeeded' };
       // Only conflicts a later attempt can resolve are retried; a permanent
       // one such as source_retracted fails now instead of spending retries.
       if (isRetryLater(transient(error)))

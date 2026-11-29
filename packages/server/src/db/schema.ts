@@ -964,7 +964,7 @@ export const eventRecords = pgTable(
     workspaceId: workspaceId(),
     recordId: uuid('record_id').notNull(),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
-    /** Where it came from, e.g. "gmail", "zoom", "whatsapp", "api". Null once erased. */
+    /** Where it came from, e.g. "gmail", "zoom", "whatsapp", "api". Null only where `forget` cleared it before its removal. */
     channel: text('channel'),
     /** The source system's ID. Makes logging the same item twice a no-op. */
     externalId: text('external_id'),
@@ -997,16 +997,9 @@ export const eventRecords = pgTable(
 
 /**
  * Why a participant was not matched to a record (4.1, 6.2). `ambiguous`:
- * the handle is claimed by more than one live record (1.2). `suppressed`:
- * the handle was erased by `forget` (2.1), so it is not stored.
+ * the handle is claimed by more than one live record (1.2).
  */
-export const UNMATCHED_REASONS = [
-  'no_match',
-  'phone_only',
-  'deleted_record',
-  'ambiguous',
-  'suppressed',
-] as const;
+export const UNMATCHED_REASONS = ['no_match', 'phone_only', 'deleted_record', 'ambiguous'] as const;
 export type UnmatchedReason = (typeof UNMATCHED_REASONS)[number];
 
 /**
@@ -1050,36 +1043,16 @@ export const eventLinks = pgTable(
       .where(sql`${t.unmatchedReason} = 'deleted_record'`),
     check(
       'event_links_unmatched_reason',
-      sql`${t.unmatchedReason} in ('no_match', 'phone_only', 'deleted_record', 'ambiguous', 'suppressed')`,
+      sql`${t.unmatchedReason} in ('no_match', 'phone_only', 'deleted_record', 'ambiguous')`,
     ),
     check('event_links_link', sql`${t.link} in ('participant', 'about')`),
     // An about row is only a record link. Its record_id is not required here:
-    // the record FK sets it null when a workspace is deleted, and forget
-    // deletes about rows before it deletes the record.
+    // the record FK sets it null when a workspace is deleted.
     check(
       'event_links_about_shape',
       sql`${t.link} = 'participant' or (${t.handle} is null and ${t.role} is null and ${t.unmatchedReason} is null)`,
     ),
   ],
-);
-
-/**
- * Event identities erased by `forget` (6.4): a keyed HMAC of the workspace,
- * channel and external ID, so logging the same source again is refused
- * without keeping the raw identity. `key_id` names the suppression key that
- * made the HMAC, so a key rotation keeps matching and a missing key fails
- * closed instead of silently clearing the suppression.
- */
-export const eventIdentityTombstones = pgTable(
-  'event_identity_tombstones',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    keyId: text('key_id').notNull(),
-    hmac: text('hmac').notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [uniqueIndex('event_identity_tombstones_uq').on(t.workspaceId, t.keyId, t.hmac)],
 );
 
 /**
@@ -1150,7 +1123,7 @@ export const fieldAssertions = pgTable(
       [fields.workspaceId, fields.id],
     ),
     index('field_assertions_record_field_idx').on(t.recordId, t.fieldId, t.status),
-    // Relation claims by target, for merges and forget (4.2, 2.1).
+    // Relation claims by target, for merges (4.2).
     index('field_assertions_field_idx').on(t.workspaceId, t.fieldId),
     index('field_assertions_source_idx')
       .on(t.sourceRecordId)
@@ -1280,7 +1253,7 @@ export const factSources = pgTable(
 /**
  * What people tell each other about a record (1.3): plain text, outside the
  * evidence model. Nothing cites a comment and no value derives from one.
- * Follows its record through merges and `forget` (2.1).
+ * Follows its record through merges.
  */
 export const comments = pgTable(
   'comments',
@@ -1301,7 +1274,7 @@ export const comments = pgTable(
   },
   (t) => [
     tenantFk('comments_record_fk', [t.workspaceId, t.recordId], [records.workspaceId, records.id]),
-    // Every comment of a record, for merges and `forget`.
+    // Every comment of a record, for merges.
     index('comments_record_idx').on(t.recordId),
     // A record's live comments, newest first, and its total.
     index('comments_record_live_idx')
@@ -1442,34 +1415,6 @@ export const idempotencyKeys = pgTable(
       .where(sql`${t.privateToUser} is not null`),
     index('idempotency_keys_expiry_idx').on(t.expiresAt),
   ],
-);
-
-/** Handles that must never be recreated after `forget` (2.1). */
-export const suppressions = pgTable(
-  'suppressions',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    kind: text('kind').$type<'email' | 'phone'>().notNull(),
-    /** Keyed HMAC of the normalized handle; a plain hash would be guessable. */
-    hmac: text('hmac').notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [uniqueIndex('suppressions_uq').on(t.workspaceId, t.kind, t.hmac)],
-);
-
-/** Minimal record of a hard deletion: who, when and how much, never what (2.1). */
-export const deletionAuditLog = pgTable(
-  'deletion_audit_log',
-  {
-    id: id(),
-    workspaceId: workspaceId(),
-    actorType: text('actor_type').notNull(),
-    actorId: text('actor_id').notNull(),
-    counts: jsonb('counts').$type<Record<string, number>>().notNull(),
-    createdAt: createdAt(),
-  },
-  (t) => [index('deletion_audit_log_workspace_idx').on(t.workspaceId, t.createdAt)],
 );
 
 /**
@@ -2530,7 +2475,7 @@ export const sourceItems = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     accountId: uuid('account_id').notNull(),
-    externalId: text('external_id'),
+    externalId: text('external_id').notNull(),
     state: text('state').notNull().default('reserved'),
     providerRevision: text('provider_revision'),
     taskWriteRevision: integer('task_write_revision').notNull().default(0),
@@ -2549,9 +2494,8 @@ export const sourceItems = pgTable(
     ),
     check(
       'source_items_state',
-      sql`${t.state} in ('reserved','live','unavailable','deleted','retracted','erased')`,
+      sql`${t.state} in ('reserved','live','unavailable','deleted','retracted')`,
     ),
-    check('source_items_erased_identity', sql`(${t.state}='erased')=(${t.externalId} is null)`),
     pgPolicy('source_items_workspace', {
       for: 'all',
       to: 'retainer_app',
@@ -2591,7 +2535,7 @@ export const sourceRevisions = pgTable(
       [t.workspaceId, t.eventId],
       [records.workspaceId, records.id],
     ),
-    // Previous IDs are historical hints only: forgetting a revision removes its entire item.
+    // Previous IDs are historical hints only.
     pgPolicy('source_revisions_workspace', {
       for: 'all',
       to: 'retainer_app',
@@ -2772,31 +2716,6 @@ export const sourceReceipts = pgTable(
   ],
 ).enableRLS();
 
-/** Minimal staged participant ownership makes pending source uploads erasable before an event exists. */
-export const sourceParticipants = pgTable(
-  'source_participants',
-  {
-    workspaceId: workspaceId(),
-    itemId: uuid('item_id').notNull(),
-    email: text('email').notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.workspaceId, t.itemId, t.email] }),
-    tenantFk(
-      'source_participants_item_fk',
-      [t.workspaceId, t.itemId],
-      [sourceItems.workspaceId, sourceItems.id],
-    ),
-    index('source_participants_email_idx').on(t.workspaceId, t.email),
-    pgPolicy('source_participants_workspace', {
-      for: 'all',
-      to: 'retainer_app',
-      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
-      withCheck: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
-    }),
-  ],
-).enableRLS();
-
 /** Allocated only at transaction end; a cursor can never pass an uncommitted lower position. */
 export const changeCounters = pgTable(
   'change_counters',
@@ -2840,7 +2759,7 @@ export const recordChanges = pgTable(
     index('record_changes_retention_idx').on(t.createdAt),
     check(
       'record_changes_operation',
-      sql`${t.operation} in ('create','update','links','delete','merge','retract','supersede','review','forget','schema')`,
+      sql`${t.operation} in ('create','update','links','delete','merge','retract','supersede','review','schema')`,
     ),
     check('record_changes_schema_record', sql`(${t.operation}='schema')=(${t.recordId} is null)`),
     pgPolicy('record_changes_workspace', {
@@ -3233,7 +3152,7 @@ export const modelCallPayloads = pgTable(
 // ---------------------------------------------------------------------------
 // Routines (docs/specs/routines.md §6.6). Not records: they are not in views
 // or the change feed. Run history copies no CRM content outside
-// `routine_run_results`, whose results `forget` clears.
+// `routine_run_results`, whose results expire (§6.6).
 // ---------------------------------------------------------------------------
 
 const tenantPolicy = (name: string, column: AnyPgColumn) =>
@@ -3484,7 +3403,7 @@ export const routineRuns = pgTable(
     check('routine_runs_mode', sql`${t.mode} in ('run', 'test', 'dry', 'check')`),
     check(
       'routine_runs_status',
-      sql`${t.status} in ('queued', 'held', 'running', 'waiting', 'succeeded', 'failed', 'skipped', 'expired', 'stopped', 'diverged', 'budget_exhausted', 'erased', 'discarded')`,
+      sql`${t.status} in ('queued', 'held', 'running', 'waiting', 'succeeded', 'failed', 'skipped', 'expired', 'stopped', 'diverged', 'budget_exhausted', 'discarded')`,
     ),
     check(
       'routine_runs_trigger_kind',
@@ -3501,7 +3420,7 @@ export const routineRuns = pgTable(
 /**
  * Each effect of a run, by position (§6.2): a retry gets the recorded result
  * instead of repeating the effect. `result` may hold copied content; it is
- * cleared 7 days after the run ends and by `forget` (§6.6).
+ * cleared 7 days after the run ends (§6.6).
  */
 export const routineRunResults = pgTable(
   'routine_run_results',

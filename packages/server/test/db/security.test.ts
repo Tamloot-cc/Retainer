@@ -219,16 +219,11 @@ describe('event records (0015)', () => {
       db.owner`update event_records set occurred_at = now() where record_id = ${ws.eventId}`,
       db.owner`update event_records set channel = 'other' where record_id = ${ws.eventId}`,
       db.owner`update event_records set external_id = 'other' where record_id = ${ws.eventId}`,
+      db.owner`update event_records set channel = null where record_id = ${ws.eventId}`,
+      db.owner`update event_records set external_id = null where record_id = ${ws.eventId}`,
     ]) {
       await expect(change).rejects.toMatchObject({ code: '23514' });
     }
-    // The raw identity can still be cleared until the migration in
-    // docs/specs/remove-forget.md §7, and nothing can set it again.
-    await db.owner`
-      update event_records set channel = null, external_id = null where record_id = ${ws.eventId}`;
-    await expect(
-      db.owner`update event_records set channel = 'api' where record_id = ${ws.eventId}`,
-    ).rejects.toMatchObject({ code: '23514' });
   });
 
   it('refuses an event record without its event columns at commit', async () => {
@@ -310,7 +305,6 @@ describe('SECURITY DEFINER functions', () => {
     retainer_configure_secret_reference: 'retainer_secret_broker',
     retainer_admit_webhook: 'retainer_secret_broker',
     retainer_webhook_candidate: RUNTIME_ROLE,
-    retainer_erase_private_derivatives: RUNTIME_ROLE,
     retainer_extension_jobs_due: 'retainer_executor',
     retainer_extension_maintenance_due: 'retainer_executor',
     retainer_extension_upgrades_due: 'retainer_executor',

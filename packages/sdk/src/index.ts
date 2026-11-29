@@ -779,7 +779,7 @@ export class RetainerClient {
             state: string;
             providerRevision: string | null;
           }
-        | { externalId: string; code: 'source_erased' | 'source_deleted' }
+        | { externalId: string; code: 'source_deleted' }
       )[];
     }>(`/v1/extensions/${encodeURIComponent(installationId)}/source-items/batch`, input);
   }

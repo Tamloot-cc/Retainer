@@ -39,7 +39,6 @@ export const REASONS: Record<UnmatchedReason, string> = {
   phone_only: 'Phone only',
   deleted_record: 'Deleted record',
   ambiguous: 'Several possible records',
-  suppressed: 'Blocked after erasure',
 };
 
 /**
