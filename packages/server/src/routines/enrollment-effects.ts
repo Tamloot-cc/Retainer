@@ -39,8 +39,12 @@ function enrollmentState(args: unknown) {
 }
 
 export function validateEnrollmentEffect(operation: keyof typeof enrollmentEffects, args: unknown) {
-  if (operation === 'enrollment.save') enrollmentState(args);
-  else enrollmentEffects[operation].parse(args);
+  if (operation === 'enrollment.save') {
+    enrollmentState(args);
+    return null;
+  }
+  enrollmentEffects[operation].parse(args);
+  return operation === 'enrollment.note' ? null : operation.slice('enrollment.'.length);
 }
 
 export async function performEnrollmentEffect(

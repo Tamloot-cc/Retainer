@@ -450,7 +450,9 @@ export class RoutineExecutor {
           ? output.code
           : result.code) ?? null;
       let status: string;
-      if (row.enrollment_ended) status = 'succeeded';
+      // A committed enrollment ending stands even if the runner later fails.
+      // Previews only simulate the ending and still report runner errors.
+      if (run.mode === 'run' && row.enrollment_ended) status = 'succeeded';
       else if (result.status === 'succeeded' && (outcome === 'succeeded' || outcome === undefined))
         status = 'succeeded';
       else if (code === 'lease_expired' || code === 'unauthorized')

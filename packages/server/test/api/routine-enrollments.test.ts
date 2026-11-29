@@ -745,6 +745,34 @@ it('previews the first turn with sample input and never stores an enrollment', a
   ).toEqual([]);
 });
 
+it('rejects effects after an enrollment ending in a preview', async () => {
+  const s = await setup();
+  await s.record('Dana');
+  const preview = await s.post('/v1/routines/preview', {
+    manifest,
+    code: `
+export async function main({ enrollment }: EnrollmentContext<'company'>) {
+  await enrollment.finish({ outcome: 'Done' });
+  await enrollment.note('Too late');
+}
+`,
+    sampleInput: { goal: 'Sample' },
+  });
+  expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+  await s.executor.tick();
+  const result = await s.app.request(`/v1/routines/previews/${preview.body.previewId}`, {
+    key: s.keys.admin,
+  });
+  expect(result.body.runs).toMatchObject([
+    {
+      status: 'failed',
+      code: 'routine_error',
+      output: { error: 'the enrollment run already ended' },
+      calls: [{ operation: 'enrollment.finish', state: 'reported' }],
+    },
+  ]);
+});
+
 it('checks the filter at start and lets a later timer run after the record changes', async () => {
   const s = await setup();
   const { routineId } = await s.activate({

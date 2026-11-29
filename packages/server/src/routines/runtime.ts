@@ -569,8 +569,12 @@ export class RoutineRuntime {
       const started = found as ResultRow | null;
       if (isEnrollmentEffect(request.operation)) {
         if (!run.input?.enrollment) throw refused('not_enrollment', 'this run has no enrollment');
-        if (reporting) validateEnrollmentEffect(request.operation, request.args);
-        else {
+        if (reporting) {
+          const ending = validateEnrollmentEffect(request.operation, request.args);
+          // Fence later effects within the preview run without writing enrollment state.
+          if (ending)
+            await tx`update routine_runs set enrollment_ended=${ending} where id=${run.id}`;
+        } else {
           if (!enrollment) throw refused('not_enrollment', 'this run has no enrollment');
           if (run.deadline && run.deadline.getTime() <= Date.now())
             throw refused('run_expired', 'the attempt passed its deadline');
