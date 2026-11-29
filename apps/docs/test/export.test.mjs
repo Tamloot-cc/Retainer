@@ -3,6 +3,21 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { staticClient } from 'fumadocs-core/search/client/orama-static';
 
+test('the docs link to the changelog and entries render newest first', async () => {
+  const docs = await readFile('out/docs/index.html', 'utf8');
+  assert.match(docs, /href="\/changelog\/"[^>]*>Changelog<\/a>/);
+
+  const changelog = await readFile('out/changelog/index.html', 'utf8');
+  assert.match(changelog, /<h1[^>]*>Changelog<\/h1>/);
+  const dates = [...changelog.matchAll(/<time[^>]*datetime="(\d{4}-\d{2}-\d{2})"/gi)].map(
+    ([, date]) => date,
+  );
+  assert.ok(dates.length > 0);
+  assert.deepEqual(dates, dates.toSorted().reverse());
+  assert.match(changelog, /Build live dashboards from chat/);
+  assert.doesNotMatch(changelog, /github\.com\/Tamloot-cc\/Retainer\/pull\//i);
+});
+
 test('the static export uses the docs origin for social images and Markdown', async () => {
   const origin = process.env.RETAINER_DOCS_ORIGIN ?? 'http://localhost:3000';
   for (const slug of ['hosted', 'api/workspace/get-caller']) {
