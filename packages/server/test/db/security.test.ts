@@ -31,15 +31,12 @@ const TENANT_TABLES = [
   'record_identifiers',
   'event_records',
   'event_links',
-  'event_identity_tombstones',
   'field_assertions',
   'facts',
   'fact_sources',
   'comments',
   'merge_suggestions',
   'idempotency_keys',
-  'suppressions',
-  'deletion_audit_log',
   'views',
   'workspace_request_counts',
 ];
@@ -116,11 +113,16 @@ describe('row-level security', () => {
 
   it('shows the runtime role only the workspace of the transaction', async () => {
     await db.owner`
-      insert into suppressions (workspace_id, kind, hmac)
-      values (${workspaceA}, 'email', 'a-1'), (${workspaceB}, 'email', 'b-1')`;
+      insert into idempotency_keys (workspace_id, operation, key, request_hash, expires_at)
+      values (${workspaceA}, 'test', 'a-1', 'h', now() + interval '1 day'),
+        (${workspaceB}, 'test', 'b-1', 'h', now() + interval '1 day')`;
 
-    const seenByA = await inWorkspace(app, workspaceA, (tx) => tx`select hmac from suppressions`);
-    expect(seenByA.map((r) => r.hmac)).toEqual(['a-1']);
+    const seenByA = await inWorkspace(
+      app,
+      workspaceA,
+      (tx) => tx`select key from idempotency_keys`,
+    );
+    expect(seenByA.map((r) => r.key)).toEqual(['a-1']);
 
     const workspacesSeenByA = await inWorkspace(
       app,
@@ -130,7 +132,7 @@ describe('row-level security', () => {
     expect(workspacesSeenByA.map((r) => r.id)).toEqual([workspaceA]);
 
     // Outside a workspace transaction nothing is visible.
-    expect(await app`select * from suppressions`).toHaveLength(0);
+    expect(await app`select * from idempotency_keys`).toHaveLength(0);
   });
 
   it('rejects writes into another workspace', async () => {
@@ -139,7 +141,8 @@ describe('row-level security', () => {
         app,
         workspaceA,
         (tx) =>
-          tx`insert into suppressions (workspace_id, kind, hmac) values (${workspaceB}, 'email', 'x')`,
+          tx`insert into idempotency_keys (workspace_id, operation, key, request_hash, expires_at)
+            values (${workspaceB}, 'test', 'x', 'h', now() + interval '1 day')`,
       ),
     ).rejects.toMatchObject({ code: '42501' });
   });
@@ -148,7 +151,7 @@ describe('row-level security', () => {
     // One connection, so the second query runs where the transaction ran.
     const single = db.connect({ role: RUNTIME_ROLE, max: 1 });
     await inWorkspace(single, workspaceA, (tx) => tx`select 1`);
-    expect(await single`select * from suppressions`).toHaveLength(0);
+    expect(await single`select * from idempotency_keys`).toHaveLength(0);
   });
 });
 
@@ -194,46 +197,15 @@ describe('tenant foreign keys', () => {
 });
 
 describe('event records (0015)', () => {
-  it('shows the runtime role only its own event rows and tombstones', async () => {
+  it('shows the runtime role only its own event rows', async () => {
     const one = await workspaceWithEvent();
-    const two = await workspaceWithEvent();
-    await db.owner`
-      insert into event_identity_tombstones (workspace_id, key_id, hmac)
-      values (${one.id}, 'k', 'one-1'), (${two.id}, 'k', 'two-1')`;
-    const seen = await inWorkspace(app, one.id, async (tx) => ({
-      events: await tx<{ record_id: string }[]>`select record_id from event_records`,
-      tombstones: await tx<{ hmac: string }[]>`select hmac from event_identity_tombstones`,
-    }));
-    expect(seen.events.map((r) => r.record_id)).toEqual([one.eventId]);
-    expect(seen.tombstones.map((r) => r.hmac)).toEqual(['one-1']);
-    await expect(
-      inWorkspace(
-        app,
-        one.id,
-        (tx) => tx`
-          insert into event_identity_tombstones (workspace_id, key_id, hmac)
-          values (${two.id}, 'k', 'x')`,
-      ),
-    ).rejects.toMatchObject({ code: '42501' });
-  });
-
-  it('never lets the runtime role change or remove a tombstone', async () => {
-    const ws = await workspaceWithEvent();
-    await inWorkspace(
+    await workspaceWithEvent();
+    const seen = await inWorkspace(
       app,
-      ws.id,
-      (tx) => tx`
-        insert into event_identity_tombstones (workspace_id, key_id, hmac)
-        values (${ws.id}, 'k', 'kept')`,
+      one.id,
+      (tx) => tx<{ record_id: string }[]>`select record_id from event_records`,
     );
-    for (const statement of [
-      `update event_identity_tombstones set hmac = 'changed'`,
-      'delete from event_identity_tombstones',
-    ]) {
-      await expect(inWorkspace(app, ws.id, (tx) => tx.unsafe(statement))).rejects.toMatchObject({
-        code: '42501',
-      });
-    }
+    expect(seen.map((r) => r.record_id)).toEqual([one.eventId]);
   });
 
   it('gives event columns only to event records, and keeps them immutable', async () => {
@@ -250,7 +222,8 @@ describe('event records (0015)', () => {
     ]) {
       await expect(change).rejects.toMatchObject({ code: '23514' });
     }
-    // Erasure may clear the raw identity (2.1), and nothing can set it again.
+    // The raw identity can still be cleared until the migration in
+    // docs/specs/remove-forget.md §7, and nothing can set it again.
     await db.owner`
       update event_records set channel = null, external_id = null where record_id = ${ws.eventId}`;
     await expect(

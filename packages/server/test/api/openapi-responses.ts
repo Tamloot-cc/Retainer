@@ -20,7 +20,6 @@ import {
   type FactPlace,
   FIELD_TYPES,
   type FieldView,
-  type ForgetResult,
   type LinkedRecordPage,
   type LogEventResult,
   type MatchedParticipant,
@@ -64,7 +63,6 @@ import {
 import { z } from 'zod';
 import { fileMetadataSchema, type SignedTransfer } from '../../src/file-storage/contract.js';
 import type { ErrorBody } from '../../src/http/response.js';
-import type { clearMyMemory } from '../../src/memory/service.js';
 import {
   fieldDefinitionSchema,
   schemaOperationSchema,
@@ -630,12 +628,6 @@ const responses = {
     retraction.partial().extend({ ...deleted, deletedRecordIds: z.array(id) }),
   ),
   RetractEvent: response<RetractEventResult>()(retraction.extend(deleted)),
-  ClearPersonalMemory: response<Awaited<ReturnType<typeof clearMyMemory>>>()(
-    z.object({
-      cleared: z.literal(true),
-      counts: z.object({ profiles: z.int(), facts: z.int(), notes: z.int(), responses: z.int() }),
-    }),
-  ),
   SavedView: savedView,
   ViewCheckResult: response<ViewCheckResult>()(
     z.union([
@@ -755,26 +747,6 @@ const responses = {
         }),
       ),
       references: references.optional(),
-    }),
-  ),
-  ForgetResult: response<ForgetResult>()(
-    z.object({
-      id,
-      forgotten: z.literal(true),
-      storage: z.object({ pending: z.int(), deletionIds: z.array(id) }).optional(),
-      counts: z.object({
-        records: z.int(),
-        events: z.int(),
-        facts: z.int(),
-        assertions: z.int(),
-        inboundRelations: z.int(),
-        suppressedHandles: z.int(),
-        comments: z.int(),
-        files: z.int().optional(),
-        sourceItems: z.int().optional(),
-      }),
-      recomputedRecordIds: z.array(id),
-      reviewCandidates: z.object({ records: z.array(id), facts: z.array(id), events: z.array(id) }),
     }),
   ),
   DeleteImpact: response<DeleteImpact>()(

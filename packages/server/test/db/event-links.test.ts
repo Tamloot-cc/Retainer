@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { type Actor, INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
@@ -17,7 +18,6 @@ import {
   createRecord,
   deleteRecord,
   findRecords,
-  forget,
   mergeRecord,
   upsertRecord,
 } from '../../src/records/service.js';
@@ -243,45 +243,18 @@ describe('logging an event again adds links (1.3)', () => {
     });
   });
 
-  it('never revives a suppressed handle on retry, including with recordId', async () => {
-    const dana = await person();
-    await forget(app, as(USER), dana.id);
-    const input = { externalId: externalId(), participants: [{ handle: dana.email }] };
-    const first = await log(input);
-    expect(first.participants.unmatched[0]?.reason).toBe('suppressed');
-    const other = await person();
-    for (const participants of [input.participants, [{ handle: dana.email, recordId: other.id }]]) {
-      const again = await log({ ...input, participants });
-      expect(again.participants).toEqual(first.participants);
-      expect(again.added).toEqual(none);
-    }
-  });
-
-  it('keeps an initially erased handle with an explicit ID idempotent', async () => {
-    const forgotten = await person();
-    await forget(app, as(USER), forgotten.id);
-    const dana = await person();
-    const input = {
-      externalId: externalId(),
-      participants: [{ handle: forgotten.email, recordId: dana.id }],
-    };
-    const first = await log(input);
+  it('writes and matches an email suppressed before forget was removed', async () => {
+    // A leftover suppression row, as forget left it: a keyed HMAC of the handle.
+    const address = email();
+    const key = 'old-suppression-key-0123456789abcdef';
+    await db.owner`insert into suppressions (workspace_id, kind, hmac) values (${workspaceId},
+      'email', ${createHmac('sha256', key).update(`${workspaceId}\nemail\n${address}`).digest('hex')})`;
+    const dana = await createRecord(app, as(AGENT), 'person', { emails: address });
+    const first = await log({ externalId: externalId(), participants: [{ handle: address }] });
     expect(first.participants.matched).toEqual([
-      { id: expect.any(String), handle: null, role: null, recordId: dana.id },
+      expect.objectContaining({ handle: address, recordId: dana.id }),
     ]);
-    const retries = await Promise.all([log(input), log(input)]);
-    for (const retry of retries) {
-      expect(retry.participants).toEqual(first.participants);
-      expect(retry.added).toEqual(none);
-    }
-    const viaLinks = await addEventLinksFor(app, as(AGENT), first.id, {
-      participants: input.participants,
-      about: [],
-    });
-    expect(viaLinks.added).toEqual(none);
-    expect(await db.owner`select record_id from event_links where event_id = ${first.id}`).toEqual([
-      { record_id: dana.id },
-    ]);
+    expect(first.participants.unmatched).toEqual([]);
   });
 
   it('only resolves an ambiguous row with an explicit current candidate', async () => {
@@ -735,45 +708,6 @@ describe('about records (1.3)', () => {
     expect(context.facts).toEqual([
       expect.objectContaining({ content: 'Likes tea', internal: true }),
     ]);
-  });
-});
-
-describe('forget and about records (2.1)', () => {
-  it('keeps a meeting only about the forgotten record, and drops the link', async () => {
-    const dana = await person();
-    const acme = await company();
-    const meeting = await log({
-      externalId: externalId(),
-      participants: [{ recordId: dana.id }],
-      about: [acme.id],
-    });
-    const result = await forget(app, as(USER), acme.id);
-    expect(result.counts.events).toBe(0);
-    const read = await linksOf(meeting.id);
-    expect(read.about).toEqual([]);
-    expect(read.participants.matched.map((p) => p.recordId)).toEqual([dana.id]);
-    expect(
-      await count(db.owner`
-        select count(*)::int from event_links where event_id = ${meeting.id}`),
-    ).toBe(1);
-  });
-
-  it('deletes the events the person took part in and the notes about them', async () => {
-    const dana = await person();
-    const acme = await company();
-    const meeting = await log({
-      externalId: externalId(),
-      participants: [{ recordId: dana.id }],
-      about: [acme.id],
-    });
-    await remember(app, as(AGENT), dana.id, { text: 'Prefers calls' });
-    const [note] = await internalNotesAbout(dana.id);
-    const result = await forget(app, as(USER), dana.id);
-    expect(result.counts.events).toBe(2);
-    expect(
-      await count(db.owner`
-        select count(*)::int from records where id in (${meeting.id}, ${note?.id as string})`),
-    ).toBe(0);
   });
 });
 

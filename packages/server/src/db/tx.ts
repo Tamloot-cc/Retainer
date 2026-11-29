@@ -117,45 +117,6 @@ export async function lockSchemaExclusive(tx: Tx, workspaceId: string): Promise<
   await tx`select pg_advisory_xact_lock(${SCHEMA_LOCK_CLASS}::int4, hashtext(${workspaceId}))`;
 }
 
-/** Advisory-lock class for the workspace deletion boundary (2.1). */
-const PRIVACY_LOCK_CLASS = 0x5250; // "RP"
-
-/**
- * The privacy lock is the serialization boundary between `forget` and
- * every other write (2.1). Writers hold it in shared mode, so a write
- * either commits before `forget` collects what to erase, or starts after
- * the suppression list is updated and sees it. `forget` holds it
- * exclusively. The consolidator holds it shared without the schema lock.
- */
-export async function lockPrivacyShared(tx: Tx, workspaceId: string): Promise<void> {
-  await tx`select pg_advisory_xact_lock_shared(${PRIVACY_LOCK_CLASS}::int4, hashtext(${workspaceId}))`;
-}
-
-export type WriteLocks = {
-  /** Exclusive only for `forget` (2.1). */
-  privacy?: 'shared' | 'exclusive';
-  /** Exclusive for event-type moves and deterministic evidence projections; no write may interleave. */
-  schema?: 'shared' | 'exclusive';
-};
-
-/**
- * A record write's locks in one round trip: privacy first (exclusive for
- * `forget`), then schema (exclusive when rewriting what other writes resolve
- * against). This matches the extension/source-import lock order. Postgres evaluates the
- * select list left to right, so the order matches taking them one at a time.
- */
-export async function lockForWrite(
-  tx: Tx,
-  workspaceId: string,
-  { privacy = 'shared', schema = 'shared' }: WriteLocks = {},
-): Promise<void> {
-  const lock = (lockClass: number, mode: 'shared' | 'exclusive') =>
-    mode === 'shared'
-      ? tx`pg_advisory_xact_lock_shared(${lockClass}::int4, hashtext(${workspaceId}))`
-      : tx`pg_advisory_xact_lock(${lockClass}::int4, hashtext(${workspaceId}))`;
-  await tx`select ${lock(PRIVACY_LOCK_CLASS, privacy)}, ${lock(SCHEMA_LOCK_CLASS, schema)}`;
-}
-
 /** Advisory-lock class for one consolidator run per workspace at a time (4.2). */
 const CONSOLIDATOR_LOCK_CLASS = 0x5243; // "RC"
 

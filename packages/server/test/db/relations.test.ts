@@ -8,7 +8,6 @@ import {
   createRecord,
   deleteRecord,
   findRecords,
-  forget,
   mergeRecord,
   patchRecord,
   readRecord,
@@ -339,7 +338,7 @@ describe('queries', () => {
   });
 });
 
-describe('merge and erasure', () => {
+describe('merge', () => {
   it('points sets at the survivor once, in history too', async () => {
     const [a, b, c] = [await person(), await person(), await person()];
     const both = await deal({ contacts: [a.id, b.id, c.id] });
@@ -352,19 +351,6 @@ describe('merge and erasure', () => {
       where a.record_id = ${both.id} and f.name = 'contacts'`;
     expect(values.every((v) => !v.value.includes(b.id))).toBe(true);
     await expectDataMatchesAssertions(app, workspaceId, both.id);
-  });
-
-  it('removes a forgotten record from every set assertion, so it cannot come back', async () => {
-    const [a, b] = [await person(), await person()];
-    const created = await deal({ contacts: [a.id] }, USER);
-    await patchRecord(app, as(USER), created.id, { values: { contacts: [a.id, b.id] } });
-    const result = await forget(app, as(USER), a.id);
-    expect(result.recomputedRecordIds).toContain(created.id);
-    expect(await contactsOf(created.id)).toEqual([b.id]);
-    const values = await db.owner<{ value: string[] }[]>`
-      select a.value from field_assertions a join fields f on f.id = a.field_id
-      where a.record_id = ${created.id} and f.name = 'contacts' order by a.created_at`;
-    expect(values.map((v) => v.value)).toEqual([[], [b.id]]);
   });
 });
 

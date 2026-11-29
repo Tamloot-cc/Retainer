@@ -2,9 +2,9 @@ import { expect, test } from './accounts-fixtures.js';
 
 // Settings → Memory and "This agent works for me" (personal memory spec 4.3,
 // 4.8): an agent key that works for its creator writes both memories, and
-// the person reviews, removes and clears them in the browser.
+// the person reviews and removes them, one fact at a time, in the browser.
 
-test('a person gives an agent their memory, then reviews, removes and clears it', async ({
+test('a person gives an agent their memory, then reviews and removes it', async ({
   page,
   context,
   accounts: a,
@@ -47,9 +47,11 @@ test('a person gives an agent their memory, then reviews, removes and clears it'
   await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('Agents add what they learn about this team here.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Clear all' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Clear all' }).click();
-  await expect(page.getByText('Your memory in this workspace is cleared.')).toBeVisible();
+  // Personal facts go one at a time too: there is no "Clear all".
+  await expect(page.getByRole('button', { name: 'Clear all' })).toHaveCount(0);
+  await about('About you').getByRole('listitem').hover();
+  await about('About you').getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByText('Agents that work for you add what they learn')).toBeVisible();
   const left = await fetch(`${a.url}/v1/records/me/facts`, {
     headers: { authorization: `Bearer ${key}` },

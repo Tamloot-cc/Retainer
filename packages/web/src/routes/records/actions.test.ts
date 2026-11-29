@@ -39,7 +39,6 @@ function setup(context: Partial<ActionContext> = {}, openRecord = true) {
   };
   const ctx: ActionContext = {
     canWrite: true,
-    canErase: false,
     routineButtons: [],
     extensionButtons: [],
     pageAddress: (r, isEvent) => `http://x/app/${isEvent ? 'e' : 'r'}/${r.id}`,
@@ -76,27 +75,10 @@ describe('recordActions', () => {
     ]);
   });
 
-  it('offers erase to admins only', () => {
-    const { host, ctx } = setup({ canErase: true });
-    const actions = recordActions({ records: [record('a')], object: person }, host, ctx);
-    expect(ids(actions).at(-1)).toBe('erase');
-    const member = setup();
-    expect(
-      ids(recordActions({ records: [record('a')], object: person }, member.host, member.ctx)),
-    ).not.toContain('erase');
-  });
-
   it('never merges an event, and opens its event page', () => {
-    const { host, ctx } = setup({ canErase: true, routineButtons: [routine] });
+    const { host, ctx } = setup({ routineButtons: [routine] });
     const actions = recordActions({ records: [event('e')], object: meeting }, host, ctx);
-    expect(ids(actions)).toEqual([
-      'open',
-      'open-tab',
-      'copy-link',
-      'routine:r1',
-      'delete',
-      'erase',
-    ]);
+    expect(ids(actions)).toEqual(['open', 'open-tab', 'copy-link', 'routine:r1', 'delete']);
     actions.find((a) => a.id === 'copy-link')?.run();
     expect(ctx.copy).toHaveBeenCalledWith('http://x/app/e/e');
     actions.find((a) => a.id === 'delete')?.run();

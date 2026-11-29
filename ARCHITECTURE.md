@@ -191,9 +191,9 @@ Non-unique phones, shared inboxes, domains and name similarity produce
 candidates. If supplied identifiers point to different records, return a
 conflict with candidate IDs; never pick the first match or merge implicitly.
 A losing concurrent create rolls back the entire provisional record and
-retries lookup. Soft-deleted records retain uniqueness claims until purged
-with `forget` (restoring a record is not in v1), so writes cannot silently
-recreate them. A match on a
+retries lookup. Soft-deleted records retain uniqueness claims until the
+workspace is purged (restoring a record is not in v1), so writes cannot
+silently recreate them. A match on a
 soft-deleted record follows `merged_into_id` when set; otherwise the
 participant stays unresolved and is listed in `GET /v1/review`, rather than
 attaching new events to a hidden record.
@@ -234,9 +234,8 @@ install can add them later as an opt-in.
 
 | Table                       | Holds                                                                                                                                                                                                                                                                                                          |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `event_records`             | One row per event record: `occurred_at`, `channel` and `external_id` (unique per workspace and channel when set, so logging the same source twice is a no-op). Immutable once logged, except that erasure clears `channel` and `external_id` (2.1). A deferred trigger requires the row for every event record |
+| `event_records`             | One row per event record: `occurred_at`, `channel` and `external_id` (unique per workspace and channel when set, so logging the same source twice is a no-op). Immutable once logged.                                                          A deferred trigger requires the row for every event record |
 | `event_links`               | The records linked to an event, in the order logged. `link = 'participant'`: who took part, as a normalized `handle` (email or phone) and/or a `record_id`, a free-text `role`, and an `unmatched_reason` when no record was matched. `link = 'about'`: a record it concerns (only `record_id`)                |
-| `event_identity_tombstones` | Keyed HMACs of erased event identities, with the ID of the key that made each (2.1). No raw channel, external ID, text or record ID                                                                                                                                                                            |
 | `field_assertions`          | A claimed value for one field of one record: value, actor, source event (`source_record_id`), `is_initial`, confidence, `observed_at` (when the claim was true at the source), `status` (`active`, `superseded`, `pending_review`, `rejected`, `retracted`)                                                    |
 | `facts`                     | Plain-language claims about a record: `content`, `kind` (`stated` or `inferred`), confidence, `valid_from` / `valid_to` (when it was true in the world), `superseded_by`                                                                                                                                       |
 | `fact_sources`              | What a fact rests on: an event (`source_record_id`, with an optional quote the agent chose) or other facts (for inferences)                                                                                                                                                                                    |
@@ -301,7 +300,7 @@ duplicates: each is something that happened, logged from its own source.
 The values logging writes are the event's initial values: their assertions
 are marked `is_initial`, cite the event itself as their source, and have
 the event's `occurred_at` as `observed_at`. No other copy of the payload is
-kept, so erasure has one place to clean (2.1).
+kept.
 
 Logging again with the same `(workspace_id, channel, external_id)` returns
 the existing event when its type, `occurred_at` instant and initial values
@@ -318,18 +317,17 @@ now resolve. Stored `no_match` and `phone_only` rows matching an input by key
 are re-resolved in place, preserving link ID and position. A supplied record ID
 is followed through merges; an email alone uses a fresh unique-claim lookup.
 Successful resolutions are included in `added.participants.matched` alongside
-new links. `suppressed` and `deleted_record` rows stay for people review;
+new links. `deleted_record` rows stay for people review;
 rows stored as `ambiguous` require an explicit record ID among their current
 candidates. For stored `no_match` or `phone_only` rows, an explicit record ID
 remains authoritative even if email claims have changed; a retry that still
 cannot resolve leaves the row unchanged.
 This also applies to `POST /v1/events/:id/links`. A participant is the same
 one when its role and handle match, or its role and record (after merges)
-when it has no handle; an erased handle (2.1) matches another erased handle with the same
-role. Adding a participant changes no field value or fact, only which
+when it has no handle. Adding a participant changes no field value or fact, only which
 records list the event. A different payload returns `event_conflict`; it is
-never silently ignored. Logging the identity of a deleted event, or one
-erased by `forget`, returns `event_retracted`; restoring a source is not in
+never silently ignored. Logging the identity of a deleted event returns
+`event_retracted` while the deleted event exists; restoring a source is not in
 v1. Logging takes a transaction-scoped advisory lock on the identity, so
 concurrent logs of one source create one event. `channel` must distinguish
 source accounts when their external IDs can overlap. Without `external_id`,
@@ -401,9 +399,8 @@ show the thread through its newest one.
 `get_event_content` and `GET /v1/events/:id/content` return the text, five
 parts per page; any event of a thread returns the whole thread. An event
 with a body has `content: true` in its `event` details. Search matches the
-body too (5.1). A body is deleted with its event, and erasing one event of
-a thread erases the thread. Forgetting a person lists, for review, the
-events whose body names them or carries one of their handles (2.1).
+body too (5.1). Deleting an event hides its body; the text stays stored
+until the workspace is deleted.
 
 #### Rollups
 
@@ -468,7 +465,7 @@ universal ID, not of a workspace's own `note` type, so hiding them is one
 check in object resolution rather than one on every path: `describe_schema`
 omits the type; query, view, search, record and write routes resolve it as
 not found; context packs and event lists never include it. Its records
-change only through `remember` and the fact and privacy lifecycle. A fact
+change only through `remember` and the fact lifecycle. A fact
 presents such a source as `{ event: null, internal: true }` instead of an ID
 callers cannot read. Events a workspace logs as a `note` type are ordinary
 events.
@@ -522,8 +519,7 @@ table. It is not an event and not an assertion, so:
   Deleting is soft and records `deleted_by`, like other deletes (2.1).
 - **Following the record.** A merge moves the loser's comments to the
   survivor, under the same `FOR KEY SHARE` locks as links (4.2), so a comment
-  racing a merge lands on the survivor. They go with a deleted record, and
-  `forget` hard-deletes them, including soft-deleted text (2.1).
+  racing a merge lands on the survivor. They go with a deleted record.
 - **Retries.** `Idempotency-Key` is honored on add, edit and delete, and is
   bound to the actor as well as the body.
 
@@ -533,7 +529,7 @@ table. It is not an event and not an assertion, so:
 events: one or more named events of a type, or every live event of it, for
 example the `meeting` and `call` types a workspace used before `conversation`
 existed. Deleting and re-logging is no substitute: deletion retracts what
-cites the events and keeps their identities suppressed, so a source could
+cites the events and keeps their identities refused, so a source could
 never again be deduplicated against them.
 
 What stays: the record ID, the `event_records` row (`occurred_at`, `channel`,
@@ -579,7 +575,7 @@ assertions belong to:
   never recomputed, so its links do not block a move.
 
 A move needs a `user` actor with the `admin` scope, the rule for destructive
-schema changes (3) and `forget` (2.1): the request is the approval, and an
+schema changes (3): the request is the approval, and an
 agent's key is not, whatever its scope. It is not a schema change, since no
 object or field changes, so it is not stored as a proposal: approving a
 stored "move every meeting" later would move events logged since, which the
@@ -748,7 +744,7 @@ running its reads with the viewer's credential in the browser. See the
    replaced fact gets `superseded_by` and `replaced_at`. Facts move between
    records the caller can see; a private fact never moves to a shared place,
    and a fact never moves between two people. A person can retract a
-   fact (soft delete) or hard-delete data for privacy (2.1). Exact historical
+   fact (soft delete, 2.1). Exact historical
    belief snapshots are deferred: the schema has no supersession-event
    timestamp or append-only history of validity edits.
 7. **An installation-owned field is written only by its installation.** A
@@ -757,14 +753,14 @@ running its reads with the viewer's credential in the browser. See the
    an order's ID or status. Any other writer, a person included, gets `403
    installation_owned`, so precedence never lets a person's value outrank
    the app's. A record whose object has an owned unique field is the app's
-   copy of its own data: only the app deletes it, and nobody merges it. An
-   admin's `forget` still erases it (2.1). Writes check the approved binding
+   copy of its own data: only the app deletes it, and nobody merges it.
+   Writes check the approved binding
    plan. An approved re-plan or uninstall can release a field. Provider
    retractions use the same deletion check and leave the source item and
    event intact if the check refuses the write. Schema reads mark the fields
    `readOnly` for everyone but the owning installation.
 
-### 2.1 Deletion and privacy
+### 2.1 Deletion
 
 Soft delete (`deleted_at`) is the default for records, events included,
 and facts. Reads exclude deleted parents as well as deleted rows: a
@@ -783,112 +779,16 @@ with the rest) or sees the source deleted and fails.
 Restoring a source is not in v1; when added, it must revalidate its derived
 claims before exposing them.
 
-`forget` (admin scope) is the hard delete for privacy requests. First collect
-the record's identifiers, participant events, dependent facts,
-assertions and inbound relation assertions, before cascades or `SET NULL`
-can erase those dependencies. Then, in a coordinated deletion operation:
+Deleting never hard-deletes in v1. A deleted record keeps its rows: it is
+hidden, and keeps its uniqueness claims (1.2). An event's identity is
+refused with `event_retracted` while the deleted event exists (1.3). A
+source item deleted upstream is kept or retracted by the installation's
+`onSourceDelete` setting. Removing everything a workspace holds means
+deleting the workspace (below). There is no hard delete for privacy
+requests: one is handled by the operator in the database until the feature
+returns (section 10).
 
-1. add normalized emails and phones to a workspace suppression list using a
-   keyed HMAC (a plain hash of a guessable email/phone is insufficient);
-2. hard-delete events it took part in and the internal notes `remember`
-   wrote about it, with their source quotes, and remove their assertions and
-   facts that have no live source. An event that is only `about` the record
-   (a meeting about a company) is someone else's conversation: it stays, and
-   only the link is deleted. An erased event's identity is replaced by a
-   tombstone (below);
-3. invalidate inbound relation assertions (removing the record from sets)
-   and recompute surviving records'
-   field values, links, identifiers and search text. A surviving event whose
-   initial values this erases loses its `channel` and `external_id`, which
-   are caller-chosen strings that may identify the person, and gets a
-   tombstone when it had an external ID;
-4. hard-delete the record, its assertions, facts, links, identifiers and
-   comments, including deleted comments' text, and any stored idempotency
-   response that repeats one;
-5. write a minimal audit entry (actor ID, time, counts), without copied names,
-   handles, summaries, quotes or field values.
-
-Writes coordinate with deletion: creating a record or resolving a
-participant checks suppression in the same serialization boundary as
-`forget`, so a suppressed email or phone cannot come back. Jobs carry IDs
-only, and must not resurrect deleted content. Delete idempotency responses
-and error text containing erased content too.
-
-Routines need more: a routine's code can read
-any record, and reads are not tracked, so `forget` clears every stored tool
-and model result and every run's output in the workspace, in the same
-transaction, cancels the extension jobs routine runs started, and fences
-every unfinished routine run, queued or in flight, so its next effect is
-refused and it ends as `erased` (`routine-runtime/admission.ts`,
-[routines.md](docs/specs/routines.md) §6.6).
-
-`forget` doesn't reach the workspace agent's sessions
-([agent.md](docs/specs/agent.md) §5.4). A chat's stored history goes only by
-its own lifecycle: its person deleting it, a task's 7-day retention, and the
-hard workspace purge, which erases it in the transaction that deletes the
-workspace. Content from a forgotten record can stay in a chat until its
-person deletes it.
-
-How this is built:
-
-- **Who.** `forget` needs the `admin` scope and a `user` actor; an agent
-  with an admin key cannot erase a person.
-- **What it covers.** The record and every record merged into it. Its
-  handles are its current email and phone identifiers, every email or
-  phone it was ever claimed to have, and the handles of events it was
-  matched in. It "took part in" an event when a participant link points at
-  it or carries one of those handles. A forgotten event record is erased
-  as an event.
-- **Boundary.** A workspace advisory lock. Every write takes it in shared
-  mode, before the schema lock (`lockForWrite` in `db/tx.ts`); `forget`
-  takes it exclusively, so it waits for in-flight writes and blocks new
-  ones until it commits. A record write with a suppressed email or phone fails
-  with `409 suppressed`, naming the field but not the value. A suppressed
-  participant handle is stored as `null` with the reason `suppressed`.
-- **Key.** The HMAC key is `RETAINER_SUPPRESSION_KEY` (at least 32
-  characters), kept outside the database so a dump alone does not reveal
-  the handles. The HMAC covers the workspace ID, kind and normalized
-  handle. Without the key, `forget` fails with `503 not_configured`; if a
-  workspace already has suppressions, writes that could add a handle fail
-  closed. To rotate the key, set the new one and list the old ones in
-  `RETAINER_SUPPRESSION_PREVIOUS_KEYS`: lookups try every key, so earlier
-  suppressions keep matching. Dropping an old key without listing it
-  forgets the handles it suppressed.
-- **Event identities.** A tombstone stores the workspace, the key's ID and
-  a keyed HMAC of the JSON encoding of `(workspace_id, channel,
-  external_id)` under a domain separator of its own, so it never equals a
-  handle's HMAC. It is a retained suppression token, not anonymization.
-  `log_event` checks it, under the identity's lock and the shared privacy
-  lock, before creating an event or adding retry links, and returns
-  `event_retracted` on a match. A tombstone made with a key that is no
-  longer configured cannot be checked, so logging in that workspace fails
-  closed with `503 not_configured` until the key is listed again. Events
-  without an external ID get no tombstone and no deduplication guarantee.
-- **Idempotency.** Stored responses whose text contains an erased record,
-  event or fact ID are deleted.
-- **Response.** IDs and counts only: records, events, facts and assertions
-  deleted, inbound relations removed, handles suppressed, the records
-  recomputed, and review candidates (other live records, facts and events
-  matching the name by phrase search or a handle by text).
-- **Shared phones.** The check skips handles the written record already
-  holds, so another live record that shares a suppressed phone keeps it
-  and can still be edited, but no other record can add it.
-
-Facts on other records that mention the person but rest on other sources
-("Acme's champion is Dana") cannot be found reliably. Collect candidates by
-name and identifier search before deletion and return their IDs for human
-review. This is a deletion workflow, not a guarantee that every mention is
-found. Backup retention and deletion after restore are the operator's
-responsibility. Suppression entries remain personal data with restricted
-access and a documented retention policy.
-
-Shared events are deleted whole (step 2), even when other people took
-part. This is the simpler rule and fully removes the person's words, at the
-cost of losing what that event said about the others. Redacting only
-the person, or keeping other people's facts with a "deleted for privacy"
-source, is a possible later refinement.
-
-`forget` erases a record, not an actor. The name stored with each write
+Deleting removes a record, not an actor. The name stored with each write
 (`{ type, id, name }`) stays after the person who made it leaves the
 workspace: the history is the workspace's audit trail (accounts spec 9.5).
 
@@ -1132,7 +1032,7 @@ How this is built:
   (default 60). It runs each workspace in one transaction, under a
   per-workspace advisory try-lock, so several workers never run the same
   workspace twice. `consolidator_runs` holds the last start, the stats, and
-  `compared_until`. A run holds the privacy lock (2.1) in shared mode.
+  `compared_until`.
 - **Exact duplicate facts.** Duplicates are current facts of the same live
   record with equal text after trimming, collapsing whitespace and
   lowercasing, and equal `valid_from` and `valid_to`. The oldest is the
@@ -1229,9 +1129,8 @@ contributed nullable date-time assertions. Its server operation takes schema
 exclusivity while selecting current conversation history and writing citations,
 so relation/event changes cannot interleave. It uses normal assertion precedence
 and source time. `assertion_dependencies` adds normalized support-record edges
-for rolled-up evidence; privacy erasure removes supported claims before support
-FK cascades, even when the cited event survives. Scans are bounded and their
-control cursors are erasable installation KV, never durable job input.
+for rolled-up evidence. Scans are bounded and their control cursors are
+installation KV, never durable job input.
 
 ### 4.5 Extension runtime availability
 
@@ -1246,7 +1145,7 @@ remains separate. Hosted runtime resolution requires explicit operator `runtimeE
 true`; disabling it pauses existing work as well as new activation.
 
 Unavailable execution never advances a cursor or consumes an attempt. Retention, cleanup
-deadlines and erasure are never filtered and still run. Workers drain peers after an
+deadlines and file cleanup are never filtered and still run. Workers drain peers after an
 unexpected item failure before reporting the failure. First-party
 compatibility is an explicit reviewed version set, with bridge releases required before
 server transitions; deployment preflight continues to refuse unsupported installed pins.
@@ -1338,8 +1237,8 @@ itself.
   happens twice in Retainer, and ends as `diverged` if it takes another path.
   Delivery is at least once; an outside effect repeats only if its tool
   ignores the call's key.
-- After three failed runs in a row the routine pauses. `forget` clears
-  routine content (2.1), and a merge moves runs and firings to the survivor
+- After three failed runs in a row the routine pauses. A merge moves runs
+  and firings to the survivor
   (`routine-runtime/merge.ts`).
 
 ### 4.8 Hosted writer admission
@@ -1558,7 +1457,6 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `GET /v1/records/:id/context`                     | Context pack                                                                                                                            |
 | `GET /v1/records/:id/timeline`                    | The record's timeline (6.2): `types`, `fields`, `eventTypes` (comma-separated), `from`, `to`, `limit`, `cursor`                         |
 | `POST /v1/records/:id/merge`                      | Merge another record into this one                                                                                                      |
-| `POST /v1/records/:id/forget`                     | Hard delete for privacy requests (2.1)                                                                                                  |
 | `GET` · `POST /v1/records/:id/facts`              | Facts about a record                                                                                                                    |
 | `GET` · `POST /v1/records/:id/comments`           | Comments on a record, newest first; adding needs a `user` actor (1.3)                                                                   |
 | `PATCH` · `DELETE /v1/comments/:id`               | Edit a comment (its author), or delete it (its author, or a `user` with `admin`)                                                        |
@@ -1576,10 +1474,9 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `POST /v1/search`                                 | Keyword search (5.1)                                                                                                                    |
 | `POST /v1/feed/query`                             | The workspace's Home feed, a read projection of recent changes (FRONTEND.md 5.3c)                                                       |
 | `GET /v1/changes` · `/:position`                  | The change feed: committed changes in order, for extensions, routines and outside agents (extensions spec §9.4)                         |
-| `POST /v1/records/me/forget`                      | Clear the caller's own personal memory ("Clear all", 1.3)                                                                               |
 | `PUT /v1/workspace/time-zone`                     | Set the workspace's IANA time zone, used by routine time triggers (`admin`)                                                             |
 | `GET /v1/events/:id/content`                      | The full text behind an event (an email's body, a transcript), or its whole thread (1.3)                                                |
-| `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads and erasure status (docs/files.md)                                            |
+| `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
 | `/v1/extensions/*`                                | Install, approve, configure, connect, keys, runs and source imports; `runtime/*` serves runs and the model proxy                        |
 | `/v1/routines/*`                                  | Build, validate, preview, approve, test, pause and run routines; `runtime/*` serves routine runs (routines spec)                        |
 
@@ -1741,7 +1638,7 @@ body is limited to 2 MiB. A valid batch returns `{ results: [...] }` (HTTP 200)
 with one entry per input item, in order. Each entry is the normal write
 response or `{ error: { code, message, details? } }`.
 
-Each item runs in its own short transaction. Record, schema and privacy locks
+Each item runs in its own short transaction. Record and schema locks
 are released after each item, and a later item can see earlier commits.
 Use a distinct `idempotencyKey` for each unconditional create and reuse it on
 retry. For retryable create-or-update writes, use `match` on a unique field.
@@ -1797,8 +1694,7 @@ participant's `reason` is `no_match`, `phone_only` (phones never resolve a
 participant on their own, 4.1), `deleted_record` (the handle belongs to a
 soft-deleted record that was not merged; it is also listed in
 `GET /v1/review`, 1.2), `ambiguous` (several live records claim the
-handle; `candidates` lists their IDs, 1.2) or `suppressed` (the handle was
-erased by `forget`; it is not stored, and `handle` is `null`, 2.1).
+handle; `candidates` lists their IDs, 1.2).
 
 `DELETE /v1/events/:id` returns how far the retraction reached:
 `{ id, deleted: true, retractedAssertions, recomputedRecordIds,
@@ -2015,8 +1911,8 @@ A restrictive policy, `private_to_user`, on the seven tables that carry the
 column shows a private row only when `app.user_id` names its person, which
 `inWorkspace` sets from the credential's person and nothing else. Every
 read or write of `me` holds that person's membership advisory lock shared
-and re-checks their access inside the transaction; removal and "Clear all"
-take it exclusively. Otherwise every key sees every record in its
+and re-checks their access inside the transaction; removal takes it
+exclusively. Otherwise every key sees every record in its
 workspace. Wider per-record audiences, principals and roles may come later. They would be
 rules stored in tables and enforced by a restrictive RLS policy
 (`AS RESTRICTIVE`, with `USING` and `WITH CHECK`) next to
@@ -2031,9 +1927,8 @@ enforcement. Until then, new code keeps that path open:
    `retainer_session_access` (7.3), which returns a person's role in one
    workspace, `retainer_token_keys` and `retainer_token_access` (7.3), which
    return the public signing keys and a connected app's person, role and
-   workspace, `retainer_workspaces_due` (4.2), which returns workspace IDs
-   only, and `retainer_erase_private_derivatives`, which `forget` calls to
-   delete private copies of what it erases and which returns nothing.
+   workspace, and `retainer_workspaces_due` (4.2), which returns workspace
+   IDs only.
    Routines add `retainer_set_workspace_time_zone`; standalone installations add
    `retainer_lookup_extension_key` and `retainer_oauth_reference` (4.6).
    Discovery functions that return due IDs (extension jobs and changes,
@@ -2167,9 +2062,11 @@ session, a person-bound MCP OAuth token (the person who connected the app), or a
 created with "This agent works for me" (`api_keys.acts_for_user`, which
 stops reaching the person once they lose access). When a person loses
 access to a workspace, by removal from it or the organization or a role
-change, the same transaction deletes their personal memory there, revokes
-keys that work for them and writes a `deletion_audit_log` row with counts
-only. Settings → Memory shows both memories, with Remove and Clear all.
+change, the same transaction revokes keys that work for them and
+disconnects their connections there. Their personal memory stays stored,
+private to them, and they see it again if they are added back; deleting the
+workspace or their account removes it. Settings → Memory shows both
+memories, and a person removes their own facts one at a time.
 
 **Limits.** A per-workspace rate limit on `/v1` and `/mcp` (600 requests a minute
 in accounts mode by default, off in key mode), counted in an unlogged table and
@@ -2210,7 +2107,7 @@ from its own layer and the ones below it:
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
 | Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `routines`, `agent-sessions`                                                                                | Changing a schema, creating workspaces, extensions and routines; agent sessions   |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
-| Core       | `records`, `memory`, `privacy`, `files`, `sources`, `changes`                                                                                                         | The write rules                                                                   |
+| Core       | `records`, `memory`, `files`, `sources`, `changes`                                                                                                                    | The write rules                                                                   |
 | Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `routine-runtime`, `agent-runtime`, `file-storage` | The database and reading a schema                                                 |
 
 The schema engine sits above the records because a schema change rewrites
@@ -2225,8 +2122,7 @@ code, and lets only `api`, `extension-control`, `operator` and `lambda` import
 Retainer's core never calls a model. The workspace agent's server folders,
 `agent-runtime` (tokens, the turn lease, the erasure of stored agent content)
 and `agent-sessions` (the session API and runtime routes), are never imported
-by the core: `forget` doesn't reach agent sessions
-([agent.md](docs/specs/agent.md) §5.4). The agent itself runs in
+by the core. The agent itself runs in
 `packages/agent`, outside the server, in its own `agent` function or
 container, and connects to Postgres only as `retainer_mastra`, a role that
 reaches the `mastra` schema and nothing else.
@@ -2269,8 +2165,23 @@ option (5.1).
 Left out of the first release: phone-based participant matching, typed SQL
 views, per-field index automation, field type changes, inferred facts,
 automatic record merges, stale-field flags, exact historical belief
-snapshots, versioned re-logging of edited sources, partial redaction on
-`forget`, and agents connected to more than one workspace.
+snapshots, versioned re-logging of edited sources, and agents connected to
+more than one workspace.
+
+Erasure is not in v1: there is no hard delete for privacy requests, and
+the operator handles one by hand in the database. It returns only for a
+real request, designed from what that request needs
+([remove-forget.md](docs/specs/remove-forget.md) §12). What the first
+version taught:
+
+- State what is guaranteed and what is not before building.
+- Decide first whether "never store this person again" is required. A
+  suppression list, its key and a workspace lock all follow from that one
+  promise.
+- Erase what cites the person. Do not clear whole features because they
+  might hold a copy.
+- Each feature that stores copies of record data (routine results,
+  extension state, agent chats, files) needs its own answer.
 
 ## 11. Testing
 
@@ -2281,7 +2192,7 @@ model inside it, so every layer except 5 is deterministic.
 | Layer                   | What it proves                                                                                                                                                               | How                                                                                                 | Runs                   |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------- |
 | 1. Unit                 | Pure logic: the field-winner rules (2), schema validate/diff/classify (3), identifier normalization (emails, E.164 phones), value validation                                 | Vitest, no database                                                                                 | Every PR               |
-| 2. Database integration | Rules only Postgres can prove: concurrent creates with one email make one record, per-record locking, unique claims, row-level security between workspaces, merges, `forget` | Vitest against real Postgres; each test file gets a fresh database                                  | Every PR               |
+| 2. Database integration | Rules only Postgres can prove: concurrent creates with one email make one record, per-record locking, unique claims, row-level security between workspaces, merges           | Vitest against real Postgres; each test file gets a fresh database                                  | Every PR               |
 | 3. API                  | Every REST route: auth, scopes, validation errors, response shapes                                                                                                           | The Hono app called in-process against a real database                                              | Every PR               |
 | 4. Agent scenarios      | End-to-end flows as an agent sees them: apply a template, create a person, update by `match`, log an event and cite it, review a conflict, search, get context               | The MCP client, directly and through the stdio bridge, and REST, against the app and real Postgres  | Every PR               |
 | 5. Live agent           | Whether a real agent understands the tools and follows the workflow in 4.1: names, descriptions, error messages, what it chooses to write from a sample conversation         | A separate Claude Code or Codex session connected to Retainer's MCP endpoint, given realistic tasks | By hand, per milestone |

@@ -9,7 +9,6 @@ import {
 } from '../../http/record-upserts.js';
 import { deleteBindingsInput, idParam, limitParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import { clearMyMemory } from '../../memory/service.js';
 import { linkedRecordPage } from '../../reads/linked.js';
 import { mergeInputSchema } from '../../records/merge.js';
 import { findLiveRecord } from '../../records/read.js';
@@ -22,7 +21,6 @@ import {
   deleteImpact,
   deleteRecord,
   dismissSuggestion,
-  forget,
   mergeRecord,
   mergeSuggestion,
   patchInputSchema,
@@ -129,20 +127,6 @@ export function recordRoutes(app: Hono<AppEnv>, sql: Sql) {
     const key = c.req.header('idempotency-key');
     return c.json(await mergeRecord(sql, c.get('caller'), id, input, key));
   });
-
-  /**
-   * "Clear all" (personal memory spec 4.6): a signed-in person deletes their
-   * own personal memory here. Not for API keys or OAuth agents, and only
-   * `me`: workspace memory and other records are forgotten below. Before
-   * that route, whose admin check would otherwise answer first.
-   */
-  app.post('/records/me/forget', requireScope('read'), async (c) =>
-    c.json(await clearMyMemory(sql, c.get('caller'))),
-  );
-
-  app.post('/records/:id/forget', requireScope('admin'), async (c) =>
-    c.json(await forget(sql, c.get('caller'), idParam(c))),
-  );
 
   app.post('/review/merges/:id/merge', requireScope('write'), async (c) => {
     const { keep } = await readBody(c, mergeSuggestionInput);

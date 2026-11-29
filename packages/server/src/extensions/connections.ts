@@ -15,13 +15,7 @@ import { z } from 'zod';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { stampSchema } from '../db/pagination.js';
-import {
-  inWorkspace,
-  lockForWrite,
-  lockMemberShared,
-  lockSchemaShared,
-  type Tx,
-} from '../db/tx.js';
+import { inWorkspace, lockMemberShared, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { disconnectConnection } from '../extension-runtime/connections.js';
 import { isPartialReleaseJob, supersedePartialRelease } from '../extension-runtime/lifecycle.js';
@@ -176,7 +170,7 @@ export class MemberConnections {
     const attempt = { workspaceId: caller.workspaceId, memberId: caller.actor.id, attemptId };
     const tags = nangoGmailAttemptTags(attempt);
     const config = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       await membership(tx, caller);
       const i = await this.installation(tx, caller, id);
       const manifest = this.catalog.get(i.registration_id, i.version).manifest;
@@ -218,7 +212,7 @@ export class MemberConnections {
   async finishGmailAuthorization(caller: Caller, id: string, attemptId: string) {
     human(caller);
     const config = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       await membership(tx, caller);
       const i = await this.installation(tx, caller, id);
       const config = this.gmailConfig(
@@ -286,7 +280,7 @@ export class MemberConnections {
       challenge = base64url(createHash('sha256').update(verifier).digest()),
       state = `v1.${caller.workspaceId}.${id}.${nonce}`;
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       await membership(tx, caller);
       const i = await this.installation(tx, caller, id);
       const manifest = this.catalog.get(i.registration_id, i.version).manifest;
@@ -362,7 +356,7 @@ export class MemberConnections {
     const hash = sha256(input.state);
     if (input.error !== undefined)
       return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-        await lockForWrite(tx, caller.workspaceId);
+        await lockSchemaShared(tx, caller.workspaceId);
         await membership(tx, caller);
         await this.installation(tx, caller, id, false);
         const deleted =
@@ -455,7 +449,7 @@ export class MemberConnections {
   ) {
     human(caller);
     const scope = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       await membership(tx, caller);
       const i = await this.installation(tx, caller, id);
       const manifest = this.catalog.get(i.registration_id, i.version).manifest;
@@ -499,7 +493,7 @@ export class MemberConnections {
     human(caller);
     const { credential } = method;
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       await membership(tx, caller);
       const i = await this.installation(tx, caller, id);
       // The request is consumed only while unexpired under the queue lock, which
@@ -659,7 +653,7 @@ export class MemberConnections {
   async disconnect(caller: Caller, id: string, cid: string) {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       await membership(tx, caller);
       await this.installation(tx, caller, id, false);
       const [c] =

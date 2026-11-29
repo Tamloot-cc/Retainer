@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockForWrite, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller, admitRun } from '../extension-runtime/admission.js';
 import {
@@ -20,7 +20,6 @@ import { cancelRuns, lockExtension } from '../extension-runtime/locks.js';
 import { requestHash } from '../idempotency.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent, retractEventClaims } from '../memory/events.js';
-import { isEventIdentitySuppressed, isSuppressed, suppressedOf } from '../privacy/suppression.js';
 import { withRead, withWrite } from '../records/service.js';
 import { normalizeFieldValue, prepareValues } from '../records/values.js';
 import {
@@ -43,12 +42,7 @@ import {
   sourceTaskBatchSchema,
   sourceUnavailableSchema,
 } from './contract.js';
-import {
-  compareRevision,
-  resolveSourcePolicy,
-  type SourcePolicy,
-  sourceIdentityChannel,
-} from './policy.js';
+import { compareRevision, resolveSourcePolicy, type SourcePolicy } from './policy.js';
 import { reserveSourceItem } from './reserve.js';
 import { reconcileTasks, taskSchema } from './tasks.js';
 
@@ -141,7 +135,7 @@ export class Sources {
     const run = this.runtime(caller, id),
       input = sourceBindingSchema.parse(raw);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       await admitRun(tx, caller.workspaceId, run, false, 'runtime');
       const { policy } = await this.release(tx, caller);
       const [job] =
@@ -200,7 +194,7 @@ export class Sources {
     if (!canApproveDestructive(caller.actor, caller.scopes) || caller.run)
       throw forbidden('only a human admin may disconnect a source');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       const [i] = await tx`select registration_id from extension_installations where id=${id}`;
       if (!i) throw notFound('installation source');
       await lockExtension(tx, caller.workspaceId, i.registration_id);
@@ -214,18 +208,10 @@ export class Sources {
       return { disconnected: true };
     });
   }
-  private async usable(tx: Tx, caller: Caller, binding: Binding, item: Item) {
+  private usable(binding: Binding, item: Item) {
     if (item.account_id !== binding.account_id) throw notFound('source item');
-    if (
-      item.state === 'erased' ||
-      !item.external_id ||
-      (await isEventIdentitySuppressed(
-        tx,
-        caller.workspaceId,
-        sourceIdentityChannel(binding.registration_id, binding.provider, binding.namespace),
-        item.external_id,
-      ))
-    )
+    // Items `forget` erased before its removal; they go with their migration.
+    if (item.state === 'erased' || !item.external_id)
       throw conflict(
         'source_erased',
         'this source identity was erased and cannot be imported again',
@@ -408,7 +394,7 @@ export class Sources {
         for (const externalId of [...input.externalIds].sort()) {
           try {
             const item = await reserveSourceItem(tx, caller.workspaceId, binding, externalId);
-            await this.usable(tx, caller, binding, item);
+            this.usable(binding, item);
             results.set(
               externalId,
               ['retracted', 'deleted'].includes(item.state)
@@ -433,7 +419,6 @@ export class Sources {
           }),
         };
       },
-      {},
       { asPerson: false },
     );
   }
@@ -447,40 +432,34 @@ export class Sources {
         const binding = await this.binding(tx, caller);
         if (binding.account_id !== input.sourceAccountId) throw notFound('source account');
         const item = await reserveSourceItem(tx, caller.workspaceId, binding, input.externalId);
-        await this.usable(tx, caller, binding, item);
+        this.usable(binding, item);
         return { sourceItemId: item.id };
       },
-      {},
       { asPerson: false },
     );
   }
   async get(caller: Caller, id: string, itemId: string) {
     this.runtime(caller, id);
-    return withRead(
-      this.sql,
-      caller,
-      async (tx) => {
-        const binding = await this.binding(tx, caller);
-        const [item] = await tx<Item[]>`select * from source_items where id=${itemId}`;
-        if (!item) throw notFound('source item');
-        await this.usable(tx, caller, binding, item);
-        const [current] = await tx<
-          Revision[]
-        >`select id,event_id,content_digest from source_revisions where item_id=${itemId} and is_current`;
-        return {
-          sourceItemId: item.id,
-          taskWriteRevision: item.task_write_revision ?? 0,
-          sourceAccountId: item.account_id,
-          externalId: item.external_id,
-          state: item.state,
-          providerRevision: item.provider_revision,
-          revisionId: current?.id ?? null,
-          eventId: current?.event_id ?? null,
-          contentDigest: current?.content_digest ?? null,
-        };
-      },
-      { privacy: true },
-    );
+    return withRead(this.sql, caller, async (tx) => {
+      const binding = await this.binding(tx, caller);
+      const [item] = await tx<Item[]>`select * from source_items where id=${itemId}`;
+      if (!item) throw notFound('source item');
+      this.usable(binding, item);
+      const [current] = await tx<
+        Revision[]
+      >`select id,event_id,content_digest from source_revisions where item_id=${itemId} and is_current`;
+      return {
+        sourceItemId: item.id,
+        taskWriteRevision: item.task_write_revision ?? 0,
+        sourceAccountId: item.account_id,
+        externalId: item.external_id,
+        state: item.state,
+        providerRevision: item.provider_revision,
+        revisionId: current?.id ?? null,
+        eventId: current?.event_id ?? null,
+        contentDigest: current?.content_digest ?? null,
+      };
+    });
   }
   private async ingestionJob(tx: Tx, caller: Caller, policy: SourcePolicy, itemId: string) {
     const [job] =
@@ -488,15 +467,18 @@ export class Sources {
     if (!policy.syncFunctionIds.includes(job?.function_id) || job?.source_item_id !== itemId)
       throw forbidden("only this item's registered ingestion job may change its evidence");
   }
-  /** Stage ownership before bytes: an erasure can find uploads even before the first event revision. */
+  /**
+   * Stage ownership before bytes. The request still carries participants,
+   * now ignored, so installed runners keep working.
+   */
   async prepare(
     caller: Caller,
     id: string,
     itemId: string,
     raw: z.input<typeof prepareSourceSchema>,
   ) {
-    const run = this.runtime(caller, id),
-      input = prepareSourceSchema.parse(raw);
+    const run = this.runtime(caller, id);
+    prepareSourceSchema.parse(raw);
     return withWrite(
       this.sql,
       caller,
@@ -508,23 +490,15 @@ export class Sources {
         await this.ingestionJob(tx, caller, policy, itemId);
         const [item] = await tx<Item[]>`select * from source_items where id=${itemId} for update`;
         if (!item) throw notFound('source item');
-        await this.usable(tx, caller, binding, item);
+        this.usable(binding, item);
         if (['retracted', 'deleted'].includes(item.state))
           throw conflict(
             'source_retracted',
             'deleted source identities cannot be silently recreated',
           );
-        const handles = input.participants.map((value) => ({ kind: 'email' as const, value }));
-        const suppressed = await suppressedOf(tx, caller.workspaceId, handles);
-        // An erased participant is dropped, as core addLinks does; the meeting itself still imports.
-        const kept = handles.filter((h) => !isSuppressed(suppressed, h)).map((h) => h.value);
-        await tx`delete from source_participants where item_id=${itemId}`;
-        for (const email of new Set(kept))
-          await tx`insert into source_participants(workspace_id,item_id,email) values(${caller.workspaceId},${itemId},${email})`;
         await tx`update source_items set prepared_job_id=${run.jobId},prepared_fence=${run.fence}::bigint where id=${itemId}`;
         return { prepared: true };
       },
-      {},
       { asPerson: false },
     );
   }
@@ -545,7 +519,7 @@ export class Sources {
         await this.ingestionJob(tx, caller, policy, itemId);
         const [item] = await tx<Item[]>`select * from source_items where id=${itemId} for update`;
         if (!item) throw notFound('source item');
-        await this.usable(tx, caller, binding, item);
+        this.usable(binding, item);
         if (['deleted', 'retracted'].includes(item.state))
           return { state: item.state, invalidated: emptyInvalidation() };
         const [current] = await tx<
@@ -578,7 +552,6 @@ export class Sources {
         await tx`update source_items set state=${state},updated_at=clock_timestamp() where id=${itemId}`;
         return { state, invalidated };
       },
-      {},
       { asPerson: false },
     );
   }
@@ -668,19 +641,10 @@ export class Sources {
       } else
         canonicalFields[canonicalKey] = isMapped && !projection.canonicalType ? value : normalized;
     }
-    const listed = [...new Map(input.event.participants.map((p) => [p.email, p])).values()].sort(
-      (a, b) => a.email.localeCompare(b.email),
-    );
-    const suppressed = await suppressedOf(
-      tx,
-      context.workspaceId,
-      listed.map((p) => ({ kind: 'email' as const, value: p.email })),
-    );
-    // Erased participants are dropped before the digest, so no stored digest or row carries them.
-    const participants = listed.filter(
-      (p) => !isSuppressed(suppressed, { kind: 'email', value: p.email }),
-    );
-    const canonicalOf = (people: typeof listed) => ({
+    const participants = [
+      ...new Map(input.event.participants.map((p) => [p.email, p])).values(),
+    ].sort((a, b) => a.email.localeCompare(b.email));
+    const canonical = {
       type: projection.canonicalType ?? binding,
       occurredAt: new Date(input.event.occurredAt).toISOString(),
       title: input.event.title,
@@ -688,15 +652,11 @@ export class Sources {
       // stableJson drops an undefined content, so events without one keep their digests.
       content: projection.includeContent === false ? undefined : input.event.content,
       fields: canonicalFields,
-      participants: people,
+      participants,
       about: [...new Set(input.event.about)].sort(),
-    });
-    const canonical = canonicalOf(participants),
-      digest = requestHash(canonical);
-    // A client digest over the event as it sent it (erased handle included) is checked in memory only.
-    const submittedDigest =
-      participants.length === listed.length ? digest : requestHash(canonicalOf(listed));
-    return { object, fields, participants, projection, digest, submittedDigest };
+    };
+    const digest = requestHash(canonical);
+    return { object, fields, participants, projection, digest };
   }
   private async bindParticipants(
     tx: Tx,
@@ -798,7 +758,7 @@ export class Sources {
         await tx`select id from source_items where id=any(${items}::uuid[]) order by id for update`;
         const [item] = await tx<Item[]>`select * from source_items where id=${itemId}`;
         if (!item) throw notFound('source item');
-        await this.usable(tx, caller, binding, item);
+        this.usable(binding, item);
         const [collision] = await tx<{ external_id: string }[]>`
           select external_id from source_tasks where installation_id = ${id}
             and account_id <> ${binding.account_id} and external_id = any(${identities}::text[])
@@ -834,7 +794,6 @@ export class Sources {
           input,
         );
       },
-      {},
       { asPerson: false },
     );
   }
@@ -863,7 +822,7 @@ export class Sources {
           Item[]
         >`select * from source_items where id=${input.sourceItemId} for update`;
         if (!item) throw notFound('source item');
-        await this.usable(tx, caller, binding, item);
+        this.usable(binding, item);
         if (['retracted', 'deleted'].includes(item.state))
           throw conflict(
             'source_retracted',
@@ -887,11 +846,7 @@ export class Sources {
           input,
           accepted?.projection ?? undefined,
         );
-        if (
-          input.contentDigest &&
-          input.contentDigest !== normalized.digest &&
-          input.contentDigest !== normalized.submittedDigest
-        )
+        if (input.contentDigest && input.contentDigest !== normalized.digest)
           throw new AppError(
             422,
             'invalid_content_digest',
@@ -1045,7 +1000,6 @@ export class Sources {
         await tx`insert into source_receipts(workspace_id,item_id,key,content_digest,response,projection) values(${caller.workspaceId},${item.id},${key},${normalized.digest},${tx.json(jsonValue(result))},${normalized.projection ? tx.json(jsonValue(normalized.projection)) : null})`;
         return result;
       },
-      {},
       { asPerson: false },
     );
   }

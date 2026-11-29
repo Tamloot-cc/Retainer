@@ -5,7 +5,6 @@ import type {
   DeleteImpact,
   DeleteRecordResult,
   EventPage,
-  ForgetResult,
   MergeResult,
   MergeSuggestionDecision,
   RecordPage,
@@ -16,14 +15,7 @@ import type { Caller } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Sql } from '../db/client.js';
 import type { WorkspaceSettings } from '../db/schema.js';
-import {
-  inWorkspace,
-  lockForWrite,
-  lockPrivacyShared,
-  lockSchemaShared,
-  type Tx,
-  type WriteLocks,
-} from '../db/tx.js';
+import { inWorkspace, lockSchemaExclusive, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import {
@@ -34,7 +26,6 @@ import {
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
-import { forgetRecord } from '../privacy/forget.js';
 import {
   type CompiledObject,
   type CompiledSchema,
@@ -88,10 +79,9 @@ const DEADLOCK_RETRIES = 3;
 
 /**
  * A record write: one short workspace transaction holding the schema lock
- * in shared mode, so the schema it validated against stays current (3),
- * and the privacy lock, so it serializes with `forget` (2.1). Only
- * `forget` takes the privacy lock exclusively, and moving events
- * between types or an atomic deterministic projection takes the schema lock exclusively.
+ * in shared mode, so the schema it validated against stays current (3).
+ * Moving events between types or an atomic deterministic projection takes
+ * the schema lock exclusively.
  *
  * A relation write locks its source record, then its target `FOR KEY
  * SHARE`; merges and cascading deletes lock targets before sources. The two
@@ -99,10 +89,11 @@ const DEADLOCK_RETRIES = 3;
  * rolled back whole, so it is run again from the start.
  */
 export type TransactionOptions = {
+  /** Exclusive for event-type moves and deterministic evidence projections; no write may interleave. */
+  schema?: 'shared' | 'exclusive';
   /**
    * Whether the transaction sees the caller's personal memory (personal
-   * memory spec 4.2). `forget` runs without it, so nothing private reaches
-   * the requester; the erasure function cleans up private rows instead.
+   * memory spec 4.2).
    */
   asPerson?: boolean;
 };
@@ -111,8 +102,7 @@ export async function withWrite<T>(
   sql: Sql,
   caller: Caller,
   fn: (tx: Tx, context: WriteContext) => Promise<T>,
-  locks: WriteLocks = {},
-  { asPerson = true }: TransactionOptions = {},
+  { schema: schemaLock = 'shared', asPerson = true }: TransactionOptions = {},
 ): Promise<T> {
   const person =
     !caller.run && !caller.installation && !caller.routine && asPerson ? caller.person : undefined;
@@ -122,7 +112,8 @@ export async function withWrite<T>(
         sql,
         caller.workspaceId,
         async (tx) => {
-          await lockForWrite(tx, caller.workspaceId, locks);
+          if (schemaLock === 'exclusive') await lockSchemaExclusive(tx, caller.workspaceId);
+          else await lockSchemaShared(tx, caller.workspaceId);
           await admitCaller(tx, caller, true);
           const schema = await getSchema(tx, caller.workspaceId);
           const [workspace] = await tx<{ settings: WorkspaceSettings }[]>`
@@ -156,7 +147,7 @@ export async function withRead<T>(
   sql: Sql,
   caller: Caller,
   fn: (tx: Tx, schema: CompiledSchema) => Promise<T>,
-  options: { privacy?: boolean; schema?: boolean } = {},
+  options: { schema?: boolean } = {},
 ): Promise<T> {
   const { workspaceId } = caller;
   const machine = caller.run || caller.installation || caller.routine;
@@ -165,7 +156,6 @@ export async function withRead<T>(
     sql,
     workspaceId,
     async (tx) => {
-      if (options.privacy) await lockPrivacyShared(tx, workspaceId);
       if (options.schema && !machine) await lockSchemaShared(tx, workspaceId);
       // A read with a person can see their personal memory on any path
       // (search, an event's citations), so it holds their membership lock
@@ -804,22 +794,4 @@ export async function dismissSuggestion(
   id: string,
 ): Promise<MergeSuggestionDecision> {
   return withWrite(sql, caller, (tx, context) => dismissMergeSuggestion(tx, context, id));
-}
-
-/**
- * `forget` (2.1). It holds the privacy lock exclusively, so it waits for
- * in-flight writes in the workspace and blocks new ones until it commits.
- * It runs without the requester's personal memory (personal memory spec
- * 4.6): private derivatives of what it erases, the requester's own
- * included, go through the erasure function, so nothing private is counted
- * or returned.
- */
-export async function forget(sql: Sql, caller: Caller, id: string): Promise<ForgetResult> {
-  return withWrite(
-    sql,
-    caller,
-    (tx, context) => forgetRecord(tx, context, id),
-    { privacy: 'exclusive' },
-    { asPerson: false },
-  );
 }

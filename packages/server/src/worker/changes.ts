@@ -1,6 +1,6 @@
 import { retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockPrivacyShared, lockSchemaShared } from '../db/tx.js';
+import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { failInstallation } from '../extension-runtime/lifecycle.js';
 import { lockExtension, lockQueue } from '../extension-runtime/locks.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -45,18 +45,13 @@ export class ChangeMaintenance {
     }
   }
   /**
-   * One pruning transaction: it holds the privacy lock shared, then the
-   * counter lock only for its own
+   * One pruning transaction: it holds the counter lock only for its own
    * batch, and advances `retained_after` to what it deleted together with
    * the deletion, so feed readers and the dispatcher, which read without
    * the lock, see the marker whenever they could have missed a row.
    */
   async pruneBatch(workspace: string, batch = PRUNE_BATCH) {
     return inWorkspace(this.sql, workspace, async (tx) => {
-      // The global lock order: privacy before the counter. Forget holds
-      // privacy exclusively, edits record_changes, then takes the counter
-      // at publication; taking the counter first here would deadlock it.
-      await lockPrivacyShared(tx, workspace);
       const [counter] = await tx<
         { position: string; retained_after: string }[]
       >`select position::text,retained_after::text from change_counters where workspace_id=${workspace} for update`;
@@ -135,7 +130,6 @@ export class ChangeMaintenance {
       if (this.stopped || Date.now() >= deadline) break;
       try {
         pruned += await inWorkspace(this.sql, workspace, async (tx) => {
-          await lockPrivacyShared(tx, workspace);
           await lockSchemaShared(tx, workspace);
           const installations = await tx<{ id: string; registration_id: string }[]>`
             select id,registration_id from extension_installations order by registration_id,id`;

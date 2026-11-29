@@ -96,10 +96,3 @@ export function compareRevision(
   const b = parse(current);
   return a < b ? -1 : a > b ? 1 : 0;
 }
-/** JSON boundaries avoid ambiguous concatenation and keep registration/account identity stable. */
-export const sourceIdentityChannel = (registration: string, provider: string, namespace: string) =>
-  `retainer-source:${JSON.stringify([registration, provider, namespace])}`;
-
-/** Managed task identities occupy a separate privacy namespace from their meetings. */
-export const taskIdentityChannel = (registration: string, provider: string, namespace: string) =>
-  `retainer-task:${JSON.stringify([registration, provider, namespace])}`;

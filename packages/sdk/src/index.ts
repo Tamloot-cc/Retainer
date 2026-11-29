@@ -49,7 +49,6 @@ import type {
   EventQueryInput,
   ExtensionRunInspection,
   FactPlace,
-  ForgetResult,
   LinkedRecordPage,
   LogEventResult,
   MergeInput,
@@ -388,17 +387,6 @@ export class RetainerClient {
       idempotencyKey,
     );
   }
-  /**
-   * Deletes the signed-in person's personal memory in this workspace (4.6):
-   * web sessions only; agents cannot clear it.
-   */
-  clearMyMemory() {
-    return this.post<{ cleared: true; counts: Record<string, number> }>('/v1/records/me/forget');
-  }
-  /** Erases a person and what was logged about them (needs the `admin` scope). Not reversible. */
-  forget(id: string) {
-    return this.post<ForgetResult>(`/v1/records/${encodeURIComponent(id)}/forget`);
-  }
   search(input: SearchInput, signal?: AbortSignal) {
     return this.post<SearchResult>('/v1/search', input, signal);
   }
@@ -642,13 +630,6 @@ export class RetainerClient {
       facts: PresentedFact[];
       nextCursors: { assertions: string | null; facts: string | null };
     }>(`/v1/events/${encodeURIComponent(id)}/claims`, params, signal);
-  }
-  fileErasureStatus(ids: string[]) {
-    return this.post<{
-      pending: number;
-      succeeded: number;
-      jobs: { id: string; status: string; code: string | null }[];
-    }>('/v1/files/erasure-status', { ids });
   }
   createFileIntent(input: import('@retainer/shared').FileUploadInput, idempotencyKey: string) {
     return this.post<{ id: string; upload: import('@retainer/shared').FileTransfer }>(

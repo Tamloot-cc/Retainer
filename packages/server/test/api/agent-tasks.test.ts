@@ -4,12 +4,11 @@ import { executeRoutine } from '@retainer/runner/routine';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { completeTask, expireTasks, TASK_EXPIRY_MARGIN_MS } from '../../src/agent-runtime/tasks.js';
 import { AgentTaskDispatcher } from '../../src/agent-sessions/dispatch.js';
-import { inWorkspace, lockForWrite } from '../../src/db/tx.js';
+import { inWorkspace } from '../../src/db/tx.js';
 import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { eraseRoutineContent } from '../../src/routine-runtime/admission.js';
 import { pauseRoutine } from '../../src/routines/runs.js';
 import { RoutineExecutor } from '../../src/worker/routines.js';
 import { RUNTIME_SECRET, saveChatHistory } from '../helpers/agent.js';
@@ -467,38 +466,6 @@ describe('agent tasks from a routine', () => {
     });
     expect(claim.status).toBe(409);
     expect(await s.effect(runId)).toMatchObject({ state: 'failed', code: 'timed_out' });
-  });
-
-  it('drops the answer of a task whose run forget erased while it waited', async () => {
-    const s = await setup();
-    const { runId, taskId } = await s.park();
-    await inWorkspace(s.app.sql, s.workspace, (tx) => eraseRoutineContent(tx, s.workspace));
-    expect(await s.run(runId)).toMatchObject({ status: 'erased' });
-    // forget leaves the task alone (§9.2, §5.4); its answer finds no waiting run.
-    await inWorkspace(s.app.sql, s.workspace, (tx) =>
-      completeTask(tx, taskId, { status: 'completed', answer: { round: 'Series A' } }),
-    );
-    expect(await s.effect(runId)).toMatchObject({ state: 'started', result: null });
-    expect(await s.run(runId)).toMatchObject({ status: 'erased' });
-  });
-
-  it('keeps no answer when forget and the task’s completion race', async () => {
-    const s = await setup();
-    const { runId, taskId } = await s.park();
-    let completing: Promise<unknown> | undefined;
-    // forget holds the privacy lock exclusively while it erases; the task
-    // completes on another connection meanwhile.
-    await db.owner.begin(async (tx) => {
-      await lockForWrite(tx, s.workspace, { privacy: 'exclusive' });
-      await eraseRoutineContent(tx, s.workspace);
-      completing = inWorkspace(s.app.sql, s.workspace, (task) =>
-        completeTask(task, taskId, { status: 'completed', answer: { round: 'Series A' } }),
-      );
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    });
-    await completing;
-    expect(await s.run(runId)).toMatchObject({ status: 'erased' });
-    expect(await s.effect(runId)).toMatchObject({ result: null });
   });
 
   it('ends a task blocked by the day’s limit at once, with limit_reached', async () => {

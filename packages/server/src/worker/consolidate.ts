@@ -1,7 +1,7 @@
 import type { LinksValue } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockPrivacyShared, type Tx, tryLockConsolidator } from '../db/tx.js';
+import { inWorkspace, type Tx, tryLockConsolidator } from '../db/tx.js';
 import { liveFactSource } from '../memory/events.js';
 import { duplicateUrlKey } from '../records/derive.js';
 
@@ -45,7 +45,6 @@ export type ConsolidateOptions = {
 /**
  * Runs the consolidator for one workspace in one transaction. Returns null
  * when another worker holds the workspace or ran it within `minInterval`.
- * It holds the privacy lock in shared mode, so `forget` never interleaves.
  */
 export async function consolidateWorkspace(
   sql: Sql,
@@ -60,7 +59,6 @@ export async function consolidateWorkspace(
           or started_at < now() - ${options.minInterval ?? null}::interval as due
       from consolidator_runs where workspace_id = ${workspaceId}`;
     if (last && !last.due) return null;
-    await lockPrivacyShared(tx, workspaceId);
 
     const since = last?.compared_until ?? null;
     const supersededFacts = await supersedeDuplicateFacts(tx, workspaceId, since);

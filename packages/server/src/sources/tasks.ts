@@ -8,7 +8,6 @@ import { AppError } from '../errors.js';
 import { admitRun } from '../extension-runtime/admission.js';
 import { requestHash } from '../idempotency.js';
 import { retractEventClaims } from '../memory/events.js';
-import { isEventIdentitySuppressed } from '../privacy/suppression.js';
 import { prepareValues } from '../records/values.js';
 import {
   insertRecord,
@@ -18,10 +17,9 @@ import {
   writeFields,
 } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import { type SourcePolicy, taskIdentityChannel } from './policy.js';
+import type { SourcePolicy } from './policy.js';
 import { detachEditedTasks } from './task-detach.js';
 
-export { taskIdentityChannel } from './policy.js';
 export function taskSchema(schema: CompiledSchema, policy: SourcePolicy) {
   const definition = policy.tasks;
   const object = definition && schema.objectsByUniversalId.get(definition.objectId);
@@ -93,7 +91,6 @@ export async function reconcileTasks(
     removed: 0,
     detached: 0,
     unchanged: 0,
-    erased: 0,
     hasMore: false,
     checkpoint: 0,
     bindingStatus: resolved.response.status,
@@ -168,17 +165,6 @@ export async function reconcileTasks(
     }
     if (binding && ['detached', 'local_deleted'].includes(binding.state)) {
       result.unchanged++;
-      continue;
-    }
-    if (
-      await isEventIdentitySuppressed(
-        tx,
-        context.workspaceId,
-        taskIdentityChannel(account.registration_id, account.provider, account.namespace),
-        task.externalId,
-      )
-    ) {
-      result.erased++;
       continue;
     }
     if (!eventId || !event)

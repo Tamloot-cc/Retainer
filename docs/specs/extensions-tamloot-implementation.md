@@ -4,7 +4,9 @@ Status: implemented and locally verified, 2026-11-13. Member connections,
 managed tasks and the Tamloot bundle are complete on this branch. Build,
 typecheck, lint, the full test suite (1,340 server tests), release artifact
 checks and all 71 browser tests passed. Hosted rollout and a real-key test
-remain out of scope.
+remain out of scope. `forget` and its erasure hooks were removed on
+2026-11-29 ([remove-forget.md](remove-forget.md)); the test plan keeps them
+as history.
 Implements the product spec
 [extensions-tamloot.md](extensions-tamloot.md) on the platform in
 [extensions.md](extensions.md) and [extensions-lambda.md](extensions-lambda.md).
@@ -214,13 +216,8 @@ installations need no migration of data.
   Extend that transaction to disconnect members and retire their secrets.
   Final workspace deletion cascades all connection state. Imported CRM data
   survives a connection disconnect, not a workspace deletion.
-- **Erasure.** Extend `privacy/extension-erasure.ts`. It can clear KV while
-  advancing an installation generation today. Fence every affected member
-  run, preserve connection generation checks when restamping durable jobs,
-  and clear source cursors and task mappings that contain erased identities.
-  A missing cursor starts a new head-before-backfill recovery. Erased source
-  items remain blocked by source tombstones. Detachment is stored outside
-  erasable KV and is itself erased with its record.
+- **Cursor loss.** A missing cursor starts a new head-before-backfill
+  recovery. Detachment is stored outside KV and goes with its record.
 
 ### 3.4 Runtime
 
@@ -438,7 +435,7 @@ callers (retainer-api.md §2). Endpoints: `GET /v1/me`,
    `GET /v1/extensions/:id/source-items`. It pages local IDs for this account,
    including reserved items whose import failed. Re-enable and upgrade cancel
    old-generation jobs too: retaining the feed cursor alone would lose that
-   accepted work. Recovery never queues erased items. A retracted or deleted
+   accepted work. A retracted or deleted
    item is queued only when it has managed tasks still awaiting cleanup; that
    run can remove tasks but cannot recreate its meeting.
 
@@ -471,7 +468,7 @@ cursor hash in dedupe keys, together with the local
 source item, so a task-only change still fetches an unchanged session
 revision. Job input is only `{sourceItemId}`, never a provider ID or revision.
 
-On a missing cursor after erasure, or `410 cursor_expired`, fetch `head` **before** the recovery enumeration,
+On a missing cursor, or `410 cursor_expired`, fetch `head` **before** the recovery enumeration,
 then atomically checkpoint that cursor and a backfill child. Also refetch
 previously imported live source items, including ones outside backfillDays:
 otherwise an expired deletion could leave an old meeting and its tasks live
@@ -521,7 +518,7 @@ assertions without a live source dependency, retaining the original sourced
 assertions in history. Never create user-ranked assertions on their behalf.
 Untouched tasks are reconciled to the new event. A failed task write remains
 pending and replayable even after the source event receipt has committed.
-Keep this operation inside the existing privacy/schema/source/record lock
+Keep this operation inside the existing schema/source/record lock
 order. Test updates and source retraction concurrently.
 
 **Schema bindings.** Declare task output fields by universal ID in the reviewed
@@ -559,7 +556,7 @@ health to a live run, without changing public schema reads.
 `source_tasks` binds `(account, provider task ID)` to one record, its current
 source item/event, the installation and its display actor. States distinguish
 synced, human-detached, locally deleted and provider-removed tasks. This
-survives KV erasure, reconnect and reinstall. A moved task can restore only a
+survives KV loss, reconnect and reinstall. A moved task can restore only a
 record this reconciler removed; it never restores a local deletion, follows a
 merged ID to delete a survivor, or reattaches a human-detached task.
 
@@ -590,12 +587,8 @@ values as installation-ranked direct assertions; existing human assertions
 keep normal precedence. The original sourced assertions stay in history.
 This does not manufacture user-ranked writes or change general precedence.
 
-Privacy erasure is stronger than provider removal. It erases associated task
-records and mappings, including detached copies derived from that source,
-and writes keyed task-identity tombstones. Forgetting a task suppresses that
-task without erasing its meeting. Recovery and retries check those tombstones.
 Workspace deletion cascades the new store. No raw provider task ID or copied
-text stays in an erasure receipt, KV, job input or diagnostic.
+text stays in KV, job input or a diagnostic.
 
 Polling starts a typed operation-clock scan and queues a page job, as Granola
 does. That job drains the feed and completes the scan checkpoint. The same

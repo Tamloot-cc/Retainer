@@ -26,8 +26,7 @@ Personal-memory attachments are not supported.
    that association through the assertion. `POST /v1/files/:id/download` checks
    current visibility and issues a download lasting at most 60 seconds.
 
-The SDK exposes `createFileIntent`, `finalizeFile`, `file`, `downloadFile` and
-`fileErasureStatus`. MCP exposes `create_file_upload`, `finalize_file`, `get_file`
+The SDK exposes `createFileIntent`, `finalizeFile`, `file` and `downloadFile`. MCP exposes `create_file_upload`, `finalize_file`, `get_file`
 and `download_file`, with the same services and scopes. Neither accepts a
 workspace selector or file bytes. The web field editor uploads and verifies
 before saving an assertion, blocks Save while uploading, and offers attachment
@@ -79,7 +78,7 @@ each old backend through migration. The current service configures one backend.
 
 The open-source S3 adapter uses immutable conditional PUTs with signed size,
 media type and SHA-256, SSE-S3, HEAD verification, and attachment-only downloads.
-It enumerates and removes content-bearing retained versions during erasure.
+It enumerates and removes content-bearing retained versions during deletion.
 Executions receive signed URLs, never bucket credentials. API and maintenance
 roles need separately scoped permissions for their dedicated bucket. Hosted
 bucket/IAM/CORS/scheduling configuration belongs in `retainer-cloud` and remains
@@ -90,20 +89,16 @@ The conditional-write and checksum contracts follow AWS's
 and [HeadObject API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html).
 Local tests verify the signed request policy; they are not a live S3 test.
 
-## Retention and erasure
+## Retention and deletion
 
 Unattached pending/ready objects expire after 24 hours. Collection holds file row
 locks and rechecks every retained assertion reference, including superseded or
 rejected claims; it cannot race a successful attachment into deleting its bytes.
 A current-field clear or a record's soft deletion does not discard its history.
 
-`forget` collects files before assertion/record cascades. In the same privacy
-transaction it revokes file visibility, removes identifying metadata and file
-IDs from all shared/historical copies, recomputes affected records and queues
-opaque deletion obligations. The response identifies pending storage erasure;
-the web report polls admin-only `POST /v1/files/erasure-status` and declares
-completion only after the worker acknowledges it. A failed storage operation
-keeps a durable pending obligation with a safe error code and retry delay.
+Expiry queues opaque deletion obligations for the file worker. A failed
+storage operation keeps a durable pending obligation with a safe error code
+and retry delay.
 
 Workspace cascades preserve those obligations independently of the deleted
 workspace. A discovery-only role returns due tenant IDs, including deleted
@@ -111,26 +106,25 @@ tenants; storage calls run outside DB transactions. Leases and fences prevent a
 replaced worker from falsely acknowledging completion. No filename, transcript
 or credential enters the deletion job.
 
-Erasure removes all content bytes and content-bearing retained versions. An
+Deletion removes all content bytes and content-bearing retained versions. An
 opaque zero-byte barrier may remain under the random object key: it prevents a
-previously signed or already-started upload from recreating erased content.
+previously signed or already-started upload from recreating deleted content.
 Concurrent reclaimed workers retain each other's barriers. Storage lifecycle
 rules must preserve that protection; a delete followed by a late upload is not
-successful privacy erasure. Already-issued downloads have a maximum 60-second
-window. Managed ingestion uploads additionally require a local source item and
-staged participant ownership bound to the live item job attempt. Source erasure
-includes those unattached uploads before a first event exists. The managed source
+successful deletion. Already-issued downloads have a maximum 60-second
+window. Managed ingestion uploads additionally require a local source item prepared
+by the live item job attempt. The managed source
 primitives are implemented; no provider integration is advertised yet.
 
 ## Verification
 
 `pnpm test:files:compose` uses disposable Compose resources, a real volume and
 Postgres, public API upload/finalize/assertion/download, immediate authorization
-revocation, scheduled erasure confirmation and late-upload rejection. Build
+revocation, scheduled deletion of an expired upload and late-upload rejection. Build
 `retainer:files-review` from `docker/Dockerfile` first. This command removes only
 its own project and volumes. Integration tests also cover quota races, cross-
 workspace/installation ownership, revocation, retained history, record merges,
-orphan/attachment races, shared-copy erasure, MCP and workspace cascades.
+orphan/attachment races, MCP and workspace cascades.
 
 When isolated extension runners upload files, also use
 `docker/compose.extensions-files.yml`; it gives only the trusted proxy an exact

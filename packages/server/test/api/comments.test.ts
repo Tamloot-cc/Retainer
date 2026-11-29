@@ -4,7 +4,6 @@ import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 let t: TestApp;
-let workspaceId: string;
 let keys: Record<
   'dana' | 'maya' | 'admin' | 'agent' | 'agentAdmin' | 'integration' | 'reader',
   string
@@ -27,7 +26,6 @@ beforeAll(async () => {
     },
   );
   ({ keys } = setup);
-  workspaceId = setup.workspace.id;
   const other = await t.setupWorkspace(
     { name: 'Other' },
     { dana: { actor: { type: 'user', id: 'dana' }, scopes: ['admin'] } },
@@ -41,14 +39,6 @@ async function company(name = `Comment Co ${++n}`): Promise<string> {
   const res = await t.request('/v1/objects/company/records', {
     key: keys.dana,
     body: { values: { name } },
-  });
-  expect(res.status).toBe(201);
-  return res.body.id;
-}
-async function person(name = `Comment Person ${++n}`): Promise<string> {
-  const res = await t.request('/v1/objects/person/records', {
-    key: keys.dana,
-    body: { values: { name, emails: { primary: `comment${++n}@acme.test` } } },
   });
   expect(res.status).toBe(201);
   return res.body.id;
@@ -427,33 +417,6 @@ describe('following the record', () => {
     expect(added.status).toBe(201);
     const { body } = await list(survivor);
     expect(body.items.map((c: { id: string }) => c.id)).toEqual([added.body.id]);
-  });
-
-  it('hard-deletes the comments on what forget erases, deleted ones too, and counts them', async () => {
-    const dana = await person();
-    const meeting = await event({ participants: [{ recordId: dana }] });
-    const live = await comment(dana, 'Dana is on leave');
-    const removed = await comment(dana, 'Deleted, text still stored');
-    await t.request(`/v1/comments/${removed.id}`, { key: keys.dana, method: 'DELETE' });
-    const onEvent = await comment(meeting, 'Dana said no');
-    const untouched = await comment(await company(), 'Dana also works with them');
-    const replayKey = `forget-${dana}`;
-    await post(dana, 'With a key', keys.dana, { 'idempotency-key': replayKey });
-
-    const res = await t.request(`/v1/records/${dana}/forget`, { key: keys.admin, method: 'POST' });
-    expect(res.status).toBe(200);
-    expect(res.body.counts.comments).toBe(4);
-
-    const ids = [live.id, removed.id, onEvent.id];
-    expect(await db.owner`select id from comments where id = any(${ids}::uuid[])`).toEqual([]);
-    // Comments elsewhere that name the person are not found: the limit forget has for free text.
-    expect(await db.owner`select id from comments where id = ${untouched.id}`).toHaveLength(1);
-    // A stored response mentioning them goes too.
-    expect(await db.owner`select id from idempotency_keys where key = ${replayKey}`).toEqual([]);
-    const [audit] = await db.owner<{ counts: Record<string, number> }[]>`
-      select counts from deletion_audit_log where workspace_id = ${workspaceId}
-      order by created_at desc limit 1`;
-    expect(audit?.counts.comments).toBe(4);
   });
 });
 

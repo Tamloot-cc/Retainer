@@ -634,13 +634,6 @@ describe('installation-owned fields', () => {
         })
       ).status,
     ).toBe(200);
-    // An admin's erasure still works.
-    const forgotten = await s.app.request(`/v1/records/${first}/forget`, {
-      key: s.keys.admin,
-      body: {},
-    });
-    expect(forgotten.status, JSON.stringify(forgotten.body)).toBe(200);
-
     // Uninstalled, the app no longer owns its fields.
     const third = await create('Later');
     expect(

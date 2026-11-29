@@ -60,19 +60,17 @@ describe('participant retry identity and eligibility', () => {
   });
 
   it('only retries safe unmatched reasons, requiring an explicit candidate for ambiguity', () => {
-    const p = { ...dana, erased: false };
     const row = { record_id: null, unmatched_reason: 'no_match' as const };
-    expect(canRematchParticipant(row, p, [], null)).toBe(true);
-    expect(canRematchParticipant({ ...row, unmatched_reason: 'phone_only' }, p, [], null)).toBe(
+    expect(canRematchParticipant(row, dana, [], null)).toBe(true);
+    expect(canRematchParticipant({ ...row, unmatched_reason: 'phone_only' }, dana, [], null)).toBe(
       true,
     );
     for (const unmatched_reason of ['suppressed', 'deleted_record', 'ambiguous'] as const) {
-      expect(canRematchParticipant({ ...row, unmatched_reason }, p, [A], A)).toBe(false);
+      expect(canRematchParticipant({ ...row, unmatched_reason }, dana, [A], A)).toBe(false);
     }
-    expect(canRematchParticipant({ ...row, record_id: A }, p, [], null)).toBe(false);
-    expect(canRematchParticipant(row, { ...p, erased: true }, [], null)).toBe(false);
+    expect(canRematchParticipant({ ...row, record_id: A }, dana, [], null)).toBe(false);
     const ambiguous = { ...row, unmatched_reason: 'ambiguous' as const };
-    expect(canRematchParticipant(ambiguous, { ...p, recordId: A }, [A, B], A)).toBe(true);
-    expect(canRematchParticipant(ambiguous, { ...p, recordId: B }, [A], B)).toBe(false);
+    expect(canRematchParticipant(ambiguous, { ...dana, recordId: A }, [A, B], A)).toBe(true);
+    expect(canRematchParticipant(ambiguous, { ...dana, recordId: B }, [A], B)).toBe(false);
   });
 });

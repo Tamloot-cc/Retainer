@@ -252,7 +252,7 @@ describe('release-pinned last contact', () => {
       await db.owner`select status from field_assertions where record_id=${person} and actor->>'type'='user' and field_id in(select id from fields where workspace_id=${h.workspace} and name='lastContactAt')`;
     expect(claim?.status).toBe('active');
   });
-  it('includes one-hop rollups and hard-erases dependent claims when their supporting person is forgotten even if the event survives', async () => {
+  it('includes one-hop rollups and records their supporting records', async () => {
     const h = await setup();
     expect((await h.rollup()).status).toBe(200);
     const company = await h.create('company', { name: 'Acme' }),
@@ -264,20 +264,6 @@ describe('release-pinned last contact', () => {
     const deps =
       await db.owner`select d.support_record_id from assertion_dependencies d join field_assertions a on a.id=d.assertion_id where a.record_id=${company} order by d.support_record_id`;
     expect(deps.map((row) => row.support_record_id).sort()).toEqual([person, survives].sort());
-    expect(
-      (await h.app.request(`/v1/records/${person}/forget`, { key: h.keys.admin, body: {} })).status,
-    ).toBe(200);
-    expect((await h.app.request(`/v1/events/${survives}`, { key: h.keys.admin })).status).toBe(200);
-    expect(await h.value(company)).toBeUndefined();
-    expect(
-      await db.owner`select id from field_assertions where record_id=${company} and actor->>'id'=${h.id}`,
-    ).toHaveLength(0);
-    expect((await h.call({ kind: 'records', recordIds: [company] })).status).toBe(409); // The process that held erased content was fenced.
-    const next = await h.queue.claim(h.workspace, h.run.jobId, 'after-forget');
-    if (!next) throw new Error('restarted compute missing');
-    const token = await tokens.issue(h.app.sql, next, h.manifest.universalId, ['read', 'write']);
-    expect((await h.call({ kind: 'records', recordIds: [company] }, token)).status).toBe(200);
-    expect(await h.value(company)).toBe(old);
   });
   it('bounds scan pages with a fixed upper ID and rejects value, actor, foreign-field and unpinned-function overrides', async () => {
     const h = await setup();

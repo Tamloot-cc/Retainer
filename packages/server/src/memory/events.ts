@@ -16,7 +16,6 @@ import { z } from 'zod';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound, requireUser } from '../errors.js';
-import { isEventIdentitySuppressed } from '../privacy/suppression.js';
 import { getRecord, presentRecords, type RecordRow, recordColumns } from '../records/read.js';
 import { references } from '../records/references.js';
 import { normalizeFieldValue, prepareValues } from '../records/values.js';
@@ -143,7 +142,7 @@ const IDENTITY_LOCK_CLASS = 0x5245; // "RE"
 
 /**
  * Serializes everything that touches one event identity in a workspace:
- * concurrent logs of it, and a log racing the erasure that tombstones it.
+ * concurrent logs of it.
  */
 async function lockEventIdentity(
   tx: Tx,
@@ -160,7 +159,7 @@ async function lockEventIdentity(
  * the same type, time and initial values returns the existing event with
  * `created: false`, after adding any participants and `about` records it did
  * not have yet (1.3). A different payload is `event_conflict`; an identity
- * whose event was deleted or erased is `event_retracted`. Without an
+ * whose event was deleted is `event_retracted`. Without an
  * external ID there is no source deduplication.
  */
 export async function logEvent(
@@ -190,9 +189,6 @@ export async function logEvent(
 
   if (input.externalId !== undefined) {
     await lockEventIdentity(tx, workspaceId, input.channel, input.externalId);
-    if (await isEventIdentitySuppressed(tx, workspaceId, input.channel, input.externalId)) {
-      throw retracted(null);
-    }
     const [existing] = await tx<
       { record_id: string; object_type_id: string; deleted_at: Date | null; occurred_at: Date }[]
     >`

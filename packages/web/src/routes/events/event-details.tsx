@@ -225,10 +225,10 @@ export function EventDetailsView({
           {new Date(event.occurredAt).toLocaleString()}
         </Property>
         <Property label="Source" apiName={apiName('channel')}>
-          {event.channel ?? <Muted>Erased for privacy</Muted>}
+          {event.channel ?? <Muted>None</Muted>}
         </Property>
         <Property label="External ID" apiName={apiName('externalId')}>
-          {event.externalId ?? <Muted>{event.channel ? 'None' : 'Erased for privacy'}</Muted>}
+          {event.externalId ?? <Muted>None</Muted>}
         </Property>
         <Property label="Participants" apiName={apiName('participants')}>
           <Stack>

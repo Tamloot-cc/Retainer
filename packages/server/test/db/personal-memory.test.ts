@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { type Actor, MEMBER_PROFILE_TYPE_ID, WORKSPACE_PROFILE_TYPE_ID } from '@retainer/shared';
+import { MEMBER_PROFILE_TYPE_ID, WORKSPACE_PROFILE_TYPE_ID } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   removeFromOrganization,
@@ -11,13 +11,12 @@ import { CONTROL_ROLE } from '../../src/config.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace, lockMemberExclusive, type Tx } from '../../src/db/tx.js';
 import type { LogEventInput } from '../../src/memory/events.js';
-import { clearMyMemory, factsOf, logEventFor, remember } from '../../src/memory/service.js';
+import { factsOf, logEventFor, remember } from '../../src/memory/service.js';
 import { reviewPage } from '../../src/reads/review.js';
 import {
   createRecord,
   findEvents,
   findRecords,
-  forget,
   readRecord,
   upsertRecord,
   withRead,
@@ -38,7 +37,7 @@ import {
 } from '../helpers/people.js';
 
 // Personal and workspace memory (docs/specs/user-and-workspace-memory.md,
-// section 6): privacy enforced by Postgres, leaving, retries and erasure.
+// section 6): privacy enforced by Postgres, leaving and retries.
 
 const db = useTestDatabase();
 let app: Sql;
@@ -72,12 +71,6 @@ const agentFor = (person: Person, workspaceId = t.workspaceId) =>
   keyCaller(db, app, workspaceId, { worksFor: person });
 const session = (person: Person, workspaceId = t.workspaceId) =>
   sessionCaller(db, app, person, workspaceId);
-/** A key-mode user key with every scope: forget needs a person's approval. */
-const userKey = (workspaceId = t.workspaceId): Caller => ({
-  workspaceId,
-  actor: { type: 'user', id: 'maya' } as Actor,
-  scopes: ['read', 'write', 'schema:write', 'admin'],
-});
 
 const log = async (caller: Caller, input: Partial<LogEventInput> = {}) =>
   logEventFor(app, caller, {
@@ -107,6 +100,12 @@ async function privateRows(userId: string, workspaceId = t.workspaceId) {
   return counts;
 }
 const none = Object.fromEntries(PRIVATE_TABLES.map((table) => [table, 0]));
+
+async function isSuperseded(factId: string | undefined) {
+  const [row] = await db.owner<{ superseded: boolean }[]>`
+    select superseded_by is not null as superseded from facts where id = ${factId ?? null}`;
+  return row?.superseded;
+}
 
 async function profileOf(userId: string, workspaceId = t.workspaceId) {
   const [row] = await db.owner<{ id: string }[]>`
@@ -322,14 +321,12 @@ describe('leak matrix', () => {
     const [m1, m2] = await twice(key, 'me', `Personal duplicate ${unique()}`);
     const [w1, w2] = await twice(writer, 'workspace', `Workspace duplicate ${unique()}`);
     await consolidateWorkspace(app, t.workspaceId);
-    const status = async (id: string | undefined) =>
-      (
-        await db.owner<{ superseded: boolean }[]>`
-          select superseded_by is not null as superseded from facts where id = ${id ?? ''}`
-      )[0]?.superseded;
-    expect(await status(m1?.fact.id)).toBe(false);
-    expect(await status(m2?.fact.id)).toBe(false);
-    expect([await status(w1?.fact.id), await status(w2?.fact.id)].sort()).toEqual([false, true]);
+    expect(await isSuperseded(m1?.fact.id)).toBe(false);
+    expect(await isSuperseded(m2?.fact.id)).toBe(false);
+    expect([await isSuperseded(w1?.fact.id), await isSuperseded(w2?.fact.id)].sort()).toEqual([
+      false,
+      true,
+    ]);
     expect((await privateRows(person.id)).facts).toBe(2);
   });
 });
@@ -397,7 +394,7 @@ describe('concurrency', () => {
     }
   });
 
-  it('either deletes a racing remember(me) with the member, or refuses it', async () => {
+  it('either keeps a racing remember(me) in the stored memory, or refuses it', async () => {
     for (let i = 0; i < 6; i++) {
       const { person, key } = await newMember(`Race${i}`);
       await remember(app, key, 'me', { text: 'Before the race' });
@@ -409,11 +406,15 @@ describe('concurrency', () => {
       if (write.status === 'rejected') {
         expect(write.reason).toMatchObject({ status: 403, code: 'not_a_member' });
       }
-      expect(await privateRows(person.id)).toEqual(none);
+      // Their memory stays stored: the write is in it exactly when it succeeded.
+      expect((await privateRows(person.id)).facts).toBe(write.status === 'fulfilled' ? 2 : 1);
+      await expect(remember(app, key, 'me', { text: 'After' })).rejects.toMatchObject({
+        status: 403,
+      });
     }
   });
 
-  it('either deletes a racing move out of me with the member, or refuses it', async () => {
+  it('either publishes a racing move out of me before the removal, or refuses it', async () => {
     const writer = await agent();
     for (let i = 0; i < 4; i++) {
       const { person, key } = await newMember(`Move${i}`);
@@ -424,7 +425,9 @@ describe('concurrency', () => {
         removeFromWorkspace(control, t.admin, t.workspaceId, person.id),
       ]);
       expect(removal.status).toBe('fulfilled');
-      expect(await privateRows(person.id)).toEqual(none);
+      // The personal fact stays stored either way, superseded only by a move.
+      expect((await privateRows(person.id)).facts).toBe(1);
+      expect(await isSuperseded(fact.fact.id)).toBe(move.status === 'fulfilled');
       const shared = await factsOf(app, writer, acme.id, 10);
       if (move.status === 'fulfilled') {
         // The move committed first: its published copy stays with Acme.
@@ -447,7 +450,7 @@ describe('concurrency', () => {
       held = resolve;
     });
     const removing = db.owner.begin(async (tx) => {
-      // What removal holds while it deletes the membership and the memory.
+      // What removal holds while it deletes the membership.
       await lockMemberExclusive(tx as unknown as Tx, t.workspaceId, person.id);
       await tx`delete from workspace_members
         where workspace_id = ${t.workspaceId} and user_id = ${person.id}`;
@@ -492,7 +495,16 @@ describe('concurrency', () => {
     await expect(
       remember(app, key, 'me', { text: 'Replayed fact' }, idempotencyKey),
     ).rejects.toMatchObject({ status: 403, code: 'not_a_member' });
-    expect(await privateRows(person.id)).toEqual(none);
+    // The response stays stored, private to them, and replays once they are back.
+    expect((await privateRows(person.id)).idempotency_keys).toBe(1);
+    await setWorkspaceMember(db.owner, {
+      workspace: t.workspaceId,
+      email: person.email,
+      role: 'editor',
+    });
+    expect(
+      await remember(app, await agentFor(person), 'me', { text: 'Replayed fact' }, idempotencyKey),
+    ).toEqual(first);
   });
 });
 
@@ -521,33 +533,53 @@ describe('leaving a workspace', () => {
         select revoked_at is not null as revoked from api_keys where id = ${keyId}`
     )[0]?.revoked;
 
-  it('deletes their memory there, revokes keys that work for them, and keeps shared events', async () => {
+  it('keeps their memory there private, revokes keys that work for them, and keeps shared events', async () => {
     const { person, key, call } = await withMemory('Leaver');
+    const before = await privateRows(person.id);
+    const profile = (await profileOf(person.id)) as string;
     await removeFromWorkspace(control, t.admin, t.workspaceId, person.id);
-    expect(await privateRows(person.id)).toEqual(none);
+    expect(await privateRows(person.id)).toEqual(before);
     expect(await keyRevoked(key.keyId)).toBe(true);
+    // Nobody else can read it.
+    await expect(readRecord(app, await agent(), profile)).rejects.toMatchObject({ status: 404 });
     // The shared call they cited is untouched.
     expect(await readRecord(app, await agent(), call.id)).toMatchObject({ id: call.id });
-    // Their memory in the workspace they still belong to stays.
+    // Their memory in the workspace they still belong to stays usable.
     expect((await privateRows(person.id, t.otherWorkspaceId)).facts).toBe(1);
-    const [audit] = await db.owner<{ actor_id: string; counts: Record<string, number> }[]>`
-      select actor_id, counts from deletion_audit_log
-      where workspace_id = ${t.workspaceId} and counts ? 'personalMemory'
-      order by created_at desc limit 1`;
-    expect(audit).toEqual({
-      actor_id: t.admin.id,
-      counts: { personalMemory: 1, profiles: 1, facts: 2, notes: 1, responses: 1 },
+  });
+
+  it('refuses them while absent, and gives their memory back when they return', async () => {
+    const { person, key } = await withMemory('Returner');
+    await removeFromWorkspace(control, t.admin, t.workspaceId, person.id);
+    await expect(factsOf(app, key, 'me', 10)).rejects.toMatchObject({ status: 403 });
+    await expect(session(person)).rejects.toBeDefined();
+    await setWorkspaceMember(db.owner, {
+      workspace: t.workspaceId,
+      email: person.email,
+      role: 'editor',
     });
+    // The old key stays revoked; a new one works for them and sees their memory.
+    expect(await keyRevoked(key.keyId)).toBe(true);
+    await expect(factsOf(app, key, 'me', 10)).rejects.toMatchObject({ status: 403 });
+    const facts = await factsOf(app, await agentFor(person), 'me', 10);
+    expect(facts.facts.map((f) => f.content).sort()).toEqual([
+      'Returner learned this on a call',
+      'Returner likes tea',
+    ]);
   });
 
-  it('deletes their memory in every workspace when they leave the organization', async () => {
-    const { person } = await withMemory('OrgLeaver');
+  it('keeps their memory in every workspace when they leave the organization', async () => {
+    const { person, key } = await withMemory('OrgLeaver');
+    const here = await privateRows(person.id);
+    const there = await privateRows(person.id, t.otherWorkspaceId);
     await removeFromOrganization(control, t.owner, t.organizationId, person.id);
-    expect(await privateRows(person.id)).toEqual(none);
-    expect(await privateRows(person.id, t.otherWorkspaceId)).toEqual(none);
+    expect(await privateRows(person.id)).toEqual(here);
+    expect(await privateRows(person.id, t.otherWorkspaceId)).toEqual(there);
+    expect(await keyRevoked(key.keyId)).toBe(true);
+    await expect(factsOf(app, key, 'me', 10)).rejects.toBeDefined();
   });
 
-  it('deletes their memory where a lower organization role ends their access', async () => {
+  it('keeps their memory where a lower organization role ends their access', async () => {
     const person = await addPerson(db, 'Demoted');
     await setOrganizationMember(db.owner, {
       organization: t.organizationId,
@@ -557,7 +589,7 @@ describe('leaving a workspace', () => {
     const key = await agentFor(person);
     await remember(app, key, 'me', { text: 'Admin preference' });
     await setOrganizationRole(control, t.owner, t.organizationId, person.id, 'member');
-    expect(await privateRows(person.id)).toEqual(none);
+    expect((await privateRows(person.id)).facts).toBe(1);
     expect(await keyRevoked(key.keyId)).toBe(true);
   });
 
@@ -566,39 +598,6 @@ describe('leaving a workspace', () => {
     await db.owner`delete from users where id = ${person.id}`;
     expect(await privateRows(person.id)).toEqual(none);
     expect(await privateRows(person.id, t.otherWorkspaceId)).toEqual(none);
-  });
-});
-
-describe('Clear all', () => {
-  it('lets any member, a viewer too, clear their own memory, keeping membership and keys', async () => {
-    const viewerKey = await agentFor(t.viewer);
-    await remember(app, viewerKey, 'me', { text: 'Viewer preference' }, `clear-${unique()}`);
-    const signedIn = await session(t.viewer);
-    const cleared = await clearMyMemory(app, signedIn);
-    expect(cleared).toEqual({
-      cleared: true,
-      counts: { profiles: 1, facts: 1, notes: 1, responses: 1 },
-    });
-    expect(await privateRows(t.viewer.id)).toEqual(none);
-    // Still a member, and their agent still works for them.
-    await remember(app, viewerKey, 'me', { text: 'After clearing' });
-    expect((await privateRows(t.viewer.id)).facts).toBe(1);
-  });
-
-  it('refuses API keys, OAuth agents and key mode', async () => {
-    const key = await agentFor(t.dana);
-    await expect(clearMyMemory(app, key)).rejects.toMatchObject({ status: 403 });
-    const oauth: Caller = {
-      ...key,
-      connectedBy: t.dana.id,
-      person: {
-        id: t.dana.id,
-        name: 'Dana',
-        check: { kind: 'oauth', subject: t.dana.id, workspace: t.workspaceId, client: 'c' },
-      },
-    };
-    await expect(clearMyMemory(app, oauth)).rejects.toMatchObject({ status: 403 });
-    await expect(clearMyMemory(app, userKey())).rejects.toMatchObject({ status: 403 });
   });
 });
 
@@ -634,90 +633,7 @@ describe('retries', () => {
   });
 });
 
-describe('source erasure', () => {
-  it("erases other people's private citations, quotes and orphaned facts, and tells nobody", async () => {
-    const writer = await agent();
-    const contact = (
-      await createRecord(app, writer, 'person', { emails: `erase-${unique()}@acme.test` })
-    ).record;
-    const call = await log(writer, { participants: [{ recordId: contact.id }] });
-    const other = await log(writer, { summary: 'Unrelated call' });
-    const dana = await agentFor(t.dana);
-    const eli = await agentFor(t.eli);
-    const danaOnly = await remember(
-      app,
-      dana,
-      'me',
-      { text: `Dana's take ${unique()}`, source: call.id, quote: 'dana private quote' },
-      `erase-${unique()}`,
-    );
-    const eliOnly = await remember(app, eli, 'me', {
-      text: `Eli's take ${unique()}`,
-      source: call.id,
-      quote: 'eli private quote',
-    });
-    // A fact with two sources keeps the one that survives. Moves copy
-    // citations, so a moved copy of a two-source fact is the way to make one.
-    const twoSources = await remember(app, dana, 'me', {
-      text: `Two sources ${unique()}`,
-      source: other.id,
-    });
-    await db.owner`
-      insert into fact_sources (workspace_id, fact_id, source_record_id, quote)
-      values (${t.workspaceId}, ${twoSources.fact.id}, ${call.id}, 'second quote')`;
-
-    const result = await forget(app, userKey(), contact.id);
-    const text = JSON.stringify(result);
-    for (const id of [danaOnly.fact.id, eliOnly.fact.id, twoSources.fact.id]) {
-      expect(text).not.toContain(id);
-    }
-    // Counts are of shared rows only: no private fact is counted.
-    expect(result.counts.facts).toBe(0);
-
-    const facts = await db.owner<{ id: string }[]>`
-      select id from facts where id = any(${[danaOnly.fact.id, eliOnly.fact.id, twoSources.fact.id]}::uuid[])`;
-    expect(facts.map((f) => f.id)).toEqual([twoSources.fact.id]);
-    const quotes = await db.owner<{ quote: string | null; source: string | null }[]>`
-      select quote, source_record_id as source from fact_sources
-      where quote like '%private quote' or fact_id = ${twoSources.fact.id}`;
-    expect(quotes).toEqual([{ quote: null, source: other.id }]);
-    const cached = await db.owner`
-      select 1 from idempotency_keys where strpos(result::text, ${call.id}) > 0`;
-    expect(cached).toHaveLength(0);
-  });
-
-  it('runs only inside forget: never across workspaces, never on a profile', async () => {
-    const key = await agentFor(t.dana);
-    await remember(app, key, 'me', { text: 'Survives a direct call' });
-    const profile = (await profileOf(t.dana.id)) as string;
-    const before = await privateRows(t.dana.id);
-    // Without the privacy lock.
-    await expect(
-      inWorkspace(
-        app,
-        t.workspaceId,
-        (tx) =>
-          tx`select retainer_erase_private_derivatives(${t.workspaceId}, ${[profile]}::uuid[])`,
-      ),
-    ).rejects.toMatchObject({ code: '42501' });
-    // Another workspace than the transaction's.
-    await expect(
-      inWorkspace(
-        app,
-        t.workspaceId,
-        (tx) =>
-          tx`select retainer_erase_private_derivatives(${t.otherWorkspaceId}, ${[profile]}::uuid[])`,
-      ),
-    ).rejects.toMatchObject({ code: '42501' });
-    // With the lock, a profile's ID is ignored and nothing comes back.
-    const [returned] = await inWorkspace(app, t.workspaceId, async (tx) => {
-      await tx`select pg_advisory_xact_lock(${0x5250}::int4, hashtext(${t.workspaceId}))`;
-      return tx`select retainer_erase_private_derivatives(${t.workspaceId}, ${[profile]}::uuid[]) as r`;
-    });
-    expect(returned).toEqual({ r: '' });
-    expect(await privateRows(t.dana.id)).toEqual(before);
-  });
-
+describe('citations', () => {
   it('never lets a shared fact cite a private note or fact, even the caller’s own', async () => {
     const key = await agentFor(t.dana);
     const noted = await remember(app, key, 'me', { text: 'My own private note' });

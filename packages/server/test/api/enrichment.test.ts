@@ -497,19 +497,6 @@ describe('Exa enrichment through a fake Exa', () => {
     expect(h.exa.requests).toHaveLength(2);
     // Nothing the provider returned is copied into Retainer requests beyond the values.
     expect(h.apiBodies.join('\n')).not.toContain('Fixture Co');
-    const forgotten = await h.app.request(`/v1/records/${acme}/forget`, {
-      key: h.keys.admin,
-      method: 'POST',
-    });
-    expect(forgotten.status).toBe(200);
-    const afterForget = await h.app.request(path, { key: h.keys.reader });
-    expect(afterForget.body).toMatchObject({
-      input: { record: null, operation: null, changedFields: [] },
-      output: { fields: [] },
-    });
-    const stored =
-      await db.owner`select mapped_fields from extension_attempts where job_id=${run.id}`;
-    expect(stored).toEqual([{ mapped_fields: null }]);
   });
 
   it('runs a company button after an automatic miss and coalesces concurrent presses', async () => {

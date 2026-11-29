@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareRevision, sourceIdentityChannel } from './policy.js';
+import { compareRevision } from './policy.js';
 
 describe('release-pinned source ordering', () => {
   it('orders integer revisions numerically without losing precision', () => {
@@ -20,9 +20,8 @@ describe('release-pinned source ordering', () => {
     expect(() => compareRevision('timestamp', '2026-02-31T10:00:00Z')).toThrow('ISO timestamp');
     expect(() => compareRevision('timestamp', '2026-11-11T10:00:00')).toThrow('ISO timestamp');
   });
-  it('never infers order for opaque tokens and separates identity boundaries', () => {
+  it('never infers order for opaque tokens', () => {
     expect(compareRevision('opaque', 'z', 'a')).toBeNull();
     expect(compareRevision('opaque', 'same', 'same')).toBe(0);
-    expect(sourceIdentityChannel('a', 'b:c', 'd')).not.toBe(sourceIdentityChannel('a:b', 'c', 'd'));
   });
 });

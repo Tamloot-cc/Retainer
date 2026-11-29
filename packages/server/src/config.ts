@@ -309,19 +309,6 @@ const configSchema = z
      * sets this low to keep the total under the database's limit.
      */
     RETAINER_DB_POOL_MAX: z.coerce.number().int().positive().default(10),
-    /**
-     * Secret for the keyed HMAC of suppressed handles (2.1). Needed by
-     * `forget`; read from the environment where it is used.
-     */
-    RETAINER_SUPPRESSION_KEY: z.preprocess(
-      emptyToUndefined,
-      z.string().min(32, 'use at least 32 characters').optional(),
-    ),
-    /**
-     * Earlier suppression keys, comma-separated, still checked so a rotation
-     * keeps erased handles and event identities suppressed (6.4).
-     */
-    RETAINER_SUPPRESSION_PREVIOUS_KEYS: z.preprocess(emptyToUndefined, z.string().optional()),
   })
   // Each function holds only its own login: the control function on AWS has
   // the control URL alone (accounts spec 4.6).

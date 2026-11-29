@@ -459,20 +459,4 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
   expect(
     (await t.request(`/v1/events/${evidence?.id}/content`, { key: keys.member })).body.parts,
   ).toHaveLength(2);
-  const latePerson = await addPerson('late@example.test');
-  expect(await db.owner`select 1 from event_links where record_id=${latePerson}`).toHaveLength(0);
-  const forgotten = await t.request(`/v1/records/${latePerson}/forget`, {
-    key: keys.admin,
-    body: {},
-  });
-  expect(forgotten.status, JSON.stringify(forgotten.body)).toBe(200);
-  expect(
-    await db.owner`select 1 from event_bodies where workspace_id=${workspace.id}`,
-  ).toHaveLength(0);
-  expect(
-    await db.owner`select 1 from gmail_deliveries where workspace_id=${workspace.id}`,
-  ).toHaveLength(0);
-  expect(
-    await db.owner`select 1 from source_items where workspace_id=${workspace.id} and state='erased'`,
-  ).toHaveLength(2);
 });

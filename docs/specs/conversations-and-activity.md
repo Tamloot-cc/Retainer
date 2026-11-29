@@ -328,7 +328,7 @@ is a small change to `main.tsx`, `ui/shell.tsx` and `routes/views/objects.tsx`.
    Decisions, each the safer of the options:
    - **A separate admin operation, not a schema proposal.** A move needs a
      `user` key with the `admin` scope, as approving a destructive schema
-     change or `forget` does; the request is the approval, and an agent's key
+     change does; the request is the approval, and an agent's key
      is not. A move changes no schema, so it does not go through the schema
      engine or `schema_changes`. Storing it as a proposal would also be
      unsafe: approving "move every meeting" a week later would move meetings

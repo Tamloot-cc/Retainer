@@ -79,7 +79,7 @@ Retainer tries new features as experiments. An experiment should live in one
 place, be switched on per workspace, and come out cleanly if it fails. Built
 the way features are built today, a feature is spread over a dozen shared
 files: comments, for example, appear in the schema, the API's route list,
-the MCP tools, the guides, merge, `forget`, the record read and the web app.
+the MCP tools, the guides, merge, delete, the record read and the web app.
 
 A **module** is a small set of folders, all named by its id, that hold the
 whole feature:
@@ -216,7 +216,7 @@ One rule keeps modules removable and small:
 
 What a module learns about a person, a company or a meeting is written as
 records, events and facts through the core write path. Search,
-`get_context`, merge, `forget`, the change feed and Routines then work with
+`get_context`, merge, delete, the change feed and Routines then work with
 no module code, and the knowledge stays if the module is removed. A
 module's own tables hold display settings, job state and pointers. A
 recording module, for example, stores audio with the core's files and the
@@ -254,9 +254,10 @@ What the comparison changed in this spec:
    a few lines, and any module the agent draws for in the chat needs both.
 2. **The next needs are a slot on the record page and a background job.**
    §9 gives their shape; neither is built yet.
-3. **Merge and `forget` hooks matter less than the first draft assumed.**
-   With the rule in §3, Recording needs neither: `forget` already erases
-   events and their files. Reminders would need merge.
+3. **Merge hooks matter less than the first draft assumed.** With the rule
+   in §3, Recording needs none. Reminders would need merge. (The first
+   draft also had a `forget` hook; `forget` was removed on 2026-11-29,
+   [remove-forget.md](remove-forget.md).)
 4. **Per-person data needs a hook when a member leaves.** The first draft
    had none (§9).
 5. **Every module needs three small things the first draft missed**:
@@ -375,7 +376,7 @@ The registry answers two different questions, and keeps them apart:
 
 Code in the layers below `modules` can't import the registry (§6.3), and
 some of it has to call modules: the agent's session code pins tools and
-writes the chat context, and later `forget` and merge would run hooks.
+writes the chat context, and later merge would run hooks.
 That code receives plain functions through the options it already takes,
 as it receives `RetainerToolHost` and `WriteContext.changes` today. No core
 file imports the registry or names a module.
@@ -473,7 +474,7 @@ Two rules say what "off" does:
    when the module is off, even through a tool that was pinned or listed
    while it was on.
 2. **Data the module holds is still looked after.** Hooks that protect
-   retained data, such as `forget` and merge (§9), run while the module's
+   retained data, such as merge (§9), run while the module's
    tables exist, on or off.
 
 Rule 1 is built with the first module. Rule 2 waits for the first hook.
@@ -613,8 +614,7 @@ them, and so that two modules don't invent the same one twice.
 | Record page slot     | `recordPanel`: a lazy panel on a record's page, for chosen objects or events | Reminders, Recording      |
 | Background jobs      | `jobs`: named jobs, on a schedule or queued by the module's own code         | CSV import, Reminders     |
 | Merge                | `record.onMerge(tx, { workspaceId, from, into })`                            | Reminders                 |
-| Forget               | `record.onForget(tx, { workspaceId, recordIds })`, returns the ids erased    | Data cascades can't reach |
-| Member left          | `member.onLeft(tx, { workspaceId, userId })`, beside `deletePersonalMemory`  | Reminders, Notifications  |
+| Member left          | `member.onLeft(tx, { workspaceId, userId })`, beside revoking keys           | Reminders, Notifications  |
 | Record read addition | `record.summary`: a small section in `get_context` and `get_record`          | None yet                  |
 | Settings section     | `settings`: a lazy section on the workspace settings page                    | None yet                  |
 | Tools for Routines   | `routine: true` on a tool, so a Routine's `uses.tools` can name it           | None yet                  |
@@ -622,20 +622,19 @@ them, and so that two modules don't invent the same one twice.
 
 Three things are already known about them.
 
-**Hooks in the core's transaction.** Merge, `forget` and member-left hooks
+**Hooks in the core's transaction.** Merge and member-left hooks
 run inside the core's own transaction, after the core's steps, and their
 failure fails the operation. They reach the core through `WriteContext`
 (§6.2). **They keep running while a module is switched off**, as long as
 its tables exist: a module that is off still holds the data it collected,
-and `forget` must erase it. This is the one way in which "off" is not
+and a merge must still move it. This is the one way in which "off" is not
 "absent".
 
 **Most modules won't need them.** A foreign key with `on delete cascade`
-already removes a module's rows when `forget` hard-deletes a record, and
-knowledge kept in records (§3) is merged and erased by the core. A hook is
-for what the database can't do: pointing rows at the surviving record of a
-merge, counting in the erasure receipt, or deleting something stored
-outside Postgres.
+already removes a module's rows when a workspace is purged, and knowledge
+kept in records (§3) is merged and deleted by the core. A hook is for what
+the database can't do: pointing rows at the surviving record of a merge, or
+deleting something stored outside Postgres.
 
 **Jobs need one piece of setup on the hosted service.** There, each
 scheduled job is a Lambda function whose schedule lives in the private

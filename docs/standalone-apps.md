@@ -58,7 +58,7 @@ write. File ownership and the change feed identify the installation.
 
 Ordinary `logEvent` does not replace a changed payload under an existing event ID.
 Keep edit/revision policy explicit in the standalone service. Managed-source
-attestation, participant matching, source suppression and atomic source revision
+attestation, participant matching and atomic source revision
 imports require a reviewed hosted adapter and its live lease. An OAuth token does
 not fabricate that lease or grant the hosted queue/KV/secret broker APIs.
 

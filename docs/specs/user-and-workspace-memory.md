@@ -10,6 +10,10 @@ Status: **built**, November 8, 2026. Deviations from this spec:
 - Account deletion is not built. Deleting a user row cascades through
   `private_to_user`, so personal memory goes with it; the leaving path in
   4.6 covers removal from a workspace or organization and role changes.
+- November 29, 2026: `forget` was removed
+  ([remove-forget.md](remove-forget.md)). "Clear all" is gone, leaving a
+  workspace no longer deletes personal memory (M8), and the erasure
+  function in 4.6 is gone. The sections below say what stays.
 
 This spec amends [ARCHITECTURE.md](../../ARCHITECTURE.md) sections 1.3
 (memory), 2 (write rules), 6.2 (MCP), 7.2 (per-record access) and 7.3
@@ -61,7 +65,7 @@ its own home.
 - **Not settings.** Nothing in these memories changes how Retainer behaves.
   Agents read them; the server stores them.
 - **Not a second memory system.** Both are facts on records, with the same
-  sources, superseding, retraction and erasure as every other fact.
+  sources, superseding and retraction as every other fact.
 - **Not encrypted.** Private means hidden from other people and their agents
   inside Retainer. Whoever runs the database (the operator of a self-hosted
   install, or us on the hosted service) can still read it.
@@ -77,7 +81,7 @@ its own home.
 | M5  | **Private is enforced by Postgres**, with a restrictive row-level security policy, not by application code. Only the person and agents acting for them can see a personal profile. Workspace admins and organization owners cannot. |
 | M6  | An agent acts for a person when its credential names one: an OAuth token (the person who connected the app), a session (the person), or an API key created with "works for me". Everything else has no `me`.                        |
 | M7  | Personal memory is **per workspace**, never across workspaces, so nothing learned in one client's workspace can surface in another's.                                                                                               |
-| M8  | When a person leaves a workspace, their personal profile there is **deleted**, with its facts and private internal notes. Keys that work for them are revoked.                                                                      |
+| M8  | When a person leaves a workspace, their personal profile there **stays**, private to them, and they see it again if they are added back. Keys that work for them are revoked.                                                       |
 | M9  | Private facts may cite shared events. Nothing shared can cite a private fact or a private internal note.                                                                                                                            |
 | M10 | Key mode has no people, so it has workspace memory only. `me` fails with `422 no_person`.                                                                                                                                           |
 | M11 | The server instructions tell agents to load `me` and `workspace` at the start of a session, and the guides tell them what belongs where (5).                                                                                        |
@@ -157,9 +161,8 @@ Resolve aliases and check access and membership before claiming or replaying.
 The request hash includes `supersedes` and the resolved destination. Stored
 results involving private facts get `private_to_user`, even when the new
 fact is shared. Another person reusing the same key gets an independent
-claim, never another person's response. Erasure removes cached responses
-that contain erased facts, notes or sources; clearing personal memory also
-removes that person's private cached responses. Expiry is not erasure.
+claim, never another person's response. A cached response expires with its
+key.
 
 ### 4.3 Who is `me` (M6, M10)
 
@@ -198,10 +201,6 @@ starts after it and fails with `403`. A test runs the two concurrently.
 - `get_timeline(record, filters)`, which lists facts only for a profile;
 - fact retraction.
 
-The owning session also accepts `me` on `POST /v1/records/me/forget` for
-"Clear all", with the separate authorization rules in 4.6. Workspace memory
-cannot be forgotten through that exception.
-
 Any other tool given an alias, or a profile's ID, answers `422
 profile_not_supported` and names the tools above. `upsert_record`,
 `log_event` and record creation refuse profile types as they refuse hidden
@@ -233,59 +232,28 @@ cannot open.
   unavailable as caller-supplied sources, as today. A move publishes a copy
   of an internal note under the destination's privacy (4.9).
 
-### 4.6 Leaving, deleting and erasing (M8)
+### 4.6 Leaving and deleting (M8)
 
 When a person stops being a member of a workspace (removed from it, removed
-from the organization, or their account deleted), in one transaction:
+from the organization, or a role change that drops their access), in one
+transaction:
 
 1. take the `(workspace, user)` advisory lock exclusively;
-2. switch to `retainer_app` with `SET LOCAL ROLE`, set `app.workspace_id` and
-   `app.user_id` to that workspace and person;
-3. hard-delete their personal profile, its facts and sources, and its private
-   internal notes with their assertions and links, and private cached
-   idempotency responses;
-4. revoke API keys in that workspace whose `acts_for_user` is that person;
-5. write a `deletion_audit_log` row with counts only, no text.
+2. revoke API keys in that workspace whose `acts_for_user` is that person,
+   for good;
+3. disconnect their connections there.
 
-This runs in the `control` function, which already handles removals. The
-deleted facts are gone; there is no grace period in v1.
+This runs in the `control` function, which already handles removals. Their
+personal profile, its facts and private notes stay stored, private to them:
+nobody else can read them, and they see them again if they are added back.
+A stored response private to them can also replay then, until its key
+expires. While they are not a member, every request for their `me` is
+refused.
 
-A person can also clear their own memory: `forget` on `me` is a session-only
-REST operation used by "Clear all". It requires the owning person's current
-workspace access, without requiring workspace admin or the `write` scope.
-It deletes their profile, private facts, notes and cached responses in one
-transaction under the exclusive membership lock, but keeps their membership
-and agent keys. This is an explicit exception to the admin requirement for
-forgetting shared records. API keys and OAuth agents cannot clear memory,
-and MCP exposes no `forget` tool. Another person's profile cannot be named.
+A person removes their own facts one at a time. There is no "Clear all".
 
-Deleting a workspace deletes everything in it, profiles included, as today.
-
-`forget` on a shared record must also erase private derivatives of the
-sources it deletes. Before foreign keys can clear source IDs, delete private
-`fact_sources` rows citing those sources, including quotes; delete affected
-private facts left without a live source, and cached responses containing
-erased data. Facts with another live source retain only their surviving
-citations. The existing application query under the requester's RLS cannot
-perform this cleanup.
-
-This cleanup runs in one new `SECURITY DEFINER` function, the only exception
-this spec adds to ARCHITECTURE 7.2's list:
-
-- It takes the workspace and the shared records and events being erased,
-  never a user ID or a private row's ID.
-- It runs inside the `forget` transaction, under the privacy lock, as a
-  dedicated role with only the privileges the cleanup needs, a fixed
-  `search_path` and schema-qualified tables.
-- It returns nothing private: no text, IDs, owners or counts of private rows
-  reach the requester.
-
-Every other read and write stays under RLS.
-
-A personal fact that merely names an erased contact in its text and does
-not depend on an erased source stays, exactly as plain text in any other
-fact does today (ARCHITECTURE 2.1 erases by record, handle and source, not by
-text).
+Deleting a workspace deletes everything in it, profiles included, as today,
+and deleting a user row removes their personal memory everywhere.
 
 ### 4.7 Consolidator
 
@@ -300,9 +268,8 @@ One new screen, **Settings → Memory**, in plain words:
 
 - **About this workspace**: the workspace profile's facts, who wrote each and
   when, with "Remove" for people with `write`.
-- **About you**: the person's own facts in this workspace, with "Remove" and
-  "Clear all", and one line explaining that only they and their agents see
-  it, and that it is deleted if they leave the workspace.
+- **About you**: the person's own facts in this workspace, with "Remove",
+  and one line explaining that only they and their agents see it.
 
 People don't write facts here; agents do. The page is for reviewing and
 removing. Agent keys get the "This agent works for me" checkbox (4.3).
@@ -322,7 +289,7 @@ transaction the server writes the new fact and sets the old one's
 `superseded_by` to it. It also records a permanent `replaced_at` timestamp
 on the old fact, separate from `valid_to` (world time). Current-fact reads,
 search and consolidation exclude facts with `replaced_at` set; history
-shows them as superseded even if the replacement has been erased. The
+shows them as superseded even if the replacement has been deleted. The
 existing `ON DELETE SET NULL` foreign key may clear `superseded_by`, but
 must never clear `replaced_at` or restore the original to current memory.
 The consolidator's existing duplicate superseding does not set this marker:
@@ -355,14 +322,14 @@ inherited sources before locking records and re-check eligibility afterward.
 must match the old fact after the usual input trimming, and `source` and
 `quote` must be omitted (`422 invalid_move` otherwise). Copy all live shared
 event citations and their quotes, and preserve `valid_from` and `valid_to`.
-Retracting or erasing an inherited shared source affects the replacement
+Retracting an inherited shared source affects the replacement
 exactly as it would the original. For an internal-note source, create a
 destination-owned copy with the same content and occurrence time and the
 destination's privacy; do not leave a shared fact citing a private note or
 a note whose `about` link still belongs to the old record. A move from `me`
-to shared memory explicitly publishes that copy, which survives clearing
-the original personal memory. The new fact records the moving actor; the
-old fact retains its author and sources in history until erased.
+to shared memory explicitly publishes that copy, which survives removing
+the original personal fact. The new fact records the moving actor; the
+old fact retains its author and sources in history.
 
 **Correcting supplies new evidence.** On the same record, `source` and
 `quote` retain their normal meaning. Without `source`, the correction gets
@@ -391,7 +358,7 @@ The server instructions gain one paragraph, and `get_guide` gains a short
 | Passwords, tokens, health or other sensitive data        | Nowhere                                        |
 
 - **Never put customer knowledge in `me`.** Colleagues and their agents can't
-  see it, and it is deleted when the person leaves.
+  see it, and it stays with the person when they leave.
 - **Check before writing.** Read the profile first. Skip a fact that is
   already there; if what you learned changes one, pass its ID as
   `supersedes`.
@@ -417,30 +384,24 @@ The server instructions gain one paragraph, and `get_guide` gains a short
 - **Concurrency.** Removal racing `remember("me")`; two first writes to `me`
   both succeeding and creating one profile without a lock upgrade; removal
   racing a move from `me` or an idempotent replay.
-- **Removal.** After each of the three ways to leave, the profile, its facts,
-  sources, notes, private cached responses and keys are gone, and shared
-  events the facts cited are untouched. Session-only "Clear all" works for
-  viewers too, preserves keys and membership, and rejects API keys, OAuth
-  agents and requests targeting someone else's memory.
+- **Removal.** After each of the three ways to leave, keys that work for the
+  person stay revoked, their connections are disconnected, and requests for
+  their `me` are refused while they are not a member. The profile and its
+  facts stay stored, and the same person sees them again when added back.
 - **Retry isolation.** Two people using the same idempotency key and
   `remember("me", …)` input get independent results. Private-to-shared moves
-  also have private cached responses. Replays cannot return erased content
-  or bypass membership checks.
-- **Source erasure.** Forget a shared event cited by personal facts owned by
-  multiple people. Verify private quotes and orphaned facts are physically
-  gone, surviving multi-source facts retain only live citations, cached
-  responses are gone, and no private details or counts reach the requester.
-  Direct calls to the erasure function cannot cross workspaces or erase a
-  personal profile. A shared fact cannot cite even the caller's own private
+  also have private cached responses. Replays cannot bypass membership
+  checks.
+- **Citations.** A shared fact cannot cite even the caller's own private
   note or fact.
 - **Key mode.** `me` is `422 no_person`; `workspace` works.
 - **Supersedes.** Every row of the table in 4.9, including two concurrent
   writes superseding the same fact, and a move between two records racing a
-  merge of either one. Erasing a replacement never makes the old fact
+  merge of either one. Deleting a replacement never makes the old fact
   current again. Moves preserve shared citations, quotes and validity dates;
-  source retraction and erasure affect the replacement. Internal-note copies
-  have the destination's privacy and attachment; published copies survive
-  clearing personal memory. Changed-text or explicit-source moves fail.
+  source retraction affects the replacement. Internal-note copies have the
+  destination's privacy and attachment; published copies survive removing
+  the personal original. Changed-text or explicit-source moves fail.
 
 ## 7. Decided after review (November 8, 2026)
 
@@ -459,11 +420,12 @@ The server instructions gain one paragraph, and `get_guide` gains a short
 6. **"Clear all" is the person's, not their agent's** (4.6). It is a
    session-only REST call; no API key or OAuth agent can clear personal
    memory, and MCP has no `forget`. An agent that cannot remove one fact
-   should not be able to remove all of them.
+   should not be able to remove all of them. (Removed November 29, 2026,
+   with `forget`.)
 7. **A move keeps the text and the evidence** (4.9). Changing text and
    location takes two calls, correct then move, so a moved fact never loses
-   the sources that erasure depends on.
+   the sources that retraction depends on.
 8. **One `SECURITY DEFINER` function for erasure** (4.6). Forgetting a shared
    record must remove other people's private facts and quotes that rest on
    it, which no RLS-bound query can see. The function is narrow and returns
-   nothing private.
+   nothing private. (Removed November 29, 2026, with `forget`.)

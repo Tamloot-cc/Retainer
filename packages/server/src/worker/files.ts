@@ -1,5 +1,5 @@
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockPrivacyShared } from '../db/tx.js';
+import { inWorkspace } from '../db/tx.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { queueFileErasure } from '../files/erasure.js';
 
@@ -30,7 +30,6 @@ export class FileMaintenance {
     for (const { workspace_id: workspace } of due) {
       if (this.stopped || Date.now() >= deadline) break;
       await inWorkspace(this.sql, workspace, async (tx) => {
-        await lockPrivacyShared(tx, workspace);
         const expired = await tx<
           { id: string }[]
         >`select f.id from files f where f.storage_id=${this.storage.id} and f.state in ('pending','ready') and f.expires_at<=clock_timestamp()

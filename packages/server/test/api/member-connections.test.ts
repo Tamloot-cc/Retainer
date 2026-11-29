@@ -458,60 +458,6 @@ describe('member connection API, broker and execution with real Postgres', () =>
     expect((await t.request(`${h.base}/source-items`, { key: h.keys.dana })).status).toBe(404);
   });
 
-  it('erasure fences member content, clears source cursors and preserves peer credentials and durable work', async () => {
-    const h = await setup(),
-      a = await connecting(h, h.keys.dana, 'first'),
-      b = await connecting(h, h.keys.eli, 'second');
-    const first = await activate(h, a, 'first-account'),
-      second = await activate(h, b, 'second-account'),
-      r = await work(h, first);
-    const source = (await t.request(`${h.base}/source`, { key: r.token })).body.sourceAccountId;
-    const reserved = await t.request(`${h.base}/source-items`, {
-      key: r.token,
-      body: { sourceAccountId: source, externalId: 'forgotten-session' },
-    });
-    expect(reserved.status).toBe(201);
-    const item = reserved.body.sourceItemId;
-    const checkpoint = await t.request(`${h.base}/runtime/checkpoint`, {
-      key: r.token,
-      body: {
-        children: [{ functionId: syncId, input: { sourceItemId: item }, dedupeKey: 'prepare' }],
-      },
-    });
-    expect(checkpoint.status).toBe(200);
-    await h.queue.complete(r.run, { status: 'succeeded' });
-    const sync = await work(h, checkpoint.body.ids[0]);
-    expect(
-      (
-        await t.request(`${h.base}/source-items/${item}/prepare`, {
-          key: sync.token,
-          body: { participants: ['forget-member@fixture.test'] },
-        })
-      ).status,
-    ).toBe(200);
-    const person = await t.request('/v1/objects/person/records', {
-      key: h.keys.admin,
-      body: { values: { name: 'Forget member', emails: 'forget-member@fixture.test' } },
-    });
-    expect(person.status).toBe(201);
-    expect(
-      (await t.request(`/v1/records/${person.body.id}/forget`, { key: h.keys.admin, body: {} }))
-        .status,
-    ).toBe(200);
-    expect(
-      (await db.owner`select external_id,state from source_items where id=${item}`)[0],
-    ).toMatchObject({ external_id: null, state: 'erased' });
-    expect(await db.owner`select key from extension_kv where installation_id=${h.id}`).toHaveLength(
-      0,
-    );
-    expect((await t.request(`${h.base}/runtime/kv/cursor`, { key: sync.token })).status).toBe(409);
-    const peer = await work(h, second);
-    expect(
-      (await t.request(`${h.base}/runtime/secrets/apiKey`, { key: peer.token })).body.value,
-    ).toBe('second');
-    expect((await t.request(`${h.base}/source`, { key: peer.token })).status).toBe(200);
-  });
-
   it('reconnect fences the previous generation and refuses a different provider account', async () => {
     const h = await setup(),
       c = await connecting(h, h.keys.dana, 'old-key'),
@@ -874,7 +820,7 @@ describe('managed source tasks with real Postgres', () => {
       (await db.owner`select deleted_at from records where id=${row!.record_id}`)[0]!.deleted_at,
     ).not.toBeNull();
   });
-  it('detaches under the same locks before source retraction and erases derived task copies on forget', async () => {
+  it('detaches under the same locks before source retraction', async () => {
     const h = await taskFixture();
     await h.tasks([managedTask('one'), managedTask('two')]);
     const rows =
@@ -896,15 +842,6 @@ describe('managed source tasks with real Postgres', () => {
     const [binding] =
       await db.owner`select state from source_tasks where record_id=${rows[0]!.record_id}`;
     expect(binding!.state).toBe('detached');
-    expect(
-      (await t.request(`/v1/records/${h.event}/forget`, { key: h.keys.admin, body: {} })).status,
-    ).toBe(200);
-    expect(
-      await db.owner`select id from records where id=any(${rows.map((r) => r.record_id)}::uuid[])`,
-    ).toHaveLength(0);
-    expect(
-      await db.owner`select 1 from event_identity_tombstones where workspace_id=${h.workspace}`,
-    ).toHaveLength(3);
   });
 });
 
@@ -1048,20 +985,6 @@ describe('managed task schema and identity safety', () => {
     const [oldItem] =
       await db.owner`select task_write_revision from source_items where id=${h.item}`;
     expect(oldItem!.task_write_revision).toBe(3);
-  });
-  it('suppresses a forgotten task identity without erasing its meeting', async () => {
-    const h = await taskFixture();
-    await h.tasks([managedTask('forgotten')]);
-    const [task] = await db.owner`select record_id from source_tasks where item_id=${h.item}`;
-    expect(
-      (await t.request(`/v1/records/${task!.record_id}/forget`, { key: h.keys.admin, body: {} }))
-        .status,
-    ).toBe(200);
-    expect(await db.owner`select id from records where id=${h.event}`).toHaveLength(1);
-    expect(await db.owner`select id from source_tasks where item_id=${h.item}`).toHaveLength(0);
-    expect(
-      await db.owner`select 1 from event_identity_tombstones where workspace_id=${h.workspace}`,
-    ).toHaveLength(1);
   });
 });
 

@@ -583,45 +583,6 @@ describe('transactional change dispatch with real Postgres', () => {
       ).status,
     ).toBe(400);
   });
-  it('fences fetched content and clears runtime KV during erasure while retaining unrelated durable work', async () => {
-    const h = await setup(),
-      id = h.ids[0];
-    if (!id) throw new Error('installation missing');
-    const erased = await h.person('Erase'),
-      survivor = await h.person('Survive');
-    await h.queue.dispatchChanges(h.workspace.id, id);
-    const old = await h.claim(id, survivor),
-      erasedJob = await h.job(id, erased);
-    await h.queue.checkpoint(old.run, {
-      children: [],
-      kv: { key: 'operational-record-id', expectedRevision: null, value: { recordId: erased } },
-    });
-    expect(
-      (await h.app.request(`/v1/records/${erased}/forget`, { key: h.keys.admin, method: 'POST' }))
-        .status,
-    ).toBe(200);
-    expect(
-      (
-        await h.app.request(`/v1/records/${survivor}`, {
-          key: old.key,
-          method: 'PATCH',
-          body: { values: { jobTitle: 'Old fetched data' } },
-        })
-      ).status,
-    ).toBe(409);
-    const [redacted] =
-      await db.owner`select input,status from extension_jobs where id=${erasedJob.id}`;
-    expect(redacted).toEqual({ input: {}, status: 'cancelled' });
-    const [retained] =
-      await db.owner`select status,input from extension_jobs where id=${old.run.jobId}`;
-    expect(retained?.status).toBe('queued');
-    expect(retained?.input).toEqual(old.pending.input);
-    expect(await db.owner`select key from extension_kv where installation_id=${id}`).toHaveLength(
-      0,
-    );
-    const next = await h.queue.claim(h.workspace.id, old.run.jobId, 'fresh-worker');
-    expect(next).toBeTruthy();
-  });
   it('uses discovery-only permissions and performs competing maintenance passes without duplicate jobs', async () => {
     const h = await setup(),
       id = h.ids[0];
@@ -659,7 +620,7 @@ describe('transactional change dispatch with real Postgres', () => {
     ).toBe(true);
     expect((await h.queue.dispatchChanges(h.workspace.id, id)).queued).toBe(1);
   });
-  it('preserves accepted change metadata through feed retention and still erases the owned copy', async () => {
+  it('preserves accepted change metadata through feed retention', async () => {
     const h = await setup(),
       id = h.ids[0];
     if (!id) throw new Error('installation missing');
@@ -677,14 +638,26 @@ describe('transactional change dispatch with real Postgres', () => {
     const owned = await h.app.request(path, { key: active.key });
     expect(owned.status).toBe(200);
     expect(owned.body.recordId).toBe(person);
-    expect(
-      (await h.app.request(`/v1/records/${person}/forget`, { key: h.keys.admin, method: 'POST' }))
-        .status,
-    ).toBe(200);
-    const [erased] =
-      await db.owner`select change_snapshot,input,status from extension_jobs where id=${active.run.jobId}`;
-    expect(erased).toEqual({ change_snapshot: null, input: {}, status: 'cancelled' });
-    expect((await h.app.request(path, { key: active.key })).status).toBe(409);
+  });
+  it('still reads a leftover forget change from a queued change job whose record is gone', async () => {
+    const h = await setup(),
+      id = h.ids[0];
+    if (!id) throw new Error('installation missing');
+    const person = await h.person('Forgotten before the removal');
+    await h.queue.dispatchChanges(h.workspace.id, id);
+    const active = await h.claim(id, person);
+    // What `forget` left behind: the job's snapshot names `forget`, the record is hard-deleted.
+    await db.owner`update extension_jobs
+      set change_snapshot=jsonb_set(change_snapshot,'{operation}','"forget"')
+      where id=${active.run.jobId}`;
+    await db.owner`delete from records where id=${person}`;
+    // Pruned from the feed, so only the job's own snapshot can answer.
+    await db.owner`delete from record_changes where record_id=${person}`;
+    const owned = await h.app.request(`/v1/changes/${active.pending.input.changePosition}`, {
+      key: active.key,
+    });
+    expect(owned.status).toBe(200);
+    expect(owned.body).toMatchObject({ recordId: person, operation: 'forget' });
   });
   it('marks expired dispatch history for a rescan and prunes only bounded terminal diagnostics', async () => {
     const h = await setup(),

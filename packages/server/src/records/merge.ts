@@ -274,11 +274,7 @@ export async function mergeRecords(
     const value = combineMultiValues(field, before[field.key], merged.data[field.key]);
     if (!sameValue(value, survivor.data[field.key] ?? null)) combined.set(field, value);
   }
-  // B's handles were released above, but both records held them while
-  // live: they are not coming back, so they skip the suppression check.
-  if (combined.size > 0) {
-    await writeFields(tx, context, object, survivor, combined, { skipSuppressionCheck: true });
-  }
+  if (combined.size > 0) await writeFields(tx, context, object, survivor, combined);
   if (overrides.size > 0) await writeFields(tx, context, object, survivor, overrides);
 
   await tx`

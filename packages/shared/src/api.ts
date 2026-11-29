@@ -338,31 +338,6 @@ export type MergeSuggestionDecision = {
   id: string;
   status: 'dismissed';
 };
-/** `POST /v1/records/:id/forget` (2.1): counts only, never erased content. */
-export type ForgetResult = {
-  id: string;
-  forgotten: true;
-  storage?: { pending: number; deletionIds: string[] };
-  counts: {
-    records: number;
-    events: number;
-    facts: number;
-    assertions: number;
-    inboundRelations: number;
-    suppressedHandles: number;
-    /** Comments on the erased records, hard-deleted with them. */
-    comments: number;
-    files?: number;
-    sourceItems?: number;
-  };
-  /** Records whose values were recomputed after their claims or links were removed. */
-  recomputedRecordIds: string[];
-  /**
-   * Live rows that may still mention the person, found by name and handle
-   * search before deletion. Not a guarantee: a person reviews them.
-   */
-  reviewCandidates: { records: string[]; facts: string[]; events: string[] };
-};
 export type ReviewCollection = 'pendingAssertions' | 'unresolvedParticipants' | 'mergeSuggestions';
 export type ReviewQueue = {
   pendingAssertions: AssertionView[];

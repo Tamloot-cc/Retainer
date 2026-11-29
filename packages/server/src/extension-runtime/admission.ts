@@ -7,7 +7,7 @@ import { admitRoutine } from '../routine-runtime/admission.js';
 import { isPartialReleaseJob } from './lifecycle.js';
 import { lockExtension } from './locks.js';
 
-/** Called after schema (and privacy for CRM writes), before idempotency or record locks. */
+/** Called after the schema lock, before idempotency or record locks. */
 export async function admitRun(
   tx: Tx,
   workspace: string,
@@ -136,7 +136,7 @@ export async function admitRun(
   };
 }
 
-/** Caller already holds schema (and privacy for writes); revocation takes the same installation lock exclusively. */
+/** Caller already holds the schema lock; revocation takes the same installation lock exclusively. */
 export async function admitInstallation(
   tx: Tx,
   workspace: string,
@@ -204,7 +204,7 @@ export async function admitInstallation(
   };
 }
 
-/** Caller transaction admission, after its schema/privacy locks and before idempotency or file authorization. */
+/** Caller transaction admission, after its schema lock and before idempotency or file authorization. */
 export async function admitCaller(
   tx: Tx,
   caller: Caller,

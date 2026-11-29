@@ -5,7 +5,7 @@ import {
   type AgentTaskRequest,
   agentTaskRequestSchema,
 } from '@retainer/shared';
-import { jsonValue, lockPrivacyShared, type Tx } from '../db/tx.js';
+import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { JOB_TOKEN_PREFIX, mintToken } from './tokens.js';
 import { cancelTurn, GRACE_MS, TURN_MS } from './turns.js';
@@ -256,24 +256,17 @@ export function taskDeadline(task: Pick<TaskRow, 'expires_at'>, notAfter?: Date)
  * - An extension: the waiting invocation's job succeeds and one fenced
  *   child job is queued, which calls the function again with the answer.
  *
- * A task already ended, or whose caller no longer waits for it (erased,
- * cancelled, expired), changes nothing: its answer is dropped.
+ * A task already ended, or whose caller no longer waits for it (cancelled,
+ * expired), changes nothing: its answer is dropped.
  */
 export async function completeTask(tx: Tx, sessionId: string, result: TaskResult) {
-  // The privacy lock, shared, orders this with `forget`, which holds it
-  // exclusively: the answer lands either before forget erases routine
-  // content, or after, when its run no longer waits (§9.2).
-  const [owner] = await tx<{ workspace_id: string }[]>`
-    select workspace_id from agent_tasks where session_id = ${sessionId}`;
-  if (!owner) return false;
-  await lockPrivacyShared(tx, owner.workspace_id);
   const [task] = await tx<TaskRow[]>`
     select * from agent_tasks where session_id = ${sessionId} for update`;
   if (!task || !['staged', 'queued', 'running'].includes(task.state)) return false;
   const answer = result.status === 'completed' ? jsonValue(result.answer ?? null) : null;
   const code = result.status === 'failed' ? result.code : null;
   // The answer is kept only where a caller still waits for it: a run that
-  // was erased, cancelled or expired meanwhile drops it (§9.2).
+  // was cancelled or expired meanwhile drops it (§9.2).
   let delivered = false;
   if (task.caller_kind === 'routine' && task.routine_run_id && task.position !== null) {
     const stored = await tx`
@@ -343,7 +336,7 @@ export async function cancelTask(tx: Tx, sessionId: string, code = 'cancelled') 
   return ended.length > 0;
 }
 
-/** Cancels the tasks of routine runs that stopped waiting: cancelled, paused, erased or expired. */
+/** Cancels the tasks of routine runs that stopped waiting: cancelled, paused or expired. */
 export async function cancelRunTasks(tx: Tx, runIds: string[], code = 'cancelled') {
   if (runIds.length === 0) return;
   const tasks = await tx<{ session_id: string }[]>`

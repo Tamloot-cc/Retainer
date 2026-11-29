@@ -1,7 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { EVENT_QUERY_COLUMNS } from '@retainer/shared';
 import { z } from 'zod';
-import { fileErasureStatusInput } from '../../src/api/routes/files.js';
 import { createRecordInput, mergeSuggestionInput } from '../../src/api/routes/records.js';
 import { commentInputSchema } from '../../src/comments/service.js';
 import { createDashboardSchema, updateDashboardSchema } from '../../src/dashboards/service.js';
@@ -69,7 +68,6 @@ export const requestValidators = {
   'delete-event': deleteBindingsInput,
   'delete-record': deleteBindingsInput,
   'get-bulk-delete-impact': bulkDeleteImpactSchema,
-  'get-file-erasure-status': fileErasureStatusInput,
   'link-event': addLinksInputSchema.meta({
     anyOf: [
       { required: ['participants'], properties: { participants: { minItems: 1 } } },

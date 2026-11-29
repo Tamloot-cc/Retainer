@@ -78,54 +78,6 @@ test('dismisses a suggestion, and merges a duplicate found from the record', asy
   expect((await r.request(`/records/${away.id}`)).id).toBe(keep.id);
 });
 
-test('erases a person for a privacy request after typed confirmation', async ({
-  page,
-  retainer: r,
-}) => {
-  const person = (
-    await r.request('/objects/person/records', {
-      values: { name: 'Avi Erased', emails: 'avi@erased.test' },
-    })
-  ).record;
-  const event = await r.request('/events', {
-    type: 'conversation',
-    channel: 'zoom',
-    occurredAt: '2026-10-20T10:00:00Z',
-    title: 'Intro call',
-    participants: [{ recordId: person.id }],
-  });
-  await r.request(`/records/${person.id}/facts`, { text: 'Prefers email', source: event.id });
-  await signIn(page, r.url, r.keys.user);
-  await page.goto(`${r.url}/app/r/${person.id}`);
-  await page.getByRole('button', { name: 'Record actions' }).click();
-  await page.getByRole('menuitem', { name: 'Erase for privacy…' }).click();
-  const confirm = page.getByRole('dialog', { name: 'Erase Avi Erased permanently?' });
-  const erase = confirm.getByRole('button', { name: 'Erase permanently' });
-  await expect(erase).toBeDisabled();
-  await confirm.getByLabel('Confirmation').fill('Avi');
-  await expect(erase).toBeDisabled();
-  await confirm.getByLabel('Confirmation').fill('Avi Erased');
-  await erase.click();
-  await expect(
-    page.getByText(/Erased Avi Erased: 1 record, 1 event, 1 fact and \d+ values\./),
-  ).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
-  await expect(r.request(`/records/${person.id}`)).rejects.toThrow(/not_found/);
-  await expect(
-    r.request('/objects/person/records', { values: { name: 'Avi', emails: 'avi@erased.test' } }),
-  ).rejects.toThrow(/suppressed/);
-});
-
-test('offers erasing only to admin user keys', async ({ page, retainer: r }) => {
-  const person = (await r.request('/objects/person/records', { values: { name: 'Dana Levi' } }))
-    .record;
-  await signIn(page, r.url, r.keys.writer);
-  await page.goto(`${r.url}/app/r/${person.id}`);
-  await page.getByRole('button', { name: 'Record actions' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Delete…' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Erase for privacy…' })).not.toBeVisible();
-});
-
 for (const width of [1440, 390]) {
   test(`long duplicate task titles wrap in cards and comparisons at ${width}px`, async ({
     page,

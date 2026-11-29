@@ -1,20 +1,12 @@
-import type { Actor } from '@retainer/shared';
 import { RUNTIME_ROLE } from '../db/client.js';
-import {
-  lockMemberExclusive,
-  lockPrivacyShared,
-  lockSchemaShared,
-  setScope,
-  type Tx,
-} from '../db/tx.js';
+import { lockMemberExclusive, lockSchemaShared, setScope, type Tx } from '../db/tx.js';
 import { disconnectMemberConnections } from '../extension-runtime/connections.js';
-import { deletePersonalMemory } from '../privacy/personal.js';
 
 /** A person and a workspace they may have lost access to. */
 export type Membership = { workspaceId: string; userId: string };
 
 /**
- * Ends personal memory where people stopped being members (personal memory
+ * Ends a person's access where they stopped being members (personal memory
  * spec 4.6, M8). Call it last in the transaction that removed them, after
  * every membership change: being removed from the workspace or from the
  * organization, a lower organization role, or the workspace moving to
@@ -22,12 +14,13 @@ export type Membership = { workspaceId: string; userId: string };
  * the workspace are ended: for each, in one transaction with the change,
  *
  * 1. their membership lock is taken exclusively, after the workspace's
- *    privacy lock in shared mode, the order every write takes them in;
- * 2. API keys there that work for them are revoked;
+ *    schema lock in shared mode, the order every write takes them in;
+ * 2. API keys there that work for them are revoked for good;
  * 3. the transaction switches to the runtime role, sets the workspace and
- *    the person, and deletes their profile, its facts and sources, their
- *    private internal notes and private stored responses;
- * 4. an audit row records counts only.
+ *    the person, and disconnects their connections there.
+ *
+ * Their personal memory stays stored and private to them. They see it again
+ * if they are added back; deleting the workspace or their account removes it.
  *
  * `tx` runs as the control role (or as the operator's owner role), which
  * can read memberships and revoke keys but cannot see records. Switching to
@@ -36,7 +29,6 @@ export type Membership = { workspaceId: string; userId: string };
 export async function endLostMemberships(
   tx: Tx,
   candidates: readonly Membership[],
-  actor: Pick<Actor, 'type' | 'id'>,
 ): Promise<number> {
   if (candidates.length === 0) return 0;
   const lost = await tx<Membership[]>`
@@ -55,7 +47,6 @@ export async function endLostMemberships(
   if (lost.length === 0) return 0;
 
   for (const { workspaceId, userId } of lost) {
-    await lockPrivacyShared(tx, workspaceId);
     await lockSchemaShared(tx, workspaceId);
     await lockMemberExclusive(tx, workspaceId, userId);
     await tx`
@@ -67,7 +58,6 @@ export async function endLostMemberships(
   for (const { workspaceId, userId } of lost) {
     await setScope(tx, workspaceId, userId);
     await disconnectMemberConnections(tx, workspaceId, userId);
-    await deletePersonalMemory(tx, workspaceId, userId, actor);
   }
   return lost.length;
 }

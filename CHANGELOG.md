@@ -4,6 +4,24 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
+## Unreleased
+
+### Removed
+
+- **`forget`, the hard delete for privacy requests.** `POST /v1/records/:id/forget`,
+  the web app's "Erase for privacy…" action and `RetainerClient.forget()`
+  are gone, together with the suppression list, event identity tombstones
+  and the `RETAINER_SUPPRESSION_KEY` and `RETAINER_SUPPRESSION_PREVIOUS_KEYS`
+  settings, which are now ignored. Deleting a record hides it; deleting the
+  workspace removes everything. Any email or phone can be written again,
+  and `409 suppressed` no longer occurs.
+- `POST /v1/files/erasure-status` and `RetainerClient.fileErasureStatus()`.
+- **"Clear all" for personal memory**, `POST /v1/records/me/forget` and
+  `RetainerClient.clearMyMemory()`. A person removes their own facts one at
+  a time. Leaving a workspace no longer deletes the person's personal
+  memory there: it stays private to them and comes back if they are added
+  back. See `docs/specs/remove-forget.md`.
+
 ## 0.1.1
 
 ### Workspace agent and dashboards

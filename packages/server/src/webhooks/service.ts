@@ -9,7 +9,7 @@ import {
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockForWrite, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitRun } from '../extension-runtime/admission.js';
 import { releaseAvailability } from '../extension-runtime/availability.js';
@@ -362,7 +362,7 @@ export class Webhooks {
     externalId: string,
     digest: string,
   ) {
-    await lockForWrite(tx, candidate.workspace_id);
+    await lockSchemaShared(tx, candidate.workspace_id);
     await lockExtension(tx, candidate.workspace_id, candidate.registration_id, true);
     await lockQueue(tx, candidate.workspace_id, candidate.installation_id);
     const [binding] = await tx<

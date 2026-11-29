@@ -87,8 +87,7 @@ export async function setupGmailEvidence(db: TestDatabase) {
       app.sql,
       caller,
       (tx, context) => appendGmailMessage(tx, context, binding, input),
-      { schema: 'exclusive' },
-      { asPerson: false },
+      { schema: 'exclusive', asPerson: false },
     );
   }
   return { app, ws, keys, mailbox, person, save, planFor };

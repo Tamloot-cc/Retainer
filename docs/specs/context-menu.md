@@ -31,7 +31,7 @@ Today the same actions are written out in several places:
 
 | Where                                      | Actions                           | Code                                   |
 | ------------------------------------------ | --------------------------------- | -------------------------------------- |
-| Record "…" menu (sheet and record page)    | Merge a duplicate, Delete, Erase  | `routes/records/record-actions.tsx`    |
+| Record "…" menu (sheet and record page)    | Merge a duplicate, Delete         | `routes/records/record-actions.tsx`    |
 | Bar for selected rows                      | Merge (exactly 2), Delete         | `routes/views/objects.tsx`             |
 | Routine buttons on a record                | One per approved `manual` routine | `routes/routines/record-buttons.tsx`   |
 | Extension buttons on a record (Enrich now) | One per installed record button   | `routes/extensions/record-buttons.tsx` |
@@ -62,7 +62,7 @@ The hook checks permissions (`canMutate`, `admin`), the record class (an
 event can't be merged) and the count (merge needs exactly two) in one place.
 The "…" menu, the bar for selected rows and the right-click menu all render
 what it returns, each the groups it shows (§4). The dialogs (merge, delete,
-bulk delete, erase, field history) keep their code. An action only opens
+bulk delete, field history) keep their code. An action only opens
 them.
 
 A menu closes as soon as an item is picked, and its target with it, so
@@ -72,7 +72,7 @@ and the extension runs started from a menu. An extension button watches
 its run until it ends and then reports how it went
 (`extensions/record-buttons.tsx`); the host does the same for a run started
 from a menu, so the report still comes after the menu has gone. Reports go
-to the shell (`useReport`), as a deletion's does. After a delete, erase or
+to the shell (`useReport`), as a deletion's does. After a delete or
 merge, the host tells its surface which records are gone, so a list drops
 them from its selection and closes the sheet if it showed one.
 
@@ -119,7 +119,7 @@ Groups, separated by a line, in this order:
 2. **Open:** Open, Open in new tab, Copy link.
 3. **Run:** the record's routine buttons, then its extension buttons.
 4. **Change:** Merge a duplicate… / Merge….
-5. **Danger:** Delete…, Erase for privacy….
+5. **Danger:** Delete….
 
 An empty group is left out, with its line.
 
@@ -127,7 +127,7 @@ An empty group is left out, with its line.
 
 | Target                   | Actions                                                                                                                         |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| One record               | Open, Open in new tab, Copy link; routine buttons; extension buttons; Merge a duplicate…; Delete…; Erase for privacy… (`admin`) |
+| One record               | Open, Open in new tab, Copy link; routine buttons; extension buttons; Merge a duplicate…; Delete…                               |
 | One event                | As one record, without Merge a duplicate… (events can't be merged, as today)                                                    |
 | Several selected records | Run a routine on these N (one item per routine button); Merge… (exactly 2, not events); Delete N…                               |
 | The "…" menu             | Change and Danger, as today                                                                                                     |

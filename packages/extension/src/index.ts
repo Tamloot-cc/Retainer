@@ -1438,7 +1438,6 @@ export type SourceTaskBatchResult = {
   removed: number;
   detached: number;
   unchanged: number;
-  erased: number;
   hasMore: boolean;
   checkpoint: number;
   bindingStatus: 'ok' | 'degraded';

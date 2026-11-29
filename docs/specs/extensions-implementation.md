@@ -10,6 +10,11 @@ private cloud repository. The default catalog remains empty. This Lambda change
 is committed locally, without a push, PR, merge or AWS deployment. Hosted and
 real-provider acceptance remain outstanding.
 
+`forget` was removed on 2026-11-29 ([remove-forget.md](remove-forget.md)):
+source erasure, source suppression, the privacy lock and the erasure of
+extension state described below are gone. The sections that record test
+evidence keep them as history.
+
 Latest Lambda regression: 1,639 automated tests (1,246 server tests) pass against
 real Postgres. Workspace build/type/lint/layer checks pass; lint retains existing
 unrelated warnings. Fresh Node 24 images pass Docker isolation, no-network signature
@@ -224,13 +229,8 @@ moves are immutable. The UI explains current/superseded evidence and links prior
 revisions. Metadata is joined into the existing event hydration query, preserving
 the bounded-query regression contract.
 
-Source erasure expands every affected revision and staged participant, including
-pending files before any event exists. It clears provider identity/digests,
-receipts, staged ownership and installation KV, retains keyed suppression through
-reinstall/key rotation, and fences in-memory fetches through a generation change.
-Affected jobs are redacted/cancelled; unrelated durable jobs are retained and can
-resume under the new generation. Backfill date bounds must therefore live in
-durable operational job input rather than resettable cursor KV.
+Backfill date bounds live in durable operational job input rather than
+resettable cursor KV.
 
 Evidence includes real-Postgres competing revisions, duplicate delivery, erasure
 versus import, pending uploads, scope/item isolation, participant policies,
@@ -255,7 +255,7 @@ permanent UUID/key watches, durable dispatcher checkpoints, minimal retained
 trigger metadata, server-propagated cause chains and a depth limit. Record writes,
 schema-driven value/visibility changes, merges, review, event links/retraction,
 event-type moves (old-type tombstone plus new-type creation),
-source supersession and forget publish at the terminal transaction boundary.
+and source supersession publish at the terminal transaction boundary.
 A workspace counter is held until commit; no record lock follows publication.
 Personal memory is excluded, and reads authorize current minimal references.
 
@@ -266,10 +266,7 @@ restarting. A direct self-write is skipped and counted quietly; a cross-app
 cycle/depth breach reports `trigger_cycle_blocked`. Queue capacity rolls back
 both jobs and the dispatcher checkpoint.
 
-Forget fences every running installation, clears operational KV, scrubs queued
-and historical references (including retained trigger copies), and restarts
-unrelated durable work under a new fence. Source-bound installations additionally
-advance their identity generation. Maintenance expires abandoned jobs visibly,
+Maintenance expires abandoned jobs visibly,
 prunes terminal runs and only the expired feed prefix, and exposes identifiers
 only to the narrow cross-workspace discovery role. Worker and dedicated Lambda
 entry points share the same maintenance implementation; hosted scheduling remains
@@ -352,10 +349,9 @@ Ingress preserves exact raw bytes, excludes browser/Retainer credentials, limits
 body/header sizes, counts requests in Postgres before verification, and enforces
 the verifier deadline outside a database transaction. Broker admission reads one
 candidate secret. Receipt, local source reservation and job enqueue then commit
-in one privacy/schema/installation/queue transaction, rechecking live generation.
+in one schema/installation/queue transaction, rechecking live generation.
 Duplicates create no extra job; conflicting authenticated bodies are refused.
-Failure to persist returns 503. Forgotten source receipts are erased, in-flight
-verifications are fenced, and permanent source suppression refuses replays.
+Failure to persist returns 503.
 
 Source sync jobs receive only a local item ID. A dedicated extension-service
 configuration owns the verifier bearer; metadata-only services need no such
@@ -391,10 +387,9 @@ normal assertions preserve human precedence. Atomic recomputation can lower a
 value after unlink or withdraw it when no current conversation remains. It
 respects current source revision visibility and existing rollup configuration.
 
-Normalized assertion-support edges let privacy delete rolled-up claims when the
-intermediate record is forgotten while the event survives. The erasure transaction
-recomputes affected fields before support FK cascades. Scans use fixed upper IDs,
-20-record pages, operational-only erasable KV and empty durable child inputs.
+Normalized assertion-support edges record the supporting event and, for a
+rollup, its intermediate record. Scans use fixed upper IDs, 20-record pages,
+operational-only KV and empty durable child inputs.
 Change handlers repair affected contacts immediately; a coalesced schedule resumes
 or restarts scans for recovery and other relation paths. Old failed jobs remain
 visible. No models or provider calls are involved.
@@ -440,8 +435,8 @@ commits. No live provider credentials were used.
 ## Provider-page and transcript prerequisites
 
 Managed source runs can read their current binding and batch-reserve up to 30
-provider identities with ordered, explicit erased/deleted outcomes. Competing
-pages use sorted locks, while privacy fences the whole operation. Source-event
+provider identities with ordered, explicit deleted outcomes. Competing
+pages use sorted locks. Source-event
 fields accept stable universal UUIDs as well as permanent keys, reject alias
 collisions, and canonicalize both to the same stored identity. Replaying current
 immutable evidence can recover transient source availability; historical receipts
@@ -477,7 +472,7 @@ has been used and the default catalog remains empty.
 Managed providers can pin scan functions, begin/resume fixed-bound enumerations,
 and atomically complete them in the final children/KV checkpoint. The new RLS
 state contains operation clocks and bounds only; provider cursors and content
-stay in erasable KV. Same-ID bounds changes, competing active scans, unrelated
+stay in KV. Same-ID bounds changes, competing active scans, unrelated
 functions, old leases and other installations cannot advance success. Reconnect,
 account replacement, disconnect and settings changes reset the watermark;
 ordinary disable/enable preserves it. Settings changes now cancel queued/running
@@ -514,7 +509,7 @@ Production artifact generation emits an opt-in Granola bundle; the default catal
 remains empty. No live Granola account or AWS deployment has been used.
 
 Webhook reuse is bound to the same provider-credential and signing-secret
-revisions in erasable operational KV. A rotated API key proves workspace scope
+revisions in operational KV. A rotated API key proves workspace scope
 again by creating the endpoint; listing an old workspace endpoint as a personal
 admin is not proof that the new key is workspace-scoped.
 

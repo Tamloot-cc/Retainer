@@ -384,7 +384,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <span class="zl">Inside Retainer's server · one process, one database</span>
         <div class="box core">
           <b>The core</b>
-          <small>Records, events, search, merge, forget, the REST API and the MCP server. Always there. Never calls a model.</small>
+          <small>Records, events, search, merge, the REST API and the MCP server. Always there. Never calls a model.</small>
           <div class="row"><span class="pill">Views</span><span class="pill">Routines</span><span class="pill">Dashboards</span></div>
         </div>
         <div class="box mod" style="background:var(--surface)">
@@ -476,7 +476,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <text x="430" y="162" text-anchor="middle" class="small">is allowed to do</text>
         <rect x="30" y="222" width="520" height="84" rx="10" class="b-core"/>
         <text x="290" y="250" text-anchor="middle" class="coreink">Core and its database</text>
-        <text x="290" y="272" text-anchor="middle" class="small">records, events, files · search · merge · forget</text>
+        <text x="290" y="272" text-anchor="middle" class="small">records, events, files · search · merge · delete</text>
         <text x="290" y="290" text-anchor="middle" class="small">never calls a model</text>
         <line x1="150" y1="182" x2="150" y2="220" class="arrow-mod" marker-end="url(#avm)"/>
         <text x="160" y="206" class="small" style="fill:var(--mod-ink)">direct, same transaction</text>
@@ -576,7 +576,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
       <div class="panel core">
         <h3>Knowledge goes in records <span class="tag core">core</span></h3>
         <p class="sub">What a module learns about a person, a company or a meeting is written as records, events and facts, through the core write path.</p>
-        <div class="chiplist core"><span>search</span><span><code>get_context</code></span><span>merge</span><span><code>forget</code></span><span>change feed</span><span>Routines</span></div>
+        <div class="chiplist core"><span>search</span><span><code>get_context</code></span><span>merge</span><span>delete</span><span>change feed</span><span>Routines</span></div>
         <p class="sub">All of these work with no module code, and the knowledge stays if the module is removed.</p>
       </div>
       <div class="panel mod">
@@ -668,7 +668,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <ul>
           <li>The transcript is the event's full text</li>
           <li>Notes and facts are written on the event and the people</li>
-          <li>Search, the agent and forget work on it as usual</li>
+          <li>Search, the agent and merge work on it as usual</li>
         </ul>
         <p class="why">Knowledge goes in records, so nothing new is needed here.</p>
       </div>
@@ -779,7 +779,7 @@ data-tools.ts  tool descriptions</code></pre>
 
         <rect x="10" y="340" width="940" height="80" rx="12" class="z-core"/>
         <text x="24" y="362" class="zlabel">CORE · admin, features, core layers</text>
-        <text x="480" y="386" text-anchor="middle">Records, events, facts · write path and assertions · schema engine · search · merge · forget · change feed</text>
+        <text x="480" y="386" text-anchor="middle">Records, events, facts · write path and assertions · schema engine · search · merge · delete · change feed</text>
         <text x="480" y="406" text-anchor="middle" class="small">Never imports a module, and no core table points at a module table</text>
 
         <line x1="192" y1="71" x2="288" y2="120" class="arrow" marker-end="url(#a1)"/>
@@ -846,7 +846,7 @@ data-tools.ts  tool descriptions</code></pre>
 
         <rect x="20" y="250" width="920" height="70" rx="12" class="z-core"/>
         <text x="34" y="272" class="zlabel">CORE, BELOW THE MODULES LAYER</text>
-        <text x="34" y="296">Agent session code pins tools and writes the chat context; later, <tspan class="mono">forget</tspan> and merge run hooks.</text>
+        <text x="34" y="296">Agent session code pins tools and writes the chat context; later, merge runs hooks.</text>
         <text x="34" y="312" class="small">It can't import the registry. It receives plain functions through options it already takes: RetainerToolHost, WriteContext.</text>
         <path d="M740,226 L740,248" class="arrow-sw" marker-end="url(#a4s)"/>
         <text x="750" y="242" class="small">plain functions</text>
@@ -1092,7 +1092,7 @@ data-tools.ts  tool descriptions</code></pre>
       </div>
       <div class="panel">
         <h3>Built later, by the module that needs it</h3>
-        <div class="chiplist"><span style="border-style:dashed">Record page panel <small>· Reminders, Recording</small></span><span style="border-style:dashed">Background jobs <small>· CSV import</small></span><span style="border-style:dashed">On merge <small>· Reminders</small></span><span style="border-style:dashed">On forget</span><span style="border-style:dashed">Member left <small>· Reminders</small></span><span style="border-style:dashed">Record summary</span><span style="border-style:dashed">Settings section</span><span style="border-style:dashed">Tools for Routines</span><span style="border-style:dashed">Sidebar count <small>· Notifications</small></span><span style="border-style:dashed">Agent task <small>· a module that needs AI</small></span></div>
+        <div class="chiplist"><span style="border-style:dashed">Record page panel <small>· Reminders, Recording</small></span><span style="border-style:dashed">Background jobs <small>· CSV import</small></span><span style="border-style:dashed">On merge <small>· Reminders</small></span><span style="border-style:dashed">Member left <small>· Reminders</small></span><span style="border-style:dashed">Record summary</span><span style="border-style:dashed">Settings section</span><span style="border-style:dashed">Tools for Routines</span><span style="border-style:dashed">Sidebar count <small>· Notifications</small></span><span style="border-style:dashed">Agent task <small>· a module that needs AI</small></span></div>
         <p class="sub">Each one is added in its own reviewed PR, and goes away again with the last module that uses it.</p>
       </div>
     </div>

@@ -406,7 +406,7 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   }, [writable, selectedIds, shownIds, selectRows]);
 
   const openRow = useCallback((id: string) => void setSearch({ record: id }), [setSearch]);
-  // Deleted or erased from a menu or the bar: unselect them, and close the sheet on one.
+  // Deleted from a menu or the bar: unselect them, and close the sheet on one.
   const onGone = useCallback(
     (ids: string[]) => {
       selectRows(selectedIds.filter((id) => !ids.includes(id)));

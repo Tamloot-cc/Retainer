@@ -124,9 +124,8 @@ messages. A new reply should leave citations to earlier messages intact.
 - Reuse the Conversation schema, workspace access checks, connection admission
   and evidence lifecycle. Store body text separately from the event summary so
   aggregate length does not truncate earlier text. Return message evidence to
-  authorized record and agent readers. Record removal must suppress reimport.
-  Privacy erasure must cover message bodies, retained mailbox provenance and
-  staged identity data, including evidence reachable through former thread IDs.
+  authorized record and agent readers. Record removal must not be undone by
+  reimport.
 
 Gmail uses the managed source account, reservations and runtime queue.
 The append transaction rechecks the connection fence, message preparation,
@@ -158,8 +157,8 @@ as refreshable; a revoked grant stops imports and shows **Needs reconnect**.
 
 Disconnecting stops future imports from that mailbox, including queued work.
 The existing connection fence must drain or refuse in-flight writes.
-Previously imported messages remain subject to Retainer's record removal and
-privacy erasure controls. Explain this before connection and disconnection.
+Previously imported messages remain subject to Retainer's record removal
+controls. Explain this before connection and disconnection.
 Disconnect disables the Retainer binding and removes the dedicated Nango
 connection. Google-wide revocation can affect other connections to the same
 OAuth client, so it is not a per-workspace cleanup step.

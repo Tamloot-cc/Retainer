@@ -9,7 +9,7 @@ docker compose -f docker/compose.yml exec -T postgres \
   pg_dump -U retainer -d retainer -Fc > retainer-backup.dump
 ```
 
-Adjust the service, role, and database names for your configuration. Keep the dump and the instance configuration in protected storage. If you use file storage, back up its byte volume or bucket as well. Preserve the configured secrets used for authentication, stored data, and privacy erasure.
+Adjust the service, role, and database names for your configuration. Keep the dump and the instance configuration in protected storage. If you use file storage, back up its byte volume or bucket as well. Preserve the configured secrets used for authentication and stored data.
 
 Test restoration into a separate instance before relying on the backup. Verify that records, file downloads when configured, and a new authenticated request work there.
 

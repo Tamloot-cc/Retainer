@@ -196,7 +196,7 @@ describe('SDK against the server', () => {
     });
   });
 
-  it('merges suggested duplicates, dismisses a suggestion and forgets a person', async () => {
+  it('merges suggested duplicates and dismisses a suggestion', async () => {
     const a = await agent.createRecord('person', {
       values: { name: 'Yael Mizrahi', emails: 'yael@one.test' },
     });
@@ -221,10 +221,6 @@ describe('SDK against the server', () => {
     expect(merged).toMatchObject({ id: a.id, mergedId: b.id, merged: true });
     expect(await user.mergeRecords(a.id, { recordId: b.id }, 'sdk-merge-1')).toEqual(merged);
     expect((await user.record(b.id)).id).toBe(a.id);
-
-    const forgotten = await admin.forget(c.id);
-    expect(forgotten).toMatchObject({ id: c.id, forgotten: true, counts: { records: 1 } });
-    await expect(user.record(c.id)).rejects.toMatchObject({ status: 404 });
   });
 
   it('reads and writes comments', async () => {
@@ -249,7 +245,12 @@ describe('SDK against the server', () => {
     const person = await agent.createRecord('person', {
       values: { name: 'Omer Bar', emails: 'omer@acme.test' },
     });
-    const refused = await agent.forget(person.id).catch((error: unknown) => error);
+    const other = await agent.createRecord('person', {
+      values: { name: 'Omer Bar-Lev', emails: 'omer@bar.test' },
+    });
+    const refused = await agent
+      .mergeRecords(person.id, { recordId: other.id })
+      .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(RetainerApiError);
     expect(refused).toMatchObject({ status: 403 });
     await expect(agent.search({ query: '' })).rejects.toMatchObject({

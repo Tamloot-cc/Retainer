@@ -292,7 +292,7 @@ effects while Booking continues to treat the reservation as confirmed.
   `person`. Only the owning installation may merge or delete a record whose
   unique field is installation-owned. A merge could otherwise make two
   bookings resolve to one summary, and a person's delete would strand the
-  projection. Admin `forget` still works. This amends `ARCHITECTURE.md` and
+  projection. This amends `ARCHITECTURE.md` and
   `extensions.md` when built.
 - **Person link.** Booking never writes `person` and stores no Person ID.
   A Retainer user links, corrects or clears it on the summary. Booking does
@@ -303,7 +303,7 @@ effects while Booking continues to treat the reservation as confirmed.
   Other guest details stay in Booking. Staff delete a booking with
   `deleteBooking`. Its `deleted` event soft-deletes the summary through the
   CRM job, after any write still in flight, and stays pending while
-  disconnected. Hard erasure in Retainer is an admin running `forget`. On
+  disconnected. Retainer has no hard delete in v1. On
   credential revocation, halt CRM work, flag the disconnect, and keep
   existing bookings manageable in Booking. The Booking owner can pause
   public links separately. Resume projection only after a verified

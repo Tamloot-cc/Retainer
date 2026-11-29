@@ -3,6 +3,9 @@
 Status: **implemented** in PR #26, November 5, 2026. Written November 4, 2026.
 **Amended** by the [conversations and Activity spec](conversations-and-activity.md)
 and the [comments spec](comments.md). Section 10 lists what stays deferred.
+`forget` and its erasure rules were removed on November 29, 2026
+([remove-forget.md](remove-forget.md)); the test plan in section 12 keeps
+them as history.
 
 This is the consolidated spec for event types, record history and the
 priorities identified by the
@@ -206,8 +209,6 @@ every deal that lists it. Revisit only with a concrete need and a guarded
 semantics, such as cascading when the last member goes. Single-record fields
 keep `cascade`, including multi-target ones. Merges redirect targets and
 deduplicate membership without merging event records.
-Hard erasure removes a forgotten target from every historical collection
-assertion as well as from live edges, so recomputation cannot restore it.
 
 Add typed collection filters `containsAny`, `containsAll` and `isEmpty`.
 Reject ordering comparisons on collection values and direct sorting by the
@@ -302,8 +303,7 @@ Core text is supplied only through top-level title/summary, not duplicated in
   values. Mark them `is_initial`. They cite the event itself as source, and
   their `observed_at` is the event's `occurred_at`. Retries compare against
   these rows, rather than current winning fields, so later edits do not break
-  retries. No separate payload copy is stored, so erasure has one place to
-  clean. A retry that names a field deleted since logging is a validation
+  retries. No separate payload copy is stored. A retry that names a field deleted since logging is a validation
   error, as for any write. A field added since logging is compared as absent
   from the original, so a retry supplying it conflicts.
 - Before comparing relation values on a retry, resolve merged record IDs to
@@ -382,29 +382,10 @@ hides facts with no remaining live source. Preserve current permissions and
 return the retraction counts. Deleting an event object type must apply this
 same retraction lifecycle to its records atomically; it cannot bypass it.
 
-`forget` retains the current participant-versus-about policy, including
-keeping events only about the forgotten record. Apply erasure to event fields,
-links, initial assertions and collection assertions. When erasure removes an
-event's initial values, remove its raw identity and keep a suppression
-tombstone only when it had an external ID. Raw `channel` and `external_id`
-are caller-controlled strings and may contain identifying information; they
-are not content-free.
-
-The tombstone stores the workspace and a keyed HMAC of an unambiguous encoding
-of `(workspace_id, channel, external_id)`, with a domain separator specific to
-event identity suppression. Use the existing suppression-key facility, not
-an unkeyed hash. Store no raw channel, external ID, event text or original
-record ID in the tombstone. This digest is a retained suppression token,
-not a claim that the identity has been anonymized.
-
-Logging checks the digest before creating an event or adding retry links and
-returns `event_retracted` on a match. Check/reservation and erasure must
-serialize on the same identity so concurrent logging cannot recreate the
-erased event. Without external ID there is no identity tombstone or identity
-deduplication guarantee. Key rotation must preserve matching against existing
-tombstones; key management must not silently clear suppression.
-Never use deduplication storage as a second copy of erased data. Port the
-existing privacy tests and extend them for suppression.
+The `forget` hard delete and its event identity tombstones that this
+section specified were removed on November 29, 2026
+([remove-forget.md](remove-forget.md)). A deleted event's identity is
+refused with `event_retracted` while the deleted event exists.
 
 ## 7. Event retrieval and rollups
 

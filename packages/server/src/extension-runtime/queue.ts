@@ -21,7 +21,7 @@ import {
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { overtaken, retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockPrivacyShared, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { getSchema } from '../schema/compiled.js';
@@ -698,7 +698,6 @@ export class ExtensionQueue {
     let admittedGeneration: number | undefined;
     try {
       return await inWorkspace(this.sql, workspace, async (tx) => {
-        await lockPrivacyShared(tx, workspace);
         await lockSchemaShared(tx, workspace);
         const installation = await this.installation(tx, workspace, id);
         admittedGeneration = installation.generation;
@@ -1032,7 +1031,7 @@ export class ExtensionQueue {
       where installation_id=${id} and release_digest=${digest} and generation=${installation.generation}
       and trigger_kind='configure' and status in ('queued','running') order by id desc limit 1`;
     if (pending) {
-      // Erasure may have cleared a slot while leaving durable work queued.
+      // The slot may be gone while durable work stays queued.
       // Only an explicit new request restores it; never create competing work.
       await tx`insert into extension_suggestions(workspace_id,installation_id,release_digest,job_id,reason)
         values(${workspace},${id},${digest},${pending.id},${String((input as { reason: string }).reason)})

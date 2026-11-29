@@ -13,12 +13,11 @@ import {
   MoreHorizontal,
   PanelRightOpen,
   Play,
-  ShieldX,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { Fragment, type ReactNode, useCallback, useMemo, useState } from 'react';
-import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { canMutate, useWorkspace } from '../../api/client.js';
 import {
   Button,
   copyText,
@@ -39,13 +38,7 @@ import {
 import { useRoutineButtons, useRunRoutineButton } from '../routines/record-buttons.js';
 import { objectByName, recordTitle, useReport } from '../state.js';
 import { MergeDialog, MergePicker } from './merge.js';
-import {
-  BulkDeleteDialog,
-  DeleteDialog,
-  dropRecords,
-  ForgetDialog,
-  plural,
-} from './record-actions.js';
+import { BulkDeleteDialog, DeleteDialog, dropRecords, plural } from './record-actions.js';
 import { FieldHistoryDialog } from './record-view.js';
 
 // One list of the actions on records (context-menu spec §2): the record's
@@ -78,7 +71,6 @@ type HostDialog =
   | { kind: 'merge'; ids: [string, string] }
   | { kind: 'delete'; record: PresentedRecord; isEvent: boolean }
   | { kind: 'bulkDelete'; ids: string[]; noun: [string, string] }
-  | { kind: 'forget'; record: PresentedRecord }
   | { kind: 'history'; recordId: string; field: FieldView };
 
 /** What outlives a menu: its dialogs and the runs it started (spec §2). */
@@ -93,7 +85,6 @@ export type ActionHost = {
 /** What the actions depend on besides the target: who is asking, and the buttons. */
 export type ActionContext = {
   canWrite: boolean;
-  canErase: boolean;
   routineButtons: RoutineButton[];
   extensionButtons: ExtensionRecordButton[];
   /** A record's page: its full address. */
@@ -227,15 +218,6 @@ export function recordActions(
         ? host.open({ kind: 'delete', record: one, isEvent })
         : host.open({ kind: 'bulkDelete', ids, noun: nouns(object) }),
   });
-  if (one && context.canErase)
-    actions.push({
-      id: 'erase',
-      label: 'Erase for privacy…',
-      icon: ShieldX,
-      group: 'danger',
-      destructive: true,
-      run: () => host.open({ kind: 'forget', record: one }),
-    });
   return actions;
 }
 
@@ -251,7 +233,6 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
     if (!target) return [];
     return recordActions(target, host, {
       canWrite: canMutate(session),
-      canErase: canMutate(session, 'admin'),
       routineButtons,
       extensionButtons,
       pageAddress: (record, isEvent) => {
@@ -291,7 +272,7 @@ export function RecordActionItems({ actions }: { actions: RecordAction[] }) {
 /**
  * Holds what record actions open, so it stays after the menu closes: the
  * dialog, and the extension runs started, each watched until it ends.
- * `onGone` gets the records deleted or erased, before their queries are
+ * `onGone` gets the records deleted, before their queries are
  * dropped, so the surface can leave a screen that showed one.
  */
 export function useActionHost({
@@ -362,13 +343,6 @@ export function useActionHost({
           }}
         />
       ) : null}
-      {dialog?.kind === 'forget' ? (
-        <ForgetDialog
-          record={dialog.record}
-          onClose={close}
-          onGone={() => gone([dialog.record.id])}
-        />
-      ) : null}
       {dialog?.kind === 'history' ? (
         <FieldHistoryDialog recordId={dialog.recordId} field={dialog.field} onClose={close} />
       ) : null}
@@ -418,8 +392,8 @@ function ContextMenuItems({ target, host }: { target: ActionTarget; host: Action
 
 /**
  * The record's "…" menu, in the sheet and on the record page: the Change
- * and Danger actions (merge a duplicate in, delete, erase for privacy).
- * `onGone` leaves the screen after the record is deleted or erased;
+ * and Danger actions (merge a duplicate in, delete).
+ * `onGone` leaves the screen after the record is deleted;
  * `requestedId` is the ID the screen was opened with, which differs from
  * the record's after a merge.
  */

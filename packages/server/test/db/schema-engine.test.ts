@@ -3,7 +3,7 @@ import type { Actor } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import type { ApiKeyScope } from '../../src/db/schema.js';
-import { inWorkspace, lockPrivacyShared, lockSchemaExclusive } from '../../src/db/tx.js';
+import { inWorkspace, lockSchemaExclusive } from '../../src/db/tx.js';
 import { getWorkspace } from '../../src/db/workspaces.js';
 import { AppError } from '../../src/errors.js';
 import { logEventFor } from '../../src/memory/service.js';
@@ -379,7 +379,6 @@ describe('templates', () => {
       releaseLock = resolve;
     });
     const create = inWorkspace(app, id, async (tx) => {
-      await lockPrivacyShared(tx, id);
       await lockSchemaExclusive(tx, id);
       signalLocked();
       await release;

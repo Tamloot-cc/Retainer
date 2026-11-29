@@ -21,7 +21,6 @@ import type { StoredBindingPlan } from '../../extension-runtime/bindings.js';
 import type { ExtensionCatalog } from '../../extensions/catalog.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import { normalizeEmail } from '../../records/derive.js';
 import { withRead, withWrite } from '../../records/service.js';
 import { getSchema } from '../../schema/compiled.js';
 import {
@@ -371,16 +370,10 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
               !people.some((p) => p.handle === target.email && p.recordId === target.record_id))
           )
             return { prepared: false };
-          // Anchor every envelope address so erasure can fence this job while a body is in transit.
-          const emails = [...new Set([...input.from, ...input.to].map(normalizeEmail))];
           await tx`update source_items set prepared_job_id=${caller.run?.jobId ?? null},
         prepared_fence=${caller.run?.fence ?? null}::bigint where id=${item.id}`;
-          await tx`delete from source_participants where item_id=${item.id}`;
-          await tx`insert into source_participants(workspace_id,item_id,email)
-        select ${caller.workspaceId},${item.id},email from unnest(${emails}::text[]) as handles(email)`;
           return { prepared: true };
         },
-        {},
         { asPerson: false },
       ),
     );
@@ -426,8 +419,7 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
             await tx`update source_items set state='live',updated_at=clock_timestamp() where id=${sourceItemId}`;
           return result;
         },
-        { schema: 'exclusive' },
-        { asPerson: false },
+        { schema: 'exclusive', asPerson: false },
       ),
     );
   });

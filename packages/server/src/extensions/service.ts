@@ -27,7 +27,6 @@ import type { Sql } from '../db/client.js';
 import {
   inWorkspace,
   jsonValue,
-  lockPrivacyShared,
   lockSchemaExclusive,
   lockSchemaShared,
   type Tx,
@@ -645,7 +644,7 @@ export class Extensions {
           },
         };
       },
-      { privacy: true, schema: true },
+      { schema: true },
     );
   }
 
@@ -739,8 +738,8 @@ export class Extensions {
         'manual setup is available on a fresh Tamloot install',
       );
     // Reinstall may target any compatible catalog release: the additive plan below
-    // reuses the retained schema bindings, and the suppression namespace is keyed
-    // by registration, so an installed release that is gone never strands it.
+    // reuses the retained schema bindings, so an installed release that is gone
+    // never strands it.
 
     // Changing an account setting needs a reconnect, unless the installed
     // release never declared it: a setting an upgrade adds is set and reviewed
@@ -1250,7 +1249,6 @@ export class Extensions {
         'Idempotency-Key of at most 200 characters required',
       );
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockPrivacyShared(tx, caller.workspaceId);
       await lockSchemaExclusive(tx, caller.workspaceId);
       await lockInstallation(tx, caller.workspaceId, input.registrationId);
       const requestHash = hash({ input, actor: caller.actor });
@@ -1763,7 +1761,6 @@ export class Extensions {
       const [candidate] = await tx<Candidate[]>`select id, registration_id, version,
         state, release_digest, upgrade_held_digest from extension_installations where id = ${installationId}`;
       if (!candidate || !(await due(tx, candidate))) return 'skipped';
-      await lockPrivacyShared(tx, workspaceId);
       await lockSchemaExclusive(tx, workspaceId);
       await lockInstallation(tx, workspaceId, candidate.registration_id);
       // Re-read under the lock: an admin may have upgraded, disabled or held it.

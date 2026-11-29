@@ -13,7 +13,6 @@ export type ChangeOperation =
   | 'retract'
   | 'supersede'
   | 'review'
-  | 'forget'
   /** Schema-level: no record; the object type and the field keys it affected. */
   | 'schema';
 type Snapshot = {
@@ -53,7 +52,6 @@ export class ChangeCollector {
   private static readonly transactions = new WeakMap<Tx, ChangeCollector>();
   private readonly entries = new Map<string, Entry>();
   private published = false;
-  private readonly erasedIds = new Set<string>();
   /** Schema-level changes by object type ID: the field keys each affected. */
   private readonly schemaChanges = new Map<string, Set<string>>();
   constructor(
@@ -203,9 +201,6 @@ export class ChangeCollector {
     for (const key of fieldKeys) keys.add(key);
     this.schemaChanges.set(objectTypeId, keys);
   }
-  erase(ids: readonly string[]) {
-    for (const id of ids) this.erasedIds.add(id);
-  }
   async review(tx: Tx, id: string, key: string) {
     await this.capture(tx, id, 'review');
     this.entries.get(id)?.reviewKeys.add(key);
@@ -251,9 +246,7 @@ export class ChangeCollector {
           object_type_id: prior.object_type_id,
           operation: 'delete' as ChangeOperation,
           field_keys: Object.keys(before).sort(),
-          related_record_ids: [...new Set(related(prior))]
-            .filter((id) => !this.erasedIds.has(id))
-            .sort(),
+          related_record_ids: [...new Set(related(prior))].sort(),
           origin_installation_id: this.origin,
           cause: this.cause,
           merged_into_id: null,
@@ -261,7 +254,7 @@ export class ChangeCollector {
         });
       let operation: ChangeOperation = entry.operation ?? 'update';
       if (!prior || moved) operation = 'create';
-      else if (!current) operation = entry.operation === 'forget' ? 'forget' : 'delete';
+      else if (!current) operation = 'delete';
       else if (current.merged_into_id !== prior.merged_into_id) operation = 'merge';
       else if (current.deleted !== prior.deleted)
         operation = entry.operation === 'retract' ? 'retract' : 'delete';
@@ -290,9 +283,7 @@ export class ChangeCollector {
         related_record_ids: (['update', 'review'].includes(operation) && !relationChanged
           ? []
           : [...new Set([...related(prior), ...related(current)])]
-        )
-          .filter((id) => !this.erasedIds.has(id))
-          .sort(),
+        ).sort(),
         origin_installation_id: this.origin,
         cause: this.cause,
         merged_into_id: current?.merged_into_id ?? null,

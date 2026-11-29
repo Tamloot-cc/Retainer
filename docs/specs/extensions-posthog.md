@@ -220,13 +220,14 @@ diagnostics: job inputs are cursors only.
 `sync_source_event` (extensions.md §10) is already required by Tamloot.
 Member connections, files, webhooks and the change feed are not needed.
 
-## 7. Uninstall and erasure
+## 7. Uninstall and deletion
 
 Uninstall keeps the written fields, events and their provenance, as for every
-extension. Nothing needs cleaning up in PostHog. Erasing a person in Retainer
-suppresses their email (extensions.md §11), so a later sync cannot write them
-back. Deleting a person in PostHog does not remove anything from Retainer in
-v1; the values stay as the last known state.
+extension. Nothing needs cleaning up in PostHog. A person deleted in
+Retainer is not written again: the sync upserts with `ifMissing: "fail"`, so
+an email that matches no live record is skipped as unmatched. Deleting a
+person in PostHog does not remove anything from Retainer in v1; the values
+stay as the last known state.
 
 ## 8. Later
 

@@ -24,7 +24,7 @@ import type { CompiledSchema } from '../schema/compiled.js';
  * outside the evidence model: no write here touches an assertion, a fact,
  * `records.data` or the timeline, and nothing can cite a comment. Only `user`
  * actors write them; agents read them as context. A comment follows its
- * record through merges and `forget` (`records/merge.ts`, `privacy/forget.ts`).
+ * record through merges (`records/merge.ts`).
  */
 
 /** How many of a record's newest comments `get_record` returns. */
@@ -261,8 +261,8 @@ export async function editComment(
 }
 
 /**
- * Soft-deletes a comment, as other memory is by default (2.1); `forget` is
- * what removes the text. Its author deletes it, or a `user` key with `admin`.
+ * Soft-deletes a comment, as other memory is (2.1). Its author deletes it,
+ * or a `user` key with `admin`.
  */
 export async function deleteComment(
   sql: Sql,

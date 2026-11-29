@@ -117,7 +117,6 @@ export class Files {
         if (!row) throw new Error('upload intent insert returned no row');
         return row;
       },
-      {},
       { asPerson: false },
     );
     if (row.upload_expires_at.getTime() <= Date.now())
@@ -169,7 +168,6 @@ export class Files {
         await tx`update files set state='ready' where id=${id}`;
         return { id, ...row.metadata, state: 'ready' as const };
       },
-      {},
       { asPerson: false },
     );
   }
@@ -189,39 +187,18 @@ export class Files {
       return { id, ...row.metadata };
     });
   }
-  async erasureStatus(caller: Caller, ids: string[]) {
-    if (!caller.scopes.includes('admin'))
-      throw new AppError(403, 'forbidden', 'admin scope required for erasure status');
-    return withRead(this.sql, caller, async (tx) => {
-      const jobs = await tx<
-        { id: string; status: string; code: string | null }[]
-      >`select id,status,code from file_deletions where id=any(${ids}::uuid[]) order by id`;
-      if (jobs.length !== new Set(ids).size) throw notFound('file erasure');
-      return {
-        pending: jobs.filter((j) => j.status !== 'succeeded').length,
-        succeeded: jobs.filter((j) => j.status === 'succeeded').length,
-        jobs,
-      };
-    });
-  }
   async download(caller: Caller, id: string) {
-    // The shared privacy lock prevents erasure from overtaking visibility admission.
-    return withRead(
-      this.sql,
-      caller,
-      async (tx, schema) => {
-        const row = await this.visible(tx, id, schema);
-        try {
-          return await this.adapter(row).download(
-            row.object_key,
-            row.metadata,
-            caller.run ? 'run' : 'public',
-          );
-        } catch {
-          throw missingStorage();
-        }
-      },
-      { privacy: true },
-    );
+    return withRead(this.sql, caller, async (tx, schema) => {
+      const row = await this.visible(tx, id, schema);
+      try {
+        return await this.adapter(row).download(
+          row.object_key,
+          row.metadata,
+          caller.run ? 'run' : 'public',
+        );
+      } catch {
+        throw missingStorage();
+      }
+    });
   }
 }

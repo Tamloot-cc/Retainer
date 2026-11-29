@@ -100,13 +100,13 @@ Errors are JSON with a stable `code`, a readable `message`, and sometimes
 | 401    | Missing, unknown or revoked key, or an OAuth token whose connection was removed                                                                                                                    |
 | 403    | The key lacks the scope, or the action needs a `user` actor                                                                                                                                        |
 | 404    | Not found in this workspace (other workspaces' IDs are reported as not found too)                                                                                                                  |
-| 409    | A conflict: a unique value another record holds, an erased handle, or something already decided or retracted; `limit_reached` when an organization's quota is full                                 |
+| 409    | A conflict: a unique value another record holds, or something already decided or retracted; `limit_reached` when an organization's quota is full                                                   |
 | 412    | `stale_write`: the record changed since `expectedUpdatedAt`                                                                                                                                        |
 | 422    | `invalid_values`: field values fail validation (`details.errors` lists each); `invalid_filter`; `invalid_aggregate` (`details.field`, `details.allowed`); `invalid_view`; `idempotency_key_reused` |
 | 429    | `rate_limited`: the workspace made too many requests this minute; wait `Retry-After` seconds                                                                                                       |
-| 503    | The database is unreachable; `timeout`: a database query ran past 25 seconds and was stopped; or `not_configured`: `forget` without `RETAINER_SUPPRESSION_KEY`                                     |
+| 503    | The database is unreachable, or `timeout`: a database query ran past 25 seconds and was stopped                                                                                                    |
 
-`unique_conflict` and `suppressed` also list the field in `details.errors`,
+`unique_conflict` also lists the field in `details.errors`,
 in the same shape as `invalid_values`, so a client can show every per-field
 error the same way.
 
@@ -134,7 +134,7 @@ records it did not have yet (listed in `added`). Existing `no_match` and
 place: give the new person's `recordId`, or retry an email after creating its unique claim. Successful resolutions appear in
 `added.participants.matched`, keeping the original participant ID and position.
 Ambiguous participants require an explicit `recordId` among their current
-candidates; `suppressed` and `deleted_record` rows stay for people review.
+candidates; `deleted_record` rows stay for people review.
 `POST /v1/events/:id/links` uses the same behavior and `added` response shape.
 
 A standalone app fetches its plan from `GET /v1/extensions/:id/bindings`
@@ -146,7 +146,7 @@ destination ID and revision, with an empty `fieldIds` object. The API returns
 `409 binding_unavailable` if the app has no approved destination or the write
 doesn't match its current plan.
 Nothing is removed by logging again; a different payload is a 409 `event_conflict`, and the
-identity of a deleted or erased event is a 409 `event_retracted`.
+identity of a deleted event is a 409 `event_retracted`.
 
 ## Routes
 
@@ -185,8 +185,6 @@ The [generated API reference](api/index.mdx) has request and response schemas an
 | `GET /v1/records/:id/context`                       | `read`           | Context pack; `?tokenBudget=` (default 2000, at most 16000)          |
 | `GET /v1/records/:id/timeline`                      | `read`           | Events, field values and facts, newest first; filters, cursor        |
 | `POST /v1/records/:id/merge`                        | `write`, user    | Merge `recordId` into this record                                    |
-| `POST /v1/records/me/forget`                         | `read`, session  | Clear your personal memory in the current workspace                   |
-| `POST /v1/records/:id/forget`                        | `admin`, user    | Erase a person for a privacy request; not reversible                 |
 | `POST /v1/events`                                   | `write`          | Log an event; returns matched and unmatched participants             |
 | `POST /v1/events/query`                             | `read`           | Filter, sort and page events of every event type at once             |
 | `POST /v1/events/move`                              | `admin`, user    | Move events to another event type; `schema:write` for a dry run      |
@@ -333,7 +331,7 @@ Comments are plain text people write on any record, entity or event. Only a
 key whose actor is a `user` can add one; any other gets 403, whatever its
 scopes. A comment is never evidence: it can't be a `source`, and it isn't in
 timelines, event lists or context packs. Merges move comments to the
-survivor, and `forget` erases them.
+survivor.
 
 ```json
 // POST /v1/records/rec_5a1…/comments

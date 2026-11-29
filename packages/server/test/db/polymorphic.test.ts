@@ -7,7 +7,6 @@ import {
   createRecord,
   deleteRecord,
   findRecords,
-  forget,
   mergeRecord,
   patchRecord,
   readRecord,
@@ -122,7 +121,7 @@ describe('polymorphic relations', () => {
     expect(await ids({ stakeholders: { containsAny: [acme.id] } })).toEqual([b.id]);
   });
 
-  it('applies onDelete per target, and merges and forgets through any target type', async () => {
+  it('applies onDelete per target, and merges through any target type', async () => {
     const [acme, acmeDup, dana] = [await company(), await company(), await person()];
     const cascaded = await deal({ customer: dana.id });
     await deleteRecord(app, as(USER), dana.id);
@@ -135,11 +134,6 @@ describe('polymorphic relations', () => {
     const after = await readRecord(app, as(AGENT), merged.id);
     expect(after.fields).toMatchObject({ customer: acme.id, stakeholders: [acme.id] });
     await expectDataMatchesAssertions(app, workspaceId, merged.id);
-
-    const noa = await person();
-    const kept = await deal({ stakeholders: [acme.id, noa.id] });
-    await forget(app, as(USER), noa.id);
-    expect((await readRecord(app, as(AGENT), kept.id)).fields.stakeholders).toEqual([acme.id]);
   });
 
   it('refuses to delete one of the targets while the field exists', async () => {
