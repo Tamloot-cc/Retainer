@@ -1,5 +1,4 @@
 import { type BuildContext, RetainerApiError } from '@retainer/sdk';
-import { routineFactsStart } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo } from 'react';
@@ -8,7 +7,7 @@ import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, CodeBlock, Muted, Notice, RelativeTime, Stack } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { DryRunList, Problems } from './dry-run.js';
-import { FlowChart } from './flow-chart.js';
+import { FlowChart, hasFlowStart } from './flow-chart.js';
 import { errorText, routinesKey } from './model.js';
 import {
   countText,
@@ -140,7 +139,6 @@ export default function RoutineChatBlock({
   const admin = canMutate(session, 'admin');
   const proposed = state?.kind === 'proposed' ? state.proposal : undefined;
   const count = data ? countText(data.count) : null;
-  const flowStart = data ? routineFactsStart(data.manifest, data.facts) : undefined;
   const runs = data?.preview?.available ? data.preview.runs : [];
   const { age, cleared, newest } = previewAge(runs);
   const lastRan = newest === undefined ? undefined : new Date(newest).toISOString();
@@ -217,7 +215,14 @@ export default function RoutineChatBlock({
             <p className="text-sm">{fence.summary}</p>
             <Report report={fence.report} />
           </section>
-          {fence.flow && flowStart ? <FlowChart start={flowStart} flow={fence.flow} /> : null}
+          {fence.flow && hasFlowStart(data) ? (
+            <div className="flex min-w-0 flex-col gap-2">
+              <h4 className="text-xs font-medium">Routine flow</h4>
+              <div className="rounded-lg border border-border p-2">
+                <FlowChart manifest={data.manifest} facts={data.facts} flow={fence.flow} />
+              </div>
+            </div>
+          ) : null}
           <section aria-label="Dry run" className="flex flex-col gap-1">
             <h4 className="text-xs font-medium">Dry run</h4>
             {count ? <Muted small>{count}</Muted> : null}

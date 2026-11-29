@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import {
   type Actor,
   type FactsNames,
+  type RoutineFlowStep,
   type RoutineManifest,
   type RoutineProblem,
   type RoutineReport,
   routineFacts,
+  routineFlowSchema,
   routineReportSchema,
   type ToolContract,
   type ToolEffect,
@@ -57,6 +59,7 @@ export const proposeInputSchema = sourceRefSchema.extend({
   description: z.string().trim().min(1).max(10000),
   summary: z.string().trim().min(1).max(500),
   report: routineReportSchema,
+  flow: routineFlowSchema.optional(),
 });
 export type ProposeInput = z.infer<typeof proposeInputSchema>;
 type SourceRef = z.infer<typeof sourceRefSchema>;
@@ -590,10 +593,10 @@ export class Routines {
   ) {
     // Approve and resume hold the routine row, serializing version numbers with proposals.
     const [copy] = await tx<{ id: string }[]>`
-      insert into routine_versions(workspace_id,routine_id,source_id,number,name,description,summary,report,rank,types_fingerprint,tool_contracts,built_by)
+      insert into routine_versions(workspace_id,routine_id,source_id,number,name,description,summary,report,flow,rank,types_fingerprint,tool_contracts,built_by)
       select ${workspace},v.routine_id,${sourceId},
         (select max(number)+1 from routine_versions where routine_id=v.routine_id),
-        v.name,v.description,v.summary,v.report,v.rank,v.types_fingerprint,v.tool_contracts,v.built_by
+        v.name,v.description,v.summary,v.report,v.flow,v.rank,v.types_fingerprint,v.tool_contracts,v.built_by
       from routine_versions v where v.id=${version.id} returning id`;
     if (!copy) throw notFound('routine version');
     return copy.id;
@@ -927,10 +930,11 @@ export async function insertProposal(
     if (tool) contracts[name] = toolContract(tool);
   }
   const [version] = await tx<{ id: string; number: number }[]>`
-    insert into routine_versions(workspace_id,routine_id,source_id,number,name,description,summary,report,types_fingerprint,tool_contracts,built_by)
+    insert into routine_versions(workspace_id,routine_id,source_id,number,name,description,summary,report,flow,types_fingerprint,tool_contracts,built_by)
     values(${workspace},${routineId},${sourceId},
       coalesce((select max(number) from routine_versions where routine_id=${routineId}),0)+1,
-      ${input.name},${input.description},${input.summary},${tx.json(jsonValue(input.report))},${caps.typesFingerprint},
+      ${input.name},${input.description},${input.summary},${tx.json(jsonValue(input.report))},
+      ${input.flow ? tx.json(jsonValue(input.flow)) : null},${caps.typesFingerprint},
       ${tx.json(jsonValue(contracts))},${tx.json(jsonValue(actor))})
     returning id,number`;
   return { routineId, versionId: version?.id as string, number: version?.number as number };
@@ -1029,6 +1033,7 @@ export type VersionRow = {
   description: string | null;
   summary: string;
   report: RoutineReport;
+  flow: RoutineFlowStep[] | null;
   rank: string;
   types_fingerprint: string;
   tool_contracts: Record<string, ToolContract>;
@@ -1105,6 +1110,7 @@ function presentVersion(version: VersionRow, names: FactsNames) {
     ...(version.description === null ? {} : { description: version.description }),
     summary: version.summary,
     report: version.report,
+    ...(version.flow ? { flow: version.flow } : {}),
     rank: version.rank,
     manifest: version.manifest,
     code: version.code,

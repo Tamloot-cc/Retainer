@@ -1,5 +1,10 @@
-import { type RoutineDraft, type RoutineReport, routineReportSchema } from '@retainer/shared';
-import { type FlowStep, parseRoutineFlow } from './routine-flow.js';
+import {
+  parseRoutineFlow,
+  type RoutineDraft,
+  type RoutineFlowStep,
+  type RoutineReport,
+  routineReportSchema,
+} from '@retainer/shared';
 
 /**
  * A `retainer-routine` fence (routines-in-chat spec §4.2): only what the
@@ -14,7 +19,7 @@ export type RoutineFence = {
   summary: string;
   report: RoutineReport;
   routine?: string;
-  flow?: FlowStep[];
+  flow?: RoutineFlowStep[];
 };
 
 const KEYS = new Set([
@@ -86,6 +91,7 @@ export function proposeBody(fence: RoutineFence) {
     summary: fence.summary,
     report: fence.report,
     ...(fence.routine ? { routineId: fence.routine } : {}),
+    ...(fence.flow ? { flow: fence.flow } : {}),
   };
 }
 

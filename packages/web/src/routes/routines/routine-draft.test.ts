@@ -64,10 +64,13 @@ const draft = (over: Partial<RoutineDraft> = {}): RoutineDraft => ({
 });
 
 describe('a routine fence', () => {
-  it('parses branching steps and keeps them out of the proposal body', () => {
+  it('parses branching steps and sends them with the proposal', () => {
     const parsed = parseRoutineFence(json({ ...fence, flow: [decision, skip, finish] }));
     expect(parsed.flow).toEqual([decision, finish, skip]);
-    expect(proposeBody(parsed)).toEqual(proposeBody(parseRoutineFence(json(fence))));
+    expect(proposeBody(parsed)).toEqual({
+      ...proposeBody(parseRoutineFence(json(fence))),
+      flow: [decision, finish, skip],
+    });
   });
 
   it.each([

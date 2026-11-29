@@ -1,0 +1,1 @@
+ALTER TABLE "routine_versions" ADD COLUMN "flow" jsonb;

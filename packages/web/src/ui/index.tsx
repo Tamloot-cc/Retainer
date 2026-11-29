@@ -2,7 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Slot } from '@radix-ui/react-slot';
 import { Link, type LinkProps } from '@tanstack/react-router';
 import { cva } from 'class-variance-authority';
-import { ArrowUpRight, ChevronRight, Inbox, Info, Menu, TriangleAlert, X } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, Inbox, Menu, TriangleAlert, X } from 'lucide-react';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -21,7 +21,7 @@ import { BrandMark } from './brand.js';
 import { Badge, cn, isPlainClick, NavigationContext, ROW_STATE } from './core.js';
 import { ApiName, DescriptionLine } from './layout.js';
 import { CYCLE, LogoMark } from './logo-mark.js';
-import { Tooltip } from './tooltip.js';
+import { InfoHint, Tooltip } from './tooltip.js';
 import { DeveloperContext, VIEW_LABELS } from './view-level.js';
 
 // Adapted from shadcn/ui Button (MIT); see THIRD_PARTY.md.
@@ -556,10 +556,8 @@ export function Tabs({
         ))}
       </nav>
       {current?.hint ? (
-        <span className="flex shrink-0 items-center pl-2 pr-1 text-muted-foreground hover:text-foreground">
-          <Tooltip content={current.hint}>
-            <Info size={13} aria-label={`About ${current.label}`} />
-          </Tooltip>
+        <span className="pl-2 pr-1">
+          <InfoHint label={current.label}>{current.hint}</InfoHint>
         </span>
       ) : null}
     </div>
@@ -920,6 +918,7 @@ export {
   CopyButton,
   copyText,
   DescriptionLine,
+  Disclosure,
   EntityHeader,
   JsonBlock,
   NavItem,

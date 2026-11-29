@@ -1,12 +1,14 @@
+import { z } from 'zod';
+
 const KINDS = ['read', 'write', 'tool', 'model', 'decision', 'end'] as const;
 const ID = /^[a-zA-Z0-9_-]{1,32}$/;
 
-type FlowLink = { to: string; label?: string };
-export type FlowStep = {
+export type RoutineFlowLink = { to: string; label?: string };
+export type RoutineFlowStep = {
   id: string;
   kind: (typeof KINDS)[number];
   label: string;
-  next: FlowLink[];
+  next: RoutineFlowLink[];
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -19,9 +21,9 @@ function shortLabel(value: unknown, max: number): string | undefined {
 }
 
 /** A small, rooted DAG. Invalid diagrams are omitted independently of the draft. */
-export function parseRoutineFlow(value: unknown): FlowStep[] | undefined {
+export function parseRoutineFlow(value: unknown): RoutineFlowStep[] | undefined {
   if (!Array.isArray(value) || !value.length || value.length > 12) return;
-  const steps = new Map<string, FlowStep>();
+  const steps = new Map<string, RoutineFlowStep>();
   for (const step of value) {
     if (!isObject(step)) return;
     const { id, kind, next } = step;
@@ -30,7 +32,7 @@ export function parseRoutineFlow(value: unknown): FlowStep[] | undefined {
     if (typeof id !== 'string' || !ID.test(id) || steps.has(id) || !validKind || !label) return;
     if (!Array.isArray(next) || next.length >= value.length) return;
     if (kind === 'decision' ? next.length < 2 : next.length !== (kind === 'end' ? 0 : 1)) return;
-    const links: FlowLink[] = [];
+    const links: RoutineFlowLink[] = [];
     for (const link of next) {
       if (!isObject(link) || typeof link.to !== 'string') return;
       const to = link.to;
@@ -49,7 +51,7 @@ export function parseRoutineFlow(value: unknown): FlowStep[] | undefined {
   }
 
   const active = new Set<string>();
-  const ordered = new Set<FlowStep>();
+  const ordered = new Set<RoutineFlowStep>();
   function visit(id: string | undefined): boolean {
     const step = id === undefined ? undefined : steps.get(id);
     if (!step || active.has(step.id)) return false;
@@ -68,3 +70,23 @@ export function parseRoutineFlow(value: unknown): FlowStep[] | undefined {
     return [...ordered].reverse();
   }
 }
+
+/**
+ * A flow chart as a builder sends it, parsed into entry-first order; a chart
+ * that breaks the rules above is refused with one message.
+ */
+export const routineFlowSchema = z
+  .array(z.unknown())
+  .transform((value, ctx) => {
+    const flow = parseRoutineFlow(value);
+    if (flow) return flow;
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'flow is not a valid chart: 1 to 12 steps, the entry first, every step reachable and no cycles (see the routines guide)',
+    });
+    return z.NEVER;
+  })
+  .describe(
+    'Your flow chart of the code, shown with the routine: steps { id, kind (read, write, tool, model, decision or end), label, next }, as the routines guide describes.',
+  );

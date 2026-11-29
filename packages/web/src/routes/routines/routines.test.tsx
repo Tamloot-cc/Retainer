@@ -270,9 +270,11 @@ describe('routine page', () => {
     expect(
       within(facts as HTMLElement).getByText("Runs when a deal's Stage changes."),
     ).toBeTruthy();
+    // Where each part comes from sits behind an info button, not in the page.
+    expect(screen.getAllByLabelText("About The agent's summary")).toBeTruthy();
     expect(
-      screen.getAllByText('Written by the agent that built it. Retainer does not check it.'),
-    ).toBeTruthy();
+      screen.queryByText('Written by the agent that built it. Retainer does not check it.'),
+    ).toBeNull();
     expect(
       screen.getAllByText(
         'The agent that wrote it says this routine does only part of what you described.',
@@ -282,11 +284,34 @@ describe('routine page', () => {
       screen.getAllByText('What would fix it: Install an extension that sends WhatsApp messages'),
     ).toBeTruthy();
     // The code is there, folded away until opened.
-    const code = screen.getAllByText('Show the code')[0]?.closest('details');
+    const code = screen.getAllByText('Code', { selector: 'summary' })[0]?.closest('details');
     expect(code?.open).toBe(false);
     expect(code?.textContent).toContain('creates the task');
-    expect(screen.getByText(/Approving replaces version 1/)).toBeTruthy();
-    expect(screen.getAllByText(/A test makes real writes/)).toBeTruthy();
+    // The dialogs say what approving and testing do; the page does not repeat it.
+    expect(screen.queryByText(/Approving replaces version 1/)).toBeNull();
+    expect(screen.queryByText(/A test makes real writes/)).toBeNull();
+    expect(screen.queryByText('Change what it does')).toBeNull();
+  });
+
+  it('folds away the flow chart the agent drew, and shows none without one', async () => {
+    router.params = { id: 'routine-1' };
+    const routine = detail({ proposals: 1 });
+    const flow = [
+      { id: 'task', kind: 'write', label: 'Create a thank-you task', next: [{ to: 'done' }] },
+      { id: 'done', kind: 'end', label: 'Finish', next: [] },
+    ] as const;
+    const [proposal] = routine.versions.filter((v) => v.state === 'proposed');
+    if (proposal) Object.assign(proposal, { flow });
+    vi.spyOn(api, 'routine').mockResolvedValue(routine);
+    mount(<RoutinePage />);
+    const chart = (await screen.findByText('Flow chart', { selector: 'summary' })).closest(
+      'details',
+    );
+    expect(chart?.open).toBe(false);
+    expect(chart?.textContent).toContain('Create a thank-you task');
+    expect(chart?.textContent).toContain("Runs when a deal's Stage changes.");
+    // Only the proposal has a flow; the approved version shows no chart.
+    expect(screen.getAllByText('Flow chart', { selector: 'summary' })).toHaveLength(1);
   });
 
   it('approves a proposal, and says only an admin can when the server refuses', async () => {

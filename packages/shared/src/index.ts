@@ -9,6 +9,7 @@ export * from './field-types.js';
 export * from './hosted-onboarding.js';
 export * from './mcp-address.js';
 export * from './roles.js';
+export * from './routine-flow.js';
 export * from './routines.js';
 export * from './schema.js';
 export * from './sign-in.js';
