@@ -26,6 +26,7 @@ import {
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
+import { admitRoutine } from '../routine-runtime/admission.js';
 import {
   type CompiledObject,
   type CompiledSchema,
@@ -96,16 +97,23 @@ export type TransactionOptions = {
    * memory spec 4.2).
    */
   asPerson?: boolean;
+  /** An enrollment effect checks its lease again after acquiring CRM locks. */
+  deferEnrollmentLock?: boolean;
 };
 
 export async function withWrite<T>(
   sql: Sql,
   caller: Caller,
   fn: (tx: Tx, context: WriteContext) => Promise<T>,
-  { schema: schemaLock = 'shared', asPerson = true }: TransactionOptions = {},
+  {
+    schema: schemaLock = 'shared',
+    asPerson = true,
+    deferEnrollmentLock = false,
+  }: TransactionOptions = {},
 ): Promise<T> {
   const person =
     !caller.run && !caller.installation && !caller.routine && asPerson ? caller.person : undefined;
+  const effect = deferEnrollmentLock && caller.routine?.effect ? caller.routine : undefined;
   for (let attempt = 0; ; attempt++) {
     try {
       return await inWorkspace(
@@ -114,7 +122,13 @@ export async function withWrite<T>(
         async (tx) => {
           if (schemaLock === 'exclusive') await lockSchemaExclusive(tx, caller.workspaceId);
           else await lockSchemaShared(tx, caller.workspaceId);
-          await admitCaller(tx, caller, true);
+          const [enrollmentRun] = effect
+            ? await tx`select 1 from routine_runs where id=${effect.runId} and enrollment_id is not null`
+            : [];
+          const routine = enrollmentRun ? effect : undefined;
+          if (routine)
+            await admitRoutine(tx, caller.workspaceId, routine, { write: true, lock: false });
+          else await admitCaller(tx, caller, true);
           const schema = await getSchema(tx, caller.workspaceId);
           const [workspace] = await tx<{ settings: WorkspaceSettings }[]>`
             select settings from workspaces where id = ${caller.workspaceId}`;
@@ -131,6 +145,7 @@ export async function withWrite<T>(
             person,
             changes,
           });
+          if (routine) await admitRoutine(tx, caller.workspaceId, routine, { write: true });
           return result;
         },
         person?.id,

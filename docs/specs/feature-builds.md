@@ -177,6 +177,13 @@ button calls the existing manual-run endpoint with the person's credential.
 The invocation contract is in
 [Routines in chat §3.4](routines-in-chat.md#34-running-a-manual-routine-from-chat).
 
+The same transcript rendering shows the **Start** card for
+`prepare_enrollment`. The approved version, records, input, limits, and tool
+account come from Retainer's prepared result. The button calls the routine
+enrollment endpoint with the person's session.
+[Routine enrollments §7](routine-enrollments.md#7-starting-from-the-chat)
+defines the action.
+
 ### Review page and lifetime
 
 MCP clients receive an ordinary link to `/app/builds/<workspaceId>/<draftId>`.

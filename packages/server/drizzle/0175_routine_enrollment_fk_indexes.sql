@@ -1,0 +1,2 @@
+CREATE INDEX "agent_requests_enrollment_idx" ON "agent_requests" USING btree ("workspace_id","enrollment_id");--> statement-breakpoint
+CREATE INDEX "routine_enrollment_log_workspace_idx" ON "routine_enrollment_log" USING btree ("workspace_id");

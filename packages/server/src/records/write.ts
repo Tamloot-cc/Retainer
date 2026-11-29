@@ -10,6 +10,7 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
 import { attachFileReferences, validateFileReferences } from '../files/references.js';
+import { stopDeletedEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
 import { identifiersFor, searchTextOf } from './derive.js';
@@ -801,6 +802,7 @@ export async function markDeleted(
     where id = any(${[...ids]}::uuid[]) and deleted_at is null
     returning id`;
   const sorted = deleted.map((r) => r.id).sort();
+  await stopDeletedEnrollments(tx, sorted);
   await pruneHiddenViewGroups(tx, context.workspaceId, sorted, context.actor);
   if (sorted.length)
     await tx`update source_items set state='retracted',updated_at=clock_timestamp()

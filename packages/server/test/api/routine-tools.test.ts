@@ -34,7 +34,11 @@ afterEach(async () => {
     await db.owner`delete from workspaces where id=any(${workspaces.splice(0)}::uuid[])`;
 });
 
-async function setup(connection: 'workspace' | 'member' = 'workspace', writerBuild?: string) {
+async function setup(
+  connection: 'workspace' | 'member' = 'workspace',
+  writerBuild?: string,
+  enrollmentLimits?: { max: number; gapHours: number },
+) {
   const installId = randomUUID(),
     toolId = randomUUID();
   const manifest = extensionFixture({
@@ -72,7 +76,7 @@ async function setup(connection: 'workspace' | 'member' = 'workspace', writerBui
         trigger: {
           kind: 'tool',
           title: 'Check an address',
-          effect: 'read',
+          effect: enrollmentLimits ? 'send' : 'read',
           connection,
           outputSchema: {
             type: 'object',
@@ -137,13 +141,21 @@ async function setup(connection: 'workspace' | 'member' = 'workspace', writerBui
     owner: 'test-executor',
     config: { catalog: catalog.runtime, modelAvailable: false },
   });
-  // A manual routine that calls the tool, validated and approved.
+  // The same tool contract is checked for manual and enrollment runs.
   const source = {
     manifest: {
-      when: { kind: 'manual', object: 'company', label: 'Check' },
+      when: { kind: enrollmentLimits ? 'enrollment' : 'manual', object: 'company', label: 'Check' },
+      ...(enrollmentLimits
+        ? { limits: { days: 90, tools: { check_address: enrollmentLimits } } }
+        : {}),
       uses: { tools: ['check_address'], model: false },
     },
-    code: `export async function main({ retainer }: RoutineContext<'company'>) {
+    code: enrollmentLimits
+      ? `export async function main({ enrollment }: EnrollmentContext<'company'>) {
+  return enrollment.wake({ at: new Date().toISOString(), reason: 'Check again' });
+}
+`
+      : `export async function main({ retainer }: RoutineContext<'company'>) {
   const { deliverable } = await retainer.tools.check_address({ address: 'ada@example.com' });
   return { deliverable };
 }
@@ -176,13 +188,8 @@ async function setup(connection: 'workspace' | 'member' = 'workspace', writerBui
     key: keys.admin,
     body: { values: { name: 'Acme' } },
   });
-  const press = async (recordId: string = company.body.id) => {
-    const pressed = await app.request(`/v1/routines/${routineId}/run`, {
-      key: keys.admin,
-      body: { recordIds: [recordId] },
-    });
-    expect(pressed.status).toBe(202);
-    const claimed = await executor.claim(workspace.id, pressed.body.runs[0]);
+  const claim = async (runId: string) => {
+    const claimed = await executor.claim(workspace.id, runId);
     if (!claimed) throw new Error('run not claimed');
     const token = await tokens.issueRoutine(
       workspace.id,
@@ -190,6 +197,14 @@ async function setup(connection: 'workspace' | 'member' = 'workspace', writerBui
       new Date(Date.now() + 60000),
     );
     return { runId: claimed.runId, token, claimed };
+  };
+  const press = async (recordId: string = company.body.id) => {
+    const pressed = await app.request(`/v1/routines/${routineId}/run`, {
+      key: keys.admin,
+      body: { recordIds: [recordId] },
+    });
+    expect(pressed.status).toBe(202);
+    return claim(pressed.body.runs[0]);
   };
   const another = async () =>
     (
@@ -206,6 +221,7 @@ async function setup(connection: 'workspace' | 'member' = 'workspace', writerBui
     routineId,
     versionId,
     press,
+    claim,
     another,
     catalog,
     executor,
@@ -270,6 +286,143 @@ describe('routine tool calls', () => {
     const [job] = await db.owner`select connection_id,caller_user_id from extension_jobs
       where id=${result.body.tool.callId}`;
     expect(job).toEqual({ connection_id: connection?.id, caller_user_id: userId });
+  });
+
+  it('counts an enrollment send once across retries and retains limits after old runs are pruned', async () => {
+    const s = await setup('workspace', undefined, { max: 6, gapHours: 24 });
+    const started = await s.app.request(`/v1/routines/${s.routineId}/enrollments`, {
+      key: s.keys.admin,
+      body: { recordIds: [await s.another()], input: {} },
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const id = started.body.enrollments[0] as string;
+    const maintenance = new RoutineMaintenance(
+      s.app.sql,
+      db.connect({ role: 'retainer_executor', max: 1 }),
+    );
+    async function queued() {
+      const [row] = await db.owner<
+        { id: string }[]
+      >`select id from routine_runs where enrollment_id=${id} and status='queued'`;
+      if (!row) throw new Error('No queued run');
+      return s.claim(row.id);
+    }
+    const effect = (
+      token: string,
+      position: number,
+      operation = 'tool',
+      args: object = {
+        name: 'check_address',
+        input: { address: 'test@example.com' },
+      },
+    ) =>
+      s.app.request('/v1/routines/runtime/effects', {
+        key: token,
+        body: { position, operation, args },
+      });
+    const count = async () =>
+      (
+        await db.owner`select tool_counts->'check_address'->>'count' as count
+      from routine_enrollments where id=${id}`
+      )[0]?.count;
+    const first = await queued();
+    const [one, two] = await Promise.all([effect(first.token, 1), effect(first.token, 1)]);
+    expect(one.body).toMatchObject({ state: 'pending' });
+    expect(two.body).toEqual(one.body);
+    const job = await s.queue.claim(s.workspace, one.body.tool.callId, 'enrollment-send');
+    if (!job) throw new Error('send was not admitted');
+    await s.queue.complete(job, { status: 'succeeded', output: { deliverable: true } });
+    await db.owner`update routine_runs set lease_until=now()-interval '1 second' where id=${first.runId}`;
+    const retry = await s.claim(first.runId);
+    expect((await effect(retry.token, 1)).body).toEqual(one.body);
+    expect(await count()).toBe('1');
+    expect((await effect(retry.token, 2)).body.error.code).toBe('too_soon');
+    for (let position = 3; position <= 7; position++) {
+      await db.owner`update routine_enrollments set tool_counts=jsonb_set(tool_counts,
+        '{check_address,lastAt}',to_jsonb(now()-interval '25 hours')) where id=${id}`;
+      expect((await effect(retry.token, position)).body.state).toBe('pending');
+    }
+    expect(await count()).toBe('6');
+    const over = await Promise.all([effect(retry.token, 8), effect(retry.token, 8)]);
+    expect(over.map((result) => result.body.error.code)).toEqual([
+      'limit_reached',
+      'limit_reached',
+    ]);
+    expect(await count()).toBe('6');
+    expect(
+      (
+        await effect(retry.token, 9, 'enrollment.wake', {
+          at: new Date().toISOString(),
+          reason: 'Later',
+        })
+      ).status,
+    ).toBe(200);
+    await s.executor.complete(retry.claimed, { status: 'succeeded' });
+    await db.owner`update routine_runs set finished_at=now()-interval '31 days' where id=${retry.runId}`;
+    await db.owner`update routine_enrollments set wake_at=now()-interval '1 second' where id=${id}`;
+    expect((await maintenance.maintain()).failed).toBe(0);
+    expect(await db.owner`select 1 from routine_runs where id=${retry.runId}`).toEqual([]);
+    const next = await queued();
+    expect((await effect(next.token, 1)).body.error.code).toBe('limit_reached');
+    const detail = await s.app.request(`/v1/enrollments/${id}`, { key: s.keys.admin });
+    expect(detail.body.log).toMatchObject([{ runId: null, reason: 'start' }]);
+  });
+
+  it('binds member sends to the enrollment starter and refuses a disabled member', async () => {
+    const s = await setup('member', undefined, { max: 6, gapHours: 24 });
+    const email = `starter-${randomUUID()}@example.com`;
+    const { userId, cookie } = await startAccountsApp(db).signIn({
+      email,
+      name: 'Enrollment Starter',
+    });
+    const organization = await createOrganization(db.owner, { name: 'Enrollment member tools' });
+    await setOrganizationMember(db.owner, { organization: organization.id, role: 'owner', email });
+    await moveWorkspace(db.owner, { workspace: s.workspace, organization: organization.id });
+    const [connection] = await db.owner<{ id: string }[]>`
+      insert into extension_connections(workspace_id,installation_id,owner,owner_id,state)
+      values(${s.workspace},${s.installationId},
+        ${db.owner.json({ type: 'user', id: userId })},${userId},'active') returning id`;
+    const accountsApp = startTestApp(db, {
+      accountsSecret: AUTH_SECRET,
+      publicOrigin: ORIGIN,
+      extensionCatalog: s.catalog,
+      runTokens: tokens,
+      routines: { available: true },
+    });
+    const started = await accountsApp.request(`/v1/routines/${s.routineId}/enrollments`, {
+      headers: {
+        cookie,
+        origin: ORIGIN,
+        'X-Retainer-Client': 'web',
+        'X-Retainer-Workspace': s.workspace,
+      },
+      body: { recordIds: [await s.another()], input: {} },
+    });
+    expect(started.status).toBe(202);
+    const [run] = await db.owner<
+      { id: string }[]
+    >`select id from routine_runs where enrollment_id=${started.body.enrollments[0]}`;
+    if (!run) throw new Error('No enrollment run');
+    const { token } = await s.claim(run.id);
+    const effect = (position: number) =>
+      accountsApp.request('/v1/routines/runtime/effects', {
+        key: token,
+        body: {
+          position,
+          operation: 'tool',
+          args: { name: 'check_address', input: { address: 'test@example.com' } },
+        },
+      });
+    const queued = await effect(1);
+    expect(queued.body).toMatchObject({ state: 'pending' });
+    const [job] =
+      await db.owner`select connection_id,caller_user_id from extension_jobs where id=${queued.body.tool.callId}`;
+    expect(job).toEqual({ connection_id: connection?.id, caller_user_id: userId });
+    await db.owner`update users set disabled_at=now() where id=${userId}`;
+    expect((await effect(2)).body.error.code).toBe('member_account');
+    expect(
+      await s.queue.claim(s.workspace, queued.body.tool.callId, 'disabled-starter'),
+    ).toBeNull();
   });
 
   it('queues the tool as its own job, and only the calling run polls its output', async () => {

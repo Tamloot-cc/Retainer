@@ -1241,6 +1241,16 @@ itself.
   and firings to the survivor
   (`routine-runtime/merge.ts`).
 
+[Routine enrollments](docs/specs/routine-enrollments.md) give each record its
+own input, state, log, and wake-up. The change worker queues one unfinished
+run per enrollment. On first claim the run takes the wake-up and snapshots
+the enrollment. A later event or answer waits on the enrollment until that
+run settles. The run's ending, its log, and the enrollment's next step
+commit together with the numbered effect. A stop or archive fences the run
+and closes its question. A pause restores a consumed wake-up when a run
+had no committed ending. Lifecycle writes lock affected records, then the
+routine, enrollment, run, and task.
+
 ### 4.8 Hosted writer admission
 
 The hosted deployer can opt in after a timed rollout has covered every writer.

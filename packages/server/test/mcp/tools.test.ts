@@ -31,6 +31,9 @@ const ROUTINE_TOOLS = [
   'get_routine_job',
   'preview_routine',
   'prepare_routine_run',
+  'prepare_enrollment',
+  'list_enrollments',
+  'get_enrollment',
   'get_routine_preview',
   'propose_routine',
   'list_routines',
@@ -383,6 +386,8 @@ describe('the discover_schema guide', () => {
         // The routine tools, on servers with routines, and the codes the guide names.
         ...ROUTINE_TOOLS,
         'dry_run_budget',
+        'limit_reached',
+        'too_soon',
         'not_possible',
       ]);
       const named = new Set(res.body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));

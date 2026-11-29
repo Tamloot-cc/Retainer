@@ -1,0 +1,180 @@
+import { expect, test } from './fixtures.js';
+import { signIn } from './helpers.js';
+
+test.use({ agentFixture: true, routineFixture: true, workspaceTemplate: 'sales' });
+
+test('starts from the reviewed card, answers in Review, and stops from the routine', async ({
+  page,
+  retainer,
+}) => {
+  const key = retainer.keys.user;
+  const record = await retainer.request(
+    '/objects/company/records',
+    { values: { name: 'Acme' } },
+    key,
+  );
+  const source = {
+    manifest: {
+      when: {
+        kind: 'enrollment',
+        object: 'company',
+        input: {
+          type: 'object',
+          properties: { goal: { type: 'string', description: 'What to achieve' } },
+          additionalProperties: false,
+          required: ['goal'],
+        },
+      },
+      limits: { runs: 8, days: 12 },
+      uses: { tools: [], model: false },
+    },
+    code: `export async function main({ enrollment, trigger }: EnrollmentContext<'company'>) {
+      if (trigger.reason === 'start')
+        return enrollment.ask({ question: 'Should we follow up again?', options: ['Yes', 'No'] });
+      await enrollment.note(trigger.answer?.text ?? 'Checking in');
+      return enrollment.wake({ at: new Date().toISOString(), reason: 'Review progress' });
+    }`,
+  };
+  const checked = await retainer.request('/routines/validate', source, key);
+  expect(await retainer.runRoutines()).toEqual({ executed: 1 });
+  const { routineId, versionId } = await retainer.request(
+    '/routines',
+    {
+      ...source,
+      name: 'Company follow-up',
+      summary: 'Follows up with a company.',
+      description: 'Keep following up on a goal.',
+      report: { verdict: 'full', gaps: [] },
+    },
+    key,
+  );
+  await retainer.request(`/routines/${routineId}/versions/${versionId}/approve`, {}, key);
+  const input = { goal: 'Confirm the next review' };
+  retainer.anthropic?.enqueue({
+    blocks: [
+      {
+        type: 'tool_use',
+        id: 'toolu_enrollment',
+        name: 'prepare_enrollment',
+        input: {
+          routineId,
+          recordIds: [record.id],
+          input,
+        },
+      },
+    ],
+    stopReason: 'tool_use',
+  });
+  retainer.anthropic?.enqueue({
+    blocks: [{ type: 'text', text: 'I prepared the follow-up.' }],
+    stopReason: 'end_turn',
+  });
+  expect(checked.jobId).toBeTruthy();
+  await signIn(page, retainer.url, key);
+  await page.getByRole('link', { name: 'Chat', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('Follow up with Acme');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Company follow-up · Version 1' })).toBeVisible();
+  await expect(page.getByText('Confirm the next review')).toBeVisible();
+  await expect(page.getByText('Each record can run up to 8 times over 12 days.')).toBeVisible();
+  expect(
+    (await retainer.request(`/routines/${routineId}/enrollments`, undefined, key)).enrollments,
+  ).toEqual([]);
+  const started = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.url().endsWith(`/routines/${routineId}/enrollments`),
+  );
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  const response = await started;
+  expect(response.status()).toBe(202);
+  expect(response.request().postDataJSON()).toEqual({
+    recordIds: [record.id],
+    input,
+    expectedVersionId: versionId,
+  });
+  expect(response.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(await retainer.runRoutines()).toEqual({ executed: 1 });
+  await expect(page.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+
+  await page.goto(`${retainer.url}/app/review`);
+  await page.getByRole('button', { name: 'Agent questions (1)', exact: true }).click();
+  await expect(page.getByText('Should we follow up again?')).toBeVisible();
+  await page.getByLabel('Choose an option').selectOption('Yes');
+  await page.getByLabel('Your reply').fill('Yes, check in tomorrow');
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(page.getByRole('status').getByText('Answered the question for Acme.')).toBeVisible();
+  expect(await retainer.runRoutines()).toEqual({ executed: 1 });
+  await page.goto(`${retainer.url}/app/routines/${routineId}#enrollments`);
+  await expect(page.getByText('Yes, check in tomorrow', { exact: true })).toBeVisible();
+  await page.getByText('Run log', { exact: true }).click();
+  await expect(page.getByText(/answer · wake/)).toBeVisible();
+  await page.getByRole('button', { name: 'Stop enrollment for Acme' }).click();
+  await expect(page.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop enrollment for Acme' })).toHaveCount(0);
+});
+
+test('offers preparation again when the Start card is more than 24 hours old', async ({
+  page,
+  retainer,
+}) => {
+  const key = retainer.keys.user;
+  const record = await retainer.request(
+    '/objects/company/records',
+    { values: { name: 'Acme' } },
+    key,
+  );
+  const source = {
+    manifest: {
+      when: { kind: 'enrollment', object: 'company' },
+      uses: { tools: [], model: false },
+    },
+    code: 'export async function main() {}',
+  };
+  await retainer.request('/routines/validate', source, key);
+  await retainer.runRoutines();
+  const { routineId, versionId } = await retainer.request(
+    '/routines',
+    {
+      ...source,
+      name: 'Company follow-up',
+      summary: 'Follows up with a company.',
+      description: 'Keep following up on a goal.',
+      report: { verdict: 'full', gaps: [] },
+    },
+    key,
+  );
+  await retainer.request(`/routines/${routineId}/versions/${versionId}/approve`, {}, key);
+  retainer.anthropic?.enqueue({
+    blocks: [
+      {
+        type: 'tool_use',
+        id: 'toolu_old_enrollment',
+        name: 'prepare_enrollment',
+        input: {
+          routineId,
+          recordIds: [record.id],
+          input: {},
+        },
+      },
+    ],
+    stopReason: 'tool_use',
+  });
+  retainer.anthropic?.enqueue({
+    blocks: [{ type: 'text', text: 'I prepared the follow-up.' }],
+    stopReason: 'end_turn',
+  });
+  await signIn(page, retainer.url, key);
+  await page.getByRole('link', { name: 'Chat', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('Follow up with Acme');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  // Advance only the browser's clock, as when a saved chat is opened the next day.
+  await page.clock.setFixedTime(new Date(Date.now() + 25 * 3_600_000));
+  await page.reload();
+  await expect(page.getByText('Ask the agent to prepare the start again.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+});

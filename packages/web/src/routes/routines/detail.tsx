@@ -26,6 +26,7 @@ import {
 import { failedToLoad, QueryError } from '../state.js';
 import { editRoutineMessage, useRoutineChat } from './agent-chat.js';
 import { DryRunDialog } from './dry-run.js';
+import { RoutineEnrollments } from './enrollments.js';
 import {
   errorText,
   needsApproval,
@@ -316,9 +317,11 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                   <Button disabled={busy || archived} onClick={() => setDryRun(version)}>
                     Dry run…
                   </Button>
-                  <Button disabled={busy || archived} onClick={() => setTesting(version)}>
-                    Test on a record…
-                  </Button>
+                  {version.manifest.when.kind !== 'enrollment' && (
+                    <Button disabled={busy || archived} onClick={() => setTesting(version)}>
+                      Test on a record…
+                    </Button>
+                  )}
                 </Row>
               ) : (
                 <Muted>A workspace admin reviews and approves it.</Muted>
@@ -346,14 +349,25 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                     Approve again…
                   </Button>
                 ) : null}
-                <Button disabled={busy} onClick={() => setTesting(active)}>
-                  Test on a record…
-                </Button>
+                {active.manifest.when.kind === 'enrollment' ? (
+                  <Button disabled={busy} onClick={() => setDryRun(active)}>
+                    Dry run…
+                  </Button>
+                ) : (
+                  <Button disabled={busy} onClick={() => setTesting(active)}>
+                    Test on a record…
+                  </Button>
+                )}
               </Row>
             ) : null}
           </Stack>
         </Panel>
       ) : null}
+      {routine.versions.some(
+        (version) =>
+          ['approved', 'superseded'].includes(version.state) &&
+          version.manifest.when.kind === 'enrollment',
+      ) && <RoutineEnrollments routineId={routine.id} />}
       <Section title="Recent runs">
         <div id="runs">
           <Runs routineId={routine.id} runs={routine.runs} />

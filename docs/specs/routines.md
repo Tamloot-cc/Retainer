@@ -286,6 +286,7 @@ What Retainer checks and what it does not claim:
 | `relative` | A set time before or after a date field on a record                | 1 day before an appointment starts     |
 | `schedule` | A cron time in the workspace's time zone, once per matching record | Every Monday 09:00, for each open deal |
 | `manual`   | A person runs it on one or more records                            | A "Send quote" button on a deal        |
+| `enrollment` | A start, timer, linked event, or answer wakes an enrolled record | Follow up with a contact over several days |
 
 - Events are records, so "a meeting was logged" is a `record` trigger on that
   event type. So is anything an extension writes.
@@ -386,6 +387,11 @@ One module per version, exporting `main`. It gets:
 | `record`   | The triggering record as it is when the run starts. Absent on a `schedule` with no filter |
 | `run`      | `id`, `at` (when the run counts as happening), `timezone` and `dryRun`                    |
 | `trigger`  | `kind`, and for a manual run who pressed the button                                       |
+
+An enrollment routine uses `EnrollmentContext<'object'>` and also receives
+`enrollment` with the approved input, state, recent log, and open question.
+Its `trigger` tells it which wake-up it took. The storage, effect calls, and
+per-enrollment limits are defined in [Routine enrollments](routine-enrollments.md).
 
 What the SDK offers:
 
@@ -1217,7 +1223,7 @@ Each limit below follows from a choice made above.
 | Model answers are bounded and can vary                          | A model gives them; the limits in §4.6 and §6.3 apply                                |
 | Hidden instructions in incoming text can steer a model's answer | No safeguard in the first version beyond the structure (§6.3)                        |
 | Outside actions may repeat on a retry                           | At-least-once delivery, unless the tool honours the call's key                       |
-| A standing routine cannot act from a member's account           | Each member's connection is theirs alone; only a button they press uses it           |
+| Member tools need a person to start the work                   | A manual run uses the person who presses Run. An enrollment uses the person who presses Start |
 | Stored results are kept for days, not kept as history           | They copy CRM data                                                                   |
 | Failures are visible only on the Routines page for now          | Retainer has no notifications yet                                                    |
 | The builder can misread intent                                  | A model translates; the dry run and the test run are the check                       |

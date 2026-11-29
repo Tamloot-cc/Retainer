@@ -1,12 +1,13 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import { enrollmentStartSchema } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../../caller.js';
 import {
   checkAnswer,
+  previewInputSchema,
   proposeInputSchema,
   type Routines,
   sourceInputSchema,
-  sourceRefSchema,
 } from '../../routines/service.js';
 import { run } from '../shared.js';
 
@@ -74,8 +75,8 @@ export function registerRoutineTools(
     'preview_routine',
     {
       description:
-        'Dry-run a routine on up to five recent records that match its trigger and pass its condition with their current values. Pass the sourceId from validate_routine, or the manifest and code. Nothing is written and no tool is called: each run lists the writes and tool calls the code tried (a tool call ends that dry run). Answers how many distinct records are eligible (one run for a schedule without an object) and a previewId; read the runs with get_routine_preview. The previewId is null, with done true, when no record is eligible, so there is nothing to dry-run.',
-      inputSchema: sourceRefSchema,
+        'Dry-run a routine on up to five recent records that match its trigger and pass its condition with their current values. For an enrollment, give sampleInput for its first run. Pass the sourceId from validate_routine, or the manifest and code. Nothing is written and no tool is called: each run lists the writes and tool calls the code tried (a tool call ends that dry run). Answers how many distinct records are eligible (one run for a schedule without an object) and a previewId; read the runs with get_routine_preview. The previewId is null, with done true, when no record is eligible, so there is nothing to dry-run.',
+      inputSchema: previewInputSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (input) => run(caller, 'read', () => routines.preview(caller, input)),
@@ -141,6 +142,40 @@ export function registerRoutineTools(
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     ({ id }) => run(caller, 'read', () => routines.get(caller, id)),
+  );
+  server.registerTool(
+    'prepare_enrollment',
+    {
+      description: showRunAction
+        ? 'Prepare an enrollment start on 1–20 exact records with the reviewed input. Queues nothing. The web chat shows a Start card with the approved version and limits.'
+        : 'Check an enrollment start on 1–20 exact records with the proposed input. Queues nothing. Direct the person to a new Retainer web chat to prepare and press Start.',
+      inputSchema: enrollmentStartSchema.extend({ routineId: z.uuid() }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ routineId, ...input }) =>
+      run(caller, 'read', () => routines.enrollments.prepare(caller, routineId, input)),
+  );
+  server.registerTool(
+    'list_enrollments',
+    {
+      description:
+        'List enrollments for one routine or record, including status and the next wake-up.',
+      inputSchema: z.union([
+        z.strictObject({ routineId: z.uuid() }),
+        z.strictObject({ recordId: z.uuid() }),
+      ]),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (target) => run(caller, 'read', () => routines.enrollments.list(caller, target)),
+  );
+  server.registerTool(
+    'get_enrollment',
+    {
+      description: 'Read an enrollment with its outcome, state and run log.',
+      inputSchema: z.strictObject({ id: z.uuid() }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ id }) => run(caller, 'read', () => routines.enrollments.get(caller, id)),
   );
   if (showRunAction)
     server.registerTool(

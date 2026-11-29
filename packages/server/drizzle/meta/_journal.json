@@ -1212,6 +1212,27 @@
       "when": 1795976898233,
       "tag": "0172_remove_forget_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1795986373326,
+      "tag": "0173_routine_enrollments",
+      "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1795986418761,
+      "tag": "0174_routine_enrollment_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1795990954975,
+      "tag": "0175_routine_enrollment_fk_indexes",
+      "breakpoints": true
     }
   ]
 }

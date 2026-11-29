@@ -145,6 +145,7 @@ const TRIGGERS: Record<string, string> = {
   build: 'Builder',
   check: 'Check',
   preview: 'Dry run',
+  enrollment: 'Enrollment',
 };
 export const triggerText = (trigger: string) => TRIGGERS[trigger] ?? plain(trigger);
 
@@ -156,6 +157,11 @@ const OPERATIONS: Record<string, string> = {
   tool: 'Call a tool',
   'ai.generate': 'Ask the model',
   'ai.agent': 'Ask the agent',
+  'enrollment.save': 'Save enrollment state',
+  'enrollment.note': 'Note the next step',
+  'enrollment.wake': 'Schedule another run',
+  'enrollment.ask': 'Ask a person',
+  'enrollment.finish': 'Finish the enrollment',
 };
 export const operationText = (operation: string) => OPERATIONS[operation] ?? operation;
 

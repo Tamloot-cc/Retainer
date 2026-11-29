@@ -212,9 +212,9 @@ as the server words them.
 The dedicated destination for decisions that need a person. Source: `GET /v1/review`
 and `GET /v1/schema/changes?status=proposed`.
 
-Four category cards, each with a short explanation and a total count from
+Five category cards, each with a short explanation and a total count from
 the server, independent of the loaded page. They form a two-column grid on
-phones and a four-column row on large screens; no category hides offscreen.
+phones and a five-column row on large screens; no category hides offscreen.
 The active category also explains what the person can do, with a concrete
 example for structure changes. These stay separate because accepting a value,
 approving a type/field change, comparing duplicates and checking a conversation
@@ -226,6 +226,11 @@ selection checkbox, a title, who or what it came from and when, as relative
 time with the full date on hover, and a status badge), a body (what would
 change and why), and, for people who can act, a footer holding the actions,
 with the primary one last.
+
+**Agent questions** shows open questions from enrollments. Each card names
+the record, routine, and starter. A person with write access can choose an
+option, write a reply, or supply both. Answering closes the question and
+schedules a wake-up. Questions can also be answered while a routine is paused.
 
 The inbox uses the same readable scrolling layout as Home. Current and
 proposed values have explicit labels, placed side by side on larger screens
@@ -864,6 +869,14 @@ A person's chats with the workspace agent ([agent spec](docs/specs/agent.md)
   exact records. Clicking **Run routine** queues runs as the person and
   links to the result. If the approved version changed, prepare the action
   again.
+
+The **Start** card appears from the `prepare_enrollment` tool result in a
+new web chat. The card shows the approved version, records, input, limits,
+and tool account. The Start action uses the person's session and the
+card's reviewed version and idempotency key. Its receipt links to the
+enrollments on `/app/routines/:id`. The routine page lists each enrollment's
+status, starter, next wake-up, and log. A person with write access can stop a
+live enrollment there.
 
 ### 5.11 Dashboards — `/app/dashboards`
 

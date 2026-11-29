@@ -16,7 +16,15 @@ import { installedTools, sameContract, toolContract } from '../extensions/tools.
 import { matchingRecords } from '../records/query.js';
 import { getRecord } from '../records/read.js';
 import { resolveRecordId } from '../records/write.js';
+import {
+  type EnrollmentWake,
+  endEnrollment,
+  enrollmentSnapshot,
+  lockEnrollmentRun,
+  settleEnrollmentRun,
+} from '../routine-runtime/enrollments.js';
 import type { RoutineConfig } from '../routines/capabilities.js';
+import { dispatchEnrollments } from '../routines/enrollments.js';
 import { manifestResolves, mapFilter, objectFor } from '../routines/manifest.js';
 import { dispatchRoutines, fireSchedule } from '../routines/matcher.js';
 import { RUN_GRACE_SECONDS as GRACE_SECONDS, pauseRoutine, usedUp } from '../routines/runs.js';
@@ -55,6 +63,8 @@ type ClaimRow = {
   status: string;
   record_id: string | null;
   has_trigger_record: boolean | null;
+  enrollment_id: string | null;
+  enrollment_ended: string | null;
   attempt: number;
   expired: boolean;
   expires_at: Date | null;
@@ -121,6 +131,7 @@ export class RoutineExecutor {
   private async end(tx: Tx, id: string, status: string, code: string | null) {
     await tx`update routine_runs set status=${status},code=${code},finished_at=clock_timestamp(),
       lease_owner=null,lease_until=null,input=nullif(input-'triggerRecord','{}'::jsonb) where id=${id}`;
+    await settleEnrollmentRun(tx, id, status === 'stopped');
   }
 
   /**
@@ -139,10 +150,12 @@ export class RoutineExecutor {
   private async claimIn(workspace: string, id: string): Promise<ClaimedRun | null> {
     return inWorkspace(this.options.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
-      await tx`select rt.id from routines rt join routine_runs r on r.routine_id=rt.id
-        where r.id=${id} and r.mode='run' for no key update of rt`;
+      const enrollment = await lockEnrollmentRun(tx, id);
+      if (!enrollment)
+        await tx`select rt.id from routines rt join routine_runs r on r.routine_id=rt.id
+          where r.id=${id} and r.mode='run' for no key update of rt`;
       const [run] = await tx<ClaimRow[]>`
-        select r.id,r.routine_id,r.version_id,r.mode,r.status,r.record_id,r.attempt,r.expires_at,
+        select r.id,r.routine_id,r.version_id,r.mode,r.status,r.record_id,r.attempt,r.expires_at,r.enrollment_id,r.enrollment_ended,
           r.input ? 'triggerRecord' as has_trigger_record,coalesce(r.expires_at<=clock_timestamp(),false) as expired,s.manifest,rt.status as routine_status,
           rt.active_version_id,v.tool_contracts
         from routine_runs r left join routine_sources s on s.id=r.source_id
@@ -151,6 +164,16 @@ export class RoutineExecutor {
           or (r.status='running' and r.lease_until<=clock_timestamp()))
         for update of r skip locked`;
       if (!run) return null;
+      if (run.enrollment_ended) {
+        await this.end(tx, id, 'succeeded', null);
+        if (run.routine_id) await clearFailures(tx, run.routine_id, run.version_id);
+        return null;
+      }
+      if (enrollment && enrollment.expires_at.getTime() <= Date.now()) {
+        await endEnrollment(tx, enrollment.id, 'expired', 'time_limit');
+        await this.end(tx, id, 'expired', 'time_limit');
+        return null;
+      }
       if (run.expired) {
         await this.end(tx, id, 'expired', 'run_expired');
         return null;
@@ -170,6 +193,10 @@ export class RoutineExecutor {
           return null;
         }
         if (run.routine_status !== 'active') {
+          if (run.enrollment_id) {
+            await this.end(tx, id, run.attempt > 0 ? 'stopped' : 'discarded', 'routine_paused');
+            return null;
+          }
           if (run.attempt > 0) {
             await this.end(tx, id, 'stopped', 'routine_paused');
             return null;
@@ -197,6 +224,10 @@ export class RoutineExecutor {
             'tool_changed',
             run.version_id,
           );
+          if (run.enrollment_id) {
+            if (!paused) await this.end(tx, id, 'stopped', 'tool_changed');
+            return null;
+          }
           if (!paused || run.attempt > 0) {
             await this.end(tx, id, 'stopped', 'tool_changed');
             return null;
@@ -206,7 +237,7 @@ export class RoutineExecutor {
           return null;
         }
       }
-      let expiry: Date | null = run.expires_at;
+      let expiry = run.expires_at ?? enrollment?.expires_at ?? null;
       // A run is always on the surviving record (§6.1): a merged ID resolves
       // here, and the claim stores it, so the unique index on running runs
       // keeps one run of a routine on a record at a time.
@@ -239,12 +270,14 @@ export class RoutineExecutor {
         const when = run.manifest.when;
         const object = 'object' in when && when.object ? objectFor(schema, when.object) : undefined;
         if (!object || !recordId) {
+          if (enrollment) await endEnrollment(tx, enrollment.id, 'stopped', 'record_gone');
           await this.end(tx, id, 'skipped', 'record_gone');
           return null;
         }
         if (
           run.attempt === 0 &&
           run.mode === 'run' &&
+          'oncePerRecord' in when &&
           when.oncePerRecord &&
           run.routine_id &&
           (await usedUp(tx, run.routine_id, recordId))
@@ -254,7 +287,7 @@ export class RoutineExecutor {
         }
         // A retry has already earned admission. Its own writes may have changed the condition.
         const filter =
-          run.attempt === 0 && run.manifest.if
+          run.attempt === 0 && !run.enrollment_id && run.manifest.if
             ? mapFilter(object, run.manifest.if, 'name')
             : undefined;
         const [hit] = await tx<{ data: Record<string, unknown> }[]>`
@@ -262,6 +295,7 @@ export class RoutineExecutor {
             and ${matchingRecords(tx, workspace, schema, object, filter ? { filter } : {}, 'source')}`;
         // The `if` is checked against the record as it is now (§4.3); no code runs when it fails.
         if (!hit) {
+          if (enrollment) await endEnrollment(tx, enrollment.id, 'stopped', 'record_gone');
           await this.end(tx, id, 'skipped', filter ? 'condition_false' : 'record_gone');
           return null;
         }
@@ -293,11 +327,35 @@ export class RoutineExecutor {
         recordId && !run.has_trigger_record
           ? keyed(schema, await getRecord(tx, workspace, schema, recordId))
           : undefined;
+      const firstEnrollmentClaim = enrollment && run.attempt === 0 ? enrollment : undefined;
+      let wake: EnrollmentWake | null = null;
+      let wakeAt: Date | null = null;
+      const snapshot: Record<string, unknown> = triggerRecord ? { triggerRecord } : {};
+      if (firstEnrollmentClaim) {
+        wake = firstEnrollmentClaim.wake;
+        wakeAt = firstEnrollmentClaim.wake_at;
+        if (!wake || !wakeAt || !['active', 'asking'].includes(firstEnrollmentClaim.status)) {
+          await this.end(tx, id, 'discarded', 'enrollment_inactive');
+          return null;
+        }
+        if (firstEnrollmentClaim.run_count >= firstEnrollmentClaim.limits.runs) {
+          await endEnrollment(tx, firstEnrollmentClaim.id, 'expired', 'run_limit');
+          await this.end(tx, id, 'discarded', 'run_limit');
+          return null;
+        }
+        snapshot.enrollment = await enrollmentSnapshot(tx, firstEnrollmentClaim);
+        await tx`update routine_enrollments set wake=null,wake_at=null,run_count=run_count+1 where id=${firstEnrollmentClaim.id}`;
+      }
       const timeout = ROUTINE_LIMITS.runSeconds;
       const [claimed] = await tx<{ fence: string; attempt: number; deadline: Date }[]>`
         update routine_runs set status='running',lease_owner=${this.options.owner},fence=fence+1,attempt=attempt+1,read_calls='{}',
           record_id=coalesce(${recordId}::uuid,record_id),
-          input=${triggerRecord ? tx`coalesce(input,'{}'::jsonb) || ${tx.json(jsonValue({ triggerRecord }))}` : tx`input`},
+          input=${Object.keys(snapshot).length ? tx`coalesce(input,'{}'::jsonb) || ${tx.json(jsonValue(snapshot))}` : tx`input`},
+          enrollment_wake=coalesce(${wake ? tx.json(jsonValue(wake)) : null},enrollment_wake),
+          enrollment_wake_at=coalesce(${wakeAt},enrollment_wake_at),
+          run_at=coalesce(${wakeAt},run_at),
+          cause=coalesce(${wake ? tx.json(wake.cause ?? []) : null},cause),
+          cause_depth=coalesce(${wake ? (wake.depth ?? 0) : null},cause_depth),
           lease_until=clock_timestamp()+${timeout + GRACE_SECONDS}*interval '1 second',
           started_at=coalesce(started_at,clock_timestamp()),
           expires_at=coalesce(expires_at,least(clock_timestamp()+${ROUTINE_LIMITS.expiryHours}*interval '1 hour',${expiry}::timestamptz)),
@@ -367,18 +425,20 @@ export class RoutineExecutor {
   /** Records how a run ended (§6.2); a run already ended by an effect keeps its status. */
   async complete(run: ClaimedRun, result: ExecutionResult) {
     await inWorkspace(this.options.sql, run.workspaceId, async (tx) => {
-      if (run.mode === 'run' && run.routineId)
+      const enrollment = await lockEnrollmentRun(tx, run.runId);
+      if (!enrollment && run.mode === 'run' && run.routineId)
         await tx`select id from routines where id=${run.routineId} for no key update`;
       const [row] = await tx<
         {
           status: string;
+          enrollment_ended: string | null;
           fence: string;
           attempt: number;
           routine_id: string | null;
           version_id: string | null;
         }[]
       >`
-        select status,fence::text,attempt,routine_id,version_id from routine_runs where id=${run.runId} for update`;
+        select status,fence::text,attempt,routine_id,version_id,enrollment_ended from routine_runs where id=${run.runId} for update`;
       if (!row || row.status !== 'running' || row.fence !== run.fence) return;
       const output = (result.output ?? null) as Record<string, unknown> | null;
       // The runner always answers `succeeded` with the routine's own outcome;
@@ -389,7 +449,8 @@ export class RoutineExecutor {
           ? output.code
           : result.code) ?? null;
       let status: string;
-      if (result.status === 'succeeded' && (outcome === 'succeeded' || outcome === undefined))
+      if (row.enrollment_ended) status = 'succeeded';
+      else if (result.status === 'succeeded' && (outcome === 'succeeded' || outcome === undefined))
         status = 'succeeded';
       else if (code === 'lease_expired' || code === 'unauthorized')
         status = row.attempt < ROUTINE_LIMITS.attempts ? 'queued' : 'failed';
@@ -417,6 +478,7 @@ export class RoutineExecutor {
       await tx`update routine_runs set status=${status},code=${status === 'succeeded' ? null : code},
         output=${recorded ? tx.json(jsonValue(recorded)) : null},finished_at=clock_timestamp(),
         input=nullif(input-'triggerRecord','{}'::jsonb),lease_owner=null,lease_until=null where id=${run.runId}`;
+      await settleEnrollmentRun(tx, run.runId);
       if (run.mode !== 'run' || !row.routine_id) return;
       // The code passed a fresh check against the workspace's new types (§5.3).
       if (typeof output?.typesFingerprint === 'string' && row.version_id && status !== 'failed')
@@ -426,10 +488,13 @@ export class RoutineExecutor {
         return;
       }
       if (status === 'failed') await countFailure(tx, row.routine_id, row.version_id);
-      else if (status === 'succeeded')
-        await tx`update routines set failures=0 where id=${row.routine_id} and active_version_id=${row.version_id}`;
+      else if (status === 'succeeded') await clearFailures(tx, row.routine_id, row.version_id);
     });
   }
+}
+
+async function clearFailures(tx: Tx, routineId: string, versionId: string | null) {
+  await tx`update routines set failures=0 where id=${routineId} and active_version_id=${versionId}`;
 }
 
 /** Counts a failed run of the active version; enough in a row pause the routine (§6.2). */
@@ -466,8 +531,9 @@ export class RoutineMaintenance {
     if (this.dispatchEnabled) {
       // A busy change feed still leaves time for schedule ticks and erasure.
       const reserve = Math.floor(budgetMs / 6);
-      const changesDeadline = deadline - 2 * reserve;
-      const schedulesDeadline = deadline - reserve;
+      const changesDeadline = deadline - 3 * reserve;
+      const schedulesDeadline = deadline - 2 * reserve;
+      const enrollmentsDeadline = deadline - reserve;
       const changes = await this.discoverySql<{ workspace_id: string }[]>`
         select * from retainer_routine_changes_due(1000)`;
       for (const { workspace_id: workspace } of changes) {
@@ -486,6 +552,16 @@ export class RoutineMaintenance {
         if (this.stopped || Date.now() >= schedulesDeadline) break;
         try {
           queued += (await fireSchedule(this.sql, item.workspace_id, item.routine_id)).queued;
+        } catch {
+          failed++;
+        }
+      }
+      const enrollments = await this.discoverySql<{ workspace_id: string; routine_id: string }[]>`
+        select * from retainer_routine_enrollments_due(1000)`;
+      for (const item of enrollments) {
+        if (this.stopped || Date.now() >= enrollmentsDeadline) break;
+        try {
+          queued += await dispatchEnrollments(this.sql, item.workspace_id, item.routine_id);
         } catch {
           failed++;
         }

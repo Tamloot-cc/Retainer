@@ -5,11 +5,15 @@ import {
   type AgentTaskRequest,
   agentTaskRequestSchema,
 } from '@retainer/shared';
+import { cancelRunTasks, cancelTask } from '../db/agent-cancellation.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { lockEnrollmentRun, settleEnrollmentRun } from '../routine-runtime/enrollments.js';
 import { JOB_TOKEN_PREFIX, mintToken } from './tokens.js';
 import { cancelTurn, GRACE_MS, lockSession, TURN_MS } from './turns.js';
+
+export { cancelRunTasks } from '../db/agent-cancellation.js';
 
 /**
  * Agent tasks (agent spec §9): code hands the workspace agent instructions,
@@ -267,8 +271,10 @@ export async function lockTaskCaller(tx: Tx, sessionId: string) {
     left join extension_installations i on i.id = j.installation_id
     where t.session_id = ${sessionId}`;
   if (!owner) return null;
-  if (owner.routine_run_id)
+  if (owner.routine_run_id) {
+    await lockEnrollmentRun(tx, owner.routine_run_id);
     await tx`select id from routine_runs where id = ${owner.routine_run_id} for update`;
+  }
   if (owner.registration_id)
     await lockExtension(tx, owner.workspace_id, owner.registration_id, true);
   return owner.workspace_id;
@@ -357,24 +363,6 @@ export async function completeTask(tx: Tx, sessionId: string, result: TaskResult
   return true;
 }
 
-/** Cancels a task whose caller stopped waiting (§9.2): its running turn is fenced too. */
-export async function cancelTask(tx: Tx, sessionId: string, code = 'cancelled') {
-  const ended = await tx`update agent_tasks set state = 'cancelled', code = ${code}, input = null,
-      job_token_hash = null, lease_until = null, finished_at = clock_timestamp()
-    where session_id = ${sessionId} and state in ('staged', 'queued', 'running') returning session_id`;
-  if (ended.length > 0) await cancelTurn(tx, sessionId);
-  return ended.length > 0;
-}
-
-/** Cancels the tasks of routine runs that stopped waiting: cancelled, paused or expired. */
-export async function cancelRunTasks(tx: Tx, runIds: string[], code = 'cancelled') {
-  if (runIds.length === 0) return;
-  const tasks = await tx<{ session_id: string }[]>`
-    select session_id from agent_tasks where routine_run_id = any(${runIds}::uuid[])
-      and state in ('staged', 'queued', 'running')`;
-  for (const { session_id } of tasks) await cancelTask(tx, session_id, code);
-}
-
 /** Cancels the tasks of extension invocations that stopped waiting. */
 export async function cancelJobTasks(tx: Tx, jobIds: string[], code = 'cancelled') {
   if (jobIds.length === 0) return;
@@ -422,7 +410,7 @@ export async function expireTasks(sql: Sql, workspace: string) {
       update routine_runs set status = 'expired', code = 'run_expired', fence = fence + 1,
         finished_at = clock_timestamp(), lease_owner = null, lease_until = null,
         input = nullif(input - 'triggerRecord', '{}'::jsonb)
-      where status = 'waiting' and expires_at <= clock_timestamp()
+      where status = 'waiting' and expires_at <= clock_timestamp() and enrollment_id is null
       returning id`;
     await cancelRunTasks(
       tx,
@@ -430,6 +418,25 @@ export async function expireTasks(sql: Sql, workspace: string) {
       'run_expired',
     );
   });
+  const enrollments = await inWorkspace(
+    sql,
+    workspace,
+    (tx) => tx<{ id: string }[]>`
+    select id from routine_runs where status='waiting' and expires_at<=clock_timestamp()
+      and enrollment_id is not null order by expires_at limit 100`,
+  );
+  for (const { id } of enrollments) {
+    await inWorkspace(sql, workspace, async (tx) => {
+      await lockEnrollmentRun(tx, id);
+      const [expired] =
+        await tx`update routine_runs set status='expired',code='run_expired',fence=fence+1,
+        finished_at=clock_timestamp(),lease_owner=null,lease_until=null,input=nullif(input-'triggerRecord','{}'::jsonb)
+        where id=${id} and status='waiting' and expires_at<=clock_timestamp() returning id`;
+      if (!expired) return;
+      await settleEnrollmentRun(tx, id);
+      await cancelRunTasks(tx, [id], 'run_expired');
+    });
+  }
 }
 
 /** A task past its expiry, or running with a dead lease and no deliveries left. */

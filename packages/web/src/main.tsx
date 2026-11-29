@@ -412,9 +412,13 @@ const routeTree = rootRoute.addChildren([
     beforeLoad: ({ search }) => {
       if (
         search.assertion ||
-        ['schema', 'pendingAssertions', 'mergeSuggestions', 'unresolvedParticipants'].includes(
-          search.tab ?? '',
-        )
+        [
+          'schema',
+          'pendingAssertions',
+          'mergeSuggestions',
+          'unresolvedParticipants',
+          'agentQuestions',
+        ].includes(search.tab ?? '')
       ) {
         throw redirect({ to: '/review', search });
       }

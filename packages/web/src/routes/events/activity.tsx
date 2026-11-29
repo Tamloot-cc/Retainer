@@ -112,6 +112,7 @@ export function ActivityPage() {
     ? totals.pendingAssertions +
       totals.mergeSuggestions +
       totals.unresolvedParticipants +
+      (totals.agentQuestions ?? 0) +
       (proposals.data?.total ?? 0)
     : 0;
   const days = useMemo(

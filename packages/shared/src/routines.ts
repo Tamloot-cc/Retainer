@@ -2,7 +2,13 @@ import { z } from 'zod';
 import type { Actor } from './actor.js';
 import { agentToolGroupSchema } from './agent-tasks.js';
 import type { AggregateOp, FilterOperator } from './api.js';
+import {
+  type EnrollmentSnapshot,
+  type EnrollmentTrigger,
+  enrollmentLimitsSchema,
+} from './enrollments.js';
 import type { FieldType } from './field-types.js';
+import { inputSchema } from './input-schema.js';
 import type { RoutineFlowStep } from './routine-flow.js';
 
 /**
@@ -170,32 +176,67 @@ const manualTrigger = z.strictObject({
   oncePerRecord: z.boolean().optional(),
 });
 
-export const routineManifestSchema = z.strictObject({
-  when: z.discriminatedUnion('kind', [recordTrigger, scheduleTrigger, manualTrigger]),
-  if: filter.optional(),
-  /** A date field of the triggering record whose value ends the run early (§4.2). */
-  expiry: z.strictObject({ field: ident }).optional(),
-  uses: z.strictObject({
-    tools: z
-      .array(
-        z
-          .string()
-          .regex(/^[a-z][a-z0-9_]{0,99}$/)
-          .refine((name) => name !== 'then', 'no tool is named "then"'),
-      )
-      .max(ROUTINE_LIMITS.tools),
-    model: z.boolean(),
-  }),
-  /** The only rank in the first version (§6.4); room for a person's rank later. */
-  rank: z.literal('agent').optional(),
-  /**
-   * The workspace agent's tool groups, for `retainer.ai.agent` (agent spec
-   * §9.4). An extension tool listed here must also be in `uses.tools` and read.
-   */
-  agent: z
-    .strictObject({ tools: z.array(agentToolGroupSchema).min(1).max(ROUTINE_LIMITS.tools) })
+const enrollmentTrigger = z.strictObject({
+  kind: z.literal('enrollment'),
+  object: ident,
+  label: z.string().trim().min(1).max(60).optional(),
+  input: inputSchema
+    .refine((schema) => schema.type === 'object', 'enrollment input must be an object')
     .optional(),
+  events: z.array(ident).max(20).optional(),
 });
+
+export const routineManifestSchema = z
+  .strictObject({
+    when: z.discriminatedUnion('kind', [
+      recordTrigger,
+      scheduleTrigger,
+      manualTrigger,
+      enrollmentTrigger,
+    ]),
+    if: filter.optional(),
+    limits: enrollmentLimitsSchema.optional(),
+    /** A date field of the triggering record whose value ends the run early (§4.2). */
+    expiry: z.strictObject({ field: ident }).optional(),
+    uses: z.strictObject({
+      tools: z
+        .array(
+          z
+            .string()
+            .regex(/^[a-z][a-z0-9_]{0,99}$/)
+            .refine((name) => name !== 'then', 'no tool is named "then"'),
+        )
+        .max(ROUTINE_LIMITS.tools),
+      model: z.boolean(),
+    }),
+    /** The only rank in the first version (§6.4); room for a person's rank later. */
+    rank: z.literal('agent').optional(),
+    /**
+     * The workspace agent's tool groups, for `retainer.ai.agent` (agent spec
+     * §9.4). An extension tool listed here must also be in `uses.tools` and read.
+     */
+    agent: z
+      .strictObject({ tools: z.array(agentToolGroupSchema).min(1).max(ROUTINE_LIMITS.tools) })
+      .optional(),
+  })
+  .superRefine((manifest, ctx) => {
+    if (manifest.when.kind === 'enrollment' && manifest.expiry)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expiry'],
+        message: 'use limits.days for enrollments',
+      });
+    if (manifest.when.kind !== 'enrollment' && manifest.limits)
+      ctx.addIssue({ code: 'custom', path: ['limits'], message: 'limits apply to enrollments' });
+    for (const name of Object.keys(manifest.limits?.tools ?? {})) {
+      if (!manifest.uses.tools.includes(name))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['limits', 'tools', name],
+          message: 'list the tool in uses.tools',
+        });
+    }
+  });
 export type RoutineManifest = z.infer<typeof routineManifestSchema>;
 export type RoutineTrigger = RoutineManifest['when'];
 
@@ -274,7 +315,7 @@ export type RoutineCapabilities = {
   /** The workspace agent, for `retainer.ai.agent` (agent spec §9.4): its tool groups. */
   agent: { available: boolean; tools: string[] };
   timezone: string;
-  triggers: ('record' | 'schedule' | 'manual')[];
+  triggers: RoutineTrigger['kind'][];
   limits: typeof ROUTINE_LIMITS;
   gapCodes: readonly RoutineGapCode[];
   /** The SDK's declarations the code is type-checked against. */
@@ -321,7 +362,10 @@ export type RoutineRunContext = {
     dryRun: boolean;
     attempt: number;
   };
-  trigger: { kind: 'record' | 'schedule' | 'manual' | 'test' | 'preview'; pressedBy?: string };
+  trigger:
+    | EnrollmentTrigger
+    | { kind: 'record' | 'schedule' | 'manual' | 'test' | 'preview'; pressedBy?: string };
+  enrollment?: EnrollmentSnapshot;
   /** Present for run, test and dry modes. */
   manifest?: RoutineManifest;
   code?: string;
@@ -358,6 +402,11 @@ export const ROUTINE_EFFECT_OPERATIONS = [
   'tool',
   'ai.generate',
   'ai.agent',
+  'enrollment.save',
+  'enrollment.note',
+  'enrollment.wake',
+  'enrollment.ask',
+  'enrollment.finish',
 ] as const;
 export type RoutineEffectOperation = (typeof ROUTINE_EFFECT_OPERATIONS)[number];
 export const ROUTINE_READ_OPERATIONS = [
@@ -443,6 +492,11 @@ export function routineFacts(manifest: RoutineManifest, names: FactsNames): stri
         ? `Runs ${describeCron(when.cron)} (the workspace's time zone), once for each ${object.singular}${when.filter ? ' matching its filter' : ''}, up to ${ROUTINE_LIMITS.scheduleFanOut}.`
         : `Runs ${describeCron(when.cron)} (the workspace's time zone).`,
     );
+  } else if (when.kind === 'enrollment') {
+    const object = names.object(when.object);
+    facts.push(
+      `Runs for each enrolled ${object.singular}. Each enrollment can use the starter's connected accounts.`,
+    );
   } else {
     const object = names.object(when.object);
     facts.push(
@@ -451,9 +505,23 @@ export function routineFacts(manifest: RoutineManifest, names: FactsNames): stri
   }
   if (manifest.if)
     facts.push(
-      `Only when the ${names.object((when as { object: string }).object).singular} matches: ${describeFilter(manifest.if, (key) => names.field((when as { object: string }).object, key))}.`,
+      `${when.kind === 'enrollment' ? 'Starts only when' : 'Only when'} the ${names.object((when as { object: string }).object).singular} matches: ${describeFilter(manifest.if, (key) => names.field((when as { object: string }).object, key))}.`,
     );
-  if (when.oncePerRecord) {
+  if (when.kind === 'enrollment') {
+    const limits = manifest.limits ?? enrollmentLimitsSchema.parse({});
+    if (when.events?.length)
+      facts.push(
+        `Linked events can wake it: ${when.events.map((id) => names.object(id).singular).join(', ')}.`,
+      );
+    facts.push(`Each enrollment runs at most ${limits.runs} times over ${limits.days} days.`);
+    for (const [name, limit] of Object.entries(limits.tools)) {
+      if (limit.max !== undefined)
+        facts.push(`Calls "${name}" at most ${limit.max} times per enrollment.`);
+      if (limit.gapHours !== undefined)
+        facts.push(`Waits at least ${limit.gapHours} hours between calls to "${name}".`);
+    }
+  }
+  if ('oncePerRecord' in when && when.oncePerRecord) {
     const object = 'object' in when && when.object ? names.object(when.object) : undefined;
     facts.push(`Acts at most once for each ${object?.singular ?? 'record'}, ever.`);
   }
@@ -870,6 +938,24 @@ type RoutineContext<O extends keyof RoutineRecords | undefined = undefined> = {
   record: O extends keyof RoutineRecords ? RoutineRecords[O] : undefined;
   run: RunInfo;
   trigger: TriggerInfo;
+};
+/** What an enrollment routine receives, including the first-claim snapshot on replay. */
+type WakeReason = 'start' | 'timer' | 'event' | 'answer';
+type EnrollmentContext<O extends keyof RoutineRecords> = Omit<RoutineContext<O>, 'trigger'> & {
+  trigger: { kind: 'enrollment'; reason: WakeReason; event?: RecordId; answer?: { question: string; text: string; option: string | null; by: string } };
+  enrollment: {
+    id: string;
+    startedAt: string;
+    input: Record<string, JsonValue>;
+    state: JsonValue;
+    log: { at: string; reason: WakeReason; note: string | null; ended: 'wake' | 'ask' | 'finish' | 'none' }[];
+    question: { text: string; askedAt: string } | null;
+    save(state: JsonValue): Promise<void>;
+    note(text: string): Promise<void>;
+    wake(input: { at: string; reason: string }): Promise<void>;
+    ask(input: { question: string; options?: string[]; wakeAt?: string }): Promise<void>;
+    finish(input: { outcome: string }): Promise<void>;
+  };
 };`);
   return `${out.join('\n')}\n`;
 }
@@ -990,7 +1076,10 @@ export type RoutineDraft = {
   ok: boolean;
   problems: RoutineProblem[];
   /** The trigger's count now, by kind; null when the manifest has problems. */
-  count: { kind: 'record' | 'schedule' | 'schedule_once' | 'manual'; value: number | null } | null;
+  count: {
+    kind: 'record' | 'schedule' | 'schedule_once' | 'manual' | 'enrollment';
+    value: number | null;
+  } | null;
   /** The dry run asked for: null when none was, unavailable once its runs are gone. */
   preview: { available: false } | { available: true; done: boolean; runs: RoutineRunView[] } | null;
   proposals: {

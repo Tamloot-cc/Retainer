@@ -549,6 +549,7 @@ export async function runSandboxed(
         dryRun: context.run.dryRun,
       },
       trigger: context.trigger,
+      enrollment: context.enrollment,
     },
   });
   try {

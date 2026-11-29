@@ -51,6 +51,7 @@ import { CandidateRecord } from '../records/record-actions.js';
 import { SchemaChangeDetails, useSchemaChangeGroups } from '../schema/change-details.js';
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
 import { eventTitle, objectByName, QueryError, recordTitle, useView } from '../state.js';
+import { AgentQuestionCard } from './agent-question.js';
 
 const reasonText = {
   outranked: 'A person or integration already set this field',
@@ -135,6 +136,7 @@ export function ReviewPage() {
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
     { search, setSearch } = useView();
+  const [answerStatus, setAnswerStatus] = useState('');
   const requestedTab = REVIEW_CATEGORIES.find((item) => item.value === search.tab)?.value;
   const tab = requestedTab ?? 'pendingAssertions';
   const cursor = search.cursor;
@@ -307,9 +309,11 @@ export function ReviewPage() {
             schema: changes.data?.total,
             mergeSuggestions: review.data?.totals.mergeSuggestions,
             unresolvedParticipants: review.data?.totals.unresolvedParticipants,
+            agentQuestions: review.data?.totals.agentQuestions,
           }}
           onChange={(tab) => {
             setSelected([]);
+            setAnswerStatus('');
             setFocus(0);
             setOutcomes([]);
             setMessages([]);
@@ -592,6 +596,29 @@ export function ReviewPage() {
             ))}
             {review.data && !review.data.unresolvedParticipants.length ? (
               <Empty title="No participant issues" />
+            ) : null}
+          </Stack>
+        ) : null}
+        {tab === 'agentQuestions' ? (
+          <Stack>
+            <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
+              {answerStatus}
+            </p>
+            {(review.data?.agentQuestions ?? []).map((item) => (
+              <AgentQuestionCard
+                key={item.id}
+                item={item}
+                writable={canWrite && session.actor.type === 'user'}
+                onAnswered={() => {
+                  setAnswerStatus(
+                    `Answered the question for ${item.record.label ?? item.routine.name}.`,
+                  );
+                  void refresh();
+                }}
+              />
+            ))}
+            {review.data && !review.data.agentQuestions?.length ? (
+              <Empty quiet title="No agent questions." />
             ) : null}
           </Stack>
         ) : null}

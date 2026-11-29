@@ -137,7 +137,10 @@ routines are enabled:
 | `get_routine_preview`      | Yes         | The dry runs and what each tried                                   |
 | `list_routines`            | Yes         | To find a routine before making a near copy, and to edit one       |
 | `get_routine`              | Yes         | The versions, with manifest, code, facts and report                |
-| `prepare_routine_run`      | Planned     | Check an active manual routine and its target records for a Run button (§3.4) |
+| `prepare_routine_run`      | Yes         | Check an active manual routine and its target records for a Run button (§3.4) |
+| `prepare_enrollment`      | Yes         | Check an enrollment start and return the Start card's facts        |
+| `list_enrollments`        | Yes         | Find ongoing work for a routine or record                          |
+| `get_enrollment`          | Yes         | Read one enrollment and its log                                   |
 | `propose_routine`          | **No**      | The Propose button proposes (`chat-builds.md` rule 1)              |
 
 - The tools match the MCP tools in name and behaviour, as every agent tool
@@ -261,6 +264,14 @@ Starting another intentional run uses a new card. The routine still follows
 its normal condition, once-per-record rule, and effect permissions. The
 agent reports that it prepared the action. The app reports that it queued
 runs after the person presses the button.
+
+### 3.5 Starting an enrollment from chat
+
+`prepare_enrollment` checks the approved version, exact records, and input.
+Its result renders a **Start** card in web chats that pinned the tool. The
+person presses Start to create the enrollments with their session. See
+[Routine enrollments §7](routine-enrollments.md#7-starting-from-the-chat)
+for the card and idempotency contract.
 
 ## 4. The draft
 

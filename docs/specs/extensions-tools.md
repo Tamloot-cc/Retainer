@@ -74,7 +74,7 @@ export const sendWhatsApp = defineTool({
 | `description`                 | Written for an agent: what it does and when to use it                                                      |
 | `effect`                      | `read` (answers a question), `write` (changes Retainer records only) or `send` (acts outside Retainer)     |
 | `inputSchema`, `outputSchema` | Use the extension platform's bounded JSON Schema subset. Retainer validates values against them and uses them to generate routine SDK types. |
-| `connection`                  | Matches the release's `workspace` or `member` connection mode; a `member` tool runs only in manual runs |
+| `connection`                  | Matches the release's `workspace` or `member` connection mode; a `member` tool runs in manual runs and enrollments |
 | `secrets`, `scopes`           | As for any function (`extensions.md` §5)                                                                   |
 | `uses`                        | Declares a model call, as functions do today                                                               |
 
@@ -100,6 +100,10 @@ output. Three kinds of caller use it:
 | A routine         | `retainer.tools.<name>(input)` from its code | With routines        |
 | A person          | A button on a record                         | With manual triggers |
 | A connected agent | An MCP tool                                  | Later                |
+
+In an [enrollment](routine-enrollments.md#103-whose-account), a member tool
+uses the starter's connection. The starter must still be a workspace
+member and the connection must be active when a call is admitted.
 
 What the platform adds around every call:
 

@@ -1,3 +1,5 @@
+export { cancelTurn } from '../db/agent-cancellation.js';
+
 import { randomUUID } from 'node:crypto';
 import type { AgentBinding } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -217,21 +219,6 @@ export async function lockSession<T extends Record<string, unknown>>(
 ): Promise<T | undefined> {
   const [row] = await tx<T[]>`select * from agent_sessions where id = ${sessionId} for update`;
   return row;
-}
-
-/**
- * Fences a session's running turn (§6.5): a new generation, so its token
- * is refused from now on, and `cancelled` recorded at once. The runtime
- * notices within 5 seconds and closes, which only records that it stopped.
- * Returns whether a turn was running.
- */
-export async function cancelTurn(tx: Tx, sessionId: string): Promise<boolean> {
-  const cancelled = await tx`
-    update agent_turns set status = 'cancelled', error_code = 'cancelled', finished_at = clock_timestamp()
-    where session_id = ${sessionId} and status = 'running' returning id`;
-  if (cancelled.length === 0) return false;
-  await tx`update agent_sessions set generation = generation + 1 where id = ${sessionId}`;
-  return true;
 }
 
 /** Releases a turn's hosted writer lease once its runtime has stopped. */

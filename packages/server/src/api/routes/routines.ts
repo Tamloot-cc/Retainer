@@ -1,4 +1,8 @@
-import { routineEffectRequestSchema } from '@retainer/shared';
+import {
+  enrollmentAnswerSchema,
+  enrollmentStartSchema,
+  routineEffectRequestSchema,
+} from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { buildContextSchema } from '../../agent-runtime/feature-activity.js';
@@ -11,10 +15,10 @@ import { validTimeZone } from '../../routines/cron.js';
 import type { RoutineRuntime } from '../../routines/runtime.js';
 import {
   checkAnswer,
+  previewInputSchema,
   proposeInputSchema,
   type Routines,
   sourceInputSchema,
-  sourceRefSchema,
 } from '../../routines/service.js';
 
 /** Waits briefly for a sandbox job, within the hosted API's 30 seconds (§5.1). */
@@ -46,7 +50,7 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
     return c.json(checkAnswer(job));
   });
   app.post('/routines/preview', requireScope('read'), async (c) =>
-    c.json(await routines.preview(c.get('caller'), await readBody(c, sourceRefSchema))),
+    c.json(await routines.preview(c.get('caller'), await readBody(c, previewInputSchema))),
   );
   // A chat's draft card (routines-in-chat spec §4.1): it only reads.
   app.get('/routines/drafts/:id', requireScope('read'), async (c) => {
@@ -141,6 +145,40 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
   });
   app.post('/routines/:id/run-now', requireScope('admin'), async (c) =>
     c.json(await routines.runNow(c.get('caller'), idParam(c)), 202),
+  );
+  app.get('/routines/:id/enrollments', requireScope('read'), async (c) =>
+    c.json(await routines.enrollments.list(c.get('caller'), { routineId: idParam(c) })),
+  );
+  app.post('/routines/:id/enrollments', requireScope('write'), async (c) =>
+    c.json(
+      await routines.enrollments.start(
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, enrollmentStartSchema.extend({ expectedVersionId: z.uuid().optional() })),
+        c.req.header('idempotency-key'),
+      ),
+      202,
+    ),
+  );
+  app.get('/enrollments', requireScope('read'), async (c) => {
+    const record = z.uuid().safeParse(c.req.query('record'));
+    if (!record.success) throw new AppError(400, 'invalid_request', 'record must be an ID');
+    return c.json(await routines.enrollments.list(c.get('caller'), { recordId: record.data }));
+  });
+  app.get('/enrollments/:id', requireScope('read'), async (c) =>
+    c.json(await routines.enrollments.get(c.get('caller'), idParam(c))),
+  );
+  app.post('/enrollments/:id/stop', requireScope('write'), async (c) =>
+    c.json(await routines.enrollments.stop(c.get('caller'), idParam(c))),
+  );
+  app.post('/review/requests/:id/answer', requireScope('write'), async (c) =>
+    c.json(
+      await routines.enrollments.answer(
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, enrollmentAnswerSchema),
+      ),
+    ),
   );
   app.post('/routines/:id/run', requireScope('write'), async (c) => {
     const { recordIds, expectedVersionId } = await readBody(

@@ -1,0 +1,153 @@
+import { type EnrollmentView, liveEnrollmentStatuses } from '@retainer/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
+import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { actorLabel } from '../../provenance/index.js';
+import {
+  Badge,
+  Button,
+  Empty,
+  Loading,
+  Muted,
+  Notice,
+  RecordLink,
+  Row,
+  Section,
+  Stack,
+} from '../../ui/index.js';
+import { QueryError } from '../state.js';
+import { routinesKey } from './model.js';
+
+const END_REASONS: Record<string, string> = {
+  run_limit: 'Run limit reached.',
+  time_limit: 'Enrollment time limit reached.',
+  missing_ending: 'Two runs ended without a next step.',
+  merged: 'The surviving record already has an enrollment.',
+  record_gone: 'The record was deleted.',
+};
+
+export function RoutineEnrollments({ routineId }: { routineId: string }) {
+  const { session } = useWorkspace();
+  const workspace = session.workspace.id;
+  const query = useQuery({
+    queryKey: [...routinesKey(workspace), 'enrollments', routineId],
+    queryFn: ({ signal }) => api.routineEnrollments(routineId, signal),
+    refetchInterval: (query) => (query.state.data?.enrollments.some(isLive) ? 5000 : false),
+  });
+  return (
+    <Section title="Enrollments">
+      <div id="enrollments">
+        {query.error ? (
+          <QueryError error={query.error} retry={() => void query.refetch()} />
+        ) : query.isPending ? (
+          <Loading>Loading enrollments…</Loading>
+        ) : !query.data?.enrollments.length ? (
+          <Empty quiet title="No enrollments yet." />
+        ) : (
+          <Stack>
+            {query.data.enrollments.map((row) => (
+              <EnrollmentRow key={row.id} row={row} />
+            ))}
+          </Stack>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+function isLive(row: EnrollmentView) {
+  return liveEnrollmentStatuses.some((status) => row.status === status);
+}
+
+function EnrollmentRow({ row }: { row: EnrollmentView }) {
+  const { session } = useWorkspace();
+  const cache = useQueryClient();
+  const workspace = session.workspace.id;
+  const [open, setOpen] = useState(false);
+  const detailKey = [...routinesKey(workspace), 'enrollment', row.id];
+  const detail = useQuery({
+    queryKey: detailKey,
+    queryFn: ({ signal }) => api.enrollment(row.id, signal),
+    enabled: open,
+    refetchInterval: open && isLive(row) ? 5000 : false,
+  });
+  const stop = useMutation({
+    mutationFn: () => api.stopEnrollment(row.id),
+    onSuccess: (result) => {
+      cache.setQueryData(detailKey, result);
+      void cache.invalidateQueries({
+        queryKey: [...routinesKey(workspace), 'enrollments', row.routineId],
+      });
+      void cache.invalidateQueries({ queryKey: [workspace, 'review'] });
+    },
+  });
+  return (
+    <section className="space-y-2 rounded-lg border border-border p-4">
+      <Row>
+        <RecordLink id={row.record.id}>{row.record.label ?? row.record.id}</RecordLink>
+        <Badge
+          tone={row.status === 'stuck' ? 'error' : row.status === 'asking' ? 'pending' : 'neutral'}
+        >
+          {row.status[0]?.toUpperCase()}
+          {row.status.slice(1)}
+        </Badge>
+        {isLive(row) && canMutate(session) && session.actor.type === 'user' && (
+          <Button
+            size="small"
+            variant="outline"
+            disabled={stop.isPending}
+            aria-label={`Stop enrollment for ${row.record.label ?? row.record.id}`}
+            onClick={() => stop.mutate()}
+          >
+            Stop
+          </Button>
+        )}
+      </Row>
+      <Muted small>Started by {actorLabel(row.startedBy)}</Muted>
+      {row.nextWake && (
+        <p className="text-sm">
+          Next wake {new Date(row.nextWake.at).toLocaleString()} ·{' '}
+          {row.nextWake.detail ?? row.nextWake.reason}
+        </p>
+      )}
+      {row.lastLog?.note && <p className="text-sm whitespace-pre-wrap">{row.lastLog.note}</p>}
+      {row.outcome && <p className="text-sm whitespace-pre-wrap">{row.outcome}</p>}
+      {row.code && END_REASONS[row.code] && <Muted small>{END_REASONS[row.code]}</Muted>}
+      {stop.isError && <Notice error>{stop.error.message}</Notice>}
+      <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm font-medium">Run log</summary>
+        {open &&
+          (detail.isError ? (
+            <QueryError error={detail.error} retry={() => void detail.refetch()} />
+          ) : detail.isPending ? (
+            <Loading>Loading run log…</Loading>
+          ) : !detail.data?.log.length ? (
+            <Muted small>No runs yet.</Muted>
+          ) : (
+            <ol className="mt-2 space-y-2 text-sm">
+              {detail.data.log.map((line, index) => (
+                <li key={line.runId ?? index}>
+                  {line.runId ? (
+                    <Link
+                      to="/routines/$id/runs/$run"
+                      params={{ id: row.routineId, run: line.runId }}
+                    >
+                      {new Date(line.at).toLocaleString()}
+                    </Link>
+                  ) : (
+                    new Date(line.at).toLocaleString()
+                  )}
+                  {' · '}
+                  {line.reason}
+                  {' · '}
+                  {line.ended === 'none' ? 'No next step' : line.ended}
+                  {line.note && <p className="whitespace-pre-wrap">{line.note}</p>}
+                </li>
+              ))}
+            </ol>
+          ))}
+      </details>
+    </section>
+  );
+}

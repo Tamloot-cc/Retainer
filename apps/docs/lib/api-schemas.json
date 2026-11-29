@@ -8047,35 +8047,128 @@
             "$ref": "#/components/schemas/MergeSuggestion"
           }
         },
+        "agentQuestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "enrollmentId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "routine": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "name"]
+              },
+              "record": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "label": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["id", "label"]
+              },
+              "startedBy": {
+                "$ref": "#/components/schemas/Actor"
+              },
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "id",
+              "enrollmentId",
+              "routine",
+              "record",
+              "startedBy",
+              "question",
+              "options",
+              "createdAt"
+            ]
+          }
+        },
         "totals": {
           "type": "object",
           "propertyNames": {
             "type": "string",
-            "enum": ["pendingAssertions", "unresolvedParticipants", "mergeSuggestions"]
+            "enum": [
+              "pendingAssertions",
+              "unresolvedParticipants",
+              "mergeSuggestions",
+              "agentQuestions"
+            ]
           },
           "additionalProperties": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "required": ["pendingAssertions", "unresolvedParticipants", "mergeSuggestions"]
+          "required": [
+            "pendingAssertions",
+            "unresolvedParticipants",
+            "mergeSuggestions",
+            "agentQuestions"
+          ]
         },
         "nextCursors": {
           "type": "object",
           "propertyNames": {
             "type": "string",
-            "enum": ["pendingAssertions", "unresolvedParticipants", "mergeSuggestions"]
+            "enum": [
+              "pendingAssertions",
+              "unresolvedParticipants",
+              "mergeSuggestions",
+              "agentQuestions"
+            ]
           },
           "additionalProperties": {
             "type": ["string", "null"]
           },
-          "required": ["pendingAssertions", "unresolvedParticipants", "mergeSuggestions"]
+          "required": [
+            "pendingAssertions",
+            "unresolvedParticipants",
+            "mergeSuggestions",
+            "agentQuestions"
+          ]
         }
       },
       "required": [
         "pendingAssertions",
         "unresolvedParticipants",
         "mergeSuggestions",
+        "agentQuestions",
         "totals",
         "nextCursors"
       ]

@@ -82,6 +82,7 @@ describe('the chat’s routine tools', () => {
       ...RETAINER_ROUTINE_TOOL_NAMES,
       ...WEB_BUILD_TOOLS,
       'prepare_routine_run',
+      'prepare_enrollment',
       'web_search',
     ]);
     expect(names).not.toContain('propose_routine');
