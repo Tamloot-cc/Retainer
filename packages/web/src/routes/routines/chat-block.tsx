@@ -1,9 +1,10 @@
-import { RetainerApiError } from '@retainer/sdk';
+import { type BuildContext, RetainerApiError } from '@retainer/sdk';
 import { routineFactsStart } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, CodeBlock, Muted, Notice, RelativeTime, Stack } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { DryRunList, Problems } from './dry-run.js';
@@ -32,10 +33,14 @@ export default function RoutineChatBlock({
   code,
   streaming,
   complete,
+  historical,
+  build,
 }: {
   code: string;
   streaming: boolean;
   complete: boolean;
+  historical?: boolean;
+  build?: BuildContext | undefined;
 }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
@@ -97,7 +102,7 @@ export default function RoutineChatBlock({
   const propose = useMutation({
     mutationFn: () => {
       if (!fence) throw new Error('The routine draft is incomplete.');
-      return api.proposeRoutine(proposeBody(fence));
+      return api.proposeRoutine(proposeBody(fence), build);
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: routinesKey(session.workspace.id) });
@@ -125,6 +130,12 @@ export default function RoutineChatBlock({
       ? { ...draft.data, preview: { ...stored, done: polled.data.done, runs: polled.data.runs } }
       : draft.data;
   const state = fence && data ? draftState(fence, data) : undefined;
+  useDraftPreview(
+    'routine',
+    build,
+    complete && !streaming && !historical && (!!state || !!parsed.error),
+    !!parsed.error || state?.kind === 'problems' || state?.kind === 'unchecked',
+  );
   const canPropose = canMutate(session);
   const admin = canMutate(session, 'admin');
   const proposed = state?.kind === 'proposed' ? state.proposal : undefined;

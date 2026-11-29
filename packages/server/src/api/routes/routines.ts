@@ -1,6 +1,7 @@
 import { routineEffectRequestSchema } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { buildContextSchema } from '../../agent-runtime/feature-activity.js';
 import type { AgentSessions } from '../../agent-sessions/service.js';
 import { requireScope } from '../../auth/middleware.js';
 import { AppError } from '../../errors.js';
@@ -68,9 +69,13 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
     const job = await routines.getJob(c.get('caller'), idParam(c));
     return c.json(job.mode === 'check' ? { ...job, ...checkAnswer(job) } : job);
   });
-  app.post('/routines', requireScope('write'), async (c) =>
-    c.json(await routines.propose(c.get('caller'), await readBody(c, proposeInputSchema)), 201),
-  );
+  app.post('/routines', requireScope('write'), async (c) => {
+    const { build, ...input } = await readBody(
+      c,
+      proposeInputSchema.extend({ build: buildContextSchema.optional() }),
+    );
+    return c.json(await routines.propose(c.get('caller'), input, build), 201);
+  });
   app.get('/routines', requireScope('read'), async (c) =>
     c.json(await routines.list(c.get('caller'))),
   );

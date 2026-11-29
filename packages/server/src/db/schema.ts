@@ -3244,6 +3244,34 @@ const tenantPolicy = (name: string, column: AnyPgColumn) =>
     withCheck: sql`${column} = nullif(current_setting('app.workspace_id', true), '')::uuid`,
   });
 
+/** First-party build and use signals. Only identifiers and coarse states. */
+export const featureActivity = pgTable(
+  'feature_activity',
+  {
+    workspaceId: workspaceId(),
+    feature: text('feature').notNull(),
+    event: text('event').notNull(),
+    eventKey: text('event_key').notNull(),
+    chatId: uuid('chat_id'),
+    targetId: uuid('target_id'),
+    actorId: text('actor_id'),
+    hasIssues: boolean('has_issues').notNull().default(false),
+    createdAt: timestamptz('created_at').notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.feature, t.event, t.eventKey] }),
+    index('feature_activity_date_idx').on(t.createdAt, t.workspaceId),
+    index('feature_activity_target_idx').on(
+      t.workspaceId,
+      t.feature,
+      t.event,
+      t.targetId,
+      t.createdAt,
+    ),
+    tenantPolicy('feature_activity_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 /** A routine's manifest and code, stored once by hash; versions and dry runs point at it. */
 export const routineSources = pgTable(
   'routine_sources',

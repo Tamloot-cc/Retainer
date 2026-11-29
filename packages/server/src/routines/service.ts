@@ -11,6 +11,11 @@ import {
   type ToolEffect,
 } from '@retainer/shared';
 import { z } from 'zod';
+import {
+  type buildContextSchema,
+  recordBuild,
+  recordRoutineApproval,
+} from '../agent-runtime/feature-activity.js';
 import { cancelRunTasks } from '../agent-runtime/tasks.js';
 import type { Caller } from '../caller.js';
 import { recheckElevation } from '../db/cli.js';
@@ -391,7 +396,7 @@ export class Routines {
    * and the report of the agent that built it, for a person to review. The code must have
    * passed a type-check against the workspace's current types.
    */
-  async propose(caller: Caller, input: ProposeInput) {
+  async propose(caller: Caller, input: ProposeInput, build?: z.infer<typeof buildContextSchema>) {
     readScope(caller);
     if (!caller.scopes.includes('write') && !caller.scopes.includes('admin'))
       throw forbidden('proposing a routine needs write access');
@@ -409,7 +414,17 @@ export class Routines {
           'not_validated',
           'validate this manifest and code first (validate_routine) and wait until it passes',
         );
-      return insertProposal(tx, caller.workspaceId, caller.actor, input, manifest, sourceId, caps);
+      const proposal = await insertProposal(
+        tx,
+        caller.workspaceId,
+        caller.actor,
+        input,
+        manifest,
+        sourceId,
+        caps,
+      );
+      await recordBuild(tx, caller, 'routine', build, 'keep', proposal.versionId);
+      return proposal;
     });
   }
 
@@ -551,6 +566,7 @@ export class Routines {
         tool_contracts=${tx.json(jsonValue(contracts))},source_id=${sourceId}
         where id=${approvedId}`;
       await this.activate(tx, caller.workspaceId, routineId, manifest, caps.timezone, approvedId);
+      await recordRoutineApproval(tx, caller, approvedId);
       return { routineId, versionId: approvedId, discardedRuns };
     });
     if ('checkRequired' in approved) {

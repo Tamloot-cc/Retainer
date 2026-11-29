@@ -1,3 +1,4 @@
+import type { BuildContext } from '@retainer/sdk';
 import { type ComponentType, lazy, Suspense } from 'react';
 import remend from 'remend';
 import { Markdown } from '../../ui/index.js';
@@ -10,6 +11,7 @@ type ChatBlockProps = {
   complete: boolean;
   historical: boolean;
   chatId?: string | undefined;
+  build?: BuildContext | undefined;
 };
 
 const blocks = new Map<string, ComponentType<ChatBlockProps>>([
@@ -117,12 +119,14 @@ export function ChatAnswer({
   text,
   history,
   chatId,
+  partKey,
   streaming,
   latestBlockOffset,
 }: {
   text: string;
   history: BlockHistory;
   chatId?: string;
+  partKey?: string;
   streaming: boolean;
   latestBlockOffset?: number;
 }) {
@@ -148,6 +152,9 @@ export function ChatAnswer({
           code={segment.code}
           previous={previous}
           chatId={chatId}
+          build={
+            chatId && partKey ? { chatId, draftKey: `${partKey}:${segment.offset}` } : undefined
+          }
           streaming={streaming}
           complete={segment.complete}
           historical={segment.offset !== latestBlockOffset}

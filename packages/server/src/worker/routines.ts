@@ -7,6 +7,7 @@ import {
   type RoutineRunMode,
   type ToolContract,
 } from '@retainer/shared';
+import { recordFirstLiveRun } from '../agent-runtime/feature-activity.js';
 import { maintainAgents } from '../agent-sessions/maintenance.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockPrivacyShared, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -300,6 +301,8 @@ export class RoutineExecutor {
           updated_at=clock_timestamp()
         where id=${id} returning fence::text,attempt,clock_timestamp()+${timeout}*interval '1 second' as deadline`;
       if (!claimed) return null;
+      if (run.mode === 'run' && run.version_id && claimed.attempt === 1)
+        await recordFirstLiveRun(tx, workspace, run.version_id, id);
       return {
         workspaceId: workspace,
         runId: id,

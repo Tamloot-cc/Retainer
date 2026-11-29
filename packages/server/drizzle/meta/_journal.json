@@ -1163,6 +1163,20 @@
       "when": 1795907144475,
       "tag": "0165_extension_upgrade_held_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1795914821067,
+      "tag": "0166_feature_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1795914823029,
+      "tag": "0167_feature_activity_grants",
+      "breakpoints": true
     }
   ]
 }

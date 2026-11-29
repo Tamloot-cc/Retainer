@@ -1,5 +1,6 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
+import { buildContextSchema } from '../../agent-runtime/feature-activity.js';
 import { requireScope } from '../../auth/middleware.js';
 import type { Sql } from '../../db/client.js';
 import { idParam, readBody } from '../../http/request.js';
@@ -31,8 +32,11 @@ export function viewRoutes(app: Hono<AppEnv>, sql: Sql) {
   );
 
   app.post('/objects/:object/views', requireScope('write'), async (c) => {
-    const input = await readBody(c, createViewSchema);
-    return c.json(await createView(sql, c.get('caller'), c.req.param('object'), input), 201);
+    const { build, ...input } = await readBody(
+      c,
+      createViewSchema.extend({ build: buildContextSchema.optional() }),
+    );
+    return c.json(await createView(sql, c.get('caller'), c.req.param('object'), input, build), 201);
   });
 
   app.get('/views/:id', requireScope('read'), async (c) =>
@@ -41,8 +45,11 @@ export function viewRoutes(app: Hono<AppEnv>, sql: Sql) {
 
   app.patch('/views/:id', requireScope('write'), async (c) => {
     const id = idParam(c);
-    const input = await readBody(c, updateViewSchema);
-    return c.json(await updateView(sql, c.get('caller'), id, input));
+    const { build, ...input } = await readBody(
+      c,
+      updateViewSchema.extend({ build: buildContextSchema.optional() }),
+    );
+    return c.json(await updateView(sql, c.get('caller'), id, input, build));
   });
 
   app.delete('/views/:id', requireScope('write'), async (c) =>

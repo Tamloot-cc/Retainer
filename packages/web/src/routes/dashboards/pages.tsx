@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { Ellipsis, LayoutDashboard, MessageSquarePlus } from 'lucide-react';
 import { lazy, Suspense, useId, useState } from 'react';
 import { api, hasScope, useWorkspace } from '../../api/client.js';
+import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { actorLabel } from '../../provenance/index.js';
 import {
   Button,
@@ -113,6 +114,7 @@ function firstDashboardMessage(dashboard: SavedDashboard) {
 }
 
 function DashboardDetail({ dashboard }: { dashboard: SavedDashboard }) {
+  useSavedFeatureOpen('dashboard', dashboard.id, dashboard.issues.length > 0);
   const { session } = useWorkspace();
   const client = useQueryClient();
   const navigate = useNavigate();

@@ -402,7 +402,10 @@ describe('routines', () => {
 
   it('runs an approved routine on matching records only, writing as the routine', async () => {
     const s = await setup();
-    const { routineId } = await activate(s, TIER_ROUTINE(s.key('tier'), s.key('name')));
+    const { routineId, versionId } = await activate(s, TIER_ROUTINE(s.key('tier'), s.key('name')));
+    const milestones = () => db.owner`select event, target_id from feature_activity
+      where workspace_id = ${s.workspace} and feature = 'routine' order by event`;
+    expect(await milestones()).toEqual([{ event: 'approve', target_id: versionId }]);
     const acme = await createCompany(s.app, s.keys.admin, 'Acme Corp');
     const other = await createCompany(s.app, s.keys.admin, 'Other Inc');
     await s.maintenance.maintain();
@@ -424,11 +427,21 @@ describe('routines', () => {
       where a.record_id=${acme} and f.name='tier'`;
     expect(assertion?.actor).toMatchObject({ type: 'agent', id: routineId });
     expect(assertion?.actor.name).toContain('Tier Acme companies (routine, version 1');
+    const [first] = await db.owner`select id from routine_runs
+      where version_id = ${versionId} and record_id = ${acme} and mode = 'run'`;
+    expect(await milestones()).toEqual([
+      { event: 'approve', target_id: versionId },
+      { event: 'first_run', target_id: first?.id },
+    ]);
     // Its own write does not trigger it again.
     await s.maintenance.maintain();
     const [count] = await db.owner<{ n: number }[]>`
       select count(*)::int as n from routine_runs where routine_id=${routineId}`;
     expect(count?.n).toBe(2);
+    await createCompany(s.app, s.keys.admin, 'Acme again');
+    await s.maintenance.maintain();
+    await s.executor.tick();
+    expect(await milestones()).toHaveLength(2);
   });
 
   it('a run interrupted mid-loop is retried and ends with each write made once', async () => {

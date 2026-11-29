@@ -159,6 +159,9 @@ export type LogEventInput = EventInput & { bindings?: BindingWriteStamp };
 type Participant = { handle?: string; recordId?: string; role?: string };
 const isFailedChange = (body: unknown) =>
   typeof body === 'object' && body !== null && (body as { status?: unknown }).status === 'failed';
+/** Correlates a successful keep with a draft rendered in this chat. */
+export type BuildContext = { chatId: string; draftKey: string };
+
 export class RetainerClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -357,14 +360,17 @@ export class RetainerClient {
       signal,
     );
   }
-  createView(object: string, input: CreateViewInput) {
-    return this.post<SavedView>(`/v1/objects/${encodeURIComponent(object)}/views`, input);
+  createView(object: string, input: CreateViewInput, build?: BuildContext) {
+    return this.post<SavedView>(`/v1/objects/${encodeURIComponent(object)}/views`, {
+      ...input,
+      build,
+    });
   }
   /** Changes only the keys given; `null` clears a setting. */
-  updateView(id: string, input: UpdateViewInput) {
+  updateView(id: string, input: UpdateViewInput, build?: BuildContext) {
     return this.request<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ...input, build }),
     });
   }
   deleteView(id: string) {
@@ -1413,11 +1419,12 @@ export class RetainerClient {
       report: RoutineReport;
       routineId?: string;
     },
+    build?: BuildContext,
   ) {
-    return this.post<{ routineId: string; versionId: string; number: number }>(
-      '/v1/routines',
-      input,
-    );
+    return this.post<{ routineId: string; versionId: string; number: number }>('/v1/routines', {
+      ...input,
+      build,
+    });
   }
   routines(signal?: AbortSignal) {
     return this.get<{ timeZone: string; routines: RoutineView[] }>('/v1/routines', {}, signal);
@@ -1429,11 +1436,14 @@ export class RetainerClient {
   dashboard(id: string, signal?: AbortSignal) {
     return this.get<SavedDashboard>(`/v1/dashboards/${encodeURIComponent(id)}`, {}, signal);
   }
-  createDashboard(input: CreateDashboard) {
-    return this.post<SavedDashboard>('/v1/dashboards', input);
+  createDashboard(input: CreateDashboard, build?: BuildContext) {
+    return this.post<SavedDashboard>('/v1/dashboards', { ...input, build });
   }
-  updateDashboard(id: string, input: UpdateDashboard) {
-    return this.send<SavedDashboard>('PATCH', `/v1/dashboards/${encodeURIComponent(id)}`, input);
+  updateDashboard(id: string, input: UpdateDashboard, build?: BuildContext) {
+    return this.send<SavedDashboard>('PATCH', `/v1/dashboards/${encodeURIComponent(id)}`, {
+      ...input,
+      build,
+    });
   }
   deleteDashboard(id: string) {
     return this.send<void>('DELETE', `/v1/dashboards/${encodeURIComponent(id)}`);

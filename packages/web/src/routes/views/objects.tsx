@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { useSavedFeatureOpen } from '../../api/feature-activity.js';
 import { pickerFor } from '../../fields/common.js';
 import { primaryCopyValue } from '../../fields/copy-value.js';
 import { fields } from '../../fields/index.js';
@@ -211,6 +212,11 @@ function ObjectList({ name, schemaObject }: { name: string; schemaObject: Object
   const resolving =
     opening || (!!search.view && views.isPending) || (!!search.draft && draft.isPending);
   const brokenDraft = !!search.draft && !resolving && !draftView;
+  useSavedFeatureOpen(
+    'view',
+    !resolving && !search.draft ? saved?.id : undefined,
+    !!saved?.issues.length,
+  );
 
   // The URL's filter and sort are unsaved changes on top of the view.
   const effective = effectiveSearch(active, search);

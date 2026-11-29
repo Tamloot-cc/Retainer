@@ -420,6 +420,8 @@ function AssistantParts({
   hasMark: boolean;
 }) {
   const segments = segmentParts(message.parts);
+  // The saved message omits streaming-only step markers. Text ordinals survive that swap.
+  let textPart = 0;
   return (
     <>
       {segments.map((segment, at) => {
@@ -444,6 +446,7 @@ function AssistantParts({
               text={part.text}
               history={previous}
               chatId={chatId}
+              partKey={`${message.id}:${textPart++}`}
               latestBlockOffset={latestBlockPart === segment.index ? latestBlockOffset : undefined}
               streaming={streaming && last}
             />

@@ -15,6 +15,7 @@ import {
   type ViewColumns,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { type buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import type { StoredViewConfig } from '../db/schema.js';
@@ -734,11 +735,16 @@ export async function createView(
   caller: Caller,
   objectName: string,
   input: CreateViewInput,
+  build?: z.infer<typeof buildContextSchema>,
 ): Promise<SavedView> {
   return withViews(
     sql,
     caller,
-    (tx) => createViewInTransaction(tx, caller, objectName, input),
+    async (tx) => {
+      const saved = await createViewInTransaction(tx, caller, objectName, input);
+      await recordBuild(tx, caller, 'view', build, 'keep', saved.id);
+      return saved;
+    },
     true,
   );
 }
@@ -852,6 +858,7 @@ export async function updateView(
   caller: Caller,
   id: string,
   input: UpdateViewInput,
+  build?: z.infer<typeof buildContextSchema>,
 ): Promise<SavedView> {
   return withViews(
     sql,
@@ -889,6 +896,7 @@ export async function updateView(
       where id = ${id}
       returning *`;
       if (!updated) throw notFound(`view ${id}`);
+      await recordBuild(tx, caller, 'view', build, 'keep', updated.id);
       return presentView(tx, object, updated);
     },
     true,

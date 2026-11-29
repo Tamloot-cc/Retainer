@@ -121,6 +121,9 @@ test.describe('routines built in chat', () => {
       blocks: [{ type: 'text', text: draftText({ ...fence, flow }) }],
       stopReason: 'end_turn',
     });
+    const previewSignal = page.waitForResponse((response) =>
+      response.url().endsWith('/v1/feature-activity'),
+    );
     await ask(page, retainer.url, retainer.keys.user, 'Thank won deals.');
     await expect(page.getByRole('heading', { name: fence.name, exact: true })).toBeVisible();
     const facts = page.getByRole('region', { name: "Retainer's facts" });
@@ -169,9 +172,17 @@ test.describe('routines built in chat', () => {
     await page.getByRole('button', { name: 'Propose', exact: true }).click();
     await expect(page.getByText(/Proposed, waiting for an admin/)).toBeVisible();
     await expect(chart).toBeVisible();
+    const activity = await previewSignal;
+    expect(activity.status()).toBe(204);
+    const { build } = activity.request().postDataJSON();
+    expect(build).toMatchObject({
+      chatId: new URL(page.url()).pathname.split('/').at(-1),
+      draftKey: expect.stringMatching(/^[a-zA-Z0-9_-]+:\d+:\d+$/),
+    });
     expect(seen.proposed).toEqual([
       {
         sourceId: SOURCE,
+        build,
         name: fence.name,
         description: fence.description,
         summary: fence.summary,

@@ -69,18 +69,43 @@ test.describe('saved dashboards', () => {
     });
     await signIn(page, retainer.url, retainer.keys.user);
     await page.getByRole('link', { name: 'Chat', exact: true }).click();
+    const previewSignal = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/v1/feature-activity') &&
+        response.request().postDataJSON().event === 'preview',
+    );
     await page.getByRole('textbox', { name: 'Message' }).fill('Show a company dashboard.');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     const preview = page.getByRole('region', { name: 'Companies tracked' });
     await expect(preview.getByText('1', { exact: true })).toBeVisible();
+    const activity = await previewSignal;
+    expect(activity.status()).toBe(204);
+    const keepSignal = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/v1/dashboards') && response.request().method() === 'POST',
+    );
     await page.getByRole('button', { name: 'Pin to Dashboards' }).click();
+    expect((await keepSignal).request().postDataJSON().build).toEqual(
+      activity.request().postDataJSON().build,
+    );
     const saved = page.getByRole('link', { name: 'Saved' });
     await expect(saved).toBeVisible();
     const ownerChat = new URL(page.url()).pathname;
     await page.reload();
     await expect(saved).toBeVisible();
     await page.getByRole('link', { name: 'Dashboards', exact: true }).click();
+    const visitSignal = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/v1/feature-activity') &&
+        response.request().postDataJSON().event === 'open',
+    );
     await page.getByRole('link', { name: /Company snapshot/ }).click();
+    const visit = await visitSignal;
+    expect(visit.status()).toBe(204);
+    expect(visit.request().postDataJSON()).toMatchObject({
+      feature: 'dashboard',
+      targetId: new URL(page.url()).pathname.split('/').at(-1),
+    });
     await expect(preview.getByText('1', { exact: true })).toBeVisible();
     const url = page.url();
     const callsBefore = retainer.anthropic?.requests.length;

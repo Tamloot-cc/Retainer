@@ -1,4 +1,4 @@
-import { RetainerApiError } from '@retainer/sdk';
+import { type BuildContext, RetainerApiError } from '@retainer/sdk';
 import type { DashboardSummary, SavedDashboard } from '@retainer/shared';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -14,7 +14,15 @@ import { mergeDashboardBlocks, programTitle, sameDashboardProgram } from './prog
 type Target = Pick<DashboardSummary, 'id' | 'name' | 'updatedAt'>;
 export type DashboardChatSearch = { dashboard?: string; dashboardRevision?: string };
 
-function KeepButtons({ program, chatId }: { program: string; chatId: string }) {
+function KeepButtons({
+  program,
+  chatId,
+  build,
+}: {
+  program: string;
+  chatId: string;
+  build?: BuildContext | undefined;
+}) {
   const { session } = useWorkspace();
   const base = dashboardKey(session.workspace.id);
   const client = useQueryClient();
@@ -45,8 +53,12 @@ function KeepButtons({ program, chatId }: { program: string; chatId: string }) {
   const save = useMutation({
     mutationFn: (target?: Target) =>
       target
-        ? api.updateDashboard(target.id, { program, chatId, expectedUpdatedAt: target.updatedAt })
-        : api.createDashboard({ name, program, chatId }),
+        ? api.updateDashboard(
+            target.id,
+            { program, chatId, expectedUpdatedAt: target.updatedAt },
+            build,
+          )
+        : api.createDashboard({ name, program, chatId }, build),
     onSuccess: (dashboard: SavedDashboard) => {
       client.setQueryData([...base, 'detail', dashboard.id], dashboard);
       void client.invalidateQueries({ queryKey: [...base, 'list'] });
@@ -127,6 +139,7 @@ export default function DashboardChatBlock({
   complete,
   historical,
   chatId,
+  build,
 }: {
   code: string;
   previous: string[];
@@ -134,6 +147,7 @@ export default function DashboardChatBlock({
   complete: boolean;
   historical: boolean;
   chatId?: string | undefined;
+  build?: BuildContext | undefined;
 }) {
   const { session } = useWorkspace();
   const program = useMemo(() => {
@@ -154,7 +168,7 @@ export default function DashboardChatBlock({
       }
       actions={
         complete && !streaming && chatId && hasScope(session, 'write') ? (
-          <KeepButtons program={program} chatId={chatId} />
+          <KeepButtons program={program} chatId={chatId} build={build} />
         ) : null
       }
     >
@@ -164,6 +178,7 @@ export default function DashboardChatBlock({
       <DashboardView
         key={historical ? 'historical' : 'live'}
         program={program}
+        build={complete && !streaming && !historical ? build : undefined}
         streaming={streaming && !complete}
         live={!historical}
       />

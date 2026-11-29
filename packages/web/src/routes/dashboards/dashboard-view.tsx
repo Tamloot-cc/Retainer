@@ -1,7 +1,9 @@
 import { type OpenUIError, Renderer } from '@openuidev/react-lang';
+import type { BuildContext } from '@retainer/sdk';
 import type { DashboardIssue } from '@retainer/shared';
 import { useMemo, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
+import { useDraftPreview } from '../../api/feature-activity.js';
 import { DashboardIssues, Details, dashboardLibrary } from './library.js';
 import { renderableProgram } from './program.js';
 import { dashboardTools } from './tools.js';
@@ -14,12 +16,14 @@ export function DashboardView({
   streaming = false,
   saved = false,
   live = true,
+  build,
 }: {
   program: string;
   issues?: DashboardIssue[];
   streaming?: boolean;
   saved?: boolean;
   live?: boolean;
+  build?: BuildContext | undefined;
 }) {
   const { schema } = useWorkspace();
   const [errors, setErrors] = useState<OpenUIError[]>([]);
@@ -34,6 +38,7 @@ export function DashboardView({
       };
     }
   }, [program, issues, saved, live]);
+  useDraftPreview('dashboard', build, !!build, safe.issues.length > 0);
   const messages = [
     ...new Set([
       ...safe.issues.map(({ message }) => message),

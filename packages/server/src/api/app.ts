@@ -40,6 +40,7 @@ import { dashboardRoutes } from './routes/dashboards.js';
 import { extensionDataRoutes } from './routes/extension-data.js';
 import { runtimeRoutes } from './routes/extension-runtime.js';
 import { extensionRoutes } from './routes/extensions.js';
+import { featureActivityRoutes } from './routes/feature-activity.js';
 import { fileRoutes } from './routes/files.js';
 import { memoryRoutes } from './routes/memory.js';
 import { recordRoutes } from './routes/records.js';
@@ -253,6 +254,7 @@ export function createApp(deps: AppDeps) {
   retrievalRoutes(v1, deps.sql);
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
+  featureActivityRoutes(v1, deps.sql);
   agentChatRoutes(v1, agent, publicOrigin);
   extensionRoutes(v1, extensions, !deps.accountsSecret);
   changeRoutes(v1, deps.sql, extensions.catalog);

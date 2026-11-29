@@ -512,3 +512,83 @@ it('admits dashboard reads in restricted mode while pausing writes', async () =>
   const write = await restricted.request(dashboards, { headers, method: 'POST' });
   expect(write.status).toBe(503);
 });
+
+it('records a draft once, a confirmed keep, and authorized saved visits', async () => {
+  const chatId = await chat(keys.owner);
+  const build = { chatId, draftKey: 'feature-activity:0:3' };
+  const send = (key: string, body: object) => app.request('/v1/feature-activity', { key, body });
+  const preview = (key: string) =>
+    send(key, { event: 'preview', feature: 'dashboard', build, hasIssues: false });
+
+  // A caller can neither attach facts to another person's private chat nor replay a preview.
+  expect((await preview(keys.editor)).status).toBe(204);
+  expect(
+    await database.owner`select event from feature_activity where chat_id = ${chatId}`,
+  ).toEqual([]);
+  expect(
+    (await Promise.all([preview(keys.owner), preview(keys.owner)])).map((r) => r.status),
+  ).toEqual([204, 204]);
+
+  const rejected = await app.request(dashboards, {
+    key: keys.owner,
+    body: { name: 'Invalid', program: 'invalid', chatId, build },
+  });
+  expect(rejected.status).toBe(422);
+  expect(
+    await database.owner`select event from feature_activity where chat_id = ${chatId}`,
+  ).toEqual([{ event: 'preview' }]);
+
+  const saved = await app.request<SavedDashboard>(dashboards, {
+    key: keys.owner,
+    body: { name: 'Observed', program: EXAMPLE_DASHBOARD, chatId, build },
+  });
+  expect(saved.status).toBe(201);
+  const dashboard = saved.body.id;
+  const opened = {
+    event: 'open',
+    feature: 'dashboard',
+    targetId: dashboard,
+    visitId: 'ab8d5747-d7e7-42a7-abef-0599c53e013e',
+    hasIssues: true,
+  };
+  expect((await send(keys.viewer, opened)).status).toBe(204);
+  expect((await send(keys.outside, opened)).status).toBe(204);
+  expect(
+    await database.owner`select event from feature_activity
+    where target_id = ${dashboard} and event = 'open'`,
+  ).toEqual([]);
+  expect(
+    (await Promise.all([send(keys.owner, opened), send(keys.owner, opened)])).map((r) => r.status),
+  ).toEqual([204, 204]);
+  expect(
+    await database.owner`select event,target_id,has_issues from feature_activity
+    where target_id = ${dashboard} or chat_id = ${chatId} order by event`,
+  ).toEqual([
+    { event: 'keep', target_id: dashboard, has_issues: false },
+    { event: 'open', target_id: dashboard, has_issues: true },
+    { event: 'preview', target_id: null, has_issues: false },
+  ]);
+  expect((await send(keys.owner, { ...opened, event: 'keep' })).status).toBe(400);
+  expect((await send(keys.owner, { ...opened, program: 'private content' })).status).toBe(400);
+
+  const viewBuild = { chatId, draftKey: 'feature-activity:1:3' };
+  expect(
+    (
+      await send(keys.owner, {
+        event: 'preview',
+        feature: 'view',
+        build: viewBuild,
+        hasIssues: true,
+      })
+    ).status,
+  ).toBe(204);
+  const view = await app.request<{ id: string }>('/v1/objects/deal/views', {
+    key: keys.owner,
+    body: { name: 'Observed view', kind: 'table', build: viewBuild },
+  });
+  expect(view.status).toBe(201);
+  expect(
+    await database.owner`select target_id from feature_activity
+    where chat_id = ${chatId} and feature = 'view' and event = 'keep'`,
+  ).toEqual([{ target_id: view.body.id }]);
+});

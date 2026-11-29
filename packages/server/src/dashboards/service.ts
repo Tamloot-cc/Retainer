@@ -10,6 +10,7 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
+import { buildContextSchema, recordBuild } from '../agent-runtime/feature-activity.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -29,6 +30,7 @@ export const dashboardChatFilter = z.uuid().optional();
 export const createDashboardSchema = z.strictObject({
   name,
   program: z.string(),
+  build: buildContextSchema.optional(),
   visibility: visibility.default('private'),
   chatId,
 });
@@ -37,6 +39,7 @@ export const updateDashboardSchema = z.strictObject({
   program: z.string().optional(),
   visibility: visibility.optional(),
   chatId,
+  build: buildContextSchema.optional(),
   position: z.number().finite().optional(),
   expectedUpdatedAt: z.iso.datetime({ offset: true }),
 });
@@ -163,6 +166,7 @@ export function createDashboard(
         ${input.chatId ?? null}, ${tx.json(caller.actor)}, ${tx.json(caller.actor)})
       returning *`;
     if (!row) throw new Error('Dashboard insert returned no row');
+    await recordBuild(tx, caller, 'dashboard', input.build, 'keep', row.id);
     return present(tx, caller, schema, row);
   });
 }
@@ -197,6 +201,8 @@ export function updateDashboard(
           date_trunc('milliseconds', updated_at) + interval '1 millisecond')
       where id = ${id} returning *`;
     if (!row) throw notFound('dashboard');
+    if (input.program !== undefined)
+      await recordBuild(tx, caller, 'dashboard', input.build, 'keep', row.id);
     return present(tx, caller, schema, row);
   });
 }

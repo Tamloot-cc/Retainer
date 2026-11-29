@@ -1,7 +1,9 @@
+import type { BuildContext } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { objectByName, recordTitle } from '../state.js';
@@ -13,10 +15,14 @@ export default function ViewChatBlock({
   code,
   streaming,
   complete,
+  historical,
+  build,
 }: {
   code: string;
   streaming: boolean;
   complete: boolean;
+  historical?: boolean;
+  build?: BuildContext | undefined;
 }) {
   const { session, schema } = useWorkspace();
   const client = useQueryClient();
@@ -42,6 +48,12 @@ export default function ViewChatBlock({
   const object = objectByName(schema, preview?.object);
   const id = draft && 'view' in draft ? draft.view : undefined;
   const readOnly = !!id && Object.keys(draft ?? {}).length === 1;
+  useDraftPreview(
+    'view',
+    build,
+    complete && !streaming && !historical && !readOnly && (!!check || !!parsed.error),
+    !!parsed.error || check?.ok === false || !!preview?.issues.length,
+  );
   const records = useQuery({
     queryKey: [
       session.workspace.id,
@@ -74,9 +86,13 @@ export default function ViewChatBlock({
       if (!draft || !preview) throw new Error('Check the draft before saving.');
       if (mode === 'update' && 'view' in draft) {
         const { view, ...patch } = draft;
-        return api.updateView(view, { ...patch, expectedUpdatedAt: preview.updatedAt });
+        return api.updateView(view, { ...patch, expectedUpdatedAt: preview.updatedAt }, build);
       }
-      return api.createView(preview.object, { ...viewSettings(preview), visibility: 'private' });
+      return api.createView(
+        preview.object,
+        { ...viewSettings(preview), visibility: 'private' },
+        build,
+      );
     },
     onSuccess: async (saved) => {
       await client.invalidateQueries({ queryKey: viewsKey(session.workspace.id, saved.object) });
