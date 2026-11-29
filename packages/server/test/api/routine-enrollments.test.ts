@@ -770,6 +770,50 @@ it('checks the filter at start and lets a later timer run after the record chang
   });
 });
 
+it('rejects new starts with a stale condition and keeps existing enrollments running', async () => {
+  const s = await setup();
+  const field = {
+    name: 'qualification',
+    label: 'Qualification',
+    type: 'text',
+    isFilterable: true,
+  };
+  const created = await s.post('/v1/schema/changes', {
+    operations: [{ op: 'create_field', object: 'company', field }],
+  });
+  expect(created.status, JSON.stringify(created.body)).toBe(200);
+  const { routineId } = await s.activate({
+    manifest: { ...manifest, if: { qualification: { eq: 'Ready' } } },
+    code,
+  });
+  const company = await s.post('/v1/objects/company/records', {
+    values: { name: 'Existing', qualification: 'Ready' },
+  });
+  expect(company.status).toBe(201);
+  const id = await s.startOne(routineId, company.body.id);
+  await s.executor.tick();
+
+  const removed = await s.post('/v1/schema/changes', {
+    operations: [{ op: 'delete_field', object: 'company', field: field.name }],
+  });
+  expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+  const rejected = await s.start(routineId, [await s.record('New')]);
+  expect(rejected.status).toBe(409);
+  expect(rejected.body.error).toMatchObject({
+    code: 'check_failed',
+    message: expect.stringContaining('Update and approve'),
+  });
+
+  await s.due(id);
+  await s.executor.tick();
+  expect(await s.enrollment(id)).toMatchObject({
+    status: 'active',
+    lastLog: { reason: 'timer', note: 'Checked Existing', ended: 'wake' },
+  });
+  const routine = await s.app.request(`/v1/routines/${routineId}`, { key: s.keys.admin });
+  expect(routine.body).toMatchObject({ status: 'active' });
+});
+
 it('defers wakes when the hourly allowance is full and admits new starts', async () => {
   const s = await setup();
   const { routineId, versionId } = await s.activate();

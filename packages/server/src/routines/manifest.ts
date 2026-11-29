@@ -93,6 +93,8 @@ export function manifestResolves(tx: Tx, schema: CompiledSchema, manifest: Routi
     return false;
   if (when.kind === 'enrollment' && when.events?.some((id) => !objectFor(schema, id)?.isEvent))
     return false;
+  // Enrollment conditions govern admission only. Existing enrollments keep running if
+  // a field used only in the condition goes away, while checkStart reports it.
   if (when.kind !== 'enrollment' && manifest.if && !filterResolves(tx, object, manifest.if))
     return false;
   if (manifest.expiry && !active(manifest.expiry.field)) return false;

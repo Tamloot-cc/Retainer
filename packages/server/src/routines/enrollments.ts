@@ -107,10 +107,23 @@ async function checkStart(
   const schema = await getSchema(tx, workspace);
   const object = objectFor(schema, when.object);
   if (!object) throw new AppError(409, 'check_failed', 'the routine object no longer exists');
-  const filter = version.manifest.if ? mapFilter(object, version.manifest.if, 'name') : undefined;
+  const condition = version.manifest.if;
+  let eligible: ReturnType<typeof matchingRecords>;
+  try {
+    const filter = condition ? mapFilter(object, condition, 'name') : undefined;
+    eligible = matchingRecords(tx, workspace, schema, object, { filter }, 'source');
+  } catch (error) {
+    if (!condition || !(error instanceof AppError)) throw error;
+    throw new AppError(
+      409,
+      'check_failed',
+      'Update and approve a routine version with a valid enrollment condition before starting more records.',
+      { condition: error.message },
+    );
+  }
   const matches = await tx<{ id: string; label: string | null }[]>`
     select r.id,r.label from records r where r.id=any(${ids}::uuid[]) and r.merged_into_id is null
-      and ${matchingRecords(tx, workspace, schema, object, filter ? { filter } : {}, 'source')}`;
+      and ${eligible}`;
   const labels = new Map(matches.map((row) => [row.id, row.label]));
   const missing = ids.find((id) => !labels.has(id));
   if (missing)
