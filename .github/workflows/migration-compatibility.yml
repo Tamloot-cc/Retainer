@@ -14,7 +14,7 @@ concurrency:
 jobs:
   compatibility:
     name: Advisory migration compatibility
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 20
     # Infrastructure errors remain visible, but this advisory job is not a gate.
     continue-on-error: true
@@ -47,12 +47,12 @@ jobs:
           docker restart "$pg"
           until docker exec "$pg" pg_isready -U retainer; do sleep 1; done
           docker exec "$pg" psql -U retainer -Atc "show max_connections"
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           path: candidate
           persist-credentials: false
-      - uses: actions/checkout@v7
+      - uses: useblacksmith/checkout@v1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
