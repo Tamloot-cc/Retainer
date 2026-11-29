@@ -15,7 +15,7 @@ import type { Caller } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Sql } from '../db/client.js';
 import type { WorkspaceSettings } from '../db/schema.js';
-import { inWorkspace, lockForWrite, lockSchemaShared, type Tx, type WriteLocks } from '../db/tx.js';
+import { inWorkspace, lockSchemaExclusive, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import {
@@ -89,6 +89,8 @@ const DEADLOCK_RETRIES = 3;
  * rolled back whole, so it is run again from the start.
  */
 export type TransactionOptions = {
+  /** Exclusive for event-type moves and deterministic evidence projections; no write may interleave. */
+  schema?: 'shared' | 'exclusive';
   /**
    * Whether the transaction sees the caller's personal memory (personal
    * memory spec 4.2).
@@ -100,8 +102,7 @@ export async function withWrite<T>(
   sql: Sql,
   caller: Caller,
   fn: (tx: Tx, context: WriteContext) => Promise<T>,
-  locks: WriteLocks = {},
-  { asPerson = true }: TransactionOptions = {},
+  { schema: schemaLock = 'shared', asPerson = true }: TransactionOptions = {},
 ): Promise<T> {
   const person =
     !caller.run && !caller.installation && !caller.routine && asPerson ? caller.person : undefined;
@@ -111,7 +112,8 @@ export async function withWrite<T>(
         sql,
         caller.workspaceId,
         async (tx) => {
-          await lockForWrite(tx, caller.workspaceId, locks);
+          if (schemaLock === 'exclusive') await lockSchemaExclusive(tx, caller.workspaceId);
+          else await lockSchemaShared(tx, caller.workspaceId);
           await admitCaller(tx, caller, true);
           const schema = await getSchema(tx, caller.workspaceId);
           const [workspace] = await tx<{ settings: WorkspaceSettings }[]>`

@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateKeyPair } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import type { FileStorage } from '../../src/file-storage/contract.js';
 import { createFileServer, LocalFileStorage } from '../../src/file-storage/local.js';
+import { queueFileErasure } from '../../src/files/erasure.js';
 import { FileMaintenance } from '../../src/worker/files.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -66,6 +68,12 @@ async function setup() {
   expect(schema.status).toBe(200);
   return { workspace: workspace.id, key: keys.admin, agent: keys.agent };
 }
+const expire = (fileId: string) =>
+  db.owner`update files set expires_at=clock_timestamp()-interval '1 hour' where id=${fileId}`;
+/** Queues a file's deletion directly, so a worker's first pass goes straight to storage. */
+const queueDeletion = (workspace: string, fileId: string) =>
+  inWorkspace(t.sql, workspace, (tx) => queueFileErasure(tx, workspace, [fileId]));
+
 async function upload(key: string, receipt = randomUUID()) {
   const response = await t.request('/v1/files/intents', {
     key,
@@ -131,7 +139,7 @@ describe('authorized immutable files with real Postgres and real byte service', 
       method: 'PATCH',
       body: { values: { attachments: [] } },
     });
-    await db.owner`update files set expires_at=clock_timestamp()-interval '1 hour' where id=${file.id}`;
+    await expire(file.id);
     await maintenance.tick();
     expect((await t.request(`/v1/files/${file.id}`, { key: a.key })).status).toBe(200);
   });
@@ -351,7 +359,7 @@ describe('authorized immutable files with real Postgres and real byte service', 
     expect((await t.request(`/v1/files/${file.id}`, { key })).status).toBe(200);
     // Hard removal of the already merged row must not remove surviving assertion references.
     await db.owner`delete from records where id=${source}`;
-    await db.owner`update files set expires_at=clock_timestamp()-interval '1 hour' where id=${file.id}`;
+    await expire(file.id);
     await maintenance.tick();
     expect((await t.request(`/v1/files/${file.id}/download`, { key, method: 'POST' })).status).toBe(
       200,
@@ -360,7 +368,7 @@ describe('authorized immutable files with real Postgres and real byte service', 
   it('serializes attachment against orphan collection and never references erased bytes', async () => {
     const { key } = await setup(),
       file = await upload(key);
-    await db.owner`update files set expires_at=clock_timestamp()-interval '1 hour' where id=${file.id}`;
+    await expire(file.id);
     const [write] = await Promise.all([
       t.request('/v1/objects/person/records', {
         key,
@@ -376,9 +384,9 @@ describe('authorized immutable files with real Postgres and real byte service', 
     }
   });
   it('keeps unavailable storage visibly pending, bounds a pass, and retries without exposing provider errors', async () => {
-    const { key } = await setup(),
+    const { workspace, key } = await setup(),
       file = await upload(key);
-    await db.owner`update files set expires_at=clock_timestamp()-interval '1 hour' where id=${file.id}`;
+    await queueDeletion(workspace, file.id);
     const unavailable: FileStorage = {
       id: storage.id,
       upload: storage.upload.bind(storage),
@@ -412,9 +420,9 @@ describe('authorized immutable files with real Postgres and real byte service', 
     expect((await jobs())[0]?.status).toBe('succeeded');
   });
   it('claims an erasure once across competing workers without holding a DB transaction over storage I/O', async () => {
-    const { key } = await setup(),
+    const { workspace, key } = await setup(),
       file = await upload(key);
-    await db.owner`update files set expires_at=clock_timestamp()-interval '1 hour' where id=${file.id}`;
+    await queueDeletion(workspace, file.id);
     let release = () => {},
       entered = () => {},
       calls = 0;

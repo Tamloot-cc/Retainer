@@ -150,14 +150,14 @@ try {
   assert.match(orphan.id, /^[0-9a-f-]{36}$/);
   await psql(`update files set expires_at = now() - interval '1 hour' where id = '${orphan.id}'`);
   let state = '';
-  for (let n = 0; n < 1000; n++) {
+  for (let n = 0; n < 120; n++) {
     state = await psql(
       `select f.state || ':' || coalesce(d.status, 'none') from files f
         left join file_deletions d on d.object_key = f.object_key and d.storage_id = f.storage_id
         where f.id = '${orphan.id}'`,
     );
     if (state === 'erased:succeeded') break;
-    await delay(100);
+    await delay(500);
   }
   assert.equal(state, 'erased:succeeded', 'the independent storage worker must confirm deletion');
   assert.equal(

@@ -535,7 +535,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <text x="670" y="244" class="small">can win again if the winner is retracted.</text>
       </svg>
       </div>
-      <p class="note">The schema lock comes first (<code>lockForWrite</code> in <code>db/tx.ts</code>), the same order extension imports use.</p>
+      <p class="note">The schema lock comes first (<code>lockSchemaShared</code> in <code>db/tx.ts</code>), the same order extension imports use.</p>
     </div>
     <div class="chain" aria-label="Participant resolution">
       <div class="node o">Handle<small><code>Dana@Acme.com</code></small></div>

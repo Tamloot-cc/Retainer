@@ -802,6 +802,7 @@ export async function markDeleted(
     returning id`;
   const sorted = deleted.map((r) => r.id).sort();
   await pruneHiddenViewGroups(tx, context.workspaceId, sorted, context.actor);
+  // `erased` items are what `forget` left behind; the check goes with them in PR 2.
   if (sorted.length)
     await tx`update source_items set state='retracted',updated_at=clock_timestamp()
     where id in(select item_id from source_revisions where event_id=any(${sorted}::uuid[]) and is_current) and state<>'erased'`;

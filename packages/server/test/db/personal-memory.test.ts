@@ -101,9 +101,9 @@ async function privateRows(userId: string, workspaceId = t.workspaceId) {
 }
 const none = Object.fromEntries(PRIVATE_TABLES.map((table) => [table, 0]));
 
-async function isSuperseded(factId: string) {
+async function isSuperseded(factId: string | undefined) {
   const [row] = await db.owner<{ superseded: boolean }[]>`
-    select superseded_by is not null as superseded from facts where id = ${factId}`;
+    select superseded_by is not null as superseded from facts where id = ${factId ?? null}`;
   return row?.superseded;
 }
 
@@ -321,14 +321,12 @@ describe('leak matrix', () => {
     const [m1, m2] = await twice(key, 'me', `Personal duplicate ${unique()}`);
     const [w1, w2] = await twice(writer, 'workspace', `Workspace duplicate ${unique()}`);
     await consolidateWorkspace(app, t.workspaceId);
-    const status = async (id: string | undefined) =>
-      (
-        await db.owner<{ superseded: boolean }[]>`
-          select superseded_by is not null as superseded from facts where id = ${id ?? ''}`
-      )[0]?.superseded;
-    expect(await status(m1?.fact.id)).toBe(false);
-    expect(await status(m2?.fact.id)).toBe(false);
-    expect([await status(w1?.fact.id), await status(w2?.fact.id)].sort()).toEqual([false, true]);
+    expect(await isSuperseded(m1?.fact.id)).toBe(false);
+    expect(await isSuperseded(m2?.fact.id)).toBe(false);
+    expect([await isSuperseded(w1?.fact.id), await isSuperseded(w2?.fact.id)].sort()).toEqual([
+      false,
+      true,
+    ]);
     expect((await privateRows(person.id)).facts).toBe(2);
   });
 });

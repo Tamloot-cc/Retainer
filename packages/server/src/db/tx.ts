@@ -117,24 +117,6 @@ export async function lockSchemaExclusive(tx: Tx, workspaceId: string): Promise<
   await tx`select pg_advisory_xact_lock(${SCHEMA_LOCK_CLASS}::int4, hashtext(${workspaceId}))`;
 }
 
-export type WriteLocks = {
-  /** Exclusive for event-type moves and deterministic evidence projections; no write may interleave. */
-  schema?: 'shared' | 'exclusive';
-};
-
-/**
- * A record write's lock: the workspace schema lock, exclusive when rewriting
- * what other writes resolve against.
- */
-export async function lockForWrite(
-  tx: Tx,
-  workspaceId: string,
-  { schema = 'shared' }: WriteLocks = {},
-): Promise<void> {
-  if (schema === 'shared') await lockSchemaShared(tx, workspaceId);
-  else await lockSchemaExclusive(tx, workspaceId);
-}
-
 /** Advisory-lock class for one consolidator run per workspace at a time (4.2). */
 const CONSOLIDATOR_LOCK_CLASS = 0x5243; // "RC"
 

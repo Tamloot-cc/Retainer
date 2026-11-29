@@ -117,7 +117,6 @@ export class Files {
         if (!row) throw new Error('upload intent insert returned no row');
         return row;
       },
-      {},
       { asPerson: false },
     );
     if (row.upload_expires_at.getTime() <= Date.now())
@@ -169,7 +168,6 @@ export class Files {
         await tx`update files set state='ready' where id=${id}`;
         return { id, ...row.metadata, state: 'ready' as const };
       },
-      {},
       { asPerson: false },
     );
   }

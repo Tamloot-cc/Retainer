@@ -233,7 +233,7 @@ New columns on `extension_connections`:
 Steps, in `MemberConnections` (new method `authorize`), following `stage`:
 
 1. In a workspace transaction, with the same locks as `connect`
-   (`lockForWrite`, the member lock, the installation and queue locks): the
+   (the schema lock, the member lock, the installation and queue locks): the
    installation is active, OAuth is available (else `409 oauth_unavailable`),
    and `validateConnectionSettings` passes.
 2. New connection: the caller has no live connection (else

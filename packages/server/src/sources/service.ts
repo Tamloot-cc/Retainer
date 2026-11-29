@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, jsonValue, lockForWrite, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller, admitRun } from '../extension-runtime/admission.js';
 import {
@@ -135,7 +135,7 @@ export class Sources {
     const run = this.runtime(caller, id),
       input = sourceBindingSchema.parse(raw);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       await admitRun(tx, caller.workspaceId, run, false, 'runtime');
       const { policy } = await this.release(tx, caller);
       const [job] =
@@ -194,7 +194,7 @@ export class Sources {
     if (!canApproveDestructive(caller.actor, caller.scopes) || caller.run)
       throw forbidden('only a human admin may disconnect a source');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockForWrite(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
       const [i] = await tx`select registration_id from extension_installations where id=${id}`;
       if (!i) throw notFound('installation source');
       await lockExtension(tx, caller.workspaceId, i.registration_id);
@@ -419,7 +419,6 @@ export class Sources {
           }),
         };
       },
-      {},
       { asPerson: false },
     );
   }
@@ -436,7 +435,6 @@ export class Sources {
         this.usable(binding, item);
         return { sourceItemId: item.id };
       },
-      {},
       { asPerson: false },
     );
   }
@@ -469,7 +467,10 @@ export class Sources {
     if (!policy.syncFunctionIds.includes(job?.function_id) || job?.source_item_id !== itemId)
       throw forbidden("only this item's registered ingestion job may change its evidence");
   }
-  /** Stage ownership before bytes. */
+  /**
+   * Stage ownership before bytes. The request still carries participants,
+   * now ignored, so installed runners keep working.
+   */
   async prepare(
     caller: Caller,
     id: string,
@@ -498,7 +499,6 @@ export class Sources {
         await tx`update source_items set prepared_job_id=${run.jobId},prepared_fence=${run.fence}::bigint where id=${itemId}`;
         return { prepared: true };
       },
-      {},
       { asPerson: false },
     );
   }
@@ -552,7 +552,6 @@ export class Sources {
         await tx`update source_items set state=${state},updated_at=clock_timestamp() where id=${itemId}`;
         return { state, invalidated };
       },
-      {},
       { asPerson: false },
     );
   }
@@ -795,7 +794,6 @@ export class Sources {
           input,
         );
       },
-      {},
       { asPerson: false },
     );
   }
@@ -1002,7 +1000,6 @@ export class Sources {
         await tx`insert into source_receipts(workspace_id,item_id,key,content_digest,response,projection) values(${caller.workspaceId},${item.id},${key},${normalized.digest},${tx.json(jsonValue(result))},${normalized.projection ? tx.json(jsonValue(normalized.projection)) : null})`;
         return result;
       },
-      {},
       { asPerson: false },
     );
   }

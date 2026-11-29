@@ -374,7 +374,6 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
         prepared_fence=${caller.run?.fence ?? null}::bigint where id=${item.id}`;
           return { prepared: true };
         },
-        {},
         { asPerson: false },
       ),
     );
@@ -420,8 +419,7 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
             await tx`update source_items set state='live',updated_at=clock_timestamp() where id=${sourceItemId}`;
           return result;
         },
-        { schema: 'exclusive' },
-        { asPerson: false },
+        { schema: 'exclusive', asPerson: false },
       ),
     );
   });

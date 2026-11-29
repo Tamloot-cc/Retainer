@@ -136,7 +136,7 @@ export async function factsPage(
         ? {
             status: r.deleted_at
               ? ('retracted' as const)
-              : // Replaced stays superseded even once its replacement is erased (4.9).
+              : // Replaced stays superseded even once its replacement is removed (4.9).
                 r.superseded_by || r.replaced_at
                 ? ('superseded' as const)
                 : r.valid_to

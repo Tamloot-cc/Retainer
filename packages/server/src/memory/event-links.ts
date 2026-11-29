@@ -480,9 +480,8 @@ export async function addLinks(
             input.participants.flatMap((p) => (p.handle?.kind === 'email' ? [p.handle.value] : [])),
           ),
         ]);
-  const kept = input.participants;
   const records = await lockLinkTargets(tx, workspaceId, schema, [
-    ...kept.flatMap((p) => (p.recordId ? [p.recordId] : [])),
+    ...input.participants.flatMap((p) => (p.recordId ? [p.recordId] : [])),
     ...input.about,
     ...stored.flatMap((r) => (r.record_id ? [r.record_id] : [])),
     ...[...emailMatches.values()].flatMap((m) => m.live),
@@ -501,7 +500,7 @@ export async function addLinks(
   }
   const newParticipants: NormalizedParticipant[] = [];
   const retries: { row: LinkRow; participant: NormalizedParticipant }[] = [];
-  for (const p of kept) {
+  for (const p of input.participants) {
     const key = participantKey(p.role, p.handle?.value ?? null, survivor(p.recordId));
     const row = remaining.get(key)?.shift();
     if (!row) {
