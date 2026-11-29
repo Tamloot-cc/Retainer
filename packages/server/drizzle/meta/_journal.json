@@ -1198,6 +1198,20 @@
       "when": 1795952150799,
       "tag": "0170_feature_build_drafts_access",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1795976896733,
+      "tag": "0171_remove_forget_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1795976898233,
+      "tag": "0172_remove_forget_schema",
+      "breakpoints": true
     }
   ]
 }
