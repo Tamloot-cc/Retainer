@@ -116,7 +116,7 @@ test('the timeline and review queue export typed items', async () => {
       assert.ok(required.includes('kind') && required.includes('at'));
       return properties.kind.const;
     }),
-    ['event', 'field_change', 'fact'],
+    ['entry', 'event', 'field_change', 'fact'],
   );
   assert.equal(
     ReviewQueue.properties.mergeSuggestions.items.$ref,
@@ -141,7 +141,7 @@ test('fact pages identify their target and record deletion requires the cascade 
   assert.ok(DeleteRecord.required.includes('deletedRecordIds'));
 });
 
-test('event reads and schema history expose their concrete response shapes', async () => {
+test('event reads, record links, and schema history expose their concrete response shapes', async () => {
   const contract = JSON.parse(await readFile('out/openapi.json', 'utf8'));
   const eventRead = contract.paths['/v1/events/{id}'].get;
   assert.equal(
@@ -152,7 +152,12 @@ test('event reads and schema history expose their concrete response shapes', asy
   assert.ok(schemas.EventRead.required.includes('event'));
   const eventLink = contract.paths['/v1/events/{id}/links'].post;
   const linkSchema = eventLink.responses['200'].content['application/json'].schema;
-  assert.deepEqual(linkSchema.allOf[0], { $ref: '#/components/schemas/EventRead' });
+  assert.deepEqual(linkSchema.allOf[0], { $ref: '#/components/schemas/LinkableRecord' });
+  assert.deepEqual(schemas.LinkableRecord.oneOf, [
+    { $ref: '#/components/schemas/EventRead' },
+    { $ref: '#/components/schemas/CalendarEntryRead' },
+  ]);
+  assert.deepEqual(schemas.CalendarEntryRead.allOf[1].required, ['calendar']);
   assert.ok(linkSchema.allOf[1].required.includes('added'));
   for (const path of [
     '/v1/events/{id}/participants/{participantId}',
@@ -161,7 +166,7 @@ test('event reads and schema history expose their concrete response shapes', asy
     const unlink = contract.paths[path].delete;
     assert.equal(
       unlink.responses['200'].content['application/json'].schema.$ref,
-      '#/components/schemas/EventRead',
+      '#/components/schemas/LinkableRecord',
     );
   }
   assert.equal(

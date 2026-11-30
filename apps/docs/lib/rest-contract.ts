@@ -62,6 +62,10 @@ const schemas: NonNullable<NonNullable<Document['components']>['schemas']> = {
     ['status', 'version', 'database'],
   ),
   Deleted: object({ id, deleted: { type: 'boolean', const: true } }),
+  CalendarEntryRead: {
+    allOf: [ref('Record'), { type: 'object', required: ['calendar'] }],
+  },
+  LinkableRecord: { oneOf: [ref('EventRead'), ref('CalendarEntryRead')] },
 };
 
 const paths: NonNullable<Document['paths']> = {};
@@ -427,11 +431,12 @@ endpoint({
   operationId: 'link-event',
   summary: 'Link an event or calendar entry to records',
   access: 'write',
-  description: 'Add participants or records the event is about. Existing links are preserved.',
+  description:
+    'Add participants or records the event or calendar entry is about. Existing links are preserved.',
   request: {
     example: { about: [simpleId] },
   },
-  response: { schema: { allOf: [ref('Record'), object({ added: ref('AddedLinks') })] } },
+  response: { schema: { allOf: [ref('LinkableRecord'), object({ added: ref('AddedLinks') })] } },
 });
 endpoint({
   tag: 'Facts',
@@ -668,8 +673,9 @@ for (const { suffix, operationId, summary } of [
     operationId,
     summary,
     access: 'write',
-    description: 'The caller must act as a user.',
-    response: { schema: ref('EventRead') },
+    description:
+      'The caller must act as a user. Managed calendar participants are set by the provider.',
+    response: { schema: ref('LinkableRecord') },
   });
 }
 endpoint({
