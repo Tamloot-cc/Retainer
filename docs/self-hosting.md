@@ -336,8 +336,11 @@ service has (`RETAINER_EXTENSION_OAUTH_CLIENTS`).
 
 To enable Google Calendar in the optional extension runtime, include its
 `google-calendar` bundle in the catalog and executable configuration. Create a
-Google OAuth web client with the `openid`, `email` and
-`https://www.googleapis.com/auth/calendar.events` scopes. Register
+Google OAuth web client with the `openid`, `email`,
+`https://www.googleapis.com/auth/calendar.events` and
+`https://www.googleapis.com/auth/calendar.calendarlist.readonly` scopes. The
+last one lets members choose which of their calendars sync; without it, only
+their primary calendar syncs. Register
 `<RETAINER_PUBLIC_ORIGIN>/app/connect/callback` as a redirect URI and set
 `RETAINER_EXTENSION_OAUTH_CLIENTS` using the
 [Calendar client configuration](specs/extensions-google-calendar.md#31-the-oauth-client).

@@ -37,7 +37,8 @@ Google.
 | Whose Google OAuth client?            | The operator's. We provide the client ID and secret; a workspace admin never enters one (§3.1).                  |
 | How does a member connect?            | OAuth member connection, the Tamloot path. No key to paste.                                                       |
 | Who exchanges and refreshes tokens?   | The bundle, in its job functions, as Tamloot does. Tokens live in the secret broker.                             |
-| Which calendar?                       | The member's primary calendar only in v1.                                                                        |
+| Which calendars?                      | The member picks, per calendar: import meetings, block booking times only, or neither. Primary is imported by default (§4.1). |
+| Where are meetings created?           | Only on the primary calendar.                                                                                    |
 | Where do meetings go?                 | Into core's calendar (§5). The extension creates no objects and declares no bindings.                            |
 | Who can schedule?                     | The agent chat, from the person's own calendar, and routines, from their creator's calendar (§8). No form.       |
 | Does the agent ask before sending?    | No approval step in v1. It sends when the request is clear and asks in plain words when it isn't (§8.1).        |
@@ -58,7 +59,7 @@ The operator registers Calendar's client in `RETAINER_EXTENSION_OAUTH_CLIENTS`
     "clientSecret": "<google client secret>",
     "authorizationEndpoint": "https://accounts.google.com/o/oauth2/v2/auth",
     "tokenEndpoint": "https://oauth2.googleapis.com/token",
-    "scope": "openid email https://www.googleapis.com/auth/calendar.events",
+    "scope": "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     "authorizationParams": { "access_type": "offline", "prompt": "consent" },
     "keyFallback": false
   }
@@ -81,6 +82,7 @@ only with `access_type=offline`, and reliably on a repeat connect only with
 | ----------------- | ---------------------------------------------------------------------------------------- |
 | `openid`, `email` | A stable account ID (`sub`) and the address shown on the connection                      |
 | `calendar.events` | Read events on the member's calendars, and create, change and cancel events with invites |
+| `calendar.calendarlist.readonly` | List the member's calendars for the picker (§4.1). `calendar.events` alone cannot list them |
 
 `calendar.events` is a sensitive scope, not a restricted one like
 `gmail.readonly`, so Retainer can hold the grant itself, without Nango.
@@ -110,7 +112,7 @@ exchanges it, using `GET …/runtime/oauth-client`. Then `connect`:
    first full sync (§6.1).
 
 Before the member goes to Google, the Connections tab says what is shared:
-"Meetings on your primary calendar with people in this workspace, from the
+"Meetings on the calendars you choose with people in this workspace, from the
 last {historyDays} days and the year ahead: title, time, guests, location,
 meeting link and description. Workspace members and agents with access to
 the corresponding Retainer entries can see those details. For private
@@ -136,8 +138,36 @@ events and your other events, only the times you are busy are shared."
 
 ## 4. What is sent
 
-The bundle sends core a copy of each event on the member's primary
-calendar in the window, and core decides what it becomes (calendars.md §5.3).
+The bundle sends core a copy of each event on the member's chosen calendars
+in the window, and core decides what it becomes (calendars.md §5.3).
+
+### 4.1 Which calendars
+
+The bundle lists the member's calendars (`calendarList.list`) when they
+connect, at each daily reconciliation, and at most hourly otherwise, and
+reports them to core as sources (calendars.md §5.7): the calendar ID as the
+key, its summary as the name, and `primary`. Hidden and deleted calendars
+are left out. A grant without `calendar.calendarlist.readonly` (Google's
+`insufficientPermissions`), such as one made before this change, reports
+only the primary calendar with `listed: false`, and the Connections tab
+asks the member to reconnect. Any other refusal fails the run and keeps
+the member's choices. A chosen calendar that answers `404` is listed again,
+which detaches it, and the pass reads the rest. With no calendar chosen, a
+pass opens and closes an empty observation.
+
+The Connections tab shows the list as a table, as Tamloot does: each
+calendar with **Import meetings** and **Block booking times**. Ticking
+Import ticks and locks Block. A calendar starts unticked, except the
+primary, which starts with both. Saving takes effect at the next sync,
+within five minutes; unticking hides that calendar's meetings at once.
+
+The bundle syncs only sources whose mode is `import` or `busy`. A copy from
+a non-primary calendar names its `source`, and its `sourceItemId` is
+`<calendar ID>/<event ID>`, so two calendars cannot collide; primary
+copies keep the bare event ID. Copies from a `busy` source are sent as
+`busy_only`, so their details never leave Google.
+
+
 
 - **A window.** Events that overlap the last **Days of calendar
   history** (an installation setting, default 90, 0 for none) and the next
@@ -189,7 +219,7 @@ Granola and Tamloot already log one for meetings they record.
 
 ### 6.1 Incremental sync, every 5 minutes
 
-A `schedule` function per connection lists the primary calendar with
+A `schedule` function per connection lists each chosen calendar with
 `singleEvents=true`, `showDeleted=true` and the stored sync token, the
 settings Twenty uses. Each page goes to `POST /v1/calendar/copies` as one
 batch of at most 50 copies. The sync token is saved only after the last
@@ -208,6 +238,13 @@ The first sync has no token: it lists the window with `timeMin` and
 `timeMax` and keeps the `nextSyncToken` from its last page. A `410 Gone`
 means the token expired: run a full sync. The first full sync and each
 successful reconciliation report the actual covered window to core.
+
+Each chosen calendar keeps its own sync token, and one observation covers
+all of them: an incremental pass lists every calendar from its token, and a
+full scan lists every calendar in the window before it closes. A changed
+source revision, a calendar without a token, or a `410` on any of them
+makes the next pass a full scan of all chosen calendars, which withdraws
+copies from calendars no longer chosen.
 
 ### 6.2 Reconciliation, daily
 
@@ -474,8 +511,10 @@ calendars.md; these test Google's side.
 
 ## 11. Open questions
 
-1. **More than the primary calendar?** Recommendation: later, with a
-   calendar picker on the connection, when someone asks.
+1. **Book on another calendar?** Meetings are created only on the primary
+   calendar. A work calendar shared into a personal account would send
+   invites from the personal address, so a "book meetings in" choice needs
+   its own decision.
 
 ## 12. Check these first
 
@@ -490,7 +529,7 @@ calendars.md; these test Google's side.
 
 ## 13. Deferred
 
-Other calendars, push notifications, replying to invitations, attachments,
+Booking on calendars other than the primary, push notifications, replying to invitations, attachments,
 approvals before sending (agent.md §6.4), connected MCP agents calling the
 tools, Google Workspace rooms as resource calendars, publishing entries
 written in Retainer to Google automatically, and creating People from

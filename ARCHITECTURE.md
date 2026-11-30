@@ -1140,7 +1140,7 @@ a model.
 ### 4.4 Deterministic extension projections
 
 None today. The Last Contact extension and its release-pinned derivation
-capability were removed (migrations 0179 and 0180).
+capability were removed (migrations 0181 and 0182).
 
 ### 4.5 Extension runtime availability
 

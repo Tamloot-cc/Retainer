@@ -9,8 +9,33 @@ import { convert } from 'html-to-text';
 import { z } from 'zod';
 import { retryAfterSeconds } from './outcome.js';
 
-/** The connected member's primary calendar, the only one synced in v1. */
+/** The connected member's primary calendar, where scheduling tools write. */
 export const GOOGLE_EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+export const GOOGLE_CALENDAR_LIST_URL =
+  'https://www.googleapis.com/calendar/v3/users/me/calendarList';
+
+/** The events of one of the member's calendars; the primary by its alias. */
+export function googleEventsUrl(source: { key: string; primary: boolean }) {
+  return source.primary
+    ? GOOGLE_EVENTS_URL
+    : `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(source.key)}/events`;
+}
+
+export const googleCalendarListPage = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(1024),
+        summary: z.string().optional(),
+        summaryOverride: z.string().optional(),
+        primary: z.boolean().optional(),
+        hidden: z.boolean().optional(),
+        deleted: z.boolean().optional(),
+      }),
+    )
+    .default([]),
+  nextPageToken: z.string().optional(),
+});
 
 export class CalendarProviderError extends Error {
   constructor(readonly code: string) {
@@ -145,8 +170,15 @@ export function normalizeGoogleEvent(
   calendar: string,
   timeZone: string,
   window: { from: string; to: string },
+  /** A non-primary calendar's ID, and whether it blocks time only (calendars spec 5.7). */
+  origin: { source?: string; busyOnly?: boolean } = {},
 ): CalendarCopy {
-  const identity = { calendar, sourceItemId: input.id, updated: input.updated };
+  const identity = {
+    calendar,
+    sourceItemId: origin.source ? `${origin.source}/${input.id}` : input.id,
+    ...(origin.source ? { source: origin.source } : {}),
+    updated: input.updated,
+  };
   if (input.status === 'cancelled') return { ...identity, change: 'cancel' };
   if (input.eventType === 'workingLocation' || input.eventType === 'birthday') {
     return { ...identity, change: 'withdraw' };
@@ -168,6 +200,7 @@ export function normalizeGoogleEvent(
   const showAs = input.transparency === 'transparent' ? 'free' : 'busy';
   const organizer = validEmail(input.organizer?.email);
   if (
+    origin.busyOnly ||
     ['private', 'confidential'].includes(input.visibility ?? '') ||
     !organizer ||
     !input.iCalUID

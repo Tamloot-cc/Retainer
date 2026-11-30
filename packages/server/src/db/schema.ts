@@ -4008,6 +4008,10 @@ export const calendars = pgTable(
     state: text('state').notNull(),
     observation: bigint('observation', { mode: 'number' }).notNull().default(0),
     completedObservation: bigint('completed_observation', { mode: 'number' }).notNull().default(0),
+    /** Bumped whenever the member's source choices or the provider's list change (calendars spec 5.7). */
+    sourcesRevision: integer('sources_revision').notNull().default(1),
+    /** Whether the provider could list every source, or only the primary. */
+    sourcesListed: boolean('sources_listed').notNull().default(false),
   },
   (t) => [
     unique('calendars_tenant_uq').on(t.workspaceId, t.id),
@@ -4053,6 +4057,32 @@ export const calendars = pgTable(
   ],
 ).enableRLS();
 
+/** A provider calendar inside a member calendar, and the member's choice for it (calendars spec 5.7). */
+export const calendarSources = pgTable(
+  'calendar_sources',
+  {
+    workspaceId: workspaceId(),
+    calendarId: uuid('calendar_id').notNull(),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    isPrimary: boolean('is_primary').notNull().default(false),
+    mode: text('mode').notNull(),
+    position: integer('position').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.calendarId, t.key] }),
+    tenantFk(
+      'calendar_sources_calendar_fk',
+      [t.workspaceId, t.calendarId],
+      [calendars.workspaceId, calendars.id],
+    ),
+    uniqueIndex('calendar_sources_primary_uq').on(t.calendarId).where(sql`${t.isPrimary}`),
+    index('calendar_sources_workspace_idx').on(t.workspaceId, t.calendarId),
+    check('calendar_sources_mode', sql`${t.mode} in ('import','busy','off')`),
+    tenantPolicy('calendar_sources_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 /** Identity survives local deletion and physical record erasure. */
 export const calendarMeetings = pgTable(
   'calendar_meetings',
@@ -4076,6 +4106,8 @@ export const calendarCopies = pgTable(
     workspaceId: workspaceId(),
     calendarId: uuid('calendar_id').notNull(),
     sourceItemId: text('source_item_id').notNull(),
+    /** The source's key (calendars spec 5.7); null for the primary source. */
+    source: text('source'),
     meetingKey: text('meeting_key'),
     observation: bigint('observation', { mode: 'number' }).notNull(),
     providerUpdatedAt: timestamptz('provider_updated_at'),

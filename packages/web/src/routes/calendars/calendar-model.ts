@@ -77,7 +77,8 @@ export function localDateTime(value: Date | string, zone: string) {
   return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
-const firstOfWeek = (date: string) => stepDay(date, -((utcDate(date).getUTCDay() + 6) % 7));
+/** Weeks start on Sunday. */
+const firstOfWeek = (date: string) => stepDay(date, -utcDate(date).getUTCDay());
 const monthAt = (date: string, offset: number, day = 1) =>
   new Date(Date.UTC(utcDate(date).getUTCFullYear(), utcDate(date).getUTCMonth() + offset, day))
     .toISOString()

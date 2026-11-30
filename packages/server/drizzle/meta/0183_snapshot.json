@@ -1,6 +1,6 @@
 {
-  "id": "923cf656-ecf7-4a0e-927a-79abb1482ff3",
-  "prevId": "4d077e0b-3740-4ef6-be6d-12b6ef49b201",
+  "id": "ebd7e007-ea1f-48f0-8b1a-eb69351c5ff5",
+  "prevId": "5b9aaba0-db45-4afc-acb9-fb20eba387e7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2028,6 +2028,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "meeting_key": {
           "name": "meeting_key",
           "type": "text",
@@ -2658,6 +2664,153 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
+    "public.calendar_sources": {
+      "name": "calendar_sources",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calendar_id": {
+          "name": "calendar_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_primary": {
+          "name": "is_primary",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "calendar_sources_primary_uq": {
+          "name": "calendar_sources_primary_uq",
+          "columns": [
+            {
+              "expression": "calendar_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"calendar_sources\".\"is_primary\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "calendar_sources_workspace_idx": {
+          "name": "calendar_sources_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "calendar_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "calendar_sources_workspace_id_workspaces_id_fk": {
+          "name": "calendar_sources_workspace_id_workspaces_id_fk",
+          "tableFrom": "calendar_sources",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "calendar_sources_calendar_fk": {
+          "name": "calendar_sources_calendar_fk",
+          "tableFrom": "calendar_sources",
+          "tableTo": "calendars",
+          "columnsFrom": [
+            "workspace_id",
+            "calendar_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "calendar_sources_calendar_id_key_pk": {
+          "name": "calendar_sources_calendar_id_key_pk",
+          "columns": [
+            "calendar_id",
+            "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "calendar_sources_workspace": {
+          "name": "calendar_sources_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "retainer_app"
+          ],
+          "using": "\"calendar_sources\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "\"calendar_sources\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "calendar_sources_mode": {
+          "name": "calendar_sources_mode",
+          "value": "\"calendar_sources\".\"mode\" in ('import','busy','off')"
+        }
+      },
+      "isRLSEnabled": true
+    },
     "public.calendars": {
       "name": "calendars",
       "schema": "",
@@ -2778,6 +2931,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "sources_revision": {
+          "name": "sources_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "sources_listed": {
+          "name": "sources_listed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {

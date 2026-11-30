@@ -1,1 +1,0 @@
-ALTER TABLE "gmail_outbox" ADD CONSTRAINT "gmail_outbox_job_fk" FOREIGN KEY ("workspace_id","job_id") REFERENCES "public"."extension_jobs"("workspace_id","id") ON DELETE cascade ON UPDATE no action;

@@ -11,7 +11,7 @@ import { useTestDatabase } from '../helpers/db.js';
 const db = useTestDatabase();
 const actor = { type: 'user', id: 'admin' } as const;
 const migration = readFileSync(
-  new URL('../../drizzle/0179_remove_last_contact.sql', import.meta.url),
+  new URL('../../drizzle/0181_remove_last_contact.sql', import.meta.url),
   'utf8',
 );
 

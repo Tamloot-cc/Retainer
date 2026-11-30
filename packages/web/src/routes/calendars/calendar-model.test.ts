@@ -48,9 +48,12 @@ describe('workspace calendar', () => {
     const week = calendarQuery('w', visibleDates(date, 'week'), zone, ['me']);
     const agenda = calendarQuery('w', visibleDates(date, 'agenda'), zone, ['me']);
     expect(week.queryKey).toEqual(agenda.queryKey);
+    // Weeks start on Sunday.
+    expect(visibleDates(date, 'week')[0]).toBe('2026-11-29');
+    expect(visibleDates(date, 'month')[0]).toBe('2026-11-01');
     expect(week.queryKey.at(-1)).toEqual({
-      from: '2026-11-29T22:00:00.000Z',
-      to: '2026-12-06T22:00:00.000Z',
+      from: '2026-11-28T22:00:00.000Z',
+      to: '2026-12-05T22:00:00.000Z',
       members: ['me'],
     });
     expect(moveDate('2028-01-31', 'month', 1)).toBe('2028-02-29');

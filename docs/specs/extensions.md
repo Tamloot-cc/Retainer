@@ -1058,8 +1058,8 @@ or superseded changes.
 ### 9.5 Deterministic last contact (removed)
 
 The first-party Last Contact release and its `lastContact` manifest
-capability were removed on 2026-11-30. Migration 0179 uninstalled its
-installations and 0180 dropped `assertion_dependencies`, which only it wrote.
+capability were removed on 2026-11-30. Migration 0181 uninstalled its
+installations and 0182 dropped `assertion_dependencies`, which only it wrote.
 A manifest that declares `lastContact` is no longer valid.
 
 ## 10. Source ingestion, edits and deletion
