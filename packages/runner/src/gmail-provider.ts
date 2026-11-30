@@ -1,18 +1,4 @@
-export {
-  createNangoGmailConnectSession,
-  GmailProviderError,
-  verifyNangoGmailGrant,
-} from '@retainer/extension/nango-gmail';
-
-import {
-  assertConnectionConfig,
-  GmailProviderError,
-  type NangoGmailConnection,
-  nangoFailure,
-  nangoOrigin,
-  nangoRequest,
-  readResponse,
-} from '@retainer/extension/nango-gmail';
+import { GmailProviderError, gmailFailure, readResponse } from '@retainer/extension/gmail-provider';
 import { EVENT_CONTENT_MAX } from '@retainer/shared';
 import { z } from 'zod';
 import {
@@ -77,28 +63,6 @@ export class GmailProvider {
     private readonly signal: AbortSignal,
   ) {}
 
-  static forNango(
-    connection: NangoGmailConnection,
-    signal: AbortSignal,
-    transport: typeof fetch = fetch,
-  ) {
-    assertConnectionConfig(connection);
-    return new GmailProvider((path, query, requestSignal) => {
-      const url = new URL(`/proxy/gmail/v1/users/me/${path}`, nangoOrigin);
-      url.search = query.toString();
-      return nangoRequest(
-        url,
-        {
-          authorization: `Bearer ${connection.apiKey}`,
-          'provider-config-key': connection.integrationId,
-          'connection-id': connection.connectionId,
-        },
-        requestSignal,
-        transport,
-      );
-    }, signal);
-  }
-
   private async request<T, Missing = never>(
     path: string,
     schema: z.ZodType<T>,
@@ -109,7 +73,7 @@ export class GmailProvider {
     const response = await this.read(path, query, signal);
     if (response.status === 204 && options.onEmpty) return options.onEmpty();
     if (response.ok) return readResponse(response, schema, signal);
-    await nangoFailure(response, signal, true);
+    await gmailFailure(response, signal, true);
     if (options.onMissing) return options.onMissing();
     throw new GmailProviderError('provider_invalid_request');
   }
@@ -143,7 +107,6 @@ export class GmailProvider {
       fields: 'messages(id,threadId),nextPageToken',
     });
     if (pageToken) query.set('pageToken', pageToken);
-    // Nango can represent Gmail's empty field-filtered list as a bodyless 204.
     return this.request('messages', listPage, query, { onEmpty: () => ({ messages: [] }) });
   }
 

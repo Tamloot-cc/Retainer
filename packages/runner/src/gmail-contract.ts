@@ -1,5 +1,5 @@
 import { defineExtension, type ExtensionManifest, type InputSchema } from '@retainer/extension';
-import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { GMAIL_COMPOSE_LIMITS, objectInput, textInput } from '@retainer/shared';
 
 export const GMAIL = {
@@ -117,14 +117,6 @@ export function gmailManifest(build: {
         label: 'Days of email history',
         required: true,
         default: 31,
-        secret: false,
-        reconnect: false,
-      },
-      nangoConnectionId: {
-        type: 'string',
-        label: 'Verified Nango connection',
-        level: 'connection',
-        required: true,
         secret: false,
         reconnect: false,
       },

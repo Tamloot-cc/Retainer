@@ -13,8 +13,8 @@ const alias = {
     new URL('../runner/src/gmail-contract.ts', import.meta.url),
   ),
   '@retainer/runner/gmail': fileURLToPath(new URL('../runner/src/gmail.ts', import.meta.url)),
-  '@retainer/extension/nango-gmail': fileURLToPath(
-    new URL('../extension/src/nango-gmail.ts', import.meta.url),
+  '@retainer/extension/gmail-provider': fileURLToPath(
+    new URL('../extension/src/gmail-provider.ts', import.meta.url),
   ),
   '@retainer/extension/model': fileURLToPath(new URL('../extension/src/model.ts', import.meta.url)),
   '@retainer/runner/tamloot-contract': fileURLToPath(

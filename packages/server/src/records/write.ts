@@ -1,4 +1,4 @@
-import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { type Actor, type ActorType, isProfileAlias } from '@retainer/shared';
 import { projectCalendarEntry, refuseManagedEntry } from '../calendars/entry.js';
 import type { CallerPerson, InstallationBinding, RunBinding } from '../caller.js';

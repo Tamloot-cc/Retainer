@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { ExecutionResult, Invocation } from '@retainer/extension';
+import { GmailProviderError } from '@retainer/extension/gmail-provider';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
 import { gmailComposeInputSchema } from '@retainer/shared';
 import { z } from 'zod';
 import { GMAIL } from './gmail-contract.js';
-import { GmailProvider, GmailProviderError } from './gmail-provider.js';
+import { GmailProvider } from './gmail-provider.js';
 import { apiFetch, retryTransient } from './outcome.js';
 
 const stateKey = 'gmail-history';
@@ -17,7 +18,7 @@ const settingsSchema = z.object({
   historyDays: z.number().int().min(0).max(3650),
   consentHistoryDays: z.number().int().min(0).max(3650),
   gmailConnectionStartedAt: z.iso.datetime(),
-  nangoConnectionId: z.string().min(1),
+  gmailConnectionId: z.string().min(1),
 });
 const cursor = z.string().regex(/^\d{1,30}$/);
 const time = z.number().int().nonnegative();
@@ -157,6 +158,9 @@ export async function executeGmail(
       if (invocation.functionId === GMAIL.draft || invocation.functionId === GMAIL.send)
         return await compose(sdk, id, invocation);
       const installation = await sdk.extension(id);
+      // Connections made before the provider switch must obtain a fresh Gmail grant.
+      if (typeof installation.settings.gmailConnectionId !== 'string')
+        return { status: 'failed', code: 'provider_unauthorized' };
       const parsed = settingsSchema.safeParse(installation.settings);
       if (!parsed.success) return { status: 'failed', code: 'invalid_settings' };
       const settings = parsed.data;
@@ -215,7 +219,7 @@ export async function executeGmail(
       if (!connecting && invocation.functionId !== GMAIL.poll)
         return { status: 'failed', code: 'invalid_input' };
       if (connecting)
-        await sdk.verifySource(id, { accountId: settings.nangoConnectionId, sharing: 'workspace' });
+        await sdk.verifySource(id, { accountId: settings.gmailConnectionId, sharing: 'workspace' });
       if (!stored) {
         // Privacy erasure resets managed-source cursors. Reconcile using the
         // immutable connection time and accepted limit after obtaining a new baseline.

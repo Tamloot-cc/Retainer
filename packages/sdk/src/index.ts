@@ -1099,13 +1099,11 @@ export class RetainerClient {
       signal,
     );
   }
-  /** `allowSending` also asks Google for drafting and sending (`gmail.compose`). */
+  /** `allowSending` allows Retainer to use the Gmail grant for drafting and sending. */
   authorizeGmail(id: string, historyDays: number, allowSending = false) {
     return this.post<{
       attemptId: string;
       connectLink: string;
-      sessionToken: string;
-      integrationId: string;
       expiresAt: string;
     }>(`/v1/extensions/${encodeURIComponent(id)}/connections/gmail/authorize`, {
       shareGmail: true,

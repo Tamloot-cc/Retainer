@@ -27,43 +27,24 @@ current field type and `email` option. Install adds no object types or fields.
 If the binding is unavailable at activation or later, explain what is missing
 and block imports until it is restored.
 
-Use Nango's managed Gmail OAuth app and its `google-mail` integration. Nango
-holds and refreshes Gmail credentials. Retainer keeps the member connection,
-consent, job fencing, and durable sync state. Use a dedicated environment and
-separate scoped keys for connection management and the Gmail proxy.
-Keep both keys server-side. Scheduled jobs call a fixed set of Gmail read
-endpoints through Nango, and the compose route a fixed set of draft and send
-endpoints. They never receive raw Google credentials or a
-project-wide proxy capability.
+Composio uses Tamloot's Gmail OAuth configuration and stores and refreshes
+Google credentials. Retainer discloses that Google's consent screen asks for
+full Gmail access and may also show Google contacts and profile access.
+Retainer itself calls a fixed set of Gmail endpoints. Its import jobs can read
+mail and its compose tools can draft or send only with the member's separate
+permission. Runners receive Retainer run credentials. The Composio project
+keys stay with the trusted API and executor.
 
-The Nango integration ID is operator configuration, like the keys: the server
-reads it from `RETAINER_GMAIL_NANGO_INTEGRATION_ID`, defaulting to
-`google-mail`. Workspace admins never see or set it. Each connection keeps the
-integration it was authorized through, so changing the variable affects only
-new connections.
+Retainer creates a short-lived Composio link and ties the returned account ID
+to an attempt identifier derived from the workspace, member and random attempt
+ID. At completion, the server verifies that the connected account is active,
+belongs to the attempt's Composio user, uses the configured Gmail auth config,
+and has Google's Gmail grant. Retainer must keep credentials, Gmail responses
+and connect links out of logs.
 
-Before a member authorizes Gmail, tell them that Retainer connects through
-Nango, a third-party service that stores and refreshes their Google sign-in,
-and that Google's approval screen may show Nango's name.
-
-Retainer starts a short-lived Nango Connect session for the signed-in workspace
-member and pending connection attempt. Verify the completed Nango connection
-against that attempt, the workspace, the owner, and the configured integration
-before binding its ID. A connection ID supplied by the browser or a job is
-insufficient to authorize a mailbox. Check the actual Google grant at
-activation and whenever it is replaced. Require `gmail.readonly`. Also
-require `gmail.compose` when the member allowed drafting and sending, and
-reject it otherwise. Reject every other Gmail permission. Optional Google identity scopes can establish a
-stable account subject for reconnect. Retainer should never log credentials,
-Gmail response bodies, or connect links.
-
-The Gmail profile email is a display label. Keep progress on same-account
-reconnect only when Retainer can verify a stable Google account subject and
-binds the replacement grant to that account. A Nango connection ID can survive
-reauthorization, so it cannot establish that the Google account stayed the
-same. With a Gmail-only grant, a replacement requires an explicit disconnect
-and a new connection, with separate mailbox-local identity and sync state.
-Fence old jobs with the Retainer connection generation.
+A replacement creates a new connection with a fresh history window and sync
+state. The Gmail profile address is a display label. Retainer does not treat
+it as proof that two grants belong to the same Google account.
 
 ## What gets imported
 
@@ -142,11 +123,10 @@ the thread ID; search matches them.
 ## Drafting and sending
 
 When connecting, a member can tick **Allow drafting and sending email**. The
-connect session then asks Google for `gmail.compose` as well as
-`gmail.readonly`, and the connection records `gmailCompose: true` once the
-grant is verified. The choice is fixed for the connection: to change it, the
-member disconnects and connects again. A read-only connection keeps importing
-and its tools refuse with `gmail_send_not_allowed`.
+connection records `gmailCompose: true` once the grant is verified. This
+allows Retainer to draft and send using the Gmail grant. The choice is fixed for
+the connection. To change it, disconnect and connect again. An import-only
+connection keeps importing and its tools refuse with `gmail_send_not_allowed`.
 
 The release publishes two member tools (`extensions-tools.md`), both with the
 `send` effect because they act outside Retainer:
@@ -170,7 +150,7 @@ with `gmail_thread_not_in_mailbox`. No attachments, HTML or BCC.
 
 The tool code never holds Gmail credentials. It calls
 `POST /v1/extensions/:id/runtime/gmail/compose` with its run credential, and
-the server builds the message and calls Gmail through the Nango proxy key.
+the server builds the message and calls Gmail through the Composio proxy.
 Only the release's `send` tool functions on a live member connection may call
 it. The server writes the MIME itself: addresses are validated, the subject
 cannot contain a line break and reply IDs must be well-formed message IDs, so
@@ -215,55 +195,50 @@ Disconnecting stops future imports from that mailbox, including queued work.
 The existing connection fence must drain or refuse in-flight writes.
 Previously imported messages remain subject to Retainer's record removal
 controls. Explain this before connection and disconnection.
-Disconnect disables the Retainer binding and removes the dedicated Nango
+Disconnect disables the Retainer binding and removes the dedicated Composio
 connection. Google-wide revocation can affect other connections to the same
 OAuth client, so it is not a per-workspace cleanup step.
 
 Retainer records cleanup work before opening Connect. Starting over or
 letting an attempt expire blocks its completion and leaves cleanup in place.
-The extension executor checks the exact attempt tags after the Connect window
+The extension executor checks the exact Composio attempt user and auth config after the Connect window
 closes, retries failed deletions, and checks again after 24 hours. A successfully
 bound mailbox is excluded from attempt cleanup. Cleanup retains the encoded
-member tag and vendor identity through member, installation, or workspace removal.
+attempt user and auth config through member, installation, or workspace removal.
 
 ## Local development
 
 Build the development bundle with `pnpm build` and
 `node scripts/build-extension-artifacts.mjs --development`. Use the catalog
 and executable mapping in `artifacts/extensions/gmail` with Retainer's
-[extension execution setup](../extensions-execution.md). The integration ID
-defaults to `google-mail`; set `RETAINER_GMAIL_NANGO_INTEGRATION_ID` on the
-Retainer API if your Nango integration has another ID. Connect requests
-`https://www.googleapis.com/auth/gmail.readonly` for that integration and
-rejects a broader Gmail grant.
+[extension execution setup](../extensions-execution.md). Set
+`RETAINER_GMAIL_COMPOSIO_AUTH_CONFIG_ID` to Tamloot's Gmail config,
+`ac_VlU7SvTwbZHW`, and use API keys from the same Composio project.
 
-Set `RETAINER_GMAIL_NANGO_CONTROL_KEY` and `RETAINER_GMAIL_NANGO_PROXY_KEY`
-on the Retainer API that serves the extension routes. For local development
-both can fall back to `NANGO_API_KEY` in the server environment. The proxy
-key needs `environment:proxy`. The control key needs Connect session creation
-and connection list, read, credential read and delete permissions. Set
-`RETAINER_GMAIL_NANGO_CLEANUP_KEY` on the trusted extension executor before
-enabling Gmail. It only needs connection list and delete permissions. The local
-executor also accepts `NANGO_API_KEY`. Configure both in the same Nango environment.
-Member authorization creates a dedicated tagged connection. To replace a Gmail
-grant, disconnect in Retainer and start a new authorization.
+Set `COMPOSIO_API_KEY` on the trusted extensions API and executor.
+Use a dedicated project key scoped to Connected Accounts read/write and
+Proxy Execute write.
+
+Existing Gmail members grant access again through Composio. A successful
+connection replaces the previous Retainer binding and leaves imported records
+available. To revoke the previous external OAuth grant, remove the previous
+app's access in the Google Account connected apps settings.
 
 ## Hosted release gate
 
-Google classifies `gmail.readonly` and `gmail.compose` as restricted. Nango documents that its
-managed Gmail app is verified for production. Before enabling real imports,
+Google classifies the full Gmail scope as restricted. Before enabling real imports,
 confirm whether the approved integration covers Retainer's automatic
 CRM capture, retention after disconnect, workspace sharing and access by
 external agents and their model providers. Confirm what consent and access
 controls are required for specific messages, and that the approved
-integration includes `gmail.compose` for drafting and sending. Revise that product scope if
+integration covers drafting and sending. Revise that product scope if
 approval requires it. General workspace consent alone does not establish
 compliance with Google's Limited Use policy.
 
 - [Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes)
 - [Google Workspace user data and developer policy](https://developers.google.com/workspace/workspace-api-user-data-developer-policy)
 - [Gmail sync](https://developers.google.com/workspace/gmail/api/guides/sync)
-- [Nango Gmail integration](https://nango.dev/docs/api-integrations/google-mail)
+- [Composio Gmail integration](https://docs.composio.dev/kb/guide/toolkits-gmail)
 
 ## Deferred
 

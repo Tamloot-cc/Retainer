@@ -1749,7 +1749,7 @@ export const extensionAuthorizations = pgTable(
     connectionId: uuid('connection_id').notNull(),
     ownerId: text('owner_id').notNull(),
     stateHash: text('state_hash').notNull(),
-    /** Nango performs its own OAuth exchange. */
+    /** Gmail OAuth is completed by the external provider. */
     verifierRef: uuid('verifier_ref'),
     settings: jsonb('settings')
       .$type<Record<string, string | boolean | number>>()
@@ -1781,7 +1781,7 @@ export const extensionAuthorizations = pgTable(
 ).enableRLS();
 
 /** An OAuth session may outlive its member, installation or workspace. Keep only its exact
- * Nango lookup tags and claimed connection ID until cleanup has confirmed completion. */
+ * Composio attempt identity and claimed connection ID until cleanup has confirmed completion. */
 export const gmailAuthorizationCleanups = pgTable(
   'gmail_authorization_cleanups',
   {

@@ -85,7 +85,7 @@ only with `access_type=offline`, and reliably on a repeat connect only with
 | `calendar.calendarlist.readonly` | List the member's calendars for the picker (§4.1). `calendar.events` alone cannot list them |
 
 `calendar.events` is a sensitive scope, not a restricted one like
-`gmail.readonly`, so Retainer can hold the grant itself, without Nango.
+`gmail.readonly`, so Retainer can hold the grant through direct Google OAuth.
 Google lets a person untick a scope on the consent screen. `connect` reads
 the `scope` in the token response and fails with `calendar_scope_missing`
 when `calendar.events` is absent. The Connections tab then says: "Retainer

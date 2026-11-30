@@ -39,7 +39,7 @@ backoff and partial-release (`{ keep: 'current' }`) jobs are left to the extensi
 Not modelled: configure/turn-on (`configuring`), privacy erasure (`privacy/extension-erasure.ts`,
 which takes every registration lock exclusively and moves `installing|upgrading` to
 `setup_failed` with a generation bump), the one-off binding migration
-(`workspaces/binding-migration.ts`), and Gmail's Nango flow (it uses the same consume-under-lock
+(`workspaces/binding-migration.ts`), and Gmail's Composio flow (it uses the same consume-under-lock
 step as generic OAuth, plus an installation-generation check).
 
 ## Transition table: `extension_installations.state`
