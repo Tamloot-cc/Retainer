@@ -8700,6 +8700,10 @@
               "connected": {
                 "type": "boolean"
               },
+              "needsReconnect": {
+                "type": "boolean",
+                "const": true
+              },
               "timeZone": {
                 "type": ["string", "null"]
               },
