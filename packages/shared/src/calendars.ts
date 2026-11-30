@@ -38,6 +38,8 @@ export type CalendarResult = {
     owner?: string;
     name: string;
     connected: boolean;
+    /** The member's connection failed or lost access; it syncs again only after a reconnect. */
+    needsReconnect?: true;
     timeZone: string | null;
     freshness: 'fresh' | 'stale' | 'not_ready';
     syncedAt: string | null;

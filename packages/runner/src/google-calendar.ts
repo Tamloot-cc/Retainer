@@ -182,7 +182,10 @@ async function connect(
       {
         functionId: GOOGLE_CALENDAR.continue,
         input: {},
-        dedupeKey: `connect:${calendar.generation}`,
+        // Not `connect:…`: the server queues this connect job under
+        // `connect:<connection generation>`, and a child with the same key
+        // would collide with its own parent and fail the connect.
+        dedupeKey: `first-sync:${calendar.generation}`,
       },
     ],
     kv: {

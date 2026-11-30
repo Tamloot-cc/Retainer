@@ -31,10 +31,13 @@ import {
 import { ScheduleDialog } from './schedule-dialog.js';
 
 const connectText = 'Connect Google Calendar to see your meetings here';
+const reconnectText = 'Google Calendar stopped syncing. Reconnect it to see your meetings here';
 const periods = ['month', 'week', 'day', 'agenda'] as const;
 const rangeLabel = { month: 'month', week: 'week', day: 'day', agenda: 'week' } as const;
 
 function syncLabel(item: Calendar, member: string | undefined, zone: string) {
+  if (item.needsReconnect)
+    return item.owner === member ? 'Not syncing: reconnect your calendar' : 'Not syncing';
   if (item.freshness === 'not_ready')
     return item.owner === member ? 'Syncing your calendar' : 'Calendar not ready';
   const last = item.syncedAt
@@ -277,7 +280,10 @@ export function CalendarsPage() {
             <Notice>Loading calendar…</Notice>
           </div>
         ) : null}
-        {calendar.data && !calendars.some((item) => item.owner === member && item.connected) ? (
+        {calendar.data &&
+        !calendars.some(
+          (item) => item.owner === member && item.connected && !item.needsReconnect,
+        ) ? (
           <div className="shrink-0 px-3 py-2 md:px-5">
             <Notice>
               {installed ? (
@@ -286,7 +292,9 @@ export function CalendarsPage() {
                   params={{ id: installed.id }}
                   search={{ tab: 'connections' }}
                 >
-                  {connectText}
+                  {calendars.some((item) => item.owner === member && item.needsReconnect)
+                    ? reconnectText
+                    : connectText}
                 </Link>
               ) : (
                 <Link to="/extensions">{connectText}</Link>

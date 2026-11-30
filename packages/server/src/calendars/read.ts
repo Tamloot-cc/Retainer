@@ -20,6 +20,7 @@ type CalendarRow = {
   time_zone: string | null;
   state: string;
   available: boolean;
+  needs_reconnect: boolean;
   sync_interval: number | null;
   synced_at: Date | null;
   covered_from: Date | null;
@@ -61,7 +62,8 @@ export async function queryCalendar(
   return withRead(sql, caller, async (tx, schema) => {
     const workspace = caller.workspaceId;
     const rows = await tx<CalendarRow[]>`
-      select c.*, c.state<>'disconnected' and i.state='active' and conn.state is distinct from 'disconnected' as available, case
+      select c.*, c.state<>'disconnected' and i.state='active' and conn.state is distinct from 'disconnected' as available,
+        coalesce(conn.state in ('setup_failed','needs_reconnect') or conn.health='needs_reconnect',false) as needs_reconnect, case
         when c.state<>'active' or i.state<>'active' or
           (c.kind='member' and conn.state is distinct from 'active') then 'not_ready'
         when c.sync_interval is null then 'fresh'
@@ -175,6 +177,7 @@ export async function queryCalendar(
         ...(row.owner_id ? { owner: row.owner_id } : {}),
         name: row.name,
         connected: row.available,
+        ...(row.needs_reconnect ? { needsReconnect: true } : {}),
         timeZone: row.time_zone,
         freshness: row.freshness,
         syncedAt: row.synced_at?.toISOString() ?? null,
