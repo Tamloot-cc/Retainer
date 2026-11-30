@@ -241,7 +241,7 @@ function TimedDay({
         {timed.map(({ item, start, end, lane }) => (
           <div
             key={item.key}
-            className="absolute overflow-auto px-0.5"
+            className="absolute overflow-auto rounded bg-background px-0.5"
             style={{
               insetBlockStart: `${start / 14.4}%`,
               blockSize: `${(end - start) / 14.4}%`,

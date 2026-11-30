@@ -29,7 +29,10 @@ test('opens the calendar and shows native meetings on a person', async ({ page, 
   await expect(
     page.getByRole('link', { name: 'Connect Google Calendar to see your meetings here' }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'month', exact: true }).click();
+  const month = page.getByRole('button', { name: 'month', exact: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(month).toBeInViewport({ ratio: 1 });
+  await month.click();
   await page.getByRole('button', { name: 'Next month' }).click();
   await page.goto(`${r.url}/app/r/${person.id}`);
   await expect(page.getByText(/Next: Renewal call/)).toBeVisible();
