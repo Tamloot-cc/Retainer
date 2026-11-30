@@ -2,6 +2,8 @@ name: Docs site
 
 on:
   pull_request:
+    # `labeled`: jobs wait for the `ci:go` label (see ci-gate.yml).
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "apps/docs/**"
       - "docs/**"
@@ -25,6 +27,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:go')
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     defaults:

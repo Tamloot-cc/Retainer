@@ -1,10 +1,15 @@
 # Weekly dependency updates. Minor and patch updates come grouped, one PR per
 # ecosystem; each major update gets its own PR. Not covered: .nvmrc (CI's
 # Node).
+#
+# Every entry adds `ci:go` so Dependabot PRs skip the review-first CI gate
+# (see .github/workflows/ci-gate.yml). Setting `labels` replaces Dependabot's
+# defaults, so each entry repeats them.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    labels: [dependencies, javascript, "ci:go"]
     schedule:
       interval: weekly
       day: monday
@@ -18,6 +23,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    labels: [dependencies, github_actions, "ci:go"]
     schedule:
       interval: weekly
       day: monday
@@ -32,6 +38,7 @@ updates:
   # (nodejs24.x) and the extension protocol's runtimeVersion 'node24'.
   - package-ecosystem: docker
     directory: /docker
+    labels: [dependencies, docker, "ci:go"]
     schedule:
       interval: weekly
       day: monday
@@ -40,6 +47,7 @@ updates:
         update-types: [version-update:semver-major]
   - package-ecosystem: docker-compose
     directory: /docker
+    labels: [dependencies, docker_compose, "ci:go"]
     schedule:
       interval: weekly
       day: monday
