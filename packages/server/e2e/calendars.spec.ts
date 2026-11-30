@@ -84,5 +84,16 @@ test.describe('scheduling from the calendar', () => {
       /Help me schedule a meeting from .* 09:00 to .* 09:30 \(America\/New_York\)\./,
     );
     await expect(page.getByText('No chats yet')).toBeVisible();
+
+    r.anthropic?.enqueue({
+      blocks: [{ type: 'text', text: 'I can help you schedule that meeting.' }],
+      stopReason: 'end_turn',
+    });
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const messages = page.getByRole('region', { name: 'Messages' });
+    await expect(messages.getByText('I can help you schedule that meeting.')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/app\/chat$/);
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
   });
 });

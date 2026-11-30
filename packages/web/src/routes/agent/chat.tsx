@@ -209,6 +209,17 @@ export function ChatsPage() {
         : '',
   });
   const [draft, setDraft] = useState(calendarDraft);
+  useEffect(() => {
+    if (!calendarDraft) return;
+    // The composer now owns the draft. Back should reopen an empty composer after sending.
+    void navigate({
+      to: '/chat',
+      replace: true,
+      search: true,
+      resetScroll: false,
+      state: (previous) => ({ ...previous, calendarDraft: undefined }),
+    });
+  }, [calendarDraft, navigate]);
   const startChat = (text: string) => start.mutate(text);
   const list = [...(chats.data?.chats ?? [])].sort((a, b) =>
     (b.lastActiveAt ?? b.createdAt).localeCompare(a.lastActiveAt ?? a.createdAt),
