@@ -1,12 +1,11 @@
 import type { RoutineView } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
-import { MessageSquarePlus, Workflow } from 'lucide-react';
+import { MessageSquarePlus } from 'lucide-react';
 import { canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
   Button,
   Empty,
-  IdentityTag,
   ItemCard,
   ItemCards,
   Loading,
@@ -18,6 +17,7 @@ import { canStart } from '../agent/chats-search.js';
 import { failedToLoad, QueryError } from '../state.js';
 import { routineStatus, useRoutines } from './model.js';
 import { TimeZoneLine } from './time-zone.js';
+import { RoutineTriggerIcon } from './trigger-icon.js';
 
 /**
  * Routines (routines spec §5): the workspace's routines, each opening its
@@ -99,11 +99,7 @@ function RoutineCard({ routine }: { routine: RoutineView }) {
   const version = routine.activeVersion;
   return (
     <ItemCard
-      icon={
-        <IdentityTag identity={routine.id}>
-          <Workflow size={18} />
-        </IdentityTag>
-      }
+      icon={<RoutineTriggerIcon kind={version?.manifest.when.kind ?? routine.triggerKind} />}
       title={routine.name}
       status={
         <>

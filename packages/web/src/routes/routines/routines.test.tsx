@@ -271,6 +271,7 @@ describe('routines list', () => {
           name: 'Nightly check',
           status: 'draft',
           activeVersion: null,
+          triggerKind: 'schedule',
           description: 'Every night, flag stale deals.',
         }),
       ],
@@ -287,6 +288,8 @@ describe('routines list', () => {
     ).toBeTruthy();
     expect(within(list).getByText('Not approved yet')).toBeTruthy();
     expect(within(list).getByText('Every night, flag stale deals.')).toBeTruthy();
+    expect(list.querySelector('[data-routine-trigger="record"] svg.lucide-zap')).toBeTruthy();
+    expect(list.querySelector('[data-routine-trigger="schedule"] svg.lucide-clock')).toBeTruthy();
     expect(within(list).getAllByRole('link')[0]?.getAttribute('href')).toBe('/routines/routine-1');
     expect(
       await screen.findByText('Schedules follow the workspace time zone, Europe/London.'),
@@ -321,6 +324,13 @@ describe('routine page', () => {
     vi.spyOn(api, 'routine').mockResolvedValue(detail({ proposals: 1 }));
     mount(<RoutinePage />);
     expect(await screen.findByText('Version 2, waiting for review')).toBeTruthy();
+    expect(
+      screen
+        .getByRole('heading', { name: 'Thank won deals' })
+        .parentElement?.parentElement?.querySelector(
+          '[data-routine-trigger="record"] svg.lucide-zap',
+        ),
+    ).toBeTruthy();
     const facts = screen.getAllByRole('list', { name: "Retainer's facts" })[0];
     expect(
       within(facts as HTMLElement).getByText("Runs when a deal's Stage changes."),

@@ -122,12 +122,7 @@ export function ItemCard({
 }) {
   const body = (
     <>
-      <span
-        aria-hidden
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground"
-      >
-        {icon}
-      </span>
+      {icon}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="truncate text-sm font-medium">{title}</span>

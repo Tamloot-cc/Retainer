@@ -1009,6 +1009,8 @@ export type RoutineView = {
   heldRuns: number;
   proposals: number;
   activeVersion: RoutineVersionView | null;
+  /** The active version's trigger, or the latest open proposal's for a draft. */
+  triggerKind?: RoutineTrigger['kind'];
   createdBy: Actor;
   createdAt: string;
 };

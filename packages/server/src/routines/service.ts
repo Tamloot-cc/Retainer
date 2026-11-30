@@ -7,6 +7,7 @@ import {
   type RoutineManifest,
   type RoutineProblem,
   type RoutineReport,
+  type RoutineTrigger,
   routineFacts,
   routineFlowSchema,
   routineReportSchema,
@@ -529,7 +530,12 @@ export class Routines {
     return this.tx(caller, async (tx) => {
       const rows = await tx<RoutineRow[]>`
         select r.*,(select count(*)::int from routine_runs h where h.routine_id=r.id and h.status='held') as held,
-          (select count(*)::int from routine_versions v where v.routine_id=r.id and v.state='proposed') as proposals
+          (select count(*)::int from routine_versions v where v.routine_id=r.id and v.state='proposed') as proposals,
+          case when r.active_version_id is null then (
+            select s.manifest #>> '{when,kind}' from routine_versions v
+            join routine_sources s on s.id=v.source_id
+            where v.routine_id=r.id and v.state='proposed' order by v.number desc limit 1
+          ) end as proposed_trigger
         from routines r order by r.created_at desc,r.id`;
       const caps = await capabilities(tx, await getSchema(tx, caller.workspaceId), this.config);
       const versions = await this.versions(
@@ -539,7 +545,12 @@ export class Routines {
       return {
         timeZone: caps.timezone,
         routines: rows.map((row) =>
-          presentRoutine(row, versions.get(row.active_version_id ?? ''), caps),
+          presentRoutine(
+            row,
+            versions.get(row.active_version_id ?? ''),
+            caps,
+            row.proposed_trigger,
+          ),
         ),
       };
     });
@@ -575,6 +586,8 @@ export class Routines {
           row,
           versionRows.find((v) => v.id === row.active_version_id),
           caps,
+          // Rows are newest first, matching list()'s proposed_trigger.
+          versionRows.find((v) => v.state === 'proposed')?.manifest.when.kind,
         ),
         versions: versionRows.map((version) => presentVersion(version, names)),
         runs: await presentRuns(tx, runs, false),
@@ -1299,6 +1312,7 @@ export type RoutineRow = {
   updated_at: Date;
   held?: number;
   proposals?: number;
+  proposed_trigger?: RoutineTrigger['kind'] | null;
 };
 export type VersionRow = {
   id: string;
@@ -1404,8 +1418,14 @@ function presentVersion(version: VersionRow, names: FactsNames) {
   };
 }
 
-function presentRoutine(row: RoutineRow, version: VersionRow | undefined, caps: Capabilities) {
+function presentRoutine(
+  row: RoutineRow,
+  version: VersionRow | undefined,
+  caps: Capabilities,
+  proposedTrigger?: RoutineTrigger['kind'] | null,
+) {
   const names = factsNames(caps);
+  const triggerKind = version?.manifest.when.kind ?? proposedTrigger;
   return {
     id: row.id,
     name: row.name,
@@ -1419,6 +1439,7 @@ function presentRoutine(row: RoutineRow, version: VersionRow | undefined, caps: 
     heldRuns: row.held ?? 0,
     proposals: row.proposals ?? 0,
     activeVersion: version ? presentVersion(version, names) : null,
+    triggerKind: triggerKind ?? undefined,
     createdBy: row.created_by,
     createdAt: row.created_at.toISOString(),
   };
