@@ -10,15 +10,18 @@ export const router: {
   navigate: Mock;
   params: Record<string, string>;
   search: Record<string, unknown>;
+  state: Record<string, unknown>;
   reset: () => void;
 } = {
   navigate: vi.fn(),
   params: {} as Record<string, string>,
-  search: {} as Record<string, unknown>,
+  search: {},
+  state: {},
   reset() {
     this.navigate.mockReset();
     this.params = {};
     this.search = {};
+    this.state = {};
   },
 };
 
@@ -54,6 +57,8 @@ export async function mockRouter(original: () => Promise<unknown>): Promise<obje
     ...(await (original() as Promise<object>)),
     Link: MockLink,
     useNavigate: () => router.navigate,
+    useLocation: ({ select }: { select: (location: { state: typeof router.state }) => unknown }) =>
+      select({ state: router.state }),
     useParams: () => router.params,
     useSearch: () => router.search,
   };

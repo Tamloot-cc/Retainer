@@ -1,7 +1,7 @@
 import { useChat } from '@ai-sdk/react';
 import type { AgentChatDetail } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ArrowUp, MessageSquarePlus, Square, Trash2 } from 'lucide-react';
 import {
   type FormEvent,
@@ -202,7 +202,13 @@ export function ChatsPage() {
     mutationFn: (text: string | undefined) => newChat(text),
     onSuccess: (chat) => void navigate({ to: '/chat/$id', params: { id: chat.id } }),
   });
-  const [draft, setDraft] = useState('');
+  const calendarDraft = useLocation({
+    select: ({ state }) =>
+      'calendarDraft' in state && typeof state.calendarDraft === 'string'
+        ? state.calendarDraft
+        : '',
+  });
+  const [draft, setDraft] = useState(calendarDraft);
   const startChat = (text: string) => start.mutate(text);
   const list = [...(chats.data?.chats ?? [])].sort((a, b) =>
     (b.lastActiveAt ?? b.createdAt).localeCompare(a.lastActiveAt ?? a.createdAt),

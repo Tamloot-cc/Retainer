@@ -15,6 +15,7 @@ export function CalendarHeader({
   onNext,
   onToday,
   period = 'month',
+  responsive = false,
   children,
 }: {
   title: string;
@@ -22,11 +23,17 @@ export function CalendarHeader({
   onNext: () => void;
   onToday: () => void;
   period?: 'day' | 'week' | 'month';
+  responsive?: boolean;
   /** Notes at the end of the bar, e.g. records without a date. */
   children?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 sm:flex-nowrap md:px-5">
+    <div
+      className={cn(
+        'flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 md:px-5',
+        responsive ? '@lg:flex-nowrap' : 'sm:flex-nowrap',
+      )}
+    >
       <h2 className="min-w-0 truncate text-sm font-semibold" aria-live="polite">
         {title}
       </h2>
@@ -47,7 +54,12 @@ export function CalendarHeader({
         </Button>
       </div>
       {children ? (
-        <div className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">
+        <div
+          className={cn(
+            'flex items-center gap-2 text-xs text-muted-foreground',
+            responsive ? 'w-full @lg:ms-auto @lg:w-auto' : 'ms-auto',
+          )}
+        >
           {children}
         </div>
       ) : null}
@@ -251,11 +263,13 @@ export function EntryPreview({
 export function MoreEntries({
   title,
   hiddenRecordIds,
+  count = hiddenRecordIds.length,
   children,
 }: {
   /** The day, as the panel's heading. */
   title: string;
   hiddenRecordIds: string[];
+  count?: number;
   children: ReactNode;
 }) {
   return (
@@ -267,7 +281,7 @@ export function MoreEntries({
           data-record-sheet-trigger={hiddenRecordIds.join(' ')}
           className="h-5 shrink-0 rounded-sm px-1.5 text-left text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {hiddenRecordIds.length} more
+          {count} more
         </button>
       }
     >

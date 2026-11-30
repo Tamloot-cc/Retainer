@@ -48,3 +48,41 @@ test('opens the calendar and shows native meetings on a person', async ({ page, 
   await expect(page.getByRole('button', { name: 'Edit Source', exact: true })).toHaveCount(0);
   expect((await r.request(`/records/${meeting.id}`)).fields.title).toBe('Renewal review');
 });
+
+test.describe('scheduling from the calendar', () => {
+  test.use({ agentFixture: true, locale: 'en-US', timezoneId: 'America/New_York' });
+
+  test('opens on Agenda on mobile and carries a selected slot into Chat as a draft', async ({
+    page,
+    retainer: r,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.clock.setFixedTime(new Date('2026-11-01T15:00:00Z'));
+    await signIn(page, r.url, r.keys.user);
+    await page.goto(`${r.url}/app/calendar`);
+    await expect(page.getByRole('button', { name: 'agenda', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.getByRole('button', { name: 'day', exact: true }).click();
+    const slot = page.getByRole('button', { name: /Choose a time on / });
+    await expect(page.getByText('1:00 AM EDT', { exact: true })).toHaveCount(1);
+    await expect(page.getByText('1:00 AM EST', { exact: true })).toHaveCount(1);
+    await slot.click({ position: { x: 100, y: 480 } });
+    const dialog = page.getByRole('dialog', { name: 'Ask agent to schedule' });
+    await expect(dialog.getByLabel('Start')).toHaveValue(/T09:00$/);
+    const end = dialog.getByLabel('End');
+    await expect(end).toHaveValue(/T09:30$/);
+    await end.fill('2026-11-01T08:30');
+    await dialog.getByRole('button', { name: 'Continue in Chat' }).click();
+    await expect(end).toBeFocused();
+    await expect(end).toHaveAccessibleDescription('Choose an end time after the start.');
+    await end.fill('2026-11-01T09:30');
+    await dialog.getByRole('button', { name: 'Continue in Chat' }).click();
+    await expect(page).toHaveURL(/\/app\/chat$/);
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
+      /Help me schedule a meeting from .* 09:00 to .* 09:30 \(America\/New_York\)\./,
+    );
+    await expect(page.getByText('No chats yet')).toBeVisible();
+  });
+});
