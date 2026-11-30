@@ -301,6 +301,24 @@ button:not(:disabled) {
   transform: translateX(0.75rem);
 }
 
+/* Static sidebar icons nudge up with their row. Animated icons sit in a span,
+   so `> svg` leaves them to their own animation. */
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-hover :is(a, button, [role="menuitem"]) > svg {
+    transition: translate 150ms ease-out;
+  }
+
+  .sidebar-hover :is(a, button, [role="menuitem"]):focus-visible > svg {
+    translate: 0 -2px;
+  }
+
+  @media (hover: hover) {
+    .sidebar-hover :is(a, button, [role="menuitem"]):hover > svg {
+      translate: 0 -2px;
+    }
+  }
+}
+
 .category-color {
   color: var(--category-fg);
 }

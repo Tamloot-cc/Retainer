@@ -216,6 +216,51 @@ test('sidebar icons play from the full row and respect reduced motion', async ({
   expect(await frames()).toBe(reducedFrame);
 });
 
+test('static sidebar icons move with their row and respect reduced motion', async ({
+  page,
+  retainer: r,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await signIn(page, r.url, r.keys.user);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await nav.getByRole('button', { name: 'Workspace' }).click();
+  const extensions = nav.getByRole('link', { name: 'Extensions' });
+  const extensionIcon = extensions.locator('svg');
+  await expect(extensionIcon).toHaveCSS('translate', 'none');
+  await extensions.getByText('Extensions', { exact: true }).hover();
+  await expect(extensionIcon).toHaveCSS('translate', '0px -2px');
+
+  await nav.getByRole('button', { name: 'Browse records' }).click();
+  const records = nav.getByRole('group', { name: 'Records' });
+  const people = records.getByRole('link', { name: 'People' });
+  const personIcon = people.locator('svg');
+  await expect(personIcon).toHaveCSS('translate', 'none');
+  await people.getByText('People', { exact: true }).hover();
+  await expect(personIcon).toHaveCSS('translate', '0px -2px');
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Tab');
+  await people.focus();
+  await expect(personIcon).toHaveCSS('translate', '0px -2px');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await people.getByText('People', { exact: true }).hover();
+  await expect(personIcon).toHaveCSS('translate', 'none');
+});
+
+test('record icons move when the sidebar opens them in a popover', async ({
+  page,
+  retainer: r,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await signIn(page, r.url, r.keys.user);
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await page.getByRole('button', { name: 'Browse records' }).click();
+  const records = page.getByRole('dialog', { name: 'Browse records' });
+  const people = records.getByRole('link', { name: 'People' });
+  await people.getByText('People', { exact: true }).hover();
+  await expect(people.locator('svg')).toHaveCSS('translate', '0px -2px');
+});
+
 test('pins a record type to the sidebar and restores it after reload', async ({
   page,
   retainer: r,

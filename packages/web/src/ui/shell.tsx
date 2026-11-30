@@ -224,7 +224,7 @@ export function Shell({ children, ...props }: ShellProps) {
               onClick={() => setDrawer(false)}
             />
             <DialogPrimitive.Content
-              className="fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col border-r border-border bg-sidebar shadow-xl md:hidden"
+              className="sidebar-hover fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col border-r border-border bg-sidebar shadow-xl md:hidden"
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
                 drawerClose.current?.focus({ preventScroll: true });
@@ -299,7 +299,7 @@ function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children:
     <aside
       id={id}
       style={{ width: collapsed ? 52 : width }}
-      className="sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar transition-[width] duration-150 has-[[role=separator]:active]:duration-0 motion-reduce:transition-none md:flex"
+      className="sidebar-hover sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar transition-[width] duration-150 has-[[role=separator]:active]:duration-0 motion-reduce:transition-none md:flex"
     >
       {children}
       {collapsed ? null : (
@@ -393,6 +393,7 @@ function Sidebar({
           (accounts.workspaces.length > 1 || accounts.onNewWorkspace) ? (
           <Menu
             label="Workspaces"
+            className="sidebar-hover"
             trigger={
               <button
                 type="button"
@@ -612,6 +613,7 @@ function Sidebar({
       >
         <Menu
           label="Account"
+          className="sidebar-hover"
           align={collapsed ? 'start' : 'end'}
           trigger={
             <button
@@ -783,7 +785,7 @@ function NavDisclosure({
               firstLink.focus({ preventScroll: true });
             }
           }}
-          className="block max-h-[var(--radix-popover-content-available-height)] w-56 overflow-y-auto p-1"
+          className="sidebar-hover block max-h-[var(--radix-popover-content-available-height)] w-56 overflow-y-auto p-1"
         >
           {children(() => {
             setOpen(false);

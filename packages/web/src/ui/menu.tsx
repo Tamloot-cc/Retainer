@@ -25,11 +25,13 @@ export function Menu({
   trigger,
   label,
   align = 'start',
+  className,
   children,
 }: {
   trigger: ReactNode;
   label: string;
   align?: 'start' | 'end';
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -44,6 +46,7 @@ export function Menu({
           className={cn(
             PANEL,
             'flex max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 max-w-[92vw] flex-col overflow-y-auto p-1',
+            className,
           )}
         >
           {children}
