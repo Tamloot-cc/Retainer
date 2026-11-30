@@ -136,6 +136,7 @@ A **calendar** is a column of time that entries occupy. Table `calendars`:
 | `synced_at`                        | The provider's last complete sync                                     |
 | `covered_from`, `covered_to`       | The window covered by the last complete reconciliation, for calendars that sync bounded windows (§5.5) |
 | `state`                            | `syncing` (first sync not done), `active` or `disconnected`            |
+| `sources_revision`, `sources_listed` | The member's source choices (§5.7)                                  |
 
 A member calendar is created when a provider connection is verified. A
 resource calendar is created by a provider for its own resources, such as
@@ -178,6 +179,7 @@ type Response = 'accepted' | 'declined' | 'tentative' | 'needs_action';
 type CalendarCopy = {
   calendar: string;            // a calendar ID the caller owns
   sourceItemId: string;        // the provider's ID for this copy, on this calendar
+  source?: string;             // the source's key (§5.7); omitted for the primary
   updated?: string;            // the provider's last change, when supplied
   // Live entries carry the key, self and entry below.
 } & ({
@@ -317,6 +319,67 @@ window that were last seen before the scan started. A stale scan cannot
 withdraw an item accepted under a newer ordering token, or advance coverage
 or freshness after a newer scan has completed.
 
+### 5.7 Sources: which of the member's calendars sync
+
+A member's provider account usually holds several calendars: their own,
+a work calendar shared into it, family and subscribed ones. Each is a
+**source** of their member calendar, with a mode the member picks:
+
+| Mode     | Shown as                                | Effect                                                         |
+| -------- | --------------------------------------- | -------------------------------------------------------------- |
+| `import` | Import meetings (implies Block booking) | Copies are handled as in §5.3: meetings with known people become entries, the rest busy time |
+| `busy`   | Block booking times only                | Every copy is stored as busy time: times, no details. Its meetings stop qualifying, as with no known guest; they are not private at the provider |
+| `off`    | Neither box                             | Nothing is stored                                              |
+
+Table `calendar_sources (calendar_id, key, name, is_primary, mode,
+position)`, plus `calendars.sources_revision` and `calendars.sources_listed`.
+`key` is the provider's calendar ID. The primary source is the account's
+own calendar and starts as `import`; every other source starts `off`.
+
+- **The provider lists them.** `PUT /v1/calendar/calendars/:id/sources`
+  with `{ listed, sources: [{ key, name, primary }] }` replaces the list.
+  Known keys keep their mode, new ones start as above, and a source that
+  disappears is removed and its copies detached (below). `listed: false` means
+  the provider could list only the primary calendar, such as a grant
+  without the list permission; the member is told to reconnect.
+- **The provider reads the choices.** `GET` on the same path returns
+  `{ revision, sources }`. A changed revision tells it to rescan.
+- **The member chooses.** `GET /v1/calendar/sources` returns the caller's
+  own member calendars with their sources. `PUT /v1/calendar/sources/:id`
+  with `{ revision, modes: { [key]: mode } }` saves them, and only the calendar's owner may call it; a stale
+  `revision` is refused with `revision_conflict`. Teammates and admins never
+  see another member's sources.
+- **Core enforces the mode.** A copy names its source in `source`, and a
+  copy without one belongs to the primary source. A copy from an `off` or
+  unknown source is ignored; an `entry` from a `busy` source is stored as
+  `busy_only`. Withdrawals and cancellations are always accepted.
+- **Unticking hides at once.** Saving a source as `off`, or from `import`
+  to `busy`, detaches its stored copies in the same transaction: its
+  busy time goes, and its meetings leave the member's calendar as if they
+  no longer had a known guest. Unlike a scan's withdrawal (§5.6), this says
+  nothing about the meetings, so none is cancelled. Ticking it again brings
+  them back at the next scan.
+- **Observations know the choices.** A provider opens an observation with
+  the source revision it read (`sources`); core refuses it with
+  `sources_changed` once the member has saved since, and the provider reads
+  the choices again. A save closes every observation already open, so no
+  pass can sync old choices into a new revision.
+- **A scan reads only chosen sources.** Closing a scan withdraws missing
+  copies only from sources that are not `off`.
+- **Turning a source on** sets the calendar to `syncing` until the
+  provider's next full scan completes, so no one reads a gap in the new
+  source's busy time as free (§6).
+- **The calendar's own address.** When a copy is qualified (§5.3), the
+  address of the source it came from counts as the member's, like
+  `owner_email`: a work calendar's own address never qualifies its meetings.
+  Other sources' addresses do, so a subscribed teammate's calendar does not
+  stop meetings with that teammate from qualifying.
+- **Item IDs.** A copy with a `source` has a `sourceItemId` that starts with
+  `<source>/`, so two sources never share an item; core refuses others with
+  `invalid_source_item`.
+- **Writing goes to the primary source.** A provider's scheduling tools act
+  only on primary-source copies (extensions-google-calendar.md §7).
+
 ## 6. Reading the calendar
 
 `POST /v1/calendar/query`, and the Retainer tool `get_calendar` in the
@@ -385,8 +448,8 @@ Other reads:
 go through the agent ("move my call with Dana to 4").
 
 - **Day, Week, Month and Agenda** share the selected date. Week is the
-  desktop default and Agenda is the narrow-screen default. Agenda lists
-  the week's meetings by day. The browser's time zone is the default,
+  desktop default and Agenda is the narrow-screen default. Weeks start on
+  Sunday. Agenda lists the week's meetings by day. The browser's time zone is the default,
   with time zones from the selected calendars available for display.
   Today and the current time are marked.
 - **My calendar** by default: my entries and my busy blocks. My personal

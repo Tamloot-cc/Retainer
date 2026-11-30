@@ -71,9 +71,9 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   const today = new Date();
   const coveredFrom = new Date(+today - 45 * 86400_000);
   const coveredTo = new Date(+today + 45 * 86400_000);
-  const nextMonday = new Date();
-  nextMonday.setUTCHours(0, 0, 0, 0);
-  nextMonday.setUTCDate(nextMonday.getUTCDate() + 7 - ((nextMonday.getUTCDay() + 6) % 7));
+  const nextSunday = new Date();
+  nextSunday.setUTCHours(0, 0, 0, 0);
+  nextSunday.setUTCDate(nextSunday.getUTCDate() + 7 - nextSunday.getUTCDay());
   const teammateZone = 'Asia/Jerusalem';
   const seed = { hour: 14, stale: false, busyDay: false, allDay: false };
   for (const item of [
@@ -165,7 +165,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     if (!request.url().endsWith('/v1/calendar/query')) return false;
     const body = request.postDataJSON() as { from: string; members?: string[] };
     return (
-      body.from === nextMonday.toISOString() &&
+      body.from === nextSunday.toISOString() &&
       [guest, maya, sam].every((member) => body.members?.includes(member.userId))
     );
   };

@@ -20,11 +20,14 @@ import type {
   CalendarEntryReference,
   CalendarQuery,
   CalendarResult,
+  CalendarSource,
+  CalendarSourceMode,
   CreateDashboard,
   DashboardSummary,
   EnrollmentDetail,
   EnrollmentInput,
   EnrollmentView,
+  MemberCalendarSources,
   OrganizationRole,
   SavedDashboard,
   UpdateDashboard,
@@ -339,6 +342,8 @@ export class RetainerClient {
   beginCalendarObservation(input: {
     calendar: string;
     generation: number;
+    /** The source revision read with the choices (calendars spec 5.7). */
+    sources?: number;
     window?: { from: string; to: string };
   }) {
     const { window, ...calendar } = input;
@@ -361,6 +366,42 @@ export class RetainerClient {
   }
   calendarGuestEmails(records: string[]) {
     return this.post<{ emails: string[] }>('/v1/extensions/calendar/guest-emails', { records });
+  }
+  /** A provider reads the member's source choices (calendars spec 5.7). */
+  calendarSources(calendar: string) {
+    return this.get<{ revision: number; sources: CalendarSource[] }>(
+      `/v1/extensions/calendar/calendars/${encodeURIComponent(calendar)}/sources`,
+    );
+  }
+  /** A provider replaces its list of the member's source calendars. */
+  reportCalendarSources(
+    calendar: string,
+    input: {
+      generation: number;
+      listed: boolean;
+      sources: { key: string; name: string; primary: boolean }[];
+    },
+  ) {
+    return this.send<{ revision: number; sources: CalendarSource[] }>(
+      'PUT',
+      `/v1/extensions/calendar/calendars/${encodeURIComponent(calendar)}/sources`,
+      input,
+    );
+  }
+  /** The caller's own member calendars and their sources. */
+  memberCalendarSources(signal?: AbortSignal) {
+    return this.get<MemberCalendarSources>('/v1/calendar/sources', undefined, signal);
+  }
+  /** Saves the caller's choices for one of their own calendars. */
+  saveCalendarSources(
+    calendar: string,
+    input: { revision: number; modes: Record<string, CalendarSourceMode> },
+  ) {
+    return this.send<{ revision: number; sources: CalendarSource[] }>(
+      'PUT',
+      `/v1/calendar/sources/${encodeURIComponent(calendar)}`,
+      input,
+    );
   }
   completeCalendarObservation(calendar: string, input: { token: number; generation: number }) {
     return this.post<{ completed: boolean }>(

@@ -13,6 +13,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Checkbox, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { extensionName } from './branding.js';
+import { CalendarSourcesPicker } from './calendar-sources.js';
 import {
   forgetAttempt,
   loginHint,
@@ -245,11 +246,11 @@ export function MemberConnectionPanel({
               ) : null}
               {human && oauth && calendar ? (
                 <Muted>
-                  Meetings on your primary calendar with people in this workspace are shared, from
-                  the last {installation.settings.historyDays ?? 90} days through the year ahead.
-                  Shared details include the title, time, guests, location, meeting link and
-                  description. For private events and other events, teammates see only when you’re
-                  busy.
+                  Meetings with people in this workspace are shared from the calendars you choose
+                  (your primary calendar to start), from the last{' '}
+                  {installation.settings.historyDays ?? 90} days through the year ahead. Shared
+                  details include the title, time, guests, location, meeting link and description.
+                  For private events and other events, teammates see only when you’re busy.
                 </Muted>
               ) : null}
               {human && oauth ? (
@@ -274,6 +275,9 @@ export function MemberConnectionPanel({
                 )
               ) : null}
             </>
+          ) : null}
+          {calendar && human && own?.state === 'active' ? (
+            <CalendarSourcesPicker connection={own.id} />
           ) : null}
           {!enabled ? (
             <Muted>
