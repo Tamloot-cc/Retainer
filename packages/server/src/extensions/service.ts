@@ -54,7 +54,7 @@ import { pendingSecrets, type SecretBroker } from '../extension-runtime/secrets.
 import { log } from '../log.js';
 import { references } from '../records/references.js';
 import { withRead } from '../records/service.js';
-import { lockRecordsForUpdate, objectOf, recomputeFields } from '../records/write.js';
+import { lockRecordsForUpdate } from '../records/write.js';
 import { getSchema, objectNamed } from '../schema/compiled.js';
 import { loadSchemaState } from '../schema/load.js';
 import { deriveUuid } from '../schema-engine/apply.js';
@@ -1357,23 +1357,6 @@ export class Extensions {
           )
             continue;
           released.push(id);
-          const object = context.schema.objectsByUniversalId.get(destination.objects[0] ?? '');
-          const fieldId = object?.activeFields.find((entry) => entry.universalId === id)?.id;
-          if (!fieldId || !previous?.lastContact) continue;
-          const rows = await tx<{ record_id: string }[]>`
-            update field_assertions set status = 'retracted' where field_id = ${fieldId}
-              and actor->>'id' = ${plan.existing.id} and actor->>'type' = ${plan.existing.granted_actor}
-              and status in ('active', 'pending_review', 'superseded') returning record_id`;
-          for (const record of await lockRecordsForUpdate(
-            tx,
-            caller.workspaceId,
-            rows.map((r) => r.record_id),
-          )) {
-            if (!record.deleted_at && !record.merged_into_id)
-              await recomputeFields(tx, context, objectOf(context.schema, record), record, [
-                fieldId,
-              ]);
-          }
         }
         if (released.length)
           await tx`delete from extension_contributions where installation_id = ${plan.existing.id}

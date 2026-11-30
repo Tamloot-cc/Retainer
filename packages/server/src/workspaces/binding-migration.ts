@@ -32,8 +32,6 @@ const old = {
   medium: '6475aaeb-54ab-4e7c-8e43-d1a4469a12a0',
   transcript: 'fe832d36-cccb-48e4-8423-942e793741f9',
   granolaUrl: '0833a814-d14f-4700-915a-10fae4d3c279',
-  personContact: '7131412f-cc90-4a45-9482-3a9060bf9426',
-  companyContact: '92166eb2-4d95-477e-8db6-04ed3c0094f5',
 };
 
 const registrations = {
@@ -41,7 +39,6 @@ const registrations = {
   granola: '9e427713-3c8a-4981-872c-c8db69703113',
   gmail: gmailRegistrationId,
   enrichment: '9796c2c7-46f3-4006-8f35-059d5ef3553e',
-  lastContact: 'c1e8ba8a-69bb-4b2e-8db3-6ddc6c7b1606',
 };
 // Before bindings, these registrations wrote to the former base schema.
 const formerBaseUsers = new Set(Object.values(registrations));
@@ -141,11 +138,6 @@ function existingPlan(
     case registrations.gmail:
       bind('email', old.conversation, { medium: old.medium }, { medium: { email: 'email' } });
       bind('person', old.person, { emails: emails?.universalId });
-      break;
-    case registrations.lastContact:
-      bind('contact', old.conversation);
-      bind('person', old.person, { lastContact: old.personContact });
-      bind('company', old.company, { lastContact: old.companyContact });
       break;
     case registrations.enrichment:
       bind('company', old.company, {

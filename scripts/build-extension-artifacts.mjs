@@ -10,7 +10,6 @@ import { enrichmentManifest } from '../packages/runner/dist/enrichment-contract.
 import { gmailManifest } from '../packages/runner/dist/gmail-contract.js';
 import { googleCalendarManifest } from '../packages/runner/dist/google-calendar-contract.js';
 import { granolaManifest } from '../packages/runner/dist/granola-contract.js';
-import { lastContactManifest } from '../packages/runner/dist/last-contact.js';
 import { tamlootManifest } from '../packages/runner/dist/tamloot-contract.js';
 import { stableJson } from '../packages/server/dist/stable-json.js';
 import {
@@ -353,45 +352,6 @@ if (development) {
     })),
   );
 }
-
-// Reviewed deterministic adapter. Operators explicitly select and package this pinned bundle.
-const lastContact = lastContactManifest({
-  version,
-  packageDigest,
-  handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/last-contact.js'))),
-  serverRange: manifest.serverRange,
-});
-const lastContactDigest = hash(stableJson(lastContact)),
-  lastContactOut = resolve(root, 'artifacts/extensions/last-contact');
-mkdirSync(lastContactOut, { recursive: true });
-const writeLastContact = (name, value) =>
-  writeFileSync(resolve(lastContactOut, name), `${JSON.stringify(value, null, 2)}\n`);
-writeLastContact('manifest.json', lastContact);
-writeLastContact('catalog.json', [
-  { manifest: lastContact, actorCeiling: 'integration', runtimeEnabled: true },
-]);
-writeLastContact('metadata.json', {
-  commit,
-  version: lastContact.version,
-  development,
-  releaseDigest: lastContactDigest,
-  contentDigest: contentDigest(lastContact),
-  packageDigest,
-  bundleId: 'last-contact',
-  functionIds: lastContact.functions.map((fn) => fn.universalId),
-});
-writeLastContact(
-  'executables.json',
-  lastContact.functions.map((fn) => ({
-    registrationId: lastContact.universalId,
-    releaseDigest: lastContactDigest,
-    functionId: fn.universalId,
-    handlerDigest: fn.handlerDigest,
-    packageDigest,
-    runtimeVersion: 'node24',
-    driverTarget: 'last-contact',
-  })),
-);
 
 // Provider packaging is opt-in; emitting artifacts never changes the default server catalog.
 const granola = granolaManifest({

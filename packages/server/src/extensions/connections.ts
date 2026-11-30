@@ -125,7 +125,11 @@ function invalidGmailScope(error: unknown) {
 }
 function gmailError(error: unknown) {
   if (invalidGmailScope(error))
-    return new AppError(422, 'gmail_scope_invalid', 'Google must grant read-only Gmail access');
+    return new AppError(
+      422,
+      'gmail_scope_invalid',
+      'Google must grant read-only Gmail access, plus drafting and sending only if you allowed it',
+    );
   return new AppError(
     503,
     'gmail_connection_failed',
@@ -171,7 +175,12 @@ export class MemberConnections {
     return { apiKey, integrationId, historyDays: days.data };
   }
 
-  async startGmailAuthorization(caller: Caller, id: string, acceptedHistoryDays: number) {
+  async startGmailAuthorization(
+    caller: Caller,
+    id: string,
+    acceptedHistoryDays: number,
+    allowSending = false,
+  ) {
     human(caller);
     const attemptId = randomUUID();
     const attempt = { workspaceId: caller.workspaceId, memberId: caller.actor.id, attemptId };
@@ -196,7 +205,7 @@ export class MemberConnections {
       await tx`insert into extension_authorizations
         (id,workspace_id,installation_id,connection_id,owner_id,state_hash,expected_generation,settings,expires_at)
         values(${attemptId},${caller.workspaceId},${id},${randomUUID()},${caller.actor.id},${sha256(attemptId)},
-          ${i.generation},${tx.json({ shareGmail: true, consentHistoryDays: config.historyDays, boundNangoIntegrationId: config.integrationId })},clock_timestamp()+interval '30 minutes')`;
+          ${i.generation},${tx.json({ shareGmail: true, consentHistoryDays: config.historyDays, boundNangoIntegrationId: config.integrationId, gmailCompose: allowSending })},clock_timestamp()+interval '30 minutes')`;
       // Persist cleanup before starting the vendor session, including if its response is lost.
       await tx`insert into gmail_authorization_cleanups
         (attempt_id,workspace_id,member_tag,integration_id,next_attempt_at,final_check_at)
@@ -209,6 +218,8 @@ export class MemberConnections {
         config,
         attempt,
         AbortSignal.timeout(20000),
+        fetch,
+        allowSending,
       );
       return { ...session, attemptId };
     } catch (error) {
@@ -226,11 +237,13 @@ export class MemberConnections {
         { settings: i.settings },
         this.catalog.get(i.registration_id, i.version).manifest,
       );
-      const [request] = await tx`select 1 from extension_authorizations where id=${attemptId}
+      const [request] = await tx<
+        { compose: boolean }[]
+      >`select coalesce((settings->>'gmailCompose')::boolean,false) as compose from extension_authorizations where id=${attemptId}
         and installation_id=${id} and owner_id=${caller.actor.id} and verifier_ref is null
         and expected_generation=${i.generation} and settings->>'boundNangoIntegrationId'=${config.integrationId} and consumed_at is null and expires_at>clock_timestamp()`;
       if (!request) throw expired();
-      return config;
+      return { ...config, compose: request.compose };
     });
     const attempt = { workspaceId: caller.workspaceId, memberId: caller.actor.id, attemptId };
     let connectionId: string | null = null;
@@ -513,7 +526,11 @@ export class MemberConnections {
             {
               created_at: Date;
               connection_id: string;
-              settings: { consentHistoryDays?: number; boundNangoIntegrationId?: string };
+              settings: {
+                consentHistoryDays?: number;
+                boundNangoIntegrationId?: string;
+                gmailCompose?: boolean;
+              };
             }[]
           >`update extension_authorizations set consumed_at=clock_timestamp() where id=${method.authorizationId}
             and installation_id=${id} and owner_id=${caller.actor.id}
@@ -633,6 +650,8 @@ export class MemberConnections {
               consentHistoryDays: request?.settings.consentHistoryDays ?? null,
               // The integration this attempt was authorized through, which `finish` checked.
               boundNangoIntegrationId: request?.settings.boundNangoIntegrationId,
+              // Whether the member allowed drafting and sending, which `finish` verified.
+              gmailCompose: request?.settings.gmailCompose === true,
               gmailConnectionStartedAt: new Date().toISOString(),
             }
           : input.settings;

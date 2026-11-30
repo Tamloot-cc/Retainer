@@ -22,9 +22,6 @@ const alias = {
   ),
   '@retainer/runner/tamloot': fileURLToPath(new URL('../runner/src/tamloot.ts', import.meta.url)),
   '@retainer/runner/routine': fileURLToPath(new URL('../runner/src/routine.ts', import.meta.url)),
-  '@retainer/runner/last-contact': fileURLToPath(
-    new URL('../runner/src/last-contact.ts', import.meta.url),
-  ),
   '@retainer/runner/granola-contract': fileURLToPath(
     new URL('../runner/src/granola-contract.ts', import.meta.url),
   ),

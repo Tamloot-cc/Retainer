@@ -1,4 +1,5 @@
 import { type ExtensionManifest, functionSecrets, functionUses } from '@retainer/extension';
+import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
 import {
   GOOGLE_CALENDAR_REGISTRATION_ID,
   type JsonSchemaSubset,
@@ -108,10 +109,18 @@ export const toolContract = (tool: InstalledTool): ToolContract => ({
   model: tool.model,
 });
 
-/** Google Calendar sends from one consenting member instead of the run's initiator. */
-export const calendarOwnerTool = (
-  tool: Pick<InstalledTool, 'registrationId' | 'connection' | 'effect'>,
-) =>
-  tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID &&
+type ToolTrust = Pick<InstalledTool, 'registrationId' | 'connection' | 'effect'>;
+const memberSend = (registrations: string[]) => (tool: ToolTrust) =>
+  registrations.includes(tool.registrationId) &&
   tool.connection === 'member' &&
   tool.effect === 'send';
+
+/**
+ * A send tool that acts from the signed-in member's own connected account,
+ * which their chat may call for them. The registration list is the trust
+ * gate: only these reviewed extensions act from a member's account in chat.
+ */
+export const memberSendTool = memberSend([GOOGLE_CALENDAR_REGISTRATION_ID, gmailRegistrationId]);
+
+/** Google Calendar sends from one consenting member instead of the run's initiator. */
+export const calendarOwnerTool = memberSend([GOOGLE_CALENDAR_REGISTRATION_ID]);

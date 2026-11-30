@@ -11,6 +11,7 @@ import {
 import {
   AGENT_TASK_ERROR_CODES,
   AGENT_TASK_LIMITS,
+  GOOGLE_CALENDAR_REGISTRATION_ID,
   type RoutineRunAgentTask,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -58,7 +59,7 @@ import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
-import { calendarOwnerTool, installedTools } from '../extensions/tools.js';
+import { installedTools, memberSendTool } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { getSchema } from '../schema/compiled.js';
 import { chatContext, datePart, workspaceDate } from './context.js';
@@ -746,7 +747,7 @@ export class AgentSessions {
       if (!tool || tool.status === 'conflict')
         return toolError('extension_removed', `the tool "${ref.tool}" is no longer installed`);
       const memberSend =
-        calendarOwnerTool(tool) &&
+        memberSendTool(tool) &&
         (access.kind === 'member' || access.kind === 'cli') &&
         !binding.task &&
         caller.scopes.includes('write');
@@ -762,7 +763,9 @@ export class AgentSessions {
           select message_id from agent_turns where id=${binding.turnId}`;
         if (!message?.message_id)
           return toolError('turn_cancelled', 'the chat message is unavailable');
-        dedupeKey = `agent-calendar:${requestHash({ session: binding.sessionId, message: message.message_id, tool: ref.tool, input: call.input })}`;
+        // Calendar keeps the namespace its calls had before Gmail joined, so a
+        // call that spans a deploy still finds its job.
+        dedupeKey = `agent-${tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID ? 'calendar' : 'send'}:${requestHash({ session: binding.sessionId, message: message.message_id, tool: ref.tool, input: call.input })}`;
       }
       let connectionId: string | null = null;
       if (tool.connection === 'member') {

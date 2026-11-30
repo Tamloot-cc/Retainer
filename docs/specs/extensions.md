@@ -2,7 +2,7 @@
 
 Status: implementation in progress. Control/lifecycle UI, isolated execution,
 files, managed sources, durable change dispatch, verified webhook ingress and
-deterministic last-contact, reviewed connection/grant management, typed source
+reviewed connection/grant management, typed source
 progress, the Granola adapter and standalone key/OAuth credentials are implemented
 locally. Private hosted provisioning, immutable publication and prepared rollout
 are implemented locally too; hosted/AMI acceptance and launch remain. Granola is
@@ -970,7 +970,7 @@ field of a 50,000-record type holds the exclusive schema lock only for the
 schema rows themselves (plus one search-text rewrite statement when the field
 was searchable). A change trigger on that type queues one job for it; a trigger
 scoped to fields queues it only when one of its fields is named. Its handler
-rescans the type's current records (last-contact queues its paged scan).
+rescans the type's current records.
 Optional fields skipped in the plan do not participate in the filter. A filter
 whose fields all resolve to nothing does not fire. An unchanged trigger resumes
 from its existing dispatch position after a re-plan, with its unfinished jobs.
@@ -1053,43 +1053,14 @@ retention stops with degraded `cursor_expired`; it never advances past the gap.
 Disable and re-enable only through the reviewed adapter catch-up path: activation captures a fresh dispatch head, and the adapter queues its current-record backfill while later changes remain durable.
 
 Handlers read current data and recompute deterministically, tolerating duplicate
-or superseded changes. Last-contact recomputes from surviving events, including
-retraction/deletion; it cannot just retain the maximum timestamp ever seen.
+or superseded changes.
 
-### 9.5 Deterministic last contact
+### 9.5 Deterministic last contact (removed)
 
-The first-party `last-contact` release creates an owned nullable
-`lastContactAt` field for each selected entity binding. It uses the latest
-current visible event from the event types in the approved `contact` binding
-at or before server time. It follows the workspace's existing one-hop
-`rollUpEvents` paths and excludes superseded or deleted evidence.
-
-Its `lastContact` capability pins the functions and the binding keys. `POST /v1/extensions/:id/runtime/last-contact`
-requires a live admitted function with write scope; it accepts only record IDs or
-a bounded scan cursor. It never accepts an actor, value, field override or source.
-The server validates current contribution ownership and field compatibility,
-then computes and replaces only that installation actor's previous claims for
-those fields. Each new claim cites the winning event and uses its actual
-`occurredAt` as `observedAt`; unlinking the latest event can therefore decrease
-the value without inventing a newer evidence time. No eligible event withdraws
-its own claims. Human values retain ordinary assertion precedence and review
-rules. Identical evidence/path is a no-op, including after a human rejection.
-
-Recomputation takes the schema lock exclusive before
-installation/source/record admission, making the event/link snapshot and claim
-replacement atomic with competing writes. `assertion_dependencies` records the
-supporting event and, for a rollup, its intermediate record.
-
-Install or re-enable enqueues an initial paged scan after activation. Change handlers on the bound event and entity types recompute affected IDs and their current
-rollup targets. The scan processes 20 records per API transaction with a fixed
-upper record ID. Scan root/page/cursor/checkpoint lives only in KV;
-child job input is empty, and its dedupe key carries no contact ID. Clearing KV
-restarts with a new operational root so old successful child receipts cannot
-strand the new scan. A 15-minute coalesced schedule resumes stalled scans and
-starts fresh scans after completion, repairing disabled windows and changes to
-other objects' rollup paths. Failed durable jobs remain visible for retry.
-Excessive incremental fanout falls back to the paged scan, never a silently
-truncated update. Direct self-writes remain quiet under cause-chain dispatch.
+The first-party Last Contact release and its `lastContact` manifest
+capability were removed on 2026-11-30. Migration 0181 uninstalled its
+installations and 0182 dropped `assertion_dependencies`, which only it wrote.
+A manifest that declares `lastContact` is no longer valid.
 
 ## 10. Source ingestion, edits and deletion
 

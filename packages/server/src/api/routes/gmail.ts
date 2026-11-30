@@ -2,12 +2,13 @@ import {
   deleteNangoGmailConnection,
   GmailProviderError,
   gmailRegistrationId,
+  nangoFailure,
   nangoId,
   nangoOrigin,
   nangoRequest,
   readResponse,
 } from '@retainer/extension/nango-gmail';
-import { isoDateTimeSchema } from '@retainer/shared';
+import { type GmailComposeResult, isoDateTimeSchema } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
@@ -29,14 +30,68 @@ import {
   gmailConversationSchema,
   gmailMessageSchema,
   matchGmailPeople,
+  providerId,
 } from '../../sources/gmail.js';
+import {
+  buildGmailMessage,
+  type GmailCompose,
+  gmailComposeSchema,
+  gmailLink,
+  gmailReplyTarget,
+  replySubject,
+  resolveGmailRecipients,
+} from '../../sources/gmail-compose.js';
+
+type Outbox = {
+  connection_id: string;
+  action: GmailCompose['action'];
+  state: 'drafted' | 'sending' | 'sent';
+  draft_id: string;
+  provider_message_id: string;
+  provider_thread_id: string;
+};
+const gmailDraft = z.object({
+  id: providerId,
+  message: z.object({ id: providerId, threadId: providerId }),
+});
+const gmailSent = z.object({ id: providerId, threadId: providerId });
+const gmailHeaders = z.object({
+  payload: z.object({
+    headers: z.array(z.object({ name: z.string(), value: z.string().max(8000) })).default([]),
+  }),
+});
+
+/** A Gmail API request through Nango, as the run's mailbox. */
+function gmailProxy(
+  binding: { integrationId: string; nangoConnectionId: string },
+  path: string,
+  query: URLSearchParams,
+  signal: AbortSignal,
+  body?: Record<string, unknown>,
+) {
+  const apiKey = process.env.RETAINER_GMAIL_NANGO_PROXY_KEY ?? process.env.NANGO_API_KEY;
+  if (!apiKey) throw new AppError(503, 'gmail_unavailable', 'Nango Gmail is not configured');
+  const url = new URL(`/proxy/gmail/v1/users/me/${path}`, nangoOrigin);
+  url.search = query.toString();
+  return nangoRequest(
+    url,
+    {
+      authorization: `Bearer ${apiKey}`,
+      'provider-config-key': binding.integrationId,
+      'connection-id': binding.nangoConnectionId,
+    },
+    signal,
+    fetch,
+    body,
+  );
+}
 
 async function gmailRun(
   tx: Tx,
   catalog: ExtensionCatalog,
   caller: Caller,
   installationId: string,
-  purpose: 'ingest' | 'scan' | 'profile' | 'release' = 'ingest',
+  purpose: 'ingest' | 'scan' | 'profile' | 'release' | 'compose' = 'ingest',
 ) {
   const run = caller.run;
   if (run?.installationId !== installationId || !run.connectionId)
@@ -57,6 +112,9 @@ async function gmailRun(
     release: release.manifest.functions
       .filter((fn) => fn.trigger.kind === 'disconnect')
       .map((fn) => fn.universalId),
+    compose: release.manifest.functions
+      .filter((fn) => fn.trigger.kind === 'tool' && fn.trigger.effect === 'send')
+      .map((fn) => fn.universalId),
   };
   if (
     run.registrationId !== gmailRegistrationId ||
@@ -73,6 +131,12 @@ async function gmailRun(
     // The integration the member authorized through, even if the server's has changed since.
     integrationId: nangoId.parse(installation.connection_settings.boundNangoIntegrationId),
     nangoConnectionId: nangoId.parse(installation.connection_settings.nangoConnectionId),
+    /** The member allowed drafting and sending when they connected. */
+    compose: installation.connection_settings.gmailCompose === true,
+    account:
+      typeof installation.connection_settings.gmailAddress === 'string'
+        ? installation.connection_settings.gmailAddress
+        : undefined,
   };
 }
 
@@ -203,20 +267,12 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
       }
       return binding;
     });
-    const apiKey = process.env.RETAINER_GMAIL_NANGO_PROXY_KEY ?? process.env.NANGO_API_KEY;
-    if (!apiKey) throw new AppError(503, 'gmail_unavailable', 'Nango Gmail is not configured');
-    const url = new URL(`/proxy/gmail/v1/users/me/${path}`, nangoOrigin);
-    url.search = query.toString();
     try {
-      const upstream = await nangoRequest(
-        url,
-        {
-          authorization: `Bearer ${apiKey}`,
-          'provider-config-key': binding.integrationId,
-          'connection-id': binding.nangoConnectionId,
-        },
+      const upstream = await gmailProxy(
+        binding,
+        path,
+        query,
         AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(20000)]),
-        fetch,
       );
       if (path === 'profile' && binding.isSetup && upstream.ok) {
         const profile = await readResponse(
@@ -422,5 +478,156 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
         { schema: 'exclusive', asPerson: false },
       ),
     );
+  });
+  app.post('/extensions/:id/runtime/gmail/compose', requireScope('write'), async (c) => {
+    const caller = c.get('caller');
+    const run = caller.run;
+    if (!run) throw forbidden('a live Gmail mailbox run is required');
+    const id = idParam(c);
+    const input = await readBody(c, gmailComposeSchema);
+    const prepared = await withRead(sql, caller, async (tx, schema) => {
+      const binding = await gmailRun(tx, catalog, caller, id, 'compose');
+      if (!binding.compose)
+        throw new AppError(
+          409,
+          'gmail_send_not_allowed',
+          'Drafting and sending is off for this Gmail. Disconnect it and connect again, allowing drafting and sending.',
+        );
+      const [done] = await tx<Outbox[]>`
+        select * from gmail_outbox where workspace_id=${caller.workspaceId} and job_id=${run.jobId}`;
+      if (done && (done.connection_id !== binding.connectionId || done.action !== input.action))
+        throw forbidden('this tool call already made a different message');
+      if (done) return { binding, done };
+      const [to, cc] = await Promise.all([
+        resolveGmailRecipients(tx, caller.workspaceId, schema, binding.plan, input.to),
+        resolveGmailRecipients(tx, caller.workspaceId, schema, binding.plan, input.cc ?? []),
+      ]);
+      const reply = input.replyTo
+        ? await gmailReplyTarget(
+            tx,
+            caller.workspaceId,
+            schema,
+            binding.plan,
+            binding.connectionId,
+            input.replyTo,
+          )
+        : null;
+      return { binding, message: { to, cc, reply } };
+    });
+    const { binding } = prepared;
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(20000)]);
+    const gmail = async <T>(
+      path: string,
+      schema: z.ZodType<T>,
+      body?: Record<string, unknown>,
+      query = new URLSearchParams(),
+    ) => {
+      const response = await gmailProxy(binding, path, query, signal, body);
+      if (!response.ok) {
+        if ((await nangoFailure(response, signal, true)) === 'gmail_not_found') return null;
+        throw new GmailProviderError('provider_invalid_request');
+      }
+      return readResponse(response, schema, signal, 256 * 1024);
+    };
+    const record = (outbox: Outbox): GmailComposeResult => ({
+      ...(outbox.action === 'draft' ? { draftId: outbox.draft_id } : {}),
+      messageId: outbox.provider_message_id,
+      threadId: outbox.provider_thread_id,
+      link: gmailLink(
+        binding.account,
+        outbox.state === 'sent' ? 'sent' : 'draft',
+        outbox.provider_message_id,
+      ),
+    });
+    const save = (change: (tx: Tx) => Promise<Outbox[]>) =>
+      inWorkspace(sql, caller.workspaceId, async (tx) => {
+        await admitRun(tx, caller.workspaceId, run, true, 'runtime');
+        const [row] = await change(tx);
+        return row;
+      });
+    try {
+      let outbox: Outbox | undefined;
+      if ('done' in prepared) outbox = prepared.done;
+      else {
+        const { message } = prepared;
+        let subject = input.subject ?? '';
+        let headers: { inReplyTo?: string; references?: string } = {};
+        if (message.reply) {
+          const original = await gmail(
+            `messages/${message.reply.messageId}`,
+            gmailHeaders,
+            undefined,
+            new URLSearchParams([
+              ['format', 'METADATA'],
+              ['fields', 'payload/headers(name,value)'],
+              ['metadataHeaders', 'Subject'],
+              ['metadataHeaders', 'Message-ID'],
+              ['metadataHeaders', 'References'],
+            ]),
+          );
+          const header = (name: string) =>
+            original?.payload.headers.find((h) => h.name.toLowerCase() === name.toLowerCase())
+              ?.value;
+          if (!input.subject) subject = replySubject(header('Subject') ?? '');
+          headers = { inReplyTo: header('Message-ID'), references: header('References') };
+        }
+        const draft = await gmail('drafts', gmailDraft, {
+          message: {
+            raw: buildGmailMessage({
+              to: message.to,
+              cc: message.cc,
+              subject,
+              body: input.body,
+              ...headers,
+            }),
+            ...(message.reply ? { threadId: message.reply.threadId } : {}),
+          },
+        });
+        if (!draft) throw new GmailProviderError('provider_invalid_response');
+        // A send is recorded as sending from the start: it only ever sends this
+        // draft. A racing attempt of the same call may have saved its draft
+        // first; that one wins, and this attempt's draft stays behind unsent.
+        outbox = await save(
+          (tx) => tx<Outbox[]>`
+          insert into gmail_outbox(workspace_id,job_id,installation_id,connection_id,action,state,
+            draft_id,provider_message_id,provider_thread_id)
+          values(${caller.workspaceId},${run.jobId},${id},${binding.connectionId},${input.action},
+            ${input.action === 'send' ? 'sending' : 'drafted'},
+            ${draft.id},${draft.message.id},${draft.message.threadId})
+          on conflict (workspace_id,job_id) do update set updated_at=gmail_outbox.updated_at
+          returning *`,
+        );
+      }
+      if (!outbox) throw new Error('Gmail outbox row missing');
+      if (outbox.action === 'draft' || outbox.state === 'sent') return c.json(record(outbox));
+      // A draft sends at most once: Gmail removes it as it sends, so sending
+      // it again finds nothing rather than sending a second copy.
+      const sent = await gmail('drafts/send', gmailSent, { id: outbox.draft_id });
+      if (!sent)
+        throw new AppError(
+          409,
+          'gmail_send_unconfirmed',
+          'The draft is no longer in Gmail, so it was already sent or was deleted. Check Sent mail.',
+        );
+      const final = await save(
+        (tx) => tx<Outbox[]>`
+        update gmail_outbox set state='sent',provider_message_id=${sent.id},
+          provider_thread_id=${sent.threadId},updated_at=clock_timestamp()
+        where workspace_id=${caller.workspaceId} and job_id=${run.jobId} returning *`,
+      );
+      if (!final) throw new Error('Gmail outbox row missing');
+      return c.json(record(final));
+    } catch (error) {
+      if (!(error instanceof GmailProviderError)) throw error;
+      if (error.code === 'provider_unauthorized' || error.code === 'provider_forbidden')
+        throw new AppError(
+          409,
+          'gmail_send_not_allowed',
+          'Gmail refused to draft or send. Disconnect Gmail and connect again, allowing drafting and sending.',
+        );
+      if (error.retry)
+        throw new AppError(503, 'gmail_unavailable', 'Gmail is temporarily unavailable');
+      throw new AppError(422, 'gmail_compose_failed', 'Gmail refused to draft or send the email');
+    }
   });
 }

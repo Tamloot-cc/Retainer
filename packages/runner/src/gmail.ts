@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ExecutionResult, Invocation } from '@retainer/extension';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
+import { gmailComposeInputSchema } from '@retainer/shared';
 import { z } from 'zod';
 import { GMAIL } from './gmail-contract.js';
 import { GmailProvider, GmailProviderError } from './gmail-provider.js';
@@ -110,6 +111,31 @@ async function scanTarget(sdk: RetainerClient, invocation: Invocation, provider:
   });
 }
 
+/** A Gmail tool: the server drafts or sends; the tool returns what Gmail made. */
+async function compose(
+  sdk: RetainerClient,
+  id: string,
+  invocation: Invocation,
+): Promise<ExecutionResult> {
+  const input = gmailComposeInputSchema.safeParse(invocation.input);
+  if (!input.success) return { status: 'failed', code: 'invalid_input' };
+  const action = invocation.functionId === GMAIL.send ? 'send' : 'draft';
+  try {
+    const result = await sdk.composeGmail(id, { action, ...input.data });
+    return { status: 'succeeded', output: result };
+  } catch (error) {
+    // A refusal says why, so the caller can tell the person (reconnect, unknown recipient).
+    if (
+      error instanceof RetainerApiError &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 429
+    )
+      return { status: 'failed', code: error.code };
+    throw error;
+  }
+}
+
 export async function executeGmail(
   invocation: Invocation,
   signal: AbortSignal,
@@ -128,6 +154,8 @@ export async function executeGmail(
         await sdk.releaseGmailConnection(id);
         return { status: 'succeeded' };
       }
+      if (invocation.functionId === GMAIL.draft || invocation.functionId === GMAIL.send)
+        return await compose(sdk, id, invocation);
       const installation = await sdk.extension(id);
       const parsed = settingsSchema.safeParse(installation.settings);
       if (!parsed.success) return { status: 'failed', code: 'invalid_settings' };

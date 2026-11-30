@@ -1143,36 +1143,6 @@ export const fieldAssertions = pgTable(
   ],
 );
 
-/** Additional records whose relationship path supports a derived assertion; erased before FK cascades. */
-export const assertionDependencies = pgTable(
-  'assertion_dependencies',
-  {
-    workspaceId: workspaceId(),
-    assertionId: uuid('assertion_id').notNull(),
-    supportRecordId: uuid('support_record_id').notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.workspaceId, t.assertionId, t.supportRecordId] }),
-    index('assertion_dependencies_support_idx').on(t.workspaceId, t.supportRecordId),
-    tenantFk(
-      'assertion_dependencies_assertion_fk',
-      [t.workspaceId, t.assertionId],
-      [fieldAssertions.workspaceId, fieldAssertions.id],
-    ),
-    tenantFk(
-      'assertion_dependencies_support_fk',
-      [t.workspaceId, t.supportRecordId],
-      [records.workspaceId, records.id],
-    ),
-    pgPolicy('assertion_dependencies_workspace', {
-      for: 'all',
-      to: 'retainer_app',
-      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
-      withCheck: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
-    }),
-  ],
-).enableRLS();
-
 /** A plain-language claim about a record. Superseded, never silently deleted. */
 export const facts = pgTable(
   'facts',
@@ -2622,6 +2592,55 @@ export const gmailDeliveries = pgTable(
     index('gmail_deliveries_thread_idx').on(t.workspaceId, t.connectionId, t.providerThreadId),
     index('gmail_deliveries_message_idx').on(t.workspaceId, t.messageId),
     pgPolicy('gmail_deliveries_workspace', {
+      for: 'all',
+      to: 'retainer_app',
+      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
+      withCheck: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
+    }),
+  ],
+).enableRLS();
+
+/**
+ * One Gmail draft or send that a member's tool call asked for, keyed by the
+ * tool job, so a retried job finishes the same message instead of sending
+ * another (extensions-gmail spec, "Drafting and sending").
+ */
+export const gmailOutbox = pgTable(
+  'gmail_outbox',
+  {
+    workspaceId: workspaceId(),
+    jobId: uuid('job_id').notNull(),
+    installationId: uuid('installation_id').notNull(),
+    connectionId: uuid('connection_id').notNull(),
+    action: text('action').$type<'draft' | 'send'>().notNull(),
+    state: text('state').$type<'drafted' | 'sending' | 'sent'>().notNull(),
+    draftId: text('draft_id').notNull(),
+    providerMessageId: text('provider_message_id').notNull(),
+    providerThreadId: text('provider_thread_id').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'gmail_outbox_pk', columns: [t.workspaceId, t.jobId] }),
+    foreignKey({
+      name: 'gmail_outbox_connection_fk',
+      columns: [t.workspaceId, t.installationId, t.connectionId],
+      foreignColumns: [
+        extensionConnections.workspaceId,
+        extensionConnections.installationId,
+        extensionConnections.id,
+      ],
+    }).onDelete('cascade'),
+    // A row lives as long as its tool job, which job retention deletes.
+    foreignKey({
+      name: 'gmail_outbox_job_fk',
+      columns: [t.workspaceId, t.jobId],
+      foreignColumns: [extensionJobs.workspaceId, extensionJobs.id],
+    }).onDelete('cascade'),
+    index('gmail_outbox_connection_idx').on(t.connectionId),
+    check('gmail_outbox_action_ck', sql`${t.action} in ('draft','send')`),
+    check('gmail_outbox_state_ck', sql`${t.state} in ('drafted','sending','sent')`),
+    pgPolicy('gmail_outbox_workspace', {
       for: 'all',
       to: 'retainer_app',
       using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,

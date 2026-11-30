@@ -1139,13 +1139,8 @@ a model.
 
 ### 4.4 Deterministic extension projections
 
-The release-pinned last-contact capability replaces only the installation's own
-contributed nullable date-time assertions. Its server operation takes schema
-exclusivity while selecting current conversation history and writing citations,
-so relation/event changes cannot interleave. It uses normal assertion precedence
-and source time. `assertion_dependencies` adds normalized support-record edges
-for rolled-up evidence. Scans are bounded and their control cursors are
-installation KV, never durable job input.
+None today. The Last Contact extension and its release-pinned derivation
+capability were removed (migrations 0181 and 0182).
 
 ### 4.5 Extension runtime availability
 

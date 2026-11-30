@@ -59,6 +59,8 @@ import type {
   EventQueryInput,
   ExtensionRunInspection,
   FactPlace,
+  GmailComposeInput,
+  GmailComposeResult,
   LinkedRecordPage,
   LogEventResult,
   MergeInput,
@@ -227,6 +229,8 @@ export type FeatureBuildReview = {
     groups?: Extract<ViewCheckResult, { ok: true }>['groups'];
   };
 };
+
+export type { GmailComposeInput, GmailComposeResult, GmailRecipient } from '@retainer/shared';
 
 export class RetainerClient {
   private readonly baseUrl: string;
@@ -926,6 +930,17 @@ export class RetainerClient {
       complete,
     });
   }
+  /**
+   * Draft or send an email from the run's member mailbox. Gmail tool runs only;
+   * the server builds the message and keys it to the tool job, so a retry
+   * finishes the same message.
+   */
+  composeGmail(installationId: string, input: GmailComposeInput) {
+    return this.post<GmailComposeResult>(
+      `/v1/extensions/${encodeURIComponent(installationId)}/runtime/gmail/compose`,
+      input,
+    );
+  }
   releaseGmailConnection(installationId: string) {
     return this.post<{ released: true }>(
       `/v1/extensions/${encodeURIComponent(installationId)}/runtime/gmail/release`,
@@ -1084,7 +1099,8 @@ export class RetainerClient {
       signal,
     );
   }
-  authorizeGmail(id: string, historyDays: number) {
+  /** `allowSending` also asks Google for drafting and sending (`gmail.compose`). */
+  authorizeGmail(id: string, historyDays: number, allowSending = false) {
     return this.post<{
       attemptId: string;
       connectLink: string;
@@ -1094,6 +1110,7 @@ export class RetainerClient {
     }>(`/v1/extensions/${encodeURIComponent(id)}/connections/gmail/authorize`, {
       shareGmail: true,
       historyDays,
+      allowSending,
     });
   }
   finishGmailAuthorization(id: string, attemptId: string) {
@@ -1344,21 +1361,6 @@ export class RetainerClient {
       `/v1/extensions/${encodeURIComponent(id)}/runtime/secrets/${encodeURIComponent(name)}`,
       { method: 'PUT', body: JSON.stringify(input) },
     );
-  }
-
-  /** Recompute only the release-pinned last-contact fields. Values, provenance and actor are server-derived. */
-  reconcileLastContact(
-    id: string,
-    input:
-      | { kind: 'scan'; after?: string | null; through?: string }
-      | { kind: 'records'; recordIds: string[] },
-  ) {
-    return this.post<{
-      processed: number;
-      changed: number;
-      nextAfter: string | null;
-      through: string | null;
-    }>(`/v1/extensions/${encodeURIComponent(id)}/runtime/last-contact`, input);
   }
 
   /** Reserve a durable callback before provider registration returns its signing material. Setup only. */

@@ -6,8 +6,29 @@ include breaking changes.
 
 ## Unreleased
 
+### Added
+
+- **Draft and send email from Gmail.** When connecting Gmail, a member can
+  allow drafting and sending, which also asks Google for `gmail.compose`. The
+  Gmail extension then offers two member tools, `gmail_create_draft` and
+  `gmail_send_email`, for new messages or replies in a Conversation's thread.
+  The workspace chat can use them for the member who connected. Each call
+  sends at most once, even when a worker takes it over. New
+  `POST /v1/extensions/:id/runtime/gmail/compose` for the tools,
+  `allowSending` on `POST /v1/extensions/:id/connections/gmail/authorize`,
+  `RetainerClient.authorizeGmail(id, historyDays, allowSending)` and
+  `RetainerClient.composeGmail()`. Migrations 0183 and 0184 add
+  `gmail_outbox`. See `docs/specs/extensions-gmail.md`.
+
 ### Removed
 
+- **The Last Contact extension.** Its release, its `lastContact` manifest
+  capability, `POST /v1/extensions/:id/runtime/last-contact` and
+  `RetainerClient.reconcileLastContact()` are gone. A manifest that declares
+  `lastContact` no longer validates, and published catalogs skip Last
+  Contact releases. Migration 0181 uninstalls existing Last Contact
+  installations; their date fields stay as ordinary fields that an admin can
+  delete. Migration 0182 drops `assertion_dependencies`, which only it wrote.
 - **`forget`, the hard delete for privacy requests.** `POST /v1/records/:id/forget`,
   the web app's "Erase for privacy…" action and `RetainerClient.forget()`
   are gone, together with the suppression list, event identity tombstones

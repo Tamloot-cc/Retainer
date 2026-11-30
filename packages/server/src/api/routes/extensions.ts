@@ -85,11 +85,12 @@ export function extensionRoutes(app: Hono<AppEnv>, extensions: Extensions, keyMo
     ),
   );
   app.post('/extensions/:id/connections/gmail/authorize', requireScope('read'), async (c) => {
-    const { historyDays } = await readBody(
+    const { historyDays, allowSending } = await readBody(
       c,
       z.strictObject({
         shareGmail: z.literal(true),
         historyDays: z.number().int().min(0).max(3650),
+        allowSending: z.boolean().default(false),
       }),
     );
     c.header('Cache-Control', 'no-store');
@@ -98,6 +99,7 @@ export function extensionRoutes(app: Hono<AppEnv>, extensions: Extensions, keyMo
         c.get('caller'),
         idParam(c),
         historyDays,
+        allowSending,
       ),
       201,
     );

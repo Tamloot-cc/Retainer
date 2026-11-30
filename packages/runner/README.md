@@ -1,7 +1,8 @@
 # @retainer/runner
 
 MIT runtime for first-party, release-bundled functions. The current bundle contains
-a deterministic test fixture, last-contact and Granola adapters. The default
+a deterministic test fixture and the first-party adapters (Granola, Gmail,
+Google Calendar, Tamloot and enrichment). The default
 server catalog remains empty; these bundles require explicit operator review
 and activation.
 
