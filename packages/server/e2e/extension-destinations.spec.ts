@@ -1,6 +1,6 @@
 import { TAMLOOT } from '@retainer/runner/tamloot-contract';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openWorkspacePage, signIn } from './helpers.js';
 
 test.use({ tamlootFixture: true });
 
@@ -9,7 +9,7 @@ test('shows where Tamloot saves data, with suggestions, folded fields and plain 
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   // Sharing is said on the card, before setup starts.
   await expect(
     page.getByText(
@@ -101,7 +101,7 @@ test('installs with manual destinations and asks before enabling AI suggestions 
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: /^Set up Tamloot/ }).click();
   await page.getByRole('button', { name: 'Set up manually' }).click();
   await page.getByText('Allow members to share Tamloot meetings').click();

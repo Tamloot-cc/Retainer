@@ -1,12 +1,12 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openRecordType, signIn } from './helpers.js';
 
 test('keeps a draft mounted while a restricted save retries itself', async ({
   page,
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await page.getByRole('button', { name: 'New person', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'New person' });
   await form.getByLabel('First name').fill('Quiet');
@@ -54,7 +54,7 @@ test('opens an existing session and reads records during a write pause', async (
   await signIn(page, r.url, r.keys.user);
   r.restrictReads(true);
   await page.reload();
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await expect(page.getByText('Quiet Reader', { exact: true })).toBeVisible();
   const detail = page.waitForResponse(
     (response) => new URL(response.url()).pathname === `/v1/records/${existing.id}`,

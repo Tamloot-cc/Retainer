@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
-import { signIn, signOut } from './helpers.js';
+import { openRecordType, signIn, signOut } from './helpers.js';
 
 const usd = (dollars: number) => ({ currency: 'USD', amountMicros: dollars * 1_000_000 });
 
@@ -34,7 +34,7 @@ test('searches the workspace with the command palette and keeps list filters in 
   await r.request('/objects/person/records', { values: { name: 'Dana Levi', jobTitle: 'CTO' } });
   await r.request('/objects/person/records', { values: { name: 'Other person', jobTitle: 'CEO' } });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('combobox', { name: 'Filter by' }).fill('job');
   await page.getByRole('option', { name: 'Job title' }).click();
@@ -59,7 +59,7 @@ test('a narrow records table keeps the name and data visible and preserves its p
   await r.request('/objects/person/records', { values: { name: 'Dana Levi', jobTitle: 'CTO' } });
   await r.request('/objects/person/records', { values: { name: 'Other person', jobTitle: 'CEO' } });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await page.setViewportSize({ width: 320, height: 568 });
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
   await page.getByRole('combobox', { name: 'Filter by' }).fill('job');
@@ -106,7 +106,7 @@ test('sorts from column headers, resizes columns, and collapses the sidebar', as
   ])
     await r.request('/objects/person/records', { values: { name, jobTitle } });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   const grid = page.getByRole('region', { name: 'People' });
   const header = grid.getByRole('columnheader', { name: 'Job title' });
   await header.getByRole('button').click();
@@ -180,7 +180,7 @@ test('selects rows in a list to delete them together or merge two', async ({
     await r.request('/objects/person/records', { values: { name, employer } });
 
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Companies', exact: true }).click();
+  await openRecordType(page, 'Companies');
   const grid = page.getByRole('region', { name: 'Companies' });
   await grid.getByRole('checkbox', { name: 'Select One' }).check();
   await grid.getByRole('checkbox', { name: 'Select Two' }).check();
@@ -210,7 +210,7 @@ test('selects rows in a list to delete them together or merge two', async ({
     .record;
   const newer = (await r.request('/objects/person/records', { values: { name: 'Yael Mizrachi' } }))
     .record;
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   const people = page.getByRole('region', { name: 'People' });
   await people.getByRole('checkbox', { name: 'Select all rows on this page' }).check();
   await expect(page.getByText('2 selected')).toBeVisible();
@@ -231,7 +231,7 @@ test('aligns the footer on a wide grid and edits a cell in place', async ({
   await r.request('/objects/person/records', { values: { name: 'Noa Cohen', jobTitle: 'CFO' } });
   const avi = (await r.request('/objects/person/records', { values: { name: 'Avi Katz' } })).record;
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   const grid = page.getByRole('region', { name: 'People' });
   await expect(page.getByText('1–3 of 3')).toBeVisible();
 
@@ -287,7 +287,7 @@ test('explains field labels, edits table cells, and copies contact values', asyn
     },
   });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   const grid = page.getByRole('region', { name: 'People' });
   const header = grid.getByRole('columnheader', { name: /^Emails\b/ });
   await header.getByText('Emails', { exact: true }).hover();
@@ -500,8 +500,8 @@ test.describe('Sales workspace', () => {
     await page.screenshot({ path: '/tmp/retainer-web-board.png' });
 
     // Coming back to the object opens the view used last.
-    await page.getByRole('link', { name: 'People', exact: true }).click();
-    await page.getByRole('link', { name: 'Deals', exact: true }).click();
+    await openRecordType(page, 'People');
+    await openRecordType(page, 'Deals');
     await expect(page.getByRole('button', { name: 'View: Pipeline' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Qualified, 2' })).toBeVisible();
   });
@@ -657,7 +657,7 @@ test('fits as many of a list as its column holds, and counts the rest', async ({
     values: { name: 'Ada person', emails: { primary: first, additional } },
   });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   const grid = page.getByRole('region', { name: 'People' });
   const row = grid.getByRole('row').filter({ hasText: 'Ada person' });
   const cell = row.getByRole('cell').filter({ hasText: first });
@@ -700,7 +700,7 @@ test('text uses resized column width and supports persistent two-line rows', asy
   for (const text of [title, hebrew, 'X'.repeat(180)])
     await r.request('/objects/task/records', { values: { title: text, status: 'todo' } });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Tasks', exact: true }).click();
+  await openRecordType(page, 'Tasks');
   const grid = page.getByRole('region', { name: 'Tasks', exact: true });
   const text = grid.getByText(title, { exact: true });
   const size = () =>
@@ -736,12 +736,12 @@ test('text uses resized column width and supports persistent two-line rows', asy
     'true',
   );
   await expect.poll(async () => (await size()).height).toBe(40);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await expect(page.getByRole('button', { name: 'Compact', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await page.getByRole('link', { name: 'Tasks', exact: true }).click();
+  await openRecordType(page, 'Tasks');
   await expect(page.getByRole('button', { name: 'Expanded', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',

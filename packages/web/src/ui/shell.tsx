@@ -8,10 +8,13 @@ import {
   CalendarDays,
   ChartColumn,
   ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
   Clock,
   ExternalLink,
   FileText,
+  Folder,
+  FolderOpen,
   House,
   Inbox,
   Keyboard,
@@ -22,6 +25,7 @@ import {
   MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
+  Pin,
   Plus,
   Puzzle,
   Search,
@@ -47,9 +51,10 @@ import {
   MenuSteps,
 } from './menu.js';
 import { objectIcon } from './object-icons.js';
+import { Popover } from './popover.js';
 import { type ShortcutPage, ShortcutPageContext } from './shortcut-page.js';
-import { ShortcutsDialog } from './shortcuts.js';
-import { setTheme, themeOptions, useTheme } from './theme.js';
+import { ShortcutsDialog, THEME_SHORTCUT, THEME_SHORTCUT_KEY } from './shortcuts.js';
+import { cycleTheme, setTheme, themeOptions, useTheme } from './theme.js';
 import { MODIFIER, VIEW_LABELS, VIEW_LEVELS, VIEW_SHORTCUT, type ViewLevel } from './view-level.js';
 
 const COLLAPSED_KEY = 'retainer:sidebar:collapsed';
@@ -80,6 +85,8 @@ function readCollapsed() {
 type ShellObject = { name: string; label: string; class: 'entity' | 'event' };
 type ShellProps = {
   workspace: string;
+  /** Stable workspace and actor identity for local preferences. */
+  preferenceScope: string;
   /** Under the name: the role or key type. */
   user: { name: string; detail: string };
   /**
@@ -91,7 +98,7 @@ type ShellProps = {
     onNewWorkspace?: () => void;
     email: string;
   };
-  /** Entities are listed under Records, event types under Activity. */
+  /** Entities and events are grouped in the record browser. */
   objects: ShellObject[];
   inboxCount?: number;
   routinesAvailable?: boolean;
@@ -123,6 +130,29 @@ export function Shell({ children, ...props }: ShellProps) {
     [drawer, setDrawer] = useState(false);
   const [shortcutPage, setShortcutPage] = useState<ShortcutPage>();
   const drawerClose = useRef<HTMLButtonElement>(null);
+  const favoritesKey = `retainer:sidebar:favorites:${props.preferenceScope}`;
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(favoritesKey) ?? '[]');
+      return Array.isArray(saved)
+        ? [...new Set(saved.filter((name) => typeof name === 'string'))]
+        : [];
+    } catch {
+      return [];
+    }
+  });
+
+  function toggleFavorite(name: string) {
+    const next = favorites.includes(name)
+      ? favorites.filter((favorite) => favorite !== name)
+      : [...favorites, name];
+    setFavorites(next);
+    try {
+      localStorage.setItem(favoritesKey, JSON.stringify(next));
+    } catch {
+      /* Favorites still work for this visit. */
+    }
+  }
   const toggle = () => setCollapsed((c) => !c);
   useEffect(() => {
     try {
@@ -133,6 +163,19 @@ export function Shell({ children, ...props }: ShellProps) {
   }, [collapsed]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      const themeModifier = MODIFIER === '⌘' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      if (
+        e.key === THEME_SHORTCUT_KEY &&
+        themeModifier &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.isComposing &&
+        !e.repeat &&
+        !e.defaultPrevented
+      ) {
+        e.preventDefault();
+        cycleTheme();
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
         e.preventDefault();
         setCollapsed((c) => !c);
@@ -159,6 +202,8 @@ export function Shell({ children, ...props }: ShellProps) {
           <DesktopSidebar collapsed={collapsed}>
             <Sidebar
               {...props}
+              favorites={favorites}
+              onToggleFavorite={toggleFavorite}
               shortcutPage={shortcutPage}
               collapsed={collapsed}
               onToggle={toggle}
@@ -182,10 +227,12 @@ export function Shell({ children, ...props }: ShellProps) {
             >
               <DialogPrimitive.Title className="sr-only">Navigation</DialogPrimitive.Title>
               <DialogPrimitive.Description className="sr-only">
-                Records, activity, review inbox and schema
+                Navigate your workspace
               </DialogPrimitive.Description>
               <Sidebar
                 {...props}
+                favorites={favorites}
+                onToggleFavorite={toggleFavorite}
                 shortcutPage={shortcutPage}
                 collapsed={false}
                 headerAction={
@@ -295,6 +342,8 @@ function Sidebar({
   user,
   accounts,
   objects,
+  favorites,
+  onToggleFavorite,
   inboxCount,
   routinesAvailable,
   agentAvailable,
@@ -307,7 +356,9 @@ function Sidebar({
   onToggle,
   headerAction,
   onNavigate,
-}: Omit<ShellProps, 'children'> & {
+}: Omit<ShellProps, 'children' | 'preferenceScope'> & {
+  favorites: string[];
+  onToggleFavorite: (name: string) => void;
   shortcutPage: ShortcutPage | undefined;
   collapsed: boolean;
   onToggle?: () => void;
@@ -318,22 +369,9 @@ function Sidebar({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const accountButton = useRef<HTMLButtonElement>(null);
   const toggleLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
-  /** A link to each object list of one class: records, or event types under Activity. */
-  const objectLinks = (objectClass: ShellObject['class']) =>
-    objects
-      .filter((o) => o.class === objectClass)
-      .map((o) => (
-        <NavLink
-          key={o.name}
-          to="/o/$object"
-          params={{ object: o.name }}
-          icon={objectIcon(o.name, objectClass)}
-          color={objectColor(o.name)}
-          label={o.label}
-          collapsed={collapsed}
-          onNavigate={onNavigate}
-        />
-      ));
+  const favoriteObjects = favorites
+    .map((name) => objects.find((object) => object.name === name))
+    .filter((object) => object !== undefined);
   return (
     <>
       <div
@@ -413,6 +451,20 @@ function Sidebar({
           !collapsed && 'md:mr-2 md:pr-0',
         )}
       >
+        <button
+          type="button"
+          onClick={onSearch}
+          title={collapsed ? `Search (${MODIFIER}K)` : undefined}
+          className={cn(navItem(collapsed), 'mb-2')}
+        >
+          <Search size={16} className="shrink-0" />
+          <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Search</span>
+          {collapsed ? null : (
+            <span aria-hidden>
+              <Kbd>{MODIFIER}K</Kbd>
+            </span>
+          )}
+        </button>
         <NavLink
           to="/"
           icon={House}
@@ -421,6 +473,15 @@ function Sidebar({
           exact
           onNavigate={onNavigate}
         />
+        {agentAvailable ? (
+          <NavLink
+            to="/chat"
+            icon={MessageCircle}
+            label="Chat"
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
+        ) : null}
         <NavLink
           to="/calendar"
           icon={CalendarDays}
@@ -429,33 +490,14 @@ function Sidebar({
           onNavigate={onNavigate}
         />
         {agentAvailable ? (
-          <>
-            <NavLink
-              to="/chat"
-              icon={MessageCircle}
-              label="Chat"
-              collapsed={collapsed}
-              onNavigate={onNavigate}
-            />
-            <NavLink
-              to="/dashboards"
-              icon={LayoutDashboard}
-              label="Dashboards"
-              collapsed={collapsed}
-              onNavigate={onNavigate}
-            />
-          </>
+          <NavLink
+            to="/dashboards"
+            icon={LayoutDashboard}
+            label="Dashboards"
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
         ) : null}
-        <button
-          type="button"
-          onClick={onSearch}
-          title={collapsed ? `Find anything (${MODIFIER}K)` : undefined}
-          className={navItem(collapsed)}
-        >
-          <Search size={16} />
-          <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Find anything</span>
-          {collapsed ? null : <Kbd>{MODIFIER}K</Kbd>}
-        </button>
         <NavLink
           to="/review"
           icon={Inbox}
@@ -477,12 +519,37 @@ function Sidebar({
             </span>
           ) : null}
         </NavLink>
-        <NavGroup label="Records" collapsed={collapsed}>
-          {objectLinks('entity')}
-        </NavGroup>
-        <NavGroup label="Activity" collapsed={collapsed}>
-          {objectLinks('event')}
-        </NavGroup>
+        {favoriteObjects.length ? (
+          <NavGroup label="Favorites" collapsed={collapsed}>
+            {favoriteObjects.map((object) => (
+              <ObjectLink
+                key={object.name}
+                object={object}
+                collapsed={collapsed}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </NavGroup>
+        ) : null}
+        {objects.length ? (
+          <NavDisclosure
+            key={collapsed ? 'record-panel' : 'record-disclosure'}
+            label="Browse records"
+            icon={FolderOpen}
+            collapsed={collapsed}
+            separated={!favoriteObjects.length}
+            onNavigate={onNavigate}
+          >
+            {(navigate) => (
+              <RecordBrowser
+                objects={objects}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                onNavigate={navigate}
+              />
+            )}
+          </NavDisclosure>
+        ) : null}
         {apps?.length ? (
           <NavGroup label="Apps" collapsed={collapsed}>
             {apps.map((app) => (
@@ -490,41 +557,32 @@ function Sidebar({
             ))}
           </NavGroup>
         ) : null}
-        <div className="flex-1" />
-        <NavGroup label="Workspace" collapsed={collapsed}>
-          {routinesAvailable ? (
-            <NavLink
-              to="/routines"
-              icon={Workflow}
-              label="Routines"
-              collapsed={collapsed}
-              onNavigate={onNavigate}
-            />
-          ) : null}
-          <NavLink
-            to="/extensions"
-            icon={Puzzle}
-            label="Extensions"
-            collapsed={collapsed}
-            onNavigate={onNavigate}
-          />
-          <NavLink
-            to="/schema"
-            icon={Shapes}
-            label="Schema"
-            collapsed={collapsed}
-            onNavigate={onNavigate}
-          />
-          {viewLevel === 'agent' ? (
-            <NavLink
-              to="/briefing"
-              icon={BotMessageSquare}
-              label="Agent briefing"
-              collapsed={collapsed}
-              onNavigate={onNavigate}
-            />
-          ) : null}
-        </NavGroup>
+        <NavDisclosure
+          key={collapsed ? 'workspace-panel' : 'workspace-disclosure'}
+          label="Workspace"
+          icon={Folder}
+          collapsed={collapsed}
+          separated
+          onNavigate={onNavigate}
+        >
+          {(navigate) => (
+            <>
+              {routinesAvailable ? (
+                <NavLink to="/routines" icon={Workflow} label="Routines" onNavigate={navigate} />
+              ) : null}
+              <NavLink to="/extensions" icon={Puzzle} label="Extensions" onNavigate={navigate} />
+              <NavLink to="/schema" icon={Shapes} label="Schema" onNavigate={navigate} />
+              {viewLevel === 'agent' ? (
+                <NavLink
+                  to="/briefing"
+                  icon={BotMessageSquare}
+                  label="Agent briefing"
+                  onNavigate={navigate}
+                />
+              ) : null}
+            </>
+          )}
+        </NavDisclosure>
       </nav>
       <div
         className={cn(
@@ -621,7 +679,12 @@ function Sidebar({
             onChange={onViewLevelChange}
           />
           <MenuSeparator />
-          <MenuHeading>Theme</MenuHeading>
+          <MenuHeading>
+            <span className="flex items-center justify-between gap-2">
+              Theme
+              <Kbd>{THEME_SHORTCUT}</Kbd>
+            </span>
+          </MenuHeading>
           <MenuSteps label="Theme" value={theme} options={themeOptions} onChange={setTheme} />
           <MenuSeparator />
           <MenuAction onSelect={() => setShortcutsOpen(true)}>
@@ -653,14 +716,156 @@ function Sidebar({
   );
 }
 
-/** A labeled group of sidebar links; in the icon rail, its name becomes a divider. */
-function NavGroup({
+/** The icon rail opens the same links in an anchored panel. */
+function NavDisclosure({
   label,
+  icon: Icon,
   collapsed,
+  separated,
+  onNavigate,
   children,
 }: {
   label: string;
+  icon: LucideIcon;
   collapsed: boolean;
+  separated?: boolean;
+  onNavigate?: () => void;
+  children: (navigate: (() => void) | undefined) => ReactNode;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const trigger = (
+    <button
+      type="button"
+      {...(collapsed ? {} : { 'aria-expanded': open, 'aria-controls': id })}
+      title={collapsed ? label : undefined}
+      onClick={collapsed ? undefined : () => setOpen(!open)}
+      className={cn(navItem(collapsed), 'group text-left', !collapsed && 'w-full')}
+    >
+      <Icon size={16} className="shrink-0" />
+      <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{label}</span>
+      {collapsed ? null : (
+        <ChevronRight size={14} className="shrink-0 group-aria-expanded:rotate-90" />
+      )}
+    </button>
+  );
+  return (
+    <div className={cn('shrink-0', separated && 'mt-2 border-t border-border pt-2')}>
+      {collapsed ? (
+        <Popover
+          trigger={trigger}
+          label={label}
+          open={open}
+          onOpenChange={setOpen}
+          side="right"
+          onOpenAutoFocus={(event) => {
+            const firstLink =
+              event.currentTarget instanceof HTMLElement
+                ? event.currentTarget.querySelector('a[href]')
+                : null;
+            if (firstLink instanceof HTMLElement) {
+              event.preventDefault();
+              firstLink.focus({ preventScroll: true });
+            }
+          }}
+          className="block max-h-[var(--radix-popover-content-available-height)] w-56 overflow-y-auto p-1"
+        >
+          {children(() => {
+            setOpen(false);
+            onNavigate?.();
+          })}
+        </Popover>
+      ) : (
+        <>
+          {trigger}
+          <div id={id} hidden={!open}>
+            {open ? (
+              <div className="ml-3 flex flex-col border-l border-border pl-1">
+                {children(onNavigate)}
+              </div>
+            ) : null}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function RecordBrowser({
+  objects,
+  favorites,
+  onToggleFavorite,
+  onNavigate,
+}: {
+  objects: ShellObject[];
+  favorites: string[];
+  onToggleFavorite: (name: string) => void;
+  onNavigate?: () => void;
+}) {
+  const groups = [
+    { label: 'Records', entries: objects.filter((object) => object.class === 'entity') },
+    { label: 'Activity', entries: objects.filter((object) => object.class === 'event') },
+  ];
+
+  return groups.map(({ label, entries }) =>
+    entries.length ? (
+      <NavGroup key={label} label={label}>
+        {entries.map((object) => {
+          const pinned = favorites.includes(object.name);
+          return (
+            <div key={object.name} className="flex items-center gap-1">
+              <ObjectLink object={object} className="min-w-0 flex-1" onNavigate={onNavigate} />
+              <button
+                type="button"
+                aria-label={`Pin ${object.label} to Favorites`}
+                aria-pressed={pinned}
+                title={pinned ? 'Remove from Favorites' : 'Pin to Favorites'}
+                onClick={() => onToggleFavorite(object.name)}
+                className="group flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-primary pointer-coarse:size-11"
+              >
+                <Pin size={14} className="group-aria-pressed:fill-current" />
+              </button>
+            </div>
+          );
+        })}
+      </NavGroup>
+    ) : null,
+  );
+}
+
+function ObjectLink({
+  object,
+  collapsed = false,
+  className,
+  onNavigate,
+}: {
+  object: ShellObject;
+  collapsed?: boolean;
+  className?: string;
+  onNavigate?: () => void;
+}) {
+  return (
+    <NavLink
+      to="/o/$object"
+      params={{ object: object.name }}
+      icon={objectIcon(object.name, object.class)}
+      color={objectColor(object.name)}
+      label={object.label}
+      collapsed={collapsed}
+      onNavigate={onNavigate}
+      className={className}
+    />
+  );
+}
+
+/** A labeled group of sidebar links; in the icon rail, its name becomes a divider. */
+function NavGroup({
+  label,
+  collapsed = false,
+  children,
+}: {
+  label: string;
+  collapsed?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -709,8 +914,9 @@ function NavLink({
   icon: Icon,
   color,
   label,
-  collapsed,
+  collapsed = false,
   exact = false,
+  className,
   onNavigate,
   children,
 }: {
@@ -731,8 +937,9 @@ function NavLink({
   icon: LucideIcon;
   color?: CategoryColor;
   label: string;
-  collapsed: boolean;
+  collapsed?: boolean;
   exact?: boolean;
+  className?: string;
   onNavigate?: () => void;
   children?: ReactNode;
 }) {
@@ -744,7 +951,7 @@ function NavLink({
       onClick={onNavigate}
       aria-label={collapsed ? label : undefined}
       title={collapsed ? label : undefined}
-      className={navItem(collapsed)}
+      className={cn(navItem(collapsed), className)}
     >
       <Icon size={16} data-color={color} className={cn('shrink-0', color && 'category-color')} />
       {collapsed ? null : <span className="truncate">{label}</span>}

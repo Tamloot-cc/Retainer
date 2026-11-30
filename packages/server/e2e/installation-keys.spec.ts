@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openWorkspacePage, signIn } from './helpers.js';
 
 test.use({ standaloneFixture: true });
 test('approves standalone access, displays a key once, revokes it and fences old keys across disable/enable', async ({
@@ -7,7 +7,7 @@ test('approves standalone access, displays a key once, revokes it and fences old
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up browser-app', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Install browser-app' })).toBeVisible();
   await expect(page.getByText(/Runtime activation is unavailable/)).toHaveCount(0);

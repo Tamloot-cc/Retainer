@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openRecordType, signIn } from './helpers.js';
 
 // The right-click menu for records (docs/specs/context-menu.md).
 
@@ -8,7 +8,7 @@ const menu = (page: Page) => page.getByRole('menu');
 
 async function people(page: Page, url: string, key: string) {
   await signIn(page, url, key);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   return page.getByRole('region', { name: 'People' });
 }
 

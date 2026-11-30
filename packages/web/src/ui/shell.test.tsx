@@ -1,13 +1,28 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import type { MouseEventHandler, ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { objectIcon, Shell, type ShellApp } from './shell.js';
 import type { ViewLevel } from './view-level.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
-  Link: ({ children, 'aria-label': label }: { children: ReactNode; 'aria-label'?: string }) => (
-    <a href="/" aria-label={label}>
+  Link: ({
+    children,
+    'aria-label': label,
+    onClick,
+  }: {
+    children: ReactNode;
+    'aria-label'?: string;
+    onClick?: MouseEventHandler<HTMLAnchorElement>;
+  }) => (
+    <a
+      href="/"
+      aria-label={label}
+      onClick={(event) => {
+        event.preventDefault();
+        onClick?.(event);
+      }}
+    >
       {children}
     </a>
   ),
@@ -17,6 +32,8 @@ function shell(
   collapsed: boolean,
   options: {
     accounts?: boolean;
+    agent?: boolean;
+    preferenceScope?: string;
     routines?: boolean;
     apps?: ShellApp[];
     viewLevel?: ViewLevel;
@@ -27,6 +44,8 @@ function shell(
   render(
     <Shell
       workspace="Acme"
+      preferenceScope={options.preferenceScope ?? 'acme-dana'}
+      agentAvailable={options.agent}
       routinesAvailable={options.routines}
       {...(options.apps ? { apps: options.apps } : {})}
       {...(options.accounts
@@ -54,16 +73,32 @@ function shell(
   );
 }
 
+afterEach(() => localStorage.clear());
+
+function openSection(name: 'Browse records' | 'Workspace') {
+  const button = screen.getByRole('button', { name });
+  expect(button.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(button);
+  expect(button.getAttribute('aria-expanded')).toBe('true');
+  return button;
+}
+
+function openWorkspaceSection() {
+  const button = openSection('Workspace');
+  const section = document.getElementById(button.getAttribute('aria-controls') ?? '');
+  if (!section) throw new Error('Workspace button must reference its section');
+  return within(section);
+}
+
 describe('the View control', () => {
   it('links the agent briefing after Schema at Agent level only', () => {
     shell(false, { viewLevel: 'developer' });
+    openSection('Workspace');
     expect(screen.queryByRole('link', { name: 'Agent briefing' })).toBeNull();
     cleanup();
     shell(false, { viewLevel: 'agent' });
-    const workspace = screen.getByRole('group', { name: 'Workspace' });
-    const names = within(workspace)
-      .getAllByRole('link')
-      .map((l) => l.textContent);
+    const workspace = openWorkspaceSection();
+    const names = workspace.getAllByRole('link').map((l) => l.textContent);
     expect(names.slice(names.indexOf('Schema'), names.indexOf('Schema') + 2)).toEqual([
       'Schema',
       'Agent briefing',
@@ -73,27 +108,71 @@ describe('the View control', () => {
 });
 
 describe('the sidebar', () => {
-  it('places Home above the record and event groups', () => {
-    shell(false);
-    const records = screen.getByRole('group', { name: 'Records' });
-    expect(
-      within(records)
-        .getAllByRole('link')
-        .map((l) => l.textContent),
-    ).toEqual(['Companies', 'People']);
-    const activity = screen.getByRole('group', { name: 'Activity' });
-    expect(
-      within(activity)
-        .getAllByRole('link')
-        .map((l) => l.textContent),
-    ).toEqual(['Conversations', 'Notes']);
-    expect(
-      within(screen.getByRole('navigation', { name: 'Main navigation' }))
-        .getAllByRole('link')
-        .slice(0, 3)
-        .map((link) => link.textContent),
-    ).toEqual(['Home', 'Calendar', 'Review inbox']);
+  it('keeps daily destinations visible and groups records and activity behind Browse records', () => {
+    shell(false, { agent: true });
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    expect(nav.getByRole('button', { name: 'Search' })).toBeTruthy();
+    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Home',
+      'Chat',
+      'Calendar',
+      'Dashboards',
+      'Review inbox',
+    ]);
+    expect(screen.queryByRole('group', { name: 'Records' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Activity' })).toBeNull();
+    openSection('Browse records');
+    const records = within(screen.getByRole('group', { name: 'Records' }));
+    expect(records.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Companies',
+      'People',
+    ]);
+    const activity = within(screen.getByRole('group', { name: 'Activity' }));
+    expect(activity.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Conversations',
+      'Notes',
+    ]);
     expect(screen.getByRole('button', { name: 'Account: Dana Levi' })).toBeTruthy();
+  });
+
+  it('pins both record and activity types, persists them by scope, and lets users unpin', () => {
+    shell(false);
+    expect(screen.queryByRole('group', { name: 'Favorites' })).toBeNull();
+    openSection('Browse records');
+    fireEvent.click(screen.getByRole('button', { name: 'Pin People to Favorites' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Conversations to Favorites' }));
+    const favorites = () => within(screen.getByRole('group', { name: 'Favorites' }));
+    expect(
+      favorites()
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['People', 'Conversations']);
+
+    const activity = within(screen.getByRole('group', { name: 'Activity' }));
+    expect(
+      activity.getByRole('link', { name: 'Conversations' }).querySelector('svg')?.dataset.color,
+    ).toBe('teal');
+    expect(
+      favorites().getByRole('link', { name: 'Conversations' }).querySelector('svg')?.dataset.color,
+    ).toBe('teal');
+    expect(
+      favorites().getByRole('link', { name: 'People' }).querySelector('svg')?.dataset.color,
+    ).toBe('forest');
+
+    cleanup();
+    shell(true, { preferenceScope: 'acme-other-user' });
+    expect(screen.queryByRole('group', { name: 'Favorites' })).toBeNull();
+    cleanup();
+    shell(true);
+    expect(favorites().getByRole('link', { name: 'People' })).toBeTruthy();
+    cleanup();
+    shell(false);
+    openSection('Browse records');
+    const pin = screen.getByRole('button', { name: 'Pin People to Favorites' });
+    expect(pin.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(pin);
+    expect(pin.getAttribute('aria-pressed')).toBe('false');
+    expect(favorites().queryByRole('link', { name: 'People' })).toBeNull();
   });
 
   it('opens each installed app’s link in a new tab, under Apps', () => {
@@ -114,30 +193,36 @@ describe('the sidebar', () => {
 
   it('gathers the pages that set the workspace up in the Workspace group', () => {
     shell(false, { accounts: true, routines: true });
-    const workspace = screen.getByRole('group', { name: 'Workspace' });
-    expect(
-      within(workspace)
-        .getAllByRole('link')
-        .map((l) => l.textContent),
-    ).toEqual(['Routines', 'Extensions', 'Schema']);
+    const workspace = openWorkspaceSection();
+    expect(workspace.getAllByRole('link').map((l) => l.textContent)).toEqual([
+      'Routines',
+      'Extensions',
+      'Schema',
+    ]);
   });
 
   it('leaves Settings out with an API key, which has none', () => {
     shell(false);
-    const workspace = screen.getByRole('group', { name: 'Workspace' });
-    expect(
-      within(workspace)
-        .getAllByRole('link')
-        .map((l) => l.textContent),
-    ).toEqual(['Extensions', 'Schema']);
+    const workspace = openWorkspaceSection();
+    expect(workspace.getAllByRole('link').map((l) => l.textContent)).toEqual([
+      'Extensions',
+      'Schema',
+    ]);
   });
 
-  it('keeps both groups, divided, in the icon rail', () => {
+  it('opens navigation panels in the icon rail', () => {
     shell(true);
     expect(screen.getByRole('link', { name: 'Home' })).toBeTruthy();
     expect(screen.queryByRole('separator')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Records' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Workspace' })).toBeTruthy();
+    openSection('Browse records');
+    const browser = within(screen.getByRole('dialog', { name: 'Browse records' }));
+    expect(browser.getByRole('group', { name: 'Records' })).toBeTruthy();
+    expect(browser.getByRole('group', { name: 'Activity' })).toBeTruthy();
+    expect(document.activeElement).toBe(browser.getByRole('link', { name: 'Companies' }));
+    fireEvent.click(browser.getByRole('link', { name: 'People' }));
+    expect(screen.queryByRole('dialog', { name: 'Browse records' })).toBeNull();
+    openSection('Workspace');
+    expect(screen.getByRole('dialog', { name: 'Workspace' })).toBeTruthy();
   });
 
   it.each([

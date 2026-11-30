@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openRecordType, signIn } from './helpers.js';
 
 test('sign in, accept and reject values, browse records, and inspect provenance', async ({
   page,
@@ -27,7 +27,7 @@ test('sign in, accept and reject values, browse records, and inspect provenance'
   await page.reload();
   await page.getByRole('button', { name: 'Reject', exact: true }).click();
   await expect(page.getByText("You're all caught up")).toBeVisible();
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await page.getByRole('link', { name: 'Dana Levi' }).click();
   const sheet = page.getByRole('dialog', { name: 'Dana Levi' });
   await expect(sheet.getByRole('heading', { name: 'Dana Levi' })).toBeVisible();

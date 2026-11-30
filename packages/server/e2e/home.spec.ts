@@ -168,6 +168,7 @@ test('the Home feed and sidebar scroll independently of the document', async ({
   const navRight = await nav.evaluate((el) => el.getBoundingClientRect().right);
   const dividerLeft = await divider.evaluate((el) => el.getBoundingClientRect().left);
   expect(navRight).toBeLessThanOrEqual(dividerLeft);
+  await nav.getByRole('button', { name: 'Browse records' }).click();
   await nav.hover();
   await page.mouse.wheel(0, 1200);
   await expect.poll(() => nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
@@ -179,6 +180,35 @@ test('the Home feed and sidebar scroll independently of the document', async ({
   await expect(firstCall).not.toBeInViewport();
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeInViewport();
   expect(await documentRoot.evaluate((el) => el.scrollTop)).toBe(0);
+});
+
+test('pins a record type to the sidebar and restores it after reload', async ({
+  page,
+  retainer: r,
+}) => {
+  await signIn(page, r.url, r.keys.user);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const browse = nav.getByRole('button', { name: 'Browse records' });
+  const favorites = nav.getByRole('group', { name: 'Favorites' });
+  const pin = nav.getByRole('button', { name: 'Pin People to Favorites' });
+
+  await expect(favorites).toHaveCount(0);
+  await browse.press('Enter');
+  await expect(browse).toHaveAttribute('aria-expanded', 'true');
+  await pin.press('Space');
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await browse.click();
+  const pinnedPeople = favorites.getByRole('link', { name: 'People' });
+  await pinnedPeople.click();
+  await expect(pinnedPeople).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(pinnedPeople).toBeVisible();
+
+  await browse.click();
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await expect(favorites).toHaveCount(0);
 });
 
 test('the desktop sidebar remembers its dragged width across collapse and reload', async ({
@@ -233,6 +263,7 @@ test.describe('touch navigation', () => {
     await opener.tap();
     await expect(close).toBeFocused();
     await expect(close).toHaveCSS('height', '44px');
+    await drawer.getByRole('button', { name: 'Browse records' }).tap();
     await expect(drawer.getByRole('link', { name: 'People' })).toHaveCSS('height', '44px');
     await expect(page.getByRole('main')).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -255,17 +286,19 @@ test.describe('touch navigation', () => {
 
     await page.setViewportSize({ width: 667, height: 375 });
     await opener.tap();
+    await drawer.getByRole('button', { name: 'Workspace', exact: true }).tap();
     const schema = drawer.getByRole('link', { name: 'Schema' });
     await schema.scrollIntoViewIfNeeded();
     await expect(schema).toBeInViewport();
     await expect(drawer.getByRole('button', { name: /^Account:/ })).toBeInViewport();
-    await drawer.getByRole('button', { name: 'Find anything' }).tap();
+    await drawer.getByRole('button', { name: 'Search', exact: true }).tap();
     const command = page.getByRole('dialog', { name: 'Search and commands' });
     await expect(command.getByRole('combobox')).toBeFocused();
     await expect(command.getByRole('button', { name: 'Close search' })).toHaveCSS('height', '44px');
     await page.keyboard.press('Escape');
 
     await opener.tap();
+    await drawer.getByRole('button', { name: 'Browse records' }).tap();
     await drawer.getByRole('link', { name: 'People' }).tap();
     await expect(drawer).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible();

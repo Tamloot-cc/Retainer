@@ -1,5 +1,5 @@
 import { browserExaMappingManifest, expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openWorkspacePage, signIn } from './helpers.js';
 
 test.use({ mappingFixture: true });
 
@@ -8,7 +8,7 @@ test('reviews and approves binding choices, then replans one output', async ({
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up browser-enrichment', exact: true }).click();
   const screen = page.getByRole('main');
   const companies = screen.getByRole('listitem', { name: 'Companies' });

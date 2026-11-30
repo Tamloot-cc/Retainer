@@ -396,23 +396,25 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
 
 ### 5.3a Shell
 
-- A left sidebar: workspace, Chat (when the agent runs, 5.10), Find
-  anything (⌘K), Review inbox with its
-  pending count, then two labeled groups. **Records** lists the entity
-  objects (standard ones first, each with its icon). **Activity** starts
-  with each event type. **Home** (5.3c) sits above both groups. Event types
-  take their icons from one family (squared speech marks), so the two
-  groups are told apart at a glance. At the bottom, a **Workspace** group
-  holds the pages that set the workspace up: Routines (when available),
-  Extensions, Schema, **Agent briefing** at the Agent level of the View
-  control (5.8). The signed-in actor's menu holds **Your account** and
-  **Workspace settings** in accounts mode. The **View** and **Theme**
-  preferences use matching stepped controls. Keyboard shortcuts,
-  Documentation and Sign out follow them.
-  `main.tsx` passes each object's `class` to the shell.
-- It collapses to an icon rail with its toggle or ⌘\, remembered in
-  `localStorage`; the rail keeps a divider between the groups. Below
-  `md` it is a drawer opened from the top bar.
+- The sidebar starts with the workspace switcher and **Search** (⌘K).
+  The main links are **Home**, **Chat**, **Calendar**, **Dashboards**, and
+  **Review inbox** with its pending count. Chat and Dashboards appear when
+  the workspace agent is available.
+- **Browse records** expands to show entity types under **Records** and
+  event types under **Activity**. Each type can be pinned to **Favorites**.
+  Pins start empty and are remembered in this browser per workspace and actor.
+  Object colors appear in Browse records and Favorites.
+  Installed apps with sidebar links appear under **Apps**.
+- **Workspace** starts collapsed and expands to show Routines (when available),
+  Extensions, Schema, and Agent briefing (in Agent view). The account menu
+  contains **Your account** and **Workspace settings** in accounts mode.
+  The **View** and **Theme** preferences use stepped controls. Cycle View with
+  Command + period and Theme with Command + apostrophe. Use Control in place of
+  Command outside macOS. Keyboard shortcuts, Documentation, and Sign out
+  follow the controls.
+- The sidebar collapses to an icon rail with its toggle or ⌘\, remembered
+  in `localStorage`. Browse records and Workspace open in anchored panels
+  in the rail. Below `md`, the top bar opens the sidebar as a drawer.
 - Every screen has a slim top bar with a breadcrumb and the screen's
   actions. The crumb before the title links to the page it names (a
   record's list, Extensions, Home); a crumb with no page of its
@@ -486,9 +488,8 @@ set for one object, shown as a table, a board or a calendar. Source:
 
 ### 5.3c Home — `/app/`
 
-The default workspace landing page. Home sits first in the sidebar, followed
-by Find anything and Review inbox. Records contains entity types; Activity
-contains event types. `/app/activity` redirects here with its filters intact.
+The default workspace landing page. Home is the first page link below Search
+in the sidebar. `/app/activity` redirects here with its filters intact.
 Old home links carrying an assertion or a review tab redirect to `/app/review`.
 
 Source: `POST /v1/feed/query` (`Retainer.workspaceFeed` in the SDK). A read
@@ -755,11 +756,11 @@ At Agent, everything above plus what Retainer tells agents:
 - An **Agent context** tab after JSON on entity records and their side
   sheet (`?tab=context`): the `get_context` pack with its size, what was
   left out, a 2,000 / 8,000 / 16,000 budget picker and a raw JSON toggle.
-- **What agents are told** (`/app/briefing`, Agent briefing in the
-  sidebar after Schema; the address works at any level): the connection
-  instructions, workspace and personal memory as read at the start, the
-  schema with descriptions in front, objects and fields with no
-  description, the tools and the guides. Read only.
+- **What agents are told** (`/app/briefing`) opens from **Agent briefing**
+  after Schema in the Workspace section. The address works at any View level.
+  The page shows connection instructions, workspace and personal memory as read
+  at the start, schema descriptions, objects and fields with no description,
+  tools, and guides. Read only.
 
 ### 5.9 Extensions — `/app/extensions`
 

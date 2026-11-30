@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openWorkspacePage, signIn } from './helpers.js';
 
 test('approves a schema proposal and refreshes the schema', async ({ page, retainer: r }) => {
   await r.request('/schema/changes', {
@@ -10,7 +10,7 @@ test('approves a schema proposal and refreshes the schema', async ({ page, retai
   await page.getByRole('button', { name: /Structure changes/ }).click();
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(page.getByText('No structure changes to review')).toBeVisible();
-  await page.getByRole('link', { name: 'Schema', exact: true }).click();
+  await openWorkspacePage(page, 'Schema');
   await expect(page.getByRole('heading', { name: 'Schema', exact: true })).toBeVisible();
   // Pick an object, filter its fields and open one in the side sheet.
   await page

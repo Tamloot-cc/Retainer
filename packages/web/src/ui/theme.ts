@@ -54,6 +54,11 @@ export function setTheme(next: Theme) {
   }
   apply();
 }
+export function cycleTheme() {
+  const current = themeOptions.findIndex((option) => option.value === preference);
+  const next = themeOptions[(current + 1) % themeOptions.length];
+  if (next) setTheme(next.value);
+}
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {

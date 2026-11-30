@@ -4,6 +4,9 @@ import { Dialog, Input } from './index.js';
 import type { ShortcutPage } from './shortcut-page.js';
 import { MODIFIER, VIEW_SHORTCUT } from './view-level.js';
 
+export const THEME_SHORTCUT_KEY = "'";
+export const THEME_SHORTCUT = `${MODIFIER}${THEME_SHORTCUT_KEY}`;
+
 const pageShortcuts = {
   review: {
     label: 'Pending assertions',
@@ -44,8 +47,9 @@ export function ShortcutsDialog({
     {
       label: 'Workspace',
       entries: [
-        ['Find anything', `${MODIFIER}K`],
+        ['Search', `${MODIFIER}K`],
         ['Cycle through views', VIEW_SHORTCUT],
+        ['Cycle through themes', THEME_SHORTCUT],
         ['Toggle desktop sidebar', `${MODIFIER}\\`],
       ],
     },
