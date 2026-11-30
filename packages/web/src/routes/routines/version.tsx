@@ -49,7 +49,7 @@ export function VersionDetails({ version }: { version: RoutineVersionView }) {
 }
 
 /** The agent's verdict: a muted line when it is full, else the verdict and its gaps. */
-export function Report({ report }: { report: RoutineReport }) {
+function Report({ report }: { report: RoutineReport }) {
   if (report.verdict === 'full') return <Muted small>{VERDICTS.full}</Muted>;
   return (
     <Stack>

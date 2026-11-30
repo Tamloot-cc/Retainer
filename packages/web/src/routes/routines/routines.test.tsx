@@ -20,6 +20,7 @@ import { router } from '../extensions/test-router.js';
 import { ReportContext } from '../state.js';
 import RoutineChatBlock from './chat-block.js';
 import { RoutinePage, runNowText } from './detail.js';
+import { DraftDryRun } from './dry-run.js';
 import { RoutinesPage } from './list.js';
 import { madeChanges } from './model.js';
 import { RoutineButtons } from './record-buttons.js';
@@ -135,6 +136,60 @@ function mount(element: ReactNode, admin = true, report = vi.fn(), agent = false
   );
   return report;
 }
+describe('routine draft dry runs', () => {
+  const checked: RoutineDraft = {
+    sourceId: RECORD,
+    manifest: {
+      when: { kind: 'enrollment', object: 'company' },
+      uses: { tools: [], model: false },
+    },
+    code: '',
+    facts: [],
+    ok: true,
+    problems: [],
+    proposals: [],
+    count: null,
+    preview: null,
+  };
+
+  it.each([
+    [null, 'No dry run attached.'],
+    [{ available: false } as const, 'The attached dry run is unavailable.'],
+    [{ available: true, done: true, runs: [] }, 'No samples ran.'],
+  ] satisfies [RoutineDraft['preview'], string][])(
+    'explains an unavailable enrollment preview without offering a test',
+    (preview, message) => {
+      mount(<DraftDryRun draft={{ ...checked, preview }} prepared />);
+      expect(screen.getByRole('status').textContent).toContain('Unavailable');
+      expect(screen.getByText(new RegExp(message))).toBeTruthy();
+      expect(
+        screen.getByText(/Ask the agent for a preview of the enrollment’s start step/),
+      ).toBeTruthy();
+      expect(screen.queryByText(/an admin can test|Show dry-run details/i)).toBeNull();
+    },
+  );
+
+  it('summarizes a skipped sample while keeping the trace closed', () => {
+    const skipped = run({
+      mode: 'dry',
+      status: 'skipped',
+      code: 'condition_false',
+      finishedAt: new Date().toISOString(),
+    });
+    mount(
+      <DraftDryRun
+        draft={{ ...checked, preview: { available: true, done: true, runs: [skipped] } }}
+        prepared
+      />,
+    );
+    expect(screen.getByText('Warning')).toBeTruthy();
+    expect(screen.getAllByRole('status').map((status) => status.textContent)).toContain(
+      'Its condition did not match the record when it started.',
+    );
+    expect(screen.getByText('Show dry-run details').closest('details')?.open).toBe(false);
+  });
+});
+
 it('shares a pending routine draft read when the saved message replaces the streamed one', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 10_000 } },

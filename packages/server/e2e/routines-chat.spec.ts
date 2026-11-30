@@ -113,8 +113,27 @@ async function ask(
   const id = await retainer.createLegacyChat(key);
   await signIn(page, retainer.url, key);
   await page.goto(`${retainer.url}/app/chat/${id}`);
+  await send(page, text);
+}
+
+async function send(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message' }).fill(text);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+}
+
+let toolCall = 0;
+/** Queues one model turn: a tool call, then the agent's reply. */
+function answerWith(
+  retainer: { anthropic?: import('../../agent/test/fake-anthropic.js').FakeAnthropic | undefined },
+  name: string,
+  input: object,
+  text: string,
+) {
+  retainer.anthropic?.enqueue({
+    blocks: [{ type: 'tool_use', id: `toolu_${name}_${++toolCall}`, name, input }],
+    stopReason: 'tool_use',
+  });
+  retainer.anthropic?.enqueue({ blocks: [{ type: 'text', text }], stopReason: 'end_turn' });
 }
 
 test.describe('routines built in chat', () => {
@@ -178,7 +197,10 @@ test.describe('routines built in chat', () => {
     await expect(page.getByRole('region', { name: "The agent's summary" })).toContainText(
       fence.summary,
     );
+    const flowToggle = page.getByText('Show routine flow', { exact: true });
     const chart = page.getByRole('region', { name: 'Routine flow' });
+    await expect(chart).toHaveCount(0);
+    await flowToggle.click();
     await expect(chart.getByText('Only when the deal matches: Stage is "Won".')).toBeVisible();
     await expect(chart.getByRole('heading', { name: 'Written by the agent' })).toBeVisible();
     await expect(chart.getByRole('list', { name: 'Routine steps' })).toContainText(
@@ -200,7 +222,15 @@ test.describe('routines built in chat', () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     const dry = page.getByRole('region', { name: 'Dry run', exact: true });
     await expect(dry).toContainText('4 changes in the last 30 days matched the trigger');
-    await expect(dry.getByText('Done', { exact: true })).toBeVisible();
+    await expect(dry.getByRole('status').getByText('Passed', { exact: true })).toBeVisible();
+    const details = dry.getByText('Show dry-run details', { exact: true });
+    await expect(dry.getByRole('list', { name: 'Dry run calls' })).toHaveCount(0);
+    await details.focus();
+    await expect(details).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dry.getByRole('list', { name: 'Dry run calls' })).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(dry.getByRole('list', { name: 'Dry run calls' })).toHaveCount(0);
     proposals = [
       {
         routineId: ROUTINE,
@@ -243,7 +273,8 @@ test.describe('routines built in chat', () => {
     // Reopening the chat shows it as proposed and starts no dry run.
     await page.reload();
     await expect(page.getByText(/Proposed, waiting for an admin/)).toBeVisible();
-    await expect(chart).toBeVisible();
+    await expect(flowToggle).toBeVisible();
+    await expect(chart).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Propose', exact: true })).toHaveCount(0);
     expect(seen.previews).toBe(0);
   });
@@ -289,7 +320,9 @@ test.describe('routines built in chat', () => {
     });
     await ask(page, retainer, retainer.keys.user, 'Thank won deals.');
     const dry = page.getByRole('region', { name: 'Dry run', exact: true });
-    await expect(dry.getByText('Done', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(dry.getByRole('status').getByText('Running', { exact: true })).toBeVisible();
+    await expect(dry.getByText('Passed', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(dry.getByText('Done', { exact: true })).not.toBeVisible();
     await expect(page.getByRole('region', { name: 'Routine flow' })).toHaveCount(0);
     expect(polls).toBeGreaterThanOrEqual(2);
     expect(seen.drafts).toBe(1);
@@ -335,10 +368,44 @@ test.describe('routines built in chat', () => {
     expect(polls).toBe(1);
     // Reopened, the next poll finds the dry run gone and the draft is read again.
     await page.reload();
-    await expect(page.getByText(/No stored dry run|no longer kept/)).toBeVisible({
+    await expect(page.getByText(/The attached dry run is unavailable/)).toBeVisible({
       timeout: 10_000,
     });
     expect(seen.drafts).toBeGreaterThanOrEqual(3);
+  });
+
+  test('keeps preview warnings and failures visible with the trace closed', async ({
+    page,
+    retainer,
+  }) => {
+    const stopped = {
+      ...run,
+      calls: [{ ...run.calls[0], operation: 'tool', code: 'stop' }],
+    };
+    const failed = {
+      ...run,
+      id: 'run-2',
+      status: 'failed',
+      code: 'routine_error',
+      output: { error: 'The sample record needs an owner.' },
+    };
+    let runs: object[] = [stopped];
+    await stubRoutes(page, () => draft({ preview: { available: true, done: true, runs } }));
+    retainer.anthropic?.enqueue({
+      blocks: [{ type: 'text', text: draftText(fence) }],
+      stopReason: 'end_turn',
+    });
+    await ask(page, retainer, retainer.keys.user, 'Thank won deals.');
+    const dry = page.getByRole('region', { name: 'Dry run', exact: true });
+    await expect(dry.getByText('Warning', { exact: true })).toBeVisible();
+    await expect(dry.getByText(/Later steps were not checked/)).toBeVisible();
+    await expect(dry.getByRole('list', { name: 'Dry run calls' })).toHaveCount(0);
+    runs = [stopped, failed];
+    await page.reload();
+    await expect(dry.getByRole('status').getByText('Failed', { exact: true })).toBeVisible();
+    await expect(dry.getByRole('alert')).toContainText('The sample record needs an owner.');
+    await expect(dry.getByText(/Later steps were not checked/)).toBeVisible();
+    await expect(dry.getByRole('list', { name: 'Dry run calls' })).toHaveCount(0);
   });
 
   test('a draft whose check no longer holds offers no Propose', async ({ page, retainer }) => {
@@ -378,6 +445,126 @@ test.describe('routines built in chat', () => {
 test.describe('prepared routines', () => {
   test.use({ agentFixture: true, routineFixture: true, workspaceTemplate: 'sales' });
 
+  test('reviews a prepared enrollment’s start step and keeps sample details optional', async ({
+    page,
+    retainer,
+  }) => {
+    const key = retainer.keys.user;
+    await retainer.request('/objects/company/records', { values: { name: 'Acme' } }, key);
+    const checked = await retainer.request(
+      '/routines/validate',
+      {
+        manifest: {
+          when: { kind: 'enrollment', object: 'company' },
+          limits: { runs: 8, days: 12 },
+          uses: { tools: [], model: false },
+        },
+        code: `export async function main({ enrollment }: EnrollmentContext<'company'>) {
+        await enrollment.note('Ready for follow-up');
+      }`,
+      },
+      key,
+    );
+    await retainer.passRoutineCheck(checked.jobId);
+    const definition = {
+      name: 'Company follow-up',
+      sourceId: checked.sourceId,
+      description: 'Track follow-up with an enrolled company.',
+      summary: 'Adds a note when the enrollment starts.',
+      report: {
+        verdict: 'partial',
+        gaps: [
+          {
+            part: 'Send the follow-up through WhatsApp',
+            reason: 'no_tool',
+            fix: 'Install a WhatsApp extension.',
+          },
+        ],
+      },
+      flow: [
+        { id: 'note', kind: 'write', label: 'Add a note', next: [{ to: 'done' }] },
+        { id: 'done', kind: 'end', label: 'Finish', next: [] },
+      ],
+    };
+    await signIn(page, retainer.url, key);
+    await page.getByRole('link', { name: 'Chat', exact: true }).click();
+    answerWith(
+      retainer,
+      'preview_routine',
+      { sourceId: checked.sourceId },
+      'I queued the dry run.',
+    );
+    const stream = page.waitForResponse((response) => response.url().endsWith('/stream'));
+    await send(page, 'Preview a company follow-up.');
+    const previewOutput = (await (await stream).text())
+      .split('\n')
+      .find((line) => line.startsWith('data: ') && line.includes('tool-output-available'));
+    const { previewId, sourceId } = JSON.parse(previewOutput?.slice(6) ?? '{}').output;
+    expect(previewId).toBeTruthy();
+    answerWith(
+      retainer,
+      'prepare_build',
+      { feature: 'routine', definition: { ...definition, sourceId, previewId } },
+      'I prepared the follow-up.',
+    );
+    await send(page, 'Draft a company follow-up.');
+    const dry = page.getByRole('region', { name: 'Dry run', exact: true }).first();
+    await expect(dry.getByRole('status').getByText('Running', { exact: true })).toBeVisible();
+    await expect(dry.getByText(/start step only/)).toBeVisible();
+    const buildRoute = '**/v1/builds/*';
+    await page.route(buildRoute, (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: 'unavailable', message: 'Try again shortly.' } },
+      }),
+    );
+    await expect(dry.getByRole('status').getByText('Update failed')).toBeVisible();
+    await expect(dry.getByRole('alert')).toContainText('Try again shortly.');
+    await page.unroute(buildRoute);
+    await page.reload();
+    expect(await retainer.runRoutines()).toEqual({ executed: 1 });
+    await expect(dry.getByText('Passed', { exact: true })).toBeVisible();
+    await expect(page.getByText(/at most 8 times over 12 days/)).toBeVisible();
+    await expect(page.getByText(/Install a WhatsApp extension/)).toBeVisible();
+    const propose = page.getByRole('button', { name: 'Propose', exact: true });
+    const details = dry.getByText('Show dry-run details', { exact: true });
+    const calls = dry.getByRole('list', { name: 'Dry run calls' });
+    await expect(propose).toBeInViewport();
+    await expect(calls).toHaveCount(0);
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await details.focus();
+      await page.keyboard.press('Enter');
+      await expect(calls).toBeVisible();
+      await expect(dry.getByText('Acme', { exact: true })).toBeVisible();
+      expect(await dry.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      await page.keyboard.press('Space');
+      await expect(details).toBeFocused();
+      expect(await details.evaluate((element) => element.matches(':focus-visible'))).toBe(true);
+      await expect(calls).toHaveCount(0);
+      await page.keyboard.press('Tab');
+      await expect(page.getByText('Show routine flow', { exact: true })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByText('Show the code', { exact: true })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(propose).toBeFocused();
+    }
+
+    answerWith(
+      retainer,
+      'prepare_build',
+      { feature: 'routine', definition: { ...definition, name: 'Follow-up without a preview' } },
+      'Prepared without a dry run.',
+    );
+    await send(page, 'Show another draft without a preview.');
+    const empty = page.getByRole('region', { name: 'Dry run', exact: true }).last();
+    await expect(empty.getByText('Unavailable', { exact: true })).toBeVisible();
+    await expect(
+      empty.getByText(/Ask the agent for a preview of the enrollment’s start step/),
+    ).toBeVisible();
+    await expect(empty.getByText(/an admin can test|Show dry-run details/i)).toHaveCount(0);
+  });
+
   test('proposes a checked routine from chat and runs the approved version only on click', async ({
     page,
     retainer,
@@ -400,15 +587,9 @@ test.describe('prepared routines', () => {
       key,
     );
     await retainer.passRoutineCheck(checked.jobId);
-    function answerWith(name: string, input: object, text: string) {
-      retainer.anthropic?.enqueue({
-        blocks: [{ type: 'tool_use', id: `toolu_${name}`, name, input }],
-        stopReason: 'tool_use',
-      });
-      retainer.anthropic?.enqueue({ blocks: [{ type: 'text', text }], stopReason: 'end_turn' });
-    }
     const notice = 'Prepared the routine draft.';
     answerWith(
+      retainer,
       'prepare_build',
       {
         feature: 'routine',
@@ -424,11 +605,7 @@ test.describe('prepared routines', () => {
     );
     await signIn(page, retainer.url, key);
     await page.getByRole('link', { name: 'Chat', exact: true }).click();
-    const send = async (text: string) => {
-      await page.getByRole('textbox', { name: 'Message' }).fill(text);
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
-    };
-    await send('Make a manual company review');
+    await send(page, 'Make a manual company review');
     await expect(page.getByText(notice)).toBeVisible();
     await expect(page.getByText(/No dry run attached/)).toBeVisible();
     await page.reload();
@@ -443,12 +620,13 @@ test.describe('prepared routines', () => {
     const versionId = detail.versions[0].id;
     await retainer.request(`/routines/${routineId}/versions/${versionId}/approve`, {}, key);
     answerWith(
+      retainer,
       'prepare_routine_run',
       { routineId, recordIds: [company.id] },
       'Prepared the run for Acme.',
     );
     await page.goto(`${retainer.url}${chatPath}`);
-    await send('Run the company review on Acme');
+    await send(page, 'Run the company review on Acme');
     const run = page.getByRole('button', { name: 'Run routine', exact: true });
     await expect(run).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Review a company · Version 1' })).toBeVisible();
@@ -533,10 +711,10 @@ test.describe('prepared routines', () => {
       await submitKey(page, retainer.keys.user);
       await expect(page.getByRole('heading', { name: 'Review the chosen company' })).toBeVisible();
       const dryRun = page.getByRole('region', { name: 'Dry run', exact: true });
-      await expect(dryRun.getByText('Still running…')).toBeVisible();
+      await expect(dryRun.getByRole('status').getByText('Running', { exact: true })).toBeVisible();
       await retainer.finishRoutinePreview(preview.previewId);
-      await expect(dryRun.getByText('Done', { exact: true })).toBeVisible();
-      await expect(dryRun.getByText('Still running…')).toHaveCount(0);
+      await expect(dryRun.getByText('Passed', { exact: true })).toBeVisible();
+      await expect(dryRun.getByText('Done', { exact: true })).not.toBeVisible();
       await page.reload();
       await page.getByRole('button', { name: 'Propose', exact: true }).click();
       await expect(page.getByRole('link', { name: 'Review and approve' })).toBeVisible();

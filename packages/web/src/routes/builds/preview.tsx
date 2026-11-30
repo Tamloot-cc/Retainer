@@ -9,11 +9,11 @@ import { Link, useParams } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useDraftPreview } from '../../api/feature-activity.js';
-import { Button, Notice, Page } from '../../ui/index.js';
+import { Button, Muted, Notice, Page } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
-import { RoutineDraftContent } from '../routines/chat-block.js';
+import { ProposalApprovalNote, RoutineDraftContent } from '../routines/chat-block.js';
 import { routinesKey } from '../routines/model.js';
 import { proposalText } from '../routines/routine-draft.js';
 import { ViewBuildPreview } from '../views/chat-block.js';
@@ -157,6 +157,11 @@ export function BuildPreview({
     onError: () => void query.refetch(),
   });
   const data = query.data;
+  const preview = data?.routine?.checked.preview;
+  const pollError =
+    query.error && data?.status === 'pending' && preview?.available && !preview.done
+      ? query.error.message
+      : undefined;
   useDraftPreview(
     data?.feature ?? 'dashboard',
     chatId ? { chatId, draftKey: `${draftId}:0:0` } : undefined,
@@ -183,6 +188,7 @@ export function BuildPreview({
                 Open
               </Link>
             )}
+            {actions.includes('propose') && <ProposalApprovalNote />}
             {actions.map((action) => (
               <Button
                 key={action}
@@ -203,14 +209,21 @@ export function BuildPreview({
         )
       }
     >
-      <h2 id={heading} className="text-sm font-medium">
+      <h2
+        id={heading}
+        className={
+          (data?.feature ?? feature) === 'routine'
+            ? 'text-base font-semibold [overflow-wrap:anywhere]'
+            : 'text-sm font-medium'
+        }
+      >
         {data?.title ?? title ?? 'Draft preview'}
       </h2>
       {!enabled ? (
         <Button size="small" onClick={() => setOpened(true)} aria-describedby={heading}>
           Open preview
         </Button>
-      ) : query.error ? (
+      ) : query.error && !pollError ? (
         <Notice error>{query.error.message}</Notice>
       ) : !data ? (
         <p className="text-sm text-muted-foreground">Loading preview…</p>
@@ -224,7 +237,7 @@ export function BuildPreview({
           {data.status === 'pending' && !canMutate(session) && (
             <Notice>Write access is required to keep this draft.</Notice>
           )}
-          {data.target?.name && (
+          {data.target?.name && data.feature !== 'routine' && (
             <p className="text-xs text-muted-foreground">
               {data.target.name} ·{' '}
               {data.target.visibility &&
@@ -242,17 +255,18 @@ export function BuildPreview({
           {view && openable && <ViewBuildPreview {...view} />}
           {data.routine && (
             <>
-              <p className="text-sm text-muted-foreground">{data.routine.description}</p>
+              {data.target?.name && data.target.name !== data.title && (
+                <Muted small>New version of {data.target.name}</Muted>
+              )}
+              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                {data.routine.description}
+              </p>
               <RoutineDraftContent
                 checked={data.routine.checked}
                 definition={data.routine}
+                pollError={pollError}
                 prepared
               />
-              {actions.includes('propose') && (
-                <p className="text-xs text-muted-foreground">
-                  An admin must approve this proposal before it runs.
-                </p>
-              )}
             </>
           )}
         </>

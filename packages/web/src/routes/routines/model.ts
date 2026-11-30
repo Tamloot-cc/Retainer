@@ -279,6 +279,11 @@ export const VERDICTS = {
   partial: 'The agent that wrote it says this routine does only part of what you described.',
   not_possible: 'The agent that wrote it says this cannot be done yet.',
 } as const;
+/** The chat card's wording: a full verdict goes unsaid. */
+export const SHORT_VERDICTS = {
+  partial: 'Covers part of your request.',
+  not_possible: 'The request can’t be completed yet.',
+} as const;
 
 /** An API error as a sentence; a 403 says who can do it instead. */
 export function errorText(error: unknown, action: string) {

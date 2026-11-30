@@ -1,6 +1,7 @@
 import {
   type EnrollmentInput,
   enrollmentInputSchema,
+  type RoutineDraft,
   type RoutineProblem,
   type RoutineRunView,
   type RoutineVersionView,
@@ -12,15 +13,152 @@ import {
   Badge,
   Button,
   Dialog,
+  Disclosure,
   Empty,
   Loading,
   Muted,
   Notice,
+  RelativeTime,
   Row,
   Stack,
+  type Tone,
 } from '../../ui/index.js';
-import { errorText, failureText, routinesKey, runFinished, runStatus } from './model.js';
+import {
+  callError,
+  errorText,
+  failureText,
+  operationText,
+  routinesKey,
+  runFinished,
+  runStatus,
+  runStatusText,
+} from './model.js';
+import { countText, previewAge } from './routine-draft.js';
 import { Calls, RecordName } from './run.js';
+
+const DAY = 86_400_000;
+
+/** The dry-run outcome and caveats stay visible while the per-record trace is folded away. */
+export function DraftDryRun({
+  draft,
+  pollError,
+  prepared,
+}: {
+  draft: RoutineDraft;
+  pollError?: string | undefined;
+  prepared: boolean;
+}) {
+  const { preview, manifest } = draft;
+  const enrollment = manifest.when.kind === 'enrollment';
+  const runs = preview?.available ? preview.runs : [];
+  const { age, cleared, newest } = previewAge(runs);
+  const available = preview?.available && !cleared;
+  const running = available && !preview.done;
+  const sampled = available && runs.length > 0;
+  const count = countText(draft.count);
+  const failures = new Set<string>();
+  const warnings = new Set<string>();
+  if (available) {
+    for (const run of runs) {
+      if (run.status === 'skipped') {
+        warnings.add(runStatusText(run) ?? 'A sample was skipped.');
+      } else if (runFinished(run.status) && run.status !== 'succeeded') {
+        failures.add(
+          failureText(run) ?? runStatusText(run) ?? `Sample run: ${runStatus(run.status).label}.`,
+        );
+      }
+      for (const call of run.calls) {
+        if (call.state === 'reported' && call.operation === 'tool' && call.code === 'stop') {
+          warnings.add('A sample stopped at a tool call. Later steps were not checked.');
+        }
+        if (call.state === 'failed') {
+          const reason = callError(call) ?? call.code?.replaceAll('_', ' ');
+          warnings.add(`${operationText(call.operation)} failed${reason ? `: ${reason}` : '.'}`);
+        }
+      }
+    }
+  }
+  let outcome: { label: string; tone: Tone } = { label: 'Unavailable', tone: 'neutral' };
+  if (failures.size) outcome = { label: 'Failed', tone: 'error' };
+  else if (pollError) outcome = { label: 'Update failed', tone: 'error' };
+  else if (warnings.size) outcome = { label: 'Warning', tone: 'pending' };
+  else if (running) outcome = { label: 'Running', tone: 'pending' };
+  else if (sampled) outcome = { label: 'Passed', tone: 'success' };
+
+  const missing = cleared
+    ? 'The dry run’s results are no longer kept.'
+    : available
+      ? 'No samples ran.'
+      : preview !== null
+        ? 'The attached dry run is unavailable.'
+        : prepared
+          ? 'No dry run attached.'
+          : 'No stored dry run.';
+  return (
+    <section
+      aria-label="Dry run"
+      className="flex flex-col gap-2 border-t border-border pt-3 [overflow-wrap:anywhere]"
+    >
+      <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="text-sm font-medium">Dry run</h3>
+        <Badge tone={outcome.tone}>{outcome.label}</Badge>
+        {sampled ? (
+          <Muted small>
+            {runs.length} {runs.length === 1 ? 'sample' : 'samples'}
+          </Muted>
+        ) : null}
+        {running && !pollError && (failures.size > 0 || warnings.size > 0) ? (
+          <Muted small>Still running</Muted>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-1">
+        {count ? <Muted small>{count}</Muted> : null}
+        {running || sampled ? (
+          <Muted small>
+            {enrollment ? 'Covers the enrollment’s start step only. ' : ''}
+            Writes and tool calls are reported only.
+            {manifest.uses.model ? ' Model responses can vary between runs.' : ''}
+          </Muted>
+        ) : (
+          <Muted small>
+            {missing}{' '}
+            {enrollment
+              ? 'Ask the agent for a preview of the enrollment’s start step.'
+              : 'An admin can test this version before approving.'}
+          </Muted>
+        )}
+        {available && age > DAY && newest !== undefined ? (
+          <Muted small>
+            Last ran <RelativeTime at={new Date(newest).toISOString()} /> on the data available
+            then.
+          </Muted>
+        ) : null}
+      </div>
+      {pollError ? <Notice error>Couldn’t follow this dry run: {pollError}</Notice> : null}
+      {failures.size ? (
+        <Notice error>
+          {[...failures].map((issue) => (
+            <p key={issue}>{issue}</p>
+          ))}
+        </Notice>
+      ) : null}
+      {warnings.size ? (
+        <Notice warning>
+          {[...warnings].map((issue) => (
+            <p key={issue}>{issue}</p>
+          ))}
+        </Notice>
+      ) : null}
+      {sampled ? (
+        <Disclosure summary="Show dry-run details">
+          <div className="border-t border-border p-3">
+            <DryRunList runs={runs} done={preview.done} />
+          </div>
+        </Disclosure>
+      ) : null}
+    </section>
+  );
+}
 
 /**
  * A dry run of one version (routines spec §5.2, item 5): the code runs on a
@@ -195,7 +333,7 @@ function DryRun({ run }: { run: RoutineRunView }) {
       </Row>
       {failure ? <Notice error>{failure}</Notice> : null}
       {run.status === 'skipped' ? (
-        <Muted small>Its condition did not match this record, so the code did not run.</Muted>
+        <Muted small>{runStatusText(run)}</Muted>
       ) : run.calls.length ? (
         <Calls calls={run.calls} finished={finished} label="Dry run calls" />
       ) : finished ? (
