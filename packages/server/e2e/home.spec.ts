@@ -182,6 +182,40 @@ test('the Home feed and sidebar scroll independently of the document', async ({
   expect(await documentRoot.evaluate((el) => el.scrollTop)).toBe(0);
 });
 
+test('sidebar icons play from the full row and respect reduced motion', async ({
+  page,
+  retainer: r,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await signIn(page, r.url, r.keys.user);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const calendar = nav.getByRole('link', { name: 'Calendar' });
+  const icon = calendar.locator('[data-useanimations] svg');
+  await expect(icon).toBeVisible();
+
+  const frames = () => icon.evaluate((svg) => svg.innerHTML);
+  const restingFrame = await frames();
+  await calendar.getByText('Calendar', { exact: true }).hover();
+  await expect.poll(frames, { intervals: [16] }).not.toBe(restingFrame);
+
+  await page.mouse.move(0, 0);
+  await page.reload();
+  await expect(icon).toBeVisible();
+  const keyboardRestingFrame = await frames();
+  await calendar.focus();
+  await expect.poll(frames, { intervals: [16] }).not.toBe(keyboardRestingFrame);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(icon).toBeVisible();
+  const reducedFrame = await frames();
+  await calendar.getByText('Calendar', { exact: true }).hover();
+  await page.evaluate(
+    'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+  );
+  expect(await frames()).toBe(reducedFrame);
+});
+
 test('pins a record type to the sidebar and restores it after reload', async ({
   page,
   retainer: r,
