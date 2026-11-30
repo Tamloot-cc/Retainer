@@ -8,6 +8,13 @@ include breaking changes.
 
 ### Removed
 
+- **The Last Contact extension.** Its release, its `lastContact` manifest
+  capability, `POST /v1/extensions/:id/runtime/last-contact` and
+  `RetainerClient.reconcileLastContact()` are gone. A manifest that declares
+  `lastContact` no longer validates, and published catalogs skip Last
+  Contact releases. Migration 0179 uninstalls existing Last Contact
+  installations; their date fields stay as ordinary fields that an admin can
+  delete. Migration 0180 drops `assertion_dependencies`, which only it wrote.
 - **`forget`, the hard delete for privacy requests.** `POST /v1/records/:id/forget`,
   the web app's "Erase for privacy…" action and `RetainerClient.forget()`
   are gone, together with the suppression list, event identity tombstones

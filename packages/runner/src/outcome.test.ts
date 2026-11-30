@@ -2,9 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { type Invocation, RetryLater } from '@retainer/extension';
 import { RetainerApiError } from '@retainer/sdk';
 import { describe, expect, it } from 'vitest';
-import { LAST_CONTACT } from './last-contact.js';
 import { apiFetch, settle, transient } from './outcome.js';
-import { execute } from './registry.js';
+import { execute, FIXTURE_INSTALL_ID } from './registry.js';
 
 const live = () => new AbortController().signal;
 const aborted = () => AbortSignal.abort();
@@ -76,8 +75,8 @@ describe('handler outcome classification', () => {
       attempt: 1,
       installationId: randomUUID(),
       releaseDigest: 'a'.repeat(64),
-      functionId: LAST_CONTACT.scan,
-      input: {},
+      functionId: FIXTURE_INSTALL_ID,
+      input: { previousVersion: null },
       apiOrigin: 'https://retainer.test',
       runToken: `rt_run_${status}`,
       deadline: new Date(Date.now() + 60000).toISOString(),

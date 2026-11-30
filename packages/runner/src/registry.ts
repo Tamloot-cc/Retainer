@@ -9,7 +9,6 @@ import { executeGoogleCalendar } from './google-calendar.js';
 import { GOOGLE_CALENDAR_FUNCTION_IDS } from './google-calendar-contract.js';
 import { executeGranola } from './granola.js';
 import { GRANOLA_FUNCTION_IDS } from './granola-contract.js';
-import { executeLastContact, LAST_CONTACT_FUNCTION_IDS } from './last-contact.js';
 import { apiFetch, retryTransient } from './outcome.js';
 import { executeTamloot } from './tamloot.js';
 import { TAMLOOT_FUNCTION_IDS } from './tamloot-contract.js';
@@ -37,8 +36,6 @@ export async function execute(
     return executeGranola(invocation, signal, transport);
   if (ENRICHMENT_FUNCTION_IDS.includes(invocation.functionId))
     return executeEnrichment(invocation, signal, transport);
-  if (LAST_CONTACT_FUNCTION_IDS.includes(invocation.functionId))
-    return executeLastContact(invocation, signal, transport);
   if ([WEBHOOK_SETUP_ID, WEBHOOK_SYNC_ID].includes(invocation.functionId))
     return executeWebhookFixture(invocation, signal, transport);
   if (![FIXTURE_FUNCTION_ID, FIXTURE_INSTALL_ID].includes(invocation.functionId))

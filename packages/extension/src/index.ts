@@ -445,14 +445,6 @@ const manifestSchema = z.strictObject({
   createPeople: z.enum(['never', 'contacted_first', 'everyone']),
   onSourceDelete: sourceDeletePolicies,
   calendar: z.strictObject({ qualify: z.enum(['participants', 'all']) }).optional(),
-  /** Narrow server-computed derivation; only these functions may replace their own derived claims. */
-  lastContact: z
-    .strictObject({
-      functionIds: z.array(uuid).min(1).max(20),
-      events: bindingKeySchema,
-      destinations: z.array(bindingKeySchema).min(1).max(20),
-    })
-    .optional(),
   /** Reviewed, release-pinned ingestion authority; provider code attests only through setup. */
   source: z
     .strictObject({
@@ -985,52 +977,6 @@ function validManifest(value: unknown): ExtensionManifest {
       throw new Error('unsupported_manifest: invalid setting default, choices or consent');
   }
   checkConnections(manifest);
-  if (manifest.lastContact) {
-    const policy = manifest.lastContact;
-    const bindings = manifest.bindings ?? [];
-    if (
-      !bindings.some(
-        (b) => b.key === policy.events && b.class === 'event' && b.access === 'read',
-      ) ||
-      new Set(policy.destinations).size !== policy.destinations.length ||
-      !policy.destinations.every((key) =>
-        bindings.some(
-          (b) =>
-            b.key === key &&
-            b.class === 'entity' &&
-            b.access === 'write' &&
-            b.fields.some(
-              (field) =>
-                field.key === 'lastContact' &&
-                field.owned &&
-                field.types.join() === 'date_time' &&
-                field.create?.isNullable !== false &&
-                field.create?.isUnique !== true,
-            ),
-        ),
-      )
-    )
-      throw new Error(
-        'unsupported_manifest: Last contact requires an event read binding and owned date-time fields.',
-      );
-
-    if (
-      manifest.execution !== 'hosted' ||
-      !manifest.scopes.includes('read') ||
-      !manifest.scopes.includes('write') ||
-      new Set(policy.functionIds).size !== policy.functionIds.length ||
-      policy.functionIds.some(
-        (id) =>
-          !manifest.functions.some(
-            (fn) =>
-              fn.universalId === id && ['job', 'change', 'schedule'].includes(fn.trigger.kind),
-          ),
-      )
-    )
-      throw new Error(
-        'unsupported_manifest: last-contact requires owned nullable date-time fields and pinned runtime functions',
-      );
-  }
   const hookRoutes = new Set<string>();
   for (const hook of manifest.webhooks ?? []) {
     const verifier = manifest.functions.find((fn) => fn.universalId === hook.verifierFunctionId);

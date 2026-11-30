@@ -12,6 +12,9 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { stableJson } from '../stable-json.js';
 import { VERSION } from '../version.js';
 
+/** The removed Last Contact extension. Its installations were uninstalled by migration. */
+export const LAST_CONTACT_REGISTRATION_ID = 'c1e8ba8a-69bb-4b2e-8db3-6ddc6c7b1606';
+
 export type ReviewedRelease = {
   manifest: ExtensionManifest;
   actorCeiling: 'integration' | 'agent';
@@ -204,11 +207,10 @@ export function parseExtensionCatalog(raw?: string): ExtensionCatalog {
           'eventTypeIds' in manifest.source
         )
           return [];
+        // Last Contact was removed; a published snapshot may still list its releases.
         if (
-          'lastContact' in manifest &&
-          manifest.lastContact &&
-          typeof manifest.lastContact === 'object' &&
-          'fields' in manifest.lastContact
+          'lastContact' in manifest ||
+          ('universalId' in manifest && manifest.universalId === LAST_CONTACT_REGISTRATION_ID)
         )
           return [];
       }

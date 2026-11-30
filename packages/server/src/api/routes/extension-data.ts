@@ -5,7 +5,6 @@ import type { AppEnv } from '../../http/response.js';
 import { Sources } from '../../sources/service.js';
 import { calendarProviderRoutes } from './calendars.js';
 import { gmailRuntimeRoutes } from './gmail.js';
-import { lastContactRoutes } from './last-contact.js';
 import { sourceRoutes } from './sources.js';
 
 /**
@@ -15,7 +14,6 @@ import { sourceRoutes } from './sources.js';
  */
 export function extensionDataRoutes(v1: Hono<AppEnv>, sql: Sql, catalog: ExtensionCatalog) {
   calendarProviderRoutes(v1, sql, catalog, '/extensions/calendar');
-  lastContactRoutes(v1, sql, catalog);
   gmailRuntimeRoutes(v1, sql, catalog);
   sourceRoutes(
     v1,

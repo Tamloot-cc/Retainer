@@ -5,7 +5,7 @@ platform; it is not a provider integration. Authorized files and durable byte
 deletion are implemented; see [file storage](files.md). Managed source identities,
 immutable revisions, staged upload ownership and source deletion are implemented
 as platform primitives. Commit-ordered change feeds and durable change triggers are also implemented.
-Verified public webhooks, reviewed reconnect/grant changes and deterministic last-contact are implemented. The Granola adapter and typed sync progress are implemented locally; standalone OAuth remains in development. Do not enable an ingestion adapter before its
+Verified public webhooks and reviewed reconnect/grant changes are implemented. The Granola adapter and typed sync progress are implemented locally; standalone OAuth remains in development. Do not enable an ingestion adapter before its
 source prerequisites are implemented and tested. Hosted infrastructure
 and deployment remain separate work in `retainer-cloud`.
 

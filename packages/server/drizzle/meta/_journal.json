@@ -1254,6 +1254,20 @@
       "when": 1796009534404,
       "tag": "0178_calendars_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1796048174601,
+      "tag": "0179_remove_last_contact",
+      "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1796048231795,
+      "tag": "0180_drop_assertion_dependencies",
+      "breakpoints": true
     }
   ]
 }
