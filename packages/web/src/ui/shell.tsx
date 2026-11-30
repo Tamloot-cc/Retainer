@@ -13,30 +13,39 @@ import {
   Clock,
   ExternalLink,
   FileText,
-  Folder,
-  FolderOpen,
-  House,
-  Inbox,
   Keyboard,
-  LayoutDashboard,
   LogOut,
   type LucideIcon,
   Mail,
-  MessageCircle,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pin,
   Plus,
   Puzzle,
   Search,
   Settings,
-  Shapes,
   UserCog,
   UsersRound,
-  Workflow,
   X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
+import UseAnimations, { type Animation, type EventProps } from 'react-useanimations';
+import calendarAnimation from 'react-useanimations/lib/calendar';
+import databaseAnimation from 'react-useanimations/lib/database';
+import folderAnimation from 'react-useanimations/lib/folder';
+import workflowAnimation from 'react-useanimations/lib/gitBranch';
+import homeAnimation from 'react-useanimations/lib/home';
+import inboxAnimation from 'react-useanimations/lib/inbox';
+import workspaceAnimation from 'react-useanimations/lib/layers';
+import dashboardAnimation from 'react-useanimations/lib/layout';
+import chatAnimation from 'react-useanimations/lib/messageCircle';
+import sidebarAnimation from 'react-useanimations/lib/sidebar';
 import { BrandMark } from './brand.js';
 import { type CategoryColor, objectColor } from './colors.js';
 import { cn, Kbd, NavigationContext } from './core.js';
@@ -431,15 +440,21 @@ function Sidebar({
           </>
         )}
         {onToggle ? (
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-label={toggleLabel}
-            title={`${toggleLabel} (${MODIFIER}\\)`}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
-          >
-            {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-          </button>
+          <SidebarItemIcon
+            icon={sidebarAnimation}
+            render={(icon, events) => (
+              <button
+                {...events}
+                type="button"
+                onClick={onToggle}
+                aria-label={toggleLabel}
+                title={`${toggleLabel} (${MODIFIER}\\)`}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground"
+              >
+                {icon}
+              </button>
+            )}
+          />
         ) : null}
         {headerAction}
       </div>
@@ -467,7 +482,7 @@ function Sidebar({
         </button>
         <NavLink
           to="/"
-          icon={House}
+          icon={homeAnimation}
           label="Home"
           collapsed={collapsed}
           exact
@@ -476,7 +491,7 @@ function Sidebar({
         {agentAvailable ? (
           <NavLink
             to="/chat"
-            icon={MessageCircle}
+            icon={chatAnimation}
             label="Chat"
             collapsed={collapsed}
             onNavigate={onNavigate}
@@ -484,7 +499,7 @@ function Sidebar({
         ) : null}
         <NavLink
           to="/calendar"
-          icon={CalendarDays}
+          icon={calendarAnimation}
           label="Calendar"
           collapsed={collapsed}
           onNavigate={onNavigate}
@@ -492,7 +507,7 @@ function Sidebar({
         {agentAvailable ? (
           <NavLink
             to="/dashboards"
-            icon={LayoutDashboard}
+            icon={dashboardAnimation}
             label="Dashboards"
             collapsed={collapsed}
             onNavigate={onNavigate}
@@ -500,7 +515,7 @@ function Sidebar({
         ) : null}
         <NavLink
           to="/review"
-          icon={Inbox}
+          icon={inboxAnimation}
           label="Review inbox"
           collapsed={collapsed}
           exact
@@ -535,7 +550,7 @@ function Sidebar({
           <NavDisclosure
             key={collapsed ? 'record-panel' : 'record-disclosure'}
             label="Browse records"
-            icon={FolderOpen}
+            icon={folderAnimation}
             collapsed={collapsed}
             separated={!favoriteObjects.length}
             onNavigate={onNavigate}
@@ -560,7 +575,7 @@ function Sidebar({
         <NavDisclosure
           key={collapsed ? 'workspace-panel' : 'workspace-disclosure'}
           label="Workspace"
-          icon={Folder}
+          icon={workspaceAnimation}
           collapsed={collapsed}
           separated
           onNavigate={onNavigate}
@@ -568,10 +583,15 @@ function Sidebar({
           {(navigate) => (
             <>
               {routinesAvailable ? (
-                <NavLink to="/routines" icon={Workflow} label="Routines" onNavigate={navigate} />
+                <NavLink
+                  to="/routines"
+                  icon={workflowAnimation}
+                  label="Routines"
+                  onNavigate={navigate}
+                />
               ) : null}
               <NavLink to="/extensions" icon={Puzzle} label="Extensions" onNavigate={navigate} />
-              <NavLink to="/schema" icon={Shapes} label="Schema" onNavigate={navigate} />
+              <NavLink to="/schema" icon={databaseAnimation} label="Schema" onNavigate={navigate} />
               {viewLevel === 'agent' ? (
                 <NavLink
                   to="/briefing"
@@ -719,14 +739,14 @@ function Sidebar({
 /** The icon rail opens the same links in an anchored panel. */
 function NavDisclosure({
   label,
-  icon: Icon,
+  icon,
   collapsed,
   separated,
   onNavigate,
   children,
 }: {
   label: string;
-  icon: LucideIcon;
+  icon: Animation;
   collapsed: boolean;
   separated?: boolean;
   onNavigate?: () => void;
@@ -735,19 +755,14 @@ function NavDisclosure({
   const id = useId();
   const [open, setOpen] = useState(false);
   const trigger = (
-    <button
-      type="button"
+    <NavDisclosureTrigger
+      icon={icon}
+      label={label}
+      collapsed={collapsed}
       {...(collapsed ? {} : { 'aria-expanded': open, 'aria-controls': id })}
       title={collapsed ? label : undefined}
       onClick={collapsed ? undefined : () => setOpen(!open)}
-      className={cn(navItem(collapsed), 'group text-left', !collapsed && 'w-full')}
-    >
-      <Icon size={16} className="shrink-0" />
-      <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{label}</span>
-      {collapsed ? null : (
-        <ChevronRight size={14} className="shrink-0 group-aria-expanded:rotate-90" />
-      )}
-    </button>
+    />
   );
   return (
     <div className={cn('shrink-0', separated && 'mt-2 border-t border-border pt-2')}>
@@ -788,6 +803,34 @@ function NavDisclosure({
         </>
       )}
     </div>
+  );
+}
+
+/** Passes through the props and ref Radix's `asChild` trigger adds. */
+function NavDisclosureTrigger({
+  icon,
+  label,
+  collapsed,
+  ...props
+}: { icon: Animation; label: string; collapsed: boolean } & ComponentProps<'button'>) {
+  return (
+    <SidebarItemIcon
+      icon={icon}
+      render={(icon, events) => (
+        <button
+          {...events}
+          {...props}
+          type="button"
+          className={cn(navItem(collapsed), 'group text-left', !collapsed && 'w-full')}
+        >
+          {icon}
+          <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{label}</span>
+          {collapsed ? null : (
+            <ChevronRight size={14} className="shrink-0 group-aria-expanded:rotate-90" />
+          )}
+        </button>
+      )}
+    />
   );
 }
 
@@ -911,7 +954,7 @@ function AppLink({ app, collapsed }: { app: ShellApp; collapsed: boolean }) {
 function NavLink({
   to,
   params,
-  icon: Icon,
+  icon,
   color,
   label,
   collapsed = false,
@@ -934,7 +977,7 @@ function NavLink({
     | '/dashboards'
     | '/settings';
   params?: { object: string };
-  icon: LucideIcon;
+  icon: LucideIcon | Animation;
   color?: CategoryColor;
   label: string;
   collapsed?: boolean;
@@ -944,18 +987,50 @@ function NavLink({
   children?: ReactNode;
 }) {
   return (
-    <Link
-      to={to}
-      params={params as never}
-      activeOptions={{ exact, includeSearch: false }}
-      onClick={onNavigate}
-      aria-label={collapsed ? label : undefined}
-      title={collapsed ? label : undefined}
-      className={cn(navItem(collapsed), className)}
-    >
-      <Icon size={16} data-color={color} className={cn('shrink-0', color && 'category-color')} />
-      {collapsed ? null : <span className="truncate">{label}</span>}
-      {children}
-    </Link>
+    <SidebarItemIcon
+      icon={icon}
+      color={color}
+      render={(icon, events) => (
+        <Link
+          {...events}
+          to={to}
+          params={params as never}
+          activeOptions={{ exact, includeSearch: false }}
+          onClick={onNavigate}
+          aria-label={collapsed ? label : undefined}
+          title={collapsed ? label : undefined}
+          className={cn(navItem(collapsed), className)}
+        >
+          {icon}
+          {collapsed ? null : <span className="truncate">{label}</span>}
+          {children}
+        </Link>
+      )}
+    />
+  );
+}
+
+function SidebarItemIcon({
+  icon: Icon,
+  color,
+  render,
+}: {
+  icon: LucideIcon | Animation;
+  color?: CategoryColor;
+  render: (icon: ReactNode, events?: EventProps) => ReactElement;
+}) {
+  const className = cn('shrink-0', color && 'category-color');
+  if (!('animationData' in Icon)) {
+    return render(<Icon size={16} data-color={color} className={className} />);
+  }
+  return (
+    <UseAnimations
+      animation={Icon}
+      size={16}
+      // The animation art has more padding than Lucide within the same 16px slot.
+      className={cn(className, '[&_svg]:scale-125')}
+      style={{ overflow: 'visible' }}
+      render={(events, iconProps) => render(<span {...iconProps} data-color={color} />, events)}
+    />
   );
 }

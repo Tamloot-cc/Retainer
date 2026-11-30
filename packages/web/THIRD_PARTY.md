@@ -75,3 +75,8 @@ their owners.
 - Gmail icon from the [Google Brand Resource Center](https://about.google/brand-resource-center/products-and-services/).
 - Granola favicon from the [Granola website](https://www.granola.ai/favicon/favicon.svg).
 - Tamloot favicon from the Tamloot landing page source.
+
+## react-useanimations — MIT License
+
+The sidebar uses react-useanimations for icon motion. The license is in
+`public/licenses/react-useanimations.txt`.
