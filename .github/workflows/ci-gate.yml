@@ -1,0 +1,40 @@
+name: CI Gate
+
+# Review first, CI second: every PR CI workflow (all but the review bots)
+# skips its jobs until the PR carries the `ci:go` label, so review-bot fix
+# rounds don't pay for CI. Add the label once the bots have gone quiet; the
+# `labeled` event starts the suite.
+#
+# A skipped job reads as passing, so without this check an unlabeled PR would
+# look green having run no tests. It fails until `ci:go` is on, and is skipped
+# (no runner) once it is. Dependabot PRs get the label from dependabot.yml.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  gate:
+    name: CI Gate
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'ci:go') }}
+    runs-on: blacksmith-4vcpu-ubuntu-2604
+    timeout-minutes: 2
+    steps:
+      # The event payload is a snapshot: Dependabot opens a PR and labels it a
+      # second later, so the `opened` run can see no labels and its failure
+      # lands after the `labeled` runs' skips, leaving the PR red. Re-read the
+      # live labels before failing.
+      - name: Require the ci:go label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx 'ci:go'; then
+            echo "ci:go was added after this event fired; passing."
+            exit 0
+          fi
+          echo "::error::Full CI hasn't run. Settle the review bots' findings, then add the 'ci:go' label (gh pr edit $PR --add-label ci:go)."
+          exit 1
