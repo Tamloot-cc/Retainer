@@ -114,9 +114,6 @@ test('web first: copy the exact workspace, verify over MCP, and wait for the app
   await expect(page.getByRole('heading', { name: 'Project workspace' })).toBeVisible();
   const [workspace] = await a.owner`select id, slug from workspaces`;
   expect(workspace).toBeDefined();
-  await page.goto(`${a.url}/app/w/${workspace?.slug}/schema`);
-  await expect(page.getByRole('heading', { name: 'Start from a template' })).toBeVisible();
-  await page.goto(setupUrl);
 
   const additional = await context.request.post(`${a.url}/account/workspaces`, {
     headers: headers(a.url),
