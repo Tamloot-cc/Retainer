@@ -108,6 +108,9 @@ export function CalendarsPage() {
     (item) => item.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID,
   );
   const calendars = calendar.data?.calendars ?? emptyCalendars;
+  const own = calendars.filter((item) => item.owner === member);
+  const ownConnected = own.some((item) => item.connected && !item.needsReconnect);
+  const ownNeedsReconnect = own.some((item) => item.needsReconnect);
   const availableZones = useMemo(
     () => [
       ...new Set(
@@ -280,10 +283,7 @@ export function CalendarsPage() {
             <Notice>Loading calendar…</Notice>
           </div>
         ) : null}
-        {calendar.data &&
-        !calendars.some(
-          (item) => item.owner === member && item.connected && !item.needsReconnect,
-        ) ? (
+        {calendar.data && !ownConnected ? (
           <div className="shrink-0 px-3 py-2 md:px-5">
             <Notice>
               {installed ? (
@@ -292,9 +292,7 @@ export function CalendarsPage() {
                   params={{ id: installed.id }}
                   search={{ tab: 'connections' }}
                 >
-                  {calendars.some((item) => item.owner === member && item.needsReconnect)
-                    ? reconnectText
-                    : connectText}
+                  {ownNeedsReconnect ? reconnectText : connectText}
                 </Link>
               ) : (
                 <Link to="/extensions">{connectText}</Link>

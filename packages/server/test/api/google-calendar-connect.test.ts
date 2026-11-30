@@ -211,7 +211,6 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     const h = await setup(google);
     const cid = await h.connect();
     const runs = await h.drain();
-    // The first sync's child must not reuse the connect job's own dedupe key.
     expect(runs.map((run) => [run.trigger, run.result.status])).toEqual([
       ['connect', 'succeeded'],
       ['job', 'succeeded'],

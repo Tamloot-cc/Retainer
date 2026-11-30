@@ -295,6 +295,7 @@ export function MemberConnectionPanel({
       </div>
       {form ? (
         <ConnectionForm
+          provider={provider}
           installation={installation}
           release={oauthRelease ? keyRequired(release) : release}
           connection={form.connection}
@@ -374,12 +375,14 @@ function ConnectionScan({ connection }: { connection: ExtensionConnection }) {
 }
 
 function ConnectionForm({
+  provider,
   installation,
   release,
   connection,
   onClose,
   onSaved,
 }: {
+  provider: string;
   installation: ExtensionInstallation;
   release: Release;
   connection?: ExtensionConnection;
@@ -420,7 +423,7 @@ function ConnectionForm({
       onClose();
     },
   });
-  const title = `${connection ? 'Reconnect' : 'Connect'} your ${extensionName(installation.registrationId, label(release.manifest.name))} account`;
+  const title = `${connection ? 'Reconnect' : 'Connect'} your ${provider} account`;
   return (
     <ExtensionCard title={title} icon={KeyRound}>
       <form
