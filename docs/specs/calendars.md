@@ -136,6 +136,7 @@ A **calendar** is a column of time that entries occupy. Table `calendars`:
 | `synced_at`                        | The provider's last complete sync                                     |
 | `covered_from`, `covered_to`       | The window covered by the last complete reconciliation, for calendars that sync bounded windows (§5.5) |
 | `state`                            | `syncing` (first sync not done), `active` or `disconnected`            |
+| `sources_revision`, `sources_listed` | The member's source choices (§5.7)                                  |
 
 A member calendar is created when a provider connection is verified. A
 resource calendar is created by a provider for its own resources, such as
@@ -178,6 +179,7 @@ type Response = 'accepted' | 'declined' | 'tentative' | 'needs_action';
 type CalendarCopy = {
   calendar: string;            // a calendar ID the caller owns
   sourceItemId: string;        // the provider's ID for this copy, on this calendar
+  source?: string;             // the source's key (§5.7); omitted for the primary
   updated?: string;            // the provider's last change, when supplied
   // Live entries carry the key, self and entry below.
 } & ({
@@ -316,6 +318,51 @@ close, core withdraws this calendar's copies and busy blocks inside the
 window that were last seen before the scan started. A stale scan cannot
 withdraw an item accepted under a newer ordering token, or advance coverage
 or freshness after a newer scan has completed.
+
+### 5.7 Sources: which of the member's calendars sync
+
+A member's provider account usually holds several calendars: their own,
+a work calendar shared into it, family and subscribed ones. Each is a
+**source** of their member calendar, with a mode the member picks:
+
+| Mode     | Shown as                                | Effect                                                         |
+| -------- | --------------------------------------- | -------------------------------------------------------------- |
+| `import` | Import meetings (implies Block booking) | Copies are handled as in §5.3: meetings with known people become entries, the rest busy time |
+| `busy`   | Block booking times only                | Every copy is stored as `busy_only`: times, no details         |
+| `off`    | Neither box                             | Nothing is stored                                              |
+
+Table `calendar_sources (calendar_id, key, name, is_primary, mode,
+position)`, plus `calendars.sources_revision` and `calendars.sources_listed`.
+`key` is the provider's calendar ID. The primary source is the account's
+own calendar and starts as `import`; every other source starts `off`.
+
+- **The provider lists them.** `PUT /v1/calendar/calendars/:id/sources`
+  with `{ listed, sources: [{ key, name, primary }] }` replaces the list.
+  Known keys keep their mode, new ones start as above, and a source that
+  disappears is removed and its copies withdrawn. `listed: false` means
+  the provider could list only the primary calendar, such as a grant
+  without the list permission; the member is told to reconnect.
+- **The provider reads the choices.** `GET` on the same path returns
+  `{ revision, sources }`. A changed revision tells it to rescan.
+- **The member chooses.** `GET /v1/calendar/sources` returns the caller's
+  own member calendars with their sources. `PUT /v1/calendar/sources/:id`
+  with `{ revision, modes: { [key]: mode } }` saves them, and only the calendar's owner may call it; a stale
+  `revision` is refused with `revision_conflict`. Teammates and admins never
+  see another member's sources.
+- **Core enforces the mode.** A copy names its source in `source`, and a
+  copy without one belongs to the primary source. A copy from an `off` or
+  unknown source is ignored; an `entry` from a `busy` source is stored as
+  `busy_only`. Withdrawals and cancellations are always accepted.
+- **Unticking hides at once.** Saving a source as `off`, or from `import`
+  to `busy`, withdraws its stored copies in the same transaction, as a
+  scan would (§5.6). Ticking it again brings them back at the next scan.
+- **Turning a source on** sets the calendar to `syncing` until the
+  provider's next full scan completes, so no one reads a gap in the new
+  source's busy time as free (§6).
+- **The member's own addresses.** A source whose key is an email counts as
+  the member's address when copies are qualified (§5.3), like `owner_email`.
+- **Writing goes to the primary source.** A provider's scheduling tools act
+  only on primary-source copies (extensions-google-calendar.md §7).
 
 ## 6. Reading the calendar
 
