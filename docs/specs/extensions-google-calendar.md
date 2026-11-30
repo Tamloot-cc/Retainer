@@ -112,8 +112,9 @@ exchanges it, using `GET …/runtime/oauth-client`. Then `connect`:
 Before the member goes to Google, the Connections tab says what is shared:
 "Meetings on your primary calendar with people in this workspace, from the
 last {historyDays} days and the year ahead: title, time, guests, location,
-meeting link and description. Everyone in the workspace and its agents can
-see them. For your other events, only the times you are busy are shared."
+meeting link and description. Workspace members and agents with access to
+the corresponding Retainer entries can see those details. For private
+events and your other events, only the times you are busy are shared."
 
 ### 3.4 Tokens, reconnect and disconnect
 
@@ -138,7 +139,7 @@ see them. For your other events, only the times you are busy are shared."
 The bundle sends core a copy of each event on the member's primary
 calendar in the window, and core decides what it becomes (calendar.md §5.3).
 
-- **A window.** Events that start within the last **Days of calendar
+- **A window.** Events that overlap the last **Days of calendar
   history** (an installation setting, default 90, 0 for none) and the next
   365 days. The past bound is fixed when the member connects, as Gmail's is.
   The future bound rolls forward each day (§6.2). An entry that ages out of
@@ -157,12 +158,16 @@ calendar in the window, and core decides what it becomes (calendar.md §5.3).
   or another conference link, as `conferenceLink`) and the link to open it
   in Google Calendar (`sourceLink`). Attachments, reminders and colours are
   not sent.
-- **Private events** are sent like the rest: the member chose to connect,
-  and core keeps details only when a guest is a known Person (§11,
-  question 1).
+- **Private events.** Google events whose visibility is `private` or
+  `confidential` are always sent as `busy_only`, even with a known guest.
+  Send only the calendar and item IDs, ordering metadata, time and
+  free/busy state. Omit the meeting key, guests, title, description,
+  location and links. Send the same payload when a previously imported
+  event becomes private so core can retract its contribution (§5.3 of the
+  Calendar spec).
 
-A Person or an email added later turns a busy block into an entry at the
-next daily reconciliation (§6.2), within 24 hours.
+A Person or an email added later can turn a non-private busy block into an
+entry at the next daily reconciliation (§6.2), within 24 hours.
 
 ## 5. Into the core calendar
 
@@ -189,12 +194,18 @@ A `schedule` function per connection lists the primary calendar with
 settings Twenty uses. Each page goes to `POST /v1/calendar/copies` as one
 batch of at most 50 copies. The sync token is saved only after the last
 page is accepted, and then the bundle reports the calendar synced
-(calendar.md §5.5). The bundle drops events outside the window; core does
-not need them. A cancelled event is sent with `gone: true`.
+(calendar.md §5.5). Use the Calendar ordering token for the observation
+across all pages and retries. The bundle drops live events outside the
+window. Send applicable removals by item ID even if Google omits dates or
+other fields. An organizer cancellation is sent as `cancel` when the
+connected account is the organizer. Other deleted or missing copies are
+`withdraw`; core can verify organizer authority against the stored copy
+when Google sends only an item ID.
 
 The first sync has no token: it lists the window with `timeMin` and
 `timeMax` and keeps the `nextSyncToken` from its last page. A `410 Gone`
-means the token expired: run a full sync.
+means the token expired: run a full sync. The first full sync and each
+successful reconciliation report the actual covered window to core.
 
 ### 6.2 Reconciliation, daily
 
@@ -228,7 +239,9 @@ Calendar publishes three `member` tools ([extensions-tools.md](extensions-tools.
 §2). Each runs with one member's own connection and acts as them in Google:
 the person chatting, or a routine's account owner (§8). To find a free time,
 the agent reads core's calendar with `get_calendar`, which sees every
-member's busy time (calendar.md §6), not a Google tool.
+member's busy time (calendar.md §6), not a Google tool. If coverage is
+unknown, the agent can schedule at a time explicitly chosen by the person,
+but it cannot claim that the time is free.
 
 | Tool                            | Effect | Does                                                              |
 | ------------------------------- | ------ | ----------------------------------------------------------------- |
@@ -291,7 +304,9 @@ that entry:
 
 Update patches the event; repeating the same patch changes nothing. Cancel
 deletes it with `sendUpdates`; a `404` or `410` on a retry means it is
-already gone, and the call succeeds. Both send the new copy to core.
+already gone, and the call succeeds. Update sends the changed copy to core.
+Cancel sends `cancel` using the stored organizer copy's item ID. Both use
+the ordering token obtained before calling Google.
 
 ## 8. Who can schedule
 
@@ -424,10 +439,10 @@ calendar.md; these test Google's side.
   Disconnect deletes the tokens and calls no revoke endpoint.
 - **What is sent.** A meeting with a known Person becomes an entry with
   location and links, and no object is created; a dentist appointment
-  becomes a busy block; a
-  working location event is not sent. A declined meeting frees the member's
-  time. A recurring meeting gives one copy per occurrence in the window,
-  and a moved occurrence keeps its entry.
+  becomes a busy block; a private meeting with a known Person sends only
+  busy data; a working location event is not sent. A declined meeting frees
+  the member's time. A recurring meeting gives one copy per occurrence in
+  the window, and a moved occurrence keeps its entry.
 - **Sync.** A `410` runs a full sync. A sync token is saved only after all
   its pages are accepted. An occurrence entering the future bound appears
   within a day, and an event deleted in Google is withdrawn by the next
@@ -457,9 +472,7 @@ calendar.md; these test Google's side.
 
 ## 11. Open questions
 
-1. **Skip private events?** Recommendation: no, the member chose to share
-   (basics only).
-2. **More than the primary calendar?** Recommendation: later, with a
+1. **More than the primary calendar?** Recommendation: later, with a
    calendar picker on the connection, when someone asks.
 
 ## 12. Check these first
