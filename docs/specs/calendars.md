@@ -385,8 +385,8 @@ Other reads:
 go through the agent ("move my call with Dana to 4").
 
 - **Day, Week, Month and Agenda** share the selected date. Week is the
-  desktop default and Agenda is the narrow-screen default. Agenda lists
-  the week's meetings by day. The browser's time zone is the default,
+  desktop default and Agenda is the narrow-screen default. Weeks start on
+  Sunday. Agenda lists the week's meetings by day. The browser's time zone is the default,
   with time zones from the selected calendars available for display.
   Today and the current time are marked.
 - **My calendar** by default: my entries and my busy blocks. My personal
