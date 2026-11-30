@@ -208,7 +208,7 @@ function TimedDay({
   }
   const width = 100 / Math.max(lanes.length, 1);
   return (
-    <div className="grid min-w-0 grid-rows-[auto_auto_1fr] border-e border-border">
+    <div className="row-span-3 grid min-w-0 grid-rows-subgrid border-e border-border">
       <h3
         aria-current={day === civil(now) ? 'date' : undefined}
         className={cn(
@@ -439,9 +439,9 @@ export function CalendarsPage() {
               ))}
             </MonthGrid>
           ) : (
-            <section aria-label={heading} className="max-h-[70vh] overflow-auto">
+            <section aria-label={heading} className="max-h-[70dvh] overflow-auto">
               <div
-                className="grid"
+                className="grid grid-rows-[auto_auto_72rem]"
                 style={{
                   gridTemplateColumns: `repeat(${days.length}, minmax(${days.length === 1 ? '0' : '8rem'}, 1fr))`,
                 }}

@@ -9,7 +9,7 @@ import {
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import { expect, test } from './accounts-fixtures.js';
 
-test.use({ withMicrosoft: false, timezoneId: 'UTC' });
+test.use({ withMicrosoft: false, timezoneId: 'UTC', locale: 'en-US' });
 
 test('shows shared meetings, private busy time and stale teammate calendars', async ({
   page,
@@ -91,12 +91,29 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     await sql`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
       values (${workspace.id},${calendar},${entry.id})`;
     if (!item.stale) {
+      for (const title of ['Quarterly planning', 'Office day']) {
+        const allDay = await createRecord(
+          sql,
+          { workspaceId: workspace.id, actor, scopes: ['admin'] },
+          'calendarEntry',
+          { title, allDay: true, timeZone: 'UTC', startsAt: hours(0), endsAt: hours(24) },
+        );
+        await sql`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
+          values (${workspace.id},${calendar},${allDay.id})`;
+      }
       await sql`insert into calendar_busy(workspace_id,calendar_id,source_item_id,starts_at,ends_at)
         values (${workspace.id},${calendar},'private-event',${hours(12)},${hours(13)})`;
     }
   }
   await page.goto(`${accounts.url}/app/w/${workspace.slug}/calendar`);
   await expect(page.getByText('Busy', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Quarterly planning, All day/ })).toBeVisible();
+  const midnightLabels = page.getByText('12 AM', { exact: true });
+  await expect(midnightLabels).toHaveCount(7);
+  const rows = await midnightLabels.evaluateAll((labels) =>
+    labels.map((label) => label.getBoundingClientRect().top),
+  );
+  expect(new Set(rows).size).toBe(1);
   await expect(page.getByRole('button', { name: /Customer kickoff/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Partner review/ })).toHaveCount(0);
   await page.getByLabel('Add teammate calendar').selectOption(guest.userId);
