@@ -14,7 +14,12 @@ import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { validateInput } from '../extension-runtime/queue.js';
-import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
+import {
+  claimIdempotencyKey,
+  hasIdempotentResult,
+  requestHash,
+  storeIdempotentResult,
+} from '../idempotency.js';
 import { matchingRecords } from '../records/query.js';
 import { stopEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import {
@@ -34,6 +39,8 @@ import { hourlyAllowance, queueRun } from './runs.js';
 
 const START = { kind: 'enrollment', reason: 'start' } as const;
 const CAP = 500;
+const startOperation = (caller: Caller) =>
+  `routine.enrollment:${caller.actor.type}:${caller.actor.id}`;
 
 type StartInput = {
   recordIds: string[];
@@ -264,7 +271,7 @@ export class Enrollments {
             : await claimIdempotencyKey(
                 tx,
                 caller,
-                `routine.enrollment:${caller.actor.type}:${caller.actor.id}`,
+                startOperation(caller),
                 key,
                 requestHash({
                   routineId,
@@ -293,6 +300,15 @@ export class Enrollments {
     );
     await this.wake(caller.workspaceId, routineId);
     return result;
+  }
+
+  async startReceipt(caller: Caller, actionId: string) {
+    read(caller);
+    // The retry window can expire while the stored result still proves the card was used.
+    const started = await this.tx(caller, (tx) =>
+      hasIdempotentResult(tx, caller, startOperation(caller), actionId),
+    );
+    return { started };
   }
 
   private async wake(workspace: string, routineId: string) {

@@ -165,6 +165,10 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
     if (!record.success) throw new AppError(400, 'invalid_request', 'record must be an ID');
     return c.json(await routines.enrollments.list(c.get('caller'), { recordId: record.data }));
   });
+  app.get('/enrollments/starts/:id', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await routines.enrollments.startReceipt(c.get('caller'), idParam(c)));
+  });
   app.get('/enrollments/:id', requireScope('read'), async (c) =>
     c.json(await routines.enrollments.get(c.get('caller'), idParam(c))),
   );

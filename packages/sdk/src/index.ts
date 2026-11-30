@@ -1624,6 +1624,13 @@ export class RetainerClient {
       actionId,
     );
   }
+  enrollmentStartReceipt(actionId: string, signal?: AbortSignal) {
+    return this.get<{ started: boolean }>(
+      `/v1/enrollments/starts/${encodeURIComponent(actionId)}`,
+      {},
+      signal,
+    );
+  }
   routineEnrollments(routineId: string, signal?: AbortSignal) {
     return this.get<{ enrollments: EnrollmentView[] }>(
       `/v1/routines/${encodeURIComponent(routineId)}/enrollments`,

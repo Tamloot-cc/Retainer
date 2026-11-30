@@ -51,10 +51,9 @@ export async function claimIdempotencyKey(
     throw new AppError(400, 'invalid_request', 'Idempotency-Key must be 1 to 200 characters');
   }
   const { workspaceId } = claimant;
-  if (claimant.run)
-    operation = `${operation}:extension:${claimant.run.installationId}:${claimant.run.generation}`;
   const personId = claimant.person?.id;
   const personScope = personId ?? NO_PERSON_SCOPE;
+  operation = claimOperation(claimant, operation);
   const privateTo = isPrivate && personId ? personId : null;
   const [claimed] = await tx<{ id: string }[]>`
     insert into idempotency_keys
@@ -80,6 +79,28 @@ export async function claimIdempotencyKey(
     );
   }
   return { kind: 'replay', result: existing.result };
+}
+
+/** Whether the claimant's key for this operation holds a stored result, expired or not. */
+export async function hasIdempotentResult(
+  tx: Tx,
+  claimant: Claimant,
+  operation: string,
+  key: string,
+): Promise<boolean> {
+  const [row] = await tx<{ stored: boolean }[]>`
+    select exists (
+      select 1 from idempotency_keys
+      where workspace_id = ${claimant.workspaceId}
+        and operation = ${claimOperation(claimant, operation)}
+        and person_scope = ${claimant.person?.id ?? NO_PERSON_SCOPE} and key = ${key}
+        and result is not null
+    ) as stored`;
+  return row?.stored === true;
+}
+
+function claimOperation({ run }: Claimant, operation: string) {
+  return run ? `${operation}:extension:${run.installationId}:${run.generation}` : operation;
 }
 
 export async function storeIdempotentResult(tx: Tx, id: string, result: unknown): Promise<void> {
