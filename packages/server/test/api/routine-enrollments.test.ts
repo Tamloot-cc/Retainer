@@ -82,6 +82,7 @@ async function setup() {
     {
       admin: { actor: { type: 'user', id: 'admin', name: 'Ada' }, scopes: ['admin'] },
       agent: { actor: { type: 'agent', id: 'builder' }, scopes: ['read', 'write'] },
+      other: { actor: { type: 'user', id: 'other', name: 'Grace' }, scopes: ['admin'] },
     },
   );
   workspaces.push(workspace);
@@ -259,12 +260,30 @@ it('prepares without writing, validates the reviewed input, and starts an atomic
     });
     expect(invalid.body.error.code).toBe('invalid_input');
     const key = randomUUID();
+    const receipt = `/v1/enrollments/starts/${key}`;
+    expect(await s.app.request(receipt, { key: s.keys.admin })).toMatchObject({
+      status: 200,
+      body: { started: false },
+    });
     const [first, second] = await Promise.all([
       s.start(routineId, [omer], { key, version: versionId }),
       s.start(routineId, [omer], { key, version: versionId }),
     ]);
     expect(first.status, JSON.stringify(first.body)).toBe(202);
     expect(second).toMatchObject({ status: 202, body: first.body });
+    expect(await s.app.request(receipt, { key: s.keys.admin })).toMatchObject({
+      status: 200,
+      body: { started: true },
+    });
+    expect(await s.app.request(receipt, { key: s.keys.other })).toMatchObject({
+      status: 200,
+      body: { started: false },
+    });
+    await db.owner`update idempotency_keys set expires_at=now()-interval '1 hour' where key=${key}`;
+    expect(await s.app.request(receipt, { key: s.keys.admin })).toMatchObject({
+      status: 200,
+      body: { started: true },
+    });
     const duplicate = await s.start(routineId, [dana, omer]);
     expect(duplicate.body).toMatchObject({
       error: { code: 'already_enrolled', details: { recordId: omer } },

@@ -96,9 +96,11 @@ test('starts from the reviewed card, answers in Review, and stops from the routi
   expect(response.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
   expect(await retainer.runRoutines()).toEqual({ executed: 1 });
   await expect(page.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+  const reopened = await page.context().newPage();
+  await reopened.goto(page.url());
+  await expect(reopened.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
+  await expect(reopened.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+  await reopened.close();
 
   await page.goto(`${retainer.url}/app/review`);
   await page.getByRole('button', { name: 'Agent questions (1)', exact: true }).click();

@@ -491,6 +491,7 @@ returns the original run IDs for 24 hours.
 | Route | Access | Result |
 | --- | --- | --- |
 | `POST /v1/routines/:id/enrollments` | `write`, person | Starts one enrollment per record and returns `202 { enrollments: [id, ...] }` |
+| `GET /v1/enrollments/starts/:id` | `read` | Returns `{ started }` for the caller's UUID Start action, using the stored response for its idempotency key |
 | `GET /v1/routines/:id/enrollments` | `read` | Lists a routine's enrollments |
 | `GET /v1/enrollments?record=<id>` | `read` | Lists a record's enrollments |
 | `GET /v1/enrollments/:id` | `read` | Returns one enrollment with its run log |

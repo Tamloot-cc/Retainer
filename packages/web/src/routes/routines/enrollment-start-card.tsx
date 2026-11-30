@@ -1,11 +1,12 @@
 import { RetainerApiError } from '@retainer/sdk';
 import type { PreparedEnrollment } from '@retainer/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { QueryError } from '../state.js';
 import { routinesKey } from './model.js';
 
 export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) {
@@ -13,15 +14,13 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
   const cache = useQueryClient();
   const heading = useId();
   const workspace = session.workspace.id;
-  const receiptKey = `retainer:enrollment:${JSON.stringify([workspace, session.actor.id, action.actionId])}`;
+  const receiptKey = ['enrollment-start', workspace, session.actor.id, action.actionId];
   const deadline = Date.parse(action.expiresAt);
   const [expired, setExpired] = useState(() => deadline <= Date.now());
-  const [started, setStarted] = useState(() => {
-    try {
-      return window.sessionStorage.getItem(receiptKey) === 'started';
-    } catch {
-      return false;
-    }
+  const receipt = useQuery({
+    queryKey: receiptKey,
+    queryFn: ({ signal }) => api.enrollmentStartReceipt(action.actionId, signal),
+    staleTime: 0,
   });
   useEffect(() => {
     const timer = window.setTimeout(() => setExpired(true), Math.max(0, deadline - Date.now()));
@@ -38,18 +37,17 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
         },
         action.actionId,
       ),
-    onSuccess: () => {
-      setStarted(true);
-      try {
-        window.sessionStorage.setItem(receiptKey, 'started');
-      } catch {
-        /* Receipt remains visible. */
-      }
+    onSuccess: async () => {
+      await cache.cancelQueries({ queryKey: receiptKey });
+      cache.setQueryData(receiptKey, { started: true });
       void cache.invalidateQueries({ queryKey: routinesKey(workspace) });
     },
   });
+  const started = start.isSuccess || receipt.data?.started === true;
+  const checking = receipt.isPending || receipt.isFetching;
   const stale = start.error instanceof RetainerApiError && [409, 422].includes(start.error.status);
   const writable = canMutate(session);
+  const ready = !started && !expired && !stale && writable && !checking;
   const labels = new Map(
     action.inputFields.map(({ key, description }) => [key, description ?? key]),
   );
@@ -61,7 +59,7 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
           <Link to="/routines/$id" params={{ id: action.routineId }} hash="enrollments">
             Open
           </Link>
-        ) : !expired && !stale && writable ? (
+        ) : ready && receipt.isSuccess ? (
           <Button
             variant="primary"
             size="small"
@@ -119,6 +117,15 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
       )}
       {!started && (expired || stale) && <Notice>Ask the agent to prepare the start again.</Notice>}
       {!started && !expired && !writable && <Notice>Write access is required to start.</Notice>}
+      {ready && receipt.isError && (
+        <QueryError
+          error={new Error('Couldn’t check whether this enrollment already started.')}
+          retry={() => void receipt.refetch()}
+        />
+      )}
+      {!started && !expired && writable && checking && (
+        <p className="text-sm">Checking enrollment status…</p>
+      )}
       <span role="status" className={started ? 'text-sm' : 'sr-only'}>
         {started ? 'Started' : ''}
       </span>
