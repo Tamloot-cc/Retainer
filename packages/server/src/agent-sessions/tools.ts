@@ -9,7 +9,7 @@ import {
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
-import { calendarOwnerTool, installedTools } from '../extensions/tools.js';
+import { installedTools, memberSendTool } from '../extensions/tools.js';
 
 /** A Retainer tool's result for the model: its output, or an error result that says why. */
 export type RetainerToolResult = ToolAnswer;
@@ -43,7 +43,8 @@ export const extensionToolName = (tool: string) => `${EXTENSION_PREFIX}${tool}`;
  * sorted by name. Every tool the caller could use is pinned, write tools
  * included even for a chat that starts read-only: access is checked when a
  * tool is called, never by removing it, so the tools block never changes.
- * A signed-in member with write access can also pin their Google Calendar send tools.
+ * A signed-in member with write access can also pin the send tools of their own
+ * connected Google Calendar and Gmail.
  */
 export const pinsBuilds = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_build');
@@ -90,7 +91,7 @@ export async function pinnedTools(
         (tool) =>
           tool.status !== 'conflict' &&
           (tool.effect === 'read' ||
-            (writable && calendarOwnerTool(tool) && connected.has(tool.installationId))),
+            (writable && memberSendTool(tool) && connected.has(tool.installationId))),
       )
       .map((tool) => ({ tool, name: extensionToolName(tool.name) }))
       .filter(({ name }) => TOOL_NAME.test(name))

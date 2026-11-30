@@ -1,4 +1,4 @@
-import { defineExtension, type ExtensionManifest } from '@retainer/extension';
+import { defineExtension, type ExtensionManifest, type InputSchema } from '@retainer/extension';
 import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
 
 export const GMAIL = {
@@ -7,13 +7,23 @@ export const GMAIL = {
   disconnect: 'eb6ab2d8-d265-476b-acad-c3b2ca647fcb',
   poll: '49398b30-4c07-4ed5-886d-ba9c689eec6f',
   import: '135361a6-38de-458f-b9a3-7bc5a31e97b5',
+  draft: 'b3f1d0c2-5a7e-4c19-9e64-2d8a7f3c1e01',
+  send: 'b3f1d0c2-5a7e-4c19-9e64-2d8a7f3c1e02',
 } as const;
 export const GMAIL_FUNCTION_IDS: string[] = [
   GMAIL.connect,
   GMAIL.disconnect,
   GMAIL.poll,
   GMAIL.import,
+  GMAIL.draft,
+  GMAIL.send,
 ];
+/** Limits the tool input shares with the server's compose route. */
+export const GMAIL_COMPOSE_LIMITS = {
+  recipients: 50,
+  subject: 500,
+  body: 50_000,
+} as const;
 
 export function gmailManifest(build: {
   version?: string;
@@ -41,11 +51,67 @@ export function gmailManifest(build: {
     },
     secrets: [],
   });
+  const text = (maxLength: number, description?: string): InputSchema => ({
+    type: 'string',
+    maxLength,
+    ...(description ? { description } : {}),
+  });
+  const object = (
+    properties: Record<string, InputSchema>,
+    required: string[] = [],
+  ): InputSchema => ({ type: 'object', additionalProperties: false, properties, required });
+  const recipient = object({
+    person: text(36, 'A Person record ID'),
+    email: text(320, 'An email address'),
+  });
+  recipient.description = 'Give exactly one of person or email.';
+  const recipients = (description: string): InputSchema => ({
+    type: 'array',
+    maxItems: GMAIL_COMPOSE_LIMITS.recipients,
+    items: recipient,
+    description,
+  });
+  const compose = object(
+    {
+      to: recipients('Who the email is to. At least one.'),
+      cc: recipients('Who to copy.'),
+      subject: text(
+        GMAIL_COMPOSE_LIMITS.subject,
+        'The subject. Optional for a reply, which keeps the thread subject.',
+      ),
+      body: text(GMAIL_COMPOSE_LIMITS.body, 'The message as plain text.'),
+      replyTo: text(
+        36,
+        'To reply in a thread: the ID of an email event (a Conversation message) from that thread in your own mailbox.',
+      ),
+    },
+    ['to', 'body'],
+  );
+  const link = text(4096, 'Opens the message in Gmail');
+  const tool = (
+    universalId: string,
+    name: string,
+    title: string,
+    description: string,
+    output: InputSchema,
+  ) => ({
+    ...fn(universalId, name, { kind: 'job' }, {}),
+    trigger: {
+      kind: 'tool',
+      title,
+      connection: 'member',
+      effect: 'send',
+      outputSchema: output,
+    },
+    description,
+    inputSchema: compose,
+  });
   return defineExtension({
     manifestVersion: 1,
     universalId: GMAIL.registration,
     name: 'gmail',
-    description: 'Capture read-only Gmail correspondence with People in Retainer.',
+    description:
+      'Capture Gmail correspondence with People in Retainer, and draft or send email from your own Gmail when you allow it.',
     version: build.version ?? '1.0.0',
     packageDigest: build.packageDigest,
     serverRange: build.serverRange,
@@ -161,6 +227,32 @@ export function gmailManifest(build: {
         {
           sourceItemId: { type: 'string', maxLength: 36 },
         },
+      ),
+      tool(
+        GMAIL.draft,
+        'gmail_create_draft',
+        'Create Gmail draft',
+        "Save an email as a draft in the person's own Gmail, to review and send from Gmail. Nothing is sent. Works only if they allowed drafting and sending when they connected Gmail.",
+        object(
+          {
+            draftId: text(200),
+            messageId: text(200),
+            threadId: text(200),
+            link,
+          },
+          ['draftId', 'messageId', 'threadId', 'link'],
+        ),
+      ),
+      tool(
+        GMAIL.send,
+        'gmail_send_email',
+        'Send Gmail email',
+        "Send an email from the person's own Gmail. Call only when the person asked to send it and the recipients and text are clear; otherwise create a draft. Works only if they allowed drafting and sending when they connected Gmail.",
+        object({ messageId: text(200), threadId: text(200), link }, [
+          'messageId',
+          'threadId',
+          'link',
+        ]),
       ),
     ],
   });

@@ -4,6 +4,11 @@ import { z } from 'zod';
 export const gmailRegistrationId = '4c60fc8e-45f9-49c8-919e-5c05c947a9aa';
 export const nangoOrigin = 'https://api.nango.dev';
 const readOnlyScope = 'https://www.googleapis.com/auth/gmail.readonly';
+/** Drafting and sending, which a member grants only when they opt in. */
+export const gmailComposeScope = 'https://www.googleapis.com/auth/gmail.compose';
+/** The Gmail scopes a connect session requests, comma-separated as Nango expects. */
+export const gmailScopes = (compose: boolean) =>
+  compose ? `${readOnlyScope},${gmailComposeScope}` : readOnlyScope;
 const identityScopes = new Set(['openid', 'https://www.googleapis.com/auth/userinfo.email']);
 export const nangoId = z.string().regex(/^[A-Za-z0-9_-]{1,255}$/);
 
@@ -183,6 +188,7 @@ export async function createNangoGmailConnectSession(
   attempt: ConnectAttempt,
   signal: AbortSignal,
   transport: typeof fetch = fetch,
+  compose = false,
 ) {
   if (!config.apiKey || !nangoId.safeParse(config.integrationId).success)
     throw new GmailProviderError('provider_invalid_request');
@@ -195,7 +201,9 @@ export async function createNangoGmailConnectSession(
     {
       allowed_integrations: [config.integrationId],
       integrations_config_defaults: {
-        [config.integrationId]: { connection_config: { oauth_scopes_override: readOnlyScope } },
+        [config.integrationId]: {
+          connection_config: { oauth_scopes_override: gmailScopes(compose) },
+        },
       },
       tags: nangoGmailAttemptTags(attempt),
     },
@@ -211,11 +219,12 @@ export async function createNangoGmailConnectSession(
 }
 
 /** Check Google's granted scopes and, at enrollment, the pending attempt's owner tags.
+ * The grant must be read-only, plus `gmail.compose` exactly when the member opted in.
  * With no attempt, the caller must supply a connection already bound to its Retainer owner.
  * Use a trusted control key here. The runtime key needs no credential-read scope.
  */
 export async function verifyNangoGmailGrant(
-  connection: NangoGmailConnection & { attempt?: ConnectAttempt },
+  connection: NangoGmailConnection & { attempt?: ConnectAttempt; compose?: boolean },
   signal: AbortSignal,
   transport: typeof fetch = fetch,
 ) {
@@ -241,6 +250,8 @@ export async function verifyNangoGmailGrant(
     throw new GmailProviderError('provider_identity_mismatch');
   const scopes = new Set(grant.credentials.raw?.scope?.split(/\s+/).filter(Boolean));
   if (!scopes.delete(readOnlyScope)) throw new GmailProviderError('provider_scope_missing');
+  if (connection.compose && !scopes.delete(gmailComposeScope))
+    throw new GmailProviderError('provider_scope_missing');
   if ([...scopes].some((scope) => !identityScopes.has(scope)))
     throw new GmailProviderError('provider_scope_excessive');
 }

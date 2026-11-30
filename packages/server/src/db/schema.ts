@@ -2600,6 +2600,49 @@ export const gmailDeliveries = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * One Gmail draft or send that a member's tool call asked for, keyed by the
+ * tool job, so a retried job finishes the same message instead of sending
+ * another (extensions-gmail spec, "Drafting and sending").
+ */
+export const gmailOutbox = pgTable(
+  'gmail_outbox',
+  {
+    workspaceId: workspaceId(),
+    jobId: uuid('job_id').notNull(),
+    installationId: uuid('installation_id').notNull(),
+    connectionId: uuid('connection_id').notNull(),
+    action: text('action').$type<'draft' | 'send'>().notNull(),
+    state: text('state').$type<'drafted' | 'sending' | 'sent'>().notNull(),
+    draftId: text('draft_id').notNull(),
+    providerMessageId: text('provider_message_id').notNull(),
+    providerThreadId: text('provider_thread_id').notNull(),
+    createdAt: timestamptz('created_at').notNull().defaultNow(),
+    updatedAt: timestamptz('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'gmail_outbox_pk', columns: [t.workspaceId, t.jobId] }),
+    foreignKey({
+      name: 'gmail_outbox_connection_fk',
+      columns: [t.workspaceId, t.installationId, t.connectionId],
+      foreignColumns: [
+        extensionConnections.workspaceId,
+        extensionConnections.installationId,
+        extensionConnections.id,
+      ],
+    }).onDelete('cascade'),
+    index('gmail_outbox_connection_idx').on(t.connectionId),
+    check('gmail_outbox_action_ck', sql`${t.action} in ('draft','send')`),
+    check('gmail_outbox_state_ck', sql`${t.state} in ('drafted','sending','sent')`),
+    pgPolicy('gmail_outbox_workspace', {
+      for: 'all',
+      to: 'retainer_app',
+      using: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
+      withCheck: sql`${t.workspaceId}=nullif(current_setting('app.workspace_id',true),'')::uuid`,
+    }),
+  ],
+).enableRLS();
+
 /** An exact Person email added while Gmail is installed, with the history limit at that write. */
 export const gmailContactAdditions = pgTable(
   'gmail_contact_additions',

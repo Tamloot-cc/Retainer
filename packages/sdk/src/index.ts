@@ -225,6 +225,24 @@ export type FeatureBuildReview = {
   };
 };
 
+/** A Gmail recipient: a Person record or an email address. */
+export type GmailRecipient = { person: string } | { email: string };
+export type GmailComposeInput = {
+  action: 'draft' | 'send';
+  to: GmailRecipient[];
+  cc?: GmailRecipient[];
+  subject?: string;
+  body: string;
+  /** An email event in the thread to reply in. */
+  replyTo?: string;
+};
+export type GmailComposeResult = {
+  draftId?: string;
+  messageId: string;
+  threadId: string;
+  link: string;
+};
+
 export class RetainerClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -885,6 +903,17 @@ export class RetainerClient {
       complete,
     });
   }
+  /**
+   * Draft or send an email from the run's member mailbox. Gmail tool runs only;
+   * the server builds the message and keys it to the tool job, so a retry
+   * finishes the same message.
+   */
+  composeGmail(installationId: string, input: GmailComposeInput) {
+    return this.post<GmailComposeResult>(
+      `/v1/extensions/${encodeURIComponent(installationId)}/runtime/gmail/compose`,
+      input,
+    );
+  }
   releaseGmailConnection(installationId: string) {
     return this.post<{ released: true }>(
       `/v1/extensions/${encodeURIComponent(installationId)}/runtime/gmail/release`,
@@ -1043,7 +1072,8 @@ export class RetainerClient {
       signal,
     );
   }
-  authorizeGmail(id: string, historyDays: number) {
+  /** `allowSending` also asks Google for drafting and sending (`gmail.compose`). */
+  authorizeGmail(id: string, historyDays: number, allowSending = false) {
     return this.post<{
       attemptId: string;
       connectLink: string;
@@ -1053,6 +1083,7 @@ export class RetainerClient {
     }>(`/v1/extensions/${encodeURIComponent(id)}/connections/gmail/authorize`, {
       shareGmail: true,
       historyDays,
+      allowSending,
     });
   }
   finishGmailAuthorization(id: string, attemptId: string) {

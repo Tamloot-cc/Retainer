@@ -150,7 +150,10 @@ describe('member connection controls', () => {
     expect(open).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('checkbox', { name: /I agree to share/ }));
-    expect(authorize).toHaveBeenCalledWith('installation', 2);
+    expect(authorize).toHaveBeenCalledWith('installation', 2, false);
+    // Allowing drafting and sending prepares a new Google approval that asks for it.
+    await user.click(screen.getByRole('checkbox', { name: /Allow drafting and sending/ }));
+    expect(authorize).toHaveBeenLastCalledWith('installation', 2, true);
     expect(open).not.toHaveBeenCalled();
     await user.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
     expect(open).toHaveBeenCalledOnce();

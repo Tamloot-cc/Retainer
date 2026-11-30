@@ -219,6 +219,13 @@ export function MemberConnectionPanel({
                 <p className="text-base font-semibold">{own.owner.name}</p>
               ) : null}
               <ConnectionBadges connection={own} />
+              {gmail ? (
+                <Muted>
+                  {own.settings.gmailCompose === true
+                    ? 'Drafting and sending email is allowed.'
+                    : 'Import only. To draft and send email, disconnect and connect again, allowing it.'}
+                </Muted>
+              ) : null}
               <ConnectionScan connection={own} />
               {own.lastError ? (
                 <Notice>
@@ -503,6 +510,7 @@ function GmailAuthorization({
   const id = useId();
   const days = Number(installation.settings.historyDays);
   const [consent, setConsent] = useState(false);
+  const [allowSending, setAllowSending] = useState(false);
   const [mode, setMode] = useState<'ready' | 'authorizing' | 'blocked' | 'failed' | 'done'>(
     'ready',
   );
@@ -510,7 +518,7 @@ function GmailAuthorization({
   const nango = useRef<Nango | null>(null);
   const checkNow = useRef<(() => void) | null>(null);
   const start = useMutation({
-    mutationFn: () => api.authorizeGmail(installation.id, days),
+    mutationFn: (sending: boolean) => api.authorizeGmail(installation.id, days, sending),
     retry: false,
   });
   const session = start.data;
@@ -590,12 +598,12 @@ function GmailAuthorization({
     };
   }, [enabled, installation.id, mode, session]);
 
-  function prepare() {
+  function prepare(sending = allowSending) {
     nango.current?.clear();
     nango.current = null;
     setMode('ready');
     setError('');
-    start.mutate();
+    start.mutate(sending);
   }
 
   async function authorize() {
@@ -650,7 +658,7 @@ function GmailAuthorization({
         </p>
         {error ? <Notice error>{error}</Notice> : null}
         {mode !== 'done' ? (
-          <Button type="button" variant="ghost" onClick={prepare} disabled={!enabled}>
+          <Button type="button" variant="ghost" onClick={() => prepare()} disabled={!enabled}>
             Try again
           </Button>
         ) : null}
@@ -695,6 +703,24 @@ function GmailAuthorization({
         aria-describedby={`${id}-description`}
         label="I agree to share qualifying Gmail messages"
       />
+      <Checkbox
+        name="allowSending"
+        checked={allowSending}
+        disabled={!enabled || start.isPending}
+        onChange={(event) => {
+          const checked = event.target.checked;
+          setAllowSending(checked);
+          // The Google approval asks for exactly what is chosen here.
+          if (consent) prepare(checked);
+        }}
+        aria-describedby={`${id}-sending`}
+        label="Allow drafting and sending email"
+      />
+      <p id={`${id}-sending`} className="text-sm">
+        Lets you and your workspace chat draft and send email from this Gmail account when you ask.
+        Google will also ask to let Retainer manage drafts and send email. To change this later,
+        disconnect and connect again.
+      </p>
       <Button type="submit" disabled={!enabled || !consent || start.isPending}>
         {start.isPending
           ? 'Preparing Gmail…'

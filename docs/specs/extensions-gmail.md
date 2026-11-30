@@ -7,7 +7,8 @@ explicitly in the deployment bundle list.
 
 Capture correspondence with People already in Retainer. When Dana emails about a
 renewal, the email appears on her Person record and an agent can use it as
-context for the next follow-up.
+context for the next follow-up. A member who allows it can also draft and send
+that follow-up from their own Gmail (see "Drafting and sending").
 
 ## Install and connect
 
@@ -29,9 +30,10 @@ and block imports until it is restored.
 Use Nango's managed Gmail OAuth app and its `google-mail` integration. Nango
 holds and refreshes Gmail credentials. Retainer keeps the member connection,
 consent, job fencing, and durable sync state. Use a dedicated environment and
-separate scoped keys for connection management and the read-only Gmail proxy.
+separate scoped keys for connection management and the Gmail proxy.
 Keep both keys server-side. Scheduled jobs call a fixed set of Gmail read
-endpoints through Nango. They never receive raw Google credentials or a
+endpoints through Nango, and the compose route a fixed set of draft and send
+endpoints. They never receive raw Google credentials or a
 project-wide proxy capability.
 
 The Nango integration ID is operator configuration, like the keys: the server
@@ -49,8 +51,9 @@ member and pending connection attempt. Verify the completed Nango connection
 against that attempt, the workspace, the owner, and the configured integration
 before binding its ID. A connection ID supplied by the browser or a job is
 insufficient to authorize a mailbox. Check the actual Google grant at
-activation and whenever it is replaced. Require `gmail.readonly` and reject
-other Gmail permissions. Optional Google identity scopes can establish a
+activation and whenever it is replaced. Require `gmail.readonly`. Also
+require `gmail.compose` when the member allowed drafting and sending, and
+reject it otherwise. Reject every other Gmail permission. Optional Google identity scopes can establish a
 stable account subject for reconnect. Retainer should never log credentials,
 Gmail response bodies, or connect links.
 
@@ -136,6 +139,59 @@ the conversation and remain valid citations. Read message text through
 generic `event_bodies` table (ARCHITECTURE.md 1.3), with the Gmail thread as
 the thread ID; search matches them.
 
+## Drafting and sending
+
+When connecting, a member can tick **Allow drafting and sending email**. The
+connect session then asks Google for `gmail.compose` as well as
+`gmail.readonly`, and the connection records `gmailCompose: true` once the
+grant is verified. The choice is fixed for the connection: to change it, the
+member disconnects and connects again. A read-only connection keeps importing
+and its tools refuse with `gmail_send_not_allowed`.
+
+The release publishes two member tools (`extensions-tools.md`), both with the
+`send` effect because they act outside Retainer:
+
+- `gmail_create_draft` saves a draft in the member's Gmail and sends nothing.
+  It returns the draft ID, its message and thread IDs and a Gmail link.
+- `gmail_send_email` sends. It returns the sent message and thread IDs and a
+  Gmail link.
+
+Both take `to` (required) and `cc`, each up to 50 recipients given as a Person
+record ID or an email address, an optional `subject` (up to 500 characters,
+one line), a plain-text `body` (up to 50,000 characters) and an optional
+`replyTo`. A Person recipient uses the primary address of the approved email
+field, or else of a unique email field, and is refused with
+`person_without_email` when it has none. `replyTo` is the ID of an email
+event: the reply goes into the newest message of that Conversation that the
+member's own mailbox holds, with Gmail's thread ID, `In-Reply-To`,
+`References` and, unless a subject is given, the thread's subject with one
+"Re:". A Conversation imported only from another member's mailbox is refused
+with `gmail_thread_not_in_mailbox`. No attachments, HTML or BCC.
+
+The tool code never holds Gmail credentials. It calls
+`POST /v1/extensions/:id/runtime/gmail/compose` with its run credential, and
+the server builds the message and calls Gmail through the Nango proxy key.
+Only the release's `send` tool functions on a live member connection may call
+it. The server writes the MIME itself: addresses are validated, the subject
+cannot contain a line break and reply IDs must be well-formed message IDs, so
+no input can add a header. Gmail fills in From and Message-ID.
+
+Each call is recorded in `gmail_outbox`, keyed by its tool job. Creating the
+draft comes first and is recorded with the job, so a worker that takes over
+the job after a lost lease reuses that draft. Sending sends the recorded
+draft, and Gmail removes a draft as it sends it, so a second send of the same
+draft finds nothing instead of sending a second copy. When the recorded draft
+is gone at send time the call fails with `gmail_send_unconfirmed`: it was
+already sent or the member deleted it. Two workers racing to create the
+first draft can leave one unsent extra draft, never a second email. Messages
+sent this way come back through ordinary sync when a recipient is a Person.
+
+A signed-in member with write access can call both tools from the workspace
+chat, which pins them only for a member who has an active connection. The
+chat is told to send only when asked and the recipients and text are clear,
+and to draft otherwise. Routines follow the member-tool rules of
+`extensions-tools.md`. MCP clients do not get extension tools yet.
+
 ## Sync and disconnect
 
 Take a mailbox history baseline before the initial bounded scan. Checkpoint
@@ -194,12 +250,13 @@ grant, disconnect in Retainer and start a new authorization.
 
 ## Hosted release gate
 
-Google classifies `gmail.readonly` as restricted. Nango documents that its
+Google classifies `gmail.readonly` and `gmail.compose` as restricted. Nango documents that its
 managed Gmail app is verified for production. Before enabling real imports,
 confirm whether the approved integration covers Retainer's automatic
 CRM capture, retention after disconnect, workspace sharing and access by
 external agents and their model providers. Confirm what consent and access
-controls are required for specific messages. Revise that product scope if
+controls are required for specific messages, and that the approved
+integration includes `gmail.compose` for drafting and sending. Revise that product scope if
 approval requires it. General workspace consent alone does not establish
 compliance with Google's Limited Use policy.
 
@@ -210,6 +267,6 @@ compliance with Google's Limited Use policy.
 
 ## Deferred
 
-Attachment import, sending, Gmail push notifications, label selection,
+Attachment import, attachments and HTML in sent email, Gmail push notifications, label selection,
 per-thread exclusions, domain rules, and finer sharing permissions beyond
 those required for release.
