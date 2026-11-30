@@ -79,6 +79,8 @@ export function startAccountsApp(
     fileStorage?: FileStorage;
     /** Turns the workspace agent's routes on (agent spec §6.1). */
     agent?: AppDeps['agent'];
+    routines?: AppDeps['routines'];
+    runTokens?: AppDeps['runTokens'];
   } = {},
 ): AccountsTestApp {
   const config = loadConfig({
@@ -137,6 +139,8 @@ export function startAccountsApp(
     ...(options.extensionCatalog ? { extensionCatalog: options.extensionCatalog } : {}),
     ...(options.fileStorage ? { fileStorage: options.fileStorage } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
+    ...(options.routines ? { routines: options.routines } : {}),
+    ...(options.runTokens ? { runTokens: options.runTokens } : {}),
   });
 
   /** Better Auth's sign-in, as a page starts it. */

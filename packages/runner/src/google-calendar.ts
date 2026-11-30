@@ -46,6 +46,7 @@ const stateSchema = z.object({
   timeZone: z.string().default('UTC'),
   covered: windowSchema.optional(),
   syncToken: z.string().optional(),
+  reconcileRequested: z.boolean().optional(),
   pending: z
     .object({
       token: z.number().int().positive(),
@@ -267,18 +268,19 @@ async function sync(
   if (!saved) throw new CalendarProviderError('provider_unauthorized');
   const state = stateSchema.parse(saved.value);
   let revision = saved.revision;
-  const checkpoint = async (continuation = false) => {
+  const checkpoint = async (continuationToken?: number) => {
     const result = await sdk.extensionCheckpoint(id, {
       kv: { key: STATE_KEY, expectedRevision: revision, value: state },
-      children: continuation
-        ? [
-            {
-              functionId: GOOGLE_CALENDAR.continue,
-              input: {},
-              dedupeKey: `continue:${state.pending?.token}:${digest(state.pending?.page ?? '')}`,
-            },
-          ]
-        : [],
+      children:
+        continuationToken !== undefined
+          ? [
+              {
+                functionId: GOOGLE_CALENDAR.continue,
+                input: {},
+                dedupeKey: `continue:${continuationToken}:${digest(state.pending?.page ?? '')}`,
+              },
+            ]
+          : [],
     });
     if (result.revision !== undefined) revision = result.revision;
   };
@@ -296,9 +298,11 @@ async function sync(
     await checkpoint();
     return state.pending;
   };
-  let pending =
-    state.pending ??
-    (await begin(invocation.functionId === GOOGLE_CALENDAR.reconcile || !state.syncToken));
+  if (invocation.functionId === GOOGLE_CALENDAR.reconcile) {
+    state.reconcileRequested = true;
+    if (state.pending) await checkpoint();
+  }
+  let pending = state.pending ?? (await begin(!!state.reconcileRequested || !state.syncToken));
   for (let pages = 0; pages < 15; pages++) {
     const url = new URL(eventsUrl);
     url.searchParams.set('singleEvents', 'true');
@@ -337,11 +341,13 @@ async function sync(
     state.syncToken = page.nextSyncToken;
     state.covered = pending.window;
     delete state.pending;
-    await checkpoint();
-    return;
+    if (pending.full) delete state.reconcileRequested;
+    await checkpoint(state.reconcileRequested && pages === 14 ? pending.token : undefined);
+    if (!state.reconcileRequested || pages === 14) return;
+    pending = await begin(true);
   }
   if (!pending.page) throw new RetryLater({ code: 'provider_unavailable' });
-  await checkpoint(true);
+  await checkpoint(pending.token);
 }
 
 export async function executeGoogleCalendar(

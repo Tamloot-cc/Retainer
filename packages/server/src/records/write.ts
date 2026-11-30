@@ -804,6 +804,7 @@ export async function markDeleted(
   tx: Tx,
   context: WriteContext,
   ids: readonly string[],
+  options: { suppressCalendar?: boolean } = {},
 ): Promise<string[]> {
   if (ids.length === 0) return [];
   for (const id of ids) await context.changes?.capture(tx, id);
@@ -813,7 +814,7 @@ export async function markDeleted(
     where id = any(${[...ids]}::uuid[]) and deleted_at is null
     returning id`;
   const sorted = deleted.map((r) => r.id).sort();
-  if (sorted.length)
+  if (sorted.length && options.suppressCalendar !== false)
     await tx`update calendar_meetings set suppressed=true where record_id=any(${sorted}::uuid[])`;
   await stopDeletedEnrollments(tx, sorted);
   await pruneHiddenViewGroups(tx, context.workspaceId, sorted, context.actor);

@@ -27,10 +27,12 @@ import {
 import { findLiveRecord } from '../records/read.js';
 import { withRead, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
+import { sameValue } from '../records/winner.js';
 import {
   insertRecord,
   type LockedRecord,
   lockRecord,
+  markDeleted,
   type WriteContext,
   writeFields,
 } from '../records/write.js';
@@ -135,13 +137,12 @@ export async function projectMeeting(
     : [];
   if (!winner && privateChange && meeting?.record_id && !meeting.private) {
     const record = current ?? (await lockRecord(tx, workspace, meeting.record_id));
-    await context.changes?.capture(tx, record.id);
-    // Strip payload from every assertion and projection while preserving comments and about links.
+    await markDeleted(tx, context, [record.id], { suppressCalendar: false });
+    // Strip provider payload while preserving comments and about links.
     await tx`delete from event_links where event_id=${record.id} and link='participant'`;
     await tx`delete from field_assertions where record_id=${record.id}`;
     await tx`delete from calendar_entries where record_id=${record.id}`;
-    await tx`update records set data='{}',label=null,search=''::tsvector,deleted_at=coalesce(deleted_at,clock_timestamp()),
-      updated_at=clock_timestamp(),updated_by=${tx.json(context.actor)} where id=${record.id}`;
+    await tx`update records set data='{}',label=null,search=''::tsvector where id=${record.id}`;
     await tx`update calendar_meetings set private=true where workspace_id=${workspace} and key=${key}`;
     return;
   }
@@ -211,16 +212,12 @@ export async function projectMeeting(
       status: cancelled ? 'cancelled' : entry.status,
     };
   }
-  const values = Object.fromEntries(
-    Object.entries(fields).filter(
-      ([name, value]) => JSON.stringify(record.data[name]) !== JSON.stringify(value),
-    ),
-  );
-  if (Object.keys(values).length) {
-    await writeFields(tx, writer, object, record, prepareValues(object, values, 'update'), {
-      calendarProjection: true,
-    });
+  const writes = prepareValues(object, fields, 'update');
+  for (const [field, value] of writes) {
+    if (sameValue(record.data[field.key] ?? null, value)) writes.delete(field);
   }
+  if (writes.size)
+    await writeFields(tx, writer, object, record, writes, { calendarProjection: true });
   if (winner) await replaceParticipants(tx, writer, record.id, eligible);
   await tx`delete from calendar_entry_calendars where record_id=${record.id}`;
   if (!cancelled) {
@@ -341,7 +338,8 @@ export class CalendarProvider {
         on conflict (workspace_id,installation_id,resource_key) do update set
           name=excluded.name,time_zone=excluded.time_zone,record_id=excluded.record_id,sync_interval=excluded.sync_interval,
           state=case when excluded.sync_interval is null then 'active'
-            when calendars.sync_interval is null then 'syncing' else calendars.state end returning id`;
+            when calendars.sync_interval is null or calendars.state='disconnected' then 'syncing'
+            else calendars.state end returning id`;
       return { id: calendar?.id, generation: grant.generation };
     });
   }

@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
+import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { queueRun } from '../../src/routines/runs.js';
@@ -16,9 +17,11 @@ import {
   setWorkspaceMember,
 } from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
-import { startAccountsApp } from '../helpers/accounts.js';
+import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
+import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
+import { testRunTokens } from '../helpers/model.js';
 
 const db = useTestDatabase();
 
@@ -60,6 +63,8 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     scopes: ['admin'],
   };
   const inputSchema = { type: 'object', additionalProperties: false } as const;
+  const syncId = randomUUID();
+  const toolId = randomUUID();
   const manifest = extensionFixture({
     name: 'google-calendar',
     universalId: GOOGLE_CALENDAR_REGISTRATION_ID,
@@ -67,6 +72,15 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     connection: 'member',
     scopes: ['read', 'write'],
     functions: [
+      {
+        universalId: syncId,
+        name: 'sync',
+        description: 'Sync a calendar.',
+        handlerDigest: 'b'.repeat(64),
+        trigger: { kind: 'job' },
+        timeoutSeconds: 120,
+        inputSchema,
+      },
       {
         universalId: randomUUID(),
         name: 'connect',
@@ -77,7 +91,7 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
         inputSchema,
       },
       {
-        universalId: randomUUID(),
+        universalId: toolId,
         name: 'google_calendar_create_event',
         description: 'Send a meeting invitation.',
         handlerDigest: 'b'.repeat(64),
@@ -96,7 +110,7 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },
   ]);
-  const config = { catalog: catalog.runtime, modelAvailable: false };
+  const config = { catalog: catalog.runtime, modelAvailable: false, agentAvailable: true };
   const installation = randomUUID();
   const account = randomUUID();
   const connection = randomUUID();
@@ -111,6 +125,39 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
   await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,source_account_id)
     values (${connection},${workspace.id},${installation},${db.owner.json(creator.actor)},${author.userId},'active',${account})`;
   const sql = db.connect({ role: RUNTIME_ROLE });
+  // Exercise the queue lock with competing workers. The selected winner can
+  // finish before the other job claims, regardless of which worker got there first.
+  const queue = new ExtensionQueue(sql, catalog.runtime);
+  const sync = randomUUID();
+  await db.owner`insert into extension_jobs(id,workspace_id,installation_id,connection_id,
+    connection_generation,generation,release_digest,function_id,input,input_hash,dedupe_key,cause,trigger_kind)
+    values (${sync},${workspace.id},${installation},${connection},1,1,${release.digest},
+      ${syncId},'{}','calendar-sync-fixture','calendar-sync-fixture','[]','job')`;
+  const tool = await inWorkspace(sql, workspace.id, (tx) =>
+    queue.enqueueTool(tx, workspace.id, {
+      installationId: installation,
+      connectionId: connection,
+      functionId: toolId,
+      input: {},
+      dedupeKey: 'calendar-tool-fixture',
+      cause: [],
+      depth: 0,
+      expiresAt: new Date(Date.now() + 60_000),
+      callerUserId: author.userId,
+    }),
+  );
+  const leases = await Promise.all([
+    queue.claim(workspace.id, sync, 'sync-worker'),
+    queue.claim(workspace.id, tool, 'tool-worker'),
+  ]);
+  expect(leases.filter(Boolean)).toHaveLength(1);
+  const first = leases[0] ?? leases[1];
+  if (!first) throw new Error('missing Calendar job lease');
+  await queue.complete(first, { status: 'succeeded', output: {} });
+  const second = await queue.claim(workspace.id, leases[0] ? tool : sync, 'next-worker');
+  expect(second).not.toBeNull();
+  if (second) await queue.complete(second, { status: 'succeeded', output: {} });
+
   const routines = new Routines(sql, config);
   const checked = await routines.validate(creator, {
     manifest: {
@@ -133,7 +180,54 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
   await expect(
     routines.propose(admin, { ...input, accountOwner: author.userId }),
   ).rejects.toMatchObject({ code: 'account_owner_consent' });
-  const proposal = await routines.propose(creator, input);
+  const { tokens } = await testRunTokens();
+  const chatApp = startAccountsApp(db, {
+    extensionCatalog: catalog,
+    runTokens: tokens,
+    routines: { available: true, modelAvailable: false },
+    agent: {
+      runtimeSecret: RUNTIME_SECRET,
+      readStoreUrl: db.url,
+      upstream: 'http://agent.invalid',
+    },
+  });
+  const browser = { cookie: author.cookie, workspace: workspace.id };
+  const chat = await chatApp.v1('/v1/agent/chats', {
+    ...browser,
+    method: 'POST',
+    body: { client: 'web' },
+  });
+  expect(chat.status, await chat.clone().text()).toBe(201);
+  const { id: chatId } = await chat.json();
+  const token = await chatApp.v1(`/v1/agent/chats/${chatId}/token`, {
+    ...browser,
+    method: 'POST',
+  });
+  expect(token.status, await token.clone().text()).toBe(200);
+  const { token: streamToken } = await token.json();
+  const request = (path: string, key: string, body: object) =>
+    chatApp.api.request(`${ORIGIN}/v1/agent/runtime/sessions/${chatId}/${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const claimed = await request('claim', RUNTIME_SECRET, { streamToken });
+  expect(claimed.status, await claimed.clone().text()).toBe(200);
+  const { turnToken } = await claimed.json();
+  const draft = await request('tools/prepare_build', turnToken, {
+    toolCallId: randomUUID(),
+    input: { feature: 'routine', definition: input },
+  });
+  const draftBody = await draft.json();
+  expect(draftBody).toMatchObject({ ok: true, output: { draftId: expect.any(String) } });
+  const kept = await chatApp.v1(`/v1/builds/${draftBody.output.draftId}/keep`, {
+    ...browser,
+    method: 'POST',
+    body: { action: 'propose' },
+  });
+  expect(kept.status, await kept.clone().text()).toBe(200);
+  const receipt = await kept.json();
+  const proposal = { routineId: receipt.savedId, versionId: receipt.revision };
   await routines.approve(admin, proposal.routineId, proposal.versionId);
   expect((await routines.get(admin, proposal.routineId)).versions[0]).toMatchObject({
     accountOwner: { id: author.userId, name: 'Builder' },

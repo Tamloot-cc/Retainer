@@ -28,18 +28,12 @@ export async function disconnectConnection(
   await tx`update extension_connections set generation=generation+1,state='disconnected',disconnected_at=clock_timestamp(),last_error=null where id=${id}`;
   const calendars = await tx<{ id: string }[]>`update calendars set state='disconnected'
     where connection_id=${id} returning id`;
-  if (calendars.length) {
-    const ids = calendars.map((calendar) => calendar.id);
-    const copies = await tx<{ meeting_key: string }[]>`
-      select distinct meeting_key from calendar_copies where calendar_id=any(${ids}::uuid[])
-        and state='live' and meeting_key is not null`;
-    const keys = copies.map((copy) => copy.meeting_key);
-    await lockCalendarMeetings(tx, workspace, keys);
-    await tx`update calendar_copies set state='frozen' where calendar_id=any(${ids}::uuid[]) and state='live'`;
-    await tx`delete from calendar_busy where calendar_id=any(${ids}::uuid[])`;
-    await tx`delete from calendar_entry_calendars where calendar_id=any(${ids}::uuid[])`;
-    await onFrozen?.(keys);
-  }
+  const keys = await freezeCalendarCopies(
+    tx,
+    workspace,
+    calendars.map(({ id }) => id),
+  );
+  await onFrozen?.(keys);
   await tx`select retainer_retire_member_secrets(${connection.installation_id}::uuid,${id}::uuid)`;
   if (connection.disconnect_function_id) {
     const fn = connection.disconnect_function_id,
@@ -51,6 +45,19 @@ export async function disconnectConnection(
         ${connection.release_digest},${fn},'{}',${requestHash({ functionId: fn, input, cause })},${`disconnect:${id}:${connection.generation + 1}`},'[]','disconnect','{}')`;
   }
   return true;
+}
+
+export async function freezeCalendarCopies(tx: Tx, workspace: string, ids: string[]) {
+  if (!ids.length) return [];
+  const copies = await tx<{ meeting_key: string }[]>`
+    select distinct meeting_key from calendar_copies where calendar_id=any(${ids}::uuid[])
+      and state='live' and meeting_key is not null`;
+  const keys = copies.map((copy) => copy.meeting_key);
+  await lockCalendarMeetings(tx, workspace, keys);
+  await tx`update calendar_copies set state='frozen' where calendar_id=any(${ids}::uuid[]) and state='live'`;
+  await tx`delete from calendar_busy where calendar_id=any(${ids}::uuid[])`;
+  await tx`delete from calendar_entry_calendars where calendar_id=any(${ids}::uuid[])`;
+  return keys;
 }
 
 export async function disconnectMemberConnections(

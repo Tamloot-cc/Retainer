@@ -37,17 +37,17 @@ export function CalendarHeader({
           aria-label={`Previous ${period}`}
           onClick={onPrevious}
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={16} className="rtl:rotate-180" />
         </Button>
         <Button variant="ghost" size="small" onClick={onToday}>
           Today
         </Button>
         <Button variant="ghost" size="iconSmall" aria-label={`Next ${period}`} onClick={onNext}>
-          <ChevronRight size={16} />
+          <ChevronRight size={16} className="rtl:rotate-180" />
         </Button>
       </div>
       {children ? (
-        <div className="ml-auto flex min-w-0 items-center gap-2 truncate text-xs text-muted-foreground">
+        <div className="ms-auto flex min-w-0 items-center gap-2 truncate text-xs text-muted-foreground">
           {children}
         </div>
       ) : null}

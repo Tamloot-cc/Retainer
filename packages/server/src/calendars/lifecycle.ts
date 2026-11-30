@@ -3,6 +3,7 @@ import type { Tx } from '../db/tx.js';
 import {
   disconnectConnection as disconnect,
   disconnectMemberConnections as disconnectMember,
+  freezeCalendarCopies,
 } from '../extension-runtime/connections.js';
 import { getSchema } from '../schema/compiled.js';
 import { projectMeeting } from './provider.js';
@@ -24,4 +25,16 @@ export function disconnectConnection(tx: Tx, workspace: string, id: string) {
 
 export function disconnectMemberConnections(tx: Tx, workspace: string, owner: string) {
   return disconnectMember(tx, workspace, owner, reproject(tx, workspace, calendarService));
+}
+
+export async function disconnectResourceCalendars(tx: Tx, workspace: string, installation: string) {
+  const calendars = await tx<{ id: string }[]>`update calendars set state='disconnected'
+    where workspace_id=${workspace} and installation_id=${installation}
+      and kind='resource' and state<>'disconnected' returning id`;
+  const keys = await freezeCalendarCopies(
+    tx,
+    workspace,
+    calendars.map(({ id }) => id),
+  );
+  await reproject(tx, workspace, calendarService)(keys);
 }

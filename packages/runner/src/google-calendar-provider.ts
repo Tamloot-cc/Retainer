@@ -71,6 +71,9 @@ const person = z.object({
   self: z.boolean().optional(),
   resource: z.boolean().optional(),
   responseStatus: z.string().optional(),
+  optional: z.boolean().optional(),
+  comment: z.string().optional(),
+  additionalGuests: z.number().int().nonnegative().optional(),
 });
 const time = z.object({
   date: z.iso.date().optional(),

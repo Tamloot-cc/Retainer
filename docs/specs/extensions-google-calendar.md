@@ -1,6 +1,6 @@
 # Google Calendar extension
 
-Status: implemented on the Calendars branch. The first provider of the
+Status: implemented. The first provider of the
 core [calendar](calendars.md). Extends [extensions.md](extensions.md).
 Connects through the OAuth member connections built for Tamloot
 ([extensions-tamloot-connect.md](extensions-tamloot-connect.md) §4), and
@@ -194,7 +194,9 @@ A `schedule` function per connection lists the primary calendar with
 settings Twenty uses. Each page goes to `POST /v1/calendar/copies` as one
 batch of at most 50 copies. The sync token is saved only after the last
 page is accepted, and then the bundle reports the calendar synced
-(calendars.md §5.5). Use the Calendar ordering token for the observation
+(calendars.md §5.5). A member connection runs one Calendar job at a time,
+including scheduling tools, so a poll cannot overtake a mutation. Use the
+Calendar ordering token for the observation
 across all pages and retries. The bundle drops live events outside the
 window. Send applicable removals by item ID even if Google omits dates or
 other fields. An organizer cancellation is sent as `cancel` when the

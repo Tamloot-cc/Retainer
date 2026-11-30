@@ -16,6 +16,7 @@ let app: TestApp;
 let admin: string;
 let provider: string;
 let workspaceId: string;
+let installationId: string;
 const span = { from: '2030-02-01T00:00:00Z', to: '2030-03-01T00:00:00Z' };
 const time = { startsAt: '2030-02-14T12:00:00Z', endsAt: '2030-02-14T13:00:00Z' };
 
@@ -40,6 +41,7 @@ beforeAll(async () => {
     body: { ...input, planDigest: preview.body.planDigest },
   });
   expect(result.status, JSON.stringify(result.body)).toBe(201);
+  installationId = result.body.id;
   const issued = await app.request(`/v1/extensions/${result.body.id}/keys`, {
     key: admin,
     body: { expectedGeneration: result.body.generation, scopes: ['read', 'write'] },
@@ -185,6 +187,34 @@ describe('workspace calendars', () => {
     expect(after.calendars[0]).not.toHaveProperty('entries');
   });
 
+  it('does not write more assertions when a later observation has equivalent values', async () => {
+    const room = await resource();
+    const uid = randomUUID();
+    const copy = meeting(room.id, uid, 'Calendar duplicate', '2030-01-02T00:00:00Z');
+    const observed = await send(await observe(room), [copy]);
+    const id = observed.entries[uid];
+    expect(id).toEqual(expect.any(String));
+
+    const snapshot = () =>
+      db.owner`select updated_at::text,
+        (select count(*)::int from field_assertions where record_id=${id}) as assertions
+        from records where id=${id}`;
+    const before = await snapshot();
+    expect(before[0]?.assertions).toBeGreaterThan(0);
+
+    await send(await observe(room), [
+      {
+        ...copy,
+        entry: {
+          ...copy.entry,
+          startsAt: '2030-02-14T14:00:00+02:00',
+          endsAt: '2030-02-14T15:00:00+02:00',
+        },
+      },
+    ]);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it('retracts an explicitly private entry and preserves unknown coverage for incomplete scans', async () => {
     const room = await resource(300);
     const uid = randomUUID();
@@ -216,5 +246,29 @@ describe('workspace calendars', () => {
     const nextScan = await observe(room, true);
     await close(room.id, nextScan);
     expect((await query([room.id])).calendars[0].busy).toEqual([]);
+  });
+
+  it('freezes resource calendar entries and removes busy blocks when the provider is uninstalled', async () => {
+    const room = await resource();
+    const uid = randomUUID();
+    const observed = await send(await observe(room), [
+      meeting(room.id, uid, 'Resource meeting', '2030-01-02T00:00:00Z'),
+      { calendar: room.id, sourceItemId: 'private', change: 'busy_only', ...time, showAs: 'busy' },
+    ]);
+    expect(observed.entries[uid]).toEqual(expect.any(String));
+    const res = await app.request(`/v1/extensions/${installationId}`, {
+      key: admin,
+      method: 'DELETE',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await query([room.id])).toMatchObject({
+      availability: [{ reason: 'not_ready' }],
+      calendars: [{ connected: false, busyBlocks: [], entries: [] }],
+    });
+    const [copy] = await db.owner`select state from calendar_copies
+      where calendar_id=${room.id} and source_item_id=${uid}`;
+    expect(copy?.state).toBe('frozen');
+    const record = await app.request(`/v1/records/${observed.entries[uid]}`, { key: admin });
+    expect(record.body.fields.title).toBe('Resource meeting');
   });
 });

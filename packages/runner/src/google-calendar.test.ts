@@ -159,3 +159,80 @@ it('reuses the event ID after a duplicate create and resolves record guests befo
   expect(eventId).toMatch(/^[0-9a-v]{52}$/);
   expect(called).toEqual(['resolve', 'observe', 'invite', 'read-existing', 'publish']);
 });
+
+it('finishes a resumed incremental sync and still reconciles the full window', async () => {
+  const window = { from: '2030-01-01T00:00:00Z', to: '2031-01-01T00:00:00Z' };
+  const state = {
+    calendar,
+    generation: 1,
+    from: window.from,
+    covered: window,
+    syncToken: 'incremental-sync',
+    pending: { token: 3, window, full: false, page: 'resumed-page' },
+  };
+  const completed: number[] = [];
+  const reads: string[] = [];
+  let revision = 1;
+  let saved: unknown;
+  const transport: typeof fetch = async (raw, init) => {
+    const url = new URL(String(raw));
+    if (url.hostname === 'www.googleapis.com') {
+      if (url.searchParams.has('syncToken')) {
+        expect(url.searchParams.get('pageToken')).toBe('resumed-page');
+        reads.push('incremental');
+        return Response.json({ timeZone: 'UTC', nextSyncToken: 'after-incremental' });
+      }
+      expect(url.searchParams.get('timeMin')).toBe(window.from);
+      expect(url.searchParams.has('pageToken')).toBe(false);
+      reads.push('full');
+      return Response.json({ timeZone: 'UTC', nextSyncToken: 'after-full' });
+    }
+    if (url.pathname.endsWith('/oauthTokens'))
+      return Response.json({
+        value: JSON.stringify({
+          code: 'code',
+          account: 'account',
+          email: 'calendar@example.test',
+          accessToken: 'access',
+          refreshToken: 'refresh',
+          expiresAt: Date.now() + 3600_000,
+        }),
+        revision: 1,
+      });
+    if (url.pathname.endsWith('/google-calendar-sync'))
+      return Response.json({ value: state, revision });
+    if (url.pathname.endsWith('/checkpoint')) {
+      const { kv } = JSON.parse(String(init?.body));
+      expect(kv.expectedRevision).toBe(revision);
+      saved = kv.value;
+      return Response.json({ ids: [], revision: ++revision });
+    }
+    if (url.pathname.endsWith('/scans')) return Response.json({ generation: 1, token: 4 });
+    if (url.pathname.endsWith('/synced')) {
+      completed.push(JSON.parse(String(init?.body)).token);
+      return Response.json({ completed: true });
+    }
+    throw new Error(`unexpected request: ${url.pathname}`);
+  };
+  const result = await executeGoogleCalendar(
+    {
+      protocolVersion: 1,
+      runId: '2e2f7b7f-bcce-4212-a0ce-85cdd33780da',
+      attempt: 1,
+      installationId,
+      releaseDigest: 'b'.repeat(64),
+      functionId: GOOGLE_CALENDAR.reconcile,
+      input: {},
+      apiOrigin: 'https://retainer.test',
+      runToken: 'fixture',
+      deadline: '2030-01-02T12:00:00Z',
+    },
+    new AbortController().signal,
+    transport,
+  );
+  expect(result).toEqual({ status: 'succeeded' });
+  expect(completed).toEqual([3, 4]);
+  expect(reads).toEqual(['incremental', 'full']);
+  expect(saved).toMatchObject({ syncToken: 'after-full' });
+  expect(saved).not.toHaveProperty('reconcileRequested');
+});

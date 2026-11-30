@@ -334,6 +334,20 @@ Members of a self-hosted server connect Tamloot with an API key: Connect with
 Tamloot needs an OAuth client registered with Tamloot, which only the hosted
 service has (`RETAINER_EXTENSION_OAUTH_CLIENTS`).
 
+To enable Google Calendar in the optional extension runtime, include its
+`google-calendar` bundle in the catalog and executable configuration. Create a
+Google OAuth web client with the `openid`, `email` and
+`https://www.googleapis.com/auth/calendar.events` scopes. Register
+`<RETAINER_PUBLIC_ORIGIN>/app/connect/callback` as a redirect URI and set
+`RETAINER_EXTENSION_OAUTH_CLIENTS` using the
+[Calendar client configuration](specs/extensions-google-calendar.md#31-the-oauth-client).
+Keep the client secret in your deployment environment. Workspace members can
+connect after an admin activates the extension.
+
+Before upgrading a workspace that already uses `calendarEntry` or
+`calendarEntries` for a custom object, rename that object in its Schema
+settings so the upgrade can add the built-in type.
+
 Optional [private file storage](files.md) uses a dedicated byte service and volume
 through `docker/compose.files.yml`, with signed transfers and durable deletion.
 

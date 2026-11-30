@@ -1,6 +1,6 @@
 # Calendars
 
-Status: implemented on the Calendars branch. See `ARCHITECTURE.md` §1.1, §1.3 and §6 and `FRONTEND.md`. Its first
+Status: implemented. See `ARCHITECTURE.md` §1.1, §1.3 and §6 and `FRONTEND.md`. Its first
 provider is the [Google Calendar extension](extensions-google-calendar.md).
 Booking ([booking-extension.md](booking-extension.md)) adopts it later.
 Prior art: Macro's calendar (`crates/calendar_events`,

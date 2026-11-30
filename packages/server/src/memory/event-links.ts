@@ -325,6 +325,32 @@ export async function loadLinks(
     order by position`;
 }
 
+/** Presents links for a page of records with shared target and email lookups. */
+export async function presentLinksByRecord(
+  tx: Tx,
+  workspaceId: string,
+  schema: CompiledSchema,
+  ids: readonly string[],
+) {
+  if (!ids.length) return new Map<string, { participants: Participants; about: string[] }>();
+  const links = await tx<(LinkRow & { event_id: string })[]>`
+    select event_id,id,handle,role,response,record_id,unmatched_reason,link from event_links
+    where workspace_id=${workspaceId} and event_id=any(${[...ids]}::uuid[])
+    order by event_id,position`;
+  const [candidates, live] = await Promise.all([
+    matchEmails(tx, workspaceId, schema, ambiguousHandles(links)),
+    liveRecords(tx, schema, links),
+  ]);
+  const byEvent = new Map<string, LinkRow[]>(ids.map((id) => [id, []]));
+  for (const link of links) byEvent.get(link.event_id)?.push(link);
+  return new Map(
+    [...byEvent].map(([id, rows]) => [
+      id,
+      { participants: presentParticipants(rows, live, candidates), about: aboutOf(rows, live) },
+    ]),
+  );
+}
+
 type EventColumnsRow = {
   record_id: string;
   occurred_at: Date;
@@ -353,30 +379,21 @@ export async function eventDetails(
         case when v.id is null then null else json_build_object('sourceItemId',v.item_id,'revisionId',v.id,'current',v.is_current,'previousEventId',v.previous_event_id) end as source
       from event_records e left join source_revisions v on v.workspace_id=e.workspace_id and v.event_id=e.record_id
       where e.workspace_id = ${workspaceId} and e.record_id = any(${ids}::uuid[])`,
-    tx<(LinkRow & { event_id: string })[]>`
-      select event_id, id, handle, role, record_id, unmatched_reason, link from event_links
-      where workspace_id = ${workspaceId} and event_id = any(${ids}::uuid[])
-      order by event_id, position`,
+    presentLinksByRecord(tx, workspaceId, schema, ids),
   ]);
-  const [candidates, live] = await Promise.all([
-    matchEmails(tx, workspaceId, schema, ambiguousHandles(links)),
-    liveRecords(tx, schema, links),
-  ]);
-  const byEvent = new Map<string, LinkRow[]>(ids.map((id) => [id, []]));
-  for (const link of links) byEvent.get(link.event_id)?.push(link);
   const byRecord = new Map(columns.map((c) => [c.record_id, c]));
   const details = new Map<string, EventDetails>();
   for (const event of events) {
     const row = byRecord.get(event.id);
     if (!row) continue;
-    const rows = byEvent.get(event.id) ?? [];
+    const eventLinks = links.get(event.id);
     details.set(event.id, {
       occurredAt: row.occurred_at.toISOString(),
       channel: row.channel,
       externalId: row.external_id,
       ...eventText(schema.objectsById.get(event.object_type_id), event.data),
-      participants: presentParticipants(rows, live, candidates),
-      about: aboutOf(rows, live),
+      participants: eventLinks?.participants ?? { matched: [], unmatched: [] },
+      about: eventLinks?.about ?? [],
       ...(row.source ? { source: row.source } : {}),
       ...(row.content ? { content: true as const } : {}),
     });

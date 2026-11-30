@@ -90,13 +90,12 @@ export async function pinnedTools(
       .filter(
         (tool) =>
           tool.status !== 'conflict' &&
-          (tool.connection === 'workspace'
-            ? tool.effect === 'read'
-            : connected.has(tool.installationId) &&
-              (tool.effect === 'read' ||
-                (writable &&
-                  tool.effect === 'send' &&
-                  tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID))),
+          (tool.effect === 'read' ||
+            (writable &&
+              tool.connection === 'member' &&
+              tool.effect === 'send' &&
+              tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID &&
+              connected.has(tool.installationId))),
       )
       .map((tool) => ({ tool, name: extensionToolName(tool.name) }))
       .filter(({ name }) => TOOL_NAME.test(name))

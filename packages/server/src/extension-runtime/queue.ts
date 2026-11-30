@@ -1276,10 +1276,12 @@ export class ExtensionQueue {
         await this.finishLifecycle(tx, installation, job, 'failed', 'forbidden');
         return null;
       }
-      // Tool calls have their own lane (extensions-tools spec 4).
+      // Calendar reads and writes share an observation order. Other extensions
+      // keep separate lanes for tools and background jobs.
+      const shareLane = installation.registration_id === GOOGLE_CALENDAR_REGISTRATION_ID;
       const [other] =
         await tx`select id from extension_jobs where installation_id=${installation.id} and connection_id is not distinct from ${installation.connection_id ?? null}::uuid and status='running' and id<>${id}
-          and (trigger_kind='tool')=${job.trigger_kind === 'tool'}`;
+          and (${shareLane} or (trigger_kind='tool')=${job.trigger_kind === 'tool'})`;
       if (other) return null;
       const [slot] = await tx<
         { available: boolean }[]
