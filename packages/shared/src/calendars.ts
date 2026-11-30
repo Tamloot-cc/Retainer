@@ -150,9 +150,12 @@ export const calendarSourcesReportSchema = z
   .refine((input) => input.sources.filter((source) => source.primary).length === 1, {
     message: 'exactly one source must be primary',
   })
-  .refine((input) => new Set(input.sources.map((source) => source.key)).size === input.sources.length, {
-    message: 'source keys must be unique',
-  });
+  .refine(
+    (input) => new Set(input.sources.map((source) => source.key)).size === input.sources.length,
+    {
+      message: 'source keys must be unique',
+    },
+  );
 
 /** A member's choices for their own calendar's sources. */
 export const calendarSourceChoicesSchema = z.strictObject({

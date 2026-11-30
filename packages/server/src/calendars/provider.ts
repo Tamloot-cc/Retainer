@@ -2,9 +2,9 @@ import type { ExtensionManifest } from '@retainer/extension';
 import {
   CALENDAR_ENTRY_TYPE_ID,
   type CalendarCopy,
+  type CalendarResponse,
   type CalendarSource,
   type CalendarSourceMode,
-  type CalendarResponse,
   isIanaTimeZone,
   normalizeEmail,
 } from '@retainer/shared';
@@ -237,7 +237,12 @@ export async function projectMeeting(
   }
 }
 
-export type SourceRow = { key: string; name: string; is_primary: boolean; mode: CalendarSourceMode };
+export type SourceRow = {
+  key: string;
+  name: string;
+  is_primary: boolean;
+  mode: CalendarSourceMode;
+};
 
 export function toSources(rows: SourceRow[]): CalendarSource[] {
   return rows.map((row) => ({
@@ -477,8 +482,7 @@ export class CalendarProvider {
         ...source,
         position,
         mode:
-          known.get(source.key)?.mode ??
-          (source.primary ? ('import' as const) : ('off' as const)),
+          known.get(source.key)?.mode ?? (source.primary ? ('import' as const) : ('off' as const)),
       }));
       const gone = before.filter(
         (source) => !next.some((item) => item.key === source.key) && !source.is_primary,
@@ -507,7 +511,10 @@ export class CalendarProvider {
         update calendars set sources_listed=${input.listed},
           sources_revision=sources_revision+${changed ? 1 : 0}
         where id=${id} returning sources_revision`;
-      return { revision: saved?.sources_revision ?? 1, sources: toSources(await loadSources(tx, id)) };
+      return {
+        revision: saved?.sources_revision ?? 1,
+        sources: toSources(await loadSources(tx, id)),
+      };
     });
   }
 

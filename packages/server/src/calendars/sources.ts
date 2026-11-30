@@ -69,7 +69,11 @@ export async function saveSources(
       throw new AppError(409, 'revision_conflict', 'the calendar list changed; reload it');
     const rows = await loadSources(tx, id);
     if (!rows.length)
-      throw new AppError(409, 'sources_not_listed', 'this calendar has not listed its calendars yet');
+      throw new AppError(
+        409,
+        'sources_not_listed',
+        'this calendar has not listed its calendars yet',
+      );
     const unknown = Object.keys(input.modes).filter((key) => !rows.some((row) => row.key === key));
     if (unknown.length)
       throw new AppError(422, 'unknown_source', 'choose only calendars on this list', { unknown });

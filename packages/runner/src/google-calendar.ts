@@ -328,7 +328,13 @@ function chosenSources(choice: { sources: CalendarSource[] }): ChosenSource[] {
   return choice.sources.flatMap((source) =>
     source.mode === 'off'
       ? []
-      : [{ key: source.primary ? PRIMARY : source.key, primary: source.primary, mode: source.mode }],
+      : [
+          {
+            key: source.primary ? PRIMARY : source.key,
+            primary: source.primary,
+            mode: source.mode,
+          },
+        ],
   );
 }
 

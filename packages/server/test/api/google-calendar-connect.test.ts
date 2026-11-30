@@ -286,8 +286,10 @@ async function copies(workspace: string) {
     order by source nulls first,source_item_id`;
   const counts: Record<string, Record<string, number>> = {};
   for (const row of rows) {
-    const bucket = (counts[row.source ?? 'primary'] ??= {});
+    const source = row.source ?? 'primary';
+    const bucket = counts[source] ?? {};
     bucket[row.state] = (bucket[row.state] ?? 0) + 1;
+    counts[source] = bucket;
   }
   return counts;
 }
