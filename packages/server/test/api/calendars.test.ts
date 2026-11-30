@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { RetainerClient } from '@retainer/sdk';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -111,6 +113,22 @@ const meeting = (calendar: string, uid: string, title: string, updated: string) 
 });
 
 describe('workspace calendars', () => {
+  it('registers resources through the SDK against extension control', async () => {
+    const control = createExtensionControlApp({ sql: app.sql, extensionCatalog: catalog });
+    const client = new RetainerClient({
+      baseUrl: 'https://retainer.test',
+      apiKey: provider,
+      fetch: async (input, init) => control.request(input, init),
+    });
+    const room = await client.registerResourceCalendar({ key: randomUUID(), name: 'Control room' });
+    const observation = await client.beginCalendarObservation({
+      calendar: room.id,
+      generation: room.generation,
+    });
+    expect(observation).toEqual({ token: 1, generation: room.generation });
+    expect((await query([room.id])).availability[0]).toMatchObject({ coverage: 'complete' });
+  });
+
   it('seeds a protected native type and projects future intervals atomically', async () => {
     const schema = await app.request('/v1/schema', { key: admin });
     const object = schema.body.objects.find(

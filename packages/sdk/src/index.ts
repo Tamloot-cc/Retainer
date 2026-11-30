@@ -331,7 +331,10 @@ export class RetainerClient {
     timeZone?: string;
     syncInterval?: number;
   }) {
-    return this.post<{ id: string; generation: number }>('/v1/calendar/resources', input);
+    return this.post<{ id: string; generation: number }>(
+      '/v1/extensions/calendar/resources',
+      input,
+    );
   }
   beginCalendarObservation(input: {
     calendar: string;
