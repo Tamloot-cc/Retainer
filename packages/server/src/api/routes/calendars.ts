@@ -3,6 +3,8 @@ import {
   calendarObservationSchema,
   calendarQuerySchema,
   calendarScanSchema,
+  calendarSourceChoicesSchema,
+  calendarSourcesReportSchema,
   calendarTokenSchema,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
@@ -11,6 +13,7 @@ import { requireScope } from '../../auth/middleware.js';
 import { recordCalendar } from '../../calendars/attachments.js';
 import { CalendarProvider } from '../../calendars/provider.js';
 import { queryCalendar } from '../../calendars/read.js';
+import { memberSources, saveSources } from '../../calendars/sources.js';
 import type { Sql } from '../../db/client.js';
 import type { ExtensionCatalog } from '../../extensions/catalog.js';
 import { idParam, limitParam, readBody } from '../../http/request.js';
@@ -76,6 +79,18 @@ export function calendarProviderRoutes(
       ),
     ),
   );
+  app.get(`${prefix}/calendars/:id/sources`, requireScope('read'), async (c) =>
+    c.json(await provider.sources(c.get('caller'), idParam(c))),
+  );
+  app.put(`${prefix}/calendars/:id/sources`, requireScope('write'), async (c) =>
+    c.json(
+      await provider.reportSources(
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, calendarSourcesReportSchema),
+      ),
+    ),
+  );
   app.post(`${prefix}/calendars/:id/synced`, requireScope('write'), async (c) =>
     c.json(
       await provider.synced(c.get('caller'), idParam(c), await readBody(c, calendarTokenSchema)),
@@ -86,6 +101,19 @@ export function calendarProviderRoutes(
 export function calendarReadRoutes(app: Hono<AppEnv>, sql: Sql) {
   app.post('/calendar/query', requireScope('read'), async (c) =>
     c.json(await queryCalendar(sql, c.get('caller'), await readBody(c, calendarQuerySchema))),
+  );
+  app.get('/calendar/sources', requireScope('read'), async (c) =>
+    c.json(await memberSources(sql, c.get('caller'))),
+  );
+  app.put('/calendar/sources/:id', requireScope('write'), async (c) =>
+    c.json(
+      await saveSources(
+        sql,
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, calendarSourceChoicesSchema),
+      ),
+    ),
   );
   app.get('/records/:id/calendar', requireScope('read'), (c) =>
     withRead(sql, c.get('caller'), async (tx, schema) => {

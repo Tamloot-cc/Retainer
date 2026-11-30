@@ -2,6 +2,8 @@ import type { ExtensionManifest } from '@retainer/extension';
 import {
   CALENDAR_ENTRY_TYPE_ID,
   type CalendarCopy,
+  type CalendarSource,
+  type CalendarSourceMode,
   type CalendarResponse,
   isIanaTimeZone,
   normalizeEmail,
@@ -235,6 +237,87 @@ export async function projectMeeting(
   }
 }
 
+export type SourceRow = { key: string; name: string; is_primary: boolean; mode: CalendarSourceMode };
+
+export function toSources(rows: SourceRow[]): CalendarSource[] {
+  return rows.map((row) => ({
+    key: row.key,
+    name: row.name,
+    primary: row.is_primary,
+    mode: row.mode,
+  }));
+}
+
+export async function loadSources(tx: Tx, calendar: string) {
+  return tx<SourceRow[]>`select key,name,is_primary,mode from calendar_sources
+    where calendar_id=${calendar} order by position,key`;
+}
+
+/**
+ * A copy's source mode (calendars spec 5.7). A calendar whose provider has
+ * not listed its sources yet syncs only its primary calendar.
+ */
+function sourceMode(sources: SourceRow[], key: string | undefined): CalendarSourceMode {
+  if (!sources.length) return key === undefined ? 'import' : 'off';
+  const row =
+    key === undefined ? sources.find((s) => s.is_primary) : sources.find((s) => s.key === key);
+  return row?.mode ?? 'off';
+}
+
+/** What core stores for a copy from a source in this mode; null when it stores nothing. */
+function applySourceMode(copy: CalendarCopy, mode: CalendarSourceMode): CalendarCopy | null {
+  if (copy.change === 'withdraw' || copy.change === 'cancel') return copy;
+  if (mode === 'off') return null;
+  if (mode === 'busy' && copy.change === 'entry')
+    return {
+      calendar: copy.calendar,
+      sourceItemId: copy.sourceItemId,
+      ...(copy.source === undefined ? {} : { source: copy.source }),
+      ...(copy.updated === undefined ? {} : { updated: copy.updated }),
+      change: 'busy_only',
+      startsAt: copy.entry.startsAt,
+      endsAt: copy.entry.endsAt,
+      showAs: copy.entry.showAs,
+    };
+  return copy;
+}
+
+/** The member's own addresses: never a guest that qualifies a meeting. */
+function ownEmails(owner: string | null, sources: SourceRow[]) {
+  return new Set(
+    [owner, ...sources.map((source) => source.key)].flatMap((value) =>
+      value && /^[^\s@]+@[^\s@]+$/.test(value) ? [normalizeEmail(value)] : [],
+    ),
+  );
+}
+
+/**
+ * Withdraws a calendar's contributing copies that match `condition`, as a
+ * closed scan does for items it no longer saw (calendars spec 5.6).
+ */
+export async function withdrawCopies(
+  tx: Tx,
+  context: WriteContext,
+  calendar: string,
+  observation: number,
+  condition: ReturnType<Tx>,
+) {
+  const absent = tx`calendar_id=${calendar} and ${condition}
+    and state in ('live','frozen','busy','private','unmatched')`;
+  const missing = await tx<
+    { meeting_key: string | null }[]
+  >`select meeting_key from calendar_copies where ${absent}`;
+  const keys = [
+    ...new Set(missing.flatMap((copy) => (copy.meeting_key ? [copy.meeting_key] : []))),
+  ];
+  await lockCalendarMeetings(tx, context.workspaceId, keys);
+  await tx`delete from calendar_busy where calendar_id=${calendar} and source_item_id in
+    (select source_item_id from calendar_copies where ${absent})`;
+  await tx`update calendar_copies set state='withdrawn',details=null,authority=false,
+    observation=greatest(observation,${observation}) where ${absent}`;
+  for (const key of keys) await projectMeeting(tx, context, key);
+}
+
 export class CalendarProvider {
   constructor(
     private readonly sql: Sql,
@@ -360,6 +443,74 @@ export class CalendarProvider {
     return { calendar, grant };
   }
 
+  /** The provider's view of the member's choices (calendars spec 5.7). */
+  async sources(caller: Caller, id: string) {
+    return withRead(this.sql, caller, async (tx) => {
+      const grant = await this.grant(tx, caller);
+      const [calendar] = await tx<{ sources_revision: number }[]>`
+        select sources_revision from calendars where id=${id} and workspace_id=${caller.workspaceId}
+          and installation_id=${grant.installation} and connection_id is not distinct from ${grant.connection}::uuid
+          and state<>'disconnected'`;
+      if (!calendar) throw notFound('calendar');
+      return { revision: calendar.sources_revision, sources: toSources(await loadSources(tx, id)) };
+    });
+  }
+
+  /**
+   * Replaces the provider's list of sources. Known keys keep the member's
+   * choice; a source that disappeared is removed and its copies withdrawn.
+   */
+  async reportSources(
+    caller: Caller,
+    id: string,
+    input: {
+      generation: number;
+      listed: boolean;
+      sources: { key: string; name: string; primary: boolean }[];
+    },
+  ) {
+    return withWrite(this.sql, caller, async (tx, context) => {
+      const { calendar } = await this.lockCalendar(tx, caller, id, input.generation);
+      const before = await loadSources(tx, id);
+      const known = new Map(before.map((source) => [source.key, source]));
+      const next = input.sources.map((source, position) => ({
+        ...source,
+        position,
+        mode:
+          known.get(source.key)?.mode ??
+          (source.primary ? ('import' as const) : ('off' as const)),
+      }));
+      const gone = before.filter(
+        (source) => !next.some((item) => item.key === source.key) && !source.is_primary,
+      );
+      if (gone.length)
+        await withdrawCopies(
+          tx,
+          context,
+          id,
+          Number(calendar.observation),
+          tx`source=any(${gone.map((source) => source.key)}::text[])`,
+        );
+      await tx`delete from calendar_sources where calendar_id=${id}`;
+      await tx`insert into calendar_sources (workspace_id,calendar_id,key,name,is_primary,mode,position)
+        select ${caller.workspaceId},${id},v.key,v.name,v.is_primary,v.mode,v.position
+        from unnest(${next.map((s) => s.key)}::text[],${next.map((s) => s.name)}::text[],
+          ${next.map((s) => s.primary)}::boolean[],${next.map((s) => s.mode)}::text[],
+          ${next.map((s) => s.position)}::int[]) as v(key,name,is_primary,mode,position)`;
+      const changed =
+        before.length !== next.length ||
+        next.some((source) => {
+          const old = known.get(source.key);
+          return !old || old.is_primary !== source.primary || old.mode !== source.mode;
+        });
+      const [saved] = await tx<{ sources_revision: number }[]>`
+        update calendars set sources_listed=${input.listed},
+          sources_revision=sources_revision+${changed ? 1 : 0}
+        where id=${id} returning sources_revision`;
+      return { revision: saved?.sources_revision ?? 1, sources: toSources(await loadSources(tx, id)) };
+    });
+  }
+
   async observe(caller: Caller, input: { calendar: string; generation: number }, window?: Window) {
     if (window) checkWindow(window);
     return withWrite(this.sql, caller, async (tx) => {
@@ -386,6 +537,7 @@ export class CalendarProvider {
         where m.record_id=${id} and not m.private and not m.suppressed
           and c.connection_id=${grant.connection} and c.installation_id=${grant.installation}
           and (p.state='live' or (${includeCancelled} and p.state='cancelled'))
+          and p.source is null
         order by p.authority desc,p.source_item_id limit 1`;
       if (!copy)
         throw new AppError(404, 'not_on_calendar', 'this meeting has no copy on your calendar');
@@ -451,15 +603,19 @@ export class CalendarProvider {
         ...input.copies.flatMap((copy) => (copy.change === 'entry' ? [meetingKey(copy)] : [])),
       ];
       await lockCalendarMeetings(tx, caller.workspaceId, keys);
+      const sources = await loadSources(tx, id);
+      const own = ownEmails(calendar.owner_email, sources);
       const changed = new Map<string, boolean>();
       const processed = new Set<string>();
       let accepted = 0;
       // Records that the item was seen under this token, keeping its accepted value.
       const fence = (item: string) => tx`update calendar_copies set observation=${input.token}
         where calendar_id=${id} and source_item_id=${item}`;
-      for (const copy of input.copies) {
-        if (processed.has(copy.sourceItemId)) continue;
-        processed.add(copy.sourceItemId);
+      for (const sent of input.copies) {
+        if (processed.has(sent.sourceItemId)) continue;
+        processed.add(sent.sourceItemId);
+        const copy = applySourceMode(sent, sourceMode(sources, sent.source));
+        if (!copy) continue;
         const previous = byItem.get(copy.sourceItemId);
         if (previous && Number(previous.observation) >= input.token) continue;
         if (previous?.provider_updated_at && copy.updated) {
@@ -475,7 +631,7 @@ export class CalendarProvider {
         const incomingKey = copy.change === 'entry' ? meetingKey(copy) : null;
         const qualifies =
           copy.change === 'entry' &&
-          (grant.qualify === 'all' || (await this.qualifies(tx, context, calendar, copy)));
+          (grant.qualify === 'all' || (await this.qualifies(tx, context, own, copy)));
         const live = copy.change === 'entry' && qualifies && copy.self?.response !== 'declined';
         const authority =
           copy.change === 'entry' &&
@@ -525,13 +681,13 @@ export class CalendarProvider {
         if (timed && Date.parse(timed.startsAt) > Date.parse(timed.endsAt)) {
           throw new AppError(422, 'invalid_range', 'endsAt must be at or after startsAt');
         }
-        await tx`insert into calendar_copies (workspace_id,calendar_id,source_item_id,meeting_key,
+        await tx`insert into calendar_copies (workspace_id,calendar_id,source_item_id,source,meeting_key,
           observation,provider_updated_at,seen_at,starts_at,ends_at,state,authority,response,details)
-          values (${context.workspaceId},${id},${copy.sourceItemId},${key},${input.token},
+          values (${context.workspaceId},${id},${copy.sourceItemId},${copy.source ?? null},${key},${input.token},
             coalesce(${copy.updated ?? null}::timestamptz, (select provider_updated_at from calendar_copies where calendar_id=${id} and source_item_id=${copy.sourceItemId})),clock_timestamp(),${timed?.startsAt ?? null},
             ${timed?.endsAt ?? null},${state},${Boolean(authoritativeCancel || (live && authority))},
             ${copy.change === 'entry' ? (copy.self?.response ?? null) : null},${details ? tx.json(jsonValue(details)) : null})
-          on conflict (calendar_id,source_item_id) do update set meeting_key=excluded.meeting_key,
+          on conflict (calendar_id,source_item_id) do update set source=excluded.source,meeting_key=excluded.meeting_key,
             observation=excluded.observation,provider_updated_at=excluded.provider_updated_at,seen_at=excluded.seen_at,
             starts_at=excluded.starts_at,ends_at=excluded.ends_at,state=excluded.state,
             authority=excluded.authority,response=excluded.response,details=excluded.details`;
@@ -568,10 +724,10 @@ export class CalendarProvider {
     });
   }
 
-  private async qualifies(tx: Tx, context: WriteContext, calendar: Calendar, copy: EntryCopy) {
+  private async qualifies(tx: Tx, context: WriteContext, own: Set<string>, copy: EntryCopy) {
     const emails = copy.entry.participants.flatMap((p) => {
       const email = normalizeEmail(p.email);
-      return email && email !== calendar.owner_email && !p.resource ? [email] : [];
+      return email && !own.has(email) && !p.resource ? [email] : [];
     });
     const matched = await matchEmails(tx, context.workspaceId, context.schema, emails);
     const live = await lockLinkTargets(
@@ -605,19 +761,13 @@ export class CalendarProvider {
       const from = observation.covered_from;
       const to = observation.covered_to;
       if (from && to) {
-        const absent = tx`calendar_id=${id} and observation<${input.token} and starts_at<${to} and ends_at>${from}
-          and state in ('live','frozen','busy','private','unmatched')`;
-        const missing = await tx<
-          { meeting_key: string | null }[]
-        >`select meeting_key from calendar_copies where ${absent}`;
-        const keys = [
-          ...new Set(missing.flatMap((copy) => (copy.meeting_key ? [copy.meeting_key] : []))),
-        ];
-        await lockCalendarMeetings(tx, context.workspaceId, keys);
-        await tx`delete from calendar_busy where calendar_id=${id} and source_item_id in
-          (select source_item_id from calendar_copies where ${absent})`;
-        await tx`update calendar_copies set state='withdrawn',details=null,authority=false,observation=${input.token} where ${absent}`;
-        for (const key of keys) await projectMeeting(tx, context, key);
+        await withdrawCopies(
+          tx,
+          context,
+          id,
+          input.token,
+          tx`observation<${input.token} and starts_at<${to} and ends_at>${from}`,
+        );
       }
       await tx`update calendar_observations set closed_at=clock_timestamp() where calendar_id=${id} and token=${input.token}`;
       await tx`delete from calendar_observations where calendar_id=${id} and token<${input.token}`;

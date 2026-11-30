@@ -62,9 +62,12 @@ export type CalendarResult = {
 
 const showAs = z.enum(['busy', 'free']);
 const times = { startsAt: isoDateTimeSchema, endsAt: isoDateTimeSchema };
+const sourceKey = z.string().min(1).max(1024);
 const identity = {
   calendar: z.uuid(),
   sourceItemId: z.string().min(1).max(1024),
+  /** The source calendar's key (calendars spec 5.7); omitted for the primary. */
+  source: sourceKey.optional(),
   updated: isoDateTimeSchema.optional(),
 };
 const email = z.email().max(320);
@@ -122,6 +125,59 @@ export const calendarTokenSchema = z.strictObject({
 export const calendarCopiesSchema = calendarTokenSchema.extend({
   copies: z.array(calendarCopySchema).min(1).max(50),
 });
+
+/** How a member's source calendar syncs (calendars spec 5.7). */
+export const calendarSourceModeSchema = z.enum(['import', 'busy', 'off']);
+export type CalendarSourceMode = z.infer<typeof calendarSourceModeSchema>;
+
+/** A provider's list of a member's source calendars, replacing the last one. */
+export const calendarSourcesReportSchema = z
+  .strictObject({
+    generation: z.number().int().positive(),
+    /** False when the provider could list only the primary calendar. */
+    listed: z.boolean(),
+    sources: z
+      .array(
+        z.strictObject({
+          key: sourceKey,
+          name: z.string().trim().min(1).max(500),
+          primary: z.boolean(),
+        }),
+      )
+      .min(1)
+      .max(250),
+  })
+  .refine((input) => input.sources.filter((source) => source.primary).length === 1, {
+    message: 'exactly one source must be primary',
+  })
+  .refine((input) => new Set(input.sources.map((source) => source.key)).size === input.sources.length, {
+    message: 'source keys must be unique',
+  });
+
+/** A member's choices for their own calendar's sources. */
+export const calendarSourceChoicesSchema = z.strictObject({
+  revision: z.number().int().positive(),
+  modes: z.record(sourceKey, calendarSourceModeSchema),
+});
+
+export type CalendarSource = {
+  key: string;
+  name: string;
+  primary: boolean;
+  mode: CalendarSourceMode;
+};
+/** The caller's own member calendars and their sources (calendars spec 5.7). */
+export type MemberCalendarSources = {
+  calendars: Array<{
+    id: string;
+    name: string;
+    installation: string;
+    connection: string;
+    listed: boolean;
+    revision: number;
+    sources: CalendarSource[];
+  }>;
+};
 
 /** Whether a name is an IANA time zone, such as `Asia/Jerusalem`; fixed offsets are refused. */
 export function isIanaTimeZone(zone: string): boolean {
