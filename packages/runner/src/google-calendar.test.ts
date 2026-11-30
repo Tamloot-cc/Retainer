@@ -4,13 +4,17 @@ import { expect, it } from 'vitest';
 import { executeGoogleCalendar } from './google-calendar.js';
 import { GOOGLE_CALENDAR } from './google-calendar-contract.js';
 import { googleEventId, scheduleGoogleEvent } from './google-calendar-tools.js';
+import { codeHash } from './tamloot-oauth.js';
 
 const installationId = 'abfad8f2-e6ed-4dd5-a3de-17c248bdd3b3';
 const calendar = '57826bbe-fc76-4ae4-91e1-0532565bfe1b';
 const entry = '9d327d0f-1610-4d11-9224-9bfb0d33e450';
 const person = '912a9643-304d-4438-85be-863beb276a11';
 
-it('exchanges on first OAuth connect when there is no generated secret yet', async () => {
+it.each([
+  { scenario: 'the first OAuth exchange', retry: false },
+  { scenario: 'a retry with an expired saved token', retry: true },
+])('connects after $scenario', async ({ retry }) => {
   const seen: string[] = [];
   const identity = Buffer.from(
     JSON.stringify({ sub: 'google-account', email: 'calendar@example.test' }),
@@ -19,6 +23,11 @@ it('exchanges on first OAuth connect when there is no generated secret yet', asy
     const url = new URL(String(raw));
     seen.push(`${url.hostname}${url.pathname}`);
     if (url.hostname === 'oauth2.googleapis.com') {
+      if (retry) {
+        expect(String(init?.body)).toContain('grant_type=refresh_token');
+        expect(String(init?.body)).toContain('refresh_token=refresh');
+        return Response.json({ access_token: 'refreshed', expires_in: 3600 });
+      }
       expect(String(init?.body)).toContain('code_verifier=proof');
       return Response.json({
         id_token: `header.${identity}.signature`,
@@ -29,16 +38,37 @@ it('exchanges on first OAuth connect when there is no generated secret yet', asy
       });
     }
     if (url.hostname === 'www.googleapis.com') {
-      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer access');
+      expect(new Headers(init?.headers).get('authorization')).toBe(
+        retry ? 'Bearer refreshed' : 'Bearer access',
+      );
       return Response.json({ timeZone: 'Asia/Jerusalem' });
     }
     if (url.pathname.endsWith('/oauthCode')) return Response.json({ value: 'staged', revision: 1 });
     if (url.pathname.endsWith('/oauthVerifier'))
       return Response.json({ value: 'proof', revision: 1 });
     if (url.pathname.endsWith('/oauthTokens')) {
-      return init?.method === 'PUT'
-        ? Response.json({ revision: 1 })
-        : Response.json({ error: { code: 'connection_required' } }, { status: 409 });
+      if (init?.method === 'PUT') {
+        const saved = JSON.parse(String(init.body));
+        expect(saved.expectedRevision).toBe(retry ? 1 : null);
+        expect(JSON.parse(saved.value)).toMatchObject({
+          accessToken: retry ? 'refreshed' : 'access',
+          refreshToken: 'refresh',
+        });
+        return Response.json({ revision: retry ? 2 : 1 });
+      }
+      if (retry)
+        return Response.json({
+          revision: 1,
+          value: JSON.stringify({
+            code: codeHash('staged'),
+            account: 'google-account',
+            email: 'calendar@example.test',
+            accessToken: 'expired',
+            refreshToken: 'refresh',
+            expiresAt: Date.now() - 1000,
+          }),
+        });
+      return Response.json({ error: { code: 'connection_required' } }, { status: 409 });
     }
     if (url.pathname.endsWith('/google-calendar-sync')) return Response.json(null);
     if (url.pathname.endsWith(installationId))

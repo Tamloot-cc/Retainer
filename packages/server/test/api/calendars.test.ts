@@ -174,6 +174,15 @@ describe('workspace calendars', () => {
         (item: { entries: { title: string }[] }) => item.entries[0]?.title === 'Room meeting 2',
       ),
     ).toBe(true);
+    // A copy that stopped matching a CRM participant retains its key and
+    // contributes a busy block. It still follows the authority's cancellation.
+    const unmatched = rooms[0].id;
+    await db.owner`update calendar_copies set state='unmatched',details=null,authority=false
+      where calendar_id=${unmatched} and source_item_id=${uid}`;
+    await db.owner`delete from calendar_entry_calendars where calendar_id=${unmatched}`;
+    await db.owner`insert into calendar_busy(workspace_id,calendar_id,source_item_id,starts_at,ends_at)
+      values(${workspaceId},${unmatched},${uid},${time.startsAt},${time.endsAt})`;
+    expect((await query([unmatched])).calendars[0].busyBlocks).toHaveLength(1);
     const room = rooms[2];
     const older = await observe(room);
     const cancellation = await observe(room);
@@ -185,6 +194,10 @@ describe('workspace calendars', () => {
     );
     expect(after.calendars.every((item: { busy: unknown[] }) => item.busy.length === 0)).toBe(true);
     expect(after.calendars[0]).not.toHaveProperty('entries');
+
+    const restore = await observe(room);
+    await send(restore, [meeting(room.id, uid, 'Restored meeting', '2030-01-05T00:00:00Z')]);
+    expect((await query([unmatched])).calendars[0].busyBlocks).toHaveLength(1);
   });
 
   it('does not write more assertions when a later observation has equivalent values', async () => {

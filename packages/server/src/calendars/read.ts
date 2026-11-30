@@ -123,8 +123,15 @@ export async function queryCalendar(
     const intervals = await tx<
       { calendar_id: string; starts_at: Date; ends_at: Date; record_id: string | null }[]
     >`
-      select calendar_id,starts_at,ends_at,null::uuid as record_id from calendar_busy
-        where calendar_id=any(${liveIds}::uuid[]) and starts_at<${to} and ends_at>${from}
+      select b.calendar_id,b.starts_at,b.ends_at,null::uuid as record_id from calendar_busy b
+        where b.calendar_id=any(${liveIds}::uuid[]) and b.starts_at<${to} and b.ends_at>${from}
+          and not exists (
+            select 1 from calendar_copies copy
+            join calendar_copies cancellation
+              on cancellation.workspace_id=copy.workspace_id and cancellation.meeting_key=copy.meeting_key
+              and cancellation.state='cancelled'
+            where copy.calendar_id=b.calendar_id and copy.source_item_id=b.source_item_id
+          )
       union all
       select l.calendar_id,e.starts_at,e.ends_at,l.record_id from calendar_entry_calendars l
         join calendar_entries e on e.record_id=l.record_id

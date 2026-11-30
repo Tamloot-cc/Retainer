@@ -131,8 +131,8 @@ async function connect(
     .safeParse(installation.settings.historyDays ?? 90);
   if (!history.success) throw new CalendarProviderError('invalid_history_days');
   const hashedCode = code ? codeHash(code.value) : null;
-  let tokens = prior?.tokens;
-  if (!tokens || (hashedCode && tokens.code !== hashedCode)) {
+  let saved = prior;
+  if (!saved || (hashedCode && saved.tokens.code !== hashedCode)) {
     if (!code || !verifier || !hashedCode) throw new CalendarProviderError('provider_unauthorized');
     const answer = await exchange(sdk, id, transport, signal, {
       grant_type: 'authorization_code',
@@ -148,9 +148,9 @@ async function connect(
     const identity = z
       .object({ sub: z.string().min(1), email: z.email() })
       .parse(JSON.parse(Buffer.from(payload, 'base64url').toString()));
-    if (tokens && tokens.account !== identity.sub)
+    if (prior && prior.tokens.account !== identity.sub)
       throw new CalendarProviderError('account_mismatch');
-    tokens = {
+    const tokens = {
       code: hashedCode,
       account: identity.sub,
       email: identity.email,
@@ -158,24 +158,21 @@ async function connect(
       refreshToken: answer.refresh_token,
       expiresAt: Date.now() + answer.expires_in * 1000,
     };
-    await saveTokens(sdk, id, tokens, prior?.revision ?? null);
+    saved = await saveTokens(sdk, id, tokens, prior?.revision ?? null);
   }
   const primary = new URL(eventsUrl);
   primary.searchParams.set('maxResults', '1');
   primary.searchParams.set('fields', 'timeZone');
-  const result = hashedCode
-    ? await googleJson(transport, primary, signal, {
-        headers: { authorization: `Bearer ${tokens.accessToken}` },
-      })
-    : await (await authorizedGoogle(sdk, id, transport, signal))(primary);
+  const request = await authorizedGoogle(sdk, id, transport, signal, saved);
+  const result = await request(primary);
   if (!result.ok)
     throw new CalendarProviderError(
       result.status === 401 ? 'provider_unauthorized' : 'provider_calendar_refused',
     );
   const { timeZone } = googleCalendarPage.parse(result.body);
   const calendar = await sdk.registerMemberCalendar({
-    account: tokens.account,
-    email: tokens.email,
+    account: saved.tokens.account,
+    email: saved.tokens.email,
     timeZone,
     syncInterval: 300,
   });
@@ -206,8 +203,9 @@ async function authorizedGoogle(
   id: string,
   transport: typeof fetch,
   signal: AbortSignal,
+  initial?: { tokens: Tokens; revision: number },
 ) {
-  let token = await readTokens(sdk, id);
+  let token = initial ?? (await readTokens(sdk, id));
   if (!token) throw new CalendarProviderError('provider_unauthorized');
   const refresh = async () => {
     if (!token) throw new CalendarProviderError('provider_unauthorized');
