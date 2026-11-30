@@ -36,6 +36,10 @@ const failing = (c: ExtensionConnection) =>
 /** The reason for an OAuth connection's error (Tamloot connect spec 6.2), else today's text. */
 function oauthError(code: string, c: ExtensionConnection, provider: string): string | null {
   const setupFailed = c.state === 'setup_failed';
+  if (code === 'calendar_scope_missing')
+    return 'Retainer needs access to your calendar events. Connect again and leave the calendar box ticked.';
+  if (code === 'account_mismatch')
+    return 'This is a different Google account. Disconnect the current account before switching.';
   if (code === 'provider_unauthorized')
     return setupFailed
       ? `${provider} didn't finish connecting. Try again.`
@@ -85,6 +89,7 @@ export function MemberConnectionPanel({
   // The manifest decides how connections and notices look; the offered
   // methods only decide which connect actions are shown (spec 4.8, 6.2).
   const gmail = release.manifest.name === 'gmail';
+  const calendar = release.manifest.name === 'google-calendar';
   const oauthRelease = !!release.manifest.oauth,
     oauth = oauthRelease && !!installation.connectionMethods?.includes('oauth'),
     keyMethod =
@@ -236,6 +241,15 @@ export function MemberConnectionPanel({
                   onChanged={refresh}
                   enabled={enabled}
                 />
+              ) : null}
+              {human && oauth && calendar ? (
+                <Muted>
+                  Meetings on your primary calendar with people in this workspace are shared, from
+                  the last {installation.settings.historyDays ?? 90} days through the year ahead.
+                  Shared details include the title, time, guests, location, meeting link and
+                  description. For private events and other events, teammates see only when you’re
+                  busy.
+                </Muted>
               ) : null}
               {human && oauth ? (
                 <OAuthStart

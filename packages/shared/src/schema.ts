@@ -20,7 +20,7 @@ export type SchemaChangeStatus = (typeof SCHEMA_CHANGE_STATUSES)[number];
  * something that happened, with a time, a source identity, and the records
  * it took part in or concerns (1.3). Fixed when the object is created.
  */
-export const OBJECT_CLASSES = ['entity', 'event'] as const;
+export const OBJECT_CLASSES = ['entity', 'event', 'calendar'] as const;
 export type ObjectClass = (typeof OBJECT_CLASSES)[number];
 
 /**
@@ -28,6 +28,8 @@ export type ObjectClass = (typeof OBJECT_CLASSES)[number];
  * schema engine. Server code finds them by role, never by name. The title
  * is the event type's label field.
  */
+export const CALENDAR_ENTRY_TYPE_ID = 'fbea9665-c361-485e-866e-061601000000';
+
 export const CORE_ROLES = ['title', 'summary'] as const;
 export type CoreRole = (typeof CORE_ROLES)[number];
 

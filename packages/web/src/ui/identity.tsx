@@ -9,7 +9,7 @@ export function ObjectIcon({
   size = 16,
 }: {
   name: string;
-  objectClass?: 'entity' | 'event';
+  objectClass?: 'entity' | 'event' | 'calendar';
   size?: number;
 }) {
   const Icon = objectIcon(name, objectClass);
@@ -46,7 +46,7 @@ export function RecordAvatar({
   id: string;
   name: string;
   object: string;
-  objectClass?: 'entity' | 'event';
+  objectClass?: 'entity' | 'event' | 'calendar';
   large?: boolean;
 }) {
   const person = object === 'person' && objectClass !== 'event';

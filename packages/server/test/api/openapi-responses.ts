@@ -6,9 +6,12 @@ import {
   type AttachedEventPage,
   actorSchema,
   type BulkDeleteImpact,
+  type CalendarEntryReference,
+  type CalendarResult,
   CORE_ROLES,
   type CommentPage,
   type ContextPack,
+  calendarResponseSchema,
   type DashboardSummary,
   type DeleteImpact,
   type DeleteRecordResult,
@@ -123,13 +126,20 @@ const assertion = response<AssertionView>()(
   }),
 );
 const matched = response<MatchedParticipant>()(
-  z.object({ id, handle: text.nullable(), role: text.nullable(), recordId: id }),
+  z.object({
+    id,
+    handle: text.nullable(),
+    role: text.nullable(),
+    response: calendarResponseSchema.optional(),
+    recordId: id,
+  }),
 );
 const unmatched = response<UnmatchedParticipant>()(
   z.object({
     id,
     handle: text.nullable(),
     role: text.nullable(),
+    response: calendarResponseSchema.optional(),
     reason: z.enum(['no_match', 'phone_only', 'deleted_record', 'ambiguous']),
     candidates: z.array(id).optional(),
   }),
@@ -161,6 +171,57 @@ const eventDetails = response<EventDetails>()(
       .optional(),
   }),
 );
+const calendarEntry = response<CalendarEntryReference>()(
+  z.object({
+    id,
+    title: text,
+    startsAt: timestamp,
+    endsAt: timestamp,
+    allDay: z.boolean(),
+    timeZone: text.nullable(),
+    status: text,
+    via: z.object({ link: z.enum(['participant', 'about']), through: id.optional() }),
+  }),
+);
+const calendarInterval = z.object({ start: timestamp, end: timestamp });
+const calendarAvailabilityKey = { kind: z.enum(['member', 'calendar']), id: text };
+const calendarResult = response<CalendarResult>()(
+  z.object({
+    availability: z.array(
+      z.discriminatedUnion('coverage', [
+        z.object({ ...calendarAvailabilityKey, coverage: z.literal('complete') }),
+        z.object({
+          ...calendarAvailabilityKey,
+          coverage: z.literal('unknown'),
+          reason: z.enum(['missing', 'not_ready', 'stale', 'outside_window']),
+        }),
+      ]),
+    ),
+    calendars: z.array(
+      z.object({
+        id,
+        kind: z.enum(['member', 'resource']),
+        owner: text.optional(),
+        name: text,
+        connected: z.boolean(),
+        timeZone: text.nullable(),
+        freshness: z.enum(['fresh', 'stale', 'not_ready']),
+        syncedAt: timestamp.nullable(),
+        coveredFrom: timestamp.nullable(),
+        coveredTo: timestamp.nullable(),
+        busy: z.array(calendarInterval),
+        busyBlocks: z.array(calendarInterval).optional(),
+        entries: z
+          .array(
+            calendarEntry
+              .omit({ via: true })
+              .extend({ response: calendarResponseSchema.optional() }),
+          )
+          .optional(),
+      }),
+    ),
+  }),
+);
 const record = response<PresentedRecord>()(
   z.object({
     id,
@@ -186,6 +247,8 @@ const record = response<PresentedRecord>()(
       .object({ comments: z.int(), facts: z.int(), linked: z.int(), claims: z.int() })
       .optional(),
     event: eventDetails.optional(),
+    calendar: z.object({ participants, about: z.array(id), managed: z.boolean() }).optional(),
+    upcoming: z.array(calendarEntry).optional(),
   }),
 );
 const eventRecord = response<EventRecord>()(record.extend({ type: text, event: eventDetails }));
@@ -292,6 +355,7 @@ const eventItem = z.object({
 });
 const timelineItem = response<TimelineItem>()(
   z.discriminatedUnion('kind', [
+    calendarEntry.extend({ kind: z.literal('entry'), at: timestamp }),
     eventItem.omit({ occurredAt: true }).extend({ kind: z.literal('event'), at: timestamp }),
     z.object({
       kind: z.literal('field_change'),
@@ -712,6 +776,8 @@ const responses = {
       totals: z.record(text, z.int()),
     }),
   ),
+  CalendarResult: calendarResult,
+  RecordCalendarPage: z.object({ items: z.array(calendarEntry), nextCursor: text.nullable() }),
   ContextPack: response<ContextPack>()(
     z.object({
       record: record.pick({ id: true, object: true, label: true }).extend({
@@ -729,6 +795,7 @@ const responses = {
       ),
       facts: z.array(contextFact),
       recentEvents: z.array(eventItem),
+      upcoming: z.array(calendarEntry).optional(),
       omitted: z.object({ linkedRecords: z.int(), facts: z.int(), recentEvents: z.int() }),
       tokenEstimate: z.int(),
     }),

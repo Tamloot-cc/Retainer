@@ -33,7 +33,9 @@ beforeAll(async () => {
     scopes: ['admin'],
   }));
   const schema = await app.request('/v1/schema', { key });
-  expect(schema.body.objects).toEqual([]);
+  expect(
+    schema.body.objects.map((object: { nameSingular: string }) => object.nameSingular),
+  ).toEqual(['calendarEntry']);
   await change([
     definition('contact'),
     definition('account', [relation('primaryContact', 'contact'), relation('parent', 'account')]),

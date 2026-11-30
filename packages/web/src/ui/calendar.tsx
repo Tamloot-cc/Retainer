@@ -14,33 +14,40 @@ export function CalendarHeader({
   onPrevious,
   onNext,
   onToday,
+  period = 'month',
   children,
 }: {
   title: string;
   onPrevious: () => void;
   onNext: () => void;
   onToday: () => void;
+  period?: 'day' | 'week' | 'month';
   /** Notes at the end of the bar, e.g. records without a date. */
   children?: ReactNode;
 }) {
   return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 md:px-5">
+    <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5 sm:flex-nowrap md:px-5">
       <h2 className="min-w-0 truncate text-sm font-semibold" aria-live="polite">
         {title}
       </h2>
       <div className="flex shrink-0 items-center">
-        <Button variant="ghost" size="iconSmall" aria-label="Previous month" onClick={onPrevious}>
-          <ChevronLeft size={16} />
+        <Button
+          variant="ghost"
+          size="iconSmall"
+          aria-label={`Previous ${period}`}
+          onClick={onPrevious}
+        >
+          <ChevronLeft size={16} className="rtl:rotate-180" />
         </Button>
         <Button variant="ghost" size="small" onClick={onToday}>
           Today
         </Button>
-        <Button variant="ghost" size="iconSmall" aria-label="Next month" onClick={onNext}>
-          <ChevronRight size={16} />
+        <Button variant="ghost" size="iconSmall" aria-label={`Next ${period}`} onClick={onNext}>
+          <ChevronRight size={16} className="rtl:rotate-180" />
         </Button>
       </div>
       {children ? (
-        <div className="ml-auto flex min-w-0 items-center gap-2 truncate text-xs text-muted-foreground">
+        <div className="ms-auto flex items-center gap-2 text-xs text-muted-foreground">
           {children}
         </div>
       ) : null}

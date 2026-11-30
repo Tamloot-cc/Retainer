@@ -2,7 +2,11 @@ name: Migration compatibility
 
 on:
   pull_request:
-    paths: ["packages/server/drizzle/**", ".github/workflows/migration-compatibility.yml"]
+    paths:
+      - "packages/server/drizzle/**"
+      - "packages/server/test/compatibility/**"
+      - "scripts/migration-compatibility*"
+      - ".github/workflows/migration-compatibility.yml"
 
 permissions:
   contents: read
@@ -36,14 +40,12 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      # The old tests run in parallel against base and PR schemas and peak
-      # above Postgres's default 100 connections (53300 too_many_connections).
-      # Service containers take no server flags, so set it and restart, as
-      # ci.yml does.
+      # Older test suites may keep several pools open per worker. Give both
+      # compatibility phases enough connections to finish before comparing them.
       - name: Raise the Postgres connection limit
         run: |
           pg=${{ job.services.postgres.id }}
-          docker exec "$pg" psql -U retainer -c "alter system set max_connections = 300"
+          docker exec "$pg" psql -U retainer -c "alter system set max_connections = 600"
           docker restart "$pg"
           until docker exec "$pg" pg_isready -U retainer; do sleep 1; done
           docker exec "$pg" psql -U retainer -Atc "show max_connections"
@@ -69,7 +71,7 @@ jobs:
         working-directory: candidate
       - run: pnpm install --frozen-lockfile
         working-directory: base
-      - run: pnpm --filter @retainer/shared build
+      - run: pnpm --filter @retainer/agent... build
         working-directory: candidate
       - run: pnpm build
         working-directory: base

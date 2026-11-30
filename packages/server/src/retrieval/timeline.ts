@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   type Actor,
+  CALENDAR_ENTRY_TYPE_ID,
   isoDateTimeSchema,
   TIMELINE_ITEM_KINDS,
   type TimelineItem,
@@ -9,6 +10,7 @@ import {
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
+import { calendarAttachments, calendarReference, entryColumns } from '../calendars/attachments.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { eventHistory, liveFactSource, presentSource, viaOf } from '../memory/events.js';
@@ -46,7 +48,12 @@ export const timelineInputSchema = z.strictObject({
 export type TimelineInput = z.infer<typeof timelineInputSchema>;
 
 /** Item kinds by their order at equal times. */
-const KIND_ORDER: Record<TimelineItemKind, number> = { event: 0, field_change: 1, fact: 2 };
+const KIND_ORDER: Record<TimelineItemKind, number> = {
+  event: 0,
+  field_change: 1,
+  fact: 2,
+  entry: 3,
+};
 
 type Position = { at: string; kind: number; id: string };
 
@@ -160,6 +167,7 @@ export async function timelinePage(
   if (profile) {
     kinds.delete('event');
     kinds.delete('field_change');
+    kinds.delete('entry');
   }
   const fieldIds = resolveFields(object, input.fields);
   const eventTypeIds = resolveEventTypes(schema, input.eventTypes);
@@ -210,6 +218,20 @@ export async function timelinePage(
         h.rank, h.field_id, h.via_record_id
       from ${history} h
       order by h.occurred_at desc, h.event_id desc limit ${limit + 1})`);
+  }
+  if (
+    kinds.has('entry') &&
+    !input.eventTypes &&
+    schema.objectsByUniversalId.has(CALENDAR_ENTRY_TYPE_ID)
+  ) {
+    const bounds = bound('entry')(tx`e.starts_at`, tx`e.record_id`);
+    branches.push(tx`(
+      select ${KIND_ORDER.entry}::int as kind,e.record_id as id,e.starts_at as at,
+        h.rank,null::uuid as field_id,h.through as via_record_id
+      from ${calendarAttachments(tx, schema, workspaceId, record.id)} h
+      join calendar_entries e on e.record_id=h.event_id
+      where e.starts_at<=statement_timestamp() and ${bounds}
+      order by e.starts_at desc,e.record_id desc limit ${limit + 1})`);
   }
   if (kinds.has('field_change') && fieldIds.length > 0) {
     const where = bound('field_change')(tx`a.observed_at`, tx`a.id`);
@@ -264,8 +286,29 @@ export async function timelinePage(
     presentValues(tx, schema, idsOf('field_change')),
     presentFacts(tx, schema, idsOf('fact')),
   ]);
+  const entryIds = idsOf('entry');
+  const entries = entryIds.length
+    ? await tx<Parameters<typeof calendarReference>[0][]>`
+    select r.id,e.starts_at::text as stamp,e.starts_at,e.ends_at,e.status,
+      ${entryColumns(tx)},0 as rank,null::uuid as through
+    from calendar_entries e join records r on r.id=e.record_id and r.deleted_at is null
+    where e.record_id=any(${entryIds}::uuid[])`
+    : [];
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
   const items = pageRows.flatMap((row): TimelineItem[] => {
     const at = row.at.toISOString();
+    if (row.kind === KIND_ORDER.entry) {
+      const entry = entriesById.get(row.id);
+      return entry && row.rank !== null
+        ? [
+            {
+              kind: 'entry',
+              at,
+              ...calendarReference({ ...entry, rank: row.rank, through: row.via_record_id }),
+            },
+          ]
+        : [];
+    }
     if (row.kind === KIND_ORDER.event) {
       const event = events.get(row.id);
       if (!event || row.rank === null) return [];

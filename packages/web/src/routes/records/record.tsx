@@ -1,6 +1,7 @@
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { useWorkspace } from '../../api/client.js';
 import { Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
+import { calendarDate } from '../calendars/record-calendar.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
 import { RoutineButtons } from '../routines/record-buttons.js';
 import { classLabel, failedToLoad, objectByName, QueryError, recordTitle } from '../state.js';
@@ -29,7 +30,9 @@ export function RecordPage() {
   return (
     <Page
       eyebrow={classLabel(objectByName(schema, r.object)) ?? r.object}
-      eyebrowLink={{ to: '/o/$object', params: { object: r.object } }}
+      eyebrowLink={
+        r.calendar ? { to: '/calendar' } : { to: '/o/$object', params: { object: r.object } }
+      }
       title={recordTitle(r)}
       icon={<ObjectIcon name={r.object} objectClass={object?.class} />}
       avatar={
@@ -41,7 +44,11 @@ export function RecordPage() {
           large
         />
       }
-      description={`Last updated ${new Date(r.updatedAt).toLocaleString()}`}
+      description={
+        r.upcoming?.[0]
+          ? `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
+          : `Last updated ${new Date(r.updatedAt).toLocaleString()}`
+      }
       actions={
         <>
           <ExtensionRecordButtons object={r.object} recordId={r.id} />
@@ -49,7 +56,13 @@ export function RecordPage() {
           <RecordActions
             record={r}
             requestedId={id}
-            onGone={() => void navigate({ to: '/o/$object', params: { object: r.object } })}
+            onGone={() =>
+              void navigate(
+                r.calendar
+                  ? { to: '/calendar' }
+                  : { to: '/o/$object', params: { object: r.object } },
+              )
+            }
           />
         </>
       }

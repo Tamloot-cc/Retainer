@@ -2,7 +2,7 @@ import { type Actor, isCollectionRelation, type PresentedRecord } from '@retaine
 import { preciseTimestamp } from '../db/timestamps.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
-import { eventDetails } from '../memory/event-links.js';
+import { eventDetails, presentLinksByRecord } from '../memory/event-links.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { resolveRecordId } from './write.js';
 
@@ -106,8 +106,21 @@ export async function presentRecords(
     record[inverse.name] = list;
   }
 
+  const calendarIds = rows
+    .filter((row) => schema.objectsById.get(row.object_type_id)?.state.class === 'calendar')
+    .map((row) => row.id);
+  const [calendarLinks, managedCalendars] =
+    workspaceId && calendarIds.length
+      ? await Promise.all([
+          presentLinksByRecord(tx, workspaceId, schema, calendarIds),
+          tx<{ record_id: string }[]>`select record_id from calendar_meetings
+            where workspace_id=${workspaceId} and record_id=any(${calendarIds}::uuid[])`,
+        ])
+      : [undefined, []];
+  const managed = new Set(managedCalendars.map((item) => item.record_id));
   return rows.map((row) => {
     const object = schema.objectsById.get(row.object_type_id);
+    const calendar = calendarLinks?.get(row.id);
     const fields: Record<string, unknown> = {};
     for (const field of object?.activeFields ?? []) {
       if (field.type !== 'relation' && Object.hasOwn(row.data, field.key)) {
@@ -128,6 +141,7 @@ export async function presentRecords(
       createdBy: row.created_by,
       updatedBy: row.updated_by,
       ...(event ? { event } : {}),
+      ...(calendar ? { calendar: { ...calendar, managed: managed.has(row.id) } } : {}),
     };
   });
 }

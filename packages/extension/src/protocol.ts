@@ -33,6 +33,7 @@ export type ExtensionBindingPlan = z.infer<typeof bindingPlanSchema>;
 export const invocationSchema = z.strictObject({
   protocolVersion: z.literal(1),
   runId: z.uuid(),
+  toolKey: z.string().min(1).max(500).optional(),
   attempt: z.number().int().positive(),
   installationId: z.uuid(),
   releaseDigest: digest,

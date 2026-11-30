@@ -1,7 +1,6 @@
-# Calendar
+# Calendars
 
-Status: proposal, 2026-11-30. Not implemented. If accepted it amends
-`ARCHITECTURE.md` §1.1, §1.3 and §6 and `FRONTEND.md` when built. Its first
+Status: implemented. See `ARCHITECTURE.md` §1.1, §1.3 and §6 and `FRONTEND.md`. Its first
 provider is the [Google Calendar extension](extensions-google-calendar.md).
 Booking ([booking-extension.md](booking-extension.md)) adopts it later.
 Prior art: Macro's calendar (`crates/calendar_events`,
@@ -55,7 +54,7 @@ Booking keeps those rules in its own database and keeps the final check.
 | Who sees a meeting with a customer?       | The whole workspace and its agents: shared memory is the point                                              |
 | Personal events?                          | Busy time only. Their title, guests and text are never stored (§5.3)                                        |
 | Can a person edit a provider's entry?     | Not its time, status or participants: those change at the provider, through the agent. They can delete it   |
-| How fresh are busy times?                 | Each calendar says when it last synced. Past a grace period it is stale (§5.5)                              |
+| When can a slot be considered free?       | Only within fresh coverage for every requested member or calendar (§6)                                      |
 | Overlaps and capacity?                    | Not core's job. Booking and other schedulers keep their own rules                                           |
 | A Calendar page?                          | Yes, in v1. Read-only: changes go through the agent (§7.1)                                                  |
 | Templates' Appointment and Viewing?       | Unchanged in v1. They stay ordinary objects                                                                 |
@@ -135,6 +134,7 @@ A **calendar** is a column of time that entries occupy. Table `calendars`:
 | `installation_id`, `connection_id` | The provider connection that syncs it                                 |
 | `sync_interval`                    | How often the provider syncs it, which sets freshness (§5.5)          |
 | `synced_at`                        | The provider's last complete sync                                     |
+| `covered_from`, `covered_to`       | The window covered by the last complete reconciliation, for calendars that sync bounded windows (§5.5) |
 | `state`                            | `syncing` (first sync not done), `active` or `disconnected`            |
 
 A member calendar is created when a provider connection is verified. A
@@ -169,15 +169,19 @@ provider creates no object and declares no binding for it.
 standalone app's grant. Every copy names a calendar of the caller's own
 connection, or one of its installation's resource calendars. Copies carry
 the connection generation and are refused when it is stale, as source
-writes are (extensions.md §10). At most 50 copies a request.
+writes are (extensions.md §10). At most 50 copies for one calendar per request. Open an incremental observation at
+`POST /v1/calendar/observations` or a full observation at `POST /v1/calendar/scans`.
+Send its token and connection generation with each copy batch.
 
 ```ts
 type Response = 'accepted' | 'declined' | 'tentative' | 'needs_action';
 type CalendarCopy = {
   calendar: string;            // a calendar ID the caller owns
   sourceItemId: string;        // the provider's ID for this copy, on this calendar
-  updated: string;             // the provider's last change to this copy
-  gone?: true;                 // cancelled, deleted, or no longer on this calendar
+  updated?: string;            // the provider's last change, when supplied
+  // Live entries carry the key, self and entry below.
+} & ({
+  change: 'entry';
   key: {                       // joins copies of one meeting (§5.2)
     organizer: string;         // email
     uid: string;               // the iCalendar UID
@@ -187,18 +191,36 @@ type CalendarCopy = {
   entry: {
     title: string; summary?: string;
     startsAt: string; endsAt: string; allDay: boolean; timeZone?: string;
-    status: 'confirmed' | 'tentative' | 'cancelled'; showAs: 'busy' | 'free';
+    status: 'confirmed' | 'tentative'; showAs: 'busy' | 'free';
     location?: string; conferenceLink?: string; sourceLink?: string;
     participants: Array<{ email: string; name?: string; role: 'organizer' | 'guest';
                           response?: Response; resource?: boolean }>;
   };
-};
+} | {
+  change: 'busy_only';         // private at the provider
+  startsAt: string; endsAt: string; showAs: 'busy' | 'free';
+} | {
+  change: 'withdraw' | 'cancel'; // addressed by calendar and sourceItemId
+});
 ```
 
-Each copy is stored in `calendar_copies`: one row per calendar and
-`sourceItemId`, with its key, the normalized copy, `updated`, and a `state`
-of `live`, `withdrawn` or `frozen`. A copy marked `gone`, one whose calendar
-owner declined, and one a full scan no longer finds (§5.6) is `withdrawn`.
+Core tracks the last accepted revision per calendar and `sourceItemId`,
+including for busy-only and withdrawn items. Each scan, incremental read or
+provider mutation obtains a server-issued ordering token for that calendar
+before reading or changing provider state. Retries of the same observation
+reuse its token. Core rejects obsolete connection generations, ignores
+observations from older tokens and ignores `updated` values older than the
+last known provider timestamp for the item. Replaying the same observation
+has no effect. A later observation with the same provider timestamp can
+re-evaluate CRM matching. Keep order and removal metadata even after a row
+stops contributing details or busy time.
+
+A `withdraw`, a decline or a missing copy found by a full scan (§5.6)
+removes only that calendar's contribution. A `cancel` from the organizer's
+verified member calendar, or a scheduler with authority over the entry it
+published, cancels the meeting. Resolve the target from that calendar's
+stored copy and verify its authority. With no authoritative stored copy,
+treat cancellation as a withdrawal.
 
 ### 5.2 One entry per meeting
 
@@ -214,14 +236,18 @@ three times on Dana's record.
 For each copy, the server locks the key, stores the copy and recomputes the
 entry in the same transaction:
 
-1. The organizer's own copy wins while it is live.
-2. Otherwise the live copy with the latest `updated` wins.
-3. Otherwise the frozen copy with the latest `updated` wins.
-4. Participants are the union across live and frozen copies, with the
-   winning copy's roles and responses.
-5. `status` comes from the winning copy. With no live or frozen copy left,
-   it is `cancelled`.
-6. The entry occupies the calendars of its live copies.
+1. An authoritative cancellation takes precedence over live and frozen
+   copies and removes the meeting from all busy-time calculations. Only a
+   newer live observation from the cancelling authority can clear it.
+2. Otherwise the organizer's own copy wins while it is live.
+3. Otherwise the live copy with the latest `updated` wins, then the frozen
+   copy with the latest `updated`. Break ties by calendar ID and provider
+   item ID. Use the server observation time if `updated` is absent.
+4. Participants are the union across qualifying live and frozen copies,
+   with the winning copy's roles and responses.
+5. `status` comes from the winning copy unless the meeting was cancelled.
+   With all copies withdrawn, the entry becomes `cancelled`.
+6. The entry occupies the calendars of its live, qualifying copies.
 
 The values are written as the installation's integration actor, with
 `source` set to the provider. An entry written this way is **managed**:
@@ -234,7 +260,7 @@ bring it back, as a deleted source item stays retracted (extensions.md §10).
 
 ### 5.3 Which copies become entries
 
-The manifest's `qualify` decides:
+The manifest's `qualify` decides which copies can contribute details:
 
 - `participants` (members' calendars): a copy qualifies when at least one
   participant, other than the calendar's owner and resources, matches
@@ -247,8 +273,17 @@ A copy that does not qualify is stored as a **busy block** only:
 title, participants or text. A member's dentist appointment blocks their
 time and nothing else about it is kept. If it later qualifies, for example
 because its guest becomes a Person, the next copy turns it into an entry
-and removes the block. An entry that loses its last qualifying copy keeps
-its values; core does not delete it.
+and removes the block. An entry that loses its last qualifying copy solely
+because of CRM matching keeps its values.
+
+An explicit `busy_only` overrides CRM matching. It carries only the item's
+ID, time, availability and ordering metadata. A free or withdrawn item
+leaves no busy interval. If a previously imported copy becomes private,
+remove its stored details and recompute from the other qualifying copies.
+If none remains, retract the imported entry and remove its provider details
+from search and readable history. Preserve user-authored annotations under
+the existing record access rules. A busy-only copy never contributes
+participants or text to a shared entry.
 
 ### 5.4 Disconnect
 
@@ -261,10 +296,14 @@ account makes them live again at the next full sync.
 ### 5.5 Freshness
 
 A provider reports each complete sync with
-`POST /v1/calendar/calendars/:id/synced`, which sets `synced_at`. Borrowed
+`POST /v1/calendar/calendars/:id/synced`, which sets `synced_at`. A completed
+reconciliation records its covered window. Incremental sync can refresh
+that window but cannot extend it. Borrowed
 from Macro: a calendar is **fresh** until its next sync is 45 minutes
 overdue (`synced_at + sync_interval + 45 minutes`), and **stale** after.
 A calendar still on its first sync, or disconnected, is **not ready**.
+An active resource calendar that accepts direct provider writes and has no
+sync schedule is current from its stored entries. It needs no sync timestamp.
 Busy answers say which (§6), so the agent can tell a person "Dana's
 calendar hasn't synced since this morning", and Booking can refuse to offer
 slots for a host whose calendar is stale.
@@ -274,8 +313,9 @@ slots for a host whose calendar is stale.
 A provider that rescans a window calls `POST /v1/calendar/scans` with the
 calendar and the window, sends every copy it finds, and closes the scan. On
 close, core withdraws this calendar's copies and busy blocks inside the
-window that were last seen before the scan started. A copy changed during
-the scan is kept.
+window that were last seen before the scan started. A stale scan cannot
+withdraw an item accepted under a newer ordering token, or advance coverage
+or freshness after a newer scan has completed.
 
 ## 6. Reading the calendar
 
@@ -287,13 +327,20 @@ agent's and MCP's read tools:
 { members?: string[]; calendars?: string[]; from: string; to: string;
   busyOnly?: boolean }   // at most 20 members or calendars, at most 62 days
 // response
-{ calendars: Array<{
+{ availability: Array<{
+    kind: 'member' | 'calendar'; id: string;
+    coverage: 'complete' | 'unknown';
+    reason?: 'missing' | 'not_ready' | 'stale' | 'outside_window';
+  }>;
+  calendars: Array<{
     id: string; kind: 'member' | 'resource'; owner?: string; name: string;
-    timeZone: string | null;
+    timeZone: string | null; connected: boolean;
     freshness: 'fresh' | 'stale' | 'not_ready'; syncedAt: string | null;
+    coveredFrom: string | null; coveredTo: string | null;
     busy: Array<{ start: string; end: string }>;   // merged
+    busyBlocks?: Array<{ start: string; end: string }>; // UI, intervals without readable entry details
     entries?: Array<{ id: string; title: string; startsAt: string; endsAt: string;
-                      allDay: boolean; status: string; response?: Response }>;
+                      allDay: boolean; timeZone: string | null; status: string; response?: Response }>;
   }> }
 ```
 
@@ -303,10 +350,19 @@ agent's and MCP's read tools:
 - **Entries** are left out with `busyOnly`. A member's busy blocks never
   carry details, so reading a colleague's calendar shows their meetings
   with known people and plain busy time for the rest.
-- With no members or calendars named, it reads the caller's own.
+- **Coverage.** Return an availability result for every requested member or
+  calendar. With no IDs, use the caller's own member ID. Coverage is unknown
+  if there is no readable calendar, a relevant calendar is syncing,
+  disconnected or stale, or the requested range falls outside its covered
+  window. Return any known busy intervals, but a caller may infer a free
+  slot only from complete coverage. A disconnected calendar contributes no
+  intervals. A resource with direct provider writes and no sync schedule
+  has complete coverage while active.
 
 Every workspace member and agent with read access can read every member
 calendar. Members cannot hide their busy time in v1 (§11, question 1).
+Entry details still require permission to read the underlying record, as
+they do in search, context, timeline and the record's Calendar tab.
 
 Other reads:
 
@@ -397,9 +453,44 @@ provider.
 | The manifest's `calendar` declaration    | `@retainer/extension`; the install preview                                                 |
 | Web                                      | The Calendar page, the record's Calendar tab and next-meeting line                         |
 
-The server code is a new folder, `calendar/`, in the Core layer beside
-`records` and `sources` (ARCHITECTURE.md §8). It has no provider names in
-it.
+### 9.1 Code boundaries
+
+`packages/server/src/calendars/` is a Core-layer folder beside `records` and
+`sources` (ARCHITECTURE.md §8). It owns entry field definitions and time
+rules, the `calendar_entries` projection, calendar queries and availability,
+and provider-neutral copy reconciliation. Keep entry rules and projection
+code separate from provider ingestion so native entries work without a
+provider installation.
+
+- **Schema and record writes.** The schema engine uses Calendar's field
+  definitions and applies the existing schema rules. The record write path
+  calls Calendar to validate the resulting entry and maintain its time
+  projection in the same transaction as the assertion write. This applies
+  wherever record values are rebuilt. Copy reconciliation uses the existing
+  assertion writer with the integration actor in the copy transaction. The
+  record writer imports only Calendar's entry rules and projection code;
+  those files have no dependency on the writer or copy reconciliation.
+- **Links and reads.** Keep participant matching, `about` links, rollups,
+  and record visibility in the existing record and event-link paths. Those
+  paths explicitly admit calendar entries where specified above. Record
+  context and timeline call Calendar's entry queries and keep their existing
+  visibility rules. Busy-time queries return only intervals as specified in
+  §6.
+- **REST, MCP, and web.** REST and MCP handle request parsing and caller
+  checks and call the same Calendar operations. Keep Calendar-specific
+  web components and helpers together and call them from the existing
+  Calendar page and the record's Calendar tab. Shared packages expose wire
+  contracts and types used across packages. Calendar's server-side domain
+  rules stay in `calendars/`.
+- **Providers.** Wire manifest grants and disconnect through the existing
+  extension lifecycle. Provider code sends normalized copies and has no
+  access to Calendar's tables or internal functions. OAuth, sync cursors,
+  and scheduling tools belong to the provider bundle.
+
+Wire these integrations through explicit imports. Add `calendars` to the
+Core layer in `scripts/check-layers.mjs` alongside the matching
+`ARCHITECTURE.md` change. Calendar uses the existing application and
+extension lifecycle.
 
 ## 10. Delivery
 
@@ -409,7 +500,7 @@ it.
 | 2 | The web app: the Calendar page, the record's Calendar tab and next-meeting line |
 | 3 | Google Calendar scheduling: its tools, member tools in the agent chat and a routine's account owner ([extensions-google-calendar.md](extensions-google-calendar.md)) |
 
-Generate migrations with `pnpm db:generate --name calendar`.
+Generate migrations with `pnpm db:generate --name calendars`.
 ARCHITECTURE.md and FRONTEND.md are updated in the PR that builds each
 part.
 
@@ -421,20 +512,29 @@ named serialized or atomic get concurrent tests (CLAUDE.md).
 - **The type.** Every new and upgraded workspace has `calendarEntry`. No
   one can add a field to it, change it or create another object of class
   `calendar`. It is not in the sidebar's Records or Activity, and a view of
-  it is refused. An entry with `endsAt` before `startsAt` is refused; a
-  future entry is accepted; an all-day entry spans whole days in its zone.
+  it is refused. With no provider installed, an ordinary record write can
+  create a future entry and move it, updating its projected interval. An
+  all-day entry spans whole days in its zone. An edit that puts `endsAt`
+  before `startsAt` leaves the stored record and interval unchanged.
 - **Links.** Participants match by email as for events; an ambiguous email
   matches no one. `about` links and rollups show entries on a company.
 - **One entry.** Three copies with one key, sent concurrently from three
   connections, make one entry on three calendars. The organizer's copy wins;
   without it, the latest `updated` wins. One guest's decline leaves the
   entry; all withdrawn makes it `cancelled`.
+- **Out of order.** Retry an accepted observation, then deliver an older
+  update after withdrawal and after a move. Neither restores the old busy
+  time or fields. An organizer cancellation clears busy time for every
+  copy, even if an attendee's older update arrives afterwards.
 - **Managed.** A person's or agent's write to a managed entry is refused
   with `entry_managed`; adding an `about` link works. A deleted managed
   entry does not come back with the next copy.
 - **Personal events.** A copy with no known participant leaves only a busy
   block: no title, participants or summary stored anywhere. When its guest
   becomes a Person, the next copy makes an entry and removes the block.
+  A private copy with a matching guest stays busy-only. Changing an
+  imported copy to private removes its details from search, readable
+  history, and entry reads when no other qualifying copy remains.
 - **Disconnect.** Copies freeze and keep their values; busy blocks go;
   another member's live copy still updates a shared entry. A copy with an
   old generation is refused.
@@ -444,6 +544,10 @@ named serialized or atomic get concurrent tests (CLAUDE.md).
   then stale; one on its first sync, or disconnected, is not ready.
 - **Reading.** `get_calendar` merges busy blocks and entries, skips
   cancelled, free and declined ones, and returns no details of busy blocks.
+  Missing, disconnected, stale, and out-of-window calendars report unknown
+  coverage even when there are no intervals. An active resource with no
+  sync schedule can report complete coverage. A caller without access to
+  an entry sees its busy interval only.
   It reads the caller's own calendar by default and a teammate's when
   named. `upcoming` lists the next five without cancelled ones. The
   timeline shows started entries only.

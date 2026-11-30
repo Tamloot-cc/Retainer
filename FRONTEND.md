@@ -1184,3 +1184,14 @@ End-to-end tests run in CI after layers 1–4.
    short-lived tokens. Is the simple version enough for v1?
 3. **Schema editing in the UI.** v1 only approves what agents propose. Should
    people be able to propose changes from the schema page?
+
+## Calendars
+
+Calendar in the sidebar opens the current week in the browser's time zone.
+Members can switch between day, week and month, and add teammates' calendars.
+The status row shows when each calendar last synced. Private time appears as
+Busy. Opening a shared meeting uses the record sheet with participant responses,
+meeting links, comments and history.
+
+Entity records have a Calendar tab with upcoming meetings before past meetings.
+The record header shows the next meeting when one is scheduled.

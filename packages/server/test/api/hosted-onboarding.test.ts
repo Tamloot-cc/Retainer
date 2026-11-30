@@ -84,7 +84,7 @@ it('provisions once across concurrent web and OAuth attempts, and never opens th
   try {
     expect(await readSchema()).toMatchObject({
       workspace: { id: workspace.id, initialized: false },
-      objects: [],
+      objects: [{ nameSingular: 'calendarEntry', class: 'calendar' }],
     });
     const invalid = await client.callTool({
       name: 'propose_schema_change',
@@ -116,7 +116,7 @@ it('provisions once across concurrent web and OAuth attempts, and never opens th
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
     const applied = await readSchema();
     expect(applied.workspace.initialized).toBe(true);
-    expect(applied.objects.map((o) => o.nameSingular)).toEqual(['project']);
+    expect(applied.objects.map((o) => o.nameSingular)).toEqual(['calendarEntry', 'project']);
   } finally {
     await client.close();
   }
@@ -157,6 +157,6 @@ it('gives a pending invitation priority over creating an unrelated workspace', a
   const schema = await app.v1('/v1/schema', { cookie: invitee.cookie, workspace: team.id });
   expect(await schema.json()).toMatchObject({
     workspace: { initialized: false },
-    objects: [],
+    objects: [{ nameSingular: 'calendarEntry', class: 'calendar' }],
   });
 });

@@ -188,7 +188,7 @@ export function recordActions(
         run: () => host.runExtension(button, one.id),
       });
 
-  if (!isEvent) {
+  if (!isEvent && object?.class !== 'calendar' && !first.calendar) {
     if (one)
       actions.push({
         id: 'merge',

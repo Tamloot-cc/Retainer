@@ -508,3 +508,13 @@ access ordinary CRM operations, authorized files, the change feed and their own
 installation metadata. Hosted execution state and provider-secret capabilities
 remain lease-bound. Accounts-mode standalone apps connect through the separate
 installation OAuth consent flow, which is still pending implementation.
+
+### Google Calendar bundle
+
+The artifact builder emits Google Calendar's catalog and executable metadata
+under `artifacts/extensions/google-calendar/`. The installed release reads
+from `https://www.googleapis.com` and exchanges and refreshes tokens through
+`https://oauth2.googleapis.com`. The operator supplies the Google OAuth
+client configuration and allowlists those origins. See the
+[Google Calendar extension design](specs/extensions-google-calendar.md#3-connect)
+for the registration ID, scope and callback.

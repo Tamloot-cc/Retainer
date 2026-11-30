@@ -7,6 +7,7 @@ import {
   sameActor,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { upcomingEntries } from '../calendars/attachments.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
@@ -124,7 +125,8 @@ export async function readRecordWithComments(
       record.id,
       COMMENTS_ON_RECORD,
     );
-    return { ...record, comments };
+    const upcoming = await upcomingEntries(tx, schema, caller.workspaceId, record.id);
+    return { ...record, comments, ...upcoming };
   });
 }
 

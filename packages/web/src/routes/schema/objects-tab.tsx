@@ -80,7 +80,7 @@ export function ObjectsTab() {
   // With no objects yet, the built-ins are still there to look at.
   const builtIn = named ?? (object ? undefined : builtIns[0]);
   const field = object?.fields.find((f) => f.name === search.field);
-  const offerTemplates = objects.length === 0;
+  const offerTemplates = objects.every((object) => object.class === 'calendar');
   const select = (object: string, field?: string) => void setSearch({ object, field });
   const entities = objects.filter((o) => o.class !== 'event'),
     eventTypes = objects.filter((o) => o.class === 'event');

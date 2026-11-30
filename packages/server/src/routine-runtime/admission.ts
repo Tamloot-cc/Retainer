@@ -39,6 +39,15 @@ export async function enrollmentStarterIsMember(tx: Tx, workspace: string, userI
   return !!member;
 }
 
+/** A member whose role can write: an admin or an editor. */
+export async function memberCanWrite(tx: Tx, workspace: string, userId: string) {
+  if (!(await enrollmentStarterIsMember(tx, workspace, userId))) return false;
+  const [writer] =
+    await tx`select 1 from retainer_agent_access(${userId}::uuid,${workspace}::uuid,null)
+    where role in ('admin','editor')`;
+  return !!writer;
+}
+
 /** Why an effect was refused, as the code the run ends with (routines spec §6.2). */
 export const runRefused = (code: string, message: string) => new AppError(409, code, message);
 

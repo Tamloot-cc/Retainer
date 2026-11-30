@@ -38,6 +38,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { CalendarEntryDetails, calendarDate } from '../calendars/record-calendar.js';
 import { useRememberCommand } from '../command-recents.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { EventDetailsView } from '../events/event-details.js';
@@ -108,7 +109,15 @@ export function polymorphicLinksTo(objects: ObjectView[], object: string) {
 }
 
 /** A record opened from a list, in a sheet over it. */
-export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }) {
+export function RecordSheet({
+  id,
+  onClose,
+  readOnly = false,
+}: {
+  id: string;
+  onClose: () => void;
+  readOnly?: boolean;
+}) {
   const { schema } = useWorkspace();
   const record = useRecord(id);
   // The tab belongs to one record; opening another row starts it fresh.
@@ -143,15 +152,25 @@ export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }
           />
         ) : undefined
       }
-      subtitle={r ? `Updated ${new Date(r.updatedAt).toLocaleString()}` : undefined}
-      description="Record details. Click a value to edit it."
+      subtitle={
+        r?.upcoming?.[0]
+          ? `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
+          : r
+            ? `Updated ${new Date(r.updatedAt).toLocaleString()}`
+            : undefined
+      }
+      description={
+        readOnly || r?.calendar?.managed
+          ? 'Calendar entry details'
+          : 'Record details. Click a value to edit it.'
+      }
       actions={
         <>
-          {r ? (
+          {r && !readOnly ? (
             <ExtensionRecordButtons object={r.object} recordId={r.id} onReport={reportExtension} />
           ) : null}
-          {r ? <RoutineButtons object={r.object} recordId={r.id} /> : null}
-          {r ? <RecordActions record={r} requestedId={id} onGone={onClose} /> : null}
+          {r && !readOnly ? <RoutineButtons object={r.object} recordId={r.id} /> : null}
+          {r && !readOnly ? <RecordActions record={r} requestedId={id} onGone={onClose} /> : null}
           <Button asChild variant="ghost" size="icon">
             <Link
               to="/r/$id"
@@ -173,6 +192,7 @@ export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }
           key={r.id}
           record={r}
           requestedId={id}
+          readOnly={readOnly}
           nav={{ ...nav, set: (change) => setMemory({ ...nav, ...change }) }}
         />
       ) : failedToLoad(record) ? (
@@ -188,10 +208,12 @@ export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }
 export function RecordView({
   record: r,
   requestedId,
+  readOnly = false,
   nav,
 }: {
   record: PresentedRecord;
   requestedId: string;
+  readOnly?: boolean;
   nav: MemoryNav;
 }) {
   const { session, schema } = useWorkspace(),
@@ -201,9 +223,12 @@ export function RecordView({
   const [history, setHistory] = useState<FieldView | null>(null);
   const rid = r.id;
   const object = objectByName(schema, r.object),
-    canWrite = canMutate(session) && !r.event?.source;
-  usePageShortcuts(canWrite ? 'record' : canMutate(session) ? 'event' : undefined);
-  const own = object?.fields.filter((f) => !isInverseRelation(f)) ?? [];
+    canWrite = !readOnly && canMutate(session) && !r.event?.source && !r.calendar?.managed;
+  const calendarSummary = !!r.calendar && (readOnly || r.calendar.managed);
+  usePageShortcuts(canWrite ? 'record' : !readOnly && canMutate(session) ? 'event' : undefined);
+  const own =
+    object?.fields.filter((f) => !isInverseRelation(f) && (!r.calendar || f.name !== 'source')) ??
+    [];
   const inverse = object?.fields.filter(isInverseRelation) ?? [];
   const incoming = polymorphicLinksTo(schema.objects, r.object);
   return (
@@ -217,20 +242,23 @@ export function RecordView({
           <EventDetailsView id={r.id} event={r.event} editable={canWrite} />
         </Section>
       ) : null}
-      <Section title="Fields">
-        <PropertyList>
-          {own.map((f) => (
-            <FieldProperty
-              key={f.name}
-              record={r}
-              field={f}
-              apiName={apiName(f.name)}
-              editable={canWrite && isWritable(f)}
-              onHistory={() => setHistory(f)}
-            />
-          ))}
-        </PropertyList>
-      </Section>
+      {r.calendar ? <CalendarEntryDetails entry={r} showSummary={calendarSummary} /> : null}
+      {!calendarSummary ? (
+        <Section title="Fields">
+          <PropertyList>
+            {own.map((f) => (
+              <FieldProperty
+                key={f.name}
+                record={r}
+                field={f}
+                apiName={apiName(f.name)}
+                editable={canWrite && isWritable(f)}
+                onHistory={() => setHistory(f)}
+              />
+            ))}
+          </PropertyList>
+        </Section>
+      ) : null}
       {inverse.length || incoming.length ? (
         <Section title="Relations">
           <PropertyList>

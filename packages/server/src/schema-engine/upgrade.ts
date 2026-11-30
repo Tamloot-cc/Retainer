@@ -36,7 +36,10 @@ export function planUpgrade(current: SchemaState, definitions: SchemaOperation[]
   const operations: SchemaOperation[] = [];
   const conflicts: UpgradeConflict[] = [];
   const tryAdd = (element: string, operation: SchemaOperation) => {
-    const { state, issues } = applyOperations(accepted, [operation], { owner: 'system' });
+    const { state, issues } = applyOperations(accepted, [operation], {
+      owner: 'system',
+      trusted: true,
+    });
     const fresh = [...issues, ...validateSchema(state)].filter((i) => !baseline.has(issueKey(i)));
     if (fresh.length === 0) {
       accepted = state;

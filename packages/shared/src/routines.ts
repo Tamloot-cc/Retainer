@@ -297,6 +297,7 @@ export type RoutineToolDescription = {
   outputSchema: JsonSchemaSubset;
 };
 export type JsonSchemaSubset = {
+  nullable?: true;
   type: 'object' | 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'null';
   description?: string;
   properties?: Record<string, JsonSchemaSubset>;
@@ -722,6 +723,7 @@ function valueType(field: RoutineFieldDescription): string {
 
 function schemaType(schema: JsonSchemaSubset, depth = 0): string {
   if (depth > 20) return 'unknown';
+  if (schema.nullable) return `${schemaType({ ...schema, nullable: undefined }, depth)} | null`;
   switch (schema.type) {
     case 'null':
       return 'null';
@@ -988,6 +990,7 @@ export type RoutineVersionView = {
   /** Retainer's own sentences about the manifest, generated, never by a model. */
   facts: string[];
   builtBy: Actor;
+  accountOwner?: { id: string; name: string };
   approvedBy: Actor | null;
   rejectedBy?: Actor;
   approvedAt: string | null;

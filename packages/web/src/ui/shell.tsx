@@ -165,7 +165,10 @@ export function Shell({ children, ...props }: ShellProps) {
             />
           </DesktopSidebar>
           <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/35 md:hidden" />
+            <DialogPrimitive.Overlay
+              className="fixed inset-0 z-40 bg-black/35 md:hidden"
+              onClick={() => setDrawer(false)}
+            />
             <DialogPrimitive.Content
               className="fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col border-r border-border bg-sidebar shadow-xl md:hidden"
               onOpenAutoFocus={(event) => {
@@ -416,6 +419,13 @@ function Sidebar({
           label="Home"
           collapsed={collapsed}
           exact
+          onNavigate={onNavigate}
+        />
+        <NavLink
+          to="/calendar"
+          icon={CalendarDays}
+          label="Calendar"
+          collapsed={collapsed}
           onNavigate={onNavigate}
         />
         {agentAvailable ? (
@@ -706,6 +716,7 @@ function NavLink({
 }: {
   to:
     | '/'
+    | '/calendar'
     | '/review'
     | '/o/$object'
     | '/schema'

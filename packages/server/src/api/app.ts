@@ -36,6 +36,7 @@ import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
 import { buildRoutes } from './routes/builds.js';
+import { calendarProviderRoutes, calendarReadRoutes } from './routes/calendars.js';
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
 import { dashboardRoutes } from './routes/dashboards.js';
@@ -274,6 +275,8 @@ export function createApp(deps: AppDeps) {
     deps.agent?.tasks === false ? undefined : agentTools,
   );
   extensionDataRoutes(v1, deps.sql, extensions.catalog);
+  calendarProviderRoutes(v1, deps.sql, extensions.catalog);
+  calendarReadRoutes(v1, deps.sql);
   webhookRuntime(v1, deps.webhooks);
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
   if (routines && deps.runTokens) {

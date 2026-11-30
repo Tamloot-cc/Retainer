@@ -127,7 +127,7 @@ function TargetName({
   id: string;
   object: string;
   label?: string;
-  objectClass?: 'entity' | 'event';
+  objectClass?: 'entity' | 'event' | 'calendar';
 }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
@@ -515,7 +515,7 @@ function recordOption(
   id: string,
   object: string,
   label?: string,
-  objectClass?: 'entity' | 'event',
+  objectClass?: 'entity' | 'event' | 'calendar',
 ): PickerOption {
   return {
     value: id,

@@ -6,6 +6,7 @@ const inputPropertyName = z.string().regex(/^[a-z][a-zA-Z0-9-]{0,99}$/);
 export type InputSchema = {
   type: 'object' | 'string' | 'number' | 'integer' | 'boolean' | 'array' | 'null';
   description?: string;
+  nullable?: true;
   properties?: Record<string, InputSchema>;
   required?: string[];
   additionalProperties?: false;
@@ -17,6 +18,7 @@ export const inputSchema: z.ZodType<InputSchema> = z.lazy(() =>
   z.strictObject({
     type: z.enum(['object', 'string', 'number', 'integer', 'boolean', 'array', 'null']),
     description: z.string().max(2000).optional(),
+    nullable: z.literal(true).optional(),
     properties: z.record(inputPropertyName, inputSchema).optional(),
     required: z.array(inputPropertyName).max(100).optional(),
     additionalProperties: z.literal(false).optional(),

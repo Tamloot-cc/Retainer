@@ -399,6 +399,7 @@ test('shows Linked even on an entity with no relations', async ({ page, retainer
     'Comments',
     'Facts',
     'Activity',
+    'Calendar',
     'History',
     'Linked',
   ]);

@@ -248,11 +248,17 @@ function Layout() {
               : {})}
             inboxCount={reviewCount}
             apps={apps.data?.links ?? []}
-            objects={objects.map((o) => ({
-              name: o.nameSingular,
-              label: o.labelPlural,
-              class: o.class,
-            }))}
+            objects={objects.flatMap((o) =>
+              o.class === 'calendar'
+                ? []
+                : [
+                    {
+                      name: o.nameSingular,
+                      label: o.labelPlural,
+                      class: o.class,
+                    },
+                  ],
+            )}
             viewLevel={viewLevel}
             onViewLevelChange={developerView.set}
             onSignOut={signOut}
@@ -424,6 +430,11 @@ const routeTree = rootRoute.addChildren([
       }
     },
     component: lazyRouteComponent(() => import('./routes/events/activity.js'), 'ActivityPage'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/calendar',
+    component: lazyRouteComponent(() => import('./routes/calendars/page.js'), 'CalendarsPage'),
   }),
   createRoute({
     getParentRoute: () => rootRoute,

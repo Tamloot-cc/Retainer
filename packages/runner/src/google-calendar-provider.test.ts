@@ -1,0 +1,71 @@
+import { calendarDayStart } from '@retainer/shared';
+import { expect, it } from 'vitest';
+import { googleCalendarManifest } from './google-calendar-contract.js';
+import { normalizeGoogleEvent } from './google-calendar-provider.js';
+
+const calendar = '57e47d0c-31da-4f66-b80d-183fd860f7d5';
+const window = { from: '2030-03-01T00:00:00Z', to: '2030-04-01T00:00:00Z' };
+const event = {
+  id: 'event1',
+  iCalUID: 'event@example.com',
+  summary: 'Private title',
+  description: '<p>Hello &amp; goodbye</p>',
+  start: { date: '2030-03-10' },
+  end: { date: '2030-03-11' },
+  organizer: { email: 'dana@example.com', self: true },
+  attendees: [{ email: 'guest@example.com', responseStatus: 'needsAction' }],
+};
+it('publishes a member connection and sync schedules without CRM bindings', () => {
+  const manifest = googleCalendarManifest({
+    version: '1.0.0',
+    serverRange: '>=0.1.0 <0.2.0',
+    handlerDigest: 'a'.repeat(64),
+    packageDigest: 'a'.repeat(64),
+  });
+  expect(manifest).toMatchObject({
+    name: 'google-calendar',
+    connection: 'member',
+    calendar: { qualify: 'participants' },
+  });
+  expect(manifest.bindings).toBeUndefined();
+});
+
+it('normalizes all-day recurrence through the daylight-saving offset change', () => {
+  expect(calendarDayStart('2030-03-10', 'America/New_York')).toBe('2030-03-10T05:00:00.000Z');
+  const copy = normalizeGoogleEvent(
+    { ...event, originalStartTime: event.start },
+    calendar,
+    'America/New_York',
+    window,
+  );
+  expect(copy).toMatchObject({
+    change: 'entry',
+    key: { occurrence: '2030-03-10' },
+    entry: {
+      startsAt: '2030-03-10T05:00:00.000Z',
+      endsAt: '2030-03-11T04:00:00.000Z',
+      allDay: true,
+      summary: 'Hello & goodbye',
+      participants: [
+        { email: 'dana@example.com' },
+        { email: 'guest@example.com', response: 'needs_action' },
+      ],
+    },
+  });
+});
+
+it('sends only busy-time metadata for private events, and addresses sparse cancellations by ID', () => {
+  const copy = normalizeGoogleEvent({ ...event, visibility: 'private' }, calendar, 'UTC', window);
+  expect(copy).toStrictEqual({
+    change: 'busy_only',
+    calendar,
+    sourceItemId: 'event1',
+    updated: undefined,
+    startsAt: '2030-03-10T00:00:00.000Z',
+    endsAt: '2030-03-11T00:00:00.000Z',
+    showAs: 'busy',
+  });
+  expect(
+    normalizeGoogleEvent({ id: 'event1', status: 'cancelled' }, calendar, 'UTC', window),
+  ).toMatchObject({ change: 'cancel', sourceItemId: 'event1' });
+});

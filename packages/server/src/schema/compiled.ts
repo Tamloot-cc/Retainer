@@ -111,7 +111,8 @@ export function compileSchema(state: SchemaState, version: number): CompiledSche
     if (object.status === 'active' && !hidden) {
       compiled.objectsByName.set(object.nameSingular, entry);
       compiled.visibleObjectIds.push(object.id);
-      (isEvent ? compiled.eventTypeIds : compiled.entityTypeIds).push(object.id);
+      if (isEvent) compiled.eventTypeIds.push(object.id);
+      if (object.class === 'entity') compiled.entityTypeIds.push(object.id);
       for (const field of activeFields) {
         if (field.type !== 'relation' || field.settings.isInverse) continue;
         if (isEvent) compiled.eventRelationFieldIds.push(field.id as string);

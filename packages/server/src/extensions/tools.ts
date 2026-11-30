@@ -1,5 +1,10 @@
 import { type ExtensionManifest, functionSecrets, functionUses } from '@retainer/extension';
-import type { JsonSchemaSubset, RoutineToolDescription, ToolContract } from '@retainer/shared';
+import {
+  GOOGLE_CALENDAR_REGISTRATION_ID,
+  type JsonSchemaSubset,
+  type RoutineToolDescription,
+  type ToolContract,
+} from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { type RuntimeCatalog, resolveRelease } from '../extension-runtime/availability.js';
 
@@ -102,3 +107,11 @@ export const toolContract = (tool: InstalledTool): ToolContract => ({
   connection: tool.connection,
   model: tool.model,
 });
+
+/** Google Calendar sends from one consenting member instead of the run's initiator. */
+export const calendarOwnerTool = (
+  tool: Pick<InstalledTool, 'registrationId' | 'connection' | 'effect'>,
+) =>
+  tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID &&
+  tool.connection === 'member' &&
+  tool.effect === 'send';

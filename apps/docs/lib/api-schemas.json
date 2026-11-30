@@ -1783,6 +1783,44 @@
       },
       "additionalProperties": false
     },
+    "query-calendar": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "members": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "calendars": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "busyOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": ["from", "to"],
+      "additionalProperties": false
+    },
     "query-records": {
       "type": "object",
       "properties": {
@@ -1937,7 +1975,7 @@
                       },
                       "class": {
                         "type": "string",
-                        "enum": ["entity", "event"]
+                        "enum": ["entity", "event", "calendar"]
                       },
                       "nameSingular": {
                         "type": "string",
@@ -3275,6 +3313,75 @@
         },
         "event": {
           "$ref": "#/components/schemas/EventDetails"
+        },
+        "calendar": {
+          "type": "object",
+          "properties": {
+            "participants": {
+              "$ref": "#/components/schemas/Participants"
+            },
+            "about": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "managed": {
+              "type": "boolean"
+            }
+          },
+          "required": ["participants", "about", "managed"]
+        },
+        "upcoming": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "startsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "timeZone": {
+                "type": ["string", "null"]
+              },
+              "status": {
+                "type": "string"
+              },
+              "via": {
+                "type": "object",
+                "properties": {
+                  "link": {
+                    "type": "string",
+                    "enum": ["participant", "about"]
+                  },
+                  "through": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": ["link"]
+              }
+            },
+            "required": ["id", "title", "startsAt", "endsAt", "allDay", "timeZone", "status", "via"]
+          }
         }
       },
       "required": [
@@ -3530,6 +3637,75 @@
         "event": {
           "$ref": "#/components/schemas/EventDetails"
         },
+        "calendar": {
+          "type": "object",
+          "properties": {
+            "participants": {
+              "$ref": "#/components/schemas/Participants"
+            },
+            "about": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "managed": {
+              "type": "boolean"
+            }
+          },
+          "required": ["participants", "about", "managed"]
+        },
+        "upcoming": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "startsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "timeZone": {
+                "type": ["string", "null"]
+              },
+              "status": {
+                "type": "string"
+              },
+              "via": {
+                "type": "object",
+                "properties": {
+                  "link": {
+                    "type": "string",
+                    "enum": ["participant", "about"]
+                  },
+                  "through": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": ["link"]
+              }
+            },
+            "required": ["id", "title", "startsAt", "endsAt", "allDay", "timeZone", "status", "via"]
+          }
+        },
         "type": {
           "type": "string"
         }
@@ -3660,6 +3836,75 @@
         },
         "event": {
           "$ref": "#/components/schemas/EventDetails"
+        },
+        "calendar": {
+          "type": "object",
+          "properties": {
+            "participants": {
+              "$ref": "#/components/schemas/Participants"
+            },
+            "about": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "managed": {
+              "type": "boolean"
+            }
+          },
+          "required": ["participants", "about", "managed"]
+        },
+        "upcoming": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "startsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "timeZone": {
+                "type": ["string", "null"]
+              },
+              "status": {
+                "type": "string"
+              },
+              "via": {
+                "type": "object",
+                "properties": {
+                  "link": {
+                    "type": "string",
+                    "enum": ["participant", "about"]
+                  },
+                  "through": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": ["link"]
+              }
+            },
+            "required": ["id", "title", "startsAt", "endsAt", "allDay", "timeZone", "status", "via"]
+          }
         }
       },
       "required": [
@@ -3770,6 +4015,10 @@
               "role": {
                 "type": ["string", "null"]
               },
+              "response": {
+                "type": "string",
+                "enum": ["accepted", "declined", "tentative", "needs_action"]
+              },
               "recordId": {
                 "type": "string",
                 "format": "uuid",
@@ -3794,6 +4043,10 @@
               },
               "role": {
                 "type": ["string", "null"]
+              },
+              "response": {
+                "type": "string",
+                "enum": ["accepted", "declined", "tentative", "needs_action"]
               },
               "reason": {
                 "type": "string",
@@ -3894,7 +4147,7 @@
                 },
                 "class": {
                   "type": "string",
-                  "enum": ["entity", "event"]
+                  "enum": ["entity", "event", "calendar"]
                 },
                 "owner": {
                   "type": "string",
@@ -3945,7 +4198,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "kind": {
               "type": "string",
@@ -3989,7 +4242,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "kind": {
               "type": "string",
@@ -4041,7 +4294,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "kind": {
               "type": "string",
@@ -4090,7 +4343,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "kind": {
               "type": "string",
@@ -4115,7 +4368,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "kind": {
               "type": "string",
@@ -4305,7 +4558,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "fieldId": {
               "type": "string",
@@ -4400,7 +4653,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "fieldId": {
               "type": "string",
@@ -4482,7 +4735,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "fieldId": {
               "type": "string",
@@ -4556,7 +4809,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "fieldId": {
               "type": "string",
@@ -4643,7 +4896,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "fieldId": {
               "type": "string",
@@ -4729,7 +4982,7 @@
             },
             "objectClass": {
               "type": "string",
-              "enum": ["entity", "event"]
+              "enum": ["entity", "event", "calendar"]
             },
             "fieldId": {
               "type": "string",
@@ -4816,7 +5069,7 @@
                 },
                 "class": {
                   "type": "string",
-                  "enum": ["entity", "event"]
+                  "enum": ["entity", "event", "calendar"]
                 },
                 "nameSingular": {
                   "type": "string",
@@ -5584,7 +5837,7 @@
               },
               "class": {
                 "type": "string",
-                "enum": ["entity", "event"]
+                "enum": ["entity", "event", "calendar"]
               },
               "owner": {
                 "type": "string",
@@ -7509,6 +7762,84 @@
               "event": {
                 "$ref": "#/components/schemas/EventDetails"
               },
+              "calendar": {
+                "type": "object",
+                "properties": {
+                  "participants": {
+                    "$ref": "#/components/schemas/Participants"
+                  },
+                  "about": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "managed": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["participants", "about", "managed"]
+              },
+              "upcoming": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "startsAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "endsAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "allDay": {
+                      "type": "boolean"
+                    },
+                    "timeZone": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "via": {
+                      "type": "object",
+                      "properties": {
+                        "link": {
+                          "type": "string",
+                          "enum": ["participant", "about"]
+                        },
+                        "through": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
+                      "required": ["link"]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "startsAt",
+                    "endsAt",
+                    "allDay",
+                    "timeZone",
+                    "status",
+                    "via"
+                  ]
+                }
+              },
               "via": {
                 "oneOf": [
                   {
@@ -7629,6 +7960,71 @@
     },
     "TimelineItem": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "title": {
+              "type": "string"
+            },
+            "startsAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "endsAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "allDay": {
+              "type": "boolean"
+            },
+            "timeZone": {
+              "type": ["string", "null"]
+            },
+            "status": {
+              "type": "string"
+            },
+            "via": {
+              "type": "object",
+              "properties": {
+                "link": {
+                  "type": "string",
+                  "enum": ["participant", "about"]
+                },
+                "through": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": ["link"]
+            },
+            "kind": {
+              "type": "string",
+              "const": "entry"
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "startsAt",
+            "endsAt",
+            "allDay",
+            "timeZone",
+            "status",
+            "via",
+            "kind",
+            "at"
+          ]
+        },
         {
           "type": "object",
           "properties": {
@@ -8233,6 +8629,265 @@
       },
       "required": ["items", "nextCursor", "totals"]
     },
+    "CalendarResult": {
+      "type": "object",
+      "properties": {
+        "availability": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["member", "calendar"]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "coverage": {
+                    "type": "string",
+                    "const": "complete"
+                  }
+                },
+                "required": ["kind", "id", "coverage"]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["member", "calendar"]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "coverage": {
+                    "type": "string",
+                    "const": "unknown"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": ["missing", "not_ready", "stale", "outside_window"]
+                  }
+                },
+                "required": ["kind", "id", "coverage", "reason"]
+              }
+            ]
+          }
+        },
+        "calendars": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["member", "resource"]
+              },
+              "owner": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "connected": {
+                "type": "boolean"
+              },
+              "timeZone": {
+                "type": ["string", "null"]
+              },
+              "freshness": {
+                "type": "string",
+                "enum": ["fresh", "stale", "not_ready"]
+              },
+              "syncedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "coveredFrom": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "coveredTo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "busy": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "end": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": ["start", "end"]
+                }
+              },
+              "busyBlocks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "end": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": ["start", "end"]
+                }
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "startsAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "endsAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "allDay": {
+                      "type": "boolean"
+                    },
+                    "timeZone": {
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "response": {
+                      "type": "string",
+                      "enum": ["accepted", "declined", "tentative", "needs_action"]
+                    }
+                  },
+                  "required": ["id", "title", "startsAt", "endsAt", "allDay", "timeZone", "status"]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "name",
+              "connected",
+              "timeZone",
+              "freshness",
+              "syncedAt",
+              "coveredFrom",
+              "coveredTo",
+              "busy"
+            ]
+          }
+        }
+      },
+      "required": ["availability", "calendars"]
+    },
+    "RecordCalendarPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "startsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "timeZone": {
+                "type": ["string", "null"]
+              },
+              "status": {
+                "type": "string"
+              },
+              "via": {
+                "type": "object",
+                "properties": {
+                  "link": {
+                    "type": "string",
+                    "enum": ["participant", "about"]
+                  },
+                  "through": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": ["link"]
+              }
+            },
+            "required": ["id", "title", "startsAt", "endsAt", "allDay", "timeZone", "status", "via"]
+          }
+        },
+        "nextCursor": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["items", "nextCursor"]
+    },
     "ContextPack": {
       "type": "object",
       "properties": {
@@ -8443,6 +9098,55 @@
               }
             },
             "required": ["id", "type", "occurredAt", "title", "summary", "via"]
+          }
+        },
+        "upcoming": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "title": {
+                "type": "string"
+              },
+              "startsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endsAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "timeZone": {
+                "type": ["string", "null"]
+              },
+              "status": {
+                "type": "string"
+              },
+              "via": {
+                "type": "object",
+                "properties": {
+                  "link": {
+                    "type": "string",
+                    "enum": ["participant", "about"]
+                  },
+                  "through": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": ["link"]
+              }
+            },
+            "required": ["id", "title", "startsAt", "endsAt", "allDay", "timeZone", "status", "via"]
           }
         },
         "omitted": {

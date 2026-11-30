@@ -8,6 +8,7 @@ import {
 
 export { normalizeFieldValue } from '@retainer/shared';
 
+import { ENTRY_DEFAULTS } from '../calendars/entry.js';
 import { AppError } from '../errors.js';
 import type { CompiledObject } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
@@ -22,6 +23,8 @@ export function prepareValues(
   values: Record<string, unknown>,
   mode: 'create' | 'update',
 ): Map<FieldState, unknown> {
+  if (object.state.class === 'calendar' && mode === 'create')
+    values = { ...ENTRY_DEFAULTS, ...values };
   const errors: ValueError[] = [];
   const writes = new Map<FieldState, unknown>();
 

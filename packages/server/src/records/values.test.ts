@@ -126,6 +126,7 @@ describe('prepareValues', () => {
     name: 'thing',
     activeFields: fields,
     fieldsByName: new Map(fields.map((f) => [f.name, f])),
+    state: { class: 'entity' },
   } as unknown as CompiledObject;
 
   it('lists every problem at once, naming the field', () => {

@@ -32,7 +32,7 @@ export function buildDiagram(schemaObjects: ObjectView[]) {
           color: objectColor(o.nameSingular),
           label: o.labelPlural,
           meta: `${o.class === 'event' ? 'Event · ' : ''}${o.fields.length} ${o.fields.length === 1 ? 'field' : 'fields'}`,
-          variant: o.class,
+          variant: o.class === 'calendar' ? 'entity' : o.class,
           // The field that names records, then the relations; an event type adds `about`.
           rows: [
             ...[

@@ -78,6 +78,8 @@ export function pausedText(routine: Pick<RoutineView, 'status' | 'pausedReason'>
       return 'A scheduled run matched more than 200 records, so Retainer paused it and held those runs. Nothing was done for them. Resume it, then run or discard them. Narrowing which records it runs on is the lasting fix.';
     case 'schedule_too_large':
       return 'A scheduled run matched more than 2,000 records, too many to hold, so Retainer paused it and did nothing. Ask the agent to narrow it to fewer records, then approve the new version.';
+    case 'account_owner_unavailable':
+      return 'The routine’s Google Calendar account is unavailable. The account owner can reconnect, or another member can propose a version using their own calendar.';
     case 'tool_changed':
       return 'A tool it uses changed what it does or how it connects. An admin needs to approve it again before it runs.';
     case 'check_failed':

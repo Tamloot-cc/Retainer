@@ -7,6 +7,7 @@ import {
   type RecordReference,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
+import { upcomingEntries } from '../calendars/attachments.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { notFound } from '../errors.js';
@@ -177,6 +178,7 @@ export async function enrichedRecord(
     provenance?: Record<string, Provenance>;
     relationReferences?: Record<string, RecordReference>;
   } = { ...record };
+  Object.assign(result, await upcomingEntries(tx, schema, workspaceId, record.id));
   if (includes.includes('counts'))
     result.counts = await recordCounts(tx, workspaceId, schema, record);
   if (includes.includes('relationReferences'))

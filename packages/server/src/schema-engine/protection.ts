@@ -1,4 +1,5 @@
-import { HIDDEN_TYPE_IDS } from '@retainer/shared';
+import { CALENDAR_ENTRY_TYPE_ID, HIDDEN_TYPE_IDS } from '@retainer/shared';
+import { CALENDAR_FIELDS } from '../calendars/fields.js';
 import type { SchemaState } from '../schema/types.js';
 
 /**
@@ -8,8 +9,13 @@ import type { SchemaState } from '../schema/types.js';
  * a schema element adds it here in the same change. An event type's core
  * fields are protected by the engine when it creates them.
  */
-export const PROTECTED_OBJECT_IDS: ReadonlySet<string> = HIDDEN_TYPE_IDS;
-export const PROTECTED_FIELD_IDS: ReadonlySet<string> = new Set();
+export const PROTECTED_OBJECT_IDS: ReadonlySet<string> = new Set([
+  ...HIDDEN_TYPE_IDS,
+  CALENDAR_ENTRY_TYPE_ID,
+]);
+export const PROTECTED_FIELD_IDS: ReadonlySet<string> = new Set(
+  CALENDAR_FIELDS.map((field) => field.universalId),
+);
 export const PROTECTED_OPTIONS: ReadonlyMap<string, readonly string[]> = new Map();
 
 /** Flags a protected field keeps: changing any of them reshapes the field. */

@@ -17,6 +17,25 @@ const clientSchema = z.strictObject({
   tokenEndpoint: address,
   apiOrigin: address.optional(),
   scope: z.string().min(1).max(1000).optional(),
+  authorizationParams: z
+    .record(z.string().min(1).max(100), z.string().max(1000))
+    .refine(
+      (params) =>
+        !Object.keys(params).some((key) =>
+          [
+            'response_type',
+            'client_id',
+            'redirect_uri',
+            'state',
+            'code_challenge',
+            'code_challenge_method',
+            'scope',
+            'login_hint',
+          ].includes(key),
+        ),
+      'authorization parameters cannot override the OAuth handshake',
+    )
+    .optional(),
   keyFallback: z.boolean().default(true),
 });
 export type ExtensionOAuthClientConfig = z.infer<typeof clientSchema> & {

@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import postgres from 'postgres';
+import { migrateAgentStore } from '../../src/agent-runtime/store-migration.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import { assertCompletedRun, classifyReport } from './report.js';
 
@@ -14,6 +15,10 @@ const excluded = JSON.parse(
     'utf8',
   ),
 ) as string[];
+// The rest of the webhooks suite exercises the serving API. This case
+// invokes the old binary's deploy migrator, which must reject a newer journal.
+const writerCutover =
+  'waits for an admitted callback and preserves one queued job across the writer cutover';
 const base = resolve(process.argv[2] ?? '');
 const output = resolve(process.argv[3] ?? 'test-results/migration-compatibility');
 mkdirSync(output, { recursive: true });
@@ -23,6 +28,7 @@ const verdict: Record<string, unknown> = {
   baseSha: process.env.BASE_SHA,
   headSha: process.env.HEAD_SHA,
   excluded,
+  excludedTests: [writerCutover],
   failingTests: [],
 };
 const adminUrl = process.env.DATABASE_URL;
@@ -59,6 +65,8 @@ function test(phase: string, suppliedTemplate?: string) {
       `--reporter=${resolve('../../scripts/migration-compatibility-reporter.mjs')}`,
       `--outputFile.json=${file}`,
       ...excluded.flatMap((path) => ['--exclude', path]),
+      '--testNamePattern',
+      `^(?!.*${writerCutover}$)`,
     ],
     { RETAINER_TEST_TEMPLATE: suppliedTemplate ?? '', RETAINER_COMPAT_RUNTIME_REPORT: runtimeFile },
   );
@@ -87,6 +95,7 @@ try {
   )
     throw new Error('Could not prepare base schema');
   await runMigrations(url.toString());
+  await migrateAgentStore(url.toString());
   const failures = test('candidate', template);
   verdict.failingTests = failures;
   verdict.verdict = failures.length ? 'breaking' : 'not breaking';

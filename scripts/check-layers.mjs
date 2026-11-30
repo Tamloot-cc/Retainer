@@ -33,7 +33,7 @@ const LAYERS = [
       'file-storage',
     ],
   ],
-  ['core', ['records', 'memory', 'files', 'sources', 'changes']],
+  ['core', ['calendars', 'records', 'memory', 'files', 'sources', 'changes']],
   ['features', ['views', 'dashboards', 'comments', 'retrieval', 'reads']],
   [
     'admin',

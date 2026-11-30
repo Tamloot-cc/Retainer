@@ -24,7 +24,10 @@ function applyValid(
   operations: SchemaOperation[],
   owner: 'agent' | 'system' = 'agent',
 ) {
-  const { state: desired, issues } = applyOperations(state, operations, { owner });
+  const { state: desired, issues } = applyOperations(state, operations, {
+    owner,
+    trusted: owner === 'system',
+  });
   expect([...issues, ...validateSchema(desired)]).toEqual([]);
   return desired;
 }
@@ -268,9 +271,10 @@ describe('schema-level change keys', () => {
 });
 
 describe('protection', () => {
-  it('protects hidden types and event core fields', () => {
+  it('protects system types and event core fields', () => {
     const state = applyValid(base, [...STARTER_EVENT_OPERATIONS, ...INTERNAL_OPERATIONS], 'system');
     expect(state.objects.filter((o) => o.isProtected).map((o) => o.nameSingular)).toEqual([
+      'calendarEntry',
       'internalNote',
       'workspaceProfile',
       'memberProfile',

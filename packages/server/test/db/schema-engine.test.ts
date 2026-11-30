@@ -66,12 +66,13 @@ const newWorkspace = (template?: string) =>
   createWorkspace(db.owner, { name: `Workspace ${++counter}`, ...(template ? { template } : {}) });
 
 describe('workspace creation', () => {
-  it('seeds only hidden types through the engine', async () => {
+  it('seeds the protected calendar and hidden types through the engine', async () => {
     const workspace = await newWorkspace();
     expect(workspace).toMatchObject({ schemaVersion: 1, templates: [], initializedAt: null });
     expect(await fieldNames(workspace.id, 'person')).toBeUndefined();
     const schema = await inWorkspace(app, workspace.id, (tx) => getSchema(tx, workspace.id));
-    expect(schema.visibleObjectIds).toHaveLength(0);
+    expect(schema.visibleObjectIds).toEqual([schema.objectsByName.get('calendarEntry')?.id]);
+    expect(schema.objectsByName.get('calendarEntry')?.state.isProtected).toBe(true);
     expect(schema.internalNote).toBeDefined();
     const changes = await db.owner`select status, requested_by from schema_changes
       where workspace_id = ${workspace.id}`;

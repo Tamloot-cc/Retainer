@@ -1,8 +1,10 @@
 import {
+  CALENDAR_ENTRY_TYPE_ID,
   INTERNAL_NOTE_TYPE_ID,
   MEMBER_PROFILE_TYPE_ID,
   WORKSPACE_PROFILE_TYPE_ID,
 } from '@retainer/shared';
+import { CALENDAR_FIELDS } from '../calendars/fields.js';
 import type { SchemaOperation } from '../schema-engine/operations.js';
 
 export const STARTER_OBJECT_IDS = {
@@ -88,6 +90,20 @@ export const STARTER_EVENT_OPERATIONS: SchemaOperation[] = [
  * two profile types. No client operation names them and nothing lists them.
  */
 export const INTERNAL_OPERATIONS: SchemaOperation[] = [
+  {
+    op: 'create_object',
+    object: {
+      universalId: CALENDAR_ENTRY_TYPE_ID,
+      class: 'calendar',
+      nameSingular: 'calendarEntry',
+      namePlural: 'calendarEntries',
+      labelSingular: 'Calendar entry',
+      labelPlural: 'Calendar entries',
+      description: 'A meeting or another scheduled commitment.',
+      labelField: 'title',
+      fields: CALENDAR_FIELDS,
+    },
+  },
   {
     op: 'create_object',
     object: {

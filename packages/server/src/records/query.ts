@@ -533,12 +533,12 @@ function linkedTo(
   object: CompiledObject,
   linked: NonNullable<QueryInput['linked']>,
 ): Fragment {
-  if (!object.isEvent) {
-    throw invalidFilter(`linked applies to event types; ${object.name} is an entity`, {
+  if (object.state.class === 'entity') {
+    throw invalidFilter(`linked applies to event and calendar types; ${object.name} is an entity`, {
       field: 'linked',
     });
   }
-  return attachedTo(tx, workspaceId, schema, linked);
+  return attachedTo(tx, workspaceId, schema, linked, [object.id]);
 }
 
 /** Events, of any type, directly attached to a record (7.1), as a condition on `r`. */
@@ -547,6 +547,7 @@ function attachedTo(
   workspaceId: string,
   schema: CompiledSchema,
   linked: NonNullable<QueryInput['linked']>,
+  types?: string[],
 ): Fragment {
   const record = tx`(select s.id from records m
     join records s on s.id = coalesce(m.merged_into_id, m.id) and s.deleted_at is null
@@ -558,6 +559,7 @@ function attachedTo(
     workspaceId,
     record,
     linked.link,
+    types,
   )} d)`;
 }
 

@@ -1233,6 +1233,27 @@
       "when": 1795990954975,
       "tag": "0175_routine_enrollment_fk_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1796009413465,
+      "tag": "0176_calendars",
+      "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1796009415435,
+      "tag": "0177_calendars_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1796009534404,
+      "tag": "0178_calendars_indexes",
+      "breakpoints": true
     }
   ]
 }

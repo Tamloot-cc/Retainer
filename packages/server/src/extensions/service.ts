@@ -21,6 +21,7 @@ import {
 } from '@retainer/extension';
 import type { Actor, ExtensionRunFieldStatus, ExtensionRunInspection } from '@retainer/shared';
 import { z } from 'zod';
+import { disconnectConnection, disconnectResourceCalendars } from '../calendars/lifecycle.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
@@ -45,7 +46,6 @@ import {
   recordButtonsFor,
   type StoredBindingPlan,
 } from '../extension-runtime/bindings.js';
-import { disconnectConnection } from '../extension-runtime/connections.js';
 import { hashInstallationKey, mintInstallationKey } from '../extension-runtime/credentials.js';
 import { sweepPartialReleases } from '../extension-runtime/lifecycle.js';
 import { cancelRuns, failDisconnectCleanup, lockQueue } from '../extension-runtime/locks.js';
@@ -1155,6 +1155,7 @@ export class Extensions {
         (!existing || existing.state === 'uninstalled' || !existing.granted_uses.includes('model'))
           ? [modelNotice]
           : []),
+        ...(manifest.calendar ? ['Writes meetings and busy times to the workspace calendar.'] : []),
         // Approving the installation covers sign-in for the workspace's members.
         ...(manifest.sidebarLink
           ? ['Members can open this app signed in with their Retainer account.']
@@ -2303,6 +2304,7 @@ export class Extensions {
         const connections =
           await tx`select id from extension_connections where installation_id=${id} and state<>'disconnected' order by id`;
         for (const c of connections) await disconnectConnection(tx, caller.workspaceId, c.id);
+        await disconnectResourceCalendars(tx, caller.workspaceId, id);
         await tx`update webhook_bindings set state='retired',updated_at=clock_timestamp() where installation_id=${id} and state<>'retired'`;
         await tx`select retainer_retire_extension_secrets(${id}::uuid)`;
       }

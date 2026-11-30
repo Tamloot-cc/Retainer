@@ -1,4 +1,5 @@
 import type { Actor } from '@retainer/shared';
+import { CALENDAR_ENTRY_TYPE_ID } from '@retainer/shared';
 import type { ApiKeyScope } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -9,11 +10,19 @@ import { getTemplate, TEMPLATE_NAMES, templateOperations } from './index.js';
 
 export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> {
   const definitions = definitionsFor();
+  const [storage] = await tx<{ calendars: boolean }[]>`
+    select to_regclass('public.calendar_entries') is not null as calendars`;
+  // Workspaces created before the calendar migration are upgraded once storage is available.
+  const operations = storage?.calendars
+    ? definitions.operations
+    : definitions.operations.filter(
+        (op) => op.op !== 'create_object' || op.object.universalId !== CALENDAR_ENTRY_TYPE_ID,
+      );
   const result = await runSchemaChange(tx, {
     workspaceId,
     actor: SYSTEM_ACTOR,
     scopes: [],
-    operations: definitions.operations,
+    operations,
     reason: 'Internal workspace types',
     owner: 'system',
     trusted: true,
@@ -22,7 +31,7 @@ export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> 
     throw new AppError(409, 'seed_not_applied', `internal workspace types were ${result.status}`);
   }
   await seedWorkspaceProfile(tx, workspaceId, SYSTEM_ACTOR);
-  await tx`update workspaces set definitions_digest = ${definitions.digest} where id = ${workspaceId}`;
+  await tx`update workspaces set definitions_digest = ${storage?.calendars ? definitions.digest : null} where id = ${workspaceId}`;
 }
 
 export async function applyTemplate(

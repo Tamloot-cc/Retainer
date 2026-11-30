@@ -389,6 +389,9 @@ function Routine({ routine }: { routine: RoutineDetail }) {
             <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
               <li>It goes live now and acts on what happens from now on.</li>
               <li>It writes as an agent, without anyone reviewing each run.</li>
+              {approving.accountOwner ? (
+                <li>Sends from {approving.accountOwner.name}’s Google Calendar.</li>
+              ) : null}
               {active && active.id !== approving.id ? (
                 <li>
                   It replaces version {active.number}. Runs of version {active.number} that have not

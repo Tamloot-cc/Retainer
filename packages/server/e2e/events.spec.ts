@@ -274,6 +274,7 @@ test('an event page has comments, claims and history, and no memory of its own',
     /^Comments/,
     /^Facts/,
     'Activity',
+    'Calendar',
     'History',
     'Linked',
   ]);
