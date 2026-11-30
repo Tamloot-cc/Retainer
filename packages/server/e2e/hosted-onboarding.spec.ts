@@ -157,7 +157,9 @@ test('web first: copy the exact workspace, verify over MCP, and wait for the app
   const schema = await tool(a.url, token, 'describe_schema');
   expect(schema.structuredContent).toMatchObject({
     workspace: { id: workspace?.id, initialized: false },
-    objects: [],
+    objects: [
+      { nameSingular: 'calendarEntry', class: 'calendar', owner: 'system', isProtected: true },
+    ],
   });
   const invalid = await tool(a.url, token, 'propose_schema_change', {
     operations: [{ op: 'rename_object', object: 'missing', nameSingular: 'project' }],
@@ -216,7 +218,9 @@ test('agent first: sign in and provision, cancel, then reuse the same workspace 
   const token = await approve(page, a.url, retry);
   expect((await tool(a.url, token, 'describe_schema')).structuredContent).toMatchObject({
     workspace: { id: rows[0]?.id, initialized: false },
-    objects: [],
+    objects: [
+      { nameSingular: 'calendarEntry', class: 'calendar', owner: 'system', isProtected: true },
+    ],
   });
   expect(await a.owner`select id from workspaces`).toEqual(rows);
 });
