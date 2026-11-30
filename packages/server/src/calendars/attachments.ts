@@ -4,6 +4,12 @@ import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { directAttachments } from '../memory/events.js';
 import type { CompiledSchema } from '../schema/compiled.js';
+import { ENTRY_DEFAULTS } from './entry.js';
+
+/** An entry's title, all-day flag and time zone, read from `records r`. */
+export const entryColumns = (tx: Tx) =>
+  tx`coalesce(r.label,${ENTRY_DEFAULTS.title}) as title,
+    coalesce((r.data->>'allDay')::boolean,false) as all_day,r.data->>'timeZone' as time_zone`;
 
 type AttachedRow = {
   id: string;
@@ -69,8 +75,7 @@ export async function recordCalendar(
   const upcoming = period === 'upcoming';
   const rows = await tx<AttachedRow[]>`
     select r.id,e.starts_at::text as stamp,e.starts_at,e.ends_at,e.status,
-      coalesce(r.label,'(No title)') as title,coalesce((r.data->>'allDay')::boolean,false) as all_day,
-      r.data->>'timeZone' as time_zone,a.rank,a.through
+      ${entryColumns(tx)},a.rank,a.through
     from ${calendarAttachments(tx, schema, workspace, record)} a
     join calendar_entries e on e.record_id=a.event_id
     join records r on r.id=e.record_id
@@ -86,4 +91,18 @@ export async function recordCalendar(
     limit ${limit + 1}`;
   const result = page(rows, limit);
   return { items: result.items.map(calendarReference), nextCursor: result.nextCursor };
+}
+
+/** The next five entries attached to a record, as `upcoming` when there are any. */
+export async function upcomingEntries(
+  tx: Tx,
+  schema: CompiledSchema,
+  workspace: string,
+  record: string,
+): Promise<{ upcoming?: CalendarEntryReference[] }> {
+  const { items } = await recordCalendar(tx, schema, workspace, record, {
+    limit: 5,
+    period: 'upcoming',
+  });
+  return items.length ? { upcoming: items } : {};
 }

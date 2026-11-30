@@ -9,6 +9,9 @@ import { convert } from 'html-to-text';
 import { z } from 'zod';
 import { retryAfterSeconds } from './outcome.js';
 
+/** The connected member's primary calendar, the only one synced in v1. */
+export const GOOGLE_EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+
 export class CalendarProviderError extends Error {
   constructor(readonly code: string) {
     super(code);

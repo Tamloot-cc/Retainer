@@ -27,14 +27,19 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { calendarOwnerTool, toolContract } from '../extensions/tools.js';
+import { toolContract } from '../extensions/tools.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
 import { closeRoutineEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import { liveEnrollment, settleEnrollmentRun } from '../routine-runtime/enrollments.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
-import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
+import {
+  type CalendarOwner,
+  calendarOwnerConnection,
+  calendarTools,
+  ownerConnection,
+} from './calendar-owner.js';
 import { type Capabilities, capabilities, type RoutineConfig } from './capabilities.js';
 import { nextInZone } from './cron.js';
 import { checkEnrollmentInput, Enrollments } from './enrollments.js';
@@ -1064,12 +1069,6 @@ export class Routines {
   }
 }
 
-function calendarTools(manifest: RoutineManifest, caps: Capabilities) {
-  return caps.installed.filter(
-    (tool) => manifest.uses.tools.includes(tool.name) && calendarOwnerTool(tool),
-  );
-}
-
 async function checkCalendarOwner(
   tx: Tx,
   workspace: string,
@@ -1077,11 +1076,9 @@ async function checkCalendarOwner(
   manifest: RoutineManifest,
   caps: Capabilities,
 ) {
-  const [tool] = calendarTools(manifest, caps);
+  const [tool] = calendarTools(caps.installed, manifest.uses.tools);
   if (!tool) return;
-  const connection =
-    owner && (await calendarOwnerConnection(tx, workspace, tool.installationId, owner.id));
-  if (!connection || connection.source_account_id !== owner?.sourceAccountId)
+  if (!(await ownerConnection(tx, workspace, tool.installationId, owner)))
     throw new AppError(
       409,
       'account_owner_unavailable',
@@ -1096,7 +1093,8 @@ async function consentCalendarOwner(
   manifest: RoutineManifest,
   caps: Capabilities,
 ) {
-  const [tool] = calendarTools(manifest, caps);
+  const tools = calendarTools(caps.installed, manifest.uses.tools);
+  const [tool] = tools;
   if (!tool) {
     if (input.accountOwner)
       throw new AppError(
@@ -1113,18 +1111,14 @@ async function consentCalendarOwner(
     >`
       select v.account_owner,v.tool_contracts from routines r join routine_versions v on v.id=r.active_version_id
       where r.id=${input.routineId} for no key update of r`;
-    if (
-      active?.account_owner &&
-      calendarTools(manifest, caps).every((entry) => active.tool_contracts[entry.name])
-    ) {
-      return active.account_owner;
-    }
-    if (active?.account_owner)
+    if (active?.account_owner) {
+      if (tools.every((entry) => active.tool_contracts[entry.name])) return active.account_owner;
       throw new AppError(
         403,
         'account_owner_consent',
         'the member whose calendar will send must consent to the new tools',
       );
+    }
   }
   const member = caller.actor.type === 'user' ? (caller.userId ?? caller.cli?.userId) : undefined;
   if (!member || (input.accountOwner && input.accountOwner !== member))

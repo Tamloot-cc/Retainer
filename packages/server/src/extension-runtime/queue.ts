@@ -24,7 +24,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { enrollmentStarterIsMember } from '../routine-runtime/admission.js';
+import { enrollmentStarterIsMember, memberCanWrite } from '../routine-runtime/admission.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import {
@@ -1092,14 +1092,7 @@ export class ExtensionQueue {
           : [];
       if (calendarTool) {
         const member = caller.caller_user_id;
-        callerCanUseMemberTool =
-          !!member && (await enrollmentStarterIsMember(tx, workspace, member));
-        if (callerCanUseMemberTool && member) {
-          const [permission] =
-            await tx`select 1 from retainer_agent_access(${member}::uuid,${workspace}::uuid,null)
-            where role in ('admin','editor')`;
-          callerCanUseMemberTool = !!permission;
-        }
+        callerCanUseMemberTool = !!member && (await memberCanWrite(tx, workspace, member));
       } else if (candidate.trigger_kind === 'tool' && callerRun) {
         const [enrollmentRun] = await tx`select id from routine_runs where id=${callerRun}
           and enrollment_id is not null for share`;

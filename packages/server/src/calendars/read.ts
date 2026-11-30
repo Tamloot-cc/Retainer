@@ -10,6 +10,7 @@ import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { withRead } from '../records/service.js';
+import { entryColumns } from './attachments.js';
 
 type CalendarRow = {
   id: string;
@@ -147,8 +148,7 @@ export async function queryCalendar(
               response: CalendarResponse | null;
             }[]
           >`
-      select l.calendar_id,r.id,coalesce(r.label,'(No title)') as title,e.starts_at,e.ends_at,
-        coalesce((r.data->>'allDay')::boolean,false) as all_day,r.data->>'timeZone' as time_zone,e.status,l.response
+      select l.calendar_id,r.id,${entryColumns(tx)},e.starts_at,e.ends_at,e.status,l.response
       from calendar_entry_calendars l
       join calendar_entries e on e.record_id=l.record_id
       join records r on r.id=l.record_id and r.deleted_at is null and r.object_type_id=${typeId}

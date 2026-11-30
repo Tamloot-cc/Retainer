@@ -11,7 +11,7 @@ import type {
 } from '@retainer/shared';
 import { isoDateTimeSchema } from '@retainer/shared';
 import { z } from 'zod';
-import { recordCalendar } from '../calendars/attachments.js';
+import { upcomingEntries } from '../calendars/attachments.js';
 import type { Caller } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Sql } from '../db/client.js';
@@ -704,11 +704,7 @@ export async function deleteEventsOfType(
 export async function readRecord(sql: Sql, caller: Caller, id: string): Promise<PresentedRecord> {
   return withRead(sql, caller, async (tx, schema) => {
     const record = await getRecord(tx, caller.workspaceId, schema, id);
-    const upcoming = await recordCalendar(tx, schema, caller.workspaceId, record.id, {
-      limit: 5,
-      period: 'upcoming',
-    });
-    return { ...record, ...(upcoming.items.length && { upcoming: upcoming.items }) };
+    return { ...record, ...(await upcomingEntries(tx, schema, caller.workspaceId, record.id)) };
   });
 }
 

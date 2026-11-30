@@ -10,7 +10,7 @@ import {
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
-import { calendarAttachments, calendarReference } from '../calendars/attachments.js';
+import { calendarAttachments, calendarReference, entryColumns } from '../calendars/attachments.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { eventHistory, liveFactSource, presentSource, viaOf } from '../memory/events.js';
@@ -290,8 +290,7 @@ export async function timelinePage(
   const entries = entryIds.length
     ? await tx<Parameters<typeof calendarReference>[0][]>`
     select r.id,e.starts_at::text as stamp,e.starts_at,e.ends_at,e.status,
-      coalesce(r.label,'(No title)') as title,coalesce((r.data->>'allDay')::boolean,false) as all_day,
-      r.data->>'timeZone' as time_zone,0 as rank,null::uuid as through
+      ${entryColumns(tx)},0 as rank,null::uuid as through
     from calendar_entries e join records r on r.id=e.record_id and r.deleted_at is null
     where e.record_id=any(${entryIds}::uuid[])`
     : [];

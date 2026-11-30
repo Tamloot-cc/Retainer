@@ -6,11 +6,10 @@ import {
   type ToolAnswer,
   WEB_MAX_USES,
 } from '@retainer/agent';
-import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
-import { installedTools } from '../extensions/tools.js';
+import { calendarOwnerTool, installedTools } from '../extensions/tools.js';
 
 /** A Retainer tool's result for the model: its output, or an error result that says why. */
 export type RetainerToolResult = ToolAnswer;
@@ -91,11 +90,7 @@ export async function pinnedTools(
         (tool) =>
           tool.status !== 'conflict' &&
           (tool.effect === 'read' ||
-            (writable &&
-              tool.connection === 'member' &&
-              tool.effect === 'send' &&
-              tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID &&
-              connected.has(tool.installationId))),
+            (writable && calendarOwnerTool(tool) && connected.has(tool.installationId))),
       )
       .map((tool) => ({ tool, name: extensionToolName(tool.name) }))
       .filter(({ name }) => TOOL_NAME.test(name))

@@ -11,17 +11,19 @@ import { z } from 'zod';
 import { GOOGLE_CALENDAR, GOOGLE_CALENDAR_SECRETS as secrets } from './google-calendar-contract.js';
 import {
   CalendarProviderError,
+  GOOGLE_EVENTS_URL as eventsUrl,
   googleCalendarPage,
   googleJson,
   normalizeGoogleEvent,
 } from './google-calendar-provider.js';
 import { scheduleGoogleEvent } from './google-calendar-tools.js';
 import { apiFetch, transient } from './outcome.js';
+import { readSecret } from './tamloot-access.js';
+import { codeHash } from './tamloot-oauth.js';
 
 const DAY = 86400_000;
 const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const STATE_KEY = 'google-calendar-sync';
-const eventsUrl = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const tokenResponse = z.object({
   access_token: z.string().min(1),
   refresh_token: z.string().min(1).optional(),
@@ -57,21 +59,8 @@ const stateSchema = z.object({
     .optional(),
 });
 
-function digest(input: string) {
-  return createHash('sha256').update(input).digest('hex');
-}
-
-async function optionalSecret(sdk: RetainerClient, id: string, name: string) {
-  try {
-    return await sdk.extensionSecret(id, name);
-  } catch (error) {
-    if (error instanceof RetainerApiError && error.code === 'connection_required') return null;
-    throw error;
-  }
-}
-
 async function readTokens(sdk: RetainerClient, id: string) {
-  const secret = await optionalSecret(sdk, id, secrets.tokens);
+  const secret = await readSecret(sdk, id, secrets.tokens);
   return secret
     ? { tokens: tokenStore.parse(JSON.parse(secret.value)), revision: secret.revision }
     : null;
@@ -128,8 +117,8 @@ async function connect(
   signal: AbortSignal,
 ) {
   const [code, verifier, prior, previous, installation] = await Promise.all([
-    optionalSecret(sdk, id, secrets.code),
-    optionalSecret(sdk, id, secrets.verifier),
+    readSecret(sdk, id, secrets.code),
+    readSecret(sdk, id, secrets.verifier),
     readTokens(sdk, id),
     sdk.extensionKv(id, STATE_KEY),
     sdk.extension(id),
@@ -141,10 +130,10 @@ async function connect(
     .max(3650)
     .safeParse(installation.settings.historyDays ?? 90);
   if (!history.success) throw new CalendarProviderError('invalid_history_days');
-  const codeHash = code ? digest(code.value) : null;
+  const hashedCode = code ? codeHash(code.value) : null;
   let tokens = prior?.tokens;
-  if (!tokens || (codeHash && tokens.code !== codeHash)) {
-    if (!code || !verifier || !codeHash) throw new CalendarProviderError('provider_unauthorized');
+  if (!tokens || (hashedCode && tokens.code !== hashedCode)) {
+    if (!code || !verifier || !hashedCode) throw new CalendarProviderError('provider_unauthorized');
     const answer = await exchange(sdk, id, transport, signal, {
       grant_type: 'authorization_code',
       code: code.value,
@@ -162,7 +151,7 @@ async function connect(
     if (tokens && tokens.account !== identity.sub)
       throw new CalendarProviderError('account_mismatch');
     tokens = {
-      code: codeHash,
+      code: hashedCode,
       account: identity.sub,
       email: identity.email,
       accessToken: answer.access_token,
@@ -174,7 +163,7 @@ async function connect(
   const primary = new URL(eventsUrl);
   primary.searchParams.set('maxResults', '1');
   primary.searchParams.set('fields', 'timeZone');
-  const result = codeHash
+  const result = hashedCode
     ? await googleJson(transport, primary, signal, {
         headers: { authorization: `Bearer ${tokens.accessToken}` },
       })
@@ -277,7 +266,9 @@ async function sync(
               {
                 functionId: GOOGLE_CALENDAR.continue,
                 input: {},
-                dedupeKey: `continue:${continuationToken}:${digest(state.pending?.page ?? '')}`,
+                dedupeKey: `continue:${continuationToken}:${createHash('sha256')
+                  .update(state.pending?.page ?? '')
+                  .digest('hex')}`,
               },
             ]
           : [],

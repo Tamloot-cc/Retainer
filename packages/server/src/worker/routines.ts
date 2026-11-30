@@ -13,12 +13,7 @@ import { maintainAgents } from '../agent-sessions/maintenance.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
-import {
-  calendarOwnerTool,
-  installedTools,
-  sameContract,
-  toolContract,
-} from '../extensions/tools.js';
+import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
 import { matchingRecords } from '../records/query.js';
 import { getRecord } from '../records/read.js';
 import { resolveRecordId } from '../records/write.js';
@@ -29,7 +24,7 @@ import {
   lockEnrollmentRun,
   settleEnrollmentRun,
 } from '../routine-runtime/enrollments.js';
-import { type CalendarOwner, calendarOwnerConnection } from '../routines/calendar-owner.js';
+import { type CalendarOwner, calendarTools, ownerConnection } from '../routines/calendar-owner.js';
 import type { RoutineConfig } from '../routines/capabilities.js';
 import { dispatchEnrollments } from '../routines/enrollments.js';
 import { manifestResolves, mapFilter, objectFor } from '../routines/manifest.js';
@@ -224,23 +219,11 @@ export class RoutineExecutor {
           const tool = installed.find((t) => t.name === name && t.status !== 'conflict');
           return !sameContract(run.tool_contracts?.[name], tool ? toolContract(tool) : undefined);
         });
-        const ownerTool = installed.find(
-          (tool) => (run.manifest?.uses.tools ?? []).includes(tool.name) && calendarOwnerTool(tool),
-        );
-        const owner = run.account_owner;
-        const connected =
-          ownerTool && owner
-            ? await calendarOwnerConnection(
-                tx,
-                workspace,
-                ownerTool.installationId,
-                owner.id,
-                owner.sourceAccountId,
-              )
-            : undefined;
+        const [ownerTool] = calendarTools(installed, run.manifest?.uses.tools ?? []);
         const pauseReason = changed
           ? 'tool_changed'
-          : ownerTool && !connected
+          : ownerTool &&
+              !(await ownerConnection(tx, workspace, ownerTool.installationId, run.account_owner))
             ? 'account_owner_unavailable'
             : null;
         if (pauseReason) {

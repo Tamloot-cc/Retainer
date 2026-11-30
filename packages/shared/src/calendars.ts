@@ -121,6 +121,16 @@ export const calendarCopiesSchema = calendarTokenSchema.extend({
   copies: z.array(calendarCopySchema).min(1).max(50),
 });
 
+/** Whether a name is an IANA time zone, such as `Asia/Jerusalem`; fixed offsets are refused. */
+export function isIanaTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return !/^[+-]/.test(zone);
+  } catch {
+    return false;
+  }
+}
+
 /** The first instant of a civil date in an IANA zone, including offset transitions at midnight. */
 export function calendarDayStart(date: string, timeZone: string): string {
   const nominal = Date.parse(`${date}T00:00:00Z`);

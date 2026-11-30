@@ -1,4 +1,8 @@
-import type { CalendarEntryReference, PresentedRecord } from '@retainer/shared';
+import {
+  type CalendarEntryReference,
+  type PresentedRecord,
+  primaryCopyValue,
+} from '@retainer/shared';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
 import {
@@ -91,10 +95,8 @@ const statuses = {
 export function CalendarEntryDetails({ entry }: { entry: PresentedRecord }) {
   if (!entry.calendar) return null;
   const { participants, about } = entry.calendar;
-  const sourceLink = (entry.fields.sourceLink as { primary?: { url?: string } } | undefined)
-    ?.primary?.url;
-  const joinLink = (entry.fields.conferenceLink as { primary?: { url?: string } } | undefined)
-    ?.primary?.url;
+  const sourceLink = primaryCopyValue('links', entry.fields.sourceLink);
+  const joinLink = primaryCopyValue('links', entry.fields.conferenceLink);
   const startsAt = typeof entry.fields.startsAt === 'string' ? entry.fields.startsAt : null;
   const endsAt = typeof entry.fields.endsAt === 'string' ? entry.fields.endsAt : null;
   const allDay = entry.fields.allDay === true;

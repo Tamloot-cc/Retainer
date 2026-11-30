@@ -13,6 +13,9 @@ import { cn } from '../../ui/core.js';
 import { Button, Notice, Page } from '../../ui/index.js';
 import { RecordSheet } from '../records/record-view.js';
 import { QueryError } from '../state.js';
+import { clockTime } from '../views/views-state.js';
+
+const connectText = 'Connect Google Calendar to see your meetings here';
 
 type Period = 'day' | 'week' | 'month';
 type Calendar = CalendarResult['calendars'][number];
@@ -50,8 +53,16 @@ const stepDay = (date: string, offset: number) =>
 const firstOfWeek = (date: string) => stepDay(date, -((utcDate(date).getUTCDay() + 6) % 7));
 const dateLabel = (date: string, options: Intl.DateTimeFormatOptions) =>
   utcDate(date).toLocaleDateString(undefined, { ...options, timeZone: 'UTC' });
-const timeLabel = (iso: string) =>
-  new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const calendarColor = (index: number) => colors[index % colors.length] ?? (colors[0] as string);
+
+/** When a calendar last synced, or why it has not. */
+function syncLabel(item: Calendar, member: string | undefined) {
+  if (item.freshness === 'not_ready')
+    return item.owner === member ? 'Syncing your calendar' : 'Calendar not ready';
+  if (item.freshness === 'stale')
+    return `Last synced ${new Date(item.syncedAt as string).toLocaleString()} · Calendar needs to sync`;
+  return item.syncedAt ? `Last synced ${new Date(item.syncedAt).toLocaleString()}` : 'Current';
+}
 
 function range(selected: string, period: Period) {
   if (period === 'day') return [selected];
@@ -73,7 +84,7 @@ function range(selected: string, period: Period) {
 function calendarItems(calendars: Calendar[]): Item[] {
   return calendars
     .flatMap((calendar, index) => {
-      const color = colors[index % colors.length] ?? (colors[0] as string);
+      const color = calendarColor(index);
       return [
         ...(calendar.entries ?? []).map((entry) => ({
           key: `${calendar.id}:${entry.id}`,
@@ -123,7 +134,7 @@ function ItemCard({
   open: (id: string) => void;
   compact?: boolean;
 }) {
-  const time = item.allDay ? 'All day' : timeLabel(item.from);
+  const time = item.allDay ? 'All day' : clockTime(item.from);
   const text = (
     <>
       <span className="block truncate font-medium">{item.label}</span>
@@ -339,17 +350,20 @@ export function CalendarsPage() {
           </CalendarHeader>
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs">
             <span className="font-semibold">My calendar</span>
-            {teammates.map((id) => (
-              <Button
-                key={id}
-                variant="outline"
-                size="small"
-                onClick={() => setTeammates(teammates.filter((item) => item !== id))}
-                aria-label={`Remove ${others.find((item) => item.userId === id)?.name ?? 'teammate'} calendar`}
-              >
-                {others.find((item) => item.userId === id)?.name} ×
-              </Button>
-            ))}
+            {teammates.map((id) => {
+              const name = others.find((item) => item.userId === id)?.name;
+              return (
+                <Button
+                  key={id}
+                  variant="outline"
+                  size="small"
+                  onClick={() => setTeammates(teammates.filter((item) => item !== id))}
+                  aria-label={`Remove ${name ?? 'teammate'} calendar`}
+                >
+                  {name} ×
+                </Button>
+              );
+            })}
             {others.length ? (
               <select
                 aria-label="Add teammate calendar"
@@ -382,10 +396,10 @@ export function CalendarsPage() {
                   params={{ id: installed.id }}
                   search={{ tab: 'connections' }}
                 >
-                  Connect Google Calendar to see your meetings here
+                  {connectText}
                 </Link>
               ) : (
-                <Link to="/extensions">Connect Google Calendar to see your meetings here</Link>
+                <Link to="/extensions">{connectText}</Link>
               )}
             </Notice>
           ) : null}
@@ -395,18 +409,10 @@ export function CalendarsPage() {
               className="flex flex-wrap gap-x-4 gap-y-1 border-b border-border px-3 py-2 text-xs"
             >
               {calendars.map((item, index) => (
-                <li key={item.id} className={cn('border-s-2 ps-2', colors[index % colors.length])}>
+                <li key={item.id} className={cn('border-s-2 ps-2', calendarColor(index))}>
                   <strong>{item.name}</strong>
                   {' · '}
-                  {item.freshness === 'not_ready'
-                    ? item.owner === member
-                      ? 'Syncing your calendar'
-                      : 'Calendar not ready'
-                    : item.freshness === 'stale'
-                      ? `Last synced ${new Date(item.syncedAt as string).toLocaleString()} · Calendar needs to sync`
-                      : item.syncedAt
-                        ? `Last synced ${new Date(item.syncedAt).toLocaleString()}`
-                        : 'Current'}
+                  {syncLabel(item, member)}
                 </li>
               ))}
             </ul>

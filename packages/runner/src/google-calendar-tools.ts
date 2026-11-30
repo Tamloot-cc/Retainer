@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { RetryLater } from '@retainer/extension';
 import type { RetainerClient } from '@retainer/sdk';
-import { normalizeEmail } from '@retainer/shared';
+import { isIanaTimeZone, normalizeEmail } from '@retainer/shared';
 import { z } from 'zod';
 import { GOOGLE_CALENDAR } from './google-calendar-ids.js';
 import {
   CalendarProviderError,
+  GOOGLE_EVENTS_URL as events,
   googleEventSchema,
   normalizeGoogleEvent,
 } from './google-calendar-provider.js';
@@ -45,7 +46,6 @@ type Request = (
   init?: RequestInit,
 ) => Promise<{ status: number; ok: boolean; body: unknown }>;
 type Calendar = { calendar: string; generation: number; timeZone: string };
-const events = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 
 async function resolveGuests(sdk: RetainerClient, guests: Guest[]) {
   const records = guests.flatMap((item) => ('person' in item ? [item.person] : []));
@@ -61,12 +61,7 @@ async function resolveGuests(sdk: RetainerClient, guests: Guest[]) {
 }
 
 function checkTimes(start: string, end: string, timeZone: string) {
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone });
-    if (/^[+-]/.test(timeZone)) throw new RangeError('offset');
-  } catch {
-    throw new CalendarProviderError('invalid_time_zone');
-  }
+  if (!isIanaTimeZone(timeZone)) throw new CalendarProviderError('invalid_time_zone');
   const duration = Date.parse(end) - Date.parse(start);
   if (duration <= 0 || duration > 14 * 86400_000)
     throw new CalendarProviderError('invalid_event_interval');
@@ -148,15 +143,15 @@ export async function scheduleGoogleEvent(
     );
     return publish(sdk, calendar, clock, event);
   }
-  const cancel = functionId === GOOGLE_CALENDAR.cancel;
-  const args = (cancel ? calendarCancelInput : calendarUpdateInput).parse(input);
-  const own = await sdk.ownCalendarCopy(args.entry, cancel);
+  const update = functionId === GOOGLE_CALENDAR.cancel ? null : calendarUpdateInput.parse(input);
+  const args = update ?? calendarCancelInput.parse(input);
+  const own = await sdk.ownCalendarCopy(args.entry, !update);
   const clock = await sdk.beginCalendarObservation({
     calendar: own.calendar,
     generation: own.generation,
   });
   const url = new URL(`${events}/${encodeURIComponent(own.sourceItemId)}`);
-  if (cancel) {
+  if (!update) {
     url.searchParams.set('sendUpdates', args.notify);
     const result = await request(url, { method: 'DELETE' });
     if (!result.ok && ![404, 410].includes(result.status))
@@ -167,7 +162,6 @@ export async function scheduleGoogleEvent(
     });
     return { entry: args.entry, eventId: own.sourceItemId, cancelled: true };
   }
-  const update = calendarUpdateInput.parse(input);
   const [add, remove] = await Promise.all([
     resolveGuests(sdk, update.addGuests ?? []),
     resolveGuests(sdk, update.removeGuests ?? []),

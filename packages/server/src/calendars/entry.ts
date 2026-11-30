@@ -1,4 +1,4 @@
-import { calendarDayStart } from '@retainer/shared';
+import { calendarDayStart, isIanaTimeZone } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 
@@ -8,15 +8,6 @@ export const ENTRY_DEFAULTS = {
   status: 'confirmed',
   showAs: 'busy',
 };
-
-export function timeZoneValid(zone: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: zone });
-    return !/^[+-]/.test(zone);
-  } catch {
-    return false;
-  }
-}
 
 function atDayStart(value: Date, timeZone: string): boolean {
   const date = new Intl.DateTimeFormat('en-CA', {
@@ -39,7 +30,7 @@ export function validateCalendarEntry(values: Record<string, unknown>) {
   };
   if (!Number.isFinite(+start)) error('startsAt', 'is required');
   if (!Number.isFinite(+end) || end < start) error('endsAt', 'must be at or after startsAt');
-  if (typeof timeZone === 'string' && !timeZoneValid(timeZone))
+  if (typeof timeZone === 'string' && !isIanaTimeZone(timeZone))
     error('timeZone', 'must be an IANA time zone');
   if (allDay === true) {
     const zone = typeof timeZone === 'string' ? timeZone : 'UTC';

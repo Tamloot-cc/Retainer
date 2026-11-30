@@ -8,23 +8,23 @@ import {
 import { getSchema } from '../schema/compiled.js';
 import { projectMeeting } from './provider.js';
 
-function reproject(tx: Tx, workspaceId: string, actor: Actor) {
+const calendarService: Actor = { type: 'system', id: 'retainer' };
+
+function reproject(tx: Tx, workspaceId: string) {
   return async (keys: string[]) => {
     if (!keys.length) return;
     const schema = await getSchema(tx, workspaceId);
-    for (const key of keys)
-      await projectMeeting(tx, { actor, schema, workspaceId, confidenceThreshold: 1 }, key);
+    const context = { actor: calendarService, schema, workspaceId, confidenceThreshold: 1 };
+    for (const key of keys) await projectMeeting(tx, context, key);
   };
 }
 
-const calendarService: Actor = { type: 'system', id: 'retainer' };
-
 export function disconnectConnection(tx: Tx, workspace: string, id: string) {
-  return disconnect(tx, workspace, id, reproject(tx, workspace, calendarService));
+  return disconnect(tx, workspace, id, reproject(tx, workspace));
 }
 
 export function disconnectMemberConnections(tx: Tx, workspace: string, owner: string) {
-  return disconnectMember(tx, workspace, owner, reproject(tx, workspace, calendarService));
+  return disconnectMember(tx, workspace, owner, reproject(tx, workspace));
 }
 
 export async function disconnectResourceCalendars(tx: Tx, workspace: string, installation: string) {
@@ -36,5 +36,5 @@ export async function disconnectResourceCalendars(tx: Tx, workspace: string, ins
     workspace,
     calendars.map(({ id }) => id),
   );
-  await reproject(tx, workspace, calendarService)(keys);
+  await reproject(tx, workspace)(keys);
 }

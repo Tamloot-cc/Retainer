@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import type { ExtensionManifest } from '@retainer/extension';
 import {
   CALENDAR_ENTRY_TYPE_ID,
   type CalendarCopy,
   type CalendarResponse,
+  isIanaTimeZone,
   normalizeEmail,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
@@ -17,6 +17,7 @@ import {
 } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitRun } from '../extension-runtime/admission.js';
+import { requestHash } from '../idempotency.js';
 import {
   addLinks,
   loadLinks,
@@ -36,7 +37,7 @@ import {
   type WriteContext,
   writeFields,
 } from '../records/write.js';
-import { timeZoneValid, validateCalendarEntry } from './entry.js';
+import { ENTRY_DEFAULTS, validateCalendarEntry } from './entry.js';
 
 type Clock = { generation: number; token: number };
 type Window = { from: string; to: string };
@@ -64,15 +65,13 @@ type Copy = {
   details: { provider: string; installation: string; entry: EntryCopy['entry'] } | null;
 };
 
-const digest = (parts: unknown) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-
 function checkWindow({ from, to }: Window) {
   if (Date.parse(from) >= Date.parse(to))
     throw new AppError(422, 'invalid_range', 'to must be after from');
 }
 
 function meetingKey(copy: EntryCopy): string {
-  return digest([
+  return requestHash([
     normalizeEmail(copy.key.organizer),
     copy.key.uid,
     copy.key.occurrence?.length === 10
@@ -106,11 +105,12 @@ async function replaceParticipants(tx: Tx, context: WriteContext, id: string, co
       preserveAbout: true,
     },
   );
-  for (const [handle, person] of people) {
-    if (person.response)
-      await tx`update event_links set response=${person.response}
-      where event_id=${id} and link='participant' and handle=${handle}`;
-  }
+  const responses = [...people].filter(([, person]) => person.response);
+  if (responses.length)
+    await tx`update event_links l set response=v.response
+      from unnest(${responses.map(([handle]) => handle)}::text[],
+        ${responses.map(([, person]) => person.response as string)}::text[]) as v(handle,response)
+      where l.event_id=${id} and l.link='participant' and l.handle=v.handle`;
 }
 
 export async function projectMeeting(
@@ -159,11 +159,12 @@ export async function projectMeeting(
       winner?.entry.showAs === 'busy' &&
       winner.entry.startsAt !== winner.entry.endsAt
     ) {
-      for (const copy of eligible) {
-        if (copy.state === 'live')
-          await tx`insert into calendar_busy(workspace_id,calendar_id,source_item_id,starts_at,ends_at)
-          values (${workspace},${copy.calendar_id},${copy.source_item_id},${winner.entry.startsAt},${winner.entry.endsAt})`;
-      }
+      const live = eligible.filter((copy) => copy.state === 'live');
+      if (live.length)
+        await tx`insert into calendar_busy(workspace_id,calendar_id,source_item_id,starts_at,ends_at)
+          select ${workspace},v.calendar_id,v.source_item_id,${winner.entry.startsAt},${winner.entry.endsAt}
+          from unnest(${live.map((copy) => copy.calendar_id)}::uuid[],
+            ${live.map((copy) => copy.source_item_id)}::text[]) as v(calendar_id,source_item_id)`;
     }
     return;
   }
@@ -202,7 +203,7 @@ export async function projectMeeting(
     const { participants: _, conferenceLink, sourceLink, ...entry } = winner.entry;
     fields = {
       ...entry,
-      title: entry.title || '(No title)',
+      title: entry.title || ENTRY_DEFAULTS.title,
       source: winner.provider,
       summary: entry.summary ?? null,
       location: entry.location ?? null,
@@ -224,10 +225,13 @@ export async function projectMeeting(
     const live = new Map<string, Copy>();
     for (const copy of eligible)
       if (copy.state === 'live' && !live.has(copy.calendar_id)) live.set(copy.calendar_id, copy);
-    for (const copy of live.values())
+    const occupied = [...live.values()];
+    if (occupied.length)
       await tx`
       insert into calendar_entry_calendars (workspace_id,calendar_id,record_id,response)
-      values (${workspace},${copy.calendar_id},${record.id},${copy.response})`;
+      select ${workspace},v.calendar_id,${record.id},v.response
+      from unnest(${occupied.map((copy) => copy.calendar_id)}::uuid[],
+        ${occupied.map((copy) => copy.response)}::text[]) as v(calendar_id,response)`;
   }
 }
 
@@ -277,13 +281,13 @@ export class CalendarProvider {
       const [job] = await tx`select trigger_kind from extension_jobs where id=${run.jobId}`;
       if (job?.trigger_kind !== 'connect' || grant.qualify !== 'participants')
         throw forbidden('a member calendar must be verified at connection setup');
-      if (input.timeZone && !timeZoneValid(input.timeZone))
+      if (input.timeZone && !isIanaTimeZone(input.timeZone))
         throw new AppError(422, 'invalid_time_zone', 'use an IANA time zone');
       const workspace = caller.workspaceId;
       const [connection] = await tx<{ owner_id: string; source_account_id: string | null }[]>`
         select owner_id,source_account_id from extension_connections where id=${connectionId} for update`;
       if (!connection) throw notFound('connection');
-      const identity = digest([input.account]);
+      const identity = requestHash([input.account]);
       const [account] = await tx<{ id: string }[]>`
         insert into source_accounts (workspace_id,registration_id,provider,namespace,identity)
         values (${workspace},${run.registrationId},${grant.provider},${identity},${identity})
@@ -328,7 +332,7 @@ export class CalendarProvider {
       if (grant.connection || grant.qualify !== 'all')
         throw forbidden('a scheduler grant is required');
       if (input.record) await lockRecord(tx, context.workspaceId, input.record);
-      if (input.timeZone && !timeZoneValid(input.timeZone))
+      if (input.timeZone && !isIanaTimeZone(input.timeZone))
         throw new AppError(422, 'invalid_time_zone', 'use an IANA time zone');
       const [calendar] = await tx<{ id: string }[]>`
         insert into calendars (workspace_id,kind,record_id,resource_key,name,time_zone,installation_id,sync_interval,state)
@@ -450,6 +454,9 @@ export class CalendarProvider {
       const changed = new Map<string, boolean>();
       const processed = new Set<string>();
       let accepted = 0;
+      // Records that the item was seen under this token, keeping its accepted value.
+      const fence = (item: string) => tx`update calendar_copies set observation=${input.token}
+        where calendar_id=${id} and source_item_id=${item}`;
       for (const copy of input.copies) {
         if (processed.has(copy.sourceItemId)) continue;
         processed.add(copy.sourceItemId);
@@ -461,8 +468,7 @@ export class CalendarProvider {
             from calendar_copies where calendar_id=${id} and source_item_id=${copy.sourceItemId}`;
           if (older?.older) {
             // A scan still saw the item. Keep its accepted value and fence older observations.
-            await tx`update calendar_copies set observation=${input.token}
-              where calendar_id=${id} and source_item_id=${copy.sourceItemId}`;
+            await fence(copy.sourceItemId);
             continue;
           }
         }
@@ -483,8 +489,7 @@ export class CalendarProvider {
           previous?.state === 'cancelled' &&
           !(live && authority && incomingKey === previous.meeting_key)
         ) {
-          await tx`update calendar_copies set observation=${input.token}
-            where calendar_id=${id} and source_item_id=${copy.sourceItemId}`;
+          await fence(copy.sourceItemId);
           continue;
         }
         const state =

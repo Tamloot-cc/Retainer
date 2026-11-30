@@ -57,7 +57,7 @@ import {
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
-import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
+import { type CalendarOwner, ownerConnection } from './calendar-owner.js';
 import { capabilities, type RoutineConfig } from './capabilities.js';
 import {
   countEnrollmentTool,
@@ -788,15 +788,7 @@ export class RoutineRuntime {
     let toolMember: string | null = null;
     if (calendarOwnerTool(tool)) {
       const owner = run.account_owner;
-      const connection =
-        owner &&
-        (await calendarOwnerConnection(
-          tx,
-          caller.workspaceId,
-          tool.installationId,
-          owner.id,
-          owner.sourceAccountId,
-        ));
+      const connection = await ownerConnection(tx, caller.workspaceId, tool.installationId, owner);
       if (!owner || !connection)
         throw new AppError(
           409,

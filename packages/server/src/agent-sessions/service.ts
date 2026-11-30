@@ -11,7 +11,6 @@ import {
 import {
   AGENT_TASK_ERROR_CODES,
   AGENT_TASK_LIMITS,
-  GOOGLE_CALENDAR_REGISTRATION_ID,
   type RoutineRunAgentTask,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -59,7 +58,7 @@ import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
-import { installedTools } from '../extensions/tools.js';
+import { calendarOwnerTool, installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { getSchema } from '../schema/compiled.js';
 import { chatContext, datePart, workspaceDate } from './context.js';
@@ -747,9 +746,7 @@ export class AgentSessions {
       if (!tool || tool.status === 'conflict')
         return toolError('extension_removed', `the tool "${ref.tool}" is no longer installed`);
       const memberSend =
-        tool.effect === 'send' &&
-        tool.connection === 'member' &&
-        tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID &&
+        calendarOwnerTool(tool) &&
         (access.kind === 'member' || access.kind === 'cli') &&
         !binding.task &&
         caller.scopes.includes('write');
@@ -758,15 +755,15 @@ export class AgentSessions {
           'tool_not_available',
           'this tool requires a signed-in member with write access',
         );
-      const [message] = memberSend
-        ? await tx<{ message_id: string | null }[]>`
-        select message_id from agent_turns where id=${binding.turnId}`
-        : [];
-      if (memberSend && !message?.message_id)
-        return toolError('turn_cancelled', 'the chat message is unavailable');
-      const dedupeKey = memberSend
-        ? `agent-calendar:${requestHash({ session: binding.sessionId, message: message?.message_id, tool: ref.tool, input: call.input })}`
-        : `agent:${binding.turnId}:${call.toolCallId}`;
+      let dedupeKey = `agent:${binding.turnId}:${call.toolCallId}`;
+      if (memberSend) {
+        // A resampled step repeats the same call; its key must not change (spec §8.1).
+        const [message] = await tx<{ message_id: string | null }[]>`
+          select message_id from agent_turns where id=${binding.turnId}`;
+        if (!message?.message_id)
+          return toolError('turn_cancelled', 'the chat message is unavailable');
+        dedupeKey = `agent-calendar:${requestHash({ session: binding.sessionId, message: message.message_id, tool: ref.tool, input: call.input })}`;
+      }
       let connectionId: string | null = null;
       if (tool.connection === 'member') {
         const [connection] = caller.person
