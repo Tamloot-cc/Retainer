@@ -3,7 +3,7 @@ import type { CalendarSource, CalendarSourceMode } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Check } from 'lucide-react';
 import { useState } from 'react';
-import { api, useWorkspace } from '../../api/client.js';
+import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 
@@ -37,6 +37,7 @@ export function CalendarSourcesPicker({ connection }: { connection: string }) {
     <SourcesTable
       key={`${calendar.id}:${calendar.revision}`}
       calendar={calendar}
+      editable={canMutate(session)}
       justSaved={savedRevision === calendar.revision}
       onSaved={async (revision) => {
         if (revision !== undefined) setSavedRevision(revision);
@@ -48,10 +49,13 @@ export function CalendarSourcesPicker({ connection }: { connection: string }) {
 
 function SourcesTable({
   calendar,
+  editable,
   justSaved,
   onSaved,
 }: {
   calendar: { id: string; listed: boolean; revision: number; sources: CalendarSource[] };
+  /** Saving can withdraw meetings, a write; a read-only role sees the choices only. */
+  editable: boolean;
   justSaved: boolean;
   onSaved: (revision?: number) => Promise<unknown>;
 }) {
@@ -127,6 +131,7 @@ function SourcesTable({
                     <Checkbox
                       aria-label={`Import meetings from ${source.name}`}
                       checked={mode === 'import'}
+                      disabled={!editable}
                       onChange={(event) =>
                         set(source.key, event.target.checked ? 'import' : 'busy')
                       }
@@ -137,7 +142,7 @@ function SourcesTable({
                       aria-label={`Block booking times from ${source.name}`}
                       checked={mode !== 'off'}
                       // Importing a calendar's meetings always blocks its times.
-                      disabled={mode === 'import'}
+                      disabled={!editable || mode === 'import'}
                       onChange={(event) => set(source.key, event.target.checked ? 'busy' : 'off')}
                     />
                   </td>
@@ -166,9 +171,13 @@ function SourcesTable({
             new choices sync within five minutes.
           </Muted>
         )}
-        <Button disabled={!changed.length || save.isPending} onClick={() => save.mutate()}>
-          Save
-        </Button>
+        {editable ? (
+          <Button disabled={!changed.length || save.isPending} onClick={() => save.mutate()}>
+            Save
+          </Button>
+        ) : (
+          <Muted small>Your role can't change which calendars sync.</Muted>
+        )}
       </div>
     </div>
   );

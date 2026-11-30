@@ -21,7 +21,7 @@ const calendar = (revision = 4, listed = true): MemberCalendarSources['calendars
   ],
 });
 
-function mount() {
+function mount(scopes = ['read', 'write']) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -32,7 +32,7 @@ function mount() {
           {
             session: {
               actor: { type: 'user', id: 'dana' },
-              scopes: ['read', 'write'],
+              scopes,
               workspace: { id: 'workspace' },
             } as Session,
             schema: { objects: [] },
@@ -112,5 +112,14 @@ describe('calendar picker', () => {
       ),
     ).toBeTruthy();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a read-only role its choices without letting it save', async () => {
+    vi.spyOn(api, 'memberCalendarSources').mockResolvedValue({ calendars: [calendar()] });
+    mount(['read']);
+    const work = await screen.findByRole('checkbox', { name: 'Import meetings from Work' });
+    expect((work as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(screen.getByText("Your role can't change which calendars sync.")).toBeTruthy();
   });
 });
