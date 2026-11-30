@@ -16,6 +16,7 @@ it.each([
   { scenario: 'a retry with an expired saved token', retry: true },
 ])('connects after $scenario', async ({ retry }) => {
   const seen: string[] = [];
+  let reported: unknown;
   const identity = Buffer.from(
     JSON.stringify({ sub: 'google-account', email: 'calendar@example.test' }),
   ).toString('base64url');
@@ -41,7 +42,20 @@ it.each([
       expect(new Headers(init?.headers).get('authorization')).toBe(
         retry ? 'Bearer refreshed' : 'Bearer access',
       );
+      if (url.pathname.endsWith('/calendarList'))
+        return Response.json({
+          items: [
+            { id: 'calendar@example.test', summary: 'calendar@example.test', primary: true },
+            { id: 'team@example.test', summary: 'Team' },
+            { id: 'gone@example.test', summary: 'Hidden', hidden: true },
+          ],
+        });
       return Response.json({ timeZone: 'Asia/Jerusalem' });
+    }
+    if (url.pathname.endsWith(`/calendars/${calendar}/sources`)) {
+      expect(init?.method).toBe('PUT');
+      reported = JSON.parse(String(init?.body));
+      return Response.json({ revision: 2, sources: [] });
     }
     if (url.pathname.endsWith('/oauthCode')) return Response.json({ value: 'staged', revision: 1 });
     if (url.pathname.endsWith('/oauthVerifier'))
@@ -113,6 +127,15 @@ it.each([
     status: 'succeeded',
   });
   expect(seen).toContain('oauth2.googleapis.com/token');
+  // Connecting lists the member's calendars for the picker; hidden ones are left out.
+  expect(reported).toEqual({
+    generation: 1,
+    listed: true,
+    sources: [
+      { key: 'calendar@example.test', name: 'calendar@example.test', primary: true },
+      { key: 'team@example.test', name: 'Team', primary: false },
+    ],
+  });
 });
 
 it('reuses the event ID after a duplicate create and resolves record guests before invitations', async () => {
@@ -238,6 +261,7 @@ it('finishes a resumed incremental sync and still reconciles the full window', a
       return Response.json({ ids: [], revision: ++revision });
     }
     if (url.pathname.endsWith('/scans')) return Response.json({ generation: 1, token: 4 });
+    if (url.pathname.endsWith('/sources')) return Response.json({ revision: 1, sources: [] });
     if (url.pathname.endsWith('/synced')) {
       completed.push(JSON.parse(String(init?.body)).token);
       return Response.json({ completed: true });
@@ -263,6 +287,8 @@ it('finishes a resumed incremental sync and still reconciles the full window', a
   expect(result).toEqual({ status: 'succeeded' });
   expect(completed).toEqual([3, 4]);
   expect(reads).toEqual(['incremental', 'full']);
-  expect(saved).toMatchObject({ syncToken: 'after-full' });
+  // The token written before sources resumes as the primary calendar's.
+  expect(saved).toMatchObject({ syncTokens: { primary: 'after-full' }, sourcesRevision: 1 });
+  expect(saved).not.toHaveProperty('syncToken');
   expect(saved).not.toHaveProperty('reconcileRequested');
 });

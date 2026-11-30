@@ -7,12 +7,16 @@ import {
   retryLaterResult,
 } from '@retainer/extension';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
+import type { CalendarSource } from '@retainer/shared';
 import { z } from 'zod';
 import { GOOGLE_CALENDAR, GOOGLE_CALENDAR_SECRETS as secrets } from './google-calendar-contract.js';
 import {
   CalendarProviderError,
+  GOOGLE_CALENDAR_LIST_URL as calendarListUrl,
   GOOGLE_EVENTS_URL as eventsUrl,
+  googleCalendarListPage,
   googleCalendarPage,
+  googleEventsUrl,
   googleJson,
   normalizeGoogleEvent,
 } from './google-calendar-provider.js';
@@ -22,6 +26,7 @@ import { readSecret } from './tamloot-access.js';
 import { codeHash } from './tamloot-oauth.js';
 
 const DAY = 86400_000;
+const HOUR = 3600_000;
 const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 const STATE_KEY = 'google-calendar-sync';
 const tokenResponse = z.object({
@@ -41,13 +46,27 @@ const tokenStore = z.object({
 });
 type Tokens = z.infer<typeof tokenStore>;
 const windowSchema = z.object({ from: z.iso.datetime(), to: z.iso.datetime() });
+/** The primary calendar, by Google's alias; other calendars go by their IDs. */
+const PRIMARY = 'primary';
+const chosenSchema = z.object({
+  key: z.string().min(1),
+  primary: z.boolean(),
+  mode: z.enum(['import', 'busy']),
+});
 const stateSchema = z.object({
   calendar: z.uuid(),
   generation: z.number().int().positive(),
   from: z.iso.datetime(),
   timeZone: z.string().default('UTC'),
   covered: windowSchema.optional(),
+  /** Written before calendar sources: the primary calendar's sync token. */
   syncToken: z.string().optional(),
+  /** Each chosen calendar's sync token, by source key. */
+  syncTokens: z.record(z.string(), z.string()).optional(),
+  /** The source choices the last completed pass synced. */
+  sourcesRevision: z.number().int().positive().optional(),
+  /** When the member's calendar list was last reported to core. */
+  listedAt: z.number().nonnegative().optional(),
   reconcileRequested: z.boolean().optional(),
   pending: z
     .object({
@@ -55,6 +74,10 @@ const stateSchema = z.object({
       window: windowSchema,
       full: z.boolean(),
       page: z.string().optional(),
+      revision: z.number().int().positive().default(1),
+      sources: z.array(chosenSchema).default([{ key: PRIMARY, primary: true, mode: 'import' }]),
+      index: z.number().int().nonnegative().default(0),
+      tokens: z.record(z.string(), z.string()).default({}),
     })
     .optional(),
 });
@@ -176,6 +199,7 @@ async function connect(
     timeZone,
     syncInterval: 300,
   });
+  await refreshSources(sdk, request, { calendar: calendar.id, generation: calendar.generation });
   const remembered = stateSchema.safeParse(previous?.value).data;
   await sdk.extensionCheckpoint(id, {
     children: [
@@ -196,6 +220,7 @@ async function connect(
         generation: calendar.generation,
         timeZone,
         from: remembered?.from ?? new Date(Date.now() - history.data * DAY).toISOString(),
+        listedAt: Date.now(),
       },
     },
   });
@@ -229,7 +254,7 @@ async function authorizedGoogle(
     );
   };
   if (token.tokens.expiresAt <= Date.now() + 60_000) await refresh();
-  return async (url: URL, init?: RequestInit) => {
+  const call = async (url: URL, init?: RequestInit) => {
     if (!token) throw new CalendarProviderError('provider_unauthorized');
     const headers = new Headers(init?.headers);
     headers.set('authorization', `Bearer ${token.tokens.accessToken}`);
@@ -242,6 +267,70 @@ async function authorizedGoogle(
     if (result.status === 401) throw new CalendarProviderError('provider_unauthorized');
     return result;
   };
+  return Object.assign(call, { email: token.tokens.email });
+}
+
+type Request = Awaited<ReturnType<typeof authorizedGoogle>>;
+type ChosenSource = z.infer<typeof chosenSchema>;
+
+/**
+ * Lists the member's calendars and reports them to core as sources
+ * (calendars spec 5.7). Without the list permission, only the primary is
+ * reported, and the member is asked to reconnect.
+ */
+async function refreshSources(
+  sdk: RetainerClient,
+  request: Request,
+  calendar: { calendar: string; generation: number },
+) {
+  const sources: { key: string; name: string; primary: boolean }[] = [];
+  let listed = true;
+  let page: string | undefined;
+  do {
+    const url = new URL(calendarListUrl);
+    url.searchParams.set('maxResults', '250');
+    url.searchParams.set(
+      'fields',
+      'items(id,summary,summaryOverride,primary,hidden,deleted),nextPageToken',
+    );
+    if (page) url.searchParams.set('pageToken', page);
+    const result = await request(url);
+    if (result.status === 403) {
+      listed = false;
+      break;
+    }
+    if (!result.ok) throw new CalendarProviderError('provider_calendar_refused');
+    const list = googleCalendarListPage.parse(result.body);
+    for (const item of list.items) {
+      if (item.deleted || (item.hidden && !item.primary)) continue;
+      const name = (item.summaryOverride || item.summary || item.id).trim().slice(0, 500);
+      sources.push({ key: item.id, name: name || item.id, primary: item.primary === true });
+    }
+    if (list.nextPageToken && list.nextPageToken === page)
+      throw new CalendarProviderError('provider_pagination_stalled');
+    page = list.nextPageToken;
+  } while (page && sources.length < 250);
+  if (!listed || !sources.some((source) => source.primary))
+    return sdk.reportCalendarSources(calendar.calendar, {
+      generation: calendar.generation,
+      listed: false,
+      sources: [{ key: request.email, name: request.email, primary: true }],
+    });
+  return sdk.reportCalendarSources(calendar.calendar, {
+    generation: calendar.generation,
+    listed,
+    sources: sources.slice(0, 250),
+  });
+}
+
+/** The calendars to sync: every source the member did not switch off. */
+function chosenSources(choice: { sources: CalendarSource[] }): ChosenSource[] {
+  if (!choice.sources.length) return [{ key: PRIMARY, primary: true, mode: 'import' }];
+  return choice.sources.flatMap((source) =>
+    source.mode === 'off'
+      ? []
+      : [{ key: source.primary ? PRIMARY : source.key, primary: source.primary, mode: source.mode }],
+  );
 }
 
 async function sync(
@@ -257,89 +346,136 @@ async function sync(
   ]);
   if (!saved) throw new CalendarProviderError('provider_unauthorized');
   const state = stateSchema.parse(saved.value);
+  if (state.syncToken) {
+    // Before sources, the primary calendar's token was the only one.
+    state.syncTokens = { [PRIMARY]: state.syncToken, ...state.syncTokens };
+    delete state.syncToken;
+  }
   let revision = saved.revision;
-  const checkpoint = async (continuationToken?: number) => {
+  const checkpoint = async (continuation?: { token: number; index: number }) => {
     const result = await sdk.extensionCheckpoint(id, {
       kv: { key: STATE_KEY, expectedRevision: revision, value: state },
-      children:
-        continuationToken !== undefined
-          ? [
-              {
-                functionId: GOOGLE_CALENDAR.continue,
-                input: {},
-                dedupeKey: `continue:${continuationToken}:${createHash('sha256')
-                  .update(state.pending?.page ?? '')
-                  .digest('hex')}`,
-              },
-            ]
-          : [],
+      children: continuation
+        ? [
+            {
+              functionId: GOOGLE_CALENDAR.continue,
+              input: {},
+              dedupeKey: `continue:${continuation.token}:${continuation.index}:${createHash(
+                'sha256',
+              )
+                .update(state.pending?.page ?? '')
+                .digest('hex')}`,
+            },
+          ]
+        : [],
     });
     if (result.revision !== undefined) revision = result.revision;
   };
+  const reconcile = invocation.functionId === GOOGLE_CALENDAR.reconcile;
+  if (reconcile) state.reconcileRequested = true;
+  if (!state.pending && (reconcile || Date.now() - (state.listedAt ?? 0) > HOUR)) {
+    await refreshSources(sdk, request, state);
+    state.listedAt = Date.now();
+  }
   const begin = async (full: boolean) => {
+    const choice = await sdk.calendarSources(state.calendar);
+    const sources = chosenSources(choice);
+    const tokens = state.syncTokens ?? {};
+    const scan =
+      full ||
+      !!state.reconcileRequested ||
+      state.sourcesRevision !== choice.revision ||
+      sources.some((source) => !tokens[source.key]);
     const window =
-      full || !state.covered
+      scan || !state.covered
         ? { from: state.from, to: new Date(Date.now() + 365 * DAY).toISOString() }
         : state.covered;
     const clock = await sdk.beginCalendarObservation({
       calendar: state.calendar,
       generation: state.generation,
-      ...(full ? { window } : {}),
+      ...(scan ? { window } : {}),
     });
-    state.pending = { full, window, token: clock.token };
+    state.pending = {
+      full: scan,
+      window,
+      token: clock.token,
+      revision: choice.revision,
+      sources,
+      index: 0,
+      tokens: {},
+    };
     await checkpoint();
     return state.pending;
   };
-  if (invocation.functionId === GOOGLE_CALENDAR.reconcile) {
-    state.reconcileRequested = true;
-    if (state.pending) await checkpoint();
-  }
-  let pending = state.pending ?? (await begin(!!state.reconcileRequested || !state.syncToken));
-  for (let pages = 0; pages < 15; pages++) {
-    const url = new URL(eventsUrl);
+  if (reconcile && state.pending) await checkpoint();
+  let pending = state.pending ?? (await begin(false));
+  for (let pages = 0; pages < 8; pages++) {
+    const source = pending.sources[pending.index];
+    if (!source) throw new CalendarProviderError('provider_invalid_state');
+    const url = new URL(googleEventsUrl(source));
     url.searchParams.set('singleEvents', 'true');
     url.searchParams.set('showDeleted', 'true');
-    url.searchParams.set('maxResults', '50');
+    url.searchParams.set('maxResults', '250');
     if (pending.full) {
       url.searchParams.set('timeMin', pending.window.from);
       url.searchParams.set('timeMax', pending.window.to);
-    } else if (state.syncToken) url.searchParams.set('syncToken', state.syncToken);
+    } else {
+      const token = state.syncTokens?.[source.key];
+      if (token) url.searchParams.set('syncToken', token);
+    }
     if (pending.page) url.searchParams.set('pageToken', pending.page);
     const result = await request(url);
     if (result.status === 410 && !pending.full) {
-      delete state.syncToken;
+      delete state.syncTokens;
       pending = await begin(true);
       continue;
     }
-    if (!result.ok) throw new CalendarProviderError('provider_calendar_refused');
-    const page = googleCalendarPage.parse(result.body);
-    const copies = page.items.flatMap((item) => {
-      const copy = normalizeGoogleEvent(item, state.calendar, page.timeZone, pending.window);
-      return copy ? [copy] : [];
-    });
+    // A calendar the member left since it was listed: nothing to read; list again.
+    const gone = !source.primary && (result.status === 404 || result.status === 403);
+    if (!result.ok && !gone) throw new CalendarProviderError('provider_calendar_refused');
+    const page = gone ? null : googleCalendarPage.parse(result.body);
+    if (gone) state.listedAt = 0;
     const clock = { token: pending.token, generation: state.generation };
-    for (let offset = 0; offset < copies.length; offset += 50) {
-      await sdk.syncCalendarCopies({ ...clock, copies: copies.slice(offset, offset + 50) });
+    if (page) {
+      const copies = page.items.flatMap((item) => {
+        const copy = normalizeGoogleEvent(item, state.calendar, page.timeZone, pending.window, {
+          ...(source.primary ? {} : { source: source.key }),
+          busyOnly: source.mode === 'busy',
+        });
+        return copy ? [copy] : [];
+      });
+      for (let offset = 0; offset < copies.length; offset += 50) {
+        await sdk.syncCalendarCopies({ ...clock, copies: copies.slice(offset, offset + 50) });
+      }
+      if (page.nextPageToken) {
+        if (pending.page === page.nextPageToken)
+          throw new CalendarProviderError('provider_pagination_stalled');
+        pending.page = page.nextPageToken;
+        await checkpoint();
+        continue;
+      }
+      if (!page.nextSyncToken) throw new CalendarProviderError('provider_cursor_missing');
+      pending.tokens[source.key] = page.nextSyncToken;
     }
-    if (page.nextPageToken) {
-      if (pending.page === page.nextPageToken)
-        throw new CalendarProviderError('provider_pagination_stalled');
-      pending.page = page.nextPageToken;
+    delete pending.page;
+    pending.index += 1;
+    if (pending.index < pending.sources.length) {
       await checkpoint();
       continue;
     }
-    if (!page.nextSyncToken) throw new CalendarProviderError('provider_cursor_missing');
     await sdk.completeCalendarObservation(state.calendar, clock);
-    state.syncToken = page.nextSyncToken;
+    state.syncTokens = pending.tokens;
+    state.sourcesRevision = pending.revision;
     state.covered = pending.window;
     delete state.pending;
     if (pending.full) delete state.reconcileRequested;
-    await checkpoint(state.reconcileRequested && pages === 14 ? pending.token : undefined);
-    if (!state.reconcileRequested || pages === 14) return;
+    if (!state.reconcileRequested) {
+      await checkpoint();
+      return;
+    }
     pending = await begin(true);
   }
-  if (!pending.page) throw new RetryLater({ code: 'provider_unavailable' });
-  await checkpoint(pending.token);
+  await checkpoint({ token: pending.token, index: pending.index });
 }
 
 export async function executeGoogleCalendar(
