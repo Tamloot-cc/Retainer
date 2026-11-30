@@ -19,7 +19,7 @@ it.each([
   const identity = Buffer.from(
     JSON.stringify({ sub: 'google-account', email: 'calendar@example.test' }),
   ).toString('base64url');
-  const transport: typeof fetch = async (raw, init) => {
+  const respond: typeof fetch = async (raw, init) => {
     const url = new URL(String(raw));
     seen.push(`${url.hostname}${url.pathname}`);
     if (url.hostname === 'oauth2.googleapis.com') {
@@ -97,6 +97,17 @@ it.each([
     }
     throw new Error('unexpected call');
   };
+  let active = 0;
+  let peak = 0;
+  const transport: typeof fetch = async (raw, init) => {
+    active += 1;
+    peak = Math.max(peak, active);
+    try {
+      return await respond(raw, init);
+    } finally {
+      active -= 1;
+    }
+  };
   const invocation: Invocation = {
     protocolVersion: 1,
     runId: '2e2f7b7f-bcce-4212-a0ce-85cdd33780da',
@@ -113,6 +124,7 @@ it.each([
     status: 'succeeded',
   });
   expect(seen).toContain('oauth2.googleapis.com/token');
+  expect(peak).toBeLessThanOrEqual(2);
 });
 
 it('reuses the event ID after a duplicate create and resolves record guests before invitations', async () => {

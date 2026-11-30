@@ -139,13 +139,17 @@ async function connect(
   transport: typeof fetch,
   signal: AbortSignal,
 ) {
-  const [code, verifier, prior, previous, installation] = await Promise.all([
+  // At most two extensions-API requests at a time: setup shares that API with
+  // browser traffic and other runners.
+  const [code, verifier] = await Promise.all([
     readSecret(sdk, id, secrets.code),
     readSecret(sdk, id, secrets.verifier),
+  ]);
+  const [prior, previous] = await Promise.all([
     readTokens(sdk, id),
     sdk.extensionKv(id, STATE_KEY),
-    sdk.extension(id),
   ]);
+  const installation = await sdk.extension(id);
   const history = z
     .number()
     .int()
