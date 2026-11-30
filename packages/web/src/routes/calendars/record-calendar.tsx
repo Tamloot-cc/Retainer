@@ -92,7 +92,13 @@ const statuses = {
   needs_action: 'No response',
 };
 
-export function CalendarEntryDetails({ entry }: { entry: PresentedRecord }) {
+export function CalendarEntryDetails({
+  entry,
+  showSummary,
+}: {
+  entry: PresentedRecord;
+  showSummary: boolean;
+}) {
   if (!entry.calendar) return null;
   const { participants, about } = entry.calendar;
   const sourceLink = primaryCopyValue('links', entry.fields.sourceLink);
@@ -106,43 +112,49 @@ export function CalendarEntryDetails({ entry }: { entry: PresentedRecord }) {
       ? new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: zone })
       : new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   return (
-    <Section title="Calendar entry">
+    <Section title={showSummary ? 'Calendar entry' : 'Meeting links'}>
       <Stack>
-        {startsAt && endsAt ? (
-          <p className="text-sm">
-            <time dateTime={startsAt}>{format(startsAt)}</time>
-            {' – '}
-            <time dateTime={endsAt}>
-              {format(allDay ? new Date(Date.parse(endsAt) - 1).toISOString() : endsAt)}
-            </time>
-            {allDay ? ' · All day' : ''}
-          </p>
+        {showSummary ? (
+          <>
+            {startsAt && endsAt ? (
+              <p className="text-sm">
+                <time dateTime={startsAt}>{format(startsAt)}</time>
+                {' – '}
+                <time dateTime={endsAt}>
+                  {format(allDay ? new Date(Date.parse(endsAt) - 1).toISOString() : endsAt)}
+                </time>
+                {allDay ? ' · All day' : ''}
+              </p>
+            ) : null}
+            {typeof entry.fields.status === 'string' ? <Badge>{entry.fields.status}</Badge> : null}
+            {typeof entry.fields.summary === 'string' ? (
+              <p className="whitespace-pre-wrap text-sm">{entry.fields.summary}</p>
+            ) : null}
+            {typeof entry.fields.location === 'string' ? (
+              <p className="text-sm">{entry.fields.location}</p>
+            ) : null}
+          </>
         ) : null}
-        {typeof entry.fields.status === 'string' ? <Badge>{entry.fields.status}</Badge> : null}
-        {typeof entry.fields.summary === 'string' ? (
-          <p className="whitespace-pre-wrap text-sm">{entry.fields.summary}</p>
+        {joinLink || sourceLink ? (
+          <div className="flex flex-wrap gap-2">
+            {joinLink && /^https?:\/\//i.test(joinLink) ? (
+              <Button asChild>
+                <a href={joinLink} target="_blank" rel="noreferrer">
+                  Join meeting
+                </a>
+              </Button>
+            ) : null}
+            {sourceLink && /^https?:\/\//i.test(sourceLink) ? (
+              <Button asChild>
+                <a href={sourceLink} target="_blank" rel="noreferrer">
+                  {entry.fields.source === 'google-calendar'
+                    ? 'Open in Google Calendar'
+                    : 'Open at source'}
+                </a>
+              </Button>
+            ) : null}
+          </div>
         ) : null}
-        {typeof entry.fields.location === 'string' ? (
-          <p className="text-sm">{entry.fields.location}</p>
-        ) : null}
-        <div className="flex flex-wrap gap-2">
-          {joinLink && /^https?:\/\//i.test(joinLink) ? (
-            <Button asChild>
-              <a href={joinLink} target="_blank" rel="noreferrer">
-                Join meeting
-              </a>
-            </Button>
-          ) : null}
-          {sourceLink && /^https?:\/\//i.test(sourceLink) ? (
-            <Button asChild>
-              <a href={sourceLink} target="_blank" rel="noreferrer">
-                {entry.fields.source === 'google-calendar'
-                  ? 'Open in Google Calendar'
-                  : 'Open at source'}
-              </a>
-            </Button>
-          ) : null}
-        </div>
         <h3 className="text-sm font-medium">Participants</h3>
         {participants.matched.length + participants.unmatched.length ? (
           <ul className="space-y-1.5 text-sm">

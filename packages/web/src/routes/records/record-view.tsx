@@ -109,7 +109,15 @@ export function polymorphicLinksTo(objects: ObjectView[], object: string) {
 }
 
 /** A record opened from a list, in a sheet over it. */
-export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }) {
+export function RecordSheet({
+  id,
+  onClose,
+  readOnly = false,
+}: {
+  id: string;
+  onClose: () => void;
+  readOnly?: boolean;
+}) {
   const { schema } = useWorkspace();
   const record = useRecord(id);
   // The tab belongs to one record; opening another row starts it fresh.
@@ -152,15 +160,17 @@ export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }
             : undefined
       }
       description={
-        r?.calendar ? 'Calendar entry details' : 'Record details. Click a value to edit it.'
+        readOnly || r?.calendar?.managed
+          ? 'Calendar entry details'
+          : 'Record details. Click a value to edit it.'
       }
       actions={
         <>
-          {r ? (
+          {r && !readOnly ? (
             <ExtensionRecordButtons object={r.object} recordId={r.id} onReport={reportExtension} />
           ) : null}
-          {r ? <RoutineButtons object={r.object} recordId={r.id} /> : null}
-          {r ? <RecordActions record={r} requestedId={id} onGone={onClose} /> : null}
+          {r && !readOnly ? <RoutineButtons object={r.object} recordId={r.id} /> : null}
+          {r && !readOnly ? <RecordActions record={r} requestedId={id} onGone={onClose} /> : null}
           <Button asChild variant="ghost" size="icon">
             <Link
               to="/r/$id"
@@ -182,6 +192,7 @@ export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }
           key={r.id}
           record={r}
           requestedId={id}
+          readOnly={readOnly}
           nav={{ ...nav, set: (change) => setMemory({ ...nav, ...change }) }}
         />
       ) : failedToLoad(record) ? (
@@ -197,10 +208,12 @@ export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }
 export function RecordView({
   record: r,
   requestedId,
+  readOnly = false,
   nav,
 }: {
   record: PresentedRecord;
   requestedId: string;
+  readOnly?: boolean;
   nav: MemoryNav;
 }) {
   const { session, schema } = useWorkspace(),
@@ -210,9 +223,12 @@ export function RecordView({
   const [history, setHistory] = useState<FieldView | null>(null);
   const rid = r.id;
   const object = objectByName(schema, r.object),
-    canWrite = canMutate(session) && !r.event?.source && !r.calendar;
-  usePageShortcuts(canWrite ? 'record' : canMutate(session) ? 'event' : undefined);
-  const own = object?.fields.filter((f) => !isInverseRelation(f)) ?? [];
+    canWrite = !readOnly && canMutate(session) && !r.event?.source && !r.calendar?.managed;
+  const calendarSummary = !!r.calendar && (readOnly || r.calendar.managed);
+  usePageShortcuts(canWrite ? 'record' : !readOnly && canMutate(session) ? 'event' : undefined);
+  const own =
+    object?.fields.filter((f) => !isInverseRelation(f) && (!r.calendar || f.name !== 'source')) ??
+    [];
   const inverse = object?.fields.filter(isInverseRelation) ?? [];
   const incoming = polymorphicLinksTo(schema.objects, r.object);
   return (
@@ -226,9 +242,8 @@ export function RecordView({
           <EventDetailsView id={r.id} event={r.event} editable={canWrite} />
         </Section>
       ) : null}
-      {r.calendar ? (
-        <CalendarEntryDetails entry={r} />
-      ) : (
+      {r.calendar ? <CalendarEntryDetails entry={r} showSummary={calendarSummary} /> : null}
+      {!calendarSummary ? (
         <Section title="Fields">
           <PropertyList>
             {own.map((f) => (
@@ -243,7 +258,7 @@ export function RecordView({
             ))}
           </PropertyList>
         </Section>
-      )}
+      ) : null}
       {inverse.length || incoming.length ? (
         <Section title="Relations">
           <PropertyList>

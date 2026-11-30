@@ -460,7 +460,7 @@ export function CalendarsPage() {
           )}
         </div>
       </div>
-      {entry ? <RecordSheet id={entry} onClose={() => setEntry(undefined)} /> : null}
+      {entry ? <RecordSheet id={entry} onClose={() => setEntry(undefined)} readOnly /> : null}
     </Page>
   );
 }

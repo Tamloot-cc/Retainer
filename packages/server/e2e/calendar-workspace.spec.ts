@@ -123,4 +123,5 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'Customer kickoff' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Edit Title', exact: true })).toHaveCount(0);
 });

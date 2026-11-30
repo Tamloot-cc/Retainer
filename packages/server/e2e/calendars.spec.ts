@@ -40,4 +40,11 @@ test('opens the calendar and shows native meetings on a person', async ({ page, 
   await page.getByRole('link', { name: 'Renewal call' }).click();
   await expect(page.getByRole('heading', { name: 'Renewal call' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'History', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit Title', exact: true }).click();
+  const title = page.getByRole('textbox', { name: 'Title', exact: true });
+  await title.fill('Renewal review');
+  await title.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Renewal review' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit Source', exact: true })).toHaveCount(0);
+  expect((await r.request(`/records/${meeting.id}`)).fields.title).toBe('Renewal review');
 });
