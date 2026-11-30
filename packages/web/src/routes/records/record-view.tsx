@@ -38,6 +38,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
+import { CalendarEntryDetails, calendarDate } from '../calendars/record-calendar.js';
 import { useRememberCommand } from '../command-recents.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { EventDetailsView } from '../events/event-details.js';
@@ -143,8 +144,16 @@ export function RecordSheet({ id, onClose }: { id: string; onClose: () => void }
           />
         ) : undefined
       }
-      subtitle={r ? `Updated ${new Date(r.updatedAt).toLocaleString()}` : undefined}
-      description="Record details. Click a value to edit it."
+      subtitle={
+        r?.upcoming?.[0]
+          ? `Next: ${r.upcoming[0].title}, ${calendarDate(r.upcoming[0])}`
+          : r
+            ? `Updated ${new Date(r.updatedAt).toLocaleString()}`
+            : undefined
+      }
+      description={
+        r?.calendar ? 'Calendar entry details' : 'Record details. Click a value to edit it.'
+      }
       actions={
         <>
           {r ? (
@@ -201,7 +210,7 @@ export function RecordView({
   const [history, setHistory] = useState<FieldView | null>(null);
   const rid = r.id;
   const object = objectByName(schema, r.object),
-    canWrite = canMutate(session) && !r.event?.source;
+    canWrite = canMutate(session) && !r.event?.source && !r.calendar;
   usePageShortcuts(canWrite ? 'record' : canMutate(session) ? 'event' : undefined);
   const own = object?.fields.filter((f) => !isInverseRelation(f)) ?? [];
   const inverse = object?.fields.filter(isInverseRelation) ?? [];
@@ -217,20 +226,24 @@ export function RecordView({
           <EventDetailsView id={r.id} event={r.event} editable={canWrite} />
         </Section>
       ) : null}
-      <Section title="Fields">
-        <PropertyList>
-          {own.map((f) => (
-            <FieldProperty
-              key={f.name}
-              record={r}
-              field={f}
-              apiName={apiName(f.name)}
-              editable={canWrite && isWritable(f)}
-              onHistory={() => setHistory(f)}
-            />
-          ))}
-        </PropertyList>
-      </Section>
+      {r.calendar ? (
+        <CalendarEntryDetails entry={r} />
+      ) : (
+        <Section title="Fields">
+          <PropertyList>
+            {own.map((f) => (
+              <FieldProperty
+                key={f.name}
+                record={r}
+                field={f}
+                apiName={apiName(f.name)}
+                editable={canWrite && isWritable(f)}
+                onHistory={() => setHistory(f)}
+              />
+            ))}
+          </PropertyList>
+        </Section>
+      )}
       {inverse.length || incoming.length ? (
         <Section title="Relations">
           <PropertyList>

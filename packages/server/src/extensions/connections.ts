@@ -12,6 +12,7 @@ import {
   verifyNangoGmailGrant,
 } from '@retainer/extension/nango-gmail';
 import { z } from 'zod';
+import { disconnectConnection } from '../calendars/lifecycle.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { stampSchema } from '../db/pagination.js';
@@ -23,7 +24,7 @@ import {
   type Tx,
 } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
-import { cancelConnectionJobs, disconnectConnection } from '../extension-runtime/connections.js';
+import { cancelConnectionJobs } from '../extension-runtime/connections.js';
 import { isPartialReleaseJob, supersedePartialRelease } from '../extension-runtime/lifecycle.js';
 import { lockQueue } from '../extension-runtime/locks.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -335,6 +336,9 @@ export class MemberConnections {
         values(${caller.workspaceId},${id},${connectionId},${caller.actor.id},${sha256(state)},${staged.pendingSecretId},
         ${tx.json(input.settings)},${reconnect},${input.expectedGeneration ?? null},${staged.expiresAt})`;
       const url = new URL(client.authorizationEndpoint);
+      for (const [name, value] of Object.entries(client.authorizationParams ?? {})) {
+        url.searchParams.set(name, value);
+      }
       url.searchParams.set('response_type', 'code');
       url.searchParams.set('client_id', client.clientId);
       url.searchParams.set('redirect_uri', client.redirectUri);
@@ -682,9 +686,11 @@ export class MemberConnections {
       const rows =
         await tx`select c.*,retainer_connection_secret_names(c.installation_id,c.id) as secret_names,
         coalesce(s.last_successful_scan_at, (select (k.value->>'lastScan')::timestamptz from extension_kv k
-          where i.registration_id=${gmailRegistrationId} and k.installation_id=i.id and k.connection_id=c.id and k.key='gmail-history')) as last_successful_scan_at,
+          where i.registration_id=${gmailRegistrationId} and k.installation_id=i.id and k.connection_id=c.id and k.key='gmail-history'),
+          (select max(cal.synced_at) from calendars cal where cal.connection_id=c.id)) as last_successful_scan_at,
         exists(select 1 from source_bindings b join source_items si on si.account_id=b.account_id and si.workspace_id=b.workspace_id
-          where b.connection_id=c.id and b.installation_id=c.installation_id and si.state<>'reserved') as has_imported_items,
+          where b.connection_id=c.id and b.installation_id=c.installation_id and si.state<>'reserved')
+          or exists(select 1 from calendars cal join calendar_copies cc on cc.calendar_id=cal.id where cal.connection_id=c.id and cc.state in ('live','frozen')) as has_imported_items,
         (select count(*)::int from extension_jobs j where j.connection_id=c.id and j.connection_generation=c.generation and j.generation=i.generation and j.source_item_id is not null and j.status='failed') as failed_items
         from extension_connections c join extension_installations i on i.id=c.installation_id left join source_sync_state s on s.connection_id=c.id and s.installation_id=c.installation_id
         where c.installation_id=${id} ${all ? tx`` : tx`and c.owner_id=${ownerId(caller)}`} order by c.created_at,c.id`;

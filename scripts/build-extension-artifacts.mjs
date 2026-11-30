@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { defineExtension } from '../packages/extension/dist/index.js';
 import { enrichmentManifest } from '../packages/runner/dist/enrichment-contract.js';
 import { gmailManifest } from '../packages/runner/dist/gmail-contract.js';
+import { googleCalendarManifest } from '../packages/runner/dist/google-calendar-contract.js';
 import { granolaManifest } from '../packages/runner/dist/granola-contract.js';
 import { lastContactManifest } from '../packages/runner/dist/last-contact.js';
 import { tamlootManifest } from '../packages/runner/dist/tamloot-contract.js';
@@ -513,6 +514,45 @@ writeTamloot(
     packageDigest,
     runtimeVersion: 'node24',
     driverTarget: 'tamloot',
+  })),
+);
+
+// Each member connects their own Google Calendar account.
+const googleCalendar = googleCalendarManifest({
+  version,
+  packageDigest,
+  handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/google-calendar.js'))),
+  serverRange: manifest.serverRange,
+});
+const googleCalendarDigest = hash(stableJson(googleCalendar)),
+  googleCalendarOut = resolve(root, 'artifacts/extensions/google-calendar');
+mkdirSync(googleCalendarOut, { recursive: true });
+const writeGoogleCalendar = (name, value) =>
+  writeFileSync(resolve(googleCalendarOut, name), `${JSON.stringify(value, null, 2)}\n`);
+writeGoogleCalendar('manifest.json', googleCalendar);
+writeGoogleCalendar('catalog.json', [
+  { manifest: googleCalendar, actorCeiling: 'integration', runtimeEnabled: true },
+]);
+writeGoogleCalendar('metadata.json', {
+  commit,
+  version: googleCalendar.version,
+  development,
+  releaseDigest: googleCalendarDigest,
+  contentDigest: contentDigest(googleCalendar),
+  packageDigest,
+  bundleId: 'google-calendar',
+  functionIds: googleCalendar.functions.map((fn) => fn.universalId),
+});
+writeGoogleCalendar(
+  'executables.json',
+  googleCalendar.functions.map((fn) => ({
+    registrationId: googleCalendar.universalId,
+    releaseDigest: googleCalendarDigest,
+    functionId: fn.universalId,
+    handlerDigest: fn.handlerDigest,
+    packageDigest,
+    runtimeVersion: 'node24',
+    driverTarget: 'google-calendar',
   })),
 );
 

@@ -49,6 +49,7 @@ const TOOLS = [
   'download_file',
   'finalize_file',
   'get_build_status',
+  'get_calendar',
   'get_change',
   'get_context',
   'get_dashboard',
@@ -520,7 +521,9 @@ describe('describe_schema, list_templates and apply_template', () => {
       initialized: false,
       templates: [],
     });
-    expect(before.body.objects).toEqual([]);
+    expect(before.body.objects).toMatchObject([
+      { nameSingular: 'calendarEntry', class: 'calendar', owner: 'system', isProtected: true },
+    ]);
 
     const list = await fresh.call('list_templates');
     const realEstate = list.body.templates.find((x: { name: string }) => x.name === 'real_estate');

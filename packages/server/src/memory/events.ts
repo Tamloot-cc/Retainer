@@ -13,6 +13,7 @@ import type {
 import { isoDateTimeSchema } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import { z } from 'zod';
+import { refuseManagedEntry } from '../calendars/entry.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound, requireUser } from '../errors.js';
@@ -335,7 +336,12 @@ async function canonicalRecordsAll(
 }
 
 /** A live, visible event record, locked for a change to its links. */
-async function lockEvent(tx: Tx, context: WriteContext, id: string): Promise<{ id: string }> {
+async function lockEvent(
+  tx: Tx,
+  context: WriteContext,
+  id: string,
+  participants: boolean,
+): Promise<{ id: string }> {
   const [managed] = await tx`select 1 from source_revisions where event_id=${id}`;
   if (managed)
     throw new AppError(
@@ -348,12 +354,19 @@ async function lockEvent(tx: Tx, context: WriteContext, id: string): Promise<{ i
     where r.id = ${id} and r.workspace_id = ${context.workspaceId}
     for no key update`;
   const object = row && context.schema.objectsById.get(row.object_type_id);
-  if (!row || !object || object.hidden || object.state.status !== 'active' || !object.isEvent) {
+  if (
+    !row ||
+    !object ||
+    object.hidden ||
+    object.state.status !== 'active' ||
+    object.state.class === 'entity'
+  ) {
     throw notFound('event', { id });
   }
   if (row.deleted_at) {
     throw new AppError(404, 'record_deleted', `event ${id} was deleted`, { recordId: id });
   }
+  if (participants && object.state.class === 'calendar') await refuseManagedEntry(tx, id);
   return row;
 }
 
@@ -370,7 +383,7 @@ export async function addEventLinks(
   options: { resolveHandles?: boolean } = {},
 ): Promise<PresentedRecord & { added: AddedLinks }> {
   const participants = normalizeParticipants(input.participants);
-  await lockEvent(tx, context, id);
+  await lockEvent(tx, context, id, input.participants.length > 0);
   await context.changes?.capture(tx, id);
   const stored = await loadLinks(tx, context.workspaceId, id);
   const { changed, rows } = await addLinks(tx, context.workspaceId, context.schema, id, stored, {
@@ -397,7 +410,7 @@ export async function removeEventLink(
   target: { participant: string } | { about: string },
 ): Promise<PresentedRecord> {
   requireUser(context.actor, 'remove a participant or an about record');
-  await lockEvent(tx, context, id);
+  await lockEvent(tx, context, id, 'participant' in target);
   await context.changes?.capture(tx, id);
   // The about record is locked and followed through merges, as in addLinks,
   // so a merge cannot move its link to the survivor before the delete runs.

@@ -1,5 +1,6 @@
 import { INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { CALENDAR_FIELDS } from '../calendars/fields.js';
 import type { SchemaState } from '../schema/types.js';
 import { INTERNAL_OPERATIONS, SEED_OPERATIONS, STARTER_EVENT_TYPE_IDS } from '../templates/base.js';
 import { definitionsDigest } from '../templates/definitions.js';
@@ -8,7 +9,7 @@ import { definitionsFor } from '../workspaces/upgrade.js';
 import { applyOperations } from './apply.js';
 import { classifyOp, diffSchemas } from './diff.js';
 import type { FieldDefinitionInput, ObjectDefinitionInput, SchemaOperation } from './operations.js';
-import { applyProtection } from './protection.js';
+import { applyProtection, PROTECTED_FIELD_IDS } from './protection.js';
 import { planUpgrade } from './upgrade.js';
 import { validateSchema } from './validate.js';
 
@@ -19,7 +20,10 @@ function applyValid(
   operations: SchemaOperation[],
   owner: 'agent' | 'system' = 'system',
 ) {
-  const { state: desired, issues } = applyOperations(state, operations, { owner });
+  const { state: desired, issues } = applyOperations(state, operations, {
+    owner,
+    trusted: owner === 'system',
+  });
   expect([...issues, ...validateSchema(desired)]).toEqual([]);
   return desired;
 }
@@ -75,6 +79,7 @@ describe('planUpgrade', () => {
     expect(conflicts).toEqual([]);
     expect(created(operations)).toEqual([
       'conversation',
+      'calendarEntry',
       'internalNote',
       'workspaceProfile',
       'memberProfile',
@@ -191,7 +196,12 @@ describe('planUpgrade', () => {
     expect(conflicts).toEqual([
       { element: 'conversation', message: expect.stringContaining('already used') },
     ]);
-    expect(created(operations)).toEqual(['internalNote', 'workspaceProfile', 'memberProfile']);
+    expect(created(operations)).toEqual([
+      'calendarEntry',
+      'internalNote',
+      'workspaceProfile',
+      'memberProfile',
+    ]);
   });
 
   it('adds a missing template field to an existing object, but not to a deleted one', () => {
@@ -272,13 +282,17 @@ describe('protection on upgrade', () => {
             : [op.kind],
       ),
     ).toEqual([
+      ['protect_object', 'calendarEntry'],
+      ...CALENDAR_FIELDS.map((field) => ['protect_field', `calendarEntry.${field.name}`]),
       ['protect_object', 'internalNote'],
       ['protect_object', 'workspaceProfile'],
       ['protect_object', 'memberProfile'],
     ]);
     expect(ops.every((op) => classifyOp(op) === 'additive')).toBe(true);
     // Core fields are protected when created; the lists do not name them.
-    expect(desired.objects.flatMap((o) => o.fields).filter((f) => f.isProtected)).toHaveLength(0);
+    expect(desired.objects.flatMap((o) => o.fields).filter((f) => f.isProtected)).toHaveLength(
+      CALENDAR_FIELDS.length,
+    );
     expect(diffSchemas(seeded, seeded)).toEqual([]);
   });
 });
@@ -286,12 +300,12 @@ describe('protection on upgrade', () => {
 describe('definitionsFor', () => {
   it('changes the digest when field or option protection changes', () => {
     const digest = definitionsFor().digest;
-    expect(definitionsDigest(new Set(), new Map())).toBe(digest);
+    expect(definitionsDigest(PROTECTED_FIELD_IDS, new Map())).toBe(digest);
     expect(definitionsDigest(new Set(['field']), new Map())).not.toBe(digest);
     expect(definitionsDigest(new Set(), new Map([['field', ['option']]]))).not.toBe(digest);
   });
 
-  it('contains only the hidden definitions', () => {
+  it('contains only the system definitions', () => {
     expect(definitionsFor().operations).toEqual(INTERNAL_OPERATIONS);
   });
 });

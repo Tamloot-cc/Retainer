@@ -1,6 +1,6 @@
+import { disconnectMemberConnections } from '../calendars/lifecycle.js';
 import { RUNTIME_ROLE } from '../db/client.js';
 import { lockMemberExclusive, lockSchemaShared, setScope, type Tx } from '../db/tx.js';
-import { disconnectMemberConnections } from '../extension-runtime/connections.js';
 
 /** A person and a workspace they may have lost access to. */
 export type Membership = { workspaceId: string; userId: string };

@@ -1,4 +1,5 @@
 import type { EventHit, FactHit, RecordHit, SearchResult } from '@retainer/shared';
+import { CALENDAR_ENTRY_TYPE_ID } from '@retainer/shared';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { currentActivityEvidence, currentFact } from '../memory/events.js';
@@ -101,6 +102,8 @@ async function searchRecords(
   schema: CompiledSchema,
   input: SearchInput,
 ): Promise<RecordHit[]> {
+  const calendar = schema.objectsByUniversalId.get(CALENDAR_ENTRY_TYPE_ID);
+  const typeIds = calendar ? [...schema.entityTypeIds, calendar.id] : schema.entityTypeIds;
   const present = (rows: RecordRow[], match: RecordHit['match']) =>
     rows.map((row) => {
       const detail = input.includeContext ? recordDetail(schema, row) : undefined;
@@ -116,7 +119,7 @@ async function searchRecords(
   const text = await tx<RecordRow[]>`
     select id, object_type_id, label${input.includeContext ? tx`, data` : tx``} from records
     where workspace_id = ${workspaceId} and deleted_at is null
-      and object_type_id = any(${schema.entityTypeIds}::uuid[])
+      and object_type_id = any(${typeIds}::uuid[])
       and search @@ ${prefixQuery(tx, input.query)}
     order by ${rank(tx, 'search', input.query)}, updated_at desc, id
     limit ${input.limit}`;
@@ -127,7 +130,7 @@ async function searchRecords(
   const similar = await tx<RecordRow[]>`
     select id, object_type_id, label${input.includeContext ? tx`, data` : tx``} from records
     where workspace_id = ${workspaceId} and deleted_at is null
-      and object_type_id = any(${schema.entityTypeIds}::uuid[]) and label % ${input.query}
+      and object_type_id = any(${typeIds}::uuid[]) and label % ${input.query}
     order by similarity(label, ${input.query}) desc, updated_at desc, id
     limit ${input.limit}`;
   return present(similar, 'similar_label');

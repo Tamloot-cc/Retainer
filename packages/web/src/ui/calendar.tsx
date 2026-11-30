@@ -14,12 +14,14 @@ export function CalendarHeader({
   onPrevious,
   onNext,
   onToday,
+  period = 'month',
   children,
 }: {
   title: string;
   onPrevious: () => void;
   onNext: () => void;
   onToday: () => void;
+  period?: 'day' | 'week' | 'month';
   /** Notes at the end of the bar, e.g. records without a date. */
   children?: ReactNode;
 }) {
@@ -29,13 +31,18 @@ export function CalendarHeader({
         {title}
       </h2>
       <div className="flex shrink-0 items-center">
-        <Button variant="ghost" size="iconSmall" aria-label="Previous month" onClick={onPrevious}>
+        <Button
+          variant="ghost"
+          size="iconSmall"
+          aria-label={`Previous ${period}`}
+          onClick={onPrevious}
+        >
           <ChevronLeft size={16} />
         </Button>
         <Button variant="ghost" size="small" onClick={onToday}>
           Today
         </Button>
-        <Button variant="ghost" size="iconSmall" aria-label="Next month" onClick={onNext}>
+        <Button variant="ghost" size="iconSmall" aria-label={`Next ${period}`} onClick={onNext}>
           <ChevronRight size={16} />
         </Button>
       </div>

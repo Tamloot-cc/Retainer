@@ -33,6 +33,7 @@ const OBJECT_ICONS: Record<string, LucideIcon> = {
   application: FileText,
   proposal: FileSignature,
   appointment: CalendarDays,
+  calendarEntry: CalendarDays,
 };
 /**
  * Event types draw from one family (squared speech marks), so Activity reads
@@ -49,7 +50,10 @@ const EVENT_ICONS: Record<string, LucideIcon> = {
 const EVENT_ICON = MessageSquareQuote;
 
 /** The icon for an object or event type, by its singular API name and class. */
-export const objectIcon = (name: string, objectClass: 'entity' | 'event' = 'entity'): LucideIcon =>
+export const objectIcon = (
+  name: string,
+  objectClass: 'entity' | 'event' | 'calendar' = 'entity',
+): LucideIcon =>
   objectClass === 'event'
     ? Object.hasOwn(EVENT_ICONS, name)
       ? (EVENT_ICONS[name] ?? EVENT_ICON)

@@ -709,7 +709,7 @@ export const objectTypes = pgTable(
     uniqueIndex('object_types_plural_uq')
       .on(t.workspaceId, t.namePlural)
       .where(sql`${t.status} = 'active'`),
-    check('object_types_class', sql`${t.class} in ('entity', 'event')`),
+    check('object_types_class', sql`${t.class} in ('entity', 'event', 'calendar')`),
   ],
 );
 
@@ -1022,6 +1022,7 @@ export const eventLinks = pgTable(
     handle: text('handle'),
     /** The agent's own word for the part they played, e.g. "customer" or "from". */
     role: text('role'),
+    response: text('response'),
     /** Set once the participant is matched to a record. FK in 0015_events_security. */
     recordId: uuid('record_id'),
     /** Set when `record_id` is null: why the participant stayed unresolved. */
@@ -1044,6 +1045,10 @@ export const eventLinks = pgTable(
     check(
       'event_links_unmatched_reason',
       sql`${t.unmatchedReason} in ('no_match', 'phone_only', 'deleted_record', 'ambiguous')`,
+    ),
+    check(
+      'event_links_response',
+      sql`${t.response} is null or (${t.link} = 'participant' and ${t.response} in ('accepted', 'declined', 'tentative', 'needs_action'))`,
     ),
     check('event_links_link', sql`${t.link} in ('participant', 'about')`),
     // An about row is only a record link. Its record_id is not required here:
@@ -3284,6 +3289,12 @@ export const routineVersions = pgTable(
     builtBy: jsonb('built_by').$type<Actor>().notNull(),
     rejectedBy: jsonb('rejected_by').$type<Actor>(),
     approvedBy: jsonb('approved_by').$type<Actor>(),
+    /** Consent from the member whose Google Calendar the version sends from. */
+    accountOwner: jsonb('account_owner').$type<{
+      id: string;
+      name: string;
+      sourceAccountId: string;
+    }>(),
     /** The approver's user ID, so their leaving or losing the admin role pauses it. */
     approverUserId: text('approver_user_id'),
     approvedAt: timestamptz('approved_at'),
@@ -3929,5 +3940,217 @@ export const featureBuildDrafts = pgTable(
     index('feature_build_drafts_chat_idx').on(t.workspaceId, t.chatId),
     index('feature_build_drafts_expiry_idx').on(t.expiresAt).where(sql`${t.chatId} is null`),
     tenantPolicy('feature_build_drafts_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** Scheduled time projected from calendar entry assertions. */
+export const calendarEntries = pgTable(
+  'calendar_entries',
+  {
+    workspaceId: workspaceId(),
+    recordId: uuid('record_id').primaryKey(),
+    startsAt: timestamptz('starts_at').notNull(),
+    endsAt: timestamptz('ends_at').notNull(),
+    status: text('status').notNull(),
+    showAs: text('show_as').notNull(),
+  },
+  (t) => [
+    unique('calendar_entries_tenant_uq').on(t.workspaceId, t.recordId),
+    tenantFk(
+      'calendar_entries_record_fk',
+      [t.workspaceId, t.recordId],
+      [records.workspaceId, records.id],
+    ),
+    check('calendar_entries_interval', sql`${t.endsAt} >= ${t.startsAt}`),
+    index('calendar_entries_interval_idx').on(t.workspaceId, t.startsAt, t.endsAt),
+    tenantPolicy('calendar_entries_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const calendars = pgTable(
+  'calendars',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    kind: text('kind').notNull(),
+    ownerId: text('owner_id'),
+    ownerEmail: text('owner_email'),
+    recordId: uuid('record_id'),
+    name: text('name').notNull(),
+    timeZone: text('time_zone'),
+    installationId: uuid('installation_id').notNull(),
+    connectionId: uuid('connection_id'),
+    sourceAccountId: uuid('source_account_id'),
+    resourceKey: text('resource_key'),
+    syncInterval: integer('sync_interval'),
+    syncedAt: timestamptz('synced_at'),
+    coveredFrom: timestamptz('covered_from'),
+    coveredTo: timestamptz('covered_to'),
+    state: text('state').notNull(),
+    observation: bigint('observation', { mode: 'number' }).notNull().default(0),
+    completedObservation: bigint('completed_observation', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    unique('calendars_tenant_uq').on(t.workspaceId, t.id),
+    unique('calendars_resource_uq').on(t.workspaceId, t.installationId, t.resourceKey),
+    unique('calendars_account_uq').on(
+      t.workspaceId,
+      t.installationId,
+      t.ownerId,
+      t.sourceAccountId,
+    ),
+    tenantFk(
+      'calendars_installation_fk',
+      [t.workspaceId, t.installationId],
+      [extensionInstallations.workspaceId, extensionInstallations.id],
+    ),
+    foreignKey({
+      name: 'calendars_connection_fk',
+      columns: [t.workspaceId, t.installationId, t.connectionId],
+      foreignColumns: [
+        extensionConnections.workspaceId,
+        extensionConnections.installationId,
+        extensionConnections.id,
+      ],
+    }).onDelete('cascade'),
+    tenantFk(
+      'calendars_source_account_fk',
+      [t.workspaceId, t.sourceAccountId],
+      [sourceAccounts.workspaceId, sourceAccounts.id],
+    ),
+    index('calendars_connection_idx').on(t.connectionId),
+    index('calendars_account_idx').on(t.sourceAccountId),
+    index('calendars_record_idx').on(t.recordId),
+    index('calendars_member_idx').on(t.workspaceId, t.ownerId),
+    check('calendars_state', sql`${t.state} in ('syncing','active','disconnected')`),
+    check(
+      'calendars_shape',
+      sql`(
+    ${t.kind}='member' and ${t.ownerId} is not null and ${t.ownerEmail} is not null and
+      ${t.connectionId} is not null and ${t.sourceAccountId} is not null and ${t.syncInterval} > 0
+    ) or (${t.kind}='resource' and ${t.ownerId} is null and ${t.connectionId} is null and ${t.resourceKey} is not null)`,
+    ),
+    tenantPolicy('calendars_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** Identity survives local deletion and physical record erasure. */
+export const calendarMeetings = pgTable(
+  'calendar_meetings',
+  {
+    workspaceId: workspaceId(),
+    key: text('key').notNull(),
+    recordId: uuid('record_id'),
+    suppressed: boolean('suppressed').notNull().default(false),
+    private: boolean('private').notNull().default(false),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.key] }),
+    unique('calendar_meetings_record_uq').on(t.recordId),
+    tenantPolicy('calendar_meetings_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const calendarCopies = pgTable(
+  'calendar_copies',
+  {
+    workspaceId: workspaceId(),
+    calendarId: uuid('calendar_id').notNull(),
+    sourceItemId: text('source_item_id').notNull(),
+    meetingKey: text('meeting_key'),
+    observation: bigint('observation', { mode: 'number' }).notNull(),
+    providerUpdatedAt: timestamptz('provider_updated_at'),
+    seenAt: timestamptz('seen_at').notNull(),
+    startsAt: timestamptz('starts_at'),
+    endsAt: timestamptz('ends_at'),
+    state: text('state').notNull(),
+    authority: boolean('authority').notNull().default(false),
+    response: text('response'),
+    details: jsonb('details'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.calendarId, t.sourceItemId] }),
+    tenantFk(
+      'calendar_copies_calendar_fk',
+      [t.workspaceId, t.calendarId],
+      [calendars.workspaceId, calendars.id],
+    ),
+    index('calendar_copies_meeting_idx').on(t.workspaceId, t.meetingKey),
+    index('calendar_copies_window_idx').on(t.calendarId, t.startsAt, t.endsAt),
+    check(
+      'calendar_copies_state',
+      sql`${t.state} in ('live','frozen','busy','withdrawn','cancelled','private','unmatched')`,
+    ),
+    tenantPolicy('calendar_copies_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const calendarBusy = pgTable(
+  'calendar_busy',
+  {
+    workspaceId: workspaceId(),
+    calendarId: uuid('calendar_id').notNull(),
+    sourceItemId: text('source_item_id').notNull(),
+    startsAt: timestamptz('starts_at').notNull(),
+    endsAt: timestamptz('ends_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.calendarId, t.sourceItemId] }),
+    tenantFk(
+      'calendar_busy_calendar_fk',
+      [t.workspaceId, t.calendarId],
+      [calendars.workspaceId, calendars.id],
+    ),
+    index('calendar_busy_window_idx').on(t.calendarId, t.startsAt, t.endsAt),
+    index('calendar_busy_workspace_idx').on(t.workspaceId),
+    tenantPolicy('calendar_busy_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const calendarEntryCalendars = pgTable(
+  'calendar_entry_calendars',
+  {
+    workspaceId: workspaceId(),
+    calendarId: uuid('calendar_id').notNull(),
+    recordId: uuid('record_id').notNull(),
+    response: text('response'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.calendarId, t.recordId] }),
+    tenantFk(
+      'calendar_entry_calendars_calendar_fk',
+      [t.workspaceId, t.calendarId],
+      [calendars.workspaceId, calendars.id],
+    ),
+    tenantFk(
+      'calendar_entry_calendars_entry_fk',
+      [t.workspaceId, t.recordId],
+      [calendarEntries.workspaceId, calendarEntries.recordId],
+    ),
+    index('calendar_entry_calendars_entry_idx').on(t.workspaceId, t.recordId),
+    tenantPolicy('calendar_entry_calendars_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const calendarObservations = pgTable(
+  'calendar_observations',
+  {
+    workspaceId: workspaceId(),
+    calendarId: uuid('calendar_id').notNull(),
+    token: bigint('token', { mode: 'number' }).notNull(),
+    generation: integer('generation').notNull(),
+    from: timestamptz('covered_from'),
+    to: timestamptz('covered_to'),
+    closedAt: timestamptz('closed_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.calendarId, t.token] }),
+    tenantFk(
+      'calendar_observations_calendar_fk',
+      [t.workspaceId, t.calendarId],
+      [calendars.workspaceId, calendars.id],
+    ),
+    index('calendar_observations_workspace_idx').on(t.workspaceId),
+    tenantPolicy('calendar_observations_workspace', t.workspaceId),
   ],
 ).enableRLS();

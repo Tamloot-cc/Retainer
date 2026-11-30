@@ -5,10 +5,10 @@ import {
   TAMLOOT_REGISTRATION_ID,
 } from '@retainer/extension';
 import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
+import { disconnectConnection } from '../calendars/lifecycle.js';
 import type { Sql } from '../db/client.js';
 import { jsonValue, lockSchemaExclusive, setScope, type Tx } from '../db/tx.js';
 import { presentBindingPlan, type StoredBindingPlan } from '../extension-runtime/bindings.js';
-import { disconnectConnection } from '../extension-runtime/connections.js';
 import { resolveBindingPlan } from '../extensions/bindings.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
 import { creationPolicy } from '../extensions/creation-policy.js';

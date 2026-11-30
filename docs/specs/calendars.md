@@ -1,7 +1,6 @@
-# Calendar
+# Calendars
 
-Status: proposal, 2026-11-30. Not implemented. If accepted it amends
-`ARCHITECTURE.md` §1.1, §1.3 and §6 and `FRONTEND.md` when built. Its first
+Status: implemented on the Calendars branch. See `ARCHITECTURE.md` §1.1, §1.3 and §6 and `FRONTEND.md`. Its first
 provider is the [Google Calendar extension](extensions-google-calendar.md).
 Booking ([booking-extension.md](booking-extension.md)) adopts it later.
 Prior art: Macro's calendar (`crates/calendar_events`,
@@ -170,7 +169,9 @@ provider creates no object and declares no binding for it.
 standalone app's grant. Every copy names a calendar of the caller's own
 connection, or one of its installation's resource calendars. Copies carry
 the connection generation and are refused when it is stale, as source
-writes are (extensions.md §10). At most 50 copies a request.
+writes are (extensions.md §10). At most 50 copies for one calendar per request. Open an incremental observation at
+`POST /v1/calendar/observations` or a full observation at `POST /v1/calendar/scans`.
+Send its token and connection generation with each copy batch.
 
 ```ts
 type Response = 'accepted' | 'declined' | 'tentative' | 'needs_action';
@@ -333,12 +334,13 @@ agent's and MCP's read tools:
   }>;
   calendars: Array<{
     id: string; kind: 'member' | 'resource'; owner?: string; name: string;
-    timeZone: string | null;
+    timeZone: string | null; connected: boolean;
     freshness: 'fresh' | 'stale' | 'not_ready'; syncedAt: string | null;
     coveredFrom: string | null; coveredTo: string | null;
     busy: Array<{ start: string; end: string }>;   // merged
+    busyBlocks?: Array<{ start: string; end: string }>; // UI, intervals without readable entry details
     entries?: Array<{ id: string; title: string; startsAt: string; endsAt: string;
-                      allDay: boolean; status: string; response?: Response }>;
+                      allDay: boolean; timeZone: string | null; status: string; response?: Response }>;
   }> }
 ```
 
@@ -453,7 +455,7 @@ provider.
 
 ### 9.1 Code boundaries
 
-`packages/server/src/calendar/` is a Core-layer folder beside `records` and
+`packages/server/src/calendars/` is a Core-layer folder beside `records` and
 `sources` (ARCHITECTURE.md §8). It owns entry field definitions and time
 rules, the `calendar_entries` projection, calendar queries and availability,
 and provider-neutral copy reconciliation. Keep entry rules and projection
@@ -479,13 +481,13 @@ provider installation.
   web components and helpers together and call them from the existing
   Calendar page and the record's Calendar tab. Shared packages expose wire
   contracts and types used across packages. Calendar's server-side domain
-  rules stay in `calendar/`.
+  rules stay in `calendars/`.
 - **Providers.** Wire manifest grants and disconnect through the existing
   extension lifecycle. Provider code sends normalized copies and has no
   access to Calendar's tables or internal functions. OAuth, sync cursors,
   and scheduling tools belong to the provider bundle.
 
-Wire these integrations through explicit imports. Add `calendar` to the
+Wire these integrations through explicit imports. Add `calendars` to the
 Core layer in `scripts/check-layers.mjs` alongside the matching
 `ARCHITECTURE.md` change. Calendar uses the existing application and
 extension lifecycle.
@@ -498,7 +500,7 @@ extension lifecycle.
 | 2 | The web app: the Calendar page, the record's Calendar tab and next-meeting line |
 | 3 | Google Calendar scheduling: its tools, member tools in the agent chat and a routine's account owner ([extensions-google-calendar.md](extensions-google-calendar.md)) |
 
-Generate migrations with `pnpm db:generate --name calendar`.
+Generate migrations with `pnpm db:generate --name calendars`.
 ARCHITECTURE.md and FRONTEND.md are updated in the PR that builds each
 part.
 

@@ -7,6 +7,7 @@ import {
   type RecordReference,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
+import { recordCalendar } from '../calendars/attachments.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { notFound } from '../errors.js';
@@ -177,6 +178,11 @@ export async function enrichedRecord(
     provenance?: Record<string, Provenance>;
     relationReferences?: Record<string, RecordReference>;
   } = { ...record };
+  const upcoming = await recordCalendar(tx, schema, workspaceId, record.id, {
+    limit: 5,
+    period: 'upcoming',
+  });
+  if (upcoming.items.length) result.upcoming = upcoming.items;
   if (includes.includes('counts'))
     result.counts = await recordCounts(tx, workspaceId, schema, record);
   if (includes.includes('relationReferences'))

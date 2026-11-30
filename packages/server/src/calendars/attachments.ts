@@ -1,0 +1,89 @@
+import { CALENDAR_ENTRY_TYPE_ID, type CalendarEntryReference } from '@retainer/shared';
+import type { Fragment } from 'postgres';
+import { after, page } from '../db/pagination.js';
+import type { Tx } from '../db/tx.js';
+import { directAttachments } from '../memory/events.js';
+import type { CompiledSchema } from '../schema/compiled.js';
+
+type AttachedRow = {
+  id: string;
+  stamp: string;
+  starts_at: Date;
+  ends_at: Date;
+  status: string;
+  title: string;
+  all_day: boolean;
+  time_zone: string | null;
+  rank: number;
+  through: string | null;
+};
+
+export function calendarAttachments(
+  tx: Tx,
+  schema: CompiledSchema,
+  workspace: string,
+  record: string,
+): Fragment {
+  const typeId = schema.objectsByUniversalId.get(CALENDAR_ENTRY_TYPE_ID)?.id;
+  const types = typeId ? [typeId] : [];
+  return tx`(
+    select distinct on (a.event_id) a.event_id,a.rank,a.through
+    from (
+      select d.event_id,d.rank,null::uuid as through,null::uuid as field_id
+      from ${directAttachments(tx, schema, workspace, record, undefined, types)} d
+      union all
+      select d.event_id,d.rank,rollup.source_record_id,rollup.field_id
+      from record_links rollup join records src on src.id=rollup.source_record_id and src.deleted_at is null
+      cross join lateral ${directAttachments(tx, schema, workspace, tx`rollup.source_record_id`, undefined, types)} d
+      where rollup.workspace_id=${workspace} and rollup.target_record_id=${record}
+        and rollup.field_id=any(${schema.rollUpFieldIds}::uuid[]) and rollup.source_record_id<>${record}
+    ) a order by a.event_id,a.through is not null,a.rank,a.field_id,a.through
+  )`;
+}
+
+export function calendarReference(row: AttachedRow): CalendarEntryReference {
+  return {
+    id: row.id,
+    title: row.title,
+    startsAt: row.starts_at.toISOString(),
+    endsAt: row.ends_at.toISOString(),
+    status: row.status,
+    allDay: row.all_day,
+    timeZone: row.time_zone,
+    via: {
+      link: row.rank === 1 ? 'participant' : 'about',
+      ...(row.through ? { through: row.through } : {}),
+    },
+  };
+}
+
+export async function recordCalendar(
+  tx: Tx,
+  schema: CompiledSchema,
+  workspace: string,
+  record: string,
+  { limit, cursor, period }: { limit: number; cursor?: string; period?: 'past' | 'upcoming' },
+) {
+  if (!schema.objectsByUniversalId.has(CALENDAR_ENTRY_TYPE_ID))
+    return { items: [], nextCursor: null };
+  const upcoming = period === 'upcoming';
+  const rows = await tx<AttachedRow[]>`
+    select r.id,e.starts_at::text as stamp,e.starts_at,e.ends_at,e.status,
+      coalesce(r.label,'(No title)') as title,coalesce((r.data->>'allDay')::boolean,false) as all_day,
+      r.data->>'timeZone' as time_zone,a.rank,a.through
+    from ${calendarAttachments(tx, schema, workspace, record)} a
+    join calendar_entries e on e.record_id=a.event_id
+    join records r on r.id=e.record_id
+    where ${after(tx, tx`e.starts_at`, tx`r.id`, cursor, !upcoming)}
+      and ${
+        upcoming
+          ? tx`e.starts_at>statement_timestamp() and e.status<>'cancelled'`
+          : period === 'past'
+            ? tx`e.starts_at<=statement_timestamp()`
+            : tx`true`
+      }
+    order by ${upcoming ? tx`e.starts_at,r.id` : tx`e.starts_at desc,r.id desc`}
+    limit ${limit + 1}`;
+  const result = page(rows, limit);
+  return { items: result.items.map(calendarReference), nextCursor: result.nextCursor };
+}

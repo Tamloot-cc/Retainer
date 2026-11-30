@@ -1,5 +1,6 @@
 import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
 import { type Actor, type ActorType, isProfileAlias } from '@retainer/shared';
+import { projectCalendarEntry, refuseManagedEntry } from '../calendars/entry.js';
 import type { CallerPerson, InstallationBinding, RunBinding } from '../caller.js';
 import type { ChangeCollector } from '../changes/collect.js';
 import type { CliDecision } from '../db/cli.js';
@@ -40,6 +41,8 @@ export type WriteContext = {
 };
 
 export type WriteOptions = {
+  /** Reserved for the calendar copy projector. */
+  calendarProjection?: boolean;
   /** The event record the values come from; kept as provenance. */
   sourceRecordId?: string | null;
   /**
@@ -277,6 +280,12 @@ export async function writeFields(
   writes: Map<FieldState, unknown>,
   options: WriteOptions = {},
 ): Promise<Record<string, FieldWriteStatus>> {
+  if (object.state.class === 'calendar' && !options.calendarProjection) {
+    await refuseManagedEntry(tx, record.id);
+    if ([...writes.keys()].some((field) => field.name === 'source')) {
+      throw new AppError(422, 'invalid_values', 'source is set by the calendar provider');
+    }
+  }
   const [managed] = await tx`select 1 from source_revisions where event_id=${record.id}`;
   if (managed)
     throw new AppError(
@@ -408,6 +417,8 @@ async function applyWinners(
     }
   }
 
+  if (object.state.class === 'calendar')
+    await projectCalendarEntry(tx, context.workspaceId, record.id, data);
   const { label, body } = searchTextOf(object.state.fields, object.labelField, data);
   await tx`
     update records set data = ${tx.json(jsonValue(data))}, label = ${label},
@@ -802,6 +813,8 @@ export async function markDeleted(
     where id = any(${[...ids]}::uuid[]) and deleted_at is null
     returning id`;
   const sorted = deleted.map((r) => r.id).sort();
+  if (sorted.length)
+    await tx`update calendar_meetings set suppressed=true where record_id=any(${sorted}::uuid[])`;
   await stopDeletedEnrollments(tx, sorted);
   await pruneHiddenViewGroups(tx, context.workspaceId, sorted, context.actor);
   if (sorted.length)

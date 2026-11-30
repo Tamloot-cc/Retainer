@@ -39,6 +39,7 @@ import {
   Tabs,
   useTabAnchor,
 } from '../../ui/index.js';
+import { RecordCalendar } from '../calendars/record-calendar.js';
 import { ApiLabel, useAgentView, useDeveloper } from '../developer.js';
 import { REASONS, ViaLabel } from '../events/event-details.js';
 import {
@@ -89,6 +90,7 @@ const counted = (count: number | undefined) => (count ? { count } : {});
 const TAB_HINTS = {
   comments: 'Notes your team wrote about this record.',
   facts: 'What is known about this record, in plain words. Each fact shows where it came from.',
+  calendar: 'Scheduled meetings linked to this record.',
   events: 'Meetings, calls, emails and other events linked to this record.',
   linked: 'Records connected to this one through a relation field in either direction.',
   claims:
@@ -114,8 +116,12 @@ export function memoryTabs({
   counts,
   developer,
   agent = false,
+  calendar = false,
+  calendarEntry = false,
 }: {
   isEvent: boolean;
+  calendar?: boolean;
+  calendarEntry?: boolean;
   counts?: RecordCounts;
   developer: boolean;
   /** Agent view: entity records add the Agent context tab after JSON (agent view spec §5). */
@@ -135,13 +141,16 @@ export function memoryTabs({
           ? [{ value: 'facts' as const, label: 'Facts', count: counts.facts }]
           : []),
       ]
-    : [
-        comments,
-        { value: 'facts', label: 'Facts', ...counted(counts?.facts) },
-        { value: 'events', label: 'Activity' },
-        { value: 'history', label: 'History' },
-        { value: 'linked', label: 'Linked', ...counted(counts?.linked) },
-      ];
+    : calendarEntry
+      ? [comments, { value: 'history', label: 'History' }]
+      : [
+          comments,
+          { value: 'facts', label: 'Facts', ...counted(counts?.facts) },
+          { value: 'events', label: 'Activity' },
+          ...(calendar ? [{ value: 'calendar' as const, label: 'Calendar' }] : []),
+          { value: 'history', label: 'History' },
+          { value: 'linked', label: 'Linked', ...counted(counts?.linked) },
+        ];
   const all: MemoryTab[] = developer ? [...tabs, { value: 'json', label: 'JSON' }] : tabs;
   if (agent && !isEvent) all.push({ value: 'context', label: 'Agent context' });
   return all.map((t) => ({ ...t, hint: TAB_HINTS[t.value] }));
@@ -157,9 +166,16 @@ export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: Memo
     developer = useDeveloper(),
     agent = useAgentView();
   const isEvent = !!record.event;
-  const tabs = memoryTabs({ isEvent, counts: record.counts, developer, agent });
+  const tabs = memoryTabs({
+    isEvent,
+    counts: record.counts,
+    developer,
+    agent,
+    calendar: !isEvent && !record.calendar,
+    calendarEntry: !!record.calendar,
+  });
   // Chosen once: removing the last comment doesn't move anyone off the tab.
-  const [opening] = useState(() => defaultMemoryTab(isEvent, record.counts));
+  const [opening] = useState(() => defaultMemoryTab(isEvent || !!record.calendar, record.counts));
   const tab = tabs.some((t) => t.value === nav.tab) ? (nav.tab as string) : opening;
   const anchor = useTabAnchor(tab);
   const object = objectByName(schema, record.object);
@@ -177,6 +193,7 @@ export function MemoryTabs({ record, nav }: { record: PresentedRecord; nav: Memo
         {tab === 'comments' ? <CommentsPanel recordId={rid} /> : null}
         {tab === 'facts' ? <FactsPanel recordId={rid} targetFact={nav.fact} /> : null}
         {tab === 'events' ? <ActivityPanel record={record} /> : null}
+        {tab === 'calendar' ? <RecordCalendar recordId={rid} /> : null}
         {tab === 'history' ? (
           <RecordHistory
             recordId={rid}

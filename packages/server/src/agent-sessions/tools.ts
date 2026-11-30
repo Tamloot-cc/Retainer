@@ -6,6 +6,7 @@ import {
   type ToolAnswer,
   WEB_MAX_USES,
 } from '@retainer/agent';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -43,7 +44,7 @@ export const extensionToolName = (tool: string) => `${EXTENSION_PREFIX}${tool}`;
  * sorted by name. Every tool the caller could use is pinned, write tools
  * included even for a chat that starts read-only: access is checked when a
  * tool is called, never by removing it, so the tools block never changes.
- * Extension `write` and `send` tools aren't offered in v1 (D9).
+ * A signed-in member with write access can also pin their Google Calendar send tools.
  */
 export const pinsBuilds = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_build');
@@ -78,8 +79,25 @@ export async function pinnedTools(
   tools.push({ kind: 'web_search', name: 'web_search', maxUses: WEB_MAX_USES });
   const extensionTools: Record<string, ExtensionToolRef> = {};
   if (catalog) {
+    const member = caller.userId ?? caller.cli?.userId;
+    const writable = caller.scopes.includes('admin') || caller.scopes.includes('write');
+    const connections = member
+      ? await tx<{ installation_id: string }[]>`
+      select installation_id from extension_connections where owner_id=${member} and state='active'`
+      : [];
+    const connected = new Set(connections.map((connection) => connection.installation_id));
     const installed = (await installedTools(tx, catalog))
-      .filter((tool) => tool.effect === 'read' && tool.status !== 'conflict')
+      .filter(
+        (tool) =>
+          tool.status !== 'conflict' &&
+          (tool.connection === 'workspace'
+            ? tool.effect === 'read'
+            : connected.has(tool.installationId) &&
+              (tool.effect === 'read' ||
+                (writable &&
+                  tool.effect === 'send' &&
+                  tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID))),
+      )
       .map((tool) => ({ tool, name: extensionToolName(tool.name) }))
       .filter(({ name }) => TOOL_NAME.test(name))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

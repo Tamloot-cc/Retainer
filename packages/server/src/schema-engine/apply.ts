@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  CALENDAR_ENTRY_TYPE_ID,
   type CoreRole,
   type FieldType,
   HIDDEN_TYPE_IDS,
@@ -62,6 +63,7 @@ const NOT_FILTERABLE_BY_DEFAULT: ReadonlySet<FieldType> = new Set([
 export type ApplyContext = {
   /** Owner recorded on everything this change creates. */
   owner: SchemaOwner;
+  trusted?: boolean;
 };
 
 /**
@@ -83,7 +85,8 @@ export function applyOperations(
     new Set(state.objects.flatMap((o) => [o.universalId, ...o.fields.map((f) => f.universalId)]));
 
   // The hidden types are never named by an operation (6.4, personal memory 4.1).
-  const visible = (o: ObjectState) => o.status === 'active' && !HIDDEN_TYPE_IDS.has(o.universalId);
+  const visible = (o: ObjectState) =>
+    o.status === 'active' && !HIDDEN_TYPE_IDS.has(o.universalId) && o.class !== 'calendar';
 
   function findObject(ref: string, path = ref): ObjectState | undefined {
     const object = state.objects.find(
@@ -126,6 +129,10 @@ export function applyOperations(
   function addField(object: ObjectState, definition: FieldDefinitionInput): void {
     const path = `${object.nameSingular}.${definition.name}`;
     const universalId = definition.universalId ?? randomUUID();
+    if (PROTECTED_FIELD_IDS.has(universalId) && object.class !== 'calendar') {
+      issue(path, 'this field ID is reserved by Retainer');
+      return;
+    }
     if (allUniversalIds().has(universalId)) {
       issue(path, `universal ID ${universalId} already exists`);
       return;
@@ -285,6 +292,23 @@ export function applyOperations(
           break;
         }
         const objectClass = definition.class ?? 'entity';
+        const calendar =
+          objectClass === 'calendar' &&
+          universalId === CALENDAR_ENTRY_TYPE_ID &&
+          context.trusted &&
+          context.owner === 'system' &&
+          definition.nameSingular === 'calendarEntry';
+        if (
+          !calendar &&
+          (objectClass === 'calendar' ||
+            universalId === CALENDAR_ENTRY_TYPE_ID ||
+            ['calendarEntry', 'calendarEntries'].some(
+              (name) => name === definition.nameSingular || name === definition.namePlural,
+            ))
+        ) {
+          issue(definition.nameSingular, 'Calendar entries are defined by Retainer');
+          break;
+        }
         const object: ObjectState = {
           universalId,
           nameSingular: definition.nameSingular,
@@ -358,6 +382,14 @@ export function applyOperations(
       case 'rename_object': {
         const object = findObject(operation.object);
         if (!object) break;
+        if (
+          ['calendarEntry', 'calendarEntries'].some(
+            (name) => name === operation.nameSingular || name === operation.namePlural,
+          )
+        ) {
+          issue(operation.nameSingular, 'Calendar entries are defined by Retainer');
+          break;
+        }
         object.nameSingular = operation.nameSingular;
         object.namePlural = operation.namePlural;
         break;

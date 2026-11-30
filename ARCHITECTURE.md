@@ -33,7 +33,7 @@ design as of the first release (0.1.0).
 
 | Table            | Holds                                                                                                                                                                                      |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `object_types`   | Workspace-defined entities and event types. New workspaces start with hidden internal types. `class` is `entity` or `event` (1.3) |
+| `object_types`   | Workspace-defined entities and event types. New workspaces start with system types. `class` is `entity`, `event` or `calendar` (1.3) |
 | `fields`         | The fields of each object: type, settings, flags (`is_nullable`, `is_unique`, `is_filterable`, `is_searchable`), and `core_role` (`title` or `summary`) on an event type's core fields     |
 | `schema_changes` | Every applied, proposed, rejected or failed change, with its operations and actor                                                                                                          |
 
@@ -64,7 +64,7 @@ or reshaped. Names, labels and descriptions can change under the usual
 approval rules. Protection does not freeze record values. `describe_schema`
 shows `isProtected` and identifies event core fields by `coreRole`.
 
-New workspaces seed only the hidden types. The first applied schema change
+New workspaces seed the hidden types and the protected `calendarEntry` type. The first applied schema change
 that creates a visible type stamps `initialized_at` in its transaction.
 
 Workspaces carry a `schema_version` that increments on every applied change.
@@ -590,6 +590,21 @@ the record or field it writes, so none can write an assertion against a field
 the events are leaving. The moved events are also locked `FOR UPDATE`, in ID
 order. Moving every event of a type is one transaction: all of them move or
 none do. Once a type has no live events, deleting it deletes nothing.
+
+#### Calendars
+
+The system-owned `calendarEntry` object represents scheduled meetings. It is
+visible in the schema and available to record queries, search and record
+triggers. The schema engine seeds it for new and existing workspaces. Writes
+validate the resulting interval and maintain the `calendar_entries` projection
+in the same transaction. Entry participants and about links use `event_links`.
+
+Providers use workspace-scoped calendars, observations and copies. Core
+reconciles qualifying copies by organizer, iCalendar UID and occurrence.
+Private observations keep intervals and ordering metadata. Availability is
+complete only when every requested schedule has fresh coverage of the range.
+The [Calendars design](docs/specs/calendars.md) describes provider reconciliation
+and the REST and MCP contracts.
 
 ### 1.4 Views and dashboards
 
@@ -2117,7 +2132,7 @@ from its own layer and the ones below it:
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
 | Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `routines`, `agent-sessions`, `builds`                                                                                | Changing a schema, creating workspaces, extensions and routines; agent sessions and feature builds   |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
-| Core       | `records`, `memory`, `files`, `sources`, `changes`                                                                                                                    | The write rules                                                                   |
+| Core       | `calendars`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                                    | The write rules                                                                   |
 | Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `routine-runtime`, `agent-runtime`, `file-storage` | The database and reading a schema                                                 |
 
 The schema engine sits above the records because a schema change rewrites

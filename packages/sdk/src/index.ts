@@ -16,6 +16,10 @@ import type {
   ExtensionRecordButtonRun,
 } from '@retainer/extension';
 import type {
+  CalendarCopy,
+  CalendarEntryReference,
+  CalendarQuery,
+  CalendarResult,
   CreateDashboard,
   DashboardSummary,
   EnrollmentDetail,
@@ -297,6 +301,69 @@ export class RetainerClient {
   }
   private post<T>(path: string, body?: unknown, signal?: AbortSignal, idempotencyKey?: string) {
     return this.send<T>('POST', path, body, signal, idempotencyKey);
+  }
+  getCalendar(input: CalendarQuery, signal?: AbortSignal) {
+    return this.post<CalendarResult>('/v1/calendar/query', input, signal);
+  }
+  recordCalendar(
+    id: string,
+    options: PageOptions & { period?: 'upcoming' | 'past' } = {},
+    signal?: AbortSignal,
+  ) {
+    return this.get<{ items: CalendarEntryReference[]; nextCursor: string | null }>(
+      `/v1/records/${encodeURIComponent(id)}/calendar`,
+      options,
+      signal,
+    );
+  }
+  registerMemberCalendar(input: {
+    account: string;
+    email: string;
+    timeZone?: string;
+    syncInterval: number;
+  }) {
+    return this.post<{ id: string; generation: number }>('/v1/extensions/calendar/member', input);
+  }
+  registerResourceCalendar(input: {
+    key: string;
+    name: string;
+    record?: string;
+    timeZone?: string;
+    syncInterval?: number;
+  }) {
+    return this.post<{ id: string; generation: number }>('/v1/calendar/resources', input);
+  }
+  beginCalendarObservation(input: {
+    calendar: string;
+    generation: number;
+    window?: { from: string; to: string };
+  }) {
+    const { window, ...calendar } = input;
+    return this.post<{ token: number; generation: number }>(
+      window ? '/v1/extensions/calendar/scans' : '/v1/extensions/calendar/observations',
+      { ...calendar, ...window },
+    );
+  }
+  syncCalendarCopies(input: { token: number; generation: number; copies: CalendarCopy[] }) {
+    return this.post<{ accepted: number; entries: Record<string, string> }>(
+      '/v1/extensions/calendar/copies',
+      input,
+    );
+  }
+  ownCalendarCopy(entry: string, includeCancelled = false) {
+    return this.get<{ calendar: string; sourceItemId: string; generation: number }>(
+      `/v1/extensions/calendar/entries/${encodeURIComponent(entry)}/copy`,
+      { includeCancelled },
+    );
+  }
+  calendarGuestEmails(records: string[]) {
+    return this.post<{ emails: string[] }>('/v1/extensions/calendar/guest-emails', { records });
+  }
+  completeCalendarObservation(calendar: string, input: { token: number; generation: number }) {
+    return this.post<{ completed: boolean }>(
+      `/v1/extensions/calendar/calendars/${encodeURIComponent(calendar)}/synced`,
+      input,
+    );
   }
   /** Health reports database outages in its response body, including HTTP 503. */
   async health(): Promise<HealthResponse> {

@@ -27,13 +27,14 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { toolContract } from '../extensions/tools.js';
+import { calendarOwnerTool, toolContract } from '../extensions/tools.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
 import { closeRoutineEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import { liveEnrollment, settleEnrollmentRun } from '../routine-runtime/enrollments.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
+import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
 import { type Capabilities, capabilities, type RoutineConfig } from './capabilities.js';
 import { nextInZone } from './cron.js';
 import { checkEnrollmentInput, Enrollments } from './enrollments.js';
@@ -65,6 +66,7 @@ export const previewInputSchema = sourceRefSchema.extend({
 });
 export const proposeInputSchema = sourceRefSchema.extend({
   routineId: z.uuid().optional(),
+  accountOwner: z.uuid().optional(),
   name: z.string().trim().min(1).max(200),
   description: z.string().trim().min(1).max(10000),
   summary: z.string().trim().min(1).max(500),
@@ -490,6 +492,7 @@ export class Routines {
         'not_validated',
         'validate this manifest and code first (validate_routine) and wait until it passes',
       );
+    const accountOwner = await consentCalendarOwner(tx, caller, input, manifest, caps);
     const proposal = await insertProposal(
       tx,
       caller.workspaceId,
@@ -499,6 +502,7 @@ export class Routines {
       sourceId,
       caps,
       expectedVersionId,
+      accountOwner,
     );
     await recordBuild(tx, caller, 'routine', build, 'keep', proposal.versionId);
     return proposal;
@@ -645,6 +649,7 @@ export class Routines {
           'live_enrollments',
           'stop the live enrollments before changing the trigger or object',
         );
+      await checkCalendarOwner(tx, caller.workspaceId, version.account_owner, manifest, caps);
       const contracts: Record<string, ToolContract> = {};
       for (const name of manifest.uses.tools) {
         const tool = caps.installed.find((t) => t.name === name);
@@ -690,10 +695,10 @@ export class Routines {
   ) {
     // Approve and resume hold the routine row, serializing version numbers with proposals.
     const [copy] = await tx<{ id: string }[]>`
-      insert into routine_versions(workspace_id,routine_id,source_id,number,name,description,summary,report,flow,rank,types_fingerprint,tool_contracts,built_by)
+      insert into routine_versions(workspace_id,routine_id,source_id,number,name,description,summary,report,flow,rank,types_fingerprint,tool_contracts,built_by,account_owner)
       select ${workspace},v.routine_id,${sourceId},
         (select max(number)+1 from routine_versions where routine_id=v.routine_id),
-        v.name,v.description,v.summary,v.report,v.flow,v.rank,v.types_fingerprint,v.tool_contracts,v.built_by
+        v.name,v.description,v.summary,v.report,v.flow,v.rank,v.types_fingerprint,v.tool_contracts,v.built_by,v.account_owner
       from routine_versions v where v.id=${version.id} returning id`;
     if (!copy) throw notFound('routine version');
     return copy.id;
@@ -786,6 +791,16 @@ export class Routines {
         );
       // Resuming keeps the active version's approval, even when its approver
       // has since lost admin (#229): it approves nothing new.
+      if (version.account_owner) {
+        const schema = await getSchema(tx, caller.workspaceId);
+        await checkCalendarOwner(
+          tx,
+          caller.workspaceId,
+          version.account_owner,
+          version.manifest,
+          await capabilities(tx, schema, this.config),
+        );
+      }
       const zone = await workspaceZone(tx);
       await this.activate(tx, caller.workspaceId, routineId, version.manifest, zone, version.id);
       await tx`update routines set state_changed_by=${caller.cli ? tx.json(jsonValue(caller.actor)) : null} where id=${routineId}`;
@@ -1049,6 +1064,89 @@ export class Routines {
   }
 }
 
+function calendarTools(manifest: RoutineManifest, caps: Capabilities) {
+  return caps.installed.filter(
+    (tool) => manifest.uses.tools.includes(tool.name) && calendarOwnerTool(tool),
+  );
+}
+
+async function checkCalendarOwner(
+  tx: Tx,
+  workspace: string,
+  owner: VersionRow['account_owner'],
+  manifest: RoutineManifest,
+  caps: Capabilities,
+) {
+  const [tool] = calendarTools(manifest, caps);
+  if (!tool) return;
+  const connection =
+    owner && (await calendarOwnerConnection(tx, workspace, tool.installationId, owner.id));
+  if (!connection || connection.source_account_id !== owner?.sourceAccountId)
+    throw new AppError(
+      409,
+      'account_owner_unavailable',
+      'the calendar account owner must reconnect or a member must take over with a new proposal',
+    );
+}
+
+async function consentCalendarOwner(
+  tx: Tx,
+  caller: Caller,
+  input: ProposeInput,
+  manifest: RoutineManifest,
+  caps: Capabilities,
+) {
+  const [tool] = calendarTools(manifest, caps);
+  if (!tool) {
+    if (input.accountOwner)
+      throw new AppError(
+        422,
+        'invalid_account_owner',
+        'an account owner requires a Google Calendar tool',
+      );
+    return null;
+  }
+  const workspace = caller.workspaceId;
+  if (input.routineId && !input.accountOwner) {
+    const [active] = await tx<
+      { account_owner: VersionRow['account_owner']; tool_contracts: Record<string, ToolContract> }[]
+    >`
+      select v.account_owner,v.tool_contracts from routines r join routine_versions v on v.id=r.active_version_id
+      where r.id=${input.routineId} for no key update of r`;
+    if (
+      active?.account_owner &&
+      calendarTools(manifest, caps).every((entry) => active.tool_contracts[entry.name])
+    ) {
+      return active.account_owner;
+    }
+    if (active?.account_owner)
+      throw new AppError(
+        403,
+        'account_owner_consent',
+        'the member whose calendar will send must consent to the new tools',
+      );
+  }
+  const member = caller.actor.type === 'user' ? (caller.userId ?? caller.cli?.userId) : undefined;
+  if (!member || (input.accountOwner && input.accountOwner !== member))
+    throw new AppError(
+      403,
+      'account_owner_consent',
+      'a signed-in member must propose using their own Google Calendar',
+    );
+  const connection = await calendarOwnerConnection(tx, workspace, tool.installationId, member);
+  if (!connection)
+    throw new AppError(
+      409,
+      'account_owner_unavailable',
+      'connect Google Calendar before proposing this routine',
+    );
+  return {
+    id: member,
+    name: connection.owner.name ?? caller.actor.name ?? member,
+    sourceAccountId: connection.source_account_id,
+  };
+}
+
 /** Saves a proposal: a new routine, or a new version of one (§5.3). */
 export async function insertProposal(
   tx: Tx,
@@ -1059,6 +1157,7 @@ export async function insertProposal(
   sourceId: string,
   caps: Capabilities,
   expectedVersionId?: string | null,
+  accountOwner: VersionRow['account_owner'] = null,
 ) {
   let routineId = input.routineId;
   if (routineId) {
@@ -1086,12 +1185,12 @@ export async function insertProposal(
     if (tool) contracts[name] = toolContract(tool);
   }
   const [version] = await tx<{ id: string; number: number }[]>`
-    insert into routine_versions(workspace_id,routine_id,source_id,number,name,description,summary,report,flow,types_fingerprint,tool_contracts,built_by)
+    insert into routine_versions(workspace_id,routine_id,source_id,number,name,description,summary,report,flow,types_fingerprint,tool_contracts,built_by,account_owner)
     values(${workspace},${routineId},${sourceId},
       coalesce((select max(number) from routine_versions where routine_id=${routineId}),0)+1,
       ${input.name},${input.description},${input.summary},${tx.json(jsonValue(input.report))},
       ${input.flow ? tx.json(jsonValue(input.flow)) : null},${caps.typesFingerprint},
-      ${tx.json(jsonValue(contracts))},${tx.json(jsonValue(actor))})
+      ${tx.json(jsonValue(contracts))},${tx.json(jsonValue(actor))},${accountOwner ? tx.json(accountOwner) : null})
     returning id,number`;
   return { routineId, versionId: version?.id as string, number: version?.number as number };
 }
@@ -1221,6 +1320,7 @@ export type VersionRow = {
   rank: string;
   types_fingerprint: string;
   tool_contracts: Record<string, ToolContract>;
+  account_owner: CalendarOwner | null;
   built_by: Actor;
   approved_by: Actor | null;
   rejected_by: Actor | null;
@@ -1300,6 +1400,9 @@ function presentVersion(version: VersionRow, names: FactsNames) {
     code: version.code,
     facts,
     builtBy: version.built_by,
+    ...(version.account_owner
+      ? { accountOwner: { id: version.account_owner.id, name: version.account_owner.name } }
+      : {}),
     approvedBy: version.approved_by,
     ...(version.rejected_by ? { rejectedBy: version.rejected_by } : {}),
     approvedAt: version.approved_at?.toISOString() ?? null,

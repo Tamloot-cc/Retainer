@@ -168,6 +168,8 @@ export async function mergeRecords(
   }
   await refuseOwnedRecordChange(tx, context, [survivor, merged], 'merge');
   const object = objectOf(context.schema, survivor);
+  if (object.state.class === 'calendar')
+    throw new AppError(422, 'invalid_merge', 'calendar entries cannot be merged manually');
   if (object.isEvent) {
     throw new AppError(
       422,

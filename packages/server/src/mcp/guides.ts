@@ -484,6 +484,7 @@ A filter uses field keys: { "<key>": { "eq" | "neq" | "in" | "contains" | "gt" |
 - keeps conditions that only depend on the record in the manifest's "if", not in the code.
 - in a model call's output schema, uses only type, description, enum, properties, required, items and maxItems; Retainer enforces maxItems on the answer.
 - in a dry run (run.dryRun), gets writes back in their usual shape, but nothing is written.
+- tells the person “Invites will go out from your Google Calendar” before building a routine that sends invites. Ask them to connect Google Calendar first if their account is unavailable.
 - uses retainer.ai.agent only when the work needs a lookup the code can't make itself (searching the web, reading around the workspace); for anything a single answer from the given data can do, it uses retainer.ai.generate. It lists in agent.tools only the groups the task needs, and a tools.<name> group only for a read tool that is also in uses.tools.
 - before retainer.ai.agent, takes the task's input from the trigger record (record, which replays unchanged) and doesn't read or write what the run or its task writes: the run waits for the answer and then runs again from the top, and if what it read changed meanwhile it stops.
 

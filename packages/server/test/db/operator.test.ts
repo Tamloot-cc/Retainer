@@ -149,7 +149,9 @@ describe('first boot', () => {
       const app = startTestApp(fresh);
       const key = boots[0]?.key as string;
       const schema = await app.request('/v1/schema', { key });
-      expect(schema.body.objects).toEqual([]);
+      expect(
+        schema.body.objects.map((object: { nameSingular: string }) => object.nameSingular),
+      ).toEqual(['calendarEntry']);
       const proposal = await app.request('/v1/templates/starter/apply', { key, method: 'POST' });
       expect(proposal.body.status).toBe('proposed');
       const approved = await app.request(`/v1/schema/changes/${proposal.body.change.id}/approve`, {

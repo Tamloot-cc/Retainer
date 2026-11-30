@@ -1,0 +1,207 @@
+import {
+  CALENDAR_ENTRY_TYPE_ID,
+  type CalendarAvailability,
+  type CalendarInterval,
+  type CalendarQuery,
+  type CalendarResponse,
+  type CalendarResult,
+} from '@retainer/shared';
+import type { Caller } from '../caller.js';
+import type { Sql } from '../db/client.js';
+import { AppError } from '../errors.js';
+import { withRead } from '../records/service.js';
+
+type CalendarRow = {
+  id: string;
+  kind: 'member' | 'resource';
+  owner_id: string | null;
+  name: string;
+  time_zone: string | null;
+  state: string;
+  available: boolean;
+  sync_interval: number | null;
+  synced_at: Date | null;
+  covered_from: Date | null;
+  covered_to: Date | null;
+  freshness: 'fresh' | 'stale' | 'not_ready';
+};
+
+export function mergeCalendarBusy(intervals: CalendarInterval[]): CalendarInterval[] {
+  const merged: CalendarInterval[] = [];
+  for (const interval of [...intervals].sort((a, b) => a.start.localeCompare(b.start))) {
+    const previous = merged.at(-1);
+    if (previous && interval.start <= previous.end) {
+      if (interval.end > previous.end) previous.end = interval.end;
+    } else merged.push({ ...interval });
+  }
+  return merged;
+}
+
+export async function queryCalendar(
+  sql: Sql,
+  caller: Caller,
+  input: CalendarQuery,
+): Promise<CalendarResult> {
+  const from = new Date(input.from);
+  const to = new Date(input.to);
+  if (to <= from || +to - +from > 62 * 86400_000) {
+    throw new AppError(422, 'invalid_range', 'calendar queries require a range of up to 62 days');
+  }
+  const members = [...new Set(input.members ?? [])];
+  const ids = [...new Set(input.calendars ?? [])];
+  const self =
+    caller.person?.id ??
+    caller.userId ??
+    caller.connectedBy ??
+    (caller.actor.type === 'user' && !caller.installation && !caller.run
+      ? caller.actor.id
+      : undefined);
+  if (members.length === 0 && ids.length === 0 && self) members.push(self);
+  return withRead(sql, caller, async (tx, schema) => {
+    const workspace = caller.workspaceId;
+    const rows = await tx<CalendarRow[]>`
+      select c.*, c.state<>'disconnected' and i.state='active' and conn.state is distinct from 'disconnected' as available, case
+        when c.state<>'active' or i.state<>'active' or
+          (c.kind='member' and conn.state is distinct from 'active') then 'not_ready'
+        when c.sync_interval is null then 'fresh'
+        when c.synced_at is null then 'not_ready'
+        when c.synced_at + make_interval(secs => c.sync_interval) + interval '45 minutes' < statement_timestamp() then 'stale'
+        else 'fresh' end as freshness
+      from calendars c
+      join extension_installations i on i.id=c.installation_id
+      left join extension_connections conn on conn.id=c.connection_id
+      where c.workspace_id=${workspace} and (
+        c.id=any(${ids}::uuid[]) or (c.owner_id=any(${members}::text[]) and (c.state<>'disconnected' or not exists (
+          select 1 from calendars replacement where replacement.workspace_id=c.workspace_id
+            and replacement.installation_id=c.installation_id and replacement.owner_id=c.owner_id
+            and replacement.state<>'disconnected'
+        )))
+      )
+      order by c.name,c.id`;
+    const coverage = (
+      kind: 'member' | 'calendar',
+      id: string,
+      matches: CalendarRow[],
+    ): CalendarAvailability => {
+      if (!matches.length) return { kind, id, coverage: 'unknown', reason: 'missing' };
+      if (matches.some((row) => row.freshness === 'not_ready'))
+        return { kind, id, coverage: 'unknown', reason: 'not_ready' };
+      if (matches.some((row) => row.freshness === 'stale'))
+        return { kind, id, coverage: 'unknown', reason: 'stale' };
+      if (
+        matches.some(
+          (row) =>
+            row.sync_interval !== null &&
+            (!row.covered_from ||
+              !row.covered_to ||
+              from < row.covered_from ||
+              to > row.covered_to),
+        )
+      ) {
+        return { kind, id, coverage: 'unknown', reason: 'outside_window' };
+      }
+      return { kind, id, coverage: 'complete' };
+    };
+    const availability = [
+      ...members.map((id) =>
+        coverage(
+          'member',
+          id,
+          rows.filter((row) => row.owner_id === id),
+        ),
+      ),
+      ...ids.map((id) =>
+        coverage(
+          'calendar',
+          id,
+          rows.filter((row) => row.id === id),
+        ),
+      ),
+    ];
+    const liveIds = rows.filter((row) => row.available).map((row) => row.id);
+    const intervals = await tx<
+      { calendar_id: string; starts_at: Date; ends_at: Date; record_id: string | null }[]
+    >`
+      select calendar_id,starts_at,ends_at,null::uuid as record_id from calendar_busy
+        where calendar_id=any(${liveIds}::uuid[]) and starts_at<${to} and ends_at>${from}
+      union all
+      select l.calendar_id,e.starts_at,e.ends_at,l.record_id from calendar_entry_calendars l
+        join calendar_entries e on e.record_id=l.record_id
+        where l.calendar_id=any(${liveIds}::uuid[]) and e.starts_at<${to} and e.ends_at>${from}
+          and e.ends_at>e.starts_at and e.status<>'cancelled' and e.show_as='busy'
+          and l.response is distinct from 'declined'`;
+    const typeId = schema.objectsByUniversalId.get(CALENDAR_ENTRY_TYPE_ID)?.id;
+    const entries =
+      input.busyOnly || !typeId
+        ? []
+        : await tx<
+            {
+              calendar_id: string;
+              id: string;
+              title: string;
+              starts_at: Date;
+              ends_at: Date;
+              all_day: boolean;
+              time_zone: string | null;
+              status: string;
+              response: CalendarResponse | null;
+            }[]
+          >`
+      select l.calendar_id,r.id,coalesce(r.label,'(No title)') as title,e.starts_at,e.ends_at,
+        coalesce((r.data->>'allDay')::boolean,false) as all_day,r.data->>'timeZone' as time_zone,e.status,l.response
+      from calendar_entry_calendars l
+      join calendar_entries e on e.record_id=l.record_id
+      join records r on r.id=l.record_id and r.deleted_at is null and r.object_type_id=${typeId}
+      where l.calendar_id=any(${liveIds}::uuid[]) and e.starts_at<${to} and
+        (e.ends_at>${from} or e.starts_at=e.ends_at and e.starts_at=${from}) and e.status<>'cancelled'
+      order by e.starts_at,r.id`;
+    const intervalOf = (interval: (typeof intervals)[number]) => ({
+      start: new Date(Math.max(+interval.starts_at, +from)).toISOString(),
+      end: new Date(Math.min(+interval.ends_at, +to)).toISOString(),
+    });
+    const readable = new Set(entries.map((entry) => entry.id));
+    return {
+      availability,
+      calendars: rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        ...(row.owner_id ? { owner: row.owner_id } : {}),
+        name: row.name,
+        connected: row.available,
+        timeZone: row.time_zone,
+        freshness: row.freshness,
+        syncedAt: row.synced_at?.toISOString() ?? null,
+        coveredFrom: row.covered_from?.toISOString() ?? null,
+        coveredTo: row.covered_to?.toISOString() ?? null,
+        busy: mergeCalendarBusy(
+          intervals.filter((interval) => interval.calendar_id === row.id).map(intervalOf),
+        ),
+        ...(!input.busyOnly && {
+          busyBlocks: mergeCalendarBusy(
+            intervals
+              .filter(
+                (interval) =>
+                  interval.calendar_id === row.id &&
+                  (!interval.record_id || !readable.has(interval.record_id)),
+              )
+              .map(intervalOf),
+          ),
+        }),
+        ...(!input.busyOnly && {
+          entries: entries
+            .filter((entry) => entry.calendar_id === row.id)
+            .map((entry) => ({
+              id: entry.id,
+              title: entry.title,
+              startsAt: entry.starts_at.toISOString(),
+              endsAt: entry.ends_at.toISOString(),
+              allDay: entry.all_day,
+              timeZone: entry.time_zone,
+              status: entry.status,
+              ...(entry.response ? { response: entry.response } : {}),
+            })),
+        }),
+      })),
+    };
+  });
+}

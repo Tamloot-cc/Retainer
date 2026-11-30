@@ -312,7 +312,10 @@ export async function persistSchema(
   }
 
   const hasVisibleSchema = desired.objects.some(
-    (object) => object.status === 'active' && !HIDDEN_TYPE_IDS.has(object.universalId),
+    (object) =>
+      object.status === 'active' &&
+      object.class !== 'calendar' &&
+      !HIDDEN_TYPE_IDS.has(object.universalId),
   );
   const [workspace] = await tx<{ schema_version: number }[]>`
     update workspaces set schema_version = schema_version + 1, updated_at = now(),

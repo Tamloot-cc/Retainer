@@ -5,7 +5,7 @@ import type { AppEnv } from '../http/response.js';
 
 const uuid = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 const record = new RegExp(
-  `^/v1/records/${uuid}(?:/(?:assertions|comments|events|facts|linked|context|timeline))?$`,
+  `^/v1/records/${uuid}(?:/(?:assertions|comments|events|calendar|facts|linked|context|timeline))?$`,
 );
 const memory = /^\/v1\/records\/(me|workspace)\/(context|timeline)$/;
 const view = new RegExp(`^/v1/(?:views/${uuid}|objects/[a-z0-9_-]+/views)$`);
@@ -19,7 +19,12 @@ const restReads = new Set([
   '/v1/review',
   '/v1/schema/changes',
 ]);
-const restPostReads = new Set(['/v1/search', '/v1/feed/query', '/v1/events/query']);
+const restPostReads = new Set([
+  '/v1/calendar/query',
+  '/v1/search',
+  '/v1/feed/query',
+  '/v1/events/query',
+]);
 const event = new RegExp(`^/v1/events/${uuid}(?:/(?:content|claims))?$`);
 const mcpMethods = new Set(['initialize', 'notifications/initialized', 'ping', 'tools/list']);
 const mcpTools = new Set([
@@ -32,6 +37,7 @@ const mcpTools = new Set([
   'list_comments',
   'get_context',
   'get_timeline',
+  'get_calendar',
   'get_event_content',
 ]);
 

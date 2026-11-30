@@ -157,6 +157,16 @@ export type Provenance = {
   assertion: AssertionView | null;
   pendingAssertionIds: string[];
 };
+export type CalendarEntryReference = {
+  id: string;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  allDay: boolean;
+  timeZone: string | null;
+  status: string;
+  via: { link: 'participant' | 'about'; through?: string };
+};
 export type PresentedRecord = {
   id: string;
   object: string;
@@ -170,6 +180,8 @@ export type PresentedRecord = {
   relationReferences?: Record<string, RecordReference>;
   /** Event records only: their built-in columns and links. */
   event?: EventDetails;
+  calendar?: { participants: Participants; about: string[]; managed: boolean };
+  upcoming?: CalendarEntryReference[];
   /** With `include=counts`: what the record's tabs hold, so they open with their numbers. */
   counts?: RecordCounts;
 };
@@ -388,6 +400,7 @@ export type FactSource =
   | { event: null; internal: true; quote: null };
 export type UnmatchedReason = 'no_match' | 'phone_only' | 'deleted_record' | 'ambiguous';
 export type MatchedParticipant = {
+  response?: import('./calendars.js').CalendarResponse;
   /** The participant link's ID, for `DELETE /v1/events/:id/participants/:participantId`. */
   id: string;
   handle: string | null;
@@ -395,6 +408,7 @@ export type MatchedParticipant = {
   recordId: string;
 };
 export type UnmatchedParticipant = {
+  response?: import('./calendars.js').CalendarResponse;
   id: string;
   handle: string | null;
   role: string | null;
@@ -451,7 +465,7 @@ export type EventItem = {
   via: Via;
 };
 /** The kinds of item in a record's timeline (8), in their order at equal times. */
-export const TIMELINE_ITEM_KINDS = ['event', 'field_change', 'fact'] as const;
+export const TIMELINE_ITEM_KINDS = ['event', 'field_change', 'fact', 'entry'] as const;
 export type TimelineItemKind = (typeof TIMELINE_ITEM_KINDS)[number];
 /**
  * One item of `GET /v1/records/:id/timeline` (8), newest `at` first. An
@@ -462,6 +476,7 @@ export type TimelineItemKind = (typeof TIMELINE_ITEM_KINDS)[number];
  * diff. A fact is current, superseded or ended; retracted ones are left out.
  */
 export type TimelineItem =
+  | ({ kind: 'entry'; at: string } & CalendarEntryReference)
   | {
       kind: 'event';
       id: string;
@@ -856,6 +871,7 @@ export type ContextFact = {
   internal?: true;
 };
 export type ContextPack = {
+  upcoming?: CalendarEntryReference[];
   record: {
     id: string;
     object: string;

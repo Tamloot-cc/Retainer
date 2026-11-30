@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { EVENT_QUERY_COLUMNS } from '@retainer/shared';
+import { calendarQuerySchema, EVENT_QUERY_COLUMNS } from '@retainer/shared';
 import { z } from 'zod';
 import { createRecordInput, mergeSuggestionInput } from '../../src/api/routes/records.js';
 import { commentInputSchema } from '../../src/comments/service.js';
@@ -78,6 +78,7 @@ export const requestValidators = {
   'merge-record': mergeInputSchema,
   'move-events': moveEventsInputSchema,
   'query-events': eventQueryInput,
+  'query-calendar': calendarQuerySchema,
   'query-records': viewQuerySchema,
   'remember-fact': rememberInputSchema,
   'request-schema-change': schemaChangeRequestSchema,

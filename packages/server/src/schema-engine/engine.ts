@@ -74,7 +74,7 @@ export function planSchemaChange(
   owner: SchemaOwner,
   trusted = false,
 ) {
-  const { state: desired, issues } = applyOperations(current, operations, { owner });
+  const { state: desired, issues } = applyOperations(current, operations, { owner, trusted });
   if (trusted) applyProtection(desired);
   // Reference issues first; validation of a half-applied state can repeat them.
   let all = [...issues, ...validateSchema(desired)];
@@ -171,7 +171,9 @@ async function requireTemplateDestination(
   if (!row) throw notFound('workspace');
   if (
     row.templates.length ||
-    current.objects.some((o) => o.status === 'active' && !HIDDEN_TYPE_IDS.has(o.universalId))
+    current.objects.some(
+      (o) => o.status === 'active' && o.class !== 'calendar' && !HIDDEN_TYPE_IDS.has(o.universalId),
+    )
   ) {
     throw new AppError(
       409,

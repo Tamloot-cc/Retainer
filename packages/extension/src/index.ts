@@ -37,7 +37,8 @@ export type SidebarIcon = (typeof SIDEBAR_ICONS)[number];
 /** The query parameter a sidebar link carries, naming the installation, for the app's sign-in. */
 export const SIDEBAR_INSTALLATION_PARAM = 'retainer_installation';
 /** Capabilities a function may declare in `uses`; open for later ones (model calls spec 11). */
-export const EXTENSION_USES = ['model', 'agent'] as const;
+const FUNCTION_USES = ['model', 'agent'] as const;
+export const EXTENSION_USES = [...FUNCTION_USES, 'calendar_participants', 'calendar_all'] as const;
 export type ExtensionUse = (typeof EXTENSION_USES)[number];
 /**
  * What approving `model` means, in plain words, wherever access is shown
@@ -233,7 +234,7 @@ const functionDefinition = z.strictObject({
    * with the release and approved with its access; a run gets one only when
    * its function declares it and the installation's grant includes it.
    */
-  uses: z.array(z.enum(EXTENSION_USES)).min(1).optional(),
+  uses: z.array(z.enum(FUNCTION_USES)).min(1).optional(),
   /**
    * The workspace agent's tool groups for this function's tasks (agent spec
    * §9.4), with `uses: ['agent']`. Reviewed and approved with the release.
@@ -443,6 +444,7 @@ const manifestSchema = z.strictObject({
   connection: z.enum(['workspace', 'member']),
   createPeople: z.enum(['never', 'contacted_first', 'everyone']),
   onSourceDelete: sourceDeletePolicies,
+  calendar: z.strictObject({ qualify: z.enum(['participants', 'all']) }).optional(),
   /** Narrow server-computed derivation; only these functions may replace their own derived claims. */
   lastContact: z
     .strictObject({
@@ -730,8 +732,15 @@ export function functionUses(fn: Pick<FunctionDefinition, 'uses'>): ExtensionUse
   return fn.uses ?? [];
 }
 /** A release's uses: the union of its functions'. Approved with its access. */
-export function releaseUses(manifest: Pick<ExtensionManifest, 'functions'>): ExtensionUse[] {
-  return EXTENSION_USES.filter((use) => manifest.functions.some((fn) => fn.uses?.includes(use)));
+export function releaseUses(
+  manifest: Pick<ExtensionManifest, 'functions' | 'calendar'>,
+): ExtensionUse[] {
+  const uses: ExtensionUse[] = FUNCTION_USES.filter((use) =>
+    manifest.functions.some((fn) => fn.uses?.includes(use)),
+  );
+  if (manifest.calendar)
+    uses.push(manifest.calendar.qualify === 'all' ? 'calendar_all' : 'calendar_participants');
+  return uses;
 }
 /** Tamloot can install with manual mappings when only its configure hook needs a model. */
 export function hasOptionalSetupModel(manifest: ExtensionManifest): boolean {
@@ -878,6 +887,13 @@ function validManifest(value: unknown): ExtensionManifest {
   if (new TextEncoder().encode(JSON.stringify(value)).length > 1048576)
     throw new Error('unsupported_manifest: maximum size is 1 MiB');
   const manifest = manifestSchema.parse(value);
+  if (
+    manifest.calendar &&
+    (manifest.requestedActor !== 'integration' || !manifest.scopes.includes('write'))
+  ) {
+    throw new Error('calendar authority requires integration write access');
+  }
+
   checkBindings(manifest);
   if ((manifest.serverRange === undefined) === (manifest.serverVersions === undefined))
     throw new Error('unsupported_manifest: give exactly one of serverRange or serverVersions');

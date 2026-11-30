@@ -51,6 +51,7 @@ type LinkRow = {
   id: string;
   handle: string | null;
   role: string | null;
+  response?: import('@retainer/shared').CalendarResponse | null;
   record_id: string | null;
   unmatched_reason: UnmatchedReason | null;
   link: EventLink;
@@ -133,7 +134,7 @@ type EmailMatch = { live: string[]; deleted: string[] };
  * through merges and split into live and deleted. Only claims count: a
  * non-unique email never selects a record.
  */
-async function matchEmails(
+export async function matchEmails(
   tx: Tx,
   workspaceId: string,
   schema: CompiledSchema,
@@ -248,6 +249,7 @@ function presentParticipants(
         id: row.id,
         handle: row.handle,
         role: row.role,
+        ...(row.response ? { response: row.response } : {}),
         recordId: row.record_id,
       });
       continue;
@@ -257,6 +259,7 @@ function presentParticipants(
       id: row.id,
       handle: row.handle,
       role: row.role,
+      ...(row.response ? { response: row.response } : {}),
       reason,
       ...(reason === 'ambiguous'
         ? { candidates: candidates.get(row.handle ?? '')?.live ?? [] }
@@ -316,7 +319,7 @@ export async function loadLinks(
   eventId: string,
 ): Promise<StoredLink[]> {
   return tx<StoredLink[]>`
-    select id, position, handle, role, record_id, unmatched_reason, link
+    select id, position, handle, role, response, record_id, unmatched_reason, link
     from event_links
     where workspace_id = ${workspaceId} and event_id = ${eventId}
     order by position`;
@@ -470,6 +473,7 @@ export async function addLinks(
     participants: readonly NormalizedParticipant[];
     about: readonly string[];
     resolveHandles?: boolean;
+    preserveAbout?: boolean;
   },
 ): Promise<{ rows: LinkRow[]; changed: LinkRow[] }> {
   const emailMatches =
@@ -537,9 +541,9 @@ export async function addLinks(
   ]);
 
   // A record that now takes part loses its about link.
-  const replaced = stored.filter(
-    (r) => r.link === 'about' && attending.has(survivor(r.record_id) as string),
-  );
+  const replaced = input.preserveAbout
+    ? []
+    : stored.filter((r) => r.link === 'about' && attending.has(survivor(r.record_id) as string));
   if (replaced.length > 0) {
     await tx`delete from event_links where id = any(${replaced.map((r) => r.id)}::uuid[])`;
   }

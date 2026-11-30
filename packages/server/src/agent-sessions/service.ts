@@ -11,6 +11,7 @@ import {
 import {
   AGENT_TASK_ERROR_CODES,
   AGENT_TASK_LIMITS,
+  GOOGLE_CALENDAR_REGISTRATION_ID,
   type RoutineRunAgentTask,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -59,6 +60,7 @@ import { AppError, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
+import { requestHash } from '../idempotency.js';
 import { getSchema } from '../schema/compiled.js';
 import { chatContext, datePart, workspaceDate } from './context.js';
 import { TASK_RETENTION } from './maintenance.js';
@@ -744,8 +746,27 @@ export class AgentSessions {
       );
       if (!tool || tool.status === 'conflict')
         return toolError('extension_removed', `the tool "${ref.tool}" is no longer installed`);
-      if (tool.effect !== 'read')
-        return toolError('tool_not_available', 'only extension tools that read are available');
+      const memberSend =
+        tool.effect === 'send' &&
+        tool.connection === 'member' &&
+        tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID &&
+        (access.kind === 'member' || access.kind === 'cli') &&
+        !binding.task &&
+        caller.scopes.includes('write');
+      if (tool.effect !== 'read' && !memberSend)
+        return toolError(
+          'tool_not_available',
+          'this tool requires a signed-in member with write access',
+        );
+      const [message] = memberSend
+        ? await tx<{ message_id: string | null }[]>`
+        select message_id from agent_turns where id=${binding.turnId}`
+        : [];
+      if (memberSend && !message?.message_id)
+        return toolError('turn_cancelled', 'the chat message is unavailable');
+      const dedupeKey = memberSend
+        ? `agent-calendar:${requestHash({ session: binding.sessionId, message: message?.message_id, tool: ref.tool, input: call.input })}`
+        : `agent:${binding.turnId}:${call.toolCallId}`;
       let connectionId: string | null = null;
       if (tool.connection === 'member') {
         const [connection] = caller.person
@@ -766,7 +787,7 @@ export class AgentSessions {
           connectionId,
           functionId: tool.functionId,
           input: call.input,
-          dedupeKey: `agent:${binding.turnId}:${call.toolCallId}`,
+          dedupeKey,
           // A task's tool jobs keep its parent's chain, so it still stops at
           // 8 hops (§7.2); a chat's start one.
           ...(await toolCause(tx, binding)),

@@ -9,6 +9,7 @@ import {
 } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { calendarOwnerTool } from '../extensions/tools.js';
 import { builtInNames, compileFilter } from '../records/query.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
@@ -217,7 +218,12 @@ export function checkManifest(
     if (!tool) problem('uses.tools', 'no_tool', `no installed extension offers the tool "${name}"`);
     else if (tool.status === 'conflict')
       problem('uses.tools', 'no_tool', `two installed extensions offer "${name}"`);
-    else if (tool.connection === 'member' && when.kind !== 'manual' && when.kind !== 'enrollment')
+    else if (
+      tool.connection === 'member' &&
+      !calendarOwnerTool(tool) &&
+      when.kind !== 'manual' &&
+      when.kind !== 'enrollment'
+    )
       problem(
         'uses.tools',
         'member_account',

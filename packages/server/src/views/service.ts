@@ -750,6 +750,9 @@ export async function createViewInTransaction(
 ): Promise<SavedView> {
   const schema = await getSchema(tx, caller.workspaceId);
   const object = requireObject(schema, objectName);
+  if (object.state.class === 'calendar') {
+    throw new AppError(422, 'invalid_view', 'use the Calendar page for calendar entries');
+  }
   const config = nextConfig(tx, object, {}, input.kind, input);
   requireKindField(input.kind, config);
   await checkRelationGroups(tx, schema, object, config, true);

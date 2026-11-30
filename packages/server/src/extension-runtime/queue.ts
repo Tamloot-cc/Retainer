@@ -10,7 +10,7 @@ import {
   RELEASE_INCIDENT_PATTERN,
   SYSTEM_LIFECYCLE_FUNCTION_ID,
 } from '@retainer/extension';
-import { sourceScanSchema } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID, sourceScanSchema } from '@retainer/shared';
 import { z } from 'zod';
 import {
   createTask,
@@ -56,6 +56,7 @@ export type Lease = {
 };
 export type Enqueue = { functionId: string; input: unknown; dedupeKey: string };
 export type ClaimedJob = Lease & {
+  toolKey?: string;
   connectionId?: string | null;
   connectionGeneration?: number | null;
   registrationName?: string;
@@ -176,6 +177,7 @@ export function validateInput(schema: InputSchema, value: unknown, depth = 0): v
   const fail: () => never = () => {
     throw new AppError(422, 'invalid_input', 'function input does not match its reviewed schema');
   };
+  if (value === null && schema.nullable) return;
   switch (schema.type) {
     case 'null':
       if (value !== null) fail();
@@ -1083,7 +1085,22 @@ export class ExtensionQueue {
       };
       const callerRun = caller.caller_run_id;
       let callerCanUseMemberTool = true;
-      if (candidate.trigger_kind === 'tool' && callerRun) {
+      const [calendarTool] =
+        candidate.trigger_kind === 'tool' && candidate.connection_id
+          ? await tx`select 1 from extension_installations where id=${candidate.installation_id}
+          and registration_id=${GOOGLE_CALENDAR_REGISTRATION_ID}`
+          : [];
+      if (calendarTool) {
+        const member = caller.caller_user_id;
+        callerCanUseMemberTool =
+          !!member && (await enrollmentStarterIsMember(tx, workspace, member));
+        if (callerCanUseMemberTool && member) {
+          const [permission] =
+            await tx`select 1 from retainer_agent_access(${member}::uuid,${workspace}::uuid,null)
+            where role in ('admin','editor')`;
+          callerCanUseMemberTool = !!permission;
+        }
+      } else if (candidate.trigger_kind === 'tool' && callerRun) {
         const [enrollmentRun] = await tx`select id from routine_runs where id=${callerRun}
           and enrollment_id is not null for share`;
         if (enrollmentRun && caller.caller_user_id)
@@ -1143,6 +1160,22 @@ export class ExtensionQueue {
         return null;
       }
       if (!runnable(installation, job.trigger_kind, partial)) return null;
+      if (calendarTool) {
+        const [connection] = await tx`
+          select 1 from extension_connections c where c.id=${job.connection_id}
+            and c.owner_id=${caller.caller_user_id ?? null} and c.state='active'
+            and (${callerRun ?? null}::uuid is null or exists (
+              select 1 from routine_runs r join routine_versions v on v.id=r.version_id
+              where r.id=${callerRun ?? null} and v.account_owner->>'id'=c.owner_id
+                and v.account_owner->>'sourceAccountId'=c.source_account_id::text))`;
+        if (!callerCanUseMemberTool || !connection) {
+          await tx`update extension_jobs set status='cancelled',code='account_owner_unavailable',
+            lease_owner=null,lease_until=null,run_until=null where id=${id}`;
+          await tx`update extension_attempts set status='cancelled',code='account_owner_unavailable',finished_at=now()
+            where job_id=${id} and finished_at is null`;
+          return null;
+        }
+      }
       // A routine's tool call repeats its caller's checks when it starts
       // (routines spec §8): the run still running and not expired, and a
       // run's routine active.
@@ -1281,6 +1314,7 @@ export class ExtensionQueue {
         workspaceId: workspace,
         installationId: installation.id,
         jobId: id,
+        ...(calendarTool ? { toolKey: job.dedupe_key } : {}),
         owner,
         fence: String(claimed.fence),
         triggerKind: claimed.trigger_kind,
@@ -1370,6 +1404,15 @@ export class ExtensionQueue {
           const [verified] =
             await tx`select 1 from source_bindings where installation_id=${installation.id} and connection_id=${job.connection_id} and generation=${installation.generation}`;
           if (!verified) {
+            await tx`update extension_jobs set status='failed',code='source_verification_required' where id=${job.id}`;
+            await failInstallation(tx, installation, job, 'source_verification_required');
+            return false;
+          }
+        }
+        if (this.manifest(installation).calendar?.qualify === 'participants') {
+          const [calendar] =
+            await tx`select 1 from calendars where connection_id=${job.connection_id} and state<>'disconnected'`;
+          if (!calendar) {
             await tx`update extension_jobs set status='failed',code='source_verification_required' where id=${job.id}`;
             await failInstallation(tx, installation, job, 'source_verification_required');
             return false;
@@ -1790,6 +1833,19 @@ export class ExtensionQueue {
     });
   }
 
+  private scheduleCron(installation: Installation, cron: string) {
+    if (
+      installation.registration_id !== GOOGLE_CALENDAR_REGISTRATION_ID ||
+      !installation.connection_id ||
+      cron !== '*/5 * * * *'
+    )
+      return cron;
+    // Spread the primary-calendar poll across five minute slots instead of
+    // sending a burst for every connected account on the same minute.
+    const offset = Number.parseInt(installation.connection_id.slice(-2), 16) % 5;
+    return `${Array.from({ length: 12 }, (_, minute) => minute * 5 + offset).join(',')} * * * *`;
+  }
+
   async scheduleTick(workspace: string, installationId: string) {
     return inWorkspace(this.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
@@ -1817,7 +1873,7 @@ export class ExtensionQueue {
         for (const fn of manifest.functions) {
           if (fn.trigger.kind !== 'schedule') continue;
           await tx`insert into extension_schedules(workspace_id,installation_id,connection_id,function_id,next_due_at)
-            values(${workspace},${installationId},${scope.connection_id ?? null},${fn.universalId},${nextOccurrence(fn.trigger.cron, scope.activated_at ?? clock.now)})
+            values(${workspace},${installationId},${scope.connection_id ?? null},${fn.universalId},${nextOccurrence(this.scheduleCron(scope, fn.trigger.cron), scope.activated_at ?? clock.now)})
             on conflict(workspace_id,installation_id,connection_id,function_id) do nothing`;
         }
         if (!manifest.functions.some((f) => f.trigger.kind === 'schedule'))
@@ -1843,7 +1899,7 @@ export class ExtensionQueue {
             [],
             'schedule',
           );
-          await tx`update extension_schedules set last_occurrence=${row.next_due_at},next_due_at=${nextOccurrence(fn.trigger.cron, clock.now)}
+          await tx`update extension_schedules set last_occurrence=${row.next_due_at},next_due_at=${nextOccurrence(this.scheduleCron(scope, fn.trigger.cron), clock.now)}
             where installation_id=${installationId} and connection_id is not distinct from ${scope.connection_id ?? null}::uuid and function_id=${row.function_id}`;
           scheduled++;
         }

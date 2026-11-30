@@ -90,9 +90,9 @@ describe('the sidebar', () => {
     expect(
       within(screen.getByRole('navigation', { name: 'Main navigation' }))
         .getAllByRole('link')
-        .slice(0, 2)
+        .slice(0, 3)
         .map((link) => link.textContent),
-    ).toEqual(['Home', 'Review inbox']);
+    ).toEqual(['Home', 'Calendar', 'Review inbox']);
     expect(screen.getByRole('button', { name: 'Account: Dana Levi' })).toBeTruthy();
   });
 

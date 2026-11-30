@@ -418,6 +418,13 @@ function Sidebar({
           exact
           onNavigate={onNavigate}
         />
+        <NavLink
+          to="/calendar"
+          icon={CalendarDays}
+          label="Calendar"
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+        />
         {agentAvailable ? (
           <>
             <NavLink
@@ -706,6 +713,7 @@ function NavLink({
 }: {
   to:
     | '/'
+    | '/calendar'
     | '/review'
     | '/o/$object'
     | '/schema'

@@ -7,6 +7,7 @@ import type {
   ProfileContextPack,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { recordCalendar } from '../calendars/attachments.js';
 import type { Tx } from '../db/tx.js';
 import {
   countEventHistory,
@@ -61,11 +62,12 @@ export async function contextPack(
   const rows = Math.floor(budgetChars / MIN_ITEM_CHARS) + 1;
   // Resolves merged IDs and refuses deleted records, like get_record.
   const record = await getRecord(tx, workspaceId, schema, recordId);
-  const [fields, linked, facts, events] = await Promise.all([
+  const [fields, linked, facts, events, upcoming] = await Promise.all([
     currentFields(tx, workspaceId, schema, record.id, record.fields),
     linkedRecordPage(tx, { workspaceId, schema, recordId: record.id }, { limit: rows }),
     currentFacts(tx, workspaceId, schema, record.id, rows),
     recentEvents(tx, workspaceId, schema, record.id, rows),
+    recordCalendar(tx, schema, workspaceId, record.id, { limit: 5, period: 'upcoming' }),
   ]);
 
   // The record's values are always included. The sections get what is left
@@ -83,6 +85,13 @@ export async function contextPack(
     omitted: { linkedRecords: linkedTotal, facts: facts.total, recentEvents: events.total },
     tokenEstimate: input.tokenBudget,
   };
+  for (let count = upcoming.items.length; count > 0; count--) {
+    const entries = upcoming.items.slice(0, count);
+    if (jsonLength({ ...frame, upcoming: entries }) <= budgetChars) {
+      frame.upcoming = entries;
+      break;
+    }
+  }
   const { included } = fitSections(
     { linkedRecords: linked.items, facts: facts.items, recentEvents: events.items },
     Math.max(0, budgetChars - jsonLength(frame)),
@@ -91,6 +100,7 @@ export async function contextPack(
 
   const pack: ContextPack = {
     record: head,
+    ...(frame.upcoming ? { upcoming: frame.upcoming } : {}),
     ...included,
     linkedRecords: groupLinkedRecords(included.linkedRecords, linked.totals),
     omitted: {

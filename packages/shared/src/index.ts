@@ -1,6 +1,7 @@
 export * from './actor.js';
 export * from './agent-tasks.js';
 export * from './api.js';
+export * from './calendars.js';
 export * from './changes.js';
 export * from './dashboards/data.js';
 export * from './dashboards/index.js';

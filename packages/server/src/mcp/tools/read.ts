@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { isProfileAlias, PROFILE_ALIASES } from '@retainer/shared';
+import { calendarQuerySchema, isProfileAlias, PROFILE_ALIASES } from '@retainer/shared';
 import { z } from 'zod';
+import { queryCalendar } from '../../calendars/read.js';
 import type { Caller } from '../../caller.js';
 import { listComments, readRecordWithComments } from '../../comments/service.js';
 import { checkDashboard } from '../../dashboards/service.js';
@@ -113,6 +114,18 @@ const getTimelineInput = z.strictObject({
 });
 
 export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): void {
+  server.registerTool(
+    'get_calendar',
+    {
+      title: 'Get calendar availability',
+      description:
+        'Reads busy intervals and visible meetings for selected members or resource calendars, or for your own calendar by default. A time can be considered free only when availability coverage is complete for every requested schedule.',
+      inputSchema: calendarQuerySchema,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    (input) => run(caller, 'read', () => queryCalendar(sql, caller, input)),
+  );
+
   server.registerTool(
     'query_records',
     {

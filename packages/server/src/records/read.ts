@@ -2,7 +2,7 @@ import { type Actor, isCollectionRelation, type PresentedRecord } from '@retaine
 import { preciseTimestamp } from '../db/timestamps.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
-import { eventDetails } from '../memory/event-links.js';
+import { eventDetails, loadLinks, presentLinks } from '../memory/event-links.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { resolveRecordId } from './write.js';
 
@@ -106,6 +106,18 @@ export async function presentRecords(
     record[inverse.name] = list;
   }
 
+  const calendars = new Map<string, NonNullable<PresentedRecord['calendar']>>();
+  for (const row of rows) {
+    if (schema.objectsById.get(row.object_type_id)?.state.class !== 'calendar') continue;
+    const [managed] = await tx`select 1 from calendar_meetings where record_id=${row.id}`;
+    const { participants, about } = await presentLinks(
+      tx,
+      row.workspace_id,
+      schema,
+      await loadLinks(tx, row.workspace_id, row.id),
+    );
+    calendars.set(row.id, { participants, about, managed: !!managed });
+  }
   return rows.map((row) => {
     const object = schema.objectsById.get(row.object_type_id);
     const fields: Record<string, unknown> = {};
@@ -128,6 +140,7 @@ export async function presentRecords(
       createdBy: row.created_by,
       updatedBy: row.updated_by,
       ...(event ? { event } : {}),
+      ...(calendars.has(row.id) ? { calendar: calendars.get(row.id) } : {}),
     };
   });
 }

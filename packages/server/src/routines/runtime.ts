@@ -20,7 +20,12 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
-import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
+import {
+  calendarOwnerTool,
+  installedTools,
+  sameContract,
+  toolContract,
+} from '../extensions/tools.js';
 import type { Files } from '../files/service.js';
 import { requestHash } from '../idempotency.js';
 import { lockSource, logEvent, logEventInputSchema } from '../memory/events.js';
@@ -52,6 +57,7 @@ import {
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
+import { type CalendarOwner, calendarOwnerConnection } from './calendar-owner.js';
 import { capabilities, type RoutineConfig } from './capabilities.js';
 import {
   countEnrollmentTool,
@@ -95,6 +101,7 @@ type RunState = {
   /** When this attempt ends: when the runner stops it, or the run's expiry if sooner. */
   deadline: Date | null;
   tool_contracts: Record<string, ToolContract> | null;
+  account_owner: CalendarOwner | null;
   attempt: number;
   cause: string[];
   cause_depth: number;
@@ -205,7 +212,7 @@ export class RoutineRuntime {
       select r.id,r.routine_id,r.enrollment_id,r.version_id,r.source_id,r.mode,r.trigger_kind,r.enrollment_ended,r.enrollment_wake,r.record_id,r.run_at,r.started_at,r.expires_at,
         ${runDeadline(tx)} as deadline,
         r.attempt,r.cause,r.cause_depth,r.initiator_user_id,r.initiated_by,r.model_calls,r.input,
-        s.manifest,s.code,v.types_fingerprint,v.tool_contracts
+        s.manifest,s.code,v.types_fingerprint,v.tool_contracts,v.account_owner
       from routine_runs r left join routine_sources s on s.id=r.source_id
       left join routine_versions v on v.id=r.version_id
       where r.id=${runId} ${lock ? tx`for update of r` : tx``}`;
@@ -479,7 +486,10 @@ export class RoutineRuntime {
       )
         await this.recordRefusal(caller, request, error.code).catch(() => {});
       // A changed tool pauses the routine (§5.3), in a transaction of its own.
-      if (error instanceof AppError && error.code === 'tool_changed') {
+      if (
+        error instanceof AppError &&
+        ['tool_changed', 'account_owner_unavailable'].includes(error.code)
+      ) {
         const { runId, fence } = this.binding(caller);
         await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
           const [row] = await tx<
@@ -488,13 +498,7 @@ export class RoutineRuntime {
             select routine_id,version_id,mode from routine_runs
             where id=${runId} and fence=${fence}::bigint and status='running'`;
           if (row?.routine_id && row.mode === 'run')
-            await pauseRoutine(
-              tx,
-              row.routine_id,
-              'needs_attention',
-              'tool_changed',
-              row.version_id,
-            );
+            await pauseRoutine(tx, row.routine_id, 'needs_attention', error.code, row.version_id);
         }).catch(() => {});
       }
       // The refusal rolls its transaction back; the run ends in one of its own.
@@ -781,7 +785,27 @@ export class RoutineRuntime {
       return { state: 'reported', stop: true };
     }
     let connectionId: string | null = null;
-    if (tool.connection === 'member') {
+    let toolMember: string | null = null;
+    if (calendarOwnerTool(tool)) {
+      const owner = run.account_owner;
+      const connection =
+        owner &&
+        (await calendarOwnerConnection(
+          tx,
+          caller.workspaceId,
+          tool.installationId,
+          owner.id,
+          owner.sourceAccountId,
+        ));
+      if (!owner || !connection)
+        throw new AppError(
+          409,
+          'account_owner_unavailable',
+          'the routine’s Google Calendar account is disconnected or changed',
+        );
+      connectionId = connection.id;
+      toolMember = owner.id;
+    } else if (tool.connection === 'member') {
       // A manual routine uses the account of the person who runs or tests it.
       const owner = run.initiator_user_id;
       const memberTest =
@@ -803,6 +827,7 @@ export class RoutineRuntime {
       if (!connection)
         throw new AppError(409, 'tool_not_connected', 'connect your account to use this tool');
       connectionId = connection.id;
+      toolMember = owner;
     } else if (tool.status !== 'ready')
       throw new AppError(409, 'tool_not_connected', `the tool "${name}" is not connected`);
     await this.useRecord(tx, caller.workspaceId, run);
@@ -820,7 +845,7 @@ export class RoutineRuntime {
       depth: run.cause_depth + 1,
       expiresAt,
       callerRunId: run.id,
-      callerUserId: connectionId ? run.initiator_user_id : null,
+      callerUserId: toolMember,
     });
     await this.record(tx, caller.workspaceId, run.id, request, hash, {
       state: 'started',

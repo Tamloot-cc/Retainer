@@ -336,7 +336,7 @@ export type ObjectChange = {
   /** The object's API name, for its icon. */
   object: string;
   label: string;
-  objectClass: 'entity' | 'event';
+  objectClass: 'entity' | 'event' | 'calendar';
   kind: ChangeKind;
   /** Set when the change gives the object a new singular label. */
   rename?: { from: string; to: string };

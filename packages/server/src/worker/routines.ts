@@ -13,7 +13,12 @@ import { maintainAgents } from '../agent-sessions/maintenance.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
-import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
+import {
+  calendarOwnerTool,
+  installedTools,
+  sameContract,
+  toolContract,
+} from '../extensions/tools.js';
 import { matchingRecords } from '../records/query.js';
 import { getRecord } from '../records/read.js';
 import { resolveRecordId } from '../records/write.js';
@@ -24,6 +29,7 @@ import {
   lockEnrollmentRun,
   settleEnrollmentRun,
 } from '../routine-runtime/enrollments.js';
+import { type CalendarOwner, calendarOwnerConnection } from '../routines/calendar-owner.js';
 import type { RoutineConfig } from '../routines/capabilities.js';
 import { dispatchEnrollments } from '../routines/enrollments.js';
 import { manifestResolves, mapFilter, objectFor } from '../routines/manifest.js';
@@ -73,6 +79,7 @@ type ClaimRow = {
   routine_status: string | null;
   active_version_id: string | null;
   tool_contracts: Record<string, ToolContract> | null;
+  account_owner: CalendarOwner | null;
 };
 
 /**
@@ -158,7 +165,7 @@ export class RoutineExecutor {
       const [run] = await tx<ClaimRow[]>`
         select r.id,r.routine_id,r.version_id,r.mode,r.status,r.record_id,r.attempt,r.expires_at,r.enrollment_id,r.enrollment_ended,
           r.input ? 'triggerRecord' as has_trigger_record,coalesce(r.expires_at<=clock_timestamp(),false) as expired,s.manifest,rt.status as routine_status,
-          rt.active_version_id,v.tool_contracts
+          rt.active_version_id,v.tool_contracts,v.account_owner
         from routine_runs r left join routine_sources s on s.id=r.source_id
         left join routines rt on rt.id=r.routine_id left join routine_versions v on v.id=r.version_id
         where r.id=${id} and ((r.status='queued' and r.available_at<=clock_timestamp())
@@ -217,23 +224,42 @@ export class RoutineExecutor {
           const tool = installed.find((t) => t.name === name && t.status !== 'conflict');
           return !sameContract(run.tool_contracts?.[name], tool ? toolContract(tool) : undefined);
         });
-        if (changed) {
+        const ownerTool = installed.find(
+          (tool) => (run.manifest?.uses.tools ?? []).includes(tool.name) && calendarOwnerTool(tool),
+        );
+        const owner = run.account_owner;
+        const connected =
+          ownerTool && owner
+            ? await calendarOwnerConnection(
+                tx,
+                workspace,
+                ownerTool.installationId,
+                owner.id,
+                owner.sourceAccountId,
+              )
+            : undefined;
+        const pauseReason = changed
+          ? 'tool_changed'
+          : ownerTool && !connected
+            ? 'account_owner_unavailable'
+            : null;
+        if (pauseReason) {
           const paused = await pauseRoutine(
             tx,
             run.routine_id,
             'needs_attention',
-            'tool_changed',
+            pauseReason,
             run.version_id,
           );
           if (run.enrollment_id) {
-            if (!paused) await this.end(tx, id, 'stopped', 'tool_changed');
+            if (!paused) await this.end(tx, id, 'stopped', pauseReason);
             return null;
           }
           if (!paused || run.attempt > 0) {
-            await this.end(tx, id, 'stopped', 'tool_changed');
+            await this.end(tx, id, 'stopped', pauseReason);
             return null;
           }
-          await tx`update routine_runs set status='held',code='tool_changed',
+          await tx`update routine_runs set status='held',code=${pauseReason},
             lease_owner=null,lease_until=null where id=${id}`;
           return null;
         }

@@ -141,7 +141,7 @@ describe('upgrading workspaces to the internal definitions', () => {
     expect(read.body.event.about).toEqual([a.body.id]);
   });
 
-  it('adds hidden types to an older workspace without changing its visible schema', async () => {
+  it('adds system types to an older workspace without changing its user-defined schema', async () => {
     const { workspaceId, key } = await legacyWorkspace('legacy');
     const before = await logCall(key);
     expect(before.status).toBe(404);
@@ -161,7 +161,9 @@ describe('upgrading workspaces to the internal definitions', () => {
       isProtected: boolean;
     }[];
     expect(objects.filter((o) => o.class === 'event')).toEqual([]);
-    expect(objects.filter((o) => o.isProtected)).toEqual([]);
+    expect(objects.filter((o) => o.isProtected)).toMatchObject([
+      { nameSingular: 'calendarEntry', class: 'calendar', isProtected: true },
+    ]);
 
     const person = await api.request('/v1/objects/person/records', {
       key,

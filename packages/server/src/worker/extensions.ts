@@ -4,6 +4,7 @@ import {
   executionResultSchema,
   type Invocation,
 } from '@retainer/extension';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { z } from 'zod';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
@@ -193,6 +194,9 @@ export class ExtensionExecutor {
         JSON.stringify({
           protocolVersion: 1,
           runId: job.jobId,
+          ...(job.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID && job.toolKey
+            ? { toolKey: job.toolKey }
+            : {}),
           attempt: job.attempt,
           installationId: job.installationId,
           releaseDigest: job.releaseDigest,

@@ -1,7 +1,7 @@
 # Google Calendar extension
 
-Status: proposal, 2026-11-30. Not implemented. The first provider of the
-core [calendar](calendar.md). Extends [extensions.md](extensions.md).
+Status: implemented on the Calendars branch. The first provider of the
+core [calendar](calendars.md). Extends [extensions.md](extensions.md).
 Connects through the OAuth member connections built for Tamloot
 ([extensions-tamloot-connect.md](extensions-tamloot-connect.md) §4), and
 uses [extension tools](extensions-tools.md) to schedule meetings from the
@@ -26,7 +26,7 @@ from its creator's calendar. There is no form to fill in.
 
 Core owns the calendar: entries, joining one meeting across members'
 calendars, busy times, the Calendar page and how entries are read
-([calendar.md](calendar.md)). The extension creates no objects. This spec
+([calendars.md](calendars.md)). The extension creates no objects. This spec
 covers what is Google's: connecting, syncing, and the tools that write to
 Google.
 
@@ -53,7 +53,7 @@ The operator registers Calendar's client in `RETAINER_EXTENSION_OAUTH_CLIENTS`
 
 ```json
 {
-  "<calendar registration id>": {
+  "9a57bcb7-ca01-49ba-89b2-0f5971133200": {
     "clientId": "<google client id>",
     "clientSecret": "<google client secret>",
     "authorizationEndpoint": "https://accounts.google.com/o/oauth2/v2/auth",
@@ -99,12 +99,12 @@ exchanges it, using `GET …/runtime/oauth-client`. Then `connect`:
 1. Reads `sub` and `email` from the ID token in the token response. It came
    straight from Google's token endpoint over TLS, so the bundle does not
    check its signature (OpenID Connect Core §3.1.3.7).
-2. Binds the source account through `/source/verify`, with `sub` as the
+2. Binds the source account through `/calendar/member`, with `sub` as the
    stable provider account ID. The email is a display label only. A
    reconnect with a different `sub` is refused with `account_mismatch`;
    connecting another Google account takes a disconnect and a new
    connection (extensions.md §10). Verifying creates the member's calendar
-   in core (calendar.md §3.3), named after the email, with the time zone
+   in core (calendars.md §3.3), named after the email, with the time zone
    Google reports for it and a 5-minute sync interval.
 3. Stores the tokens in the `oauthTokens` connection secret, and queues the
    first full sync (§6.1).
@@ -127,7 +127,7 @@ events and your other events, only the times you are busy are shared."
   connect §3).
 - Disconnect fences runs and deletes the tokens, as for every member
   connection. Core freezes the member's copies and deletes their busy
-  blocks (calendar.md §5.4). Disconnect does not call Google's revoke
+  blocks (calendars.md §5.4). Disconnect does not call Google's revoke
   endpoint. Revoking a refresh token ends the member's whole grant to our
   client, which would also break their Calendar connection in other
   workspaces. The manifest's `revokeUrl` is
@@ -137,7 +137,7 @@ events and your other events, only the times you are busy are shared."
 ## 4. What is sent
 
 The bundle sends core a copy of each event on the member's primary
-calendar in the window, and core decides what it becomes (calendar.md §5.3).
+calendar in the window, and core decides what it becomes (calendars.md §5.3).
 
 - **A window.** Events that overlap the last **Days of calendar
   history** (an installation setting, default 90, 0 for none) and the next
@@ -172,12 +172,12 @@ entry at the next daily reconciliation (§6.2), within 24 hours.
 ## 5. Into the core calendar
 
 The release declares `calendar: { qualify: 'participants' }`
-(calendar.md §5.1). A meeting becomes an entry when a guest or its
+(calendars.md §5.1). A meeting becomes an entry when a guest or its
 organizer matches a record by email, as event participants do; anything
 else is a busy block. The extension declares no bindings and creates no
 objects, and it writes no other records.
 
-Entries from Google are managed (calendar.md §5.2): `source` is
+Entries from Google are managed (calendars.md §5.2): `source` is
 `google-calendar`, and nobody edits their time, status or guests in
 Retainer. A person asks the agent, which changes the meeting in Google
 (§7.2), and the next copy updates the entry.
@@ -194,7 +194,7 @@ A `schedule` function per connection lists the primary calendar with
 settings Twenty uses. Each page goes to `POST /v1/calendar/copies` as one
 batch of at most 50 copies. The sync token is saved only after the last
 page is accepted, and then the bundle reports the calendar synced
-(calendar.md §5.5). Use the Calendar ordering token for the observation
+(calendars.md §5.5). Use the Calendar ordering token for the observation
 across all pages and retries. The bundle drops live events outside the
 window. Send applicable removals by item ID even if Google omits dates or
 other fields. An organizer cancellation is sent as `cancel` when the
@@ -210,7 +210,7 @@ successful reconciliation report the actual covered window to core.
 ### 6.2 Reconciliation, daily
 
 A second `schedule` function rescans the whole window as a core scan
-(calendar.md §5.6). It catches three things the sync token misses:
+(calendars.md §5.6). It catches three things the sync token misses:
 
 - Occurrences of a recurring meeting that have just come inside the future
   bound. They have not changed, so incremental sync never reports them.
@@ -228,7 +228,7 @@ A second `schedule` function rescans the whole window as a core scan
   connections.
 - The Connections tab shows the last complete sync and any failure, as for
   Gmail and Granola. Core marks the calendar stale once a sync is 45
-  minutes overdue (calendar.md §5.5), and the Calendar page and
+  minutes overdue (calendars.md §5.5), and the Calendar page and
   `get_calendar` say so.
 - Push notifications (`events.watch`) are deferred. Polling every 5 minutes
   with a sync token is cheap and works on private self-hosted servers.
@@ -239,7 +239,7 @@ Calendar publishes three `member` tools ([extensions-tools.md](extensions-tools.
 §2). Each runs with one member's own connection and acts as them in Google:
 the person chatting, or a routine's account owner (§8). To find a free time,
 the agent reads core's calendar with `get_calendar`, which sees every
-member's busy time (calendar.md §6), not a Google tool. If coverage is
+member's busy time (calendars.md §6), not a Google tool. If coverage is
 unknown, the agent can schedule at a time explicitly chosen by the person,
 but it cannot claim that the time is free.
 
@@ -369,7 +369,7 @@ tools (routines.md §5.1), so a test never emails anyone.
 
 ## 9. Platform changes
 
-Besides the core calendar ([calendar.md](calendar.md) §10):
+Besides the core calendar ([calendars.md](calendars.md) §10):
 
 1. **Fixed authorize parameters.** `authorizationParams` in an OAuth client's
    operator configuration: string pairs added to the authorize address. The
@@ -391,7 +391,7 @@ Besides the core calendar ([calendar.md](calendar.md) §10):
 ## 10. Delivery
 
 Calendar ships in PRs 1 and 3 of the core calendar's delivery
-(calendar.md §10):
+(calendars.md §10):
 
 | PR | Contains |
 | --- | --- |
@@ -428,7 +428,7 @@ section. Without it, Calendar is listed as unavailable on that server.
 Unit and integration tests against real Postgres, with a local fake of
 Google's OAuth and Calendar endpoints, as the accounts tests do. The core
 rules (one entry per meeting, busy blocks, managed entries) are tested in
-calendar.md; these test Google's side.
+calendars.md; these test Google's side.
 
 - **Connect.** A member connects and gets a member calendar in core. A
   grant without `calendar.events` fails with `calendar_scope_missing`. A

@@ -150,3 +150,10 @@ export async function tryLockConsolidator(tx: Tx, workspaceId: string): Promise<
 export function jsonValue(value: unknown): JSONValue {
   return value as JSONValue;
 }
+
+/** Serializes observations and connection lifecycle changes for a meeting. */
+export async function lockCalendarMeetings(tx: Tx, workspace: string, keys: readonly string[]) {
+  for (const key of [...new Set(keys)].sort()) {
+    await tx`select pg_advisory_xact_lock(21059::int, hashtext(${`${workspace}:${key}`}))`;
+  }
+}
