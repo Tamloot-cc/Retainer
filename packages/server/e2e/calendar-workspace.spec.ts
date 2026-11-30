@@ -19,10 +19,13 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
 }) => {
   const me = { email: 'anna-calendar@example.test', name: 'Anna Calendar' };
   const teammate = { email: 'eli-calendar@example.test', name: 'Eli Calendar' };
+  const mayaProfile = { email: 'maya-calendar@example.test', name: 'Maya Calendar' };
+  const samProfile = { email: 'sam-calendar@example.test', name: 'Sam Calendar' };
+  const teammates = [teammate, mayaProfile, samProfile];
   const other = await browser.newContext();
   try {
     await accounts.signIn(context, me);
-    await accounts.signIn(other, teammate);
+    for (const profile of teammates) await accounts.signIn(other, profile);
   } finally {
     await other.close();
   }
@@ -38,16 +41,23 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     organization: organization.id,
     template: 'starter',
   });
-  await setOrganizationMember(sql, {
-    organization: organization.id,
-    email: teammate.email,
-    role: 'member',
-  });
-  const guest = await setWorkspaceMember(sql, {
-    workspace: workspace.id,
-    email: teammate.email,
-    role: 'editor',
-  });
+  const guests = [];
+  for (const profile of teammates) {
+    await setOrganizationMember(sql, {
+      organization: organization.id,
+      email: profile.email,
+      role: 'member',
+    });
+    guests.push(
+      await setWorkspaceMember(sql, {
+        workspace: workspace.id,
+        email: profile.email,
+        role: 'editor',
+      }),
+    );
+  }
+  const [guest, maya, sam] = guests;
+  if (!guest || !maya || !sam) throw new Error('Expected three teammates');
   const actor = { id: owner.userId, type: 'user' as const, name: me.name };
   const installation = randomUUID();
   await sql`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
@@ -61,9 +71,23 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   const today = new Date();
   const coveredFrom = new Date(+today - 45 * 86400_000);
   const coveredTo = new Date(+today + 45 * 86400_000);
+  const nextMonday = new Date();
+  nextMonday.setUTCHours(0, 0, 0, 0);
+  nextMonday.setUTCDate(nextMonday.getUTCDate() + 7 - ((nextMonday.getUTCDay() + 6) % 7));
+  const teammateZone = 'Asia/Jerusalem';
+  const seed = { hour: 14, stale: false, busyDay: false, allDay: false };
   for (const item of [
-    { member: owner.userId, profile: me, title: 'Customer kickoff', hour: 14, stale: false },
-    { member: guest.userId, profile: teammate, title: 'Partner review', hour: 16, stale: true },
+    { ...seed, member: owner.userId, profile: me, title: 'Customer kickoff', allDay: true },
+    {
+      ...seed,
+      member: guest.userId,
+      profile: teammate,
+      title: 'Partner review',
+      hour: 16,
+      stale: true,
+    },
+    { ...seed, member: maya.userId, profile: mayaProfile, title: 'Team handoff', busyDay: true },
+    { ...seed, member: sam.userId, profile: samProfile, title: 'Pipeline review', busyDay: true },
   ]) {
     const account = randomUUID();
     const connection = randomUUID();
@@ -75,7 +99,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
         ${item.member},'active',${account})`;
     await sql`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,
       connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
-      values (${calendar},${workspace.id},'member',${item.member},${item.profile.email},${item.profile.name},'UTC',${installation},
+      values (${calendar},${workspace.id},'member',${item.member},${item.profile.email},${item.profile.name},${item.stale ? teammateZone : 'UTC'},${installation},
         ${connection},${account},300,${new Date(+today - (item.stale ? 60 * 60_000 : 0))},
         ${coveredFrom},${coveredTo},'active')`;
     const entry = await createRecord(
@@ -90,7 +114,27 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     );
     await sql`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
       values (${workspace.id},${calendar},${entry.id})`;
-    if (!item.stale) {
+    if (item.busyDay) {
+      await Promise.all(
+        Array.from({ length: 12 }, async (_, offset) => {
+          const from = new Date(Date.parse(hours(9)) + offset * 1_800_000);
+          const to = new Date(+from + 45 * 60_000);
+          const seeded = await createRecord(
+            sql,
+            { workspaceId: workspace.id, actor, scopes: ['admin'] },
+            'calendarEntry',
+            {
+              title: `${item.profile.name} meeting ${offset + 1}`,
+              startsAt: from.toISOString(),
+              endsAt: to.toISOString(),
+            },
+          );
+          await sql`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
+            values (${workspace.id},${calendar},${seeded.id})`;
+        }),
+      );
+    }
+    if (item.allDay) {
       for (const title of ['Quarterly planning', 'Office day']) {
         const allDay = await createRecord(
           sql,
@@ -109,19 +153,74 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await expect(page.getByText('Busy', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Quarterly planning, All day/ })).toBeVisible();
   const midnightLabels = page.getByText('12 AM', { exact: true });
-  await expect(midnightLabels).toHaveCount(7);
-  const rows = await midnightLabels.evaluateAll((labels) =>
-    labels.map((label) => label.getBoundingClientRect().top),
-  );
-  expect(new Set(rows).size).toBe(1);
+  await expect(midnightLabels).toHaveCount(1);
+  const grid = page.getByRole('region', { name: /–/ });
+  expect(await grid.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: /Customer kickoff/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Partner review/ })).toHaveCount(0);
+  for (const member of [maya, sam]) {
+    await page.getByLabel('Add teammate calendar').selectOption(member.userId);
+  }
+  const isNextTeamWeek = (request: import('@playwright/test').Request) => {
+    if (!request.url().endsWith('/v1/calendar/query')) return false;
+    const body = request.postDataJSON() as { from: string; members?: string[] };
+    return (
+      body.from === nextMonday.toISOString() &&
+      [guest, maya, sam].every((member) => body.members?.includes(member.userId))
+    );
+  };
+  const nextWeek = page.waitForResponse((response) => isNextTeamWeek(response.request()));
   await page.getByLabel('Add teammate calendar').selectOption(guest.userId);
   await expect(page.getByRole('button', { name: /Partner review/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Team handoff/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Pipeline review/ })).toBeVisible();
   await expect(page.getByText(/Calendar needs to sync/)).toBeVisible();
-  await page.getByRole('button', { name: /Customer kickoff/ }).click();
+  await expect(page.getByText(/Availability incomplete for Eli Calendar/)).toBeVisible();
+  const kickoff = page.getByRole('button', { name: /Customer kickoff/ });
+  await kickoff.focus();
+  const scrollTop = await grid.evaluate((element) => element.scrollTop);
+  await kickoff.press('Enter');
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'Customer kickoff' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Edit Title', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(kickoff).toBeFocused();
+  expect(await grid.evaluate((element) => element.scrollTop)).toBe(scrollTop);
+  const prefetched = await nextWeek;
+  expect(prefetched.ok()).toBe(true);
+  await prefetched.finished();
+  let repeatRequests = 0;
+  page.on('request', (request) => {
+    if (isNextTeamWeek(request)) repeatRequests += 1;
+  });
+  await page.getByRole('button', { name: 'Next week' }).click();
+  await expect(kickoff).toHaveCount(0);
+  await expect(grid).toBeVisible();
+  expect(repeatRequests).toBe(0);
+  await page.getByRole('button', { name: 'Previous week' }).click();
+  await expect(kickoff).toBeVisible();
+
+  await page.getByRole('button', { name: 'agenda', exact: true }).click();
+  const agenda = page.getByRole('region', { name: 'Agenda' });
+  await expect(agenda.getByRole('button', { name: /Customer kickoff/ })).toBeVisible();
+  await expect(agenda.getByText('Busy', { exact: true })).toHaveCount(1);
+  await expect(agenda.getByText('Anna Calendar', { exact: true }).first()).toBeVisible();
+  const zone = page.getByLabel('Calendar time zone');
+  const partner = agenda.getByRole('button', { name: /Partner review/ });
+  const utcLabel = await partner.getAttribute('aria-label');
+  await zone.selectOption(teammateZone);
+  await expect(partner).not.toHaveAttribute('aria-label', utcLabel ?? '');
+  await zone.selectOption('UTC');
+  await expect(partner).toHaveAttribute('aria-label', utcLabel ?? '');
+
+  await page.getByRole('button', { name: 'Remove Maya Calendar calendar' }).click();
+  await page.getByRole('button', { name: 'Remove Sam Calendar calendar' }).click();
+  await page.getByRole('button', { name: 'month', exact: true }).click();
+  const more = page.getByRole('button', { name: '3 more', exact: true });
+  await more.click();
+  await page.getByRole('button', { name: /Customer kickoff/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'Customer kickoff' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
 });

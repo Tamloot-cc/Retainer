@@ -16,6 +16,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { QueryError } from '../state.js';
+import { MeetingRow } from './meeting-row.js';
 
 export function calendarDate(entry: CalendarEntryReference) {
   const date = new Date(entry.startsAt);
@@ -54,19 +55,24 @@ function Entries({ record, period }: { record: string; period: 'upcoming' | 'pas
       ) : null}
       <ul className="divide-y divide-border">
         {items.map((entry) => (
-          <li key={entry.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-2 text-sm">
+          <MeetingRow
+            key={entry.id}
+            time={calendarDate(entry)}
+            startsAt={entry.startsAt}
+            details={
+              <>
+                <Badge>{entry.via.link === 'participant' ? 'Participant' : 'About'}</Badge>
+                {entry.via.through ? (
+                  <span>
+                    Through <RecordLink id={entry.via.through}>linked record</RecordLink>
+                  </span>
+                ) : null}
+                {entry.status === 'cancelled' ? <Badge>Cancelled</Badge> : null}
+              </>
+            }
+          >
             <RecordLink id={entry.id}>{entry.title}</RecordLink>
-            <time dateTime={entry.startsAt} className="text-muted-foreground">
-              {calendarDate(entry)}
-            </time>
-            <Badge>{entry.via.link === 'participant' ? 'Participant' : 'About'}</Badge>
-            {entry.via.through ? (
-              <span className="text-xs text-muted-foreground">
-                Through <RecordLink id={entry.via.through}>linked record</RecordLink>
-              </span>
-            ) : null}
-            {entry.status === 'cancelled' ? <Badge>Cancelled</Badge> : null}
-          </li>
+          </MeetingRow>
         ))}
       </ul>
       {query.hasNextPage ? (

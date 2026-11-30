@@ -1188,10 +1188,17 @@ End-to-end tests run in CI after layers 1–4.
 ## Calendars
 
 Calendar in the sidebar opens the current week in the browser's time zone.
-Members can switch between day, week and month, and add teammates' calendars.
-The status row shows when each calendar last synced. Private time appears as
-Busy. Opening a shared meeting uses the record sheet with participant responses,
-meeting links, comments and history.
+On narrow screens it opens Agenda, a chronological list of that week.
+Day, Week, Month, and Agenda share a selected date. Members can add teammates'
+calendars and display times in any time zone used by the selected calendars.
+The status row shows when each calendar last synced and flags incomplete
+availability. Private time appears as Busy. Opening a shared meeting uses
+the record sheet with participant responses, meeting links, comments and
+history.
+
+Day and Week open near the start of the workday. Clicking a time slot or using
+Ask agent to schedule fills in a time range. Continuing to Chat opens an
+editable draft. The person decides when to send it.
 
 Entity records have a Calendar tab with upcoming meetings before past meetings.
 The record header shows the next meeting when one is scheduled.

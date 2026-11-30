@@ -383,7 +383,10 @@ Other reads:
 **Calendar** sits in the sidebar under Home. It is read-only in v1: changes
 go through the agent ("move my call with Dana to 4").
 
-- **Day, week and month**, in the person's time zone, week by default.
+- **Day, Week, Month and Agenda** share the selected date. Week is the
+  desktop default and Agenda is the narrow-screen default. Agenda lists
+  the week's meetings by day. The browser's time zone is the default,
+  with time zones from the selected calendars available for display.
   Today and the current time are marked.
 - **My calendar** by default: my entries and my busy blocks. My personal
   events show as "Busy", because Retainer keeps no details of them; the
@@ -395,7 +398,11 @@ go through the agent ("move my call with Dana to 4").
   `about` records, summary, location, the join link and "Open in Google
   Calendar". Comments and history work as on any record.
 - **Freshness.** Each calendar shows when it last synced. A stale one shows
-  a warning; one not yet synced shows "Syncing your calendar".
+  a warning; one not yet synced shows "Syncing your calendar". If the
+  range returns unknown coverage, show whose availability is incomplete.
+- **Scheduling.** Select a slot in Day or Week or use Ask agent to schedule.
+  The selected start, end and time zone go into an editable Chat draft.
+  The person sends the draft from Chat.
 - **Empty state.** With no connected calendar: "Connect Google Calendar to
   see your meetings here", linking to the extension's Connections tab.
 
