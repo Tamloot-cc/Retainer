@@ -171,12 +171,12 @@ export function normalizeGoogleEvent(
   timeZone: string,
   window: { from: string; to: string },
   /** A non-primary calendar's ID, and whether it blocks time only (calendars spec 5.7). */
-  from: { source?: string; busyOnly?: boolean } = {},
+  origin: { source?: string; busyOnly?: boolean } = {},
 ): CalendarCopy {
   const identity = {
     calendar,
-    sourceItemId: from.source ? `${from.source}/${input.id}` : input.id,
-    ...(from.source ? { source: from.source } : {}),
+    sourceItemId: origin.source ? `${origin.source}/${input.id}` : input.id,
+    ...(origin.source ? { source: origin.source } : {}),
     updated: input.updated,
   };
   if (input.status === 'cancelled') return { ...identity, change: 'cancel' };
@@ -200,7 +200,7 @@ export function normalizeGoogleEvent(
   const showAs = input.transparency === 'transparent' ? 'free' : 'busy';
   const organizer = validEmail(input.organizer?.email);
   if (
-    from.busyOnly ||
+    origin.busyOnly ||
     ['private', 'confidential'].includes(input.visibility ?? '') ||
     !organizer ||
     !input.iCalUID

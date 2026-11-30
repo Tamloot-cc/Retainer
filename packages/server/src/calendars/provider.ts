@@ -8,6 +8,7 @@ import {
   isIanaTimeZone,
   normalizeEmail,
 } from '@retainer/shared';
+import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import {
@@ -273,27 +274,21 @@ function sourceMode(sources: SourceRow[], key: string | undefined): CalendarSour
 function applySourceMode(copy: CalendarCopy, mode: CalendarSourceMode): CalendarCopy | null {
   if (copy.change === 'withdraw' || copy.change === 'cancel') return copy;
   if (mode === 'off') return null;
-  if (mode === 'busy' && copy.change === 'entry')
-    return {
-      calendar: copy.calendar,
-      sourceItemId: copy.sourceItemId,
-      ...(copy.source === undefined ? {} : { source: copy.source }),
-      ...(copy.updated === undefined ? {} : { updated: copy.updated }),
-      change: 'busy_only',
-      startsAt: copy.entry.startsAt,
-      endsAt: copy.entry.endsAt,
-      showAs: copy.entry.showAs,
-    };
+  if (mode === 'busy' && copy.change === 'entry') {
+    const { change: _, key: _key, self: _self, entry, ...identity } = copy;
+    const { startsAt, endsAt, showAs } = entry;
+    return { ...identity, change: 'busy_only', startsAt, endsAt, showAs };
+  }
   return copy;
 }
 
-/** The member's own addresses: never a guest that qualifies a meeting. */
-function ownEmails(owner: string | null, sources: SourceRow[]) {
-  return new Set(
-    [owner, ...sources.map((source) => source.key)].flatMap((value) =>
-      value && /^[^\s@]+@[^\s@]+$/.test(value) ? [normalizeEmail(value)] : [],
-    ),
-  );
+/**
+ * The addresses a copy's own calendar stands for: the member's, and the
+ * source calendar's when its key is an address. They never qualify a meeting.
+ */
+function ownEmails(owner: string | null, copy: EntryCopy) {
+  const source = copy.source && z.email().safeParse(copy.source).success ? copy.source : null;
+  return new Set([owner, source].flatMap((value) => (value ? [normalizeEmail(value)] : [])));
 }
 
 /**
@@ -495,13 +490,19 @@ export class CalendarProvider {
           Number(calendar.observation),
           tx`source=any(${gone.map((source) => source.key)}::text[])`,
         );
-      await tx`delete from calendar_sources where calendar_id=${id}`;
-      await tx`insert into calendar_sources (workspace_id,calendar_id,key,name,is_primary,mode,position)
-        select ${caller.workspaceId},${id},v.key,v.name,v.is_primary,v.mode,v.position
-        from unnest(${next.map((s) => s.key)}::text[],${next.map((s) => s.name)}::text[],
-          ${next.map((s) => s.primary)}::boolean[],${next.map((s) => s.mode)}::text[],
-          ${next.map((s) => s.position)}::int[]) as v(key,name,is_primary,mode,position)`;
-      const changed =
+      const sources = next.map(({ key, name, primary, mode }) => ({ key, name, primary, mode }));
+      const same = JSON.stringify(sources) === JSON.stringify(toSources(before));
+      // The hourly list rarely changes: then nothing is written.
+      if (!same) {
+        await tx`delete from calendar_sources where calendar_id=${id}`;
+        await tx`insert into calendar_sources (workspace_id,calendar_id,key,name,is_primary,mode,position)
+          select ${caller.workspaceId},${id},v.key,v.name,v.is_primary,v.mode,v.position
+          from unnest(${next.map((s) => s.key)}::text[],${next.map((s) => s.name)}::text[],
+            ${next.map((s) => s.primary)}::boolean[],${next.map((s) => s.mode)}::text[],
+            ${next.map((s) => s.position)}::int[]) as v(key,name,is_primary,mode,position)`;
+      }
+      // A renamed calendar needs no rescan; a new, removed or re-moded one does.
+      const rescan =
         before.length !== next.length ||
         next.some((source) => {
           const old = known.get(source.key);
@@ -509,12 +510,9 @@ export class CalendarProvider {
         });
       const [saved] = await tx<{ sources_revision: number }[]>`
         update calendars set sources_listed=${input.listed},
-          sources_revision=sources_revision+${changed ? 1 : 0}
+          sources_revision=sources_revision+${rescan ? 1 : 0}
         where id=${id} returning sources_revision`;
-      return {
-        revision: saved?.sources_revision ?? 1,
-        sources: toSources(await loadSources(tx, id)),
-      };
+      return { revision: Number(saved?.sources_revision), sources };
     });
   }
 
@@ -595,6 +593,11 @@ export class CalendarProvider {
         'send copies for the observation calendar only',
       );
     }
+    // A source's items are namespaced by its key, so two calendars never share one.
+    if (
+      input.copies.some((copy) => copy.source && !copy.sourceItemId.startsWith(`${copy.source}/`))
+    )
+      throw new AppError(422, 'invalid_source_item', 'prefix a source item ID with `<source>/`');
     return withWrite(this.sql, caller, async (tx, context) => {
       const { calendar, grant } = await this.lockCalendar(tx, caller, id, input.generation);
       if (input.token < Number(calendar.completed_observation)) return { accepted: 0, entries: {} };
@@ -611,7 +614,6 @@ export class CalendarProvider {
       ];
       await lockCalendarMeetings(tx, caller.workspaceId, keys);
       const sources = await loadSources(tx, id);
-      const own = ownEmails(calendar.owner_email, sources);
       const changed = new Map<string, boolean>();
       const processed = new Set<string>();
       let accepted = 0;
@@ -638,7 +640,8 @@ export class CalendarProvider {
         const incomingKey = copy.change === 'entry' ? meetingKey(copy) : null;
         const qualifies =
           copy.change === 'entry' &&
-          (grant.qualify === 'all' || (await this.qualifies(tx, context, own, copy)));
+          (grant.qualify === 'all' ||
+            (await this.qualifies(tx, context, ownEmails(calendar.owner_email, copy), copy)));
         const live = copy.change === 'entry' && qualifies && copy.self?.response !== 'declined';
         const authority =
           copy.change === 'entry' &&

@@ -359,8 +359,14 @@ own calendar and starts as `import`; every other source starts `off`.
 - **Turning a source on** sets the calendar to `syncing` until the
   provider's next full scan completes, so no one reads a gap in the new
   source's busy time as free (§6).
-- **The member's own addresses.** A source whose key is an email counts as
-  the member's address when copies are qualified (§5.3), like `owner_email`.
+- **The calendar's own address.** When a copy is qualified (§5.3), the
+  address of the source it came from counts as the member's, like
+  `owner_email`: a work calendar's own address never qualifies its meetings.
+  Other sources' addresses do, so a subscribed teammate's calendar does not
+  stop meetings with that teammate from qualifying.
+- **Item IDs.** A copy with a `source` has a `sourceItemId` that starts with
+  `<source>/`, so two sources never share an item; core refuses others with
+  `invalid_source_item`.
 - **Writing goes to the primary source.** A provider's scheduling tools act
   only on primary-source copies (extensions-google-calendar.md §7).
 

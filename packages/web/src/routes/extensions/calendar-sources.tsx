@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, Check } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Button, Checkbox, Muted, Notice } from '../../ui/index.js';
+import { Button, Checkbox, Muted, Notice, Table, Td, Tr } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 
 type Modes = Record<string, CalendarSourceMode>;
@@ -87,71 +87,56 @@ function SourcesTable({
           primary calendar syncs.
         </Notice>
       ) : null}
-      <div className="overflow-x-auto rounded-md border border-border">
-        <table className="w-full text-sm">
-          <caption className="sr-only">Calendars to sync</caption>
-          <thead className="bg-muted/50 text-xs text-muted-foreground">
-            <tr>
-              <th scope="col" className="px-3 py-2 text-start font-medium">
-                Calendar
-              </th>
-              <th scope="col" className="w-28 px-3 py-2 text-center font-medium">
-                Import meetings
-              </th>
-              <th scope="col" className="w-28 px-3 py-2 text-center font-medium">
-                Block booking times
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {calendar.sources.map((source) => {
-              const mode = modes[source.key] ?? source.mode;
-              return (
-                <tr key={source.key} className="border-t border-border">
-                  <th scope="row" className="px-3 py-2.5 text-start font-normal">
-                    <span className="flex items-start gap-2">
-                      <CalendarDays
-                        size={16}
-                        aria-hidden
-                        className="mt-0.5 shrink-0 text-muted-foreground"
-                      />
-                      <span className="min-w-0">
-                        <span dir="auto" className="block [overflow-wrap:anywhere]">
-                          {source.name}
-                        </span>
-                        {source.primary ? (
-                          <span className="block text-xs text-muted-foreground">
-                            Primary calendar
-                          </span>
-                        ) : null}
-                      </span>
+      <Table
+        label="Calendars to sync"
+        headers={[
+          { label: 'Calendar' },
+          { label: 'Import meetings', align: 'center' },
+          { label: 'Block booking times', align: 'center' },
+        ]}
+      >
+        {calendar.sources.map((source) => {
+          const mode = modes[source.key];
+          return (
+            <Tr key={source.key}>
+              <Td first>
+                <span className="flex items-start gap-2 font-normal">
+                  <CalendarDays
+                    size={16}
+                    aria-hidden
+                    className="mt-0.5 shrink-0 text-muted-foreground"
+                  />
+                  <span className="min-w-0">
+                    <span dir="auto" className="block [overflow-wrap:anywhere]">
+                      {source.name}
                     </span>
-                  </th>
-                  <td className="px-3 py-2.5 text-center">
-                    <Checkbox
-                      aria-label={`Import meetings from ${source.name}`}
-                      checked={mode === 'import'}
-                      disabled={!editable}
-                      onChange={(event) =>
-                        set(source.key, event.target.checked ? 'import' : 'busy')
-                      }
-                    />
-                  </td>
-                  <td className="px-3 py-2.5 text-center">
-                    <Checkbox
-                      aria-label={`Block booking times from ${source.name}`}
-                      checked={mode !== 'off'}
-                      // Importing a calendar's meetings always blocks its times.
-                      disabled={!editable || mode === 'import'}
-                      onChange={(event) => set(source.key, event.target.checked ? 'busy' : 'off')}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                    {source.primary ? (
+                      <span className="block text-xs text-muted-foreground">Primary calendar</span>
+                    ) : null}
+                  </span>
+                </span>
+              </Td>
+              <Td align="center">
+                <Checkbox
+                  aria-label={`Import meetings from ${source.name}`}
+                  checked={mode === 'import'}
+                  disabled={!editable}
+                  onChange={(event) => set(source.key, event.target.checked ? 'import' : 'busy')}
+                />
+              </Td>
+              <Td align="center">
+                <Checkbox
+                  aria-label={`Block booking times from ${source.name}`}
+                  checked={mode !== 'off'}
+                  // Importing a calendar's meetings always blocks its times.
+                  disabled={!editable || mode === 'import'}
+                  onChange={(event) => set(source.key, event.target.checked ? 'busy' : 'off')}
+                />
+              </Td>
+            </Tr>
+          );
+        })}
+      </Table>
       {conflict ? (
         <Notice>
           Your calendar list changed while you were choosing. Review it and save again.

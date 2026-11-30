@@ -285,6 +285,7 @@ async function refreshSources(
   const sources: { key: string; name: string; primary: boolean }[] = [];
   let listed = true;
   let page: string | undefined;
+  // Google caps a page at 250 calendars, and core accepts at most 250.
   do {
     const url = new URL(calendarListUrl);
     url.searchParams.set('maxResults', '250');
@@ -309,33 +310,26 @@ async function refreshSources(
       throw new CalendarProviderError('provider_pagination_stalled');
     page = list.nextPageToken;
   } while (page && sources.length < 250);
-  if (!listed || !sources.some((source) => source.primary))
-    return sdk.reportCalendarSources(calendar.calendar, {
-      generation: calendar.generation,
-      listed: false,
-      sources: [{ key: request.email, name: request.email, primary: true }],
-    });
+  listed &&= sources.some((source) => source.primary);
   return sdk.reportCalendarSources(calendar.calendar, {
     generation: calendar.generation,
     listed,
-    sources: sources.slice(0, 250),
+    sources: listed
+      ? sources.slice(0, 250)
+      : [{ key: request.email, name: request.email, primary: true }],
   });
 }
 
 /** The calendars to sync: every source the member did not switch off. */
 function chosenSources(choice: { sources: CalendarSource[] }): ChosenSource[] {
   if (!choice.sources.length) return [{ key: PRIMARY, primary: true, mode: 'import' }];
-  return choice.sources.flatMap((source) =>
-    source.mode === 'off'
-      ? []
-      : [
-          {
-            key: source.primary ? PRIMARY : source.key,
-            primary: source.primary,
-            mode: source.mode,
-          },
-        ],
-  );
+  return choice.sources
+    .filter((source) => source.mode !== 'off')
+    .map((source) => ({
+      key: source.primary ? PRIMARY : source.key,
+      primary: source.primary,
+      mode: source.mode as ChosenSource['mode'],
+    }));
 }
 
 async function sync(
@@ -358,6 +352,9 @@ async function sync(
   }
   let revision = saved.revision;
   const checkpoint = async (continuation?: { token: number; index: number }) => {
+    const page = createHash('sha256')
+      .update(state.pending?.page ?? '')
+      .digest('hex');
     const result = await sdk.extensionCheckpoint(id, {
       kv: { key: STATE_KEY, expectedRevision: revision, value: state },
       children: continuation
@@ -365,11 +362,7 @@ async function sync(
             {
               functionId: GOOGLE_CALENDAR.continue,
               input: {},
-              dedupeKey: `continue:${continuation.token}:${continuation.index}:${createHash(
-                'sha256',
-              )
-                .update(state.pending?.page ?? '')
-                .digest('hex')}`,
+              dedupeKey: `continue:${continuation.token}:${continuation.index}:${page}`,
             },
           ]
         : [],
@@ -377,13 +370,16 @@ async function sync(
     if (result.revision !== undefined) revision = result.revision;
   };
   const reconcile = invocation.functionId === GOOGLE_CALENDAR.reconcile;
+  let listed: { revision: number; sources: CalendarSource[] } | undefined;
   if (reconcile) state.reconcileRequested = true;
   if (!state.pending && (reconcile || Date.now() - (state.listedAt ?? 0) > HOUR)) {
-    await refreshSources(sdk, request, state);
+    // The list just reported is also the latest choice; no need to read it back.
+    listed = await refreshSources(sdk, request, state);
     state.listedAt = Date.now();
   }
   const begin = async (full: boolean) => {
-    const choice = await sdk.calendarSources(state.calendar);
+    const choice = listed ?? (await sdk.calendarSources(state.calendar));
+    listed = undefined;
     const sources = chosenSources(choice);
     const tokens = state.syncTokens ?? {};
     const scan =
@@ -435,20 +431,19 @@ async function sync(
       pending = await begin(true);
       continue;
     }
-    // A calendar the member left since it was listed: nothing to read; list again.
-    const gone = !source.primary && (result.status === 404 || result.status === 403);
-    if (!result.ok && !gone) throw new CalendarProviderError('provider_calendar_refused');
-    const page = gone ? null : googleCalendarPage.parse(result.body);
-    if (gone) state.listedAt = 0;
     const clock = { token: pending.token, generation: state.generation };
-    if (page) {
-      const copies = page.items.flatMap((item) => {
-        const copy = normalizeGoogleEvent(item, state.calendar, page.timeZone, pending.window, {
+    if (!source.primary && (result.status === 404 || result.status === 403)) {
+      // A calendar the member left since it was listed: nothing to read; list again.
+      state.listedAt = 0;
+    } else {
+      if (!result.ok) throw new CalendarProviderError('provider_calendar_refused');
+      const page = googleCalendarPage.parse(result.body);
+      const copies = page.items.map((item) =>
+        normalizeGoogleEvent(item, state.calendar, page.timeZone, pending.window, {
           ...(source.primary ? {} : { source: source.key }),
           busyOnly: source.mode === 'busy',
-        });
-        return copy ? [copy] : [];
-      });
+        }),
+      );
       for (let offset = 0; offset < copies.length; offset += 50) {
         await sdk.syncCalendarCopies({ ...clock, copies: copies.slice(offset, offset + 50) });
       }

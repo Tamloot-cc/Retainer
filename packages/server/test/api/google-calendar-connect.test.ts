@@ -328,8 +328,13 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     const google = fakeGoogle({
       primary: {
         name: 'dana@example.test',
-        events: meetings(2, 'own', () => 'known@customer.test'),
+        events: [
+          ...meetings(2, 'own', () => 'known@customer.test'),
+          // A teammate whose calendar she subscribes to is still a guest who qualifies.
+          ...meetings(1, 'eli', () => 'eli@team.test'),
+        ],
       },
+      'eli@team.test': { name: 'Eli', events: [] },
       'dana@work.test': {
         name: 'Work',
         events: [
@@ -346,6 +351,7 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     const h = await setup(google);
     await h.addPerson('known@customer.test');
     await h.addPerson('dana@work.test');
+    await h.addPerson('eli@team.test');
     await h.connect();
     await h.drain();
     const [mine] = await h.as('member').sources();
@@ -353,12 +359,13 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
       listed: true,
       sources: [
         { key: 'dana@example.test', name: 'dana@example.test', primary: true, mode: 'import' },
+        { key: 'eli@team.test', name: 'Eli', primary: false, mode: 'off' },
         { key: 'dana@work.test', name: 'Work', primary: false, mode: 'off' },
         { key: 'family@group.calendar.google.com', name: 'Family', primary: false, mode: 'off' },
       ],
     });
     if (!mine) throw new Error('no calendar');
-    expect(await h.copies()).toEqual({ primary: { live: 2 } });
+    expect(await h.copies()).toEqual({ primary: { live: 3 } });
 
     // Teammates never see or change her choices.
     expect(await h.as('admin').sources()).toEqual([]);
@@ -379,7 +386,7 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
 
     await h.poll();
     expect(await h.copies()).toEqual({
-      primary: { live: 2 },
+      primary: { live: 3 },
       'dana@work.test': { live: 2, busy: 1 },
       'family@group.calendar.google.com': { private: 2 },
     });
@@ -395,7 +402,7 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     });
     expect(off.status).toBe(200);
     expect(await h.copies()).toEqual({
-      primary: { live: 2 },
+      primary: { live: 3 },
       'dana@work.test': { withdrawn: 3 },
       'family@group.calendar.google.com': { withdrawn: 2 },
     });
