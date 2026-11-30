@@ -198,13 +198,13 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     body: { client: 'web' },
   });
   expect(chat.status, await chat.clone().text()).toBe(201);
-  const { id: chatId } = await chat.json();
+  const { id: chatId } = (await chat.json()) as { id: string };
   const token = await chatApp.v1(`/v1/agent/chats/${chatId}/token`, {
     ...browser,
     method: 'POST',
   });
   expect(token.status, await token.clone().text()).toBe(200);
-  const { token: streamToken } = await token.json();
+  const { token: streamToken } = (await token.json()) as { token: string };
   const request = (path: string, key: string, body: object) =>
     chatApp.api.request(`${ORIGIN}/v1/agent/runtime/sessions/${chatId}/${path}`, {
       method: 'POST',
@@ -213,12 +213,12 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     });
   const claimed = await request('claim', RUNTIME_SECRET, { streamToken });
   expect(claimed.status, await claimed.clone().text()).toBe(200);
-  const { turnToken } = await claimed.json();
+  const { turnToken } = (await claimed.json()) as { turnToken: string };
   const draft = await request('tools/prepare_build', turnToken, {
     toolCallId: randomUUID(),
     input: { feature: 'routine', definition: input },
   });
-  const draftBody = await draft.json();
+  const draftBody = (await draft.json()) as { output: { draftId: string } };
   expect(draftBody).toMatchObject({ ok: true, output: { draftId: expect.any(String) } });
   const kept = await chatApp.v1(`/v1/builds/${draftBody.output.draftId}/keep`, {
     ...browser,
@@ -226,7 +226,7 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     body: { action: 'propose' },
   });
   expect(kept.status, await kept.clone().text()).toBe(200);
-  const receipt = await kept.json();
+  const receipt = (await kept.json()) as { savedId: string; revision: string };
   const proposal = { routineId: receipt.savedId, versionId: receipt.revision };
   await routines.approve(admin, proposal.routineId, proposal.versionId);
   expect((await routines.get(admin, proposal.routineId)).versions[0]).toMatchObject({
