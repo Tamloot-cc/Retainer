@@ -1,4 +1,4 @@
-import { normalizeEmail } from '@retainer/shared';
+import { type GmailRecipient, gmailComposeInputSchema, normalizeEmail } from '@retainer/shared';
 import { z } from 'zod';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -7,26 +7,11 @@ import { findLiveRecord } from '../records/read.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { gmailConversationSchema } from './gmail.js';
 
-/** Shared with the Gmail tools' input schema (runner `GMAIL_COMPOSE_LIMITS`). */
-const recipient = z.union([
-  z.strictObject({ person: z.uuid() }),
-  z.strictObject({ email: z.email().max(320) }),
-]);
-export const gmailComposeSchema = z.strictObject({
+export const gmailComposeSchema = gmailComposeInputSchema.extend({
   action: z.enum(['draft', 'send']),
-  to: z.array(recipient).min(1).max(50),
-  cc: z.array(recipient).max(50).optional(),
-  // A header line: no line breaks, which could smuggle in another header.
-  subject: z
-    .string()
-    .max(500)
-    .regex(/^[^\r\n]*$/)
-    .optional(),
-  body: z.string().min(1).max(50_000),
-  replyTo: z.uuid().optional(),
 });
 export type GmailCompose = z.infer<typeof gmailComposeSchema>;
-type Recipient = z.infer<typeof recipient>;
+const emailAddress = z.email();
 
 /** Each recipient's address: a Person's primary email or the address as given. */
 export async function resolveGmailRecipients(
@@ -34,7 +19,7 @@ export async function resolveGmailRecipients(
   workspaceId: string,
   schema: CompiledSchema,
   plan: StoredBindingPlan | null,
-  recipients: Recipient[],
+  recipients: GmailRecipient[],
 ) {
   const bound = plan?.destinations.person;
   const addresses: string[] = [];
@@ -57,7 +42,7 @@ export async function resolveGmailRecipients(
         ) ?? [];
     const primary = fields
       .map((field) => (record.data[field.key] as { primary?: string } | undefined)?.primary)
-      .find((value) => typeof value === 'string' && z.email().safeParse(value).success);
+      .find((value) => typeof value === 'string' && emailAddress.safeParse(value).success);
     if (!primary)
       throw new AppError(
         422,

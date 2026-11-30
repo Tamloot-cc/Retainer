@@ -56,3 +56,16 @@ export function checkInputSchema(schema: InputSchema, depth = 0): void {
   if (schema.maxLength !== undefined && schema.type !== 'string')
     throw new Error('unsupported_manifest: maxLength requires string type');
 }
+
+/** A string input of at most `maxLength` characters, for building manifest schemas. */
+export const textInput = (maxLength: number, description?: string): InputSchema => ({
+  type: 'string',
+  maxLength,
+  ...(description ? { description } : {}),
+});
+
+/** An object input that rejects unknown properties, for building manifest schemas. */
+export const objectInput = (
+  properties: Record<string, InputSchema>,
+  required: string[] = [],
+): InputSchema => ({ type: 'object', additionalProperties: false, properties, required });

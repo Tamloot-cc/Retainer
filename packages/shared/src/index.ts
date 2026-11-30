@@ -8,6 +8,7 @@ export * from './dashboards/index.js';
 export * from './domain.js';
 export * from './enrollments.js';
 export * from './field-types.js';
+export * from './gmail.js';
 export * from './hosted-onboarding.js';
 export * from './input-schema.js';
 export * from './mcp-address.js';

@@ -1,5 +1,6 @@
 import { defineExtension, type ExtensionManifest, type InputSchema } from '@retainer/extension';
 import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
+import { GMAIL_COMPOSE_LIMITS, objectInput, textInput } from '@retainer/shared';
 
 export const GMAIL = {
   registration: gmailRegistrationId,
@@ -18,12 +19,6 @@ export const GMAIL_FUNCTION_IDS: string[] = [
   GMAIL.draft,
   GMAIL.send,
 ];
-/** Limits the tool input shares with the server's compose route. */
-export const GMAIL_COMPOSE_LIMITS = {
-  recipients: 50,
-  subject: 500,
-  body: 50_000,
-} as const;
 
 export function gmailManifest(build: {
   version?: string;
@@ -51,15 +46,8 @@ export function gmailManifest(build: {
     },
     secrets: [],
   });
-  const text = (maxLength: number, description?: string): InputSchema => ({
-    type: 'string',
-    maxLength,
-    ...(description ? { description } : {}),
-  });
-  const object = (
-    properties: Record<string, InputSchema>,
-    required: string[] = [],
-  ): InputSchema => ({ type: 'object', additionalProperties: false, properties, required });
+  const text = textInput,
+    object = objectInput;
   const recipient = object({
     person: text(36, 'A Person record ID'),
     email: text(320, 'An email address'),

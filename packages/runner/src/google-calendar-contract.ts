@@ -1,4 +1,5 @@
 import { defineExtension, type InputSchema } from '@retainer/extension';
+import { objectInput, textInput } from '@retainer/shared';
 
 import { GOOGLE_CALENDAR } from './google-calendar-ids.js';
 
@@ -50,15 +51,8 @@ export function googleCalendarManifest(build: {
           }
         : { type: 'object', additionalProperties: false },
   });
-  const text = (maxLength: number, description?: string): InputSchema => ({
-    type: 'string',
-    maxLength,
-    ...(description ? { description } : {}),
-  });
-  const object = (
-    properties: Record<string, InputSchema>,
-    required: string[] = [],
-  ): InputSchema => ({ type: 'object', additionalProperties: false, properties, required });
+  const text = textInput,
+    object = objectInput;
   const guest = object({
     person: text(36, 'A Person record ID'),
     email: text(320, 'An email address'),

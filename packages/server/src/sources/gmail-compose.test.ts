@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildGmailMessage,
-  gmailComposeSchema,
-  gmailLink,
-  replySubject,
-} from '../../src/sources/gmail-compose.js';
+import { buildGmailMessage, gmailComposeSchema, gmailLink, replySubject } from './gmail-compose.js';
 
 const read = (raw: string) => Buffer.from(raw, 'base64url').toString('utf8');
 

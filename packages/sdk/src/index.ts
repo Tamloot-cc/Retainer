@@ -56,6 +56,8 @@ import type {
   EventQueryInput,
   ExtensionRunInspection,
   FactPlace,
+  GmailComposeInput,
+  GmailComposeResult,
   LinkedRecordPage,
   LogEventResult,
   MergeInput,
@@ -225,23 +227,7 @@ export type FeatureBuildReview = {
   };
 };
 
-/** A Gmail recipient: a Person record or an email address. */
-export type GmailRecipient = { person: string } | { email: string };
-export type GmailComposeInput = {
-  action: 'draft' | 'send';
-  to: GmailRecipient[];
-  cc?: GmailRecipient[];
-  subject?: string;
-  body: string;
-  /** An email event in the thread to reply in. */
-  replyTo?: string;
-};
-export type GmailComposeResult = {
-  draftId?: string;
-  messageId: string;
-  threadId: string;
-  link: string;
-};
+export type { GmailComposeInput, GmailComposeResult, GmailRecipient } from '@retainer/shared';
 
 export class RetainerClient {
   private readonly baseUrl: string;

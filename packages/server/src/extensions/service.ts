@@ -54,7 +54,7 @@ import { pendingSecrets, type SecretBroker } from '../extension-runtime/secrets.
 import { log } from '../log.js';
 import { references } from '../records/references.js';
 import { withRead } from '../records/service.js';
-import { lockRecordsForUpdate, objectOf, recomputeFields } from '../records/write.js';
+import { lockRecordsForUpdate } from '../records/write.js';
 import { getSchema, objectNamed } from '../schema/compiled.js';
 import { loadSchemaState } from '../schema/load.js';
 import { deriveUuid } from '../schema-engine/apply.js';

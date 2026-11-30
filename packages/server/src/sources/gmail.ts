@@ -12,7 +12,8 @@ import type { WriteContext } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 
 const channel = 'gmail';
-const providerId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+/** A Gmail message, thread or draft ID. */
+export const providerId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
 const emails = z.array(z.email().max(320)).max(200);
 export const gmailAddressesSchema = z.strictObject({ from: emails, to: emails });
 export const gmailMessageSchema = gmailAddressesSchema
