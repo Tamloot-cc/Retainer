@@ -204,6 +204,7 @@ const calendarResult = response<CalendarResult>()(
         owner: text.optional(),
         name: text,
         connected: z.boolean(),
+        needsReconnect: z.literal(true).optional(),
         timeZone: text.nullable(),
         freshness: z.enum(['fresh', 'stale', 'not_ready']),
         syncedAt: timestamp.nullable(),

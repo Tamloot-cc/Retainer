@@ -1,8 +1,10 @@
 import { TAMLOOT_REGISTRATION_ID } from '@retainer/extension';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { Clock, Puzzle } from 'lucide-react';
 import { IdentityTag } from '../../ui/index.js';
 import exa from './logos/exa.svg?no-inline';
 import gmail from './logos/gmail.webp?no-inline';
+import googleCalendar from './logos/google-calendar.svg?no-inline';
 import granola from './logos/granola.webp?no-inline';
 import tamloot from './logos/tamloot.webp?no-inline';
 
@@ -13,6 +15,7 @@ const lastContactId = 'c1e8ba8a-69bb-4b2e-8db3-6ddc6c7b1606';
 const branding = new Map<string, { name: string; logo?: string }>([
   [exaRegistrationId, { name: 'Exa Enrichment', logo: exa }],
   ['4c60fc8e-45f9-49c8-919e-5c05c947a9aa', { name: 'Gmail', logo: gmail }],
+  [GOOGLE_CALENDAR_REGISTRATION_ID, { name: 'Google Calendar', logo: googleCalendar }],
   ['9e427713-3c8a-4981-872c-c8db69703113', { name: 'Granola', logo: granola }],
   [TAMLOOT_REGISTRATION_ID, { name: 'Tamloot', logo: tamloot }],
   [lastContactId, { name: 'Last Contact' }],

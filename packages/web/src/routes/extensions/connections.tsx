@@ -12,6 +12,7 @@ import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Checkbox, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
+import { extensionName } from './branding.js';
 import {
   forgetAttempt,
   loginHint,
@@ -97,7 +98,7 @@ export function MemberConnectionPanel({
       (installation.connectionMethods
         ? installation.connectionMethods.includes('key')
         : !oauthRelease),
-    provider = label(release.manifest.name);
+    provider = extensionName(installation.registrationId, label(release.manifest.name));
   const key = [session.workspace.id, 'extension-connections', installation.id];
   const connections = useQuery({
     queryKey: key,
@@ -294,6 +295,7 @@ export function MemberConnectionPanel({
       </div>
       {form ? (
         <ConnectionForm
+          provider={provider}
           installation={installation}
           release={oauthRelease ? keyRequired(release) : release}
           connection={form.connection}
@@ -373,12 +375,14 @@ function ConnectionScan({ connection }: { connection: ExtensionConnection }) {
 }
 
 function ConnectionForm({
+  provider,
   installation,
   release,
   connection,
   onClose,
   onSaved,
 }: {
+  provider: string;
   installation: ExtensionInstallation;
   release: Release;
   connection?: ExtensionConnection;
@@ -419,7 +423,7 @@ function ConnectionForm({
       onClose();
     },
   });
-  const title = `${connection ? 'Reconnect' : 'Connect'} your ${label(release.manifest.name)} account`;
+  const title = `${connection ? 'Reconnect' : 'Connect'} your ${provider} account`;
   return (
     <ExtensionCard title={title} icon={KeyRound}>
       <form

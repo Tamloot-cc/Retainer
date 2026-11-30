@@ -335,6 +335,7 @@ agent's and MCP's read tools:
   calendars: Array<{
     id: string; kind: 'member' | 'resource'; owner?: string; name: string;
     timeZone: string | null; connected: boolean;
+    needsReconnect?: true; // its member connection failed or lost access
     freshness: 'fresh' | 'stale' | 'not_ready'; syncedAt: string | null;
     coveredFrom: string | null; coveredTo: string | null;
     busy: Array<{ start: string; end: string }>;   // merged
@@ -398,7 +399,9 @@ go through the agent ("move my call with Dana to 4").
   `about` records, summary, location, the join link and "Open in Google
   Calendar". Comments and history work as on any record.
 - **Freshness.** Each calendar shows when it last synced. A stale one shows
-  a warning; one not yet synced shows "Syncing your calendar". If the
+  a warning; one not yet synced shows "Syncing your calendar", unless its connection
+  failed or lost access: then it says to reconnect, with a link to the
+  Connections tab. If the
   range returns unknown coverage, show whose availability is incomplete.
 - **Scheduling.** Select a slot in Day or Week or use Ask agent to schedule.
   The selected start, end and time zone go into an editable Chat draft.
