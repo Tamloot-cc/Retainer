@@ -199,7 +199,6 @@ async function connect(
     timeZone,
     syncInterval: 300,
   });
-  await refreshSources(sdk, request, { calendar: calendar.id, generation: calendar.generation });
   const remembered = stateSchema.safeParse(previous?.value).data;
   await sdk.extensionCheckpoint(id, {
     children: [
@@ -219,8 +218,8 @@ async function connect(
         calendar: calendar.id,
         generation: calendar.generation,
         timeZone,
+        // The first sync lists the member's calendars: a connect run cannot write yet.
         from: remembered?.from ?? new Date(Date.now() - history.data * DAY).toISOString(),
-        listedAt: Date.now(),
       },
     },
   });
