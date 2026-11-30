@@ -2,7 +2,11 @@ name: Migration compatibility
 
 on:
   pull_request:
-    paths: ["packages/server/drizzle/**", ".github/workflows/migration-compatibility.yml"]
+    paths:
+      - "packages/server/drizzle/**"
+      - "packages/server/test/compatibility/**"
+      - "scripts/migration-compatibility*"
+      - ".github/workflows/migration-compatibility.yml"
 
 permissions:
   contents: read
@@ -67,7 +71,7 @@ jobs:
         working-directory: candidate
       - run: pnpm install --frozen-lockfile
         working-directory: base
-      - run: pnpm --filter @retainer/shared build
+      - run: pnpm --filter @retainer/agent... build
         working-directory: candidate
       - run: pnpm build
         working-directory: base
