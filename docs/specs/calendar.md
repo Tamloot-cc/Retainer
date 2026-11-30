@@ -1,39 +1,38 @@
 # Calendar
 
 Status: proposal, 2026-11-30. Not implemented. If accepted it amends
-`ARCHITECTURE.md` §1.1, §1.3, §1.4 and §6.2 when built. Its first provider
-is the [Google Calendar extension](extensions-google-calendar.md). Booking
-([booking-extension.md](booking-extension.md)) adopts it later.
+`ARCHITECTURE.md` §1.1, §1.3 and §6 and `FRONTEND.md` when built. Its first
+provider is the [Google Calendar extension](extensions-google-calendar.md).
+Booking ([booking-extension.md](booking-extension.md)) adopts it later.
+Prior art: Macro's calendar (`crates/calendar_events`,
+`docs/design/calendar-team-sharing.md` and `apps/web/src/features/calendar`
+in the Macro repo).
 
 ## 1. The idea
 
-Retainer has two classes of object. An **entity** has a lifecycle: a person,
-a deal. An **event** is something that happened, logged once as evidence: a
-call, an email. A meeting next Tuesday is neither. It is planned, it can
-move or be cancelled, and it is often in the future, where an event cannot
-be (`occurred_at` may not be in the future, ARCHITECTURE.md §4.1).
+The calendar is part of Retainer itself, like records and activity. Members
+connect their calendars, and Retainer shows their meetings on a Calendar
+page, on the records of the people they meet, and to every agent. Nobody
+creates an object for it: not an admin, not a template, not an extension.
 
-Workspaces already build such objects by hand. The Clinic template has an
-Appointment with a `startsAt` and a status. Real estate has a Viewing.
-Booking planned its own Booking object, and the first Google Calendar draft
-added a Meeting object. Each is ordinary fields that Retainer does not
-understand, so none of them can answer "what is on Tuesday" or "when is
-Dana free".
+Retainer has entities, which have a lifecycle, and events, things that
+happened. A meeting next Tuesday is neither: it is planned, it can move or
+be cancelled, and it is often in the future, where an event cannot be
+(`occurred_at` may not be in the future, ARCHITECTURE.md §4.1). So core
+keeps **calendar entries**: things scheduled for a time.
 
-This spec adds a third class, **calendar**. A calendar object's records are
-**entries**: something scheduled for a time. Core gives the class:
+Core gives:
 
-1. **Built-in time fields** that every entry has: start, end, all-day, time
-   zone, status, and whether it blocks time.
-2. **Participants and `about` links**, the ones events already use.
-3. **One way for providers to write entries.** Google, later Outlook and
+1. **Entries**, with fixed fields that core understands: start, end,
+   all-day, time zone, status, and whether the entry blocks time. They link
+   to people and records the way events do.
+2. **One way for providers to write entries.** Google, later Outlook and
    Booking, send their copies of a meeting, and core keeps one entry per
    meeting even when it sits in several members' calendars.
-4. **Busy times.** Who is busy when, across members' calendars and, later,
-   rooms and other resources.
-
-Entries are records. Views, search, routines, per-record access and history
-work for them as for any record.
+3. **Busy times** for every member, without the details of their personal
+   events.
+4. **Where people see it**: a Calendar page, a Calendar tab on records, and
+   tools for agents.
 
 ### What core does not do
 
@@ -47,114 +46,127 @@ Booking keeps those rules in its own database and keeps the final check.
 
 ## 2. Decisions
 
-| Question                                  | Decision                                                                                                       |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| A new class or extra fields on entities?  | A new class, `calendar`, beside `entity` and `event`. Core reads its built-in fields                           |
-| Can an entry be in the future?            | Yes. It can also move, change and be cancelled                                                                 |
-| Recurring meetings?                       | Each occurrence is its own entry. Core stores no repeat rules                                                  |
-| Who writes entries?                       | People and agents, like any record. Providers through the copies endpoint (§5), which makes the entry managed  |
-| Can a person edit a provider's entry?     | Not its time, status or participants: those change at the provider. They can link it to records and delete it |
-| One meeting in three calendars?           | One entry, joined by organizer, UID and occurrence (§5.2)                                                       |
-| Personal events?                          | Never stored with details. A provider's event with no known participant is kept as a busy block only (§5.3)    |
-| Overlaps and capacity?                    | Not core's job. Booking and other schedulers keep their own rules                                              |
-| A calendar page in the web app?           | Not in v1. Calendar views and record pages show entries (§7)                                                    |
+| Question                                  | Decision                                                                                                    |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Does anyone create an object?             | No. Entries are records of one system type that core seeds in every workspace (§3.1)                        |
+| Can an entry be in the future?            | Yes. It can also move, change and be cancelled                                                              |
+| Recurring meetings?                       | Each occurrence is its own entry. Core stores no repeat rules                                               |
+| One meeting in three calendars?           | One entry, joined by organizer, UID and occurrence (§5.2)                                                    |
+| Who sees a meeting with a customer?       | The whole workspace and its agents: shared memory is the point                                              |
+| Personal events?                          | Busy time only. Their title, guests and text are never stored (§5.3)                                        |
+| Can a person edit a provider's entry?     | Not its time, status or participants: those change at the provider, through the agent. They can delete it   |
+| How fresh are busy times?                 | Each calendar says when it last synced. Past a grace period it is stale (§5.5)                              |
+| Overlaps and capacity?                    | Not core's job. Booking and other schedulers keep their own rules                                           |
+| A Calendar page?                          | Yes, in v1. Read-only: changes go through the agent (§7.1)                                                  |
+| Templates' Appointment and Viewing?       | Unchanged in v1. They stay ordinary objects                                                                 |
 
-## 3. The calendar class
+## 3. Entries
 
-### 3.1 Core fields
+### 3.1 The calendar entry type
 
-Creating an object with `class: "calendar"` gives it these protected core
-fields, like an event type's `title` and `summary` (ARCHITECTURE.md §1.1):
+Core seeds one protected system type, **Calendar entry**
+(`calendarEntry`), with a fixed universal ID, in every workspace at
+creation and on upgrade, as it seeds the hidden types (ARCHITECTURE.md
+§1.1). Its class is `calendar`, a third class beside `entity` and `event`
+that only core uses: no workspace, template, agent or extension can create
+an object of it, add fields to it or change it.
 
-| Field      | Type      | `core_role` | Rule                                                                                  |
-| ---------- | --------- | ----------- | ------------------------------------------------------------------------------------- |
-| `title`    | text      | `title`     | The label field. Searchable                                                            |
-| `summary`  | text      | `summary`   | Agenda or notes. Searchable. Optional                                                  |
-| `startsAt` | date_time | `start`     | Required                                                                              |
-| `endsAt`   | date_time | `end`       | Required, not before `startsAt`                                                       |
-| `allDay`   | boolean   | `all_day`   | Default `false`                                                                       |
-| `timeZone` | text      | `time_zone` | An IANA zone, such as `Asia/Jerusalem`. Optional                                       |
-| `status`   | select    | `status`    | `confirmed`, `tentative` or `cancelled`. Default `confirmed`. Options are fixed        |
-| `showAs`   | select    | `show_as`   | `busy` or `free`. Default `busy`. Whether the entry blocks time                        |
+Unlike the hidden types, it is readable: `describe_schema` lists it as a
+system type, and query, record, search and routine trigger routes work on
+it. It is not listed among Records or Activity in the web app's sidebar,
+and views cannot be made of it; the Calendar page (§7.1) shows it instead.
+
+| Field            | Type      | Rule                                                                                      |
+| ---------------- | --------- | ----------------------------------------------------------------------------------------- |
+| `title`          | text      | The label. Searchable. "(No title)" when a provider has none                               |
+| `summary`        | text      | Agenda or notes. Searchable. At most 8,000 characters                                     |
+| `startsAt`       | date_time | Required                                                                                  |
+| `endsAt`         | date_time | Required, not before `startsAt`                                                           |
+| `allDay`         | boolean   | Default `false`                                                                           |
+| `timeZone`       | text      | An IANA zone, such as `Asia/Jerusalem`. Optional                                           |
+| `status`         | select    | `confirmed`, `tentative` or `cancelled`. Default `confirmed`                              |
+| `showAs`         | select    | `busy` or `free`. Default `busy`. Whether the entry blocks time                           |
+| `location`       | text      | An address or a room's name. At most 500 characters                                       |
+| `conferenceLink` | links     | Meet, Zoom or another link to join                                                        |
+| `sourceLink`     | links     | Opens the entry where it came from: Google Calendar, a Booking page                       |
+| `source`         | text      | Which provider writes it, such as `google-calendar`; empty for an entry written in Retainer |
 
 An all-day entry starts at the start of its first day in `timeZone` (UTC
-when it has none) and ends at the start of the day after its last day. The
-web app shows it as dates.
+when it has none) and ends at the start of the day after its last day. It
+is shown as dates.
 
-The values are ordinary assertions in `records.data`, so write rules,
-history and views apply. A derived table, `calendar_entries`, keeps
-`(workspace_id, record_id, starts_at, ends_at, status, show_as)` in step with
+The values are ordinary assertions in `records.data`, so write rules and
+history apply. A derived table, `calendar_entries`, keeps `(workspace_id,
+record_id, starts_at, ends_at, status, show_as)` in step with
 `records.data`, as `record_links` follows relation assertions. It is
 indexed for range queries: "entries that overlap Tuesday".
-
-The names `participants`, `about`, `calendars`, `type` and `via` are
-reserved on calendar types, as on event types. A type's other fields are
-ordinary fields: an Appointment's `attendance`, a Meeting's `location`.
 
 ### 3.2 Participants and about
 
 Entries use the participant and `about` links events use (`event_links`,
-ARCHITECTURE.md §1.3), with the same matching by email and the same `via`
-in lists. The link routes (`POST /v1/events/:id/links` and the routes that
-remove a participant or an `about` record) accept an entry's ID too, and
-`upsert_record` on a calendar type takes `participants` and `about`.
+ARCHITECTURE.md §1.3). Participants match records by email exactly as for
+events, through the workspace's unique email fields; an address claimed by
+two records matches neither. The link routes (`POST /v1/events/:id/links`
+and the routes that remove a participant or an `about` record) accept an
+entry's ID too.
 
-Providers set two more things on a participant, and others may too:
+A participant also has:
 
 - `role`: `organizer` or `guest` for a provider's entries.
 - `response`: `accepted`, `declined`, `tentative` or `needs_action`. A new
   nullable column on `event_links`.
 
-`rollUpEvents` rolls entries up exactly as it rolls up events, so a company
-whose relation rolls up can see its people's meetings.
+`about` names what a meeting concerns, such as a deal, as for events. An
+entry appears on a record as a participant or through `about`, with `via`
+saying which, and `rollUpEvents` rolls entries up too, so a company whose
+people's relation rolls up sees their meetings.
 
 ### 3.3 Calendars
 
 A **calendar** is a column of time that entries occupy. Table `calendars`:
 
-| Column                          | Holds                                                                       |
-| ------------------------------- | --------------------------------------------------------------------------- |
-| `id`, `workspace_id`            | RLS by workspace                                                            |
-| `kind`                          | `member` (a person's calendar) or `resource` (a room, a chair, a host)      |
-| `owner_id`                      | For `member`: the workspace member                                          |
-| `record_id`                     | For `resource`: optional, the record it stands for, such as a Room          |
-| `name`, `time_zone`             | For display and for reading "Tuesday afternoon"                             |
-| `installation_id`, `connection_id` | The provider connection that syncs it, if any                            |
-| `synced_at`                     | The provider's last complete sync, for freshness (§6)                       |
-| `state`                         | `active` or `disconnected`                                                  |
+| Column                             | Holds                                                                 |
+| ---------------------------------- | --------------------------------------------------------------------- |
+| `id`, `workspace_id`               | RLS by workspace                                                      |
+| `kind`                             | `member` (a person's calendar) or `resource` (a host, a room, a chair) |
+| `owner_id`                         | For `member`: the workspace member                                    |
+| `record_id`                        | For `resource`: optional, the record it stands for                    |
+| `name`, `time_zone`                | For display, and for reading "Tuesday afternoon"                      |
+| `installation_id`, `connection_id` | The provider connection that syncs it                                 |
+| `sync_interval`                    | How often the provider syncs it, which sets freshness (§5.5)          |
+| `synced_at`                        | The provider's last complete sync                                     |
+| `state`                            | `syncing` (first sync not done), `active` or `disconnected`            |
 
-A member calendar is created when a provider connection is verified, one
-per synced provider calendar. A resource calendar is created by an admin
-through `POST /v1/calendars`, or by a provider for its own resources, such
-as Booking's hosts and rooms. Deleting a calendar is an admin's action and
-removes its busy blocks; entries stay.
+A member calendar is created when a provider connection is verified. A
+resource calendar is created by a provider for its own resources, such as
+Booking's hosts and rooms. Resource calendars created by hand wait for a
+room provider (§12).
 
-An entry occupies calendars through `calendar_entry_calendars
-(entry, calendar, origin)`: `origin` is `copy` when a provider's copy put it
-there (§5) and `direct` when a person or agent did. Writing `calendars` on
-an entry sets its direct ones. A provider's entry can also be placed on a
-resource directly, for example a meeting a person assigns to Room 2.
+An entry occupies calendars through `calendar_entry_calendars (entry,
+calendar)`, set from its copies (§5.2).
 
 ## 4. Entries written in Retainer
 
-A person or an agent creates an entry with `upsert_record`, like any record:
-"Lunch with Dana, Thursday 13:00 to 14:00". A clinic's receptionist types
-an appointment the same way. These entries are not tied to any provider:
-editing them is an ordinary write, dragging one in a calendar view moves
-it, and deleting it deletes it.
+An agent can write an entry with `upsert_record` on `calendarEntry`, like
+any record: "Lunch with Dana, Thursday 13:00 to 14:00", when no provider is
+connected. It occupies no calendar and blocks no one's time, since core
+cannot know whose time it is. Editing or deleting it is an ordinary write.
 
-They are not sent to Google. Publishing a Retainer entry to a member's
-calendar is a provider's tool, called on purpose (the Google Calendar
-extension's create tool, for example). Automatic two-way sync of native
-entries is deferred.
+It is not sent to Google. Putting a meeting in a member's calendar is a
+provider's tool (the Google Calendar extension's create tool), called on
+purpose.
 
 ## 5. Entries from providers
 
 ### 5.1 The copies endpoint
 
-`POST /v1/calendar/copies`, for a live extension run or a standalone app's
-grant. The installation must hold an approved `calendar` binding with
-write access, and every copy names a calendar of the caller's own
+A provider's release declares `calendar: { qualify: 'participants' | 'all' }`
+in its manifest. The install preview says "Writes meetings and busy times
+to the workspace calendar", and approving the installation grants it. The
+provider creates no object and declares no binding for it.
+
+`POST /v1/calendar/copies` takes copies from a live extension run or a
+standalone app's grant. Every copy names a calendar of the caller's own
 connection, or one of its installation's resource calendars. Copies carry
 the connection generation and are refused when it is stale, as source
 writes are (extensions.md §10). At most 50 copies a request.
@@ -176,23 +188,28 @@ type CalendarCopy = {
     title: string; summary?: string;
     startsAt: string; endsAt: string; allDay: boolean; timeZone?: string;
     status: 'confirmed' | 'tentative' | 'cancelled'; showAs: 'busy' | 'free';
+    location?: string; conferenceLink?: string; sourceLink?: string;
     participants: Array<{ email: string; name?: string; role: 'organizer' | 'guest';
                           response?: Response; resource?: boolean }>;
-    fields?: Record<string, unknown>; // the binding's own fields, by binding key
   };
 };
 ```
 
 Each copy is stored in `calendar_copies`: one row per calendar and
 `sourceItemId`, with its key, the normalized copy, `updated`, and a `state`
-of `live`, `withdrawn` or `frozen`. A copy marked `gone`, one whose member
-declined, and one a full scan no longer finds (§5.6) is `withdrawn`.
+of `live`, `withdrawn` or `frozen`. A copy marked `gone`, one whose calendar
+owner declined, and one a full scan no longer finds (§5.6) is `withdrawn`.
 
 ### 5.2 One entry per meeting
 
 Copies of one meeting share a key: SHA-256 of the organizer's lowercased
 email, the UID and the occurrence. The UID is the iCalendar UID, which
 Google and Outlook both keep, so their copies of one invite join.
+
+Macro keeps each person's copy separate, because in Macro each viewer sees
+only what their own copy shows. In Retainer the whole workspace sees one
+shared meeting, so one entry is simpler and keeps a meeting from showing
+three times on Dana's record.
 
 For each copy, the server locks the key, stores the copy and recomputes the
 entry in the same transaction:
@@ -204,38 +221,34 @@ entry in the same transaction:
    winning copy's roles and responses.
 5. `status` comes from the winning copy. With no live or frozen copy left,
    it is `cancelled`.
-6. The entry occupies the calendars of its live and frozen copies.
+6. The entry occupies the calendars of its live copies.
 
-The winning values are written as the installation's integration actor.
-An entry written this way is **managed**: only this recompute writes its
-core fields, its participants and its binding fields. A person or agent who
-tries gets `409 entry_managed`, and the web app shows them read-only, which
-also turns off drag in calendar views. People can still add `about` links,
-write the type's other fields and place it on resource calendars.
+The values are written as the installation's integration actor, with
+`source` set to the provider. An entry written this way is **managed**:
+only this recompute writes its fields and participants. A person or agent
+who tries gets `409 entry_managed`; they ask the agent to change it at the
+provider instead. They can still add and remove `about` links.
 
 Deleting a managed entry hides it, and later copies with its key do not
 bring it back, as a deleted source item stays retracted (extensions.md §10).
 
-A new key with no qualifying copy (§5.3) creates no entry.
-
 ### 5.3 Which copies become entries
 
-The binding declares which of its copies qualify:
+The manifest's `qualify` decides:
 
-- `participants` (member calendars): a copy qualifies when at least one
+- `participants` (members' calendars): a copy qualifies when at least one
   participant, other than the calendar's owner and resources, matches
-  exactly one live record through the binding's match field, usually a
-  Person's emails. Compare trimmed and lowercased.
+  exactly one live record by email (§3.2).
 - `all` (a workspace's own scheduler, such as Booking): every copy
   qualifies.
 
 A copy that does not qualify is stored as a **busy block** only:
 `calendar_busy (calendar, source_item_id, starts_at, ends_at)`, with no
-title, participants or text. A personal dentist appointment blocks the
-member's time and nothing else about it is kept. If it later qualifies, for
-example because its guest becomes a Person, the next copy turns it into an
-entry and removes the block. An entry that loses its last qualifying copy
-keeps its values; core does not delete it.
+title, participants or text. A member's dentist appointment blocks their
+time and nothing else about it is kept. If it later qualifies, for example
+because its guest becomes a Person, the next copy turns it into an entry
+and removes the block. An entry that loses its last qualifying copy keeps
+its values; core does not delete it.
 
 ### 5.4 Disconnect
 
@@ -247,9 +260,14 @@ account makes them live again at the next full sync.
 
 ### 5.5 Freshness
 
-Each provider reports a complete sync with
-`POST /v1/calendar/calendars/:id/synced`, which sets `synced_at`. Busy
-answers (§6) say how fresh each calendar is.
+A provider reports each complete sync with
+`POST /v1/calendar/calendars/:id/synced`, which sets `synced_at`. Borrowed
+from Macro: a calendar is **fresh** until its next sync is 45 minutes
+overdue (`synced_at + sync_interval + 45 minutes`), and **stale** after.
+A calendar still on its first sync, or disconnected, is **not ready**.
+Busy answers say which (§6), so the agent can tell a person "Dana's
+calendar hasn't synced since this morning", and Booking can refuse to offer
+slots for a host whose calendar is stale.
 
 ### 5.6 Full scans
 
@@ -259,146 +277,161 @@ close, core withdraws this calendar's copies and busy blocks inside the
 window that were last seen before the scan started. A copy changed during
 the scan is kept.
 
-## 6. Busy times
+## 6. Reading the calendar
 
-`POST /v1/calendar/busy`, and the Retainer tool `find_busy_times` (in the
-agent's and MCP's read tools):
+`POST /v1/calendar/query`, and the Retainer tool `get_calendar` in the
+agent's and MCP's read tools:
 
 ```ts
 // request
-{ calendars?: string[]; members?: string[]; from: string; to: string }
-// at most 20 calendars or members, at most 62 days
+{ members?: string[]; calendars?: string[]; from: string; to: string;
+  busyOnly?: boolean }   // at most 20 members or calendars, at most 62 days
 // response
 { calendars: Array<{
-    id: string; kind: 'member' | 'resource'; owner?: string; name: string; timeZone: string | null;
-    busy: Array<{ start: string; end: string }>;   // merged intervals
-    syncedAt: string | null; stale: boolean;      // no complete sync in the last 30 minutes
+    id: string; kind: 'member' | 'resource'; owner?: string; name: string;
+    timeZone: string | null;
+    freshness: 'fresh' | 'stale' | 'not_ready'; syncedAt: string | null;
+    busy: Array<{ start: string; end: string }>;   // merged
+    entries?: Array<{ id: string; title: string; startsAt: string; endsAt: string;
+                      allDay: boolean; status: string; response?: Response }>;
   }> }
 ```
 
-A calendar is busy during its busy blocks and during entries that occupy
-it, have `showAs: busy`, are not `cancelled`, and that its owner has not
-declined. Overlapping intervals are merged. A `disconnected` calendar
-returns no busy times and `stale: true`. The answer holds times only, no
-titles, so every workspace member and agent with read access may ask it.
+- **Busy** is the calendar's busy blocks plus its entries that have
+  `showAs: busy`, are not `cancelled`, and that its owner has not declined,
+  merged. It holds times only.
+- **Entries** are left out with `busyOnly`. A member's busy blocks never
+  carry details, so reading a colleague's calendar shows their meetings
+  with known people and plain busy time for the rest.
+- With no members or calendars named, it reads the caller's own.
 
-An agent finds a free slot for the member and Dana from this, then books it
-with a provider's tool. Booking reads the same answer for its hosts, and
-still checks its own capacity when it books (§1, "What core does not do").
+Every workspace member and agent with read access can read every member
+calendar. Members cannot hide their busy time in v1 (§11, question 1).
 
-## 7. Reading entries
+Other reads:
 
-- **Queries.** `query_records` on a calendar type filters and sorts on the
-  core fields, `calendars` (`containsAny`) and `linked`, like events. The
-  reserved object name `calendar` queries every calendar type at once,
-  ordered by `startsAt`, as `event` does for events.
+- **Records.** `query_records` on `calendarEntry` filters and sorts on its
+  fields and on `linked`, like events; search matches `title` and
+  `summary`.
 - **A record's context.** Context packs and `get_record` add `upcoming`: the
-  next five entries attached to the record (participant, `about`, field or
-  rollup) that are not cancelled. `GET /v1/records/:id/calendar` pages
-  through them by `startsAt`, past or future.
+  next five entries attached to the record that are not cancelled.
+  `GET /v1/records/:id/calendar` pages through its entries by `startsAt`,
+  past or future.
 - **The timeline.** `get_timeline` gains an `entry` item for entries that
-  have started, at their `startsAt`. Upcoming entries are in `upcoming`, not
-  the timeline, which shows how a record got where it is.
-- **Views.** A calendar view on a calendar type defaults its `dateField` to
-  `startsAt` and draws each entry to its `endsAt`. Managed entries cannot be
-  dragged.
-- **Search** matches `title` and `summary`, and any searchable field of the
-  type.
+  have started, at their `startsAt`. Upcoming entries stay in `upcoming`.
 
-Routines react to entries with ordinary `record` triggers. A trigger that
-fires a set time before an entry starts is deferred (§12).
+## 7. Where people see it
+
+### 7.1 The Calendar page
+
+**Calendar** sits in the sidebar under Home. It is read-only in v1: changes
+go through the agent ("move my call with Dana to 4").
+
+- **Day, week and month**, in the person's time zone, week by default.
+  Today and the current time are marked.
+- **My calendar** by default: my entries and my busy blocks. My personal
+  events show as "Busy", because Retainer keeps no details of them; the
+  entry says so: "From your Google Calendar. Only the time is shared."
+- **Teammates.** A picker adds members' calendars beside mine, each in its
+  own colour: their meetings with known people, and busy time for the rest.
+- **An entry** opens in the side sheet, as a record does: title, time,
+  status, participants with matched records linked and their responses,
+  `about` records, summary, location, the join link and "Open in Google
+  Calendar". Comments and history work as on any record.
+- **Freshness.** Each calendar shows when it last synced. A stale one shows
+  a warning; one not yet synced shows "Syncing your calendar".
+- **Empty state.** With no connected calendar: "Connect Google Calendar to
+  see your meetings here", linking to the extension's Connections tab.
+
+### 7.2 The record page
+
+- An entity gains a **Calendar** tab beside Activity: upcoming entries
+  first, soonest at the top, then past ones, newest first. Each shows how it
+  is attached, as Activity does.
+- The record's header shows the next meeting, when there is one: "Next:
+  Renewal call, Tue 8 Dec, 15:00".
+
+### 7.3 Agents and routines
+
+Agents read the calendar with `get_calendar`, `upcoming` and queries, and
+change it through providers' tools. Routines react to entries with ordinary
+`record` triggers, such as "when a meeting with a customer is created,
+make a prep task".
 
 ## 8. Three cases
 
-The class must handle these with no special code.
+The design must handle these without special code.
 
 **A meeting in three members' calendars.** Dana from Acme invites Maayan,
 Noa and Lior. Each has Google Calendar connected, so three copies arrive,
-from three connections, with one key. One Meeting entry exists, occupying
-three member calendars, with Dana matched as a participant. Lior declines:
-his copy is withdrawn, his calendar is free at that time, and the meeting
-stays as it was for the others. Dana cancels: every copy comes back
-cancelled, and the entry is `cancelled`.
+from three connections, with one key. One entry exists, occupying three
+member calendars, with Dana matched. Lior declines: his copy is withdrawn,
+his time is free, and the meeting stays as it was for the others. Dana
+cancels: every copy comes back cancelled, and the entry is `cancelled`.
 
-**A Booking appointment.** Booking's binding is a calendar type with
-`qualify: all`. It registers its hosts and rooms as resource calendars. A
-booking for a dentist and a chair is one copy per resource, with one key,
-the booking ID, so it is one managed entry on two resource calendars.
-Booking's capacity check happens in Booking before it sends anything. Its
-hosts' Google calendars are member calendars, so Booking can ask
-`find_busy_times` for them instead of reading Google itself.
+**A Booking appointment.** Booking declares `qualify: all`. It registers its
+hosts and rooms as resource calendars. A booking for a dentist and a chair
+is one copy per resource, with one key, the booking ID, so it is one
+managed entry on two resource calendars. Booking checks its own capacity
+before it sends anything. To offer slots, it reads its hosts' member
+calendars with `get_calendar` instead of reading Google itself, and skips
+a host whose calendar is stale.
 
-**A room reservation.** An admin creates "Room 2" as a resource calendar,
-linked to a Room record. A person or agent places a meeting on it by adding
-the room to the entry's `calendars`. `find_busy_times` for Room 2 then shows
-it busy. Nothing stops a second meeting from taking the same room at the
-same time: a room scheduler with rules would be a provider, like Booking.
+**A room reservation.** A room provider (Booking, or later Google Workspace
+rooms) registers "Room 2" as a resource calendar. A meeting in Room 2 is a
+copy on that calendar, so `get_calendar` shows the room busy. Core does not
+stop a second meeting from taking it: rules for that belong to the
+provider.
 
-## 9. Templates
+## 9. Platform pieces
 
-There are no users, so templates change in place, with no migration of
-existing workspaces:
-
-- Clinic's **Appointment** becomes a calendar type. Its `startsAt` becomes
-  the core field. Its status splits: `scheduled` and `confirmed` become the
-  core `confirmed`, `cancelled` the core `cancelled`, and `completed` and
-  `no_show` move to a new select, `attendance` (`attended`, `no_show`). Its
-  `person` relation stays.
-- Real estate's **Viewing** changes the same way. Its `date` becomes
-  `startsAt`.
-
-The Starter template adds no calendar type. The Google Calendar extension
-creates **Meeting** through its binding.
-
-## 10. Platform pieces
-
-| Piece                                   | Where                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------- |
-| The `calendar` class and its core fields | Schema engine: class, `core_role` values, protection, reserved names                 |
-| `calendar_entries`                      | Derived from assertions, like `record_links`                                           |
-| Participant `response`, links on entries | `event_links`; the link routes accept entries                                        |
-| `calendars`, `calendar_entry_calendars` | New tables, RLS by workspace                                                           |
-| Copies, busy blocks, scans, freshness   | `calendar_copies`, `calendar_busy`, `POST /v1/calendar/copies`, `/scans`, `/synced`    |
-| Managed entries                         | Write refusal `entry_managed`; delete hides and blocks re-creation                     |
-| Busy                                    | `POST /v1/calendar/busy`, `find_busy_times`                                            |
-| Reads                                   | `calendar` in `query_records`, `upcoming`, `GET /v1/records/:id/calendar`, timeline `entry` |
-| Bindings                                | A `calendar` binding class with `qualify` and a match field, in `@retainer/extension`  |
-| Web                                     | Core fields and managed entries read-only; `upcoming` on the record page               |
+| Piece                                    | Where                                                                                     |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| The `calendarEntry` system type          | Schema engine: seeded like the hidden types, class `calendar`, protected, fixed fields    |
+| `calendar_entries`                       | Derived from assertions, like `record_links`                                               |
+| Participant `response`, links on entries | `event_links`; the link routes accept entries                                             |
+| `calendars`, `calendar_entry_calendars`  | New tables, RLS by workspace                                                               |
+| Copies, busy blocks, scans, freshness    | `calendar_copies`, `calendar_busy`, `POST /v1/calendar/copies`, `/scans`, `/synced`        |
+| Managed entries                          | Refusal `entry_managed`; delete hides and blocks re-creation                               |
+| Reading                                  | `POST /v1/calendar/query`, `get_calendar`, `upcoming`, `GET /v1/records/:id/calendar`, timeline `entry` |
+| The manifest's `calendar` declaration    | `@retainer/extension`; the install preview                                                 |
+| Web                                      | The Calendar page, the record's Calendar tab and next-meeting line                         |
 
 The server code is a new folder, `calendar/`, in the Core layer beside
 `records` and `sources` (ARCHITECTURE.md §8). It has no provider names in
 it.
 
-## 11. Delivery
+## 10. Delivery
 
 | PR | Contains |
 | --- | --- |
-| 1 | The class: core fields, `calendar_entries`, links and `response`, queries, `upcoming`, timeline, views, the template changes |
-| 2 | Providers: calendars, copies, managed entries, busy blocks, scans, `find_busy_times`, and Google Calendar sync as the first provider |
+| 1 | Core and the first provider: the system type, calendars, copies, managed entries, busy blocks, scans, freshness, reads and `get_calendar`, and Google Calendar sync |
+| 2 | The web app: the Calendar page, the record's Calendar tab and next-meeting line |
 | 3 | Google Calendar scheduling: its tools, member tools in the agent chat and a routine's account owner ([extensions-google-calendar.md](extensions-google-calendar.md)) |
 
-Generate migrations with `pnpm db:generate --name calendar_class` and
-`--name calendar_copies`. ARCHITECTURE.md is updated in the PR that builds
-each part.
+Generate migrations with `pnpm db:generate --name calendar`.
+ARCHITECTURE.md and FRONTEND.md are updated in the PR that builds each
+part.
 
 ### Acceptance tests
 
-Integration tests against real Postgres. Rules named serialized or atomic
-get concurrent tests (CLAUDE.md).
+Integration tests against real Postgres; Playwright for the web. Rules
+named serialized or atomic get concurrent tests (CLAUDE.md).
 
-- **The class.** A calendar type has its core fields, protected. An entry
-  with `endsAt` before `startsAt` is refused. A future entry is accepted.
-  An all-day entry spans whole days in its zone. A calendar view drags a
-  native entry, and the move is an ordinary write.
+- **The type.** Every new and upgraded workspace has `calendarEntry`. No
+  one can add a field to it, change it or create another object of class
+  `calendar`. It is not in the sidebar's Records or Activity, and a view of
+  it is refused. An entry with `endsAt` before `startsAt` is refused; a
+  future entry is accepted; an all-day entry spans whole days in its zone.
 - **Links.** Participants match by email as for events; an ambiguous email
   matches no one. `about` links and rollups show entries on a company.
 - **One entry.** Three copies with one key, sent concurrently from three
   connections, make one entry on three calendars. The organizer's copy wins;
-  without it, the latest `updated` wins. One guest's withdrawal leaves the
+  without it, the latest `updated` wins. One guest's decline leaves the
   entry; all withdrawn makes it `cancelled`.
-- **Managed.** A person's write to a managed entry's time is refused with
-  `entry_managed`; adding an `about` link works. A deleted managed entry
-  does not come back with the next copy.
+- **Managed.** A person's or agent's write to a managed entry is refused
+  with `entry_managed`; adding an `about` link works. A deleted managed
+  entry does not come back with the next copy.
 - **Personal events.** A copy with no known participant leaves only a busy
   block: no title, participants or summary stored anywhere. When its guest
   becomes a Person, the next copy makes an entry and removes the block.
@@ -407,31 +440,29 @@ get concurrent tests (CLAUDE.md).
   old generation is refused.
 - **Scans.** A scan withdraws copies it did not see, but not one changed
   after it began.
-- **Busy.** Busy merges blocks and entries, skips cancelled, free and
-  declined ones, returns no titles, and marks a calendar stale after 30
-  minutes without a complete sync. A resource calendar with a direct entry
-  is busy.
-- **Reads.** `query_records` on `calendar` spans types by `startsAt`.
-  `upcoming` lists the next five, without cancelled ones. The timeline
-  shows started entries only.
-- **Templates.** A workspace started from Clinic has Appointment as a
-  calendar type with `attendance`.
+- **Freshness.** A calendar is fresh until 45 minutes past its due sync,
+  then stale; one on its first sync, or disconnected, is not ready.
+- **Reading.** `get_calendar` merges busy blocks and entries, skips
+  cancelled, free and declined ones, and returns no details of busy blocks.
+  It reads the caller's own calendar by default and a teammate's when
+  named. `upcoming` lists the next five without cancelled ones. The
+  timeline shows started entries only.
+- **Web.** The Calendar page shows my week with entries and "Busy" blocks,
+  adds a teammate's calendar, opens an entry in the side sheet, and shows a
+  stale calendar's warning. A Person's Calendar tab lists upcoming then
+  past meetings, and the header shows the next one.
 
-## 12. Open questions
+## 11. Open questions
 
-1. **Do past entries count as contact?** Last contact reads events today. A
-   meeting that took place with Dana could count too. Recommendation: yes,
-   in the last-contact extension, from entries that have ended, are not
-   cancelled and that the participant did not decline. Not in this spec.
-2. **A trigger before an entry starts?** "An hour before a customer
-   meeting, write a brief" needs a time-relative trigger in routines.
-   Recommendation: the next routines change, built on `calendar_entries`.
-3. **A calendar page?** A page with my week and my team's week.
-   Recommendation: later; calendar views and `upcoming` cover v1.
+1. **Can a member hide their busy time from teammates?** Macro lets a person
+   share busy time only, everything, or nothing. Recommendation: not in v1;
+   busy time carries no details, and finding a time needs it.
 
-## 13. Deferred
+## 12. Deferred
 
-Repeat rules in core, publishing native entries to a provider
-automatically, room providers such as Google Workspace rooms, capacity or
-overlap rules in core, time-relative routine triggers, a calendar page,
+Workspace calendar types (moving templates' Appointment and Viewing onto
+the calendar), editing on the Calendar page, repeat rules in core, rooms
+created by hand and room providers such as Google Workspace rooms,
+capacity or overlap rules in core, publishing entries written in Retainer
+to a provider automatically, routine triggers relative to an entry's start,
 and Outlook and CalDAV providers.
