@@ -1,16 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { disconnectHook, type ExtensionManifest } from '@retainer/extension';
-import {
-  createNangoGmailConnectSession,
-  deleteNangoGmailConnection,
-  findNangoGmailConnection,
-  GmailProviderError,
-  gmailRegistrationId,
-  nangoGmailAttemptTags,
-  nangoGmailIntegrationId,
-  nangoId,
-  verifyNangoGmailGrant,
-} from '@retainer/extension/nango-gmail';
+import { GmailProviderError, gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { z } from 'zod';
 import { disconnectConnection } from '../calendars/lifecycle.js';
 import { type Caller, canApproveDestructive } from '../caller.js';
@@ -24,6 +14,14 @@ import {
   type Tx,
 } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
+import {
+  createGmailConnectLink,
+  deleteGmailConnection,
+  gmailAttemptUserId,
+  gmailAuthConfig,
+  gmailConnectionId,
+  verifyGmailGrant,
+} from '../extension-runtime/composio-gmail.js';
 import { cancelConnectionJobs } from '../extension-runtime/connections.js';
 import { isPartialReleaseJob, supersedePartialRelease } from '../extension-runtime/lifecycle.js';
 import { lockQueue } from '../extension-runtime/locks.js';
@@ -106,11 +104,15 @@ export function validateConnectionSettings(
 }
 export const ownerId = (caller: Caller) =>
   caller.person?.id ?? (caller.actor.type === 'user' ? caller.actor.id : null);
+async function liveConnection(tx: Tx, installationId: string, caller: Caller) {
+  const [row] = await tx<{ id: string; settings: Record<string, unknown> }[]>`
+    select id,settings from extension_connections
+    where installation_id=${installationId} and owner_id=${caller.actor.id} and state<>'disconnected'`;
+  return row;
+}
 /** One connection per member and installation; a second is a reconnect. */
 async function assertNoConnection(tx: Tx, installationId: string, caller: Caller) {
-  const [row] =
-    await tx`select 1 from extension_connections where installation_id=${installationId} and owner_id=${caller.actor.id} and state<>'disconnected'`;
-  if (row)
+  if (await liveConnection(tx, installationId, caller))
     throw new AppError(
       409,
       'connection_exists',
@@ -118,22 +120,19 @@ async function assertNoConnection(tx: Tx, installationId: string, caller: Caller
     );
 }
 function invalidGmailScope(error: unknown) {
-  return (
-    error instanceof GmailProviderError &&
-    ['provider_scope_missing', 'provider_scope_excessive'].includes(error.code)
-  );
+  return error instanceof GmailProviderError && error.code === 'provider_scope_missing';
 }
 function gmailError(error: unknown) {
   if (invalidGmailScope(error))
     return new AppError(
       422,
       'gmail_scope_invalid',
-      'Google must grant read-only Gmail access, plus drafting and sending only if you allowed it',
+      'Google must grant the Gmail permissions shown on the Composio consent screen',
     );
   return new AppError(
     503,
     'gmail_connection_failed',
-    'Nango could not verify the Gmail connection',
+    'Composio could not verify the Gmail connection',
   );
 }
 function human(caller: Caller) {
@@ -165,14 +164,14 @@ export class MemberConnections {
       manifest.connection !== 'member'
     )
       throw notFound('Gmail installation');
-    const apiKey = process.env.RETAINER_GMAIL_NANGO_CONTROL_KEY ?? process.env.NANGO_API_KEY;
-    const integrationId = nangoGmailIntegrationId();
+    const apiKey = process.env.COMPOSIO_API_KEY;
+    const authConfigId = gmailAuthConfig();
     const days = z.number().int().min(0).max(3650).safeParse(installation.settings.historyDays);
     if (!days.success)
       throw new AppError(422, 'invalid_settings', 'choose a whole number of days of email history');
-    if (!apiKey || !integrationId)
-      throw new AppError(503, 'gmail_unavailable', 'Nango Gmail is not configured');
-    return { apiKey, integrationId, historyDays: days.data };
+    if (!apiKey || !authConfigId)
+      throw new AppError(503, 'gmail_unavailable', 'Composio Gmail is not configured');
+    return { apiKey, authConfigId, historyDays: days.data };
   }
 
   async startGmailAuthorization(
@@ -183,8 +182,7 @@ export class MemberConnections {
   ) {
     human(caller);
     const attemptId = randomUUID();
-    const attempt = { workspaceId: caller.workspaceId, memberId: caller.actor.id, attemptId };
-    const tags = nangoGmailAttemptTags(attempt);
+    const userId = gmailAttemptUserId(caller.workspaceId, caller.actor.id, attemptId);
     const config = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
       await membership(tx, caller);
@@ -198,31 +196,37 @@ export class MemberConnections {
           'The Gmail history limit changed. Refresh and review it before connecting.',
         );
       gmailConversationSchema(await getSchema(tx, caller.workspaceId), i.bindings);
-      await assertNoConnection(tx, id, caller);
+      // A connection from before Composio stays until its replacement completes.
+      if ((await liveConnection(tx, id, caller))?.settings.gmailConnectionId)
+        await assertNoConnection(tx, id, caller);
       await tx`delete from extension_authorizations where installation_id=${id} and owner_id=${caller.actor.id}
         and verifier_ref is null and consumed_at is null`;
       await tx`delete from extension_authorizations where verifier_ref is null and expires_at<clock_timestamp()-interval '1 hour'`;
       await tx`insert into extension_authorizations
         (id,workspace_id,installation_id,connection_id,owner_id,state_hash,expected_generation,settings,expires_at)
         values(${attemptId},${caller.workspaceId},${id},${randomUUID()},${caller.actor.id},${sha256(attemptId)},
-          ${i.generation},${tx.json({ shareGmail: true, consentHistoryDays: config.historyDays, boundNangoIntegrationId: config.integrationId, gmailCompose: allowSending })},clock_timestamp()+interval '30 minutes')`;
+          ${i.generation},${tx.json({ shareGmail: true, consentHistoryDays: config.historyDays, gmailAuthConfigId: config.authConfigId, gmailCompose: allowSending })},clock_timestamp()+interval '30 minutes')`;
       // Persist cleanup before starting the vendor session, including if its response is lost.
       await tx`insert into gmail_authorization_cleanups
         (attempt_id,workspace_id,member_tag,integration_id,next_attempt_at,final_check_at)
-        values(${attemptId},${caller.workspaceId},${tags.end_user_id},${config.integrationId},
+        values(${attemptId},${caller.workspaceId},${userId},${config.authConfigId},
           clock_timestamp()+interval '1 hour',clock_timestamp()+interval '24 hours')`;
       return config;
     });
     try {
-      const session = await createNangoGmailConnectSession(
-        config,
-        attempt,
-        AbortSignal.timeout(20000),
-        fetch,
-        allowSending,
-      );
-      return { ...session, attemptId };
+      const session = await createGmailConnectLink(config, userId, AbortSignal.timeout(20000));
+      const expiresAt = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+        const [row] = await tx<{ expires_at: Date }[]>`update extension_authorizations
+          set settings=settings||${tx.json({ gmailConnectionId: session.connectionId })}::jsonb,
+              expires_at=least(expires_at,${session.expiresAt}::timestamptz)
+          where id=${attemptId} and consumed_at is null and expires_at>clock_timestamp()
+          returning expires_at`;
+        return row?.expires_at;
+      });
+      if (!expiresAt) throw expired();
+      return { connectLink: session.connectLink, expiresAt: expiresAt.toISOString(), attemptId };
     } catch (error) {
+      if (!(error instanceof GmailProviderError)) throw error;
       throw gmailError(error);
     }
   }
@@ -238,21 +242,25 @@ export class MemberConnections {
         this.catalog.get(i.registration_id, i.version).manifest,
       );
       const [request] = await tx<
-        { compose: boolean }[]
-      >`select coalesce((settings->>'gmailCompose')::boolean,false) as compose from extension_authorizations where id=${attemptId}
+        { connection_id: string | null }[]
+      >`select settings->>'gmailConnectionId' as connection_id from extension_authorizations where id=${attemptId}
         and installation_id=${id} and owner_id=${caller.actor.id} and verifier_ref is null
-        and expected_generation=${i.generation} and settings->>'boundNangoIntegrationId'=${config.integrationId} and consumed_at is null and expires_at>clock_timestamp()`;
-      if (!request) throw expired();
-      return { ...config, compose: request.compose };
+        and expected_generation=${i.generation} and settings->>'gmailAuthConfigId'=${config.authConfigId} and consumed_at is null and expires_at>clock_timestamp()`;
+      const connectionId = gmailConnectionId.safeParse(request?.connection_id).data;
+      if (!connectionId) throw expired();
+      return { ...config, connectionId };
     });
-    const attempt = { workspaceId: caller.workspaceId, memberId: caller.actor.id, attemptId };
-    let connectionId: string | null = null;
+    const userId = gmailAttemptUserId(caller.workspaceId, caller.actor.id, attemptId);
+    const { connectionId } = config;
     try {
-      connectionId = await findNangoGmailConnection(config, attempt, AbortSignal.timeout(20000));
-      if (!connectionId) return { pending: true as const };
-      await verifyNangoGmailGrant({ ...config, connectionId, attempt }, AbortSignal.timeout(20000));
+      const active = await verifyGmailGrant(
+        config,
+        { connectionId, userId },
+        AbortSignal.timeout(20000),
+      );
+      if (!active) return { pending: true as const };
     } catch (error) {
-      if (connectionId && invalidGmailScope(error)) {
+      if (invalidGmailScope(error)) {
         // Prevent a racing completion from claiming the grant before deleting it.
         const rejected = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
           const [row] = await tx`update extension_authorizations set consumed_at=clock_timestamp()
@@ -262,10 +270,7 @@ export class MemberConnections {
         });
         if (rejected) {
           try {
-            await deleteNangoGmailConnection(
-              { ...config, connectionId },
-              AbortSignal.timeout(20000),
-            );
+            await deleteGmailConnection(config.apiKey, connectionId, AbortSignal.timeout(20000));
           } catch (cleanupError) {
             if (!(cleanupError instanceof GmailProviderError)) throw cleanupError;
             // The persisted cleanup will retry, even if the member leaves this screen.
@@ -277,12 +282,12 @@ export class MemberConnections {
     return this.connect(
       caller,
       id,
-      { settings: { nangoConnectionId: connectionId }, secretRefs: {} },
+      { settings: { gmailConnectionId: connectionId }, secretRefs: {} },
       undefined,
       {
         credential: 'key',
         authorizationId: attemptId,
-        gmail: true,
+        gmail: { userId },
       },
     );
   }
@@ -508,7 +513,8 @@ export class MemberConnections {
     method: {
       credential: ConnectionCredential;
       authorizationId?: string;
-      gmail?: true;
+      /** A verified Gmail grant, held by this Composio user. */
+      gmail?: { userId: string };
     } = {
       credential: 'key',
     },
@@ -528,7 +534,6 @@ export class MemberConnections {
               connection_id: string;
               settings: {
                 consentHistoryDays?: number;
-                boundNangoIntegrationId?: string;
                 gmailCompose?: boolean;
               };
             }[]
@@ -540,7 +545,7 @@ export class MemberConnections {
         : [];
       if (method.authorizationId && !request) throw expired();
       if (method.gmail) {
-        const connectionId = nangoId.parse(input.settings.nangoConnectionId);
+        const connectionId = gmailConnectionId.parse(input.settings.gmailConnectionId);
         const [cleanup] = await tx`update gmail_authorization_cleanups
           set bound_connection_id=${connectionId}
           where attempt_id=${method.authorizationId ?? null} and fence=0 and bound_connection_id is null
@@ -556,7 +561,7 @@ export class MemberConnections {
         );
       if ((manifest.source?.provider === 'gmail') !== !!method.gmail)
         throw new AppError(422, 'invalid_connection', 'use the Gmail authorization flow');
-      validateConnectionSettings(manifest, input.settings);
+      if (!method.gmail) validateConnectionSettings(manifest, input.settings);
       const refs = Object.values(input.secretRefs);
       const pending = refs.length
         ? await tx`select * from retainer_member_pending_secrets(${refs}::uuid[],${caller.actor.id})`
@@ -592,6 +597,11 @@ export class MemberConnections {
         (!oauth.keySetting || this.oauthClient(manifest)?.keyFallback === false)
       )
         throw new AppError(422, 'invalid_connection', 'this extension connects with OAuth only');
+      if (method.gmail) {
+        const old = await liveConnection(tx, id, caller);
+        if (old && !('gmailConnectionId' in old.settings))
+          await disconnectConnection(tx, caller.workspaceId, old.id);
+      }
       if (!reconnect) await assertNoConnection(tx, id, caller);
       for (const [name, ref] of Object.entries(input.secretRefs)) {
         const definition = manifest.settings[name];
@@ -648,9 +658,8 @@ export class MemberConnections {
           ? {
               ...input.settings,
               consentHistoryDays: request?.settings.consentHistoryDays ?? null,
-              // The integration this attempt was authorized through, which `finish` checked.
-              boundNangoIntegrationId: request?.settings.boundNangoIntegrationId,
-              // Whether the member allowed drafting and sending, which `finish` verified.
+              gmailComposioUserId: method.gmail.userId,
+              // Retainer separately enforces the member’s permission to draft or send.
               gmailCompose: request?.settings.gmailCompose === true,
               gmailConnectionStartedAt: new Date().toISOString(),
             }
@@ -703,7 +712,7 @@ export class MemberConnections {
       if (!i) throw notFound('extension installation');
       const all = canApproveDestructive(caller.actor, caller.scopes);
       const rows =
-        await tx`select c.*,retainer_connection_secret_names(c.installation_id,c.id) as secret_names,
+        await tx`select c.*,i.registration_id,retainer_connection_secret_names(c.installation_id,c.id) as secret_names,
         coalesce(s.last_successful_scan_at, (select (k.value->>'lastScan')::timestamptz from extension_kv k
           where i.registration_id=${gmailRegistrationId} and k.installation_id=i.id and k.connection_id=c.id and k.key='gmail-history'),
           (select max(cal.synced_at) from calendars cal where cal.connection_id=c.id)) as last_successful_scan_at,
@@ -722,7 +731,15 @@ export class MemberConnections {
           health: c.health,
           lastError: c.last_error,
           generation: c.generation,
-          settings: c.settings,
+          settings:
+            c.registration_id === gmailRegistrationId
+              ? {
+                  gmailAddress: c.settings.gmailAddress,
+                  gmailCompose: c.settings.gmailCompose === true,
+                  requiresGmailReconnect:
+                    c.state !== 'disconnected' && !c.settings.gmailConnectionId,
+                }
+              : c.settings,
           settingsRevision: c.settings_revision,
           secrets: c.secret_names,
           createdAt: c.created_at.toISOString(),

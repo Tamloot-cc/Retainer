@@ -1,71 +1,51 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  createNangoGmailConnectSession,
-  GmailProvider,
-  verifyNangoGmailGrant,
-} from './gmail-provider.js';
+import { GmailProvider } from './gmail-provider.js';
 
 const signal = new AbortController().signal;
-const connection = {
-  apiKey: 'nango-key',
-  integrationId: 'google-mail',
-  connectionId: 'verified-connection',
-};
-const attempt = { workspaceId: 'workspace', memberId: 'member', attemptId: 'attempt' };
-const tags = {
-  organization_id: 'workspace',
-  end_user_id: createHash('sha256')
-    .update(JSON.stringify([attempt.workspaceId, attempt.memberId]))
-    .digest('hex'),
-  retainer_attempt_id: 'attempt',
-};
 const id = '18a0';
 const threadId = '18b0';
 const historyId = '18446744073709551615';
-const readOnly = 'https://www.googleapis.com/auth/gmail.readonly';
+
+function providerFor(transport: typeof fetch) {
+  return new GmailProvider((path, query, signal) => {
+    const target = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`);
+    target.search = query.toString();
+    return transport(target, { signal });
+  }, signal);
+}
 
 function respond(body: unknown, status = 200) {
   return vi.fn<typeof fetch>().mockImplementation(async () => Response.json(body, { status }));
 }
 
 describe('GmailProvider', () => {
-  it('reads the profile through the configured Nango mailbox proxy', async () => {
+  it('reads the profile through the Gmail mailbox reader', async () => {
     const fetch = respond({ emailAddress: 'mailbox@example.com', historyId });
-    const provider = GmailProvider.forNango(connection, signal, fetch);
+    const provider = providerFor(fetch);
     await expect(provider.profile()).resolves.toEqual({
       emailAddress: 'mailbox@example.com',
       historyId,
     });
     expect(String(fetch.mock.calls[0]?.[0])).toBe(
-      'https://api.nango.dev/proxy/gmail/v1/users/me/profile?fields=emailAddress%2ChistoryId',
+      'https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress%2ChistoryId',
     );
   });
 
   it('rounds a scan window outward and sends the original page token as data', async () => {
     const fetch = respond({ messages: [{ id, threadId }], nextPageToken: 'next+/=' });
-    const provider = GmailProvider.forNango(connection, signal, fetch);
+    const provider = providerFor(fetch);
     await expect(
       provider.listMessages(1700000000000, 1700000002001, 'next+/=&q=bypass'),
     ).resolves.toEqual({
       messages: [{ id, threadId }],
       nextPageToken: 'next+/=',
     });
-    const [target, init] = fetch.mock.calls[0] ?? [];
+    const [target] = fetch.mock.calls[0] ?? [];
     const url = new URL(String(target));
-    expect(url.pathname).toBe('/proxy/gmail/v1/users/me/messages');
+    expect(url.pathname).toBe('/gmail/v1/users/me/messages');
     expect(url.searchParams.getAll('q')).toEqual(['after:1699999999 before:1700000003']);
     expect(url.searchParams.get('pageToken')).toBe('next+/=&q=bypass');
     expect(url.searchParams.get('includeSpamTrash')).toBe('false');
-    expect(init).toMatchObject({
-      method: 'GET',
-      redirect: 'error',
-      headers: {
-        authorization: 'Bearer nango-key',
-        'provider-config-key': 'google-mail',
-        'connection-id': 'verified-connection',
-      },
-    });
     fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
     await expect(provider.listMessages(0, 2000)).resolves.toEqual({ messages: [] });
     expect(new URL(String(fetch.mock.calls[1]?.[0])).searchParams.get('q')).toBe('before:2');
@@ -91,7 +71,7 @@ describe('GmailProvider', () => {
         body: { data: 'private attachment' },
       },
     });
-    const provider = GmailProvider.forNango(connection, signal, fetch);
+    const provider = providerFor(fetch);
     await expect(provider.metadata(id)).resolves.toEqual({
       kind: 'ok',
       value: {
@@ -103,7 +83,7 @@ describe('GmailProvider', () => {
       },
     });
     const url = new URL(String(fetch.mock.calls[0]?.[0]));
-    expect(url.pathname).toBe(`/proxy/gmail/v1/users/me/messages/${id}`);
+    expect(url.pathname).toBe(`/gmail/v1/users/me/messages/${id}`);
     expect(url.searchParams.get('format')).toBe('METADATA');
     expect(url.searchParams.getAll('metadataHeaders')).toEqual([
       'From',
@@ -132,7 +112,7 @@ describe('GmailProvider', () => {
     ];
     const metadata = { id, threadId, internalDate: '1700000000001', payload: { headers } };
     const fetch = respond(metadata);
-    const provider = GmailProvider.forNango(connection, signal, fetch);
+    const provider = providerFor(fetch);
     const qualifies = vi.fn(async () => false);
     await expect(provider.qualifiedMessage(id, qualifies)).resolves.toEqual({ kind: 'ineligible' });
     expect(qualifies).toHaveBeenCalledWith(
@@ -187,7 +167,7 @@ describe('GmailProvider', () => {
     const headers = [{ name: 'From', value: 'dana@example.com' }];
     const metadata = { id, threadId, internalDate: '1700000000001', payload: { headers } };
     const fetch = respond(metadata);
-    const provider = GmailProvider.forNango(connection, signal, fetch);
+    const provider = providerFor(fetch);
     const qualifies = vi.fn(async () => true);
     await expect(
       provider.qualifiedMessage(id, qualifies, { from: 1700000000002 }),
@@ -230,7 +210,7 @@ describe('GmailProvider', () => {
         },
       ],
     });
-    const provider = GmailProvider.forNango(connection, signal, fetch);
+    const provider = providerFor(fetch);
     await expect(provider.history(historyId, 'current')).resolves.toEqual({
       kind: 'ok',
       value: { historyId: nextHistory, nextPageToken: 'next', candidateIds: [id, '18a1'] },
@@ -247,7 +227,7 @@ describe('GmailProvider', () => {
 
   it('distinguishes an expired cursor from a missing message and permission errors', async () => {
     const fetch = respond({ error: { code: 404 } }, 404);
-    const provider = GmailProvider.forNango(connection, signal, fetch);
+    const provider = providerFor(fetch);
     await expect(provider.history(historyId)).resolves.toEqual({ kind: 'history_expired' });
     await expect(provider.metadata(id)).resolves.toEqual({ kind: 'message_unavailable' });
     fetch.mockResolvedValueOnce(
@@ -278,121 +258,9 @@ describe('GmailProvider', () => {
 
   it('caps response reads and keeps invalid response details out of diagnostics', async () => {
     const fetch = respond({ emailAddress: 'private@example.com', historyId: 'secret-invalid-id' });
-    const provider = GmailProvider.forNango(connection, signal, fetch);
+    const provider = providerFor(fetch);
     await expect(provider.profile()).rejects.toThrow(/^provider_invalid_response$/);
     fetch.mockResolvedValueOnce(new Response('x'.repeat(4 * 1024 * 1024 + 1)));
     await expect(provider.profile()).rejects.toThrow(/^provider_content_too_large$/);
-  });
-});
-
-describe('createNangoGmailConnectSession', () => {
-  it('restricts the link to the configured integration and tags the pending attempt', async () => {
-    const connectLink = 'https://connect.nango.dev/session';
-    const expiresAt = '2026-11-20T12:00:00.000Z';
-    const sessionToken = 'connect-token';
-    const fetch = respond(
-      { data: { token: sessionToken, connect_link: connectLink, expires_at: expiresAt } },
-      201,
-    );
-    await expect(
-      createNangoGmailConnectSession(connection, attempt, signal, fetch),
-    ).resolves.toEqual({
-      connectLink,
-      sessionToken,
-      integrationId: connection.integrationId,
-      expiresAt,
-    });
-    const [url, request] = fetch.mock.calls[0] ?? [];
-    expect(String(url)).toBe('https://api.nango.dev/connect/sessions');
-    expect(request).toMatchObject({ method: 'POST', redirect: 'error' });
-    expect(JSON.parse(String(request?.body))).toEqual({
-      allowed_integrations: ['google-mail'],
-      integrations_config_defaults: {
-        'google-mail': {
-          connection_config: {
-            oauth_scopes_override: 'https://www.googleapis.com/auth/gmail.readonly',
-          },
-        },
-      },
-      tags,
-    });
-    fetch.mockResolvedValueOnce(
-      Response.json({
-        data: {
-          token: sessionToken,
-          connect_link: 'https://connect.nango.dev.example.org/session',
-          expires_at: expiresAt,
-        },
-      }),
-    );
-    await expect(
-      createNangoGmailConnectSession(connection, attempt, signal, fetch),
-    ).rejects.toThrow(/^provider_invalid_response$/);
-  });
-});
-
-describe('verifyNangoGmailGrant', () => {
-  const response = (scope?: string) => ({
-    connection_id: connection.connectionId,
-    provider_config_key: connection.integrationId,
-    provider: 'google-mail',
-    credentials: { type: 'OAUTH2', raw: { scope }, access_token: 'google-secret' },
-  });
-
-  it('verifies the actual provider grant and returns no credential data', async () => {
-    const fetch = respond(response(readOnly));
-    await expect(verifyNangoGmailGrant(connection, signal, fetch)).resolves.toBeUndefined();
-    expect(String(fetch.mock.calls[0]?.[0])).toBe(
-      'https://api.nango.dev/connections/verified-connection?provider_config_key=google-mail',
-    );
-    fetch.mockResolvedValueOnce(Response.json(response(`openid ${readOnly}`)));
-    await expect(verifyNangoGmailGrant(connection, signal, fetch)).resolves.toBeUndefined();
-  });
-
-  it('refuses an unverified grant, a broader grant, or a different connection', async () => {
-    const fetch = respond(response());
-    await expect(verifyNangoGmailGrant(connection, signal, fetch)).rejects.toThrow(
-      /^provider_scope_missing$/,
-    );
-    fetch.mockResolvedValueOnce(Response.json(response('https://mail.google.com/')));
-    await expect(verifyNangoGmailGrant(connection, signal, fetch)).rejects.toThrow(
-      /^provider_scope_missing$/,
-    );
-    fetch.mockResolvedValueOnce(
-      Response.json(response(`${readOnly} https://www.googleapis.com/auth/gmail.modify`)),
-    );
-    await expect(verifyNangoGmailGrant(connection, signal, fetch)).rejects.toThrow(
-      /^provider_scope_excessive$/,
-    );
-    fetch.mockResolvedValueOnce(Response.json({ ...response(readOnly), connection_id: 'other' }));
-    await expect(verifyNangoGmailGrant(connection, signal, fetch)).rejects.toThrow(
-      /^provider_identity_mismatch$/,
-    );
-  });
-
-  it('binds an enrollment to the exact workspace, member and pending attempt', async () => {
-    const fetch = respond({ ...response(readOnly), tags });
-    await expect(
-      verifyNangoGmailGrant({ ...connection, attempt }, signal, fetch),
-    ).resolves.toBeUndefined();
-    for (const wrongTags of [
-      { ...tags, organization_id: 'another-workspace' },
-      { ...tags, end_user_id: 'another-member' },
-      { ...tags, retainer_attempt_id: 'another-attempt' },
-      undefined,
-    ]) {
-      fetch.mockResolvedValueOnce(Response.json({ ...response(readOnly), tags: wrongTags }));
-      await expect(
-        verifyNangoGmailGrant({ ...connection, attempt }, signal, fetch),
-      ).rejects.toThrow(/^provider_identity_mismatch$/);
-    }
-  });
-
-  it('rejects malformed identifiers before sending a request', async () => {
-    const fetch = respond({});
-    await expect(
-      verifyNangoGmailGrant({ ...connection, connectionId: '../profile' }, signal, fetch),
-    ).rejects.toThrow(/^provider_invalid_request$/);
-    expect(fetch).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,3 @@
-import Nango, { AuthError } from '@nangohq/frontend';
 import type {
   ExtensionConnection,
   ExtensionInstallation,
@@ -7,7 +6,7 @@ import type {
 import { RetainerApiError } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Cable, KeyRound, UsersRound } from 'lucide-react';
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { type RefObject, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { useAccount } from '../../accounts/context.js';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Checkbox, Muted, Notice, Row, Stack } from '../../ui/index.js';
@@ -148,6 +147,15 @@ export function MemberConnectionPanel({
     session.workspace.id,
     installation.id,
   ]);
+  const gmailReconnect = gmail && own?.settings.requiresGmailReconnect === true;
+  const gmailAuthorization = gmail ? (
+    <GmailAuthorization
+      key={JSON.stringify([installation.id, installation.settings.historyDays])}
+      installation={installation}
+      onChanged={refresh}
+      enabled={enabled}
+    />
+  ) : null;
   const ownOAuth = oauthRelease && own?.credential === 'oauth';
   // OAuth errors and incomplete revocations can outlive an offered OAuth method.
   const showOAuthReasons =
@@ -220,15 +228,21 @@ export function MemberConnectionPanel({
                 <p className="text-base font-semibold">{own.owner.name}</p>
               ) : null}
               <ConnectionBadges connection={own} />
-              {gmail ? (
+              {gmailReconnect ? (
+                <Notice>
+                  Gmail now connects through Composio. Reconnect to resume importing messages. You
+                  can remove the previous app’s grant in Google Account settings.
+                </Notice>
+              ) : gmail ? (
                 <Muted>
                   {own.settings.gmailCompose === true
                     ? 'Drafting and sending email is allowed.'
                     : 'Import only. To draft and send email, disconnect and connect again, allowing it.'}
                 </Muted>
               ) : null}
+              {human && gmailReconnect ? gmailAuthorization : null}
               <ConnectionScan connection={own} />
-              {own.lastError ? (
+              {own.lastError && !gmailReconnect ? (
                 <Notice>
                   {gmail && own.lastError === 'provider_unauthorized'
                     ? 'Gmail access ended. Disconnect this account and connect it again.'
@@ -243,14 +257,7 @@ export function MemberConnectionPanel({
                   ? 'Connect your own account to share its data with this workspace.'
                   : 'A person must connect their account. Sign in with a user key or a person’s session.'}
               </Muted>
-              {human && gmail ? (
-                <GmailAuthorization
-                  key={JSON.stringify([installation.id, installation.settings.historyDays])}
-                  installation={installation}
-                  onChanged={refresh}
-                  enabled={enabled}
-                />
-              ) : null}
+              {human ? gmailAuthorization : null}
               {human && oauth && calendar ? (
                 <Muted>
                   Meetings with people in this workspace are shared from the calendars you choose
@@ -296,7 +303,7 @@ export function MemberConnectionPanel({
           {own ? (
             <Muted small>
               {gmail
-                ? 'Disconnecting stops future Gmail imports. Previously imported messages remain in this workspace until removed.'
+                ? 'Disconnecting stops Gmail imports. Imported messages stay in this workspace. Google’s grant stays active until you remove it in Google Account settings. Removing it may also disconnect Tamloot.'
                 : ownOAuth
                   ? `Disconnecting stops imports now and keeps imported records in the workspace. Retainer then gives up this workspace's access in ${provider}, retrying for up to a day.`
                   : 'Disconnecting keeps imported records in the workspace. A completed scan can still have pending or failed imports.'}
@@ -501,7 +508,11 @@ function keyRequired(release: Release): Release {
   };
 }
 const CLEANUP_RUNNING = 'Retainer is finishing an earlier attempt. Try again in a moment.';
-/** Explicit workspace-sharing consent before opening the read-only Google grant. */
+function closePopup(popup: RefObject<Window | null>) {
+  popup.current?.close();
+  popup.current = null;
+}
+/** Explicit workspace-sharing consent before opening the Google grant. */
 function GmailAuthorization({
   installation,
   onChanged,
@@ -515,12 +526,9 @@ function GmailAuthorization({
   const days = Number(installation.settings.historyDays);
   const [consent, setConsent] = useState(false);
   const [allowSending, setAllowSending] = useState(false);
-  const [mode, setMode] = useState<'ready' | 'authorizing' | 'blocked' | 'failed' | 'done'>(
-    'ready',
-  );
+  const [mode, setMode] = useState<'ready' | 'authorizing' | 'failed' | 'done'>('ready');
   const [error, setError] = useState('');
-  const nango = useRef<Nango | null>(null);
-  const checkNow = useRef<(() => void) | null>(null);
+  const popup = useRef<Window | null>(null);
   const start = useMutation({
     mutationFn: (sending: boolean) => api.authorizeGmail(installation.id, days, sending),
     retry: false,
@@ -528,13 +536,7 @@ function GmailAuthorization({
   const session = start.data;
   const refreshConnection = useEffectEvent(onChanged);
 
-  useEffect(
-    () => () => {
-      nango.current?.clear();
-      nango.current = null;
-    },
-    [],
-  );
+  useEffect(() => () => popup.current?.close(), []);
 
   useEffect(() => {
     if (mode !== 'authorizing' || !session || !enabled) return;
@@ -552,6 +554,7 @@ function GmailAuthorization({
       try {
         const result = await api.finishGmailAuthorization(installation.id, session.attemptId);
         if (!stopped && !('pending' in result)) {
+          closePopup(popup);
           setMode('done');
           await refreshConnection();
         }
@@ -559,110 +562,64 @@ function GmailAuthorization({
         if (stopped) return;
         setError(error instanceof Error ? error.message : 'Could not connect Gmail. Try again.');
         setMode('failed');
-        // A lost completion response can leave an active connection on the server.
         void refreshConnection();
       } finally {
         checking = false;
       }
     };
-    const checkWhenVisible = () => {
-      if (document.visibilityState === 'visible') void check();
-    };
-    checkNow.current = () => void check();
-    const timer = window.setInterval(() => {
-      if (document.hasFocus()) checkWhenVisible();
-    }, 5000);
-    // Nango leaves the popup blank until a WebSocket acknowledgment arrives.
-    const client = nango.current;
-    const popup = client?.win?.modal;
-    const popupTimeout =
-      popup &&
-      window.setTimeout(() => {
-        if (nango.current !== client) return;
-        try {
-          if (popup.closed || popup.location.href !== 'about:blank') return;
-        } catch {
-          // The provider page is cross-origin once the popup has navigated.
-          return;
-        }
-        client.clear();
-        nango.current = null;
-        setMode('blocked');
-      }, 10000);
-    window.addEventListener('focus', checkWhenVisible);
-    document.addEventListener('visibilitychange', checkWhenVisible);
-    checkWhenVisible();
+    const checkNow = () => void check();
+    const timer = window.setInterval(checkNow, 5000);
+    window.addEventListener('focus', checkNow);
+    document.addEventListener('visibilitychange', checkNow);
+    checkNow();
     return () => {
       stopped = true;
-      checkNow.current = null;
       window.clearInterval(timer);
-      window.clearTimeout(popupTimeout);
-      window.removeEventListener('focus', checkWhenVisible);
-      document.removeEventListener('visibilitychange', checkWhenVisible);
+      window.removeEventListener('focus', checkNow);
+      document.removeEventListener('visibilitychange', checkNow);
     };
   }, [enabled, installation.id, mode, session]);
 
-  function prepare(sending = allowSending) {
-    nango.current?.clear();
-    nango.current = null;
+  function reset() {
+    closePopup(popup);
+    start.reset();
     setMode('ready');
     setError('');
-    start.mutate(sending);
   }
 
-  async function authorize() {
-    if (!enabled || !consent || !session || start.isPending) return;
-    if (Date.now() >= Date.parse(session.expiresAt)) {
-      setError('Gmail authorization expired. Try again.');
-      setMode('failed');
-      return;
-    }
-    const client = new Nango({ connectSessionToken: session.sessionToken });
-    nango.current = client;
-    setMode('authorizing');
-    try {
-      // auth opens the popup before yielding the submit gesture.
-      await client.auth(session.integrationId);
-      if (nango.current === client) checkNow.current?.();
-    } catch (error) {
-      if (nango.current !== client) return;
-      if (error instanceof AuthError && error.type === 'blocked_by_browser') {
-        setMode('blocked');
-        return;
-      }
-      // Verify on return even if the popup lost its success signal.
-      checkNow.current?.();
-      setError(
-        'Google authorization was interrupted. You can try again if Gmail does not connect.',
-      );
-    }
+  function authorize() {
+    reset();
+    const opened = window.open('about:blank', '_blank', 'popup,width=640,height=760');
+    if (opened) opened.opener = null;
+    popup.current = opened;
+    start.mutate(allowSending, {
+      onSuccess: ({ connectLink }) => {
+        if (popup.current?.closed) popup.current = null;
+        popup.current?.location.replace(connectLink);
+        // This also covers a fallback link opened with the context menu.
+        setMode('authorizing');
+      },
+      onError: () => closePopup(popup),
+    });
   }
 
-  if (mode === 'authorizing' || mode === 'blocked' || mode === 'done') {
+  if (mode === 'authorizing' || mode === 'done') {
     return (
       <Stack>
-        {mode === 'blocked' && session ? (
-          <>
-            <p>Allow popups or open Gmail authorization in a new tab.</p>
-            <Button asChild>
-              <a
-                href={session.connectLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setMode('authorizing')}
-              >
-                Open Gmail authorization
-              </a>
-            </Button>
-          </>
-        ) : null}
         <p role="status">
-          {mode === 'authorizing' ? 'Complete Google authorization to connect Gmail.' : null}
-          {mode === 'done' ? 'Gmail authorization complete.' : null}
+          {mode === 'authorizing'
+            ? 'Complete Google authorization to connect Gmail.'
+            : 'Gmail authorization complete.'}
         </p>
-        {error ? <Notice error>{error}</Notice> : null}
-        {mode !== 'done' ? (
-          <Button type="button" variant="ghost" onClick={() => prepare()} disabled={!enabled}>
+        {mode === 'authorizing' && session && !popup.current ? (
+          <Button asChild>
+            <a href={session.connectLink} target="_blank" rel="noopener noreferrer">
+              Open Gmail authorization
+            </a>
+          </Button>
+        ) : null}
+        {mode === 'authorizing' ? (
+          <Button type="button" variant="ghost" onClick={reset}>
             Try again
           </Button>
         ) : null}
@@ -675,8 +632,7 @@ function GmailAuthorization({
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
-        if (mode === 'failed' || start.isError) prepare();
-        else void authorize();
+        if (enabled && consent && !start.isPending) authorize();
       }}
       className="flex flex-col items-start gap-3"
     >
@@ -689,20 +645,16 @@ function GmailAuthorization({
         they are added.
       </p>
       <p className="text-sm">
-        Retainer connects to Gmail through Nango, a third-party service that stores your Google
-        sign-in and keeps it current, so Google may show Nango's name when you approve access.
-        Retainer never receives your Google password.
+        Composio connects Retainer to Gmail and keeps your authorization current. Google may show
+        Composio’s name. The consent screen asks for full Gmail access and may also list access to
+        your Google contacts and profile. Retainer imports qualifying email and uses Gmail to draft
+        or send only if you enable that below.
       </p>
       <Checkbox
         name="shareGmail"
         checked={consent}
         disabled={!enabled || start.isPending}
-        onChange={(event) => {
-          const checked = event.target.checked;
-          setConsent(checked);
-          if (checked) prepare();
-          else start.reset();
-        }}
+        onChange={(event) => setConsent(event.target.checked)}
         required
         aria-describedby={`${id}-description`}
         label="I agree to share qualifying Gmail messages"
@@ -711,21 +663,15 @@ function GmailAuthorization({
         name="allowSending"
         checked={allowSending}
         disabled={!enabled || start.isPending}
-        onChange={(event) => {
-          const checked = event.target.checked;
-          setAllowSending(checked);
-          // The Google approval asks for exactly what is chosen here.
-          if (consent) prepare(checked);
-        }}
+        onChange={(event) => setAllowSending(event.target.checked)}
         aria-describedby={`${id}-sending`}
         label="Allow drafting and sending email"
       />
       <p id={`${id}-sending`} className="text-sm">
         Lets you and your workspace chat draft and send email from this Gmail account when you ask.
-        Google will also ask to let Retainer manage drafts and send email. To change this later,
-        disconnect and connect again.
+        To change this later, disconnect and connect again.
       </p>
-      <Button type="submit" disabled={!enabled || !consent || start.isPending}>
+      <Button type="submit" disabled={!enabled || start.isPending}>
         {start.isPending
           ? 'Preparing Gmail…'
           : mode === 'failed' || start.isError

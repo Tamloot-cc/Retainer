@@ -21,9 +21,9 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./nango-gmail": {
-      "types": "./dist/nango-gmail.d.ts",
-      "default": "./dist/nango-gmail.js"
+    "./gmail-provider": {
+      "types": "./dist/gmail-provider.d.ts",
+      "default": "./dist/gmail-provider.js"
     },
     "./model": {
       "types": "./dist/model.d.ts",

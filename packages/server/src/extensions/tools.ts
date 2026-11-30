@@ -1,5 +1,5 @@
 import { type ExtensionManifest, functionSecrets, functionUses } from '@retainer/extension';
-import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import {
   GOOGLE_CALENDAR_REGISTRATION_ID,
   type JsonSchemaSubset,

@@ -89,7 +89,7 @@ webhooks, schedules or record changes. They may contribute schema and publish
 tools ([extensions.md](../specs/extensions.md),
 [extensions-tools.md](../specs/extensions-tools.md)).
 
-**Today.** Gmail through Nango, Granola, the Tamloot import, company
+**Today.** Gmail through Composio, Granola, the Tamloot import, company
 enrichment and last contact (`packages/runner/src/`).
 
 **Possible next.** A WhatsApp send tool. Slack and PostHog. Phone and missed
@@ -99,7 +99,7 @@ of demand for bookings before building Booking. Google Calendar free and busy
 times. An accounting connector.
 
 **Known architecture.** The plug-in half of a microkernel, run as serverless
-functions, in the role of integration connectors such as Zapier or Nango.
+functions, in the role of integration connectors such as Zapier or Composio.
 
 **How closely.** The packaging is close to plug-ins: the manifest declares
 the extension points, a review approves them and the core loads the function.

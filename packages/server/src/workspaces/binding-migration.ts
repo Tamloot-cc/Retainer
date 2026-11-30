@@ -4,7 +4,7 @@ import {
   type ExtensionManifest,
   TAMLOOT_REGISTRATION_ID,
 } from '@retainer/extension';
-import { gmailRegistrationId } from '@retainer/extension/nango-gmail';
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { disconnectConnection } from '../calendars/lifecycle.js';
 import type { Sql } from '../db/client.js';
 import { jsonValue, lockSchemaExclusive, setScope, type Tx } from '../db/tx.js';

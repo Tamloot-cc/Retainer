@@ -19,6 +19,7 @@ import {
   runsHostedCode,
   SIDEBAR_INSTALLATION_PARAM,
 } from '@retainer/extension';
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import type { Actor, ExtensionRunFieldStatus, ExtensionRunInspection } from '@retainer/shared';
 import { z } from 'zod';
 import { disconnectConnection, disconnectResourceCalendars } from '../calendars/lifecycle.js';
@@ -377,6 +378,15 @@ export class Extensions {
           await tx`select settings from extension_connections where id=${caller.run.connectionId} and installation_id=${id}`;
         if (!connection) throw notFound('member connection');
         row.settings = { ...row.settings, ...connection.settings };
+        if (row.registration_id === gmailRegistrationId) {
+          delete row.settings.gmailComposioUserId;
+          // Immutable releases published before the provider switch read the old setting.
+          if (
+            typeof row.settings.gmailConnectionId === 'string' &&
+            Object.hasOwn(this.catalog.forRun(caller.run).manifest.settings, 'nangoConnectionId')
+          )
+            row.settings.nangoConnectionId = row.settings.gmailConnectionId;
+        }
       }
       const contributions = await tx<{ kind: string; universalId: string; elementId: string }[]>`
         select kind, universal_id as "universalId", element_id as "elementId"

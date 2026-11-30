@@ -1,13 +1,9 @@
 import {
-  deleteNangoGmailConnection,
   GmailProviderError,
+  gmailFailure,
   gmailRegistrationId,
-  nangoFailure,
-  nangoId,
-  nangoOrigin,
-  nangoRequest,
   readResponse,
-} from '@retainer/extension/nango-gmail';
+} from '@retainer/extension/gmail-provider';
 import { type GmailComposeResult, isoDateTimeSchema } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
@@ -19,6 +15,12 @@ import { inWorkspace, lockSchemaShared } from '../../db/tx.js';
 import { AppError, forbidden } from '../../errors.js';
 import { admitRun } from '../../extension-runtime/admission.js';
 import type { StoredBindingPlan } from '../../extension-runtime/bindings.js';
+import {
+  deleteGmailConnection,
+  gmailConnectionId,
+  gmailUserId,
+  proxyGmail,
+} from '../../extension-runtime/composio-gmail.js';
 import type { ExtensionCatalog } from '../../extensions/catalog.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
@@ -61,29 +63,21 @@ const gmailHeaders = z.object({
   }),
 });
 
-/** A Gmail API request through Nango, as the run's mailbox. */
+function composioKey() {
+  const apiKey = process.env.COMPOSIO_API_KEY;
+  if (!apiKey) throw new AppError(503, 'gmail_unavailable', 'Composio Gmail is not configured');
+  return apiKey;
+}
+
 function gmailProxy(
-  binding: { integrationId: string; nangoConnectionId: string },
+  binding: { mailbox: { connectionId: string; userId: string } | null },
   path: string,
   query: URLSearchParams,
   signal: AbortSignal,
   body?: Record<string, unknown>,
 ) {
-  const apiKey = process.env.RETAINER_GMAIL_NANGO_PROXY_KEY ?? process.env.NANGO_API_KEY;
-  if (!apiKey) throw new AppError(503, 'gmail_unavailable', 'Nango Gmail is not configured');
-  const url = new URL(`/proxy/gmail/v1/users/me/${path}`, nangoOrigin);
-  url.search = query.toString();
-  return nangoRequest(
-    url,
-    {
-      authorization: `Bearer ${apiKey}`,
-      'provider-config-key': binding.integrationId,
-      'connection-id': binding.nangoConnectionId,
-    },
-    signal,
-    fetch,
-    body,
-  );
+  if (!binding.mailbox) return Response.json({ error: {} }, { status: 401 });
+  return proxyGmail(composioKey(), binding.mailbox, path, query, signal, body);
 }
 
 async function gmailRun(
@@ -123,16 +117,24 @@ async function gmailRun(
     release.manifest.createPeople !== 'never'
   )
     throw forbidden('this function has no Gmail ingestion grant');
+  const mailbox = z
+    .object({
+      gmailConnectionId,
+      gmailComposioUserId: gmailUserId,
+    })
+    .safeParse(installation.connection_settings).data;
+  if (!mailbox && purpose === 'ingest')
+    throw new AppError(409, 'provider_unauthorized', 'Reconnect Gmail through Composio');
   return {
     installationId,
     plan: installation.bindings,
     connectionId: run.connectionId,
     isSetup: run.functionId === policy.verifyFunctionId,
-    // The integration the member authorized through, even if the server's has changed since.
-    integrationId: nangoId.parse(installation.connection_settings.boundNangoIntegrationId),
-    nangoConnectionId: nangoId.parse(installation.connection_settings.nangoConnectionId),
+    mailbox: mailbox
+      ? { connectionId: mailbox.gmailConnectionId, userId: mailbox.gmailComposioUserId }
+      : null,
     /** The member allowed drafting and sending when they connected. */
-    compose: installation.connection_settings.gmailCompose === true,
+    compose: !!mailbox && installation.connection_settings.gmailCompose === true,
     account:
       typeof installation.connection_settings.gmailAddress === 'string'
         ? installation.connection_settings.gmailAddress
@@ -301,7 +303,11 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
       });
     } catch (error) {
       if (!(error instanceof GmailProviderError)) throw error;
-      throw new AppError(503, 'gmail_unavailable', 'Nango Gmail is temporarily unavailable');
+      if (error.code === 'provider_connection_unavailable')
+        return Response.json({ error: {} }, { status: 424 });
+      if (error.code === 'provider_rate_limited')
+        return Response.json({ error: {} }, { status: 429 });
+      throw new AppError(503, 'gmail_unavailable', 'Composio Gmail is temporarily unavailable');
     }
   });
   app.post('/extensions/:id/runtime/gmail/release', requireScope('read'), async (c) => {
@@ -313,20 +319,21 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
       await admitRun(tx, caller.workspaceId, run, false, 'runtime');
       return gmailRun(tx, catalog, caller, idParam(c), 'release');
     });
-    const apiKey = process.env.RETAINER_GMAIL_NANGO_CONTROL_KEY ?? process.env.NANGO_API_KEY;
-    if (!apiKey) throw new AppError(503, 'gmail_unavailable', 'Nango Gmail is not configured');
+    if (!binding.mailbox) return c.json({ released: true });
+    const apiKey = composioKey();
     try {
-      await deleteNangoGmailConnection(
-        {
-          apiKey,
-          integrationId: binding.integrationId,
-          connectionId: binding.nangoConnectionId,
-        },
-        c.req.raw.signal,
+      await deleteGmailConnection(
+        apiKey,
+        binding.mailbox.connectionId,
+        AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(20_000)]),
       );
     } catch (error) {
       if (!(error instanceof GmailProviderError)) throw error;
-      throw new AppError(503, 'gmail_unavailable', 'Nango could not release the Gmail connection');
+      throw new AppError(
+        503,
+        'gmail_unavailable',
+        'Composio could not release the Gmail connection',
+      );
     }
     return c.json({ released: true });
   });
@@ -524,7 +531,7 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
     ) => {
       const response = await gmailProxy(binding, path, query, signal, body);
       if (!response.ok) {
-        if ((await nangoFailure(response, signal, true)) === 'gmail_not_found') return null;
+        if ((await gmailFailure(response, signal, true)) === 'gmail_not_found') return null;
         throw new GmailProviderError('provider_invalid_request');
       }
       return readResponse(response, schema, signal, 256 * 1024);
@@ -619,7 +626,11 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
       return c.json(record(final));
     } catch (error) {
       if (!(error instanceof GmailProviderError)) throw error;
-      if (error.code === 'provider_unauthorized' || error.code === 'provider_forbidden')
+      if (
+        ['provider_unauthorized', 'provider_forbidden', 'provider_connection_unavailable'].includes(
+          error.code,
+        )
+      )
         throw new AppError(
           409,
           'gmail_send_not_allowed',

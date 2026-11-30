@@ -14,7 +14,8 @@ import { useTestDatabase } from '../helpers/db.js';
 const db = useTestDatabase();
 const origin = 'https://retainer.test';
 const memberId = `member | ${'a'.repeat(256)}`;
-const gmailReadonly = 'https://www.googleapis.com/auth/gmail.readonly';
+const mailboxScope = 'https://mail.google.com/';
+const authConfigId = 'ac_retainer-gmail';
 
 function gate() {
   let resolve = () => {};
@@ -29,7 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('connects with consent, imports qualifying Gmail text, backfills new People, and releases Nango on disconnect', async () => {
+it('connects with consent, imports qualifying Gmail text, backfills new People, and releases Composio on disconnect', async () => {
   const manifest = gmailManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
@@ -74,6 +75,19 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
   });
   expect(installation.status, JSON.stringify(installation.body)).toBe(201);
   const id = installation.body.id as string;
+  const previousId = randomUUID();
+  await db.owner`insert into extension_connections
+    (id, workspace_id, installation_id, owner, owner_id, state, settings)
+    values(${previousId}, ${workspace.id}, ${id}, ${db.owner.json({ type: 'user', id: memberId })},
+      ${memberId}, 'active', ${db.owner.json({ gmailAddress: 'mailbox@example.test' })})`;
+  const legacy = await t.request(`/v1/extensions/${id}/connections`, { key: keys.member });
+  expect(legacy.body.connections).toMatchObject([
+    {
+      id: previousId,
+      settings: { requiresGmailReconnect: true },
+    },
+  ]);
+
   const base = `/v1/extensions/${id}`;
   const queue = new ExtensionQueue(t.sql, catalog.runtime);
   const jobId = async (trigger: string) => {
@@ -132,18 +146,19 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
     return response.body.id as string;
   };
   await addPerson('existing@example.test');
-  let tags: Record<string, string> = {};
-  let scope = `${gmailReadonly} https://mail.google.com/`;
+  let userId = '';
+  let scope = '';
+  let pending = false;
   let staleHistory = false;
   let olderMessageAt = 0;
   let reportOldLabelChange = false;
   let inspectedOldLabel = false;
-  let revoked = false;
+  let proxyFailure: { status: number; slug: string } | undefined;
   let profileReads = 0;
   const deleted: string[] = [];
-  let nangoConnectionId = 'rejected-test';
+  let connectedAccountId = 'ca_rejected-test';
   let failedDeletes = 2;
-  const grants = new Map<string, { tags: Record<string, string>; scope: string }>();
+  const grants = new Map<string, { userId: string; scope: string }>();
   const readingGrant = gate();
   const finishReadingGrant = gate();
   const fullReads: string[] = [];
@@ -154,95 +169,88 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
     targeted: 'new@example.test',
     olderTarget: 'new@example.test',
   } as const;
-  vi.stubEnv('RETAINER_GMAIL_NANGO_CONTROL_KEY', 'control-test');
-  vi.stubEnv('RETAINER_GMAIL_NANGO_PROXY_KEY', 'proxy-test');
-  vi.stubEnv('RETAINER_GMAIL_NANGO_CLEANUP_KEY', 'cleanup-test');
-  vi.stubEnv('RETAINER_GMAIL_NANGO_INTEGRATION_ID', 'retainer-gmail');
+  vi.stubEnv('COMPOSIO_API_KEY', 'gmail-test');
+  vi.stubEnv('RETAINER_GMAIL_COMPOSIO_AUTH_CONFIG_ID', authConfigId);
   vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
     const url = new URL(input);
-    expect(url.origin).toBe('https://api.nango.dev');
-    const headers = new Headers(init.headers);
-    const { pathname, searchParams } = url;
-    if (pathname === '/connect/sessions') {
-      expect(headers.get('authorization')).toBe('Bearer control-test');
+    expect(url.origin).toBe('https://backend.composio.dev');
+    const key = new Headers(init.headers).get('x-api-key');
+    const pathname = url.pathname.replace('/api/v3.1', '');
+    if (pathname === '/connected_accounts/link') {
+      expect(key).toBe('gmail-test');
       const request = JSON.parse(String(init.body));
-      expect(request.allowed_integrations).toEqual(['retainer-gmail']);
-      expect(
-        request.integrations_config_defaults['retainer-gmail'].connection_config
-          .oauth_scopes_override,
-      ).toBe(gmailReadonly);
-      tags = request.tags;
-      grants.set(nangoConnectionId, { tags, scope });
+      expect(request.auth_config_id).toBe(authConfigId);
+      userId = request.user_id;
+      grants.set(connectedAccountId, { userId, scope });
       return Response.json({
-        data: {
-          token: 'test-connect-token',
-          connect_link: 'https://connect.nango.dev/test',
-          expires_at: new Date(Date.now() + 600000).toISOString(),
-        },
+        connected_account_id: connectedAccountId,
+        redirect_url: 'https://connect.composio.dev/test',
+        expires_at: new Date(Date.now() + 600000).toISOString(),
       });
     }
-    const nangoRow = (id: string, grant: { tags: Record<string, string> }) => ({
-      connection_id: id,
-      provider: 'google-mail',
-      provider_config_key: 'retainer-gmail',
-      tags: grant.tags,
+    const account = (id: string, owner: string) => ({
+      id,
+      user_id: owner,
+      toolkit: { slug: 'gmail' },
+      auth_config: { id: authConfigId },
+      status: pending ? 'INITIATED' : 'ACTIVE',
+      is_disabled: false,
     });
-    if (pathname === '/connections') {
-      expect(['Bearer control-test', 'Bearer cleanup-test']).toContain(
-        headers.get('authorization'),
-      );
-      const matches = [...grants].filter(([, grant]) =>
-        Object.entries(grant.tags).every(
-          ([key, value]) => searchParams.get(`tags[${key}]`) === value,
-        ),
-      );
+    if (pathname === '/connected_accounts') {
+      expect(key).toBe('gmail-test');
+      expect(url.searchParams.get('auth_config_ids')).toBe(authConfigId);
+      // The service must independently enforce the user filter before deleting.
       return Response.json({
-        connections: matches.slice(0, 3).map(([id, grant]) => nangoRow(id, grant)),
+        items: [...grants].map(([id, grant]) => account(id, grant.userId)),
       });
     }
-    if (pathname.startsWith('/connections/')) {
-      const connectionId = pathname.slice('/connections/'.length);
-      expect(searchParams.get('provider_config_key')).toBe('retainer-gmail');
+    if (pathname.startsWith('/connected_accounts/')) {
+      const connectionId = pathname.split('/').at(-1) ?? '';
       const grant = grants.get(connectionId);
-      if (!grant) return Response.json({ error: { code: 'not_found' } }, { status: 404 });
+      if (!grant) return Response.json({ error: {} }, { status: 404 });
       if (init.method === 'DELETE') {
-        expect(['Bearer control-test', 'Bearer cleanup-test']).toContain(
-          headers.get('authorization'),
-        );
+        expect(key).toBe('gmail-test');
         if (failedDeletes > 0) {
           failedDeletes--;
-          return Response.json({ error: { code: 'unavailable' } }, { status: 503 });
+          return Response.json({ error: {} }, { status: 503 });
         }
         deleted.push(connectionId);
         grants.delete(connectionId);
         return Response.json({ success: true });
       }
-      expect(headers.get('authorization')).toBe('Bearer control-test');
-      if (connectionId === 'racing-test') {
+      expect(key).toBe('gmail-test');
+      if (connectionId === 'ca_racing-test') {
         readingGrant.resolve();
         await finishReadingGrant.promise;
       }
       return Response.json({
-        ...nangoRow(connectionId, grant),
-        credentials: { type: 'OAUTH2', raw: { scope: grant.scope } },
+        ...account(connectionId, grant.userId),
+        state: { val: { scope: grant.scope ? [grant.scope] : null } },
       });
     }
-    expect(headers.get('authorization')).toBe('Bearer proxy-test');
-    expect(headers.get('connection-id')).toBe('dedicated-test');
-    expect(headers.get('provider-config-key')).toBe('retainer-gmail');
-    expect(init.method).toBe('GET');
-    const path = pathname.replace('/proxy/gmail/v1/users/me/', '');
-    if (revoked) return Response.json({ error: { code: 'invalid_credentials' } }, { status: 424 });
+    expect(pathname).toBe('/tools/execute/proxy');
+    expect(key).toBe('gmail-test');
+    const proxy = JSON.parse(String(init.body));
+    expect(proxy.connected_account_id).toBe('ca_dedicated-test');
+    expect(proxy.user_id).toBe(userId);
+    expect(proxy.method).toBe('GET');
+    const endpoint = new URL(proxy.endpoint);
+    expect(endpoint.origin).toBe('https://gmail.googleapis.com');
+    const { searchParams } = endpoint;
+    const path = endpoint.pathname.replace('/gmail/v1/users/me/', '');
+    const reply = (data: unknown, status = 200) => Response.json({ status, data });
+    if (proxyFailure)
+      return Response.json({ error: { slug: proxyFailure.slug } }, { status: proxyFailure.status });
     if (path === 'profile') {
       profileReads++;
-      return Response.json({ emailAddress: 'mailbox@example.test', historyId: '9007199254741001' });
+      return reply({ emailAddress: 'mailbox@example.test', historyId: '9007199254741001' });
     }
     if (path === 'history') {
       if (staleHistory) {
         staleHistory = false;
-        return Response.json({ error: { code: 404 } }, { status: 404 });
+        return reply({ error: { code: 404 } }, 404);
       }
-      return Response.json({
+      return reply({
         historyId: '9007199254741002',
         ...(reportOldLabelChange
           ? { history: [{ labelsAdded: [{ message: { id: 'olderTarget' } }] }] }
@@ -253,14 +261,14 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
       const ids = searchParams.get('q')?.includes('new@example.test')
         ? ['targeted']
         : ['eligible', 'ccOnly', 'targeted'];
-      return Response.json({ messages: ids.map((id) => ({ id, threadId: 'thread' })) });
+      return reply({ messages: ids.map((id) => ({ id, threadId: 'thread' })) });
     }
     const message = path.split('/')[1] as keyof typeof from;
     expect(from[message]).toBeDefined();
     const full = searchParams.get('format') === 'FULL';
     if (full) fullReads.push(message);
     if (!full && message === 'olderTarget') inspectedOldLabel = true;
-    return Response.json({
+    return reply({
       id: message,
       threadId: 'thread',
       labelIds: ['INBOX'],
@@ -303,18 +311,13 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
     body: { shareGmail: true, historyDays: 2 },
   });
   expect(attempt.status, JSON.stringify(attempt.body)).toBe(201);
-  expect(attempt.body).toMatchObject({
-    connectLink: 'https://connect.nango.dev/test',
-    sessionToken: 'test-connect-token',
-    integrationId: 'retainer-gmail',
-  });
-  expect(tags).toEqual({
-    organization_id: workspace.id,
-    end_user_id: createHash('sha256')
-      .update(JSON.stringify([workspace.id, memberId]))
-      .digest('hex'),
-    retainer_attempt_id: attempt.body.attemptId,
-  });
+  expect(attempt.body.connectLink).toBe('https://connect.composio.dev/test');
+  expect(userId).toEqual(
+    'retainer-gmail-' +
+      createHash('sha256')
+        .update(JSON.stringify([workspace.id, memberId, attempt.body.attemptId]))
+        .digest('hex'),
+  );
   const cleanupSql = db.connect({ role: 'retainer_executor' });
   const makeDue = async (attemptId: string, final = false) => {
     await db.owner`update gmail_authorization_cleanups set next_attempt_at=clock_timestamp(),
@@ -322,7 +325,7 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
       where attempt_id=${attemptId}`;
   };
   const start = async (id: string) => {
-    nangoConnectionId = id;
+    connectedAccountId = id;
     const response = await t.request(authorize, {
       key: keys.member,
       body: { shareGmail: true, historyDays: 2 },
@@ -331,6 +334,11 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
     return { attemptId: response.body.attemptId as string };
   };
   const rejected = { attemptId: attempt.body.attemptId };
+  pending = true;
+  expect((await t.request(complete, { key: keys.member, body: rejected })).body).toEqual({
+    pending: true,
+  });
+  pending = false;
   expect((await t.request(complete, { key: keys.other, body: rejected })).status).toBe(409);
   expect((await t.request(complete, { key: keys.member, body: rejected })).body.error.code).toBe(
     'gmail_scope_invalid',
@@ -343,22 +351,22 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
   expect(deleted).toEqual([]);
   await makeDue(rejected.attemptId);
   await cleanGmailAuthorizations(cleanupSql);
-  expect(deleted).toEqual(['rejected-test']);
+  expect(deleted).toEqual(['ca_rejected-test']);
   expect((await t.request(complete, { key: keys.member, body: rejected })).status).toBe(409);
 
-  scope = gmailReadonly;
-  const abandoned = await start('abandoned-test');
-  const abandonedTags = tags;
-  const racing = await start('racing-test');
+  scope = mailboxScope;
+  const abandoned = await start('ca_abandoned-test');
+  const abandonedOwner = userId;
+  const racing = await start('ca_racing-test');
   expect((await t.request(complete, { key: keys.member, body: abandoned })).status).toBe(409);
   await makeDue(abandoned.attemptId);
   await cleanGmailAuthorizations(cleanupSql);
-  expect(deleted).toContain('abandoned-test');
+  expect(deleted).toContain('ca_abandoned-test');
   // A Google callback can materialize a grant after the first cleanup pass.
-  grants.set('late-test', { tags: abandonedTags, scope });
+  grants.set('ca_late-test', { userId: abandonedOwner, scope });
   await makeDue(abandoned.attemptId, true);
   await cleanGmailAuthorizations(cleanupSql);
-  expect(deleted).toContain('late-test');
+  expect(deleted).toContain('ca_late-test');
   expect(
     await db.owner`select 1 from gmail_authorization_cleanups
     where attempt_id=${abandoned.attemptId}`,
@@ -373,25 +381,36 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
     finishReadingGrant.resolve();
   }
   expect((await racingCompletion).status).toBe(409);
-  expect(deleted).toContain('racing-test');
+  expect(deleted).toContain('ca_racing-test');
 
-  const expired = await start('expired-test');
+  const expired = await start('ca_expired-test');
   await db.owner`update extension_authorizations set expires_at=clock_timestamp()-interval '1 second'
     where id=${expired.attemptId}`;
   expect((await t.request(complete, { key: keys.member, body: expired })).status).toBe(409);
   await makeDue(expired.attemptId);
   await cleanGmailAuthorizations(cleanupSql);
-  expect(deleted).toContain('expired-test');
+  expect(deleted).toContain('ca_expired-test');
 
-  const body = await start('dedicated-test');
+  const body = await start('ca_dedicated-test');
+  const grant = grants.get('ca_dedicated-test');
+  if (!grant) throw new Error('missing account');
+  grant.userId = 'someone-else';
+  expect((await t.request(complete, { key: keys.member, body })).status).toBe(503);
+  grant.userId = userId;
   const connection = await t.request(complete, { key: keys.member, body });
   expect(connection.status, JSON.stringify(connection.body)).toBe(200);
+  expect(await db.owner`select state from extension_connections where id=${previousId}`).toEqual([
+    { state: 'disconnected' },
+  ]);
   expect((await t.request(complete, { key: keys.member, body })).status).toBe(409);
-  grants.set('unused-copy-test', { tags, scope });
+  grants.set('ca_unused-copy-test', { userId, scope });
   await makeDue(body.attemptId, true);
   await cleanGmailAuthorizations(cleanupSql);
-  expect(deleted).toContain('unused-copy-test');
-  expect(deleted).not.toContain('dedicated-test');
+  expect(deleted).toContain('ca_unused-copy-test');
+  expect(deleted).not.toContain('ca_dedicated-test');
+  const deletionsBeforeRelease = [...deleted];
+  while (await jobId('disconnect')) await runWorker('disconnect');
+  expect(deleted).toEqual(deletionsBeforeRelease);
   await runWorker('connect');
 
   const schedule = async () => {
@@ -432,11 +451,21 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
     await db.owner`select 1 from event_bodies where workspace_id=${workspace.id}`,
   ).toHaveLength(2);
 
-  revoked = true;
+  proxyFailure = { status: 403, slug: 'APIKey_InsufficientPermissions' };
   await schedule();
+  await runWorker('schedule', { status: 'retry', code: 'provider_unavailable' });
+  const afterBrokerFailure = await t.request(`${base}/connections`, { key: keys.member });
+  expect(
+    afterBrokerFailure.body.connections.find(({ id }: { id: string }) => id === connection.body.id),
+  ).toMatchObject({ health: 'ok' });
+  await db.owner`update extension_jobs set available_at=clock_timestamp()
+    where connection_id=${connection.body.id} and trigger_kind='schedule' and status='queued'`;
+  proxyFailure = { status: 422, slug: 'TOOL_AUTH_BadConnectedAccountState' };
   await runWorker('schedule', { status: 'failed', code: 'provider_unauthorized' });
   const status = await t.request(`${base}/connections`, { key: keys.member });
-  expect(status.body.connections[0]).toMatchObject({
+  expect(
+    status.body.connections.find(({ id }: { id: string }) => id === connection.body.id),
+  ).toMatchObject({
     health: 'needs_reconnect',
     settings: { gmailAddress: 'mailbox@example.test' },
   });
@@ -455,7 +484,7 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
   });
   expect(disconnected.status).toBe(200);
   await runWorker('disconnect');
-  expect(deleted.at(-1)).toBe('dedicated-test');
+  expect(deleted.at(-1)).toBe('ca_dedicated-test');
   expect(
     (await t.request(`/v1/events/${evidence?.id}/content`, { key: keys.member })).body.parts,
   ).toHaveLength(2);

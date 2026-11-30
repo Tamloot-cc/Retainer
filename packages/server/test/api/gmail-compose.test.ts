@@ -14,8 +14,7 @@ import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 const origin = 'https://retainer.test';
-const readonly = 'https://www.googleapis.com/auth/gmail.readonly';
-const compose = 'https://www.googleapis.com/auth/gmail.compose';
+const authConfigId = 'ac_retainer-gmail';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -129,55 +128,54 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
   const dana = await person({ name: 'Dana', emails: 'dana@example.test' });
   const nobody = await person({ name: 'No email' });
 
-  // Gmail through Nango, as far as these tests need it.
-  let tags: Record<string, string> = {};
+  // Model Google responses inside the Composio proxy envelope.
+  let userId = '';
   const drafts: { raw: string; threadId?: string }[] = [];
   const sends: string[] = [];
   let sendStatus = [200];
   const receivedAt = String(Date.now() - 3_600_000);
-  vi.stubEnv('RETAINER_GMAIL_NANGO_CONTROL_KEY', 'control-test');
-  vi.stubEnv('RETAINER_GMAIL_NANGO_PROXY_KEY', 'proxy-test');
-  vi.stubEnv('RETAINER_GMAIL_NANGO_INTEGRATION_ID', 'retainer-gmail');
+  vi.stubEnv('COMPOSIO_API_KEY', 'gmail-test');
+  vi.stubEnv('RETAINER_GMAIL_COMPOSIO_AUTH_CONFIG_ID', authConfigId);
   vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
     const url = new URL(input);
-    expect(url.origin).toBe('https://api.nango.dev');
-    const { pathname, searchParams } = url;
-    if (pathname === '/connect/sessions') {
+    expect(url.origin).toBe('https://backend.composio.dev');
+    const key = new Headers(init.headers).get('x-api-key');
+    if (url.pathname === '/api/v3.1/connected_accounts/link') {
+      expect(key).toBe('gmail-test');
       const request = JSON.parse(String(init.body));
-      expect(
-        request.integrations_config_defaults['retainer-gmail'].connection_config
-          .oauth_scopes_override,
-      ).toBe(`${readonly},${compose}`);
-      tags = request.tags;
+      expect(request.auth_config_id).toBe(authConfigId);
+      userId = request.user_id;
       return Response.json({
-        data: {
-          token: 'connect-token',
-          connect_link: 'https://connect.nango.dev/test',
-          expires_at: new Date(Date.now() + 600000).toISOString(),
-        },
+        connected_account_id: 'ca_mailbox-test',
+        redirect_url: 'https://connect.composio.dev/test',
+        expires_at: new Date(Date.now() + 600000).toISOString(),
       });
     }
-    const row = {
-      connection_id: 'mailbox-test',
-      provider: 'google-mail',
-      provider_config_key: 'retainer-gmail',
-      tags,
-    };
-    if (pathname === '/connections') return Response.json({ connections: [row] });
-    if (pathname === '/connections/mailbox-test')
+    if (url.pathname === '/api/v3.1/connected_accounts/ca_mailbox-test') {
+      expect(key).toBe('gmail-test');
       return Response.json({
-        ...row,
-        credentials: { type: 'OAUTH2', raw: { scope: `${readonly} ${compose}` } },
+        id: 'ca_mailbox-test',
+        toolkit: { slug: 'gmail' },
+        auth_config: { id: authConfigId },
+        user_id: userId,
+        status: 'ACTIVE',
+        is_disabled: false,
+        state: { val: { scope: 'https://mail.google.com/' } },
       });
-    expect(new Headers(init.headers).get('connection-id')).toBe('mailbox-test');
-    const path = pathname.replace('/proxy/gmail/v1/users/me/', '');
-    if (path === 'profile')
-      return Response.json({ emailAddress: 'me@example.test', historyId: '100' });
-    if (path === 'history') return Response.json({ historyId: '101' });
-    if (path === 'messages')
-      return Response.json({ messages: [{ id: 'inbound', threadId: 'thread-1' }] });
+    }
+    expect(key).toBe('gmail-test');
+    expect(url.pathname).toBe('/api/v3.1/tools/execute/proxy');
+    const proxy = JSON.parse(String(init.body));
+    expect(proxy.connected_account_id).toBe('ca_mailbox-test');
+    expect(proxy.user_id).toBe(userId);
+    const { pathname, searchParams } = new URL(proxy.endpoint);
+    const path = pathname.replace('/gmail/v1/users/me/', '');
+    const reply = (data: unknown, status = 200) => Response.json({ status, data });
+    if (path === 'profile') return reply({ emailAddress: 'me@example.test', historyId: '100' });
+    if (path === 'history') return reply({ historyId: '101' });
+    if (path === 'messages') return reply({ messages: [{ id: 'inbound', threadId: 'thread-1' }] });
     if (path === 'messages/inbound')
-      return Response.json({
+      return reply({
         id: 'inbound',
         threadId: 'thread-1',
         labelIds: ['INBOX'],
@@ -197,12 +195,12 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
             : {}),
         },
       });
-    expect(init.method).toBe('POST');
-    const body = JSON.parse(String(init.body));
+    expect(proxy.method).toBe('POST');
+    const body = proxy.body;
     if (path === 'drafts') {
       drafts.push(body.message);
       const n = drafts.length;
-      return Response.json({
+      return reply({
         id: `draft-${n}`,
         message: { id: `draft-message-${n}`, threadId: body.message.threadId ?? `new-${n}` },
       });
@@ -210,13 +208,13 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
     if (path === 'drafts/send') {
       sends.push(body.id);
       const status = sendStatus.shift() ?? 200;
-      if (status !== 200) return Response.json({ error: { code: status } }, { status });
-      return Response.json({ id: `sent-${sends.length}`, threadId: 'thread-1' });
+      if (status !== 200) return reply({ error: { code: status } }, status);
+      return reply({ id: `sent-${sends.length}`, threadId: 'thread-1' });
     }
     throw new Error(`unexpected Gmail call ${path}`);
   });
 
-  // Allowing drafting and sending asks Google for gmail.compose as well.
+  // Allowing drafting and sending records separate consent in Retainer.
   const attempt = await t.request(`${base}/connections/gmail/authorize`, {
     key: keys.member,
     body: { shareGmail: true, historyDays: 2, allowSending: true },
