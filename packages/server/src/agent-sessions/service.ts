@@ -11,6 +11,7 @@ import {
 import {
   AGENT_TASK_ERROR_CODES,
   AGENT_TASK_LIMITS,
+  GOOGLE_CALENDAR_REGISTRATION_ID,
   type RoutineRunAgentTask,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -762,7 +763,9 @@ export class AgentSessions {
           select message_id from agent_turns where id=${binding.turnId}`;
         if (!message?.message_id)
           return toolError('turn_cancelled', 'the chat message is unavailable');
-        dedupeKey = `agent-send:${requestHash({ session: binding.sessionId, message: message.message_id, tool: ref.tool, input: call.input })}`;
+        // Calendar keeps the namespace its calls had before Gmail joined, so a
+        // call that spans a deploy still finds its job.
+        dedupeKey = `agent-${tool.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID ? 'calendar' : 'send'}:${requestHash({ session: binding.sessionId, message: message.message_id, tool: ref.tool, input: call.input })}`;
       }
       let connectionId: string | null = null;
       if (tool.connection === 'member') {

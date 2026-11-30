@@ -30,6 +30,14 @@ export async function resolveGmailRecipients(
     }
     const record = await findLiveRecord(tx, workspaceId, schema, item.person);
     const object = schema.objectsById.get(record.object_type_id);
+    // Only the approved People object: a mistaken Company ID must not send.
+    if (
+      !object ||
+      !bound?.objects.some((id) => schema.objectsByUniversalId.get(id)?.id === object.id)
+    )
+      throw new AppError(422, 'not_a_person', 'a person recipient must be a Person record', {
+        recordId: item.person,
+      });
     // The approved Person email field first, then any unique email field.
     const fields =
       object?.activeFields

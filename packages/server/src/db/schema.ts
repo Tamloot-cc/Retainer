@@ -2631,6 +2631,12 @@ export const gmailOutbox = pgTable(
         extensionConnections.id,
       ],
     }).onDelete('cascade'),
+    // A row lives as long as its tool job, which job retention deletes.
+    foreignKey({
+      name: 'gmail_outbox_job_fk',
+      columns: [t.workspaceId, t.jobId],
+      foreignColumns: [extensionJobs.workspaceId, extensionJobs.id],
+    }).onDelete('cascade'),
     index('gmail_outbox_connection_idx').on(t.connectionId),
     check('gmail_outbox_action_ck', sql`${t.action} in ('draft','send')`),
     check('gmail_outbox_state_ck', sql`${t.state} in ('drafted','sending','sent')`),

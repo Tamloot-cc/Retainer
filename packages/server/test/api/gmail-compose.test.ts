@@ -340,6 +340,14 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
       await call(GMAIL.send, { to: [{ email: 'x@example.test' }], body: 'B', replyTo: dana }),
     ),
   ).toEqual({ status: 'failed', code: 'not_an_email' });
+  const company = await t.request('/v1/objects/company/records', {
+    key: keys.member,
+    body: { values: { name: 'Acme' } },
+  });
+  expect(company.status, JSON.stringify(company.body)).toBe(201);
+  expect(
+    await run(await call(GMAIL.send, { to: [{ person: company.body.id }], body: 'B' })),
+  ).toEqual({ status: 'failed', code: 'not_a_person' });
   await db.owner`update extension_connections set settings=settings||'{"gmailCompose":false}'
     where id=${connectionId}`;
   expect(await run(await call(GMAIL.draft, { to: [{ person: dana }], body: 'B' }))).toEqual({
@@ -347,4 +355,9 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
     code: 'gmail_send_not_allowed',
   });
   expect(drafts).toHaveLength(sent);
+
+  // An outbox row goes with its job when job retention deletes it.
+  await db.owner`delete from extension_jobs where id=${reply}`;
+  expect(await db.owner`select 1 from gmail_outbox where job_id=${reply}`).toHaveLength(0);
+  expect(await db.owner`select 1 from gmail_outbox where job_id=${lost}`).toHaveLength(1);
 });
