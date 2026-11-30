@@ -4,7 +4,7 @@ import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { withRead, withWrite } from '../records/service.js';
-import { loadSources, type SourceRow, toSources, withdrawCopies } from './provider.js';
+import { detachCopies, loadSources, type SourceRow, toSources } from './provider.js';
 
 type Row = {
   id: string;
@@ -95,7 +95,7 @@ export async function saveSources(
     if (shrunk.length) {
       const primary = shrunk.some((row) => row.is_primary);
       const keys = shrunk.filter((row) => !row.is_primary).map((row) => row.key);
-      await withdrawCopies(
+      await detachCopies(
         tx,
         context,
         id,

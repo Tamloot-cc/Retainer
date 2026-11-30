@@ -61,7 +61,7 @@ function meetings(
  */
 function fakeGoogle(
   calendars: Record<string, { name: string; events: GoogleEvent[] }>,
-  options: { canList?: boolean } = {},
+  options: { canList?: boolean; listError?: string } = {},
 ) {
   const lists: URL[] = [];
   const transport: typeof fetch = async (raw) => {
@@ -79,8 +79,16 @@ function fakeGoogle(
       });
     }
     if (url.pathname.endsWith('/users/me/calendarList')) {
-      if (options.canList === false)
-        return Response.json({ error: { code: 403 } }, { status: 403 });
+      if (options.canList === false || options.listError)
+        return Response.json(
+          {
+            error: {
+              code: 403,
+              errors: [{ reason: options.listError ?? 'insufficientPermissions' }],
+            },
+          },
+          { status: 403 },
+        );
       return Response.json({
         items: Object.entries(calendars).map(([id, calendar]) => ({
           id: id === 'primary' ? 'dana@example.test' : id,
@@ -104,7 +112,7 @@ function fakeGoogle(
         : { nextSyncToken: `sync-${id}` }),
     });
   };
-  return { transport, lists, calendars };
+  return { transport, lists, calendars, options };
 }
 
 async function setup(google: ReturnType<typeof fakeGoogle>) {
@@ -235,10 +243,10 @@ async function setup(google: ReturnType<typeof fakeGoogle>) {
     return read.body.calendars[0];
   };
   /** The 5-minute sync comes due and runs, with any continuations. */
-  async function poll() {
+  async function poll(fn: string = GOOGLE_CALENDAR.incremental) {
     await queue.scheduleTick(workspace.id, id);
     await db.owner`update extension_schedules set next_due_at=clock_timestamp()-interval '1 second'
-      where installation_id=${id} and function_id=${GOOGLE_CALENDAR.incremental}`;
+      where installation_id=${id} and function_id=${fn}`;
     await queue.scheduleTick(workspace.id, id);
     return drain();
   }
@@ -271,6 +279,20 @@ async function setup(google: ReturnType<typeof fakeGoogle>) {
     addPerson,
     as,
     copies: () => copies(workspace.id),
+    /** Meeting records by status, the deleted ones apart, and how many sit on her calendar. */
+    entries: async () => {
+      const rows = await db.owner<{ status: string; deleted: boolean }[]>`
+        select e.status,r.deleted_at is not null as deleted from calendar_entries e
+        join records r on r.id=e.record_id where e.workspace_id=${workspace.id}`;
+      const [occupied] = await db.owner<{ n: number }[]>`select count(*)::int as n
+        from calendar_entry_calendars where workspace_id=${workspace.id}`;
+      return {
+        statuses: [...new Set(rows.map((row) => row.status))].sort(),
+        deleted: rows.filter((row) => row.deleted).length,
+        records: rows.length,
+        onCalendar: occupied?.n,
+      };
+    },
     busy: async () =>
       (
         await db.owner<{ n: number }[]>`select count(*)::int as n from calendar_busy
@@ -388,11 +410,18 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     expect(await h.copies()).toEqual({
       primary: { live: 3 },
       'dana@work.test': { live: 2, busy: 1 },
-      'family@group.calendar.google.com': { private: 2 },
+      // Busy-only calendars keep times, as busy time rather than private events.
+      'family@group.calendar.google.com': { busy: 2 },
     });
     // Two family blocks, and the work meeting with only her own address.
     expect(await h.busy()).toBe(3);
     expect(await h.calendar()).toMatchObject({ freshness: 'fresh' });
+    expect(await h.entries()).toEqual({
+      statuses: ['confirmed'],
+      deleted: 0,
+      records: 5,
+      onCalendar: 5,
+    });
 
     // Unticking hides at once, before any sync.
     const [now] = await h.as('member').sources();
@@ -403,18 +432,78 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     expect(off.status).toBe(200);
     expect(await h.copies()).toEqual({
       primary: { live: 3 },
-      'dana@work.test': { withdrawn: 3 },
+      'dana@work.test': { unmatched: 2, withdrawn: 1 },
       'family@group.calendar.google.com': { withdrawn: 2 },
     });
     expect(await h.busy()).toBe(0);
+    // Hiding a calendar takes its meetings off hers; it does not cancel them.
+    const hidden = {
+      statuses: ['confirmed'],
+      deleted: 0,
+      records: 5,
+      onCalendar: 3,
+    };
+    expect(await h.entries()).toEqual(hidden);
     await h.poll();
-    expect((await h.copies())['dana@work.test']).toEqual({ withdrawn: 3 });
+    expect(await h.entries()).toEqual(hidden);
+    expect((await h.copies())['dana@work.test']).toEqual({ unmatched: 2, withdrawn: 1 });
 
     // Ticking it again brings its meetings back at the next sync.
     const [again] = await h.as('member').sources();
     await h.as('member').choose(mine.id, again?.revision ?? 0, { 'dana@work.test': 'import' });
     await h.poll();
     expect((await h.copies())['dana@work.test']).toEqual({ live: 2, busy: 1 });
+
+    // Import to Block booking only keeps the meetings, and only their times stay hers.
+    const [last] = await h.as('member').sources();
+    await h.as('member').choose(mine.id, last?.revision ?? 0, { 'dana@work.test': 'busy' });
+    await h.poll();
+    expect((await h.copies())['dana@work.test']).toEqual({ unmatched: 2, busy: 1 });
+    expect(await h.entries()).toEqual(hidden);
+    expect(await h.busy()).toBe(3);
+  });
+
+  it('keeps syncing after every calendar is switched off and one is back on', async () => {
+    const h = await setup(
+      fakeGoogle({ primary: { name: 'dana@example.test', events: meetings(2) } }),
+    );
+    await h.connect();
+    await h.drain();
+    const [mine] = await h.as('member').sources();
+    if (!mine) throw new Error('no calendar');
+    await h.as('member').choose(mine.id, mine.revision, { 'dana@example.test': 'off' });
+    expect((await h.poll()).map((run) => run.result.status)).toEqual(['succeeded']);
+    expect(await h.copies()).toEqual({ primary: { withdrawn: 2 } });
+    const [off] = await h.as('member').sources();
+    await h.as('member').choose(mine.id, off?.revision ?? 0, { 'dana@example.test': 'import' });
+    expect((await h.poll()).map((run) => run.result.status)).toEqual(['succeeded']);
+    expect(await h.copies()).toEqual({ primary: { busy: 2 } });
+    expect(await h.calendar()).toMatchObject({ freshness: 'fresh' });
+  });
+
+  it('keeps her choices when Google refuses the list for another reason', async () => {
+    const google = fakeGoogle({
+      primary: { name: 'dana@example.test', events: [] },
+      'dana@work.test': { name: 'Work', events: meetings(1, 'work') },
+    });
+    const h = await setup(google);
+    await h.connect();
+    await h.drain();
+    const [mine] = await h.as('member').sources();
+    if (!mine) throw new Error('no calendar');
+    await h.as('member').choose(mine.id, mine.revision, { 'dana@work.test': 'busy' });
+    await h.poll();
+    google.options.listError = 'quotaExceeded';
+    const runs = await h.poll(GOOGLE_CALENDAR.reconcile);
+    expect(runs.map((run) => run.result)).toEqual([
+      { status: 'failed', code: 'provider_calendar_refused' },
+    ]);
+    const [after] = await h.as('member').sources();
+    expect(after).toMatchObject({
+      listed: true,
+      sources: [{ mode: 'import' }, { key: 'dana@work.test', mode: 'busy' }],
+    });
+    expect((await h.copies())['dana@work.test']).toEqual({ busy: 1 });
   });
 
   it('never keeps an unticked calendar while a sync of it runs', async () => {

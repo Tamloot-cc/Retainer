@@ -328,7 +328,7 @@ a work calendar shared into it, family and subscribed ones. Each is a
 | Mode     | Shown as                                | Effect                                                         |
 | -------- | --------------------------------------- | -------------------------------------------------------------- |
 | `import` | Import meetings (implies Block booking) | Copies are handled as in §5.3: meetings with known people become entries, the rest busy time |
-| `busy`   | Block booking times only                | Every copy is stored as `busy_only`: times, no details         |
+| `busy`   | Block booking times only                | Every copy is stored as busy time: times, no details. Its meetings stop qualifying, as with no known guest; they are not private at the provider |
 | `off`    | Neither box                             | Nothing is stored                                              |
 
 Table `calendar_sources (calendar_id, key, name, is_primary, mode,
@@ -339,7 +339,7 @@ own calendar and starts as `import`; every other source starts `off`.
 - **The provider lists them.** `PUT /v1/calendar/calendars/:id/sources`
   with `{ listed, sources: [{ key, name, primary }] }` replaces the list.
   Known keys keep their mode, new ones start as above, and a source that
-  disappears is removed and its copies withdrawn. `listed: false` means
+  disappears is removed and its copies detached (below). `listed: false` means
   the provider could list only the primary calendar, such as a grant
   without the list permission; the member is told to reconnect.
 - **The provider reads the choices.** `GET` on the same path returns
@@ -354,8 +354,13 @@ own calendar and starts as `import`; every other source starts `off`.
   unknown source is ignored; an `entry` from a `busy` source is stored as
   `busy_only`. Withdrawals and cancellations are always accepted.
 - **Unticking hides at once.** Saving a source as `off`, or from `import`
-  to `busy`, withdraws its stored copies in the same transaction, as a
-  scan would (§5.6). Ticking it again brings them back at the next scan.
+  to `busy`, detaches its stored copies in the same transaction: its
+  busy time goes, and its meetings leave the member's calendar as if they
+  no longer had a known guest. Unlike a scan's withdrawal (§5.6), this says
+  nothing about the meetings, so none is cancelled. Ticking it again brings
+  them back at the next scan.
+- **A scan reads only chosen sources.** Closing a scan withdraws missing
+  copies only from sources that are not `off`.
 - **Turning a source on** sets the calendar to `syncing` until the
   provider's next full scan completes, so no one reads a gap in the new
   source's busy time as free (§6).

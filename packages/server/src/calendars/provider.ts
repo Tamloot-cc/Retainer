@@ -295,7 +295,7 @@ function ownEmails(owner: string | null, copy: EntryCopy) {
  * Withdraws a calendar's contributing copies that match `condition`, as a
  * closed scan does for items it no longer saw (calendars spec 5.6).
  */
-export async function withdrawCopies(
+async function withdrawCopies(
   tx: Tx,
   context: WriteContext,
   calendar: string,
@@ -315,6 +315,43 @@ export async function withdrawCopies(
     (select source_item_id from calendar_copies where ${absent})`;
   await tx`update calendar_copies set state='withdrawn',details=null,authority=false,
     observation=greatest(observation,${observation}) where ${absent}`;
+  for (const key of keys) await projectMeeting(tx, context, key);
+}
+
+/**
+ * Copies from the calendar's chosen sources, the only ones a scan reads. A
+ * calendar whose provider has not listed its sources syncs only its primary.
+ */
+function chosenSource(tx: Tx, calendar: string) {
+  return tx`(case when source is null then not exists (select 1 from calendar_sources s
+      where s.calendar_id=${calendar} and s.is_primary and s.mode='off')
+    else source in (select key from calendar_sources s where s.calendar_id=${calendar} and s.mode<>'off') end)`;
+}
+
+/**
+ * Takes a source's copies off the member's calendar without saying anything
+ * about the meetings themselves (calendars spec 5.7): a meeting copy stops
+ * qualifying, as with no known guest, and its busy time goes. Unlike a scan's
+ * withdrawal, the meeting is not cancelled.
+ */
+export async function detachCopies(
+  tx: Tx,
+  context: WriteContext,
+  calendar: string,
+  observation: number,
+  condition: ReturnType<Tx>,
+) {
+  const matched = tx`calendar_id=${calendar} and ${condition}
+    and state in ('live','busy','private','unmatched')`;
+  const rows = await tx<{ meeting_key: string | null }[]>`
+    select meeting_key from calendar_copies where ${matched}`;
+  const keys = [...new Set(rows.flatMap((row) => (row.meeting_key ? [row.meeting_key] : [])))];
+  await lockCalendarMeetings(tx, context.workspaceId, keys);
+  await tx`delete from calendar_busy where calendar_id=${calendar} and source_item_id in
+    (select source_item_id from calendar_copies where ${matched})`;
+  await tx`update calendar_copies set details=null,authority=false,
+    state=case when meeting_key is null then 'withdrawn' else 'unmatched' end,
+    observation=greatest(observation,${observation}) where ${matched}`;
   for (const key of keys) await projectMeeting(tx, context, key);
 }
 
@@ -483,7 +520,7 @@ export class CalendarProvider {
         (source) => !next.some((item) => item.key === source.key) && !source.is_primary,
       );
       if (gone.length)
-        await withdrawCopies(
+        await detachCopies(
           tx,
           context,
           id,
@@ -623,7 +660,8 @@ export class CalendarProvider {
       for (const sent of input.copies) {
         if (processed.has(sent.sourceItemId)) continue;
         processed.add(sent.sourceItemId);
-        const copy = applySourceMode(sent, sourceMode(sources, sent.source));
+        const mode = sourceMode(sources, sent.source);
+        const copy = applySourceMode(sent, mode);
         if (!copy) continue;
         const previous = byItem.get(copy.sourceItemId);
         if (previous && Number(previous.observation) >= input.token) continue;
@@ -660,7 +698,13 @@ export class CalendarProvider {
         }
         const state =
           copy.change === 'busy_only'
-            ? 'private'
+            ? // A busy-only calendar is not private at the provider: its meetings
+              // stop qualifying here, as they would with no known guest.
+              mode === 'busy'
+              ? previous?.meeting_key
+                ? 'unmatched'
+                : 'busy'
+              : 'private'
             : authoritativeCancel
               ? 'cancelled'
               : copy.change !== 'entry' || copy.self?.response === 'declined'
@@ -776,7 +820,7 @@ export class CalendarProvider {
           context,
           id,
           input.token,
-          tx`observation<${input.token} and starts_at<${to} and ends_at>${from}`,
+          tx`observation<${input.token} and starts_at<${to} and ends_at>${from} and ${chosenSource(tx, id)}`,
         );
       }
       await tx`update calendar_observations set closed_at=clock_timestamp() where calendar_id=${id} and token=${input.token}`;

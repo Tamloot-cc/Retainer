@@ -295,7 +295,12 @@ async function refreshSources(
     );
     if (page) url.searchParams.set('pageToken', page);
     const result = await request(url);
-    if (result.status === 403) {
+    // Only a grant without the list permission lists the primary alone; any
+    // other refusal, such as a quota, must not drop the member's choices.
+    if (
+      result.status === 403 &&
+      /insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/.test(JSON.stringify(result.body))
+    ) {
       listed = false;
       break;
     }
@@ -412,7 +417,24 @@ async function sync(
   let pending = state.pending ?? (await begin(false));
   for (let pages = 0; pages < 8; pages++) {
     const source = pending.sources[pending.index];
-    if (!source) throw new CalendarProviderError('provider_invalid_state');
+    if (!source) {
+      // Every chosen calendar is read (or none is chosen): the pass is complete.
+      await sdk.completeCalendarObservation(state.calendar, {
+        token: pending.token,
+        generation: state.generation,
+      });
+      state.syncTokens = pending.tokens;
+      state.sourcesRevision = pending.revision;
+      state.covered = pending.window;
+      delete state.pending;
+      if (pending.full) delete state.reconcileRequested;
+      if (!state.reconcileRequested) {
+        await checkpoint();
+        return;
+      }
+      pending = await begin(true);
+      continue;
+    }
     const url = new URL(googleEventsUrl(source));
     url.searchParams.set('singleEvents', 'true');
     url.searchParams.set('showDeleted', 'true');
@@ -432,9 +454,11 @@ async function sync(
       continue;
     }
     const clock = { token: pending.token, generation: state.generation };
-    if (!source.primary && (result.status === 404 || result.status === 403)) {
-      // A calendar the member left since it was listed: nothing to read; list again.
-      state.listedAt = 0;
+    if (!source.primary && result.status === 404) {
+      // A calendar the member left since it was listed: list again, which takes
+      // its meetings off their calendar, and read the rest.
+      listed = await refreshSources(sdk, request, state);
+      state.listedAt = Date.now();
     } else {
       if (!result.ok) throw new CalendarProviderError('provider_calendar_refused');
       const page = googleCalendarPage.parse(result.body);
@@ -459,21 +483,7 @@ async function sync(
     }
     delete pending.page;
     pending.index += 1;
-    if (pending.index < pending.sources.length) {
-      await checkpoint();
-      continue;
-    }
-    await sdk.completeCalendarObservation(state.calendar, clock);
-    state.syncTokens = pending.tokens;
-    state.sourcesRevision = pending.revision;
-    state.covered = pending.window;
-    delete state.pending;
-    if (pending.full) delete state.reconcileRequested;
-    if (!state.reconcileRequested) {
-      await checkpoint();
-      return;
-    }
-    pending = await begin(true);
+    await checkpoint();
   }
   await checkpoint({ token: pending.token, index: pending.index });
 }

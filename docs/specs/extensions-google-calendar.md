@@ -147,9 +147,13 @@ The bundle lists the member's calendars (`calendarList.list`) when they
 connect, at each daily reconciliation, and at most hourly otherwise, and
 reports them to core as sources (calendars.md §5.7): the calendar ID as the
 key, its summary as the name, and `primary`. Hidden and deleted calendars
-are left out. A grant without `calendar.calendarlist.readonly`, such as
-one made before this change, reports only the primary calendar with
-`listed: false`, and the Connections tab asks the member to reconnect.
+are left out. A grant without `calendar.calendarlist.readonly` (Google's
+`insufficientPermissions`), such as one made before this change, reports
+only the primary calendar with `listed: false`, and the Connections tab
+asks the member to reconnect. Any other refusal fails the run and keeps
+the member's choices. A chosen calendar that answers `404` is listed again,
+which detaches it, and the pass reads the rest. With no calendar chosen, a
+pass opens and closes an empty observation.
 
 The Connections tab shows the list as a table, as Tamloot does: each
 calendar with **Import meetings** and **Block booking times**. Ticking
