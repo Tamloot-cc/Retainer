@@ -3,7 +3,7 @@
 #   docker compose -f docker/compose.yml up --build
 services:
   postgres:
-    image: postgres:18
+    image: postgres:19
     environment:
       POSTGRES_USER: retainer
       POSTGRES_PASSWORD: retainer
