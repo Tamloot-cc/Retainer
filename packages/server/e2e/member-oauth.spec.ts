@@ -1,5 +1,5 @@
 import { BROWSER_OAUTH_AUTHORIZE, expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openWorkspacePage, signIn } from './helpers.js';
 
 // Tamloot connect spec 9, "Web": only what needs a real browser and server.
 // The screens' states (declined, needs reconnect, the release notice, the
@@ -19,7 +19,7 @@ test('a member connects through the provider and back; the callback finishes onl
     return route.fulfill({ contentType: 'text/html', body: '<h1>Provider approval</h1>' });
   });
   await signIn(page, r.url, r.keys.writer);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: /^oauth-browser/ }).click();
   const own = page.getByRole('region', { name: 'Your Oauth-browser connection' });
   await expect(own.getByLabel('History days (required)')).toHaveValue('31');

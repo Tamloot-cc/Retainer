@@ -1,5 +1,5 @@
 import { browserExtensionManifest, expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openWorkspacePage, signIn } from './helpers.js';
 
 test.use({ extensionFixture: true });
 test('reviews and approves an installation, changes settings, inspects runs and reinstalls retained schema', async ({
@@ -7,7 +7,7 @@ test('reviews and approves an installation, changes settings, inspects runs and 
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up browser-fixture', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Set up browser-fixture' })).toBeVisible();
   await expect(page.getByLabel('Generated signing secret')).toHaveCount(0);
@@ -65,7 +65,7 @@ test('reviews a reconnect before changing account settings or revoking the curre
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up browser-fixture', exact: true }).click();
   await page.getByLabel('Provider account').fill('original-account');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -93,7 +93,7 @@ test('shows the catalog to a reader without installation controls', async ({
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.reader);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await expect(page.getByText('A workspace admin can set up these extensions.')).toBeVisible();
   await expect(page.getByRole('link', { name: /^Set up/ })).toHaveCount(0);
   expect(

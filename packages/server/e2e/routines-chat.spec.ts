@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { parseRoutineFlow } from '@retainer/shared';
 import { callTool } from '../test/helpers/app.js';
 import { expect, test } from './fixtures.js';
-import { signIn, submitKey } from './helpers.js';
+import { openWorkspacePage, signIn, submitKey } from './helpers.js';
 
 const SOURCE = '5f0c2a1e-0000-4000-8000-000000000001';
 const PREVIEW = 'a41e2a1e-0000-4000-8000-000000000002';
@@ -424,7 +424,7 @@ test.describe('routines built in chat', () => {
     retainer,
   }) => {
     await signIn(page, retainer.url, retainer.keys.user);
-    await page.getByRole('link', { name: 'Routines', exact: true }).click();
+    await openWorkspacePage(page, 'Routines');
     await expect(page.getByRole('textbox', { name: 'Describe the routine' })).toHaveCount(0);
     await page.getByRole('link', { name: 'New routine' }).click();
     await expect(page).toHaveURL(/\/chat\?new=routine$/);

@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openWorkspacePage, signIn } from './helpers.js';
 
 test.use({ configureFixture: true });
 
@@ -8,7 +8,7 @@ test('approves access, prepares suggestions, resumes and turns on the reviewed b
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up browser-configure', exact: true }).click();
   await page.getByRole('button', { name: 'Approve access', exact: true }).click();
   await expect(page.getByText('Preparing suggestions…')).toBeVisible();
@@ -40,7 +40,7 @@ test('approves access, prepares suggestions, resumes and turns on the reviewed b
 
 test('skips suggestions and cancels an unfinished installation', async ({ page, retainer: r }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up browser-configure', exact: true }).click();
   await page.getByRole('button', { name: 'Approve access', exact: true }).click();
   await page.getByRole('button', { name: 'Skip suggestions' }).click();

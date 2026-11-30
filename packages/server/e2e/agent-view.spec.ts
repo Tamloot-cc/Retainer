@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { expandSidebarSection, openWorkspacePage, signIn } from './helpers.js';
 
 test('agent view shows descriptions, the agent context and what agents are told', async ({
   page,
@@ -72,7 +72,7 @@ test('agent view shows descriptions, the agent context and what agents are told'
   ).toHaveCount(8);
 
   // The briefing page, linked from the sidebar at this level.
-  await page.getByRole('link', { name: 'Agent briefing' }).click();
+  await openWorkspacePage(page, 'Agent briefing');
   await expect(page.getByRole('heading', { name: 'Connection instructions' })).toBeVisible();
   await expect(page.getByText(/Retainer is the memory of a CRM workspace/)).toBeVisible();
   const missing = page.getByRole('list', { name: 'Missing descriptions' });
@@ -96,6 +96,7 @@ test('agent view shows descriptions, the agent context and what agents are told'
   await page.getByRole('button', { name: /^Account: / }).click();
   await page.getByRole('menuitemradio', { name: 'Standard' }).click();
   await expect(page.getByRole('button', { name: 'Agent context' })).toHaveCount(0);
+  await expandSidebarSection(page, 'Workspace');
   await expect(page.getByRole('link', { name: 'Agent briefing' })).toHaveCount(0);
   await expect(page.getByText(description)).toHaveCount(0);
 });
@@ -121,7 +122,7 @@ test('the View control: slider in the account menu, header badge, shortcut and c
   await page.keyboard.press('ControlOrMeta+.');
   await expect(badge).toHaveCount(0);
 
-  // Find anything switches straight to a level.
+  // Search switches straight to a level.
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('combobox').fill('agent view');
   await page.getByRole('option', { name: /Switch to Agent view/ }).click();

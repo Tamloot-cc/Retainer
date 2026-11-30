@@ -1,5 +1,5 @@
 import { browserMemberManifest, expect, test } from './fixtures.js';
-import { signIn, signOut } from './helpers.js';
+import { openWorkspacePage, signIn, signOut } from './helpers.js';
 
 test.use({ memberFixture: true });
 test('a member connects and disconnects; an admin sees and disconnects every owner', async ({
@@ -7,7 +7,7 @@ test('a member connects and disconnects; an admin sees and disconnects every own
   retainer: r,
 }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: 'Set up member-browser', exact: true }).click();
   await expect(page.getByLabel('Member API key (required)')).toHaveCount(0);
   await page.getByLabel('Share member data (required)').check();
@@ -21,7 +21,7 @@ test('a member connects and disconnects; an admin sees and disconnects every own
   expect(installed.state).toBe('active');
   await signOut(page);
   await signIn(page, r.url, r.keys.writer);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: /^member-browser/ }).click();
   const own = page.getByRole('region', { name: 'Your Member-browser connection' });
   await own.getByRole('button', { name: 'Connect account', exact: true }).click();
@@ -56,7 +56,7 @@ test('a member connects and disconnects; an admin sees and disconnects every own
   await r.activateMembers();
   await signOut(page);
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'Extensions', exact: true }).click();
+  await openWorkspacePage(page, 'Extensions');
   await page.getByRole('link', { name: /^member-browser/ }).click();
   const members = page.getByRole('region', { name: 'Member connections' });
   await expect(members.getByText('writer', { exact: true })).toBeVisible();

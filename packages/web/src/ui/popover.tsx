@@ -13,6 +13,9 @@ export function Popover({
   open,
   onOpenChange,
   align = 'start',
+  side,
+  className,
+  onOpenAutoFocus,
   children,
 }: {
   trigger: ReactNode;
@@ -20,6 +23,9 @@ export function Popover({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   align?: 'start' | 'end';
+  side?: 'right';
+  className?: string;
+  onOpenAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }) {
   return (
@@ -29,10 +35,13 @@ export function Popover({
         <PopoverPrimitive.Content
           aria-label={label}
           align={align}
+          side={side}
+          onOpenAutoFocus={onOpenAutoFocus}
           {...PLACEMENT}
           className={cn(
             PANEL,
             'flex max-h-[min(var(--radix-popover-content-available-height),32rem)] w-[min(92vw,18rem)] flex-col overflow-hidden',
+            className,
           )}
         >
           {children}

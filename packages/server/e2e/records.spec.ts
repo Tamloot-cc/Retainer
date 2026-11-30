@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openRecordType, signIn } from './helpers.js';
 
 test('edits schema-driven scalar and composite fields through the real API', async ({
   page,
@@ -175,7 +175,7 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
   ).record;
   await r.request('/objects/person/records', { values: { name: 'Noa Cohen', jobTitle: 'CFO' } });
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   const grid = page.getByRole('region', { name: 'People' });
   const danaLink = grid.getByRole('link', { name: 'Dana Levi' });
   const noaLink = grid.getByRole('link', { name: 'Noa Cohen' });
@@ -231,7 +231,7 @@ test('opens records from the list in a side sheet and edits fields inline', asyn
 
 test('creates a record from the list with a schema-driven form', async ({ page, retainer: r }) => {
   await signIn(page, r.url, r.keys.user);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   const newPerson = page.getByRole('button', { name: 'New person', exact: true });
   await newPerson.click();
   const form = page.getByRole('dialog', { name: 'New person' });

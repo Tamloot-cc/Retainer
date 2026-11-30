@@ -18,3 +18,23 @@ export async function signOut(page: Page) {
   await page.getByRole('button', { name: /^Account: / }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
 }
+
+export async function expandSidebarSection(page: Page, name: 'Browse records' | 'Workspace') {
+  const trigger = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', {
+    name,
+    exact: true,
+  });
+  await expect(trigger).toBeVisible();
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+}
+
+export async function openRecordType(page: Page, name: string) {
+  await expandSidebarSection(page, 'Browse records');
+  const groups = page.getByRole('group', { name: /^(Records|Activity)$/ });
+  await groups.getByRole('link', { name, exact: true }).click();
+}
+
+export async function openWorkspacePage(page: Page, name: string) {
+  await expandSidebarSection(page, 'Workspace');
+  await page.getByRole('link', { name, exact: true }).click();
+}

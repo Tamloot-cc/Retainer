@@ -211,11 +211,18 @@ function Layout() {
     );
   }
   const objects = sortObjects(schema.data.objects);
+  const preferenceScope = JSON.stringify([
+    session.workspace.id,
+    session.actor.type,
+    session.actor.id,
+  ]);
   return (
     <WorkspaceContext.Provider value={{ session, schema: schema.data }}>
       <DeveloperContext.Provider value={developerView}>
         <ReportContext.Provider value={setReport}>
           <Shell
+            key={preferenceScope}
+            preferenceScope={preferenceScope}
             workspace={session.workspace.name}
             routinesAvailable={session.routinesAvailable === true}
             agentAvailable={session.agentAvailable === true}
@@ -273,11 +280,7 @@ function Layout() {
             {report ? <Notice onDismiss={() => setShown(null)}>{report}</Notice> : null}
             <Outlet />
           </Shell>
-          <CommandPalette
-            key={JSON.stringify([session.workspace.id, session.actor.type, session.actor.id])}
-            open={command}
-            onOpenChange={setCommand}
-          />
+          <CommandPalette key={preferenceScope} open={command} onOpenChange={setCommand} />
           {accountState && creating ? (
             <Suspense fallback={null}>
               <LazyNewWorkspace

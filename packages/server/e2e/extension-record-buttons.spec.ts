@@ -1,6 +1,6 @@
 import { ENRICHMENT } from '@retainer/runner/enrichment-contract';
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { openRecordType, signIn } from './helpers.js';
 
 test.use({ recordButtonFixture: true });
 
@@ -14,7 +14,7 @@ test('shows an extension button in the record sheet and full page and runs it on
   });
 
   await signIn(page, r.url, r.keys.writer);
-  await page.getByRole('link', { name: 'Companies', exact: true }).click();
+  await openRecordType(page, 'Companies');
   await page.getByRole('link', { name: 'Acme Systems', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Acme Systems' });
   const button = sheet.getByRole('button', { name: 'Enrich now' });
@@ -48,7 +48,7 @@ for (const [label, code, message] of [
     });
 
     await signIn(page, r.url, r.keys.writer);
-    await page.getByRole('link', { name: 'Companies', exact: true }).click();
+    await openRecordType(page, 'Companies');
     await page.getByRole('link', { name: 'Acme Systems', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Acme Systems' });
     await sheet.getByRole('button', { name: label }).click();

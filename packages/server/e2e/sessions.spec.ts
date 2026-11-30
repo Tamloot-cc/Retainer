@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn, signOut, submitKey } from './helpers.js';
+import { openRecordType, signIn, signOut, submitKey } from './helpers.js';
 
 test('hides mutations from agent and read-only keys and isolates a replacement session', async ({
   page,
@@ -13,13 +13,13 @@ test('hides mutations from agent and read-only keys and isolates a replacement s
   await page.goto(`${r.url}/app/r/${record.id}`);
   await expect(page.getByRole('button', { name: 'Edit Job title' })).not.toBeVisible();
   await expect(page.getByRole('button', { name: 'Record actions' })).not.toBeVisible();
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await expect(page.getByRole('link', { name: 'Private Acme person' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'New person' })).not.toBeVisible();
   await signOut(page);
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await submitKey(page, r.keys.other);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await expect(page.getByText('No records found')).toBeVisible();
   await expect(page.getByText('Private Acme person')).not.toBeVisible();
 });
@@ -54,11 +54,11 @@ test('discards a previous session response that arrives after a replacement logi
       /* An aborted old request can be discarded by the browser itself. */
     }
   });
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await started;
   await signOut(page);
   await submitKey(page, r.keys.other);
-  await page.getByRole('link', { name: 'People', exact: true }).click();
+  await openRecordType(page, 'People');
   await expect(page.getByText('No records found')).toBeVisible();
   release();
   await expect(page.getByText('Previous session secret')).not.toBeVisible();
