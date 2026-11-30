@@ -136,6 +136,10 @@
   --category-amber-bg: #faf0d8;
   --category-olive-fg: #5c641c;
   --category-olive-bg: #f1f4da;
+  --category-blue-fg: #2c5486;
+  --category-blue-bg: #e6efff;
+  --category-violet-fg: #60418b;
+  --category-violet-bg: #f0e8fa;
   --background: #ffffff;
   --foreground: #18181b;
   --card: #ffffff;
@@ -168,6 +172,10 @@
   --category-amber-bg: #433722;
   --category-olive-fg: #d5df91;
   --category-olive-bg: #373e22;
+  --category-blue-fg: #a8caff;
+  --category-blue-bg: #263653;
+  --category-violet-fg: #d5bcfc;
+  --category-violet-bg: #3c2d50;
   --background: #000000;
   --foreground: #f4f4f5;
   --card: #141415;
@@ -300,6 +308,7 @@ button:not(:disabled) {
   background: var(--category-bg);
   color: var(--category-fg);
 }
+
 [data-color="forest"] {
   --category-fg: var(--category-forest-fg);
   --category-bg: var(--category-forest-bg);
@@ -323,6 +332,15 @@ button:not(:disabled) {
 [data-color="olive"] {
   --category-fg: var(--category-olive-fg);
   --category-bg: var(--category-olive-bg);
+}
+/* Not in CATEGORY_COLORS: named uses only (routine triggers), never hashed. */
+[data-color="blue"] {
+  --category-fg: var(--category-blue-fg);
+  --category-bg: var(--category-blue-bg);
+}
+[data-color="violet"] {
+  --category-fg: var(--category-violet-fg);
+  --category-bg: var(--category-violet-bg);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -332,6 +332,7 @@ describe('routines', () => {
     const { routineId, versionId } = await activate(s, source);
     const get = () => s.app.request(`/v1/routines/${routineId}`, { key: s.keys.admin });
     const original = (await get()).body;
+    expect(original.triggerKind).toBe('record');
     const recordId = await createCompany(s.app, s.keys.admin, 'Acme Original Version');
     await dispatchRoutines(s.app.sql, s.workspace);
     const [run] = await db.owner<{ id: string }[]>`select id from routine_runs
@@ -3052,9 +3053,18 @@ describe('shared routine builds and manual actions', () => {
       });
       expect(saved.body).toMatchObject({
         activeVersion: null,
+        triggerKind: source.manifest.when.kind,
         versions: [{ id: first.body.revision, state: 'proposed' }],
         runs: [],
       });
+      const listed = await s.app.request('/v1/routines', { key: s.keys.admin });
+      expect(listed.body.routines).toContainEqual(
+        expect.objectContaining({
+          id: first.body.savedId,
+          activeVersion: null,
+          triggerKind: source.manifest.when.kind,
+        }),
+      );
     } finally {
       await mcp.close();
     }

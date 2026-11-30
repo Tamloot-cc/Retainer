@@ -1,7 +1,7 @@
 import type { RoutineDetail, RoutineRunView, RoutineVersionView } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { Ellipsis, Workflow } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { ActorBadge, actorLabel } from '../../provenance/index.js';
@@ -10,7 +10,6 @@ import {
   Button,
   Dialog,
   Empty,
-  IdentityTag,
   Loading,
   Menu,
   MenuAction,
@@ -40,6 +39,7 @@ import {
 } from './model.js';
 import { RecordChooser } from './record-chooser.js';
 import { RecordName } from './run.js';
+import { RoutineTriggerIcon } from './trigger-icon.js';
 import { VersionDetails } from './version.js';
 
 const CRUMB = { eyebrow: 'Routines', eyebrowLink: { to: '/routines' } } as const;
@@ -174,9 +174,12 @@ function Routine({ routine }: { routine: RoutineDetail }) {
       {...CRUMB}
       title={routine.name}
       avatar={
-        <IdentityTag identity={routine.id}>
-          <Workflow size={24} aria-hidden />
-        </IdentityTag>
+        <RoutineTriggerIcon
+          kind={
+            active?.manifest.when.kind ?? routine.triggerKind ?? proposals[0]?.manifest.when.kind
+          }
+          large
+        />
       }
       description={`Described as: “${routine.description}”`}
       actions={
