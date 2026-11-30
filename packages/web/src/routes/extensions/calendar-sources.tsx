@@ -25,8 +25,12 @@ export function CalendarSourcesPicker({ connection }: { connection: string }) {
     queryFn: ({ signal }) => api.memberCalendarSources(signal),
   });
   const calendar = sources.data?.calendars.find((item) => item.connection === connection);
-  // Saving changes the revision, which starts a fresh table; remember which save it was.
+  // A new revision (a save, or someone else's change) starts a fresh table, so
+  // what must outlive it lives here: which save it was, the member's unsaved
+  // edits, and whether their last save met a newer list.
   const [savedRevision, setSavedRevision] = useState<number>();
+  const [draft, setDraft] = useState<Modes>({});
+  const [conflicted, setConflicted] = useState(false);
   if (sources.error)
     return <QueryError error={sources.error} retry={() => void sources.refetch()} />;
   if (!calendar)
@@ -38,9 +42,17 @@ export function CalendarSourcesPicker({ connection }: { connection: string }) {
       key={`${calendar.id}:${calendar.revision}`}
       calendar={calendar}
       editable={canMutate(session)}
+      draft={draft}
+      conflicted={conflicted}
       justSaved={savedRevision === calendar.revision}
+      onEdit={(source, mode) => setDraft((current) => ({ ...current, [source]: mode }))}
       onSaved={async (revision) => {
-        if (revision !== undefined) setSavedRevision(revision);
+        if (revision === undefined) setConflicted(true);
+        else {
+          setSavedRevision(revision);
+          setDraft({});
+          setConflicted(false);
+        }
         await client.invalidateQueries({ queryKey: key });
       }}
     />
@@ -50,16 +62,29 @@ export function CalendarSourcesPicker({ connection }: { connection: string }) {
 function SourcesTable({
   calendar,
   editable,
+  draft,
+  conflicted,
   justSaved,
+  onEdit,
   onSaved,
 }: {
   calendar: { id: string; listed: boolean; revision: number; sources: CalendarSource[] };
   /** Saving can withdraw meetings, a write; a read-only role sees the choices only. */
   editable: boolean;
+  /** Unsaved edits, kept over a reload; a calendar no longer listed drops out. */
+  draft: Modes;
+  conflicted: boolean;
   justSaved: boolean;
+  onEdit: (source: string, mode: CalendarSourceMode) => void;
+  /** With the saved revision; without one, the save met a newer list. */
   onSaved: (revision?: number) => Promise<unknown>;
 }) {
-  const [modes, setModes] = useState<Modes>(() => modesOf(calendar.sources));
+  const [modes, setModes] = useState<Modes>(() => ({
+    ...modesOf(calendar.sources),
+    ...Object.fromEntries(
+      Object.entries(draft).filter(([key]) => calendar.sources.some((s) => s.key === key)),
+    ),
+  }));
   const changed = calendar.sources.filter((source) => modes[source.key] !== source.mode);
   const save = useMutation({
     mutationFn: () =>
@@ -76,9 +101,8 @@ function SourcesTable({
   });
   const set = (source: string, mode: CalendarSourceMode) => {
     setModes((current) => ({ ...current, [source]: mode }));
+    onEdit(source, mode);
   };
-  const conflict =
-    save.error instanceof RetainerApiError && save.error.code === 'revision_conflict';
   return (
     <div className="space-y-3">
       {!calendar.listed ? (
@@ -137,7 +161,7 @@ function SourcesTable({
           );
         })}
       </Table>
-      {conflict ? (
+      {conflicted ? (
         <Notice>
           Your calendar list changed while you were choosing. Review it and save again.
         </Notice>

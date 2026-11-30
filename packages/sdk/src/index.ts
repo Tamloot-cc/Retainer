@@ -342,6 +342,8 @@ export class RetainerClient {
   beginCalendarObservation(input: {
     calendar: string;
     generation: number;
+    /** The source revision read with the choices (calendars spec 5.7). */
+    sources?: number;
     window?: { from: string; to: string };
   }) {
     const { window, ...calendar } = input;

@@ -96,13 +96,18 @@ describe('calendar picker', () => {
     ).toBeTruthy();
   });
 
-  it('reloads the list when it changed meanwhile', async () => {
+  it('keeps her edits and says so when the list changed meanwhile', async () => {
     const read = vi
       .spyOn(api, 'memberCalendarSources')
-      .mockResolvedValue({ calendars: [calendar()] });
-    vi.spyOn(api, 'saveCalendarSources').mockRejectedValue(
-      new RetainerApiError(409, 'revision_conflict', 'the calendar list changed; reload it'),
-    );
+      .mockResolvedValueOnce({ calendars: [calendar()] })
+      // The reload brings the newer list, which starts a fresh table.
+      .mockResolvedValue({ calendars: [calendar(5)] });
+    const save = vi
+      .spyOn(api, 'saveCalendarSources')
+      .mockRejectedValueOnce(
+        new RetainerApiError(409, 'revision_conflict', 'the calendar list changed; reload it'),
+      )
+      .mockResolvedValue({ revision: 6, sources: calendar(6).sources });
     const user = mount();
     await user.click(await screen.findByRole('checkbox', { name: 'Import meetings from Work' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -112,6 +117,13 @@ describe('calendar picker', () => {
       ),
     ).toBeTruthy();
     expect(read).toHaveBeenCalledTimes(2);
+    const work = screen.getByRole('checkbox', { name: 'Import meetings from Work' });
+    expect((work as HTMLInputElement).checked).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(save).toHaveBeenLastCalledWith('calendar', {
+      revision: 5,
+      modes: { 'dana@work.test': 'import' },
+    });
   });
 
   it('shows a read-only role its choices without letting it save', async () => {

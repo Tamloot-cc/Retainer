@@ -52,6 +52,7 @@ type Calendar = {
   observation: string;
   completed_observation: string;
   state: string;
+  sources_revision: number;
 };
 type Copy = {
   calendar_id: string;
@@ -473,7 +474,7 @@ export class CalendarProvider {
     if (generation !== grant.generation)
       throw new AppError(409, 'stale_generation', 'calendar generation changed');
     const [calendar] = await tx<Calendar[]>`
-      select id,kind,owner_email,observation,completed_observation,state from calendars
+      select id,kind,owner_email,observation,completed_observation,state,sources_revision from calendars
       where id=${id} and workspace_id=${caller.workspaceId} and installation_id=${grant.installation}
         and connection_id is not distinct from ${grant.connection}::uuid for update`;
     if (!calendar || calendar.state === 'disconnected') throw notFound('calendar');
@@ -553,10 +554,18 @@ export class CalendarProvider {
     });
   }
 
-  async observe(caller: Caller, input: { calendar: string; generation: number }, window?: Window) {
+  async observe(
+    caller: Caller,
+    input: { calendar: string; generation: number; sources?: number },
+    window?: Window,
+  ) {
     if (window) checkWindow(window);
     return withWrite(this.sql, caller, async (tx) => {
       const { calendar } = await this.lockCalendar(tx, caller, input.calendar, input.generation);
+      // A save between reading the choices and opening this observation would
+      // escape the save's close (calendars spec 5.7): read them again.
+      if (input.sources !== undefined && input.sources !== calendar.sources_revision)
+        throw new AppError(409, 'sources_changed', 'the calendar sources changed; read them again');
       const [next] = await tx<{ observation: string }[]>`
         update calendars set observation=observation+1 where id=${calendar.id} returning observation`;
       const token = Number(next?.observation);

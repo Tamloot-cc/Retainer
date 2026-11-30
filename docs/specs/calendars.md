@@ -359,6 +359,11 @@ own calendar and starts as `import`; every other source starts `off`.
   no longer had a known guest. Unlike a scan's withdrawal (§5.6), this says
   nothing about the meetings, so none is cancelled. Ticking it again brings
   them back at the next scan.
+- **Observations know the choices.** A provider opens an observation with
+  the source revision it read (`sources`); core refuses it with
+  `sources_changed` once the member has saved since, and the provider reads
+  the choices again. A save closes every observation already open, so no
+  pass can sync old choices into a new revision.
 - **A scan reads only chosen sources.** Closing a scan withdraws missing
   copies only from sources that are not `off`.
 - **Turning a source on** sets the calendar to `syncing` until the

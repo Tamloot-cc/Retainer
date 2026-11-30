@@ -383,35 +383,46 @@ async function sync(
     state.listedAt = Date.now();
   }
   const begin = async (full: boolean) => {
-    const choice = listed ?? (await sdk.calendarSources(state.calendar));
-    listed = undefined;
-    const sources = chosenSources(choice);
-    const tokens = state.syncTokens ?? {};
-    const scan =
-      full ||
-      !!state.reconcileRequested ||
-      state.sourcesRevision !== choice.revision ||
-      sources.some((source) => !tokens[source.key]);
-    const window =
-      scan || !state.covered
-        ? { from: state.from, to: new Date(Date.now() + 365 * DAY).toISOString() }
-        : state.covered;
-    const clock = await sdk.beginCalendarObservation({
-      calendar: state.calendar,
-      generation: state.generation,
-      ...(scan ? { window } : {}),
-    });
-    state.pending = {
-      full: scan,
-      window,
-      token: clock.token,
-      revision: choice.revision,
-      sources,
-      index: 0,
-      tokens: {},
-    };
-    await checkpoint();
-    return state.pending;
+    for (let attempt = 1; ; attempt++) {
+      const choice = listed ?? (await sdk.calendarSources(state.calendar));
+      listed = undefined;
+      const sources = chosenSources(choice);
+      const tokens = state.syncTokens ?? {};
+      const scan =
+        full ||
+        !!state.reconcileRequested ||
+        state.sourcesRevision !== choice.revision ||
+        sources.some((source) => !tokens[source.key]);
+      const window =
+        scan || !state.covered
+          ? { from: state.from, to: new Date(Date.now() + 365 * DAY).toISOString() }
+          : state.covered;
+      let clock: { token: number };
+      try {
+        clock = await sdk.beginCalendarObservation({
+          calendar: state.calendar,
+          generation: state.generation,
+          sources: choice.revision,
+          ...(scan ? { window } : {}),
+        });
+      } catch (error) {
+        // The member saved new choices since they were read: read them again.
+        if (attempt < 3 && error instanceof RetainerApiError && error.code === 'sources_changed')
+          continue;
+        throw error;
+      }
+      state.pending = {
+        full: scan,
+        window,
+        token: clock.token,
+        revision: choice.revision,
+        sources,
+        index: 0,
+        tokens: {},
+      };
+      await checkpoint();
+      return state.pending;
+    }
   };
   if (reconcile && state.pending) await checkpoint();
   let pending = state.pending ?? (await begin(false));

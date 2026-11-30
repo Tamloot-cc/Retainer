@@ -65,7 +65,8 @@ const times = { startsAt: isoDateTimeSchema, endsAt: isoDateTimeSchema };
 const sourceKey = z.string().min(1).max(1024);
 const identity = {
   calendar: z.uuid(),
-  sourceItemId: z.string().min(1).max(1024),
+  // Up to 2,049: a source's items are `<source>/<item>`, each up to 1,024.
+  sourceItemId: z.string().min(1).max(2049),
   /** The source calendar's key (calendars spec 5.7); omitted for the primary. */
   source: sourceKey.optional(),
   updated: isoDateTimeSchema.optional(),
@@ -116,6 +117,8 @@ export type CalendarCopy = z.infer<typeof calendarCopySchema>;
 export const calendarObservationSchema = z.strictObject({
   calendar: z.uuid(),
   generation: z.number().int().positive(),
+  /** The source revision the provider read; refused once the member changed it. */
+  sources: z.number().int().positive().optional(),
 });
 export const calendarScanSchema = calendarObservationSchema.extend(calendarWindowSchema.shape);
 export const calendarTokenSchema = z.strictObject({
