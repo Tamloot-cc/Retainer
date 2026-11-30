@@ -4058,6 +4058,7 @@ export const calendarSources = pgTable(
       [calendars.workspaceId, calendars.id],
     ),
     uniqueIndex('calendar_sources_primary_uq').on(t.calendarId).where(sql`${t.isPrimary}`),
+    index('calendar_sources_workspace_idx').on(t.workspaceId, t.calendarId),
     check('calendar_sources_mode', sql`${t.mode} in ('import','busy','off')`),
     tenantPolicy('calendar_sources_workspace', t.workspaceId),
   ],

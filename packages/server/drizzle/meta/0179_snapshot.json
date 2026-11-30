@@ -1,5 +1,5 @@
 {
-  "id": "4714e469-f8bb-4a05-a0c5-931bc513efcb",
+  "id": "c25f6b97-627f-4c45-b4ab-ec0bddb433e4",
   "prevId": "8b2d6631-3be3-434b-bd92-e8bf6df5d651",
   "version": "7",
   "dialect": "postgresql",
@@ -2842,6 +2842,27 @@
           ],
           "isUnique": true,
           "where": "\"calendar_sources\".\"is_primary\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "calendar_sources_workspace_idx": {
+          "name": "calendar_sources_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "calendar_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
