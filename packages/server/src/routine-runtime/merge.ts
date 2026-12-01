@@ -1,3 +1,4 @@
+import { cancelRunTasks } from '../db/agent-cancellation.js';
 import type { Tx } from '../db/tx.js';
 
 /**
@@ -15,6 +16,17 @@ export async function moveRoutineRecord(tx: Tx, workspace: string, from: string,
     where workspace_id=${workspace} and record_id=${from}
     on conflict do nothing`;
   await tx`delete from routine_firings where workspace_id=${workspace} and record_id=${from}`;
+  const fenced = await tx<{ id: string }[]>`
+    update routine_runs set status=case when attempt=0 then 'discarded' else 'stopped' end,
+      code='reviewed_target_changed',finished_at=clock_timestamp(),updated_at=clock_timestamp(),
+      lease_owner=null,lease_until=null,fence=fence+1,input=nullif(input-'triggerRecord','{}'::jsonb)
+    where workspace_id=${workspace} and record_id=${from} and exact_record and enrollment_id is null
+      and status in ('queued','held','running','waiting') returning id`;
+  await cancelRunTasks(
+    tx,
+    fenced.map((row) => row.id),
+    'reviewed_target_changed',
+  );
   await tx`update routine_runs f set status='discarded',code='merged',finished_at=clock_timestamp(),updated_at=clock_timestamp()
     where f.workspace_id=${workspace} and f.record_id=${from} and f.mode='run' and f.enrollment_id is null
       and f.status in ('queued','held') and f.attempt=0

@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    # `labeled`: jobs wait for the `ci:go` label (see ci-gate.yml).
+    types: [opened, synchronize, reopened, labeled]
     paths-ignore: ["**/*.md"]
   push:
     branches: [main]
@@ -24,6 +26,7 @@ jobs:
   # Four jobs run side by side; the slowest sets CI's time.
   check:
     name: Lint, typecheck
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:go')
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     steps:
@@ -46,6 +49,7 @@ jobs:
 
   test:
     name: Unit and integration tests
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:go')
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     services:
@@ -89,6 +93,7 @@ jobs:
 
   web:
     name: Web app (Playwright)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:go')
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 15
     services:

@@ -18,7 +18,8 @@ export function dashboardRoutes(app: Hono<AppEnv>, sql: Sql) {
   app.get('/dashboards', requireScope('read'), async (c) => {
     const chat = dashboardChatFilter.safeParse(c.req.query('chatId'));
     if (!chat.success) throw zodError(chat.error);
-    return c.json(await listDashboards(sql, c.get('caller'), chat.data));
+    const caller = c.get('caller');
+    return c.json(await listDashboards(sql, caller, chat.data, !!caller.cli));
   });
   app.post('/dashboards', requireScope('write'), async (c) =>
     c.json(
@@ -31,7 +32,7 @@ export function dashboardRoutes(app: Hono<AppEnv>, sql: Sql) {
     ),
   );
   app.get('/dashboards/:id', requireScope('read'), async (c) =>
-    c.json(await readDashboard(sql, c.get('caller'), idParam(c))),
+    c.json(await readDashboard(sql, c.get('caller'), idParam(c), !!c.get('caller').cli)),
   );
   app.patch('/dashboards/:id', requireScope('write'), async (c) =>
     c.json(

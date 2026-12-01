@@ -279,6 +279,9 @@ importers:
       '@types/html-to-text':
         specifier: ^9.0.4
         version: 9.0.4
+      emulate:
+        specifier: 0.15.0
+        version: 0.15.0
 
   packages/sdk:
     dependencies:
@@ -2827,6 +2830,10 @@ packages:
   comma-separated-tokens@2.0.3:
     resolution: {integrity: sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg==}
 
+  commander@14.0.3:
+    resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
+    engines: {node: '>=20'}
+
   cookie-es@3.1.1:
     resolution: {integrity: sha512-UaXxwISYJPTr9hwQxMFYZ7kNhSXboMXP+Z3TRX6f1/NyaGPfuNUZOWP1pUEb75B2HjfklIYLVRfWiFZJyC6Npg==}
 
@@ -3083,6 +3090,10 @@ packages:
         optional: true
       sqlite3:
         optional: true
+
+  emulate@0.15.0:
+    resolution: {integrity: sha512-F1YZ0+TqBqWJMflSN8KHO3XmWD+qu71yyGl6XMHaBzdPTqXEulBYsur2+menvKprEs9QW6trEeXvUt6kQOXmTA==}
+    hasBin: true
 
   enhanced-resolve@5.26.1:
     resolution: {integrity: sha512-PPnnSJq3azKOIewXR/uppBV/6h98dprBJ/WaQ9Qgj10xX1lJLNfg+XShpbsrSqcDSy2yYYyhfXM1wWhftqgyzw==}
@@ -6322,6 +6333,8 @@ snapshots:
 
   comma-separated-tokens@2.0.3: {}
 
+  commander@14.0.3: {}
+
   cookie-es@3.1.1: {}
 
   croner@10.0.1: {}
@@ -6475,6 +6488,12 @@ snapshots:
       kysely: 0.29.8
       pg: 8.23.1
       postgres: 4.1.1
+
+  emulate@0.15.0:
+    dependencies:
+      commander: 14.0.3
+      picocolors: 1.1.1
+      yaml: 2.9.1
 
   enhanced-resolve@5.26.1:
     dependencies:

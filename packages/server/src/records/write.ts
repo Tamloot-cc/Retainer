@@ -11,6 +11,7 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
 import { attachFileReferences, validateFileReferences } from '../files/references.js';
+import { requestHash } from '../idempotency.js';
 import { stopDeletedEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
@@ -720,6 +721,33 @@ export async function cascadeSet(
   return ids;
 }
 
+export async function deletionPlan(
+  tx: Tx,
+  workspace: string,
+  schema: CompiledSchema,
+  rootId: string,
+) {
+  const threadEvents = await tx<{ id: string }[]>`
+    select m.event_id as id from event_bodies m join records r on r.id=m.event_id
+    where m.workspace_id=${workspace} and r.deleted_at is null
+      and m.thread_id=(select thread_id from event_bodies where event_id=${rootId})`;
+  return [...(await cascadeSet(tx, schema, [rootId, ...threadEvents.map(({ id }) => id)]))].sort();
+}
+
+export type ReviewedDeletion = { expectedUpdatedAt: string; fingerprint: string };
+
+export async function requireReviewedRecord(tx: Tx, id: string, expectedUpdatedAt: string) {
+  const [row] = await tx<{ unchanged: boolean }[]>`
+    select updated_at=${expectedUpdatedAt}::timestamptz as unchanged from records
+    where id=${id} and deleted_at is null and merged_into_id is null`;
+  if (!row?.unchanged)
+    throw new AppError(
+      409,
+      'record_changed',
+      'The record changed. Refresh the preview and review it again.',
+    );
+}
+
 /**
  * Soft-deletes a record (2.1). Relations to it with `onDelete: cascade`
  * soft-delete their source records too; `set_null` relations simply stop
@@ -732,17 +760,32 @@ export async function softDeleteRecord(
   tx: Tx,
   context: WriteContext,
   id: string,
+  reviewed?: ReviewedDeletion,
 ): Promise<string[]> {
   const rootId = await resolveRecordId(tx, context.workspaceId, id);
-  // Collect first, then lock everything in sorted order.
-  // Deleting one event of a thread deletes the whole conversation.
-  const threadEvents = await tx<{ id: string }[]>`
-    select m.event_id as id from event_bodies m where m.workspace_id=${context.workspaceId}
-      and m.thread_id=(select thread_id from event_bodies where event_id=${rootId})`;
-  const sorted = [
-    ...(await cascadeSet(tx, context.schema, [rootId, ...threadEvents.map((r) => r.id)])),
-  ].sort();
+  if (reviewed && rootId !== id)
+    throw new AppError(
+      409,
+      'record_changed',
+      'The record was merged. Review the current record first.',
+    );
+  const sorted = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
   const locked = await lockRecordsForUpdate(tx, context.workspaceId, sorted);
+  if (reviewed) {
+    await requireReviewedRecord(tx, id, reviewed.expectedUpdatedAt);
+    const current = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
+    if (
+      requestHash(sorted) !== reviewed.fingerprint ||
+      requestHash(current) !== reviewed.fingerprint ||
+      locked.some((row) => row.deleted_at || row.merged_into_id) ||
+      locked.length !== sorted.length
+    )
+      throw new AppError(
+        409,
+        'record_changed',
+        'The deletion impact changed. Refresh the preview and review it again.',
+      );
+  }
   const root = locked.find((r) => r.id === rootId);
   if (root) objectOf(context.schema, root);
   if (root?.deleted_at) {

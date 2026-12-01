@@ -31,4 +31,26 @@ Run `retainer --help` for terminal help or `retainer --help --json` for the same
 Exit code 6 tells you to inspect the returned URL and, when present, the ID. For login or approval requests, open the URL and use `retainer wait <id>` to check completion. Review screens for routines and extensions are completed in the web app.
 </Callout>
 
+## Workspace workflows
+
+Use `--file -` to read JSON from standard input or pass a file path.
+For example, prepare a view and open the returned review link.
+
+```sh
+retainer build prepare --file view.json --workspace sales
+retainer build status <draft-id> --workspace sales
+```
+
+`routine run` and `enrollment start` return a review link by default.
+Pass one `--record <id>` per target. For an explicit execution, add
+`--execute --expected-version <id> --idempotency-key <key>` and elevate in
+the target workspace. Supply the same key and parameters for a retry.
+`enrollment start` also takes its input as JSON. An action that needs
+the reviewer's connected account can be confirmed in the browser.
+
+Record, event, and memory writes require workspace elevation and keep CLI
+agent attribution. Individual record delete and merge commands show
+impact and open a browser review flow. Bulk delete impact is available
+with `records delete-impact`.
+
 <cli-command-reference />

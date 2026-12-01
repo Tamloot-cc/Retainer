@@ -46,7 +46,7 @@ neither disable the installation nor revoke its credentials.
 
 Status of row 2: done (Phase 2). Releases declare a reviewed, bounded semver
 `serverRange` (`packages/extension/src/semver.ts`; first-party
-`>=0.1.0 <0.2.0` in `scripts/extension-release.mjs`), so a server patch inside
+`>=0.1.0 <0.3.0` in `scripts/extension-release.mjs`), so a server patch inside
 it needs no new release. Catalogs built with the exact `serverVersions` list
 still load as an exact set with unchanged digests. Bridge releases are needed
 only to move to a new server line.

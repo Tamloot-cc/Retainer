@@ -59,19 +59,23 @@ const TOOLS = [
   'get_guide',
   'get_record',
   'get_timeline',
+  'get_view',
   'list_changes',
   'list_comments',
   'list_dashboards',
   'list_extension_connections',
   'list_extension_runs',
   'list_extensions',
+  'list_facts',
   'list_templates',
   'list_views',
   'list_workspaces',
   'log_event',
   'move_events',
   'prepare_build',
+  'preview_bulk_delete',
   'preview_extension',
+  'preview_record_action',
   'propose_schema_change',
   'query_records',
   'remember',
@@ -1184,6 +1188,23 @@ describe('the memory workflow (4.1): log_event, then cite it', () => {
     const note = await agent.call('remember', { record: dana.id, text: 'Prefers WhatsApp.' });
     expect(Object.keys(note.body)).toEqual(['fact']);
     expect(note.body.fact.sources).toEqual([{ event: null, internal: true, quote: null }]);
+  });
+
+  it('pages record facts with the same cursor as REST', async () => {
+    const person = await createPerson();
+    await agent.call('remember', { record: person.id, text: 'Works mornings.' });
+    await agent.call('remember', { record: person.id, text: 'Prefers email.' });
+    const first = await agent.call('list_facts', { record: person.id, limit: 1 });
+    expect(first.body.facts).toHaveLength(1);
+    expect(first.body.nextCursor).toEqual(expect.any(String));
+    const second = await agent.call('list_facts', {
+      record: person.id,
+      limit: 1,
+      cursor: first.body.nextCursor,
+    });
+    expect(second.body.facts).toHaveLength(1);
+    expect(second.body.nextCursor).toBeNull();
+    expect(second.body.facts[0].id).not.toBe(first.body.facts[0].id);
   });
 
   it('replays concurrent remember calls with the same idempotency key', async () => {

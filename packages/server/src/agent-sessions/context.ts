@@ -64,6 +64,10 @@ export function chatContext(input: {
               ? '- This chat is in Retainer’s web app, which can show dashboards, views and routine drafts; read get_guide("dashboards"), get_guide("views") or get_guide("routines") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence; for checked routines, a ```retainer-routine fence with the flow from the routines guide.'
               : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
         ]
-      : []),
+      : input.client === 'cli' && input.builds
+        ? [
+            `- Read get_guide("dashboards"), get_guide("views")${input.routines ? ' or get_guide("routines")' : ''} before drafting or suggesting ideas. Use prepare_build to prepare a draft, present its review link or path in your reply, and use get_build_status before refining it.`,
+          ]
+        : []),
   ].join('\n');
 }

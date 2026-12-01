@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/server';
-import type { BuildSurface } from '../builds/service.js';
+import { RoutineActions } from '../builds/routine-actions.js';
+import { type BuildSurface, canBuild } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { ExtensionCatalog } from '../extensions/catalog.js';
@@ -18,6 +19,7 @@ import { registerFileTools } from './tools/files.js';
 import { registerReadTools } from './tools/read.js';
 import { registerRoutineTools } from './tools/routines.js';
 import { registerSetupTools } from './tools/setup.js';
+import { registerWorkspaceTools } from './tools/workspace.js';
 import { registerWriteTools } from './tools/write.js';
 
 /**
@@ -65,6 +67,8 @@ export function createMcpServer(
   registerFileTools(server, new Files(sql, options.fileStorage, options.fileQuota), caller);
   registerSetupTools(server, sql, caller, options.publicOrigin);
   registerReadTools(server, sql, caller);
+  if (options.buildSurface === 'mcp')
+    registerWorkspaceTools(server, sql, caller, options.publicOrigin);
   const routines = options.routines ? new Routines(sql, options.routines) : undefined;
   if (options.buildSurface)
     registerBuildTools(
@@ -78,7 +82,15 @@ export function createMcpServer(
     );
   registerChangeTools(server, sql, caller, catalog);
   registerWriteTools(server, sql, caller);
-  if (routines) registerRoutineTools(server, routines, caller, !!options.buildSurface);
+  if (routines) {
+    const surface = options.buildSurface;
+    const accounts = !!options.accounts;
+    const preparation =
+      surface && canBuild(caller, surface, accounts)
+        ? { actions: new RoutineActions(sql, routines, accounts, options.publicOrigin), surface }
+        : undefined;
+    registerRoutineTools(server, routines, caller, preparation);
+  }
 
   return server;
 }

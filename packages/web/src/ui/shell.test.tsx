@@ -150,13 +150,19 @@ describe('the sidebar', () => {
 
     const activity = within(screen.getByRole('group', { name: 'Activity' }));
     expect(
-      activity.getByRole('link', { name: 'Conversations' }).querySelector('svg')?.dataset.color,
+      activity
+        .getByRole('link', { name: 'Conversations' })
+        .querySelector<HTMLElement>('[data-useanimations]')?.dataset.color,
     ).toBe('teal');
     expect(
-      favorites().getByRole('link', { name: 'Conversations' }).querySelector('svg')?.dataset.color,
+      favorites()
+        .getByRole('link', { name: 'Conversations' })
+        .querySelector<HTMLElement>('[data-useanimations]')?.dataset.color,
     ).toBe('teal');
     expect(
-      favorites().getByRole('link', { name: 'People' }).querySelector('svg')?.dataset.color,
+      favorites()
+        .getByRole('link', { name: 'People' })
+        .querySelector<HTMLElement>('[data-useanimations]')?.dataset.color,
     ).toBe('forest');
 
     cleanup();

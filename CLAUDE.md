@@ -43,6 +43,10 @@ See `ARCHITECTURE.md` section 11 for the six test layers.
   template; never share rows between test files.
 - Rules described as serialized, atomic or idempotent need a test that runs
   the competing operations concurrently.
+- PR CI (every workflow but the review bots) skips its jobs until the PR has
+  the `ci:go` label, and the `CI Gate` check fails until then. Settle the
+  review bots first, then `gh pr edit <PR> --add-label ci:go` to run the full
+  suite (`.github/workflows/ci-gate.yml`).
 
 ## Rules
 

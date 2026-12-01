@@ -17,11 +17,13 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
 }) => {
   const config = await mkdtemp(join(tmpdir(), 'retainer-cli-browser-'));
   try {
-    async function run<T>(args: string[], exit = 0): Promise<T> {
-      const result = await invocation(process.execPath, [bin, '--server', accounts.url, ...args], {
+    async function run<T>(args: string[], exit = 0, input?: string): Promise<T> {
+      const child = invocation(process.execPath, [bin, '--server', accounts.url, ...args], {
         env: { ...process.env, BROWSER: '/usr/bin/true', XDG_CONFIG_HOME: config },
         timeout: 12_000,
-      }).then(
+      });
+      if (input !== undefined) child.child.stdin?.end(input);
+      const result = await child.then(
         ({ stdout }) => ({ code: 0, stdout }),
         (error: { code: number; stdout: string }) => error,
       );
@@ -61,6 +63,27 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
     });
 
     const sequence = ['--workspace', workspace.slug];
+    const build = await run<{ draftId: string; previewUrl: string }>(
+      ['build', 'prepare', '--file', '-', ...sequence],
+      0,
+      JSON.stringify({
+        feature: 'view',
+        definition: { object: 'company', name: 'CLI companies', kind: 'table' },
+      }),
+    );
+    expect(await run(['build', 'status', build.draftId, ...sequence])).toMatchObject({
+      status: 'pending',
+    });
+    await page.goto(build.previewUrl);
+    await expect(page.getByRole('button', { name: 'Save view', exact: true })).toBeVisible();
+    expect(await run(['build', 'status', build.draftId, ...sequence])).toMatchObject({
+      status: 'pending',
+    });
+    await page.getByRole('button', { name: 'Save view', exact: true }).click();
+    await expect
+      .poll(() => run(['build', 'status', build.draftId, ...sequence]))
+      .toMatchObject({ status: 'kept' });
+
     const key = await createApiKey(accounts.owner, {
       workspace: workspace.id,
       name: 'CLI browser fixture',

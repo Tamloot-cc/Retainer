@@ -129,3 +129,40 @@ for (const width of [1440, 390]) {
     await expect(dialog).not.toBeVisible();
   });
 }
+
+test('reviews exact record actions before changing data', async ({ page, retainer: r }) => {
+  const kept = await r.request('/objects/company/records', { values: { name: 'Keep Company' } });
+  const away = await r.request('/objects/company/records', { values: { name: 'Merge Company' } });
+  const merge = await r.request(
+    '/record-actions',
+    {
+      kind: 'merge',
+      recordId: kept.id,
+      mergedId: away.id,
+    },
+    r.keys.agent,
+  );
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}${merge.previewPath}`);
+  await expect(page.getByRole('heading', { name: 'Review record merge' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Merged record impact' })).toBeVisible();
+  expect((await r.request(`/records/${away.id}`)).id).toBe(away.id);
+  await page.getByRole('button', { name: 'Merge records' }).click();
+  await expect(page.getByRole('link', { name: 'Open merged record' })).toBeVisible();
+  expect((await r.request(`/records/${away.id}`)).id).toBe(kept.id);
+
+  const deletion = await r.request(
+    '/record-actions',
+    {
+      kind: 'delete',
+      recordId: kept.id,
+    },
+    r.keys.agent,
+  );
+  await page.goto(`${r.url}${deletion.previewPath}`);
+  await expect(page.getByRole('heading', { name: 'Review record deletion' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete record' })).toBeVisible();
+  expect((await r.request(`/records/${kept.id}`)).id).toBe(kept.id);
+  await page.getByRole('button', { name: 'Delete record' }).click();
+  await expect(page.getByText('Record deleted.', { exact: true })).toBeVisible();
+});

@@ -23,18 +23,22 @@ import {
 } from '../agent-runtime/feature-activity.js';
 import type { Caller } from '../caller.js';
 import { cancelRunTasks } from '../db/agent-cancellation.js';
-import { recheckElevation } from '../db/cli.js';
+import { recheckCliDataWrite, recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
-import { admitCaller } from '../extension-runtime/admission.js';
-import { toolContract } from '../extensions/tools.js';
+import { calendarOwnerTool, toolContract } from '../extensions/tools.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
+import { matchingRecords } from '../records/query.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
-import { closeRoutineEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
+import {
+  closeRoutineEnrollments,
+  stopEnrollments,
+} from '../routine-runtime/enrollment-lifecycle.js';
 import { liveEnrollment, settleEnrollmentRun } from '../routine-runtime/enrollments.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
+import { checkActionConnections, checkActionWrite } from './action-access.js';
 import {
   type CalendarOwner,
   calendarOwnerConnection,
@@ -44,7 +48,7 @@ import {
 import { type Capabilities, capabilities, type RoutineConfig } from './capabilities.js';
 import { nextInZone } from './cron.js';
 import { checkEnrollmentInput, Enrollments } from './enrollments.js';
-import { checkCode, checkManifest, fieldFor, objectFor } from './manifest.js';
+import { checkCode, checkManifest, fieldFor, mapFilter, objectFor } from './manifest.js';
 import { fireTick, previewTargets, recentTriggerCount, scheduleTargets } from './matcher.js';
 import { pauseRoutine, queueRun } from './runs.js';
 
@@ -511,6 +515,7 @@ export class Routines {
       accountOwner,
     );
     await recordBuild(tx, caller, 'routine', build, 'keep', proposal.versionId);
+    await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
     return proposal;
   }
 
@@ -678,7 +683,7 @@ export class Routines {
         version.state === 'proposed'
           ? version.id
           : await this.copyVersionForApproval(tx, caller.workspaceId, version, sourceId);
-      const discardedRuns = await this.discardUnstarted(tx, routineId);
+      const discardedRuns = await this.discardUnstarted(tx, routineId, approvedId);
       await tx`update routine_versions set state='superseded' where routine_id=${routineId} and state='approved'`;
       // Proposals older than the approved version are settled with it, so none
       // can be approved over it by mistake; newer ones stay open for review.
@@ -722,15 +727,24 @@ export class Routines {
     return copy.id;
   }
 
-  private async discardUnstarted(tx: Tx, routineId: string) {
-    await tx`select e.id from routine_enrollments e where e.routine_id=${routineId}
-      and exists (select 1 from routine_runs r where r.enrollment_id=e.id and r.attempt=0
-        and r.status in ('queued','held')) order by e.id for no key update`;
+  private async discardUnstarted(tx: Tx, routineId: string, approvedId: string) {
+    const unstartedReview = tx`e.run_count=0 and e.reviewed_start_version_id<>${approvedId}
+      and e.status ${liveEnrollment(tx)}`;
+    const enrollments = await tx<{ id: string; stop: boolean }[]>`
+      select e.id,(${unstartedReview}) as stop from routine_enrollments e where e.routine_id=${routineId}
+      and ((${unstartedReview}) or exists (select 1 from routine_runs r where r.enrollment_id=e.id
+        and r.attempt=0 and r.status in ('queued','held'))) order by e.id for no key update`;
     const discarded = await tx<{ id: string; enrollment_id: string | null }[]>`
       update routine_runs set status='discarded',code='new_version',finished_at=clock_timestamp()
       where routine_id=${routineId} and mode='run' and attempt=0 and status in ('queued','held')
       returning id,enrollment_id`;
     for (const row of discarded) if (row.enrollment_id) await settleEnrollmentRun(tx, row.id);
+    await stopEnrollments(
+      tx,
+      enrollments.filter((row) => row.stop).map((row) => row.id),
+      'stopped',
+      'reviewed_version_changed',
+    );
     return discarded.length;
   }
 
@@ -923,29 +937,33 @@ export class Routines {
     return this.woken(tested, () => true);
   }
 
-  /** The reviewed version and exact live records for a person's manual-run action. */
-  async prepareRun(caller: Caller, routineId: string, recordIds: string[]) {
-    readScope(caller);
-    return this.tx(caller, async (tx) => {
-      await admitCaller(tx, caller);
-      const { routine, version } = await manualVersion(tx, routineId);
-      const schema = await getSchema(tx, caller.workspaceId);
-      const ids = [...new Set(recordIds)];
-      for (const id of ids) await requireRecordFor(tx, schema, version.manifest, id);
-      const rows = await tx<{ id: string; label: string | null }[]>`
-        select id, label from records where id = any(${ids}::uuid[])`;
-      const labels = new Map(rows.map((row) => [row.id, row.label]));
-      return {
-        actionId: crypto.randomUUID(),
-        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-        routineId,
-        versionId: version.id,
-        versionNumber: version.number,
-        name: version.name ?? routine.name,
-        summary: version.summary,
-        records: ids.map((id) => ({ id, label: labels.get(id) ?? null })),
-      };
-    });
+  /** The reviewed version and exact live records for a manual-run action. */
+  async prepareRunInTransaction(tx: Tx, caller: Caller, routineId: string, recordIds: string[]) {
+    const { routine, version } = await manualVersion(tx, routineId);
+    const schema = await getSchema(tx, caller.workspaceId);
+    const ids = [...new Set(recordIds.map((id) => id.toLowerCase()))];
+    await requireManualTargets(tx, caller, schema, version.manifest, ids);
+    const rows = await tx<{ id: string; label: string | null }[]>`
+      select id, label from records where id = any(${ids}::uuid[])`;
+    const labels = new Map(rows.map((row) => [row.id, row.label]));
+    return {
+      actionId: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      routineId,
+      versionId: version.id,
+      versionNumber: version.number,
+      name: version.name ?? routine.name,
+      summary: version.summary,
+      tools: Object.entries(version.tool_contracts).map(([name, tool]) => ({
+        name,
+        effect: tool.effect,
+        connection: tool.connection,
+        ...(version.account_owner && calendarOwnerTool(tool)
+          ? { accountOwner: { id: version.account_owner.id, name: version.account_owner.name } }
+          : {}),
+      })),
+      records: ids.map((id) => ({ id, label: labels.get(id) ?? null })),
+    };
   }
 
   /** A person presses a routine's button on one or more records (§4.2, `manual`). */
@@ -956,11 +974,12 @@ export class Routines {
     options: { expectedVersionId?: string | undefined; idempotencyKey?: string | undefined } = {},
   ) {
     readScope(caller);
-    if (caller.actor.type !== 'user') throw forbidden('only a person presses a routine button');
+    if (caller.actor.type !== 'user' && !caller.cli)
+      throw forbidden('only a person or an elevated CLI login can run a routine');
     if (!caller.scopes.includes('write') && !caller.scopes.includes('admin'))
       throw forbidden('running a routine needs write access');
     const pressed = this.tx(caller, async (tx) => {
-      const ids = [...new Set(recordIds)];
+      const ids = [...new Set(recordIds.map((id) => id.toLowerCase()))];
       const { expectedVersionId, idempotencyKey } = options;
       const claim =
         idempotencyKey === undefined
@@ -976,32 +995,72 @@ export class Routines {
                 expectedVersionId: expectedVersionId ?? null,
               }),
             );
-      if (claim?.kind === 'replay') return claim.result as { runs: string[] };
-
-      // Enqueue before a competing pause or approval, or observe the change and refuse.
-      const { version } = await manualVersion(tx, routineId, { expectedVersionId });
-      const schema = await getSchema(tx, caller.workspaceId);
-      const runs: string[] = [];
-      for (const recordId of ids) {
-        await requireRecordFor(tx, schema, version.manifest, recordId);
-        runs.push(
-          await queueRun(tx, caller.workspaceId, {
-            mode: 'run',
-            triggerKind: 'manual',
-            routineId,
-            versionId: version.id,
-            sourceId: version.source_id,
-            recordId,
-            initiatedBy: caller.actor,
-            initiatorUserId: caller.person?.id ?? caller.userId ?? caller.actor.id,
-          }),
-        );
+      if (claim?.kind === 'replay') {
+        await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
+        return claim.result as { runs: string[] };
       }
-      const result = { runs };
+      const result = await this.runManualInTransaction(
+        tx,
+        caller,
+        routineId,
+        ids,
+        expectedVersionId,
+        !!caller.cli,
+      );
       if (claim) await storeIdempotentResult(tx, claim.id, result);
       return result;
     });
     return this.woken(pressed, (result) => result.runs.length > 0);
+  }
+
+  async runManualInTransaction(
+    tx: Tx,
+    caller: Caller,
+    routineId: string,
+    ids: string[],
+    expectedVersionId: string | undefined,
+    checked: boolean,
+  ) {
+    // Use the same record-before-routine lock order as enrollment starts.
+    await tx`select id from records where id=any(${ids}::uuid[]) order by id for update`;
+    const { version } = await manualVersion(tx, routineId, { expectedVersionId });
+    const schema = await getSchema(tx, caller.workspaceId);
+    if (!checked) {
+      for (const id of ids) await requireRecordFor(tx, schema, version.manifest, id);
+    } else {
+      await requireManualTargets(tx, caller, schema, version.manifest, ids);
+      await checkActionConnections(
+        tx,
+        caller,
+        this.config,
+        version.tool_contracts,
+        version.account_owner,
+      );
+      await checkActionWrite(tx, caller);
+    }
+    const runs: string[] = [];
+    for (const recordId of ids) {
+      runs.push(
+        await queueRun(tx, caller.workspaceId, {
+          mode: 'run',
+          triggerKind: 'manual',
+          exactRecord: checked,
+          routineId,
+          versionId: version.id,
+          sourceId: version.source_id,
+          recordId,
+          initiatedBy: caller.actor,
+          initiatorUserId: caller.cli
+            ? null
+            : (caller.userId ?? caller.person?.id ?? caller.actor.id),
+        }),
+      );
+    }
+    return { runs };
+  }
+
+  async wakeAction() {
+    await this.config.wake?.();
   }
 
   /**
@@ -1245,6 +1304,33 @@ async function manualVersion(
   if (version?.manifest.when.kind !== 'manual')
     throw new AppError(409, 'not_manual', 'this routine has no button');
   return { routine, version };
+}
+
+/** Interactive manual actions must still match the reviewed routine condition. */
+async function requireManualTargets(
+  tx: Tx,
+  caller: Caller,
+  schema: Awaited<ReturnType<typeof getSchema>>,
+  manifest: RoutineManifest,
+  ids: string[],
+) {
+  for (const id of ids) await requireRecordFor(tx, schema, manifest, id);
+  if (!manifest.if || manifest.when.kind !== 'manual') return;
+  const object = objectFor(schema, manifest.when.object);
+  if (!object) throw notFound('routine object');
+  const filter = mapFilter(object, manifest.if, 'name');
+  const rows = await tx<{ id: string }[]>`
+    select r.id from records r where r.id=any(${ids}::uuid[])
+    and ${matchingRecords(tx, caller.workspaceId, schema, object, { filter }, 'source')}`;
+  const matched = new Set(rows.map(({ id }) => id));
+  const missing = ids.find((id) => !matched.has(id));
+  if (missing)
+    throw new AppError(
+      422,
+      'record_ineligible',
+      'The record does not match the routine’s condition. Prepare a new action.',
+      { recordId: missing },
+    );
 }
 
 /** A record the routine's trigger object holds, live and visible. */

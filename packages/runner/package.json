@@ -33,6 +33,7 @@
     "./routine": "./dist/routine.js"
   },
   "devDependencies": {
-    "@types/html-to-text": "^9.0.4"
+    "@types/html-to-text": "^9.0.4",
+    "emulate": "0.15.0"
   }
 }

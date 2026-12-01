@@ -456,16 +456,26 @@ when `from` had no live events.
 
 ## Prepared builds
 
-A Retainer web chat or eligible MCP connection prepares a dashboard, view
-or routine through `prepare_build`. The returned link opens the browser
-review for the recorded workspace and reviewer.
+Prepare a dashboard, view, or routine through REST or `prepare_build`. New
+web and CLI chats use the same draft service. In accounts mode the preparing
+credential must reach a verified person. In key mode a standalone link can
+be reviewed by a user browser key for the same workspace.
 
 | Method | Path | Scope | Result |
 | --- | --- | --- | --- |
+| POST | `/v1/builds` | read | Check and store the draft, returning its ID, expiry, summary, and review link or path |
+| GET | `/v1/builds/:id/status` | read | Pending, expired, or kept, with the accessible receipt |
 | GET | `/v1/builds/:id` | read | Current preview, allowed actions, expiry or keep receipt |
 | POST | `/v1/builds/:id/keep` | write | Receipt for the chosen draft and action |
 
-Both routes take the browser session. The keep body contains only
+Preparation takes `{ feature, definition, target?, revisesDraftId? }`.
+`feature` selects the definition (dashboard name and program, view settings,
+or a checked routine source and proposal text). An edit target carries the
+ID and `expectedUpdatedAt` for a dashboard or view, or `expectedVersionId`
+for a routine. A failed check returns `{ ok: false, problems }`. Status
+requires the original preparing actor in the same review scope.
+
+Preview and keep take the browser session. The keep body contains only
 `{ "action": "pin" }`, with `save_view`, `update`, `save_as_new` and
 `propose` also supported when offered by the preview. The saved ID and
 expected revision come from the stored draft. The same action retried on
@@ -475,6 +485,46 @@ Keeping expires after seven days, or earlier for a routine whose check expires.
 The receipt identifies the saved item and revision when the reviewer can
 read it. Routine receipts identify the proposed version and leave approval
 on the Routines page.
+
+### Routine action review
+
+| Method | Path | Scope | Result |
+| --- | --- | --- | --- |
+| POST | `/v1/routine-actions` | read | Store the checked action and return its version, preview, expiry, and review link or path |
+| GET | `/v1/routine-actions/:id` | browser read | Exact records, version, input and limits where applicable, effects, and receipt |
+| POST | `/v1/routine-actions/:id/confirm` | browser write, or read to replay a receipt | Run or enrollment IDs |
+
+Use `{ kind: "run", routineId, recordIds }` for 1–50 exact targets or
+`{ kind: "enrollment", routineId, recordIds, input }` for 1–20. Preparation
+and review queue no work. Confirmation takes an empty JSON object and reads
+its parameters from the stored action. The server rechecks the approved
+version, eligibility, current access, and connected accounts. It can start
+new work for 24 hours from preparation. A successful confirmation stores
+the receipt in the same transaction, and eligible browser reviewers can
+replay it for 24 hours from confirmation. A merged target requires fresh
+review. If the approved version changes before a reviewed enrollment starts,
+the enrollment stops and needs a new review. Missing and out-of-scope
+actions return 404.
+
+The existing direct run and enrollment routes also accept an elevated CLI
+login for eligible actions. These CLI requests require both
+`expectedVersionId` and `Idempotency-Key`. Member-connected tools that use
+the execution initiator require browser confirmation.
+
+### Record action review
+
+`POST /v1/record-actions` with `read` takes
+`{ kind: "delete", recordId }` or `{ kind: "merge", recordId, mergedId }`.
+For a merge, `recordId` identifies the survivor. The response includes
+the exact targets, revisions, impact, and a review link or path. The web
+app sends the reviewed IDs and revisions to `POST /v1/record-actions/confirm`
+with a writable user browser session. A delete also sends the preview's
+`fingerprint` of the exact deletion set, which includes related records
+and the remaining messages in an event thread. The transaction rejects
+a changed target or deletion set. Existing authorized single-record direct
+delete and merge routes remain available to their eligible callers.
+`POST /v1/records/delete-impact` estimates bulk impact. Public workspace
+surfaces offer bulk preview only.
 
 ### Running a manual routine
 

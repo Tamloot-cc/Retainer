@@ -12,7 +12,7 @@ import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { callTool, startTestApp, type TestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 let app: TestApp;
@@ -68,6 +68,36 @@ const dashboard = (name: string) => ({
 const view = (name: string) => ({
   feature: 'view',
   definition: { name, object: 'deal', kind: 'table', filter: { stage: 'won' } },
+});
+
+it('shares REST preparation and status with browser review and MCP for the preparing actor', async () => {
+  const prepared = await app.request('/v1/builds', { key: keys.agent, body: view('REST view') });
+  expect(prepared.status).toBe(200);
+  const { draftId } = prepared.body;
+  expect(prepared.body).toMatchObject({
+    ok: true,
+    previewUrl: `https://retainer.example/app/builds/${workspaceId}/${draftId}`,
+  });
+  const status = `/v1/builds/${draftId}/status`;
+  expect((await app.request(status, { key: keys.agent })).body).toEqual({ status: 'pending' });
+  expect((await app.request(status, { key: keys.writer })).status).toBe(404);
+  expect((await app.request(status, { key: keys.other })).status).toBe(404);
+  expect((await app.request(`/v1/builds/${draftId}`, { key: keys.agent })).status).toBe(404);
+  const reviewer = await browser('writer');
+  const kept = await reviewer.keep(draftId, 'save_view');
+  expect(kept.status).toBe(200);
+  expect((await app.request(status, { key: keys.agent })).body).toMatchObject({
+    status: 'kept',
+    receipt: { draftId, action: 'save_view' },
+  });
+  const mcp = await app.mcpClient(keys.agent);
+  try {
+    expect((await mcp.call('get_build_status', { draftId })).body).toEqual(
+      (await app.request(status, { key: keys.agent })).body,
+    );
+  } finally {
+    await mcp.close();
+  }
 });
 
 async function pinnedChat() {
@@ -420,6 +450,20 @@ it('enforces accounts-mode ownership, current roles and revocation on HTTP MCP a
     await role('viewer');
     expect(await (await review(editor.cookie)).json()).toMatchObject({ actions: [] });
     expect((await keep()).status).toBe(403);
+    await role('editor');
+    const series = await holdLock(
+      db,
+      (tx) => tx`select id from feature_build_drafts where id=${prepared.draftId} for update`,
+    );
+    const pending = keep();
+    try {
+      await lockWaiters(db, 1);
+      await role('viewer');
+    } finally {
+      await series.release();
+    }
+    expect((await pending).status).toBe(403);
+    expect(await (await review(editor.cookie)).json()).toMatchObject({ status: 'pending' });
     await role('editor');
     const kept = await keep();
     expect(kept.status).toBe(200);

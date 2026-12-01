@@ -29,6 +29,7 @@ import type {
   EnrollmentView,
   MemberCalendarSources,
   OrganizationRole,
+  PreparedEnrollment,
   SavedDashboard,
   UpdateDashboard,
   WorkspaceRole,
@@ -167,6 +168,31 @@ export type UpsertRecordsItem = Omit<UpsertInput, 'values'> & {
 };
 export type { MoveEventsInput, MoveEventsResult };
 export type LogEventInput = EventInput & { bindings?: BindingWriteStamp };
+export type RecordActionInput =
+  | { kind: 'delete'; recordId: string }
+  | { kind: 'merge'; recordId: string; mergedId: string };
+type ReviewedRecord = { id: string; label: string | null; updatedAt: string };
+export type RecordActionPreview = {
+  record: ReviewedRecord;
+  previewUrl?: string;
+  previewPath: string;
+} & (
+  | { kind: 'delete'; records: DeleteImpact['records']; fingerprint: string }
+  | {
+      kind: 'merge';
+      merged: ReviewedRecord;
+      impact: { relations: number; events: number; facts: number };
+    }
+);
+export type ConfirmRecordActionInput =
+  | { kind: 'delete'; recordId: string; expectedUpdatedAt: string; fingerprint: string }
+  | {
+      kind: 'merge';
+      recordId: string;
+      mergedId: string;
+      keptUpdatedAt: string;
+      mergedUpdatedAt: string;
+    };
 
 type Participant = { handle?: string; recordId?: string; role?: string };
 const isFailedChange = (body: unknown) =>
@@ -190,6 +216,56 @@ export type FeatureBuildProblem = {
   at?: string;
   message: string;
 };
+type FeatureBuildEdit = { id: string; expectedUpdatedAt: string };
+type ViewBuildDefinition = Omit<CreateViewInput, 'visibility' | 'position'> & { object: string };
+type ViewBuildChanges = Omit<UpdateViewInput, 'visibility' | 'position' | 'expectedUpdatedAt'>;
+export type PrepareBuildInput = { revisesDraftId?: string } & (
+  | {
+      feature: 'dashboard';
+      definition: Pick<CreateDashboard, 'name' | 'program'>;
+      target?: FeatureBuildEdit;
+    }
+  | ({ feature: 'view' } & (
+      | { definition: ViewBuildDefinition; target?: FeatureBuildEdit }
+      | { definition: ViewBuildChanges; target: FeatureBuildEdit }
+    ))
+  | {
+      feature: 'routine';
+      definition: {
+        sourceId: string;
+        previewId?: string | null;
+        accountOwner?: string;
+        name: string;
+        description: string;
+        summary: string;
+        report: RoutineReport;
+        flow?: RoutineFlowStep[];
+      };
+      target?: { id: string; expectedVersionId: string | null };
+    }
+);
+export type PrepareBuildResult =
+  | { ok: false; problems: FeatureBuildProblem[] }
+  | {
+      ok: true;
+      draftId: string;
+      feature: FeatureBuildKind;
+      title: string;
+      expiresAt: string;
+      previewPath: string;
+      previewUrl?: string;
+      previewInstructions?: string;
+      reviewAccess?: string;
+      summary: {
+        count?: number;
+        queries?: unknown[];
+        warnings?: FeatureBuildProblem[];
+        dryRun?: 'not_attached' | 'unavailable' | 'pending' | 'failed' | 'complete';
+      };
+    };
+export type BuildStatus =
+  | { status: 'pending' | 'expired' }
+  | { status: 'kept'; receipt: FeatureBuildReceipt };
 export type PreparedRoutineRun = {
   actionId: string;
   expiresAt: string;
@@ -199,6 +275,30 @@ export type PreparedRoutineRun = {
   name: string;
   summary: string;
   records: { id: string; label: string | null }[];
+};
+type RoutineActionLink = {
+  previewPath: string;
+  previewUrl?: string;
+  reviewAccess?: string;
+};
+type RoutineActionEffects = {
+  tools: (PreparedEnrollment['tools'][number] & { accountOwner?: { id: string; name: string } })[];
+};
+export type PreparedManualAction = PreparedRoutineRun &
+  RoutineActionLink &
+  RoutineActionEffects & { kind: 'run' };
+export type PreparedEnrollmentAction = Omit<PreparedEnrollment, 'tools'> &
+  RoutineActionLink &
+  RoutineActionEffects & { kind: 'enrollment' };
+export type RoutineActionReceipt = { runs: string[] } | { enrollments: string[] };
+export type RoutineActionReview = (
+  | Omit<PreparedManualAction, keyof RoutineActionLink>
+  | Omit<PreparedEnrollmentAction, keyof RoutineActionLink>
+) & {
+  status: 'pending' | 'expired' | 'confirmed';
+  receipt: RoutineActionReceipt | null;
+  canConfirm: boolean;
+  reviewer: string;
 };
 
 export type FeatureBuildReview = {
@@ -498,6 +598,12 @@ export class RetainerClient {
       signal,
     );
   }
+  previewRecordAction(input: RecordActionInput, signal?: AbortSignal) {
+    return this.post<RecordActionPreview>('/v1/record-actions', input, signal);
+  }
+  confirmRecordAction(input: ConfirmRecordActionInput) {
+    return this.post<DeleteRecordResult | MergeResult>('/v1/record-actions/confirm', input);
+  }
   /** What deleting several records together would delete with them. */
   bulkDeleteImpact(ids: string[], signal?: AbortSignal) {
     return this.post<BulkDeleteImpact>('/v1/records/delete-impact', { ids }, signal);
@@ -526,6 +632,12 @@ export class RetainerClient {
   }
   view(id: string, signal?: AbortSignal) {
     return this.get<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {}, signal);
+  }
+  prepareBuild(input: PrepareBuildInput) {
+    return this.post<PrepareBuildResult>('/v1/builds', input);
+  }
+  buildStatus(draftId: string, signal?: AbortSignal) {
+    return this.get<BuildStatus>(`/v1/builds/${encodeURIComponent(draftId)}/status`, {}, signal);
   }
   featureBuild(draftId: string, signal?: AbortSignal) {
     return this.get<FeatureBuildReview>(`/v1/builds/${encodeURIComponent(draftId)}`, {}, signal);
@@ -1705,6 +1817,34 @@ export class RetainerClient {
   runRoutineNow(id: string) {
     return this.post<{ routineId: string; queued: number; held?: number; matched?: number }>(
       `/v1/routines/${encodeURIComponent(id)}/run-now`,
+      {},
+    );
+  }
+  prepareRoutineRun(routineId: string, recordIds: string[]) {
+    return this.post<PreparedManualAction>('/v1/routine-actions', {
+      kind: 'run',
+      routineId,
+      recordIds,
+    });
+  }
+  prepareEnrollment(routineId: string, recordIds: string[], input: EnrollmentInput) {
+    return this.post<PreparedEnrollmentAction>('/v1/routine-actions', {
+      kind: 'enrollment',
+      routineId,
+      recordIds,
+      input,
+    });
+  }
+  routineAction(actionId: string, signal?: AbortSignal) {
+    return this.get<RoutineActionReview>(
+      `/v1/routine-actions/${encodeURIComponent(actionId)}`,
+      {},
+      signal,
+    );
+  }
+  confirmRoutineAction(actionId: string) {
+    return this.post<RoutineActionReceipt>(
+      `/v1/routine-actions/${encodeURIComponent(actionId)}/confirm`,
       {},
     );
   }

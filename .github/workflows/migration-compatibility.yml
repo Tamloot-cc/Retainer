@@ -2,6 +2,8 @@ name: Migration compatibility
 
 on:
   pull_request:
+    # `labeled`: jobs wait for the `ci:go` label (see ci-gate.yml).
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - "packages/server/drizzle/**"
       - "packages/server/test/compatibility/**"
@@ -18,6 +20,7 @@ concurrency:
 jobs:
   compatibility:
     name: Advisory migration compatibility
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:go')
     runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 20
     # Infrastructure errors remain visible, but this advisory job is not a gate.

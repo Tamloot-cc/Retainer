@@ -2,20 +2,36 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { decodeJwt } from 'jose';
 import { beforeAll, expect, it } from 'vitest';
 import { createApiKey } from '../../src/auth/keys.js';
-import { createOrganization, setOrganizationMember } from '../../src/workspaces/organizations.js';
+import {
+  createOrganization,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { type AccountsTestApp, ORIGIN, startAccountsApp } from '../helpers/accounts.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { RUNTIME_SECRET } from '../helpers/agent.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
+import { testRunTokens } from '../helpers/model.js';
 import { connect, fetchClientMetadata, token } from '../helpers/oauth.js';
 
 const db = useTestDatabase();
 let app: AccountsTestApp;
-beforeAll(() => {
-  app = startAccountsApp(db, { fetchClientMetadata });
+beforeAll(async () => {
+  const { tokens } = await testRunTokens();
+  app = startAccountsApp(db, {
+    runTokens: tokens,
+    routines: { available: true },
+    fetchClientMetadata,
+    agent: {
+      runtimeSecret: RUNTIME_SECRET,
+      readStoreUrl: db.url,
+      upstream: 'http://agent.invalid',
+    },
+  });
 });
 
 const redir = 'http://127.0.0.1:58374/callback';
-async function fixture() {
+async function fixture(role: 'owner' | 'editor' = 'owner') {
   const person = await app.signIn();
   const [user] = await db.owner<
     { email: string }[]
@@ -23,13 +39,31 @@ async function fixture() {
   if (!user) throw new Error('missing test account');
   const { email } = user;
   const organization = await createOrganization(db.owner, { name: 'CLI tests' });
-  await setOrganizationMember(db.owner, { organization: organization.id, email, role: 'owner' });
+  if (role === 'editor') {
+    const owner = await app.signIn();
+    const [account] = await db.owner<
+      { email: string }[]
+    >`select email from users where id=${owner.userId}`;
+    if (!account) throw new Error('missing owner');
+    await setOrganizationMember(db.owner, {
+      organization: organization.id,
+      email: account.email,
+      role: 'owner',
+    });
+  }
+  await setOrganizationMember(db.owner, {
+    organization: organization.id,
+    email,
+    role: role === 'owner' ? 'owner' : 'member',
+  });
   const workspace = await createWorkspace(db.owner, {
     name: 'Sales',
     slug: `sales-${randomUUID().slice(0, 8)}`,
     organization: organization.id,
     template: 'sales',
   });
+  if (role === 'editor')
+    await setWorkspaceMember(db.owner, { workspace: workspace.id, email, role });
   const signIn = () =>
     connect(app.accounts, {
       cookie: person.cookie,
@@ -61,8 +95,289 @@ async function fixture() {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   };
-  return { workspace, person, signIn, login, request, userHeaders, cliHeaders };
+  return { workspace, email, person, signIn, login, request, userHeaders, cliHeaders };
 }
+
+it('lets CLI logins prepare and poll builds and requires the owner’s browser to keep them', async () => {
+  const t = await fixture();
+  const res = await t.request('/v1/builds', 'POST', {
+    feature: 'view',
+    definition: { name: 'CLI view', object: 'deal', kind: 'table' },
+  });
+  expect(res.status).toBe(200);
+  const { draftId } = (await res.json()) as { draftId: string };
+  const review = `/v1/builds/${draftId}`;
+  const status = `${review}/status`;
+  expect(await (await t.request(status)).json()).toEqual({ status: 'pending' });
+  const second = await t.signIn();
+  expect(
+    (
+      await t.request(status, 'GET', undefined, {
+        ...t.cliHeaders,
+        authorization: `Bearer ${second.access_token}`,
+      })
+    ).status,
+  ).toBe(404);
+  expect((await t.request(review)).status).toBe(403);
+  expect((await t.request(`${review}/keep`, 'POST', { action: 'save_view' })).status).toBe(403);
+  const kept = await t.request(
+    `${review}/keep`,
+    'POST',
+    { action: 'save_view' },
+    {
+      ...t.userHeaders,
+      'x-retainer-workspace': t.workspace.id,
+    },
+  );
+  expect(kept.status).toBe(200);
+  expect(await (await t.request(status)).json()).toMatchObject({
+    status: 'kept',
+    receipt: { draftId, action: 'save_view' },
+  });
+});
+
+it('enables build tools in new CLI chats and keeps the tools on legacy chats pinned', async () => {
+  const t = await fixture();
+  const open = async (body: object) => {
+    const created = await t.request('/v1/agent/chats', 'POST', body);
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const { token } = (await (await t.request(`/v1/agent/chats/${id}/token`, 'POST')).json()) as {
+      token: string;
+    };
+    const path = `/v1/agent/runtime/sessions/${id}`;
+    const claim = await t.request(
+      `${path}/claim`,
+      'POST',
+      { streamToken: token },
+      {
+        authorization: `Bearer ${RUNTIME_SECRET}`,
+      },
+    );
+    expect(claim.status).toBe(200);
+    return {
+      path,
+      ...((await claim.json()) as { turnToken: string; session: { tools: { name: string }[] } }),
+    };
+  };
+  const legacy = await open({});
+  const cli = await open({ client: 'cli' });
+  expect(legacy.session.tools.map(({ name }) => name)).not.toContain('prepare_build');
+  expect(cli.session.tools.map(({ name }) => name)).toContain('prepare_build');
+  const result = await t.request(
+    `${cli.path}/tools/prepare_build`,
+    'POST',
+    {
+      toolCallId: randomUUID(),
+      input: {
+        feature: 'view',
+        definition: { object: 'company', kind: 'table', name: 'CLI chat view' },
+      },
+    },
+    { authorization: `Bearer ${cli.turnToken}` },
+  );
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({
+    ok: true,
+    output: { ok: true, previewUrl: expect.stringContaining(`/app/builds/${t.workspace.id}/`) },
+  });
+});
+
+it('attributes elevated CLI data writes to the login and rejects a downgrade while waiting on a record', async () => {
+  const t = await fixture('editor');
+  const records = '/v1/objects/company/records';
+  const userHeaders = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
+  const denied = await t.request(records, 'POST', { values: { name: 'No elevation' } });
+  expect(await denied.json()).toMatchObject({ error: { code: 'elevation_required' } });
+  const elevation = await t.request('/account/cli/approvals', 'POST', {
+    workspaceId: t.workspace.id,
+  });
+  const { id: approval } = (await elevation.json()) as { id: string };
+  expect(
+    (
+      await t.request(
+        `/account/cli/approvals/${approval}/decide`,
+        'POST',
+        { allow: true },
+        t.userHeaders,
+      )
+    ).status,
+  ).toBe(200);
+
+  const original = await t.request(records, 'POST', { values: { name: 'Original' } });
+  expect(original.status).toBe(201);
+  const { id, record } = (await original.json()) as { id: string; record: { createdBy: unknown } };
+  expect(record.createdBy).toMatchObject({
+    type: 'agent',
+    id: `cli:${decodeJwt(t.login.access_token).cli_login}`,
+  });
+  const path = `/v1/records/${id}`;
+  expect(
+    (await t.request(path, 'PATCH', { values: { name: 'Human decision' } }, userHeaders)).status,
+  ).toBe(200);
+  const suggestion = await t.request(path, 'PATCH', { values: { name: 'Agent suggestion' } });
+  expect(suggestion.status).toBe(200);
+  expect(await suggestion.json()).toMatchObject({
+    record: { label: 'Human decision', updatedBy: { type: 'user' } },
+  });
+
+  const counter = await holdLock(
+    db,
+    (tx) =>
+      tx`select position from change_counters where workspace_id=${t.workspace.id} for update`,
+  );
+  const [expiry] = await db.owner<{ expires_at: Date }[]>`
+    update cli_approvals set expires_at=clock_timestamp()+interval '4 seconds' where id=${approval} returning expires_at`;
+  const blocked = t.request(records, 'POST', { values: { name: 'Expired before publication' } });
+  try {
+    await lockWaiters(db, 1);
+    await db.owner`select pg_sleep_until(${expiry?.expires_at ?? new Date()}::timestamptz)`;
+  } finally {
+    await counter.release();
+  }
+  expect(await (await blocked).json()).toMatchObject({ error: { code: 'elevation_required' } });
+  expect(
+    await db.owner`select id from records where workspace_id=${t.workspace.id} and label='Expired before publication'`,
+  ).toHaveLength(0);
+  await db.owner`update cli_approvals set expires_at=clock_timestamp()+interval '5 minutes' where id=${approval}`;
+
+  const lock = await holdLock(db, (tx) => tx`select id from records where id=${id} for update`);
+  const pending = Promise.resolve(
+    t.request(path, 'PATCH', { values: { name: 'After downgrade' } }),
+  );
+  try {
+    await lockWaiters(db, 1);
+    await setWorkspaceMember(db.owner, {
+      workspace: t.workspace.id,
+      email: t.email,
+      role: 'viewer',
+    });
+  } finally {
+    await lock.release();
+  }
+  expect(await (await pending).json()).toMatchObject({ error: { code: 'elevation_required' } });
+  expect(
+    await db.owner`select 1 from field_assertions where record_id=${id} and value='"After downgrade"'::jsonb`,
+  ).toHaveLength(0);
+  expect((await t.request(path)).status).toBe(200);
+});
+
+it('binds a prepared run to the account reviewer and fences explicit CLI execution', async () => {
+  const t = await fixture();
+  const headers = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
+  const source = {
+    manifest: {
+      when: { kind: 'manual', object: 'company' },
+      uses: { tools: [], model: false },
+    },
+    code: 'export async function main() {}',
+  };
+  const check = await t.request('/v1/routines/validate?wait=0', 'POST', source);
+  expect(check.status).toBe(200);
+  const { jobId, sourceId } = (await check.json()) as { jobId: string; sourceId: string };
+  await db.owner`update routine_runs set status='succeeded',finished_at=clock_timestamp(),
+    output=jsonb_build_object('valid',true,'typesFingerprint',input->>'typesFingerprint')
+    where id=${jobId} and mode='check'`;
+  const proposal = await t.request(
+    '/v1/routines',
+    'POST',
+    {
+      sourceId,
+      name: 'Review company',
+      description: 'Review the company',
+      summary: 'Reads the company',
+      report: { verdict: 'full', gaps: [] },
+    },
+    headers,
+  );
+  expect(proposal.status).toBe(201);
+  const { routineId, versionId } = (await proposal.json()) as {
+    routineId: string;
+    versionId: string;
+  };
+  expect(
+    (
+      await t.request(
+        `/v1/routines/${routineId}/versions/${versionId}/approve`,
+        'POST',
+        {},
+        headers,
+      )
+    ).status,
+  ).toBe(200);
+  const created = await t.request(
+    '/v1/objects/company/records',
+    'POST',
+    { values: { name: 'Target company' } },
+    headers,
+  );
+  const { id } = (await created.json()) as { id: string };
+  const recordIds = [id];
+  const prepared = await t.request('/v1/routine-actions', 'POST', {
+    kind: 'run',
+    routineId,
+    recordIds,
+  });
+  expect(prepared.status).toBe(200);
+  const { actionId } = (await prepared.json()) as { actionId: string };
+  const review = `/v1/routine-actions/${actionId}`;
+  expect((await t.request(review)).status).toBe(403);
+  expect(await (await t.request(review, 'GET', undefined, headers)).json()).toMatchObject({
+    versionId,
+    status: 'pending',
+    records: [{ id }],
+  });
+  const other = await app.signIn({ email: 'routine-action-reviewer@example.test' });
+  await setOrganizationMember(db.owner, {
+    organization: t.workspace.organizationId ?? '',
+    email: 'routine-action-reviewer@example.test',
+    role: 'member',
+  });
+  await setWorkspaceMember(db.owner, {
+    workspace: t.workspace.id,
+    email: 'routine-action-reviewer@example.test',
+    role: 'admin',
+  });
+  const otherHeaders = { ...headers, cookie: other.cookie };
+  expect((await t.request(review, 'GET', undefined, otherHeaders)).status).toBe(404);
+  expect((await t.request(`${review}/confirm`, 'POST', {}, otherHeaders)).status).toBe(404);
+
+  const direct = `/v1/routines/${routineId}/run`;
+  expect((await t.request(direct, 'POST', { recordIds })).status).toBe(400);
+  const directHeaders = { ...t.cliHeaders, 'idempotency-key': randomUUID() };
+  const execute = () =>
+    t.request(direct, 'POST', { recordIds, expectedVersionId: versionId }, directHeaders);
+  expect(await (await execute()).json()).toMatchObject({ error: { code: 'elevation_required' } });
+  const elevation = await t.request('/account/cli/approvals', 'POST', {
+    workspaceId: t.workspace.id,
+  });
+  const approval = (await elevation.json()) as { id: string };
+  expect(
+    (
+      await t.request(
+        `/account/cli/approvals/${approval.id}/decide`,
+        'POST',
+        { allow: true },
+        t.userHeaders,
+      )
+    ).status,
+  ).toBe(200);
+  const ran = await execute();
+  expect(ran.status).toBe(202);
+  const receipt = (await ran.json()) as { runs: string[] };
+  expect(await (await execute()).json()).toEqual(receipt);
+  const [run] = await db.owner`select version_id,record_id,initiated_by,initiator_user_id
+    from routine_runs where id=${receipt.runs[0] ?? ''}`;
+  expect(run).toMatchObject({
+    version_id: versionId,
+    record_id: id,
+    initiated_by: { type: 'agent' },
+    initiator_user_id: null,
+  });
+  await db.owner`update cli_approvals set expires_at=clock_timestamp()-interval '1 second' where id=${approval.id}`;
+  expect(await (await execute()).json()).toMatchObject({ error: { code: 'elevation_required' } });
+  expect((await t.request(`${review}/confirm`, 'POST', {}, headers)).status).toBe(202);
+});
 
 it('issues distinct CLI grants and fences their audiences and lifecycle', async () => {
   const t = await fixture();
@@ -416,7 +731,9 @@ it('keeps explicitly excluded routes closed even after workspace elevation', asy
     ['POST', `/v1/records/${id}/merge`],
     ['POST', '/v1/events/move'],
     ['POST', '/v1/schema/changes'],
-    ['POST', '/v1/objects/company/records'],
+    ['DELETE', `/v1/records/${id}`],
+    ['POST', '/v1/record-actions/confirm'],
+    ['POST', `/v1/routine-actions/${id}/confirm`],
     ['POST', '/v1/views'],
     ['POST', `${routine}/versions/${id}/approve`],
     ['POST', `${routine}/archive`],

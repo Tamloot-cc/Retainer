@@ -216,6 +216,61 @@ test('sidebar icons play from the full row and respect reduced motion', async ({
   expect(await frames()).toBe(reducedFrame);
 });
 
+test('Extensions and record glyphs animate from their row including in the collapsed sidebar', async ({
+  page,
+  retainer: r,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await signIn(page, r.url, r.keys.user);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await nav.getByRole('button', { name: 'Workspace' }).click();
+  const extensions = nav.getByRole('link', { name: 'Extensions' });
+  const extensionGlyph = extensions.locator('[data-useanimations] svg');
+  await expect(extensionGlyph).toBeVisible();
+  const extensionFrame = await extensionGlyph.innerHTML();
+  await extensions.getByText('Extensions', { exact: true }).hover();
+  await expect.poll(() => extensionGlyph.innerHTML(), { intervals: [16] }).not.toBe(extensionFrame);
+
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await nav.getByRole('button', { name: 'Browse records' }).click();
+  const records = page.getByRole('dialog', { name: 'Browse records' });
+  const people = records.getByRole('link', { name: 'People' });
+  const personGlyph = people.locator('[data-useanimations] svg');
+  await expect(personGlyph).toBeVisible();
+  const personFrame = await personGlyph.innerHTML();
+  await people.getByText('People', { exact: true }).hover();
+  await expect.poll(() => personGlyph.innerHTML(), { intervals: [16] }).not.toBe(personFrame);
+
+  const deal = records.getByRole('link', { name: 'Deals' });
+  const dealGlyph = deal.locator('[data-useanimations] svg');
+  const dealFrame = await dealGlyph.innerHTML();
+  await page.mouse.move(0, 0);
+  await page.keyboard.press('Tab');
+  await deal.focus();
+  await expect.poll(() => dealGlyph.innerHTML(), { intervals: [16] }).not.toBe(dealFrame);
+
+  await page.keyboard.press('Escape');
+  const account = page.getByRole('button', { name: /^Account:/ });
+  await account.click();
+  const signOut = page.getByRole('menuitem', { name: 'Sign out' });
+  const signOutGlyph = signOut.locator('[data-useanimations] svg');
+  await expect(signOutGlyph).toBeVisible();
+  const signOutFrame = await signOutGlyph.innerHTML();
+  await signOut.hover();
+  await expect.poll(() => signOutGlyph.innerHTML(), { intervals: [16] }).not.toBe(signOutFrame);
+
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await account.click();
+  await expect(signOutGlyph).toBeVisible();
+  const reducedSignOutFrame = await signOutGlyph.innerHTML();
+  await signOut.hover();
+  await page.evaluate(
+    'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+  );
+  expect(await signOutGlyph.innerHTML()).toBe(reducedSignOutFrame);
+});
+
 test('pins a record type to the sidebar and restores it after reload', async ({
   page,
   retainer: r,
@@ -229,8 +284,13 @@ test('pins a record type to the sidebar and restores it after reload', async ({
   await expect(favorites).toHaveCount(0);
   await browse.press('Enter');
   await expect(browse).toHaveAttribute('aria-expanded', 'true');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const pinGlyph = pin.locator('[data-useanimations] svg');
+  await expect(pinGlyph).toBeVisible();
+  const unpinnedFrame = await pinGlyph.innerHTML();
   await pin.press('Space');
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => pinGlyph.innerHTML()).not.toBe(unpinnedFrame);
   await browse.click();
   const pinnedPeople = favorites.getByRole('link', { name: 'People' });
   await pinnedPeople.click();
