@@ -289,14 +289,15 @@ install job then fails setup (`setup_failed`, or `disabled` for an upgrade), whi
 admin can retry.
 
 First-party compatibility is reviewed in `scripts/extension-release.mjs` as a bounded
-server semver range (`REVIEWED_SERVER_RANGE`, now `>=0.1.0 <0.2.0`), like Twenty's
+server semver range (`REVIEWED_SERVER_RANGE`, now `>=0.1.0 <0.3.0`), like Twenty's
 `engines.twenty`. Artifact generation refuses a package version outside it, and the
 manifest contract refuses a range without an upper bound in every alternative, so a
 release never claims servers nobody reviewed. A server patch inside the range needs
 no new extension release: installed releases keep their digests and stay available.
-Only a move to a new server line needs a bridge: widen the range to cover both lines
-(for example `>=0.1.0 <0.3.0`) after testing on both, publish and upgrade every
-referenced installation while the old server runs, then deploy the new server.
+Moving to a new server line requires a bridge. Test both server lines before
+widening the range. Publish the bridge on the old server and upgrade every
+referenced installation there before deploying the new server. The current range
+bridges the 0.1 and 0.2 server lines.
 Disabled installations and live cleanup also count as references. Releases built
 with the earlier exact `serverVersions` list stay valid as an exact set, so their
 digests do not change; they still need a bridge release for any version outside
