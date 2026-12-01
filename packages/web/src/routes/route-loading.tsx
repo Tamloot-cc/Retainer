@@ -6,6 +6,9 @@ import { Component, type ReactNode, useEffect } from 'react';
 import { Page } from '../ui/index.js';
 import { QueryError } from './state.js';
 
+const moduleImportFailure =
+  /^(Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module)/;
+
 class RouteModuleError extends Error {
   constructor(
     readonly retryKey: string,
@@ -21,12 +24,7 @@ export async function loadModule<Module>(name: string, importer: () => Promise<M
   try {
     loaded = await importer();
   } catch (error) {
-    if (
-      error instanceof TypeError &&
-      /^(Importing a module script failed|Failed to fetch dynamically imported module|error loading dynamically imported module)/.test(
-        error.message,
-      )
-    ) {
+    if (error instanceof TypeError && moduleImportFailure.test(error.message)) {
       // Safari uses one message for every missing chunk. Track the import
       // instead of using the router's once-per-message session guard.
       throw new RouteModuleError(retryKey, error);
