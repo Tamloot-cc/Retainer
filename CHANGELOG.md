@@ -4,9 +4,29 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
-## Unreleased
+## 0.1.2
 
 ### Added
+
+- **Workspace tools in the CLI and SDK.** Prepare routine, extension, and
+  enrichment drafts, check their status, and open them for review in the
+  browser. New CLI chats can hand work off to workspace chat. Existing
+  chats keep the tools they started with.
+- **Review routine and record actions before applying them.** Prepare a
+  routine run or enrollment from the CLI or SDK and confirm the exact
+  targets in the browser. The CLI also lists, shows, and stops enrollments,
+  and supports explicit elevated execution. Review links show the impact
+  of record merges and deletions before confirmation.
+- **More workspace data in the CLI and MCP.** Use the CLI to work with
+  workspace records, facts, events, files, and saved views. Workspace MCP
+  exposes additional reads and routine enrollment tools.
+- **Routine enrollments and builds in chat.** Build routines as inactive
+  proposals, review their first steps, and start ongoing work on selected
+  records. Enrollment history shows what ran and when input is needed.
+- **Workspace calendars and Google Calendar.** Use the Calendar page to
+  see workspace events and choose which connected Google calendars sync.
+  Gmail connections now use Composio. Members with an existing Gmail
+  connection need to reconnect to grant access again.
 
 - **Draft and send email from Gmail.** When connecting Gmail, a member can
   allow drafting and sending, which also asks Google for `gmail.compose`. The
