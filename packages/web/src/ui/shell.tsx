@@ -1,31 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import type { ExtensionAppLink, SidebarIcon } from '@retainer/extension';
 import { Link } from '@tanstack/react-router';
-import {
-  AppWindow,
-  BookOpen,
-  BotMessageSquare,
-  CalendarDays,
-  ChartColumn,
-  ChevronDown,
-  ChevronRight,
-  ChevronsUpDown,
-  Clock,
-  ExternalLink,
-  FileText,
-  Keyboard,
-  LogOut,
-  type LucideIcon,
-  Mail,
-  Pin,
-  Plus,
-  Puzzle,
-  Search,
-  Settings,
-  UserCog,
-  UsersRound,
-  X,
-} from 'lucide-react';
+import { ChevronRight, ExternalLink } from 'lucide-react';
 import {
   type ComponentProps,
   type ReactElement,
@@ -36,16 +12,43 @@ import {
   useState,
 } from 'react';
 import UseAnimations, { type Animation, type EventProps } from 'react-useanimations';
+import barChartAnimation from 'react-useanimations/lib/barChart';
+import bookmarkAnimation from 'react-useanimations/lib/bookmark';
+import bookOpenAnimation from 'react-useanimations/lib/bookOpen';
+import boxAnimation from 'react-useanimations/lib/box';
+import briefcaseAnimation from 'react-useanimations/lib/briefcase';
 import calendarAnimation from 'react-useanimations/lib/calendar';
+import checkCircleAnimation from 'react-useanimations/lib/checkCircle';
+import chevronDownAnimation from 'react-useanimations/lib/chevronDown';
+import chevronsUpAnimation from 'react-useanimations/lib/chevronsUp';
+import clipboardAnimation from 'react-useanimations/lib/clipboard';
+import clockAnimation from 'react-useanimations/lib/clock';
+import commandAnimation from 'react-useanimations/lib/command';
 import databaseAnimation from 'react-useanimations/lib/database';
+import editAnimation from 'react-useanimations/lib/edit';
+import fileTextAnimation from 'react-useanimations/lib/fileText';
 import folderAnimation from 'react-useanimations/lib/folder';
 import workflowAnimation from 'react-useanimations/lib/gitBranch';
 import homeAnimation from 'react-useanimations/lib/home';
 import inboxAnimation from 'react-useanimations/lib/inbox';
 import workspaceAnimation from 'react-useanimations/lib/layers';
 import dashboardAnimation from 'react-useanimations/lib/layout';
+import link2Animation from 'react-useanimations/lib/link2';
+import logOutAnimation from 'react-useanimations/lib/logOut';
+import mailAnimation from 'react-useanimations/lib/mail';
+import mapPinAnimation from 'react-useanimations/lib/mapPin';
 import chatAnimation from 'react-useanimations/lib/messageCircle';
+import messageSquareAnimation from 'react-useanimations/lib/messageSquare';
+import monitorAnimation from 'react-useanimations/lib/monitor';
+import packageAnimation from 'react-useanimations/lib/package';
+import phoneAnimation from 'react-useanimations/lib/phone';
+import plusCircleAnimation from 'react-useanimations/lib/plusCircle';
+import settingsAnimation from 'react-useanimations/lib/settings';
 import sidebarAnimation from 'react-useanimations/lib/sidebar';
+import userAnimation from 'react-useanimations/lib/user';
+import usersAnimation from 'react-useanimations/lib/users';
+import xSquareAnimation from 'react-useanimations/lib/xSquare';
+import zoomInAnimation from 'react-useanimations/lib/zoomIn';
 import { BrandMark } from './brand.js';
 import { type CategoryColor, objectColor } from './colors.js';
 import { cn, Kbd, NavigationContext } from './core.js';
@@ -59,7 +62,7 @@ import {
   MenuSeparator,
   MenuSteps,
 } from './menu.js';
-import { objectIcon } from './object-icons.js';
+import { type ObjectIconName, objectIconName } from './object-icons.js';
 import { Popover } from './popover.js';
 import { type ShortcutPage, ShortcutPageContext } from './shortcut-page.js';
 import { ShortcutsDialog, THEME_SHORTCUT, THEME_SHORTCUT_KEY } from './shortcuts.js';
@@ -124,14 +127,35 @@ type ShellProps = {
 };
 
 export type ShellApp = Pick<ExtensionAppLink, 'installationId' | 'label' | 'icon' | 'url'>;
-const APP_ICONS: Record<SidebarIcon, LucideIcon> = {
-  app: AppWindow,
-  calendar: CalendarDays,
-  clock: Clock,
-  mail: Mail,
-  chart: ChartColumn,
-  file: FileText,
-  users: UsersRound,
+const APP_ICONS: Record<SidebarIcon, Animation> = {
+  app: monitorAnimation,
+  calendar: calendarAnimation,
+  clock: clockAnimation,
+  mail: mailAnimation,
+  chart: barChartAnimation,
+  file: fileTextAnimation,
+  users: usersAnimation,
+};
+
+const OBJECT_ANIMATIONS: Record<ObjectIconName, Animation> = {
+  Box: boxAnimation,
+  BriefcaseBusiness: clipboardAnimation,
+  Building2: briefcaseAnimation,
+  CalendarDays: calendarAnimation,
+  CircleCheck: checkCircleAnimation,
+  Eye: mapPinAnimation,
+  FileSignature: editAnimation,
+  FileText: fileTextAnimation,
+  FolderKanban: folderAnimation,
+  Handshake: link2Animation,
+  House: homeAnimation,
+  MessageSquareDot: phoneAnimation,
+  MessageSquareMore: usersAnimation,
+  MessageSquareQuote: messageSquareAnimation,
+  MessageSquareText: mailAnimation,
+  MessagesSquare: chatAnimation,
+  SquarePen: editAnimation,
+  UserRound: userAnimation,
 };
 
 export function Shell({ children, ...props }: ShellProps) {
@@ -224,7 +248,7 @@ export function Shell({ children, ...props }: ShellProps) {
               onClick={() => setDrawer(false)}
             />
             <DialogPrimitive.Content
-              className="sidebar-hover fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col border-r border-border bg-sidebar shadow-xl md:hidden"
+              className="fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col border-r border-border bg-sidebar shadow-xl md:hidden"
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
                 drawerClose.current?.focus({ preventScroll: true });
@@ -245,13 +269,19 @@ export function Shell({ children, ...props }: ShellProps) {
                 shortcutPage={shortcutPage}
                 collapsed={false}
                 headerAction={
-                  <DialogPrimitive.Close
-                    ref={drawerClose}
-                    aria-label="Close navigation"
-                    className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    <X size={16} />
-                  </DialogPrimitive.Close>
+                  <SidebarItemIcon
+                    icon={xSquareAnimation}
+                    render={(icon, events) => (
+                      <DialogPrimitive.Close
+                        {...events}
+                        ref={drawerClose}
+                        aria-label="Close navigation"
+                        className="flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      >
+                        {icon}
+                      </DialogPrimitive.Close>
+                    )}
+                  />
                 }
                 onNavigate={() => setDrawer(false)}
                 onSearch={() => {
@@ -299,7 +329,7 @@ function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children:
     <aside
       id={id}
       style={{ width: collapsed ? 52 : width }}
-      className="sidebar-hover sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar transition-[width] duration-150 has-[[role=separator]:active]:duration-0 motion-reduce:transition-none md:flex"
+      className="sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar transition-[width] duration-150 has-[[role=separator]:active]:duration-0 motion-reduce:transition-none md:flex"
     >
       {children}
       {collapsed ? null : (
@@ -393,17 +423,23 @@ function Sidebar({
           (accounts.workspaces.length > 1 || accounts.onNewWorkspace) ? (
           <Menu
             label="Workspaces"
-            className="sidebar-hover"
             trigger={
-              <button
-                type="button"
+              <SidebarIconButton
+                icon={chevronsUpAnimation}
+                size={14}
                 aria-label={`Workspace: ${workspace}`}
                 className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
               >
-                <BrandMark className="h-6 w-6" />
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{workspace}</span>
-                <ChevronsUpDown size={14} className="shrink-0 text-muted-foreground" />
-              </button>
+                {(icon) => (
+                  <>
+                    <BrandMark className="h-6 w-6" />
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                      {workspace}
+                    </span>
+                    {icon}
+                  </>
+                )}
+              </SidebarIconButton>
             }
           >
             <MenuChoices
@@ -422,15 +458,15 @@ function Sidebar({
             {accounts.onNewWorkspace ? (
               <>
                 <MenuSeparator />
-                <MenuAction
+                <SidebarMenuAction
+                  icon={plusCircleAnimation}
                   onSelect={() => {
                     onNavigate?.();
                     accounts.onNewWorkspace?.();
                   }}
                 >
-                  <Plus size={14} />
                   New workspace
-                </MenuAction>
+                </SidebarMenuAction>
               </>
             ) : null}
           </Menu>
@@ -467,20 +503,26 @@ function Sidebar({
           !collapsed && 'md:mr-2 md:pr-0',
         )}
       >
-        <button
-          type="button"
-          onClick={onSearch}
-          title={collapsed ? `Search (${MODIFIER}K)` : undefined}
-          className={cn(navItem(collapsed), 'mb-2')}
-        >
-          <Search size={16} className="shrink-0" />
-          <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Search</span>
-          {collapsed ? null : (
-            <span aria-hidden>
-              <Kbd>{MODIFIER}K</Kbd>
-            </span>
+        <SidebarItemIcon
+          icon={zoomInAnimation}
+          render={(icon, events) => (
+            <button
+              {...events}
+              type="button"
+              onClick={onSearch}
+              title={collapsed ? `Search (${MODIFIER}K)` : undefined}
+              className={cn(navItem(collapsed), 'mb-2')}
+            >
+              {icon}
+              <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Search</span>
+              {collapsed ? null : (
+                <span aria-hidden>
+                  <Kbd>{MODIFIER}K</Kbd>
+                </span>
+              )}
+            </button>
           )}
-        </button>
+        />
         <NavLink
           to="/"
           icon={homeAnimation}
@@ -591,12 +633,17 @@ function Sidebar({
                   onNavigate={navigate}
                 />
               ) : null}
-              <NavLink to="/extensions" icon={Puzzle} label="Extensions" onNavigate={navigate} />
+              <NavLink
+                to="/extensions"
+                icon={packageAnimation}
+                label="Extensions"
+                onNavigate={navigate}
+              />
               <NavLink to="/schema" icon={databaseAnimation} label="Schema" onNavigate={navigate} />
               {viewLevel === 'agent' ? (
                 <NavLink
                   to="/briefing"
-                  icon={BotMessageSquare}
+                  icon={messageSquareAnimation}
                   label="Agent briefing"
                   onNavigate={navigate}
                 />
@@ -613,11 +660,11 @@ function Sidebar({
       >
         <Menu
           label="Account"
-          className="sidebar-hover"
           align={collapsed ? 'start' : 'end'}
           trigger={
-            <button
-              type="button"
+            <SidebarIconButton
+              icon={chevronDownAnimation}
+              size={14}
               ref={accountButton}
               aria-label={`Account: ${user.name}`}
               title={collapsed ? user.name : undefined}
@@ -626,65 +673,47 @@ function Sidebar({
                 collapsed ? 'p-0.5' : 'flex-1 p-1',
               )}
             >
-              <span
-                aria-hidden
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold"
-              >
-                {initials(user.name)}
-              </span>
-              {collapsed ? null : (
+              {(icon) => (
                 <>
-                  <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block truncate text-sm font-medium">{user.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {user.detail}
-                      {viewLevel === 'off' ? '' : ` · ${VIEW_LABELS[viewLevel]} view`}
-                    </span>
+                  <span
+                    aria-hidden
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold"
+                  >
+                    {initials(user.name)}
                   </span>
-                  <ChevronDown
-                    aria-hidden="true"
-                    size={14}
-                    className="shrink-0 text-muted-foreground"
-                  />
+                  {collapsed ? null : (
+                    <>
+                      <span className="min-w-0 flex-1 leading-tight">
+                        <span className="block truncate text-sm font-medium">{user.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {user.detail}
+                          {viewLevel === 'off' ? '' : ` · ${VIEW_LABELS[viewLevel]} view`}
+                        </span>
+                      </span>
+                      {icon}
+                    </>
+                  )}
                 </>
               )}
-            </button>
+            </SidebarIconButton>
           }
         >
           {accounts ? (
             <>
-              <MenuLink>
-                <Link
-                  to="/account"
-                  onClick={onNavigate}
-                  style={{ height: 'auto' }}
-                  className="py-1.5"
-                >
-                  <UserCog size={15} />
-                  <span className="min-w-0">
-                    Your account
-                    <small className="block max-w-56 truncate text-muted-foreground">
-                      {accounts.email}
-                    </small>
-                  </span>
-                </Link>
-              </MenuLink>
-              <MenuLink>
-                <Link
-                  to="/settings"
-                  onClick={onNavigate}
-                  style={{ height: 'auto' }}
-                  className="py-1.5"
-                >
-                  <Settings size={15} />
-                  <span className="min-w-0">
-                    Workspace settings
-                    <small className="block max-w-56 truncate text-muted-foreground">
-                      {workspace}
-                    </small>
-                  </span>
-                </Link>
-              </MenuLink>
+              <AccountMenuLink
+                to="/account"
+                icon={userAnimation}
+                label="Your account"
+                detail={accounts.email}
+                onNavigate={onNavigate}
+              />
+              <AccountMenuLink
+                to="/settings"
+                icon={settingsAnimation}
+                label="Workspace settings"
+                detail={workspace}
+                onNavigate={onNavigate}
+              />
               <MenuSeparator />
             </>
           ) : null}
@@ -709,22 +738,31 @@ function Sidebar({
           </MenuHeading>
           <MenuSteps label="Theme" value={theme} options={themeOptions} onChange={setTheme} />
           <MenuSeparator />
-          <MenuAction onSelect={() => setShortcutsOpen(true)}>
-            <Keyboard size={14} />
+          <SidebarMenuAction icon={commandAnimation} onSelect={() => setShortcutsOpen(true)}>
             Keyboard shortcuts
-          </MenuAction>
-          <MenuLink>
-            <a href="https://docs.retainer.tamloot.cc/docs/" target="_blank" rel="noreferrer">
-              <BookOpen size={14} />
-              Documentation
-              <ExternalLink size={12} className="ml-auto text-muted-foreground" />
-            </a>
-          </MenuLink>
+          </SidebarMenuAction>
+          <SidebarItemIcon
+            icon={bookOpenAnimation}
+            size={14}
+            render={(icon, events) => (
+              <MenuLink>
+                <a
+                  {...events}
+                  href="https://docs.retainer.tamloot.cc/docs/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {icon}
+                  Documentation
+                  <ExternalLink size={12} className="ml-auto text-muted-foreground" />
+                </a>
+              </MenuLink>
+            )}
+          />
           <MenuSeparator />
-          <MenuAction onSelect={onSignOut}>
-            <LogOut size={14} />
+          <SidebarMenuAction icon={logOutAnimation} onSelect={onSignOut}>
             Sign out
-          </MenuAction>
+          </SidebarMenuAction>
         </Menu>
         {shortcutsOpen && (
           <ShortcutsDialog
@@ -785,7 +823,7 @@ function NavDisclosure({
               firstLink.focus({ preventScroll: true });
             }
           }}
-          className="sidebar-hover block max-h-[var(--radix-popover-content-available-height)] w-56 overflow-y-auto p-1"
+          className="block max-h-[var(--radix-popover-content-available-height)] w-56 overflow-y-auto p-1"
         >
           {children(() => {
             setOpen(false);
@@ -860,16 +898,24 @@ function RecordBrowser({
           return (
             <div key={object.name} className="flex items-center gap-1">
               <ObjectLink object={object} className="min-w-0 flex-1" onNavigate={onNavigate} />
-              <button
-                type="button"
-                aria-label={`Pin ${object.label} to Favorites`}
-                aria-pressed={pinned}
-                title={pinned ? 'Remove from Favorites' : 'Pin to Favorites'}
-                onClick={() => onToggleFavorite(object.name)}
-                className="group flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-primary pointer-coarse:size-11"
-              >
-                <Pin size={14} className="group-aria-pressed:fill-current" />
-              </button>
+              <SidebarItemIcon
+                icon={bookmarkAnimation}
+                active={pinned}
+                size={14}
+                render={(icon, events) => (
+                  <button
+                    {...events}
+                    type="button"
+                    aria-label={`Pin ${object.label} to Favorites`}
+                    aria-pressed={pinned}
+                    title={pinned ? 'Remove from Favorites' : 'Pin to Favorites'}
+                    onClick={() => onToggleFavorite(object.name)}
+                    className="group flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-primary pointer-coarse:size-11"
+                  >
+                    {icon}
+                  </button>
+                )}
+              />
             </div>
           );
         })}
@@ -893,7 +939,7 @@ function ObjectLink({
     <NavLink
       to="/o/$object"
       params={{ object: object.name }}
-      icon={objectIcon(object.name, object.class)}
+      icon={OBJECT_ANIMATIONS[objectIconName(object.name, object.class)]}
       color={objectColor(object.name)}
       label={object.label}
       collapsed={collapsed}
@@ -937,19 +983,24 @@ const navItem = (collapsed: boolean) =>
 
 /** An app on its own site: it opens in a new tab, where Retainer signs the person in. */
 function AppLink({ app, collapsed }: { app: ShellApp; collapsed: boolean }) {
-  const Icon = APP_ICONS[app.icon];
   return (
-    <a
-      href={app.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={collapsed ? app.label : undefined}
-      title={collapsed ? app.label : undefined}
-      className={navItem(collapsed)}
-    >
-      <Icon size={16} className="shrink-0" />
-      {collapsed ? null : <span className="truncate">{app.label}</span>}
-    </a>
+    <SidebarItemIcon
+      icon={APP_ICONS[app.icon]}
+      render={(icon, events) => (
+        <a
+          {...events}
+          href={app.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={collapsed ? app.label : undefined}
+          title={collapsed ? app.label : undefined}
+          className={navItem(collapsed)}
+        >
+          {icon}
+          {collapsed ? null : <span className="truncate">{app.label}</span>}
+        </a>
+      )}
+    />
   );
 }
 
@@ -979,7 +1030,7 @@ function NavLink({
     | '/dashboards'
     | '/settings';
   params?: { object: string };
-  icon: LucideIcon | Animation;
+  icon: Animation;
   color?: CategoryColor;
   label: string;
   collapsed?: boolean;
@@ -1013,26 +1064,121 @@ function NavLink({
 }
 
 function SidebarItemIcon({
-  icon: Icon,
+  icon,
+  active,
   color,
+  size = 16,
   render,
 }: {
-  icon: LucideIcon | Animation;
+  icon: Animation;
+  active?: boolean;
   color?: CategoryColor;
-  render: (icon: ReactNode, events?: EventProps) => ReactElement;
+  size?: number;
+  render: (icon: ReactNode, events: Omit<EventProps, 'onClick'>) => ReactElement;
 }) {
-  const className = cn('shrink-0', color && 'category-color');
-  if (!('animationData' in Icon)) {
-    return render(<Icon size={16} data-color={color} className={className} />);
-  }
+  // Controlled toggles display their current state. Other glyphs play from the row.
+  const interaction =
+    active !== undefined
+      ? 'click-toggle'
+      : icon.interaction?.startsWith('hover')
+        ? icon.interaction
+        : 'hover-replay';
   return (
     <UseAnimations
-      animation={Icon}
-      size={16}
-      // The animation art has more padding than Lucide within the same 16px slot.
-      className={cn(className, '[&_svg]:scale-125')}
+      animation={icon}
+      active={active}
+      interaction={interaction}
+      size={size}
+      className={cn('shrink-0 [&_svg]:scale-125', color && 'category-color')}
       style={{ overflow: 'visible' }}
-      render={(events, iconProps) => render(<span {...iconProps} data-color={color} />, events)}
+      render={({ onClick: _onClick, ...events }, iconProps) =>
+        render(<span {...iconProps} data-color={color} />, events)
+      }
+    />
+  );
+}
+
+/** A button that plays its glyph from the whole row; passes through the props and ref Radix's `asChild` trigger adds. */
+function SidebarIconButton({
+  icon,
+  size,
+  children,
+  ...props
+}: {
+  icon: Animation;
+  size?: number;
+  children: (icon: ReactNode) => ReactNode;
+} & Omit<ComponentProps<'button'>, 'children'>) {
+  return (
+    <SidebarItemIcon
+      icon={icon}
+      size={size}
+      render={(icon, events) => (
+        <button {...events} {...props} type="button">
+          {children(icon)}
+        </button>
+      )}
+    />
+  );
+}
+
+function SidebarMenuAction({
+  icon,
+  onSelect,
+  children,
+}: {
+  icon: Animation;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <SidebarItemIcon
+      icon={icon}
+      size={14}
+      render={(icon, events) => (
+        <MenuAction {...events} onSelect={onSelect}>
+          {icon}
+          {children}
+        </MenuAction>
+      )}
+    />
+  );
+}
+
+function AccountMenuLink({
+  to,
+  icon,
+  label,
+  detail,
+  onNavigate,
+}: {
+  to: '/account' | '/settings';
+  icon: Animation;
+  label: string;
+  detail: string;
+  onNavigate?: () => void;
+}) {
+  return (
+    <SidebarItemIcon
+      icon={icon}
+      size={15}
+      render={(icon, events) => (
+        <MenuLink>
+          <Link
+            {...events}
+            to={to}
+            onClick={onNavigate}
+            style={{ height: 'auto' }}
+            className="py-1.5"
+          >
+            {icon}
+            <span className="min-w-0">
+              {label}
+              <small className="block max-w-56 truncate text-muted-foreground">{detail}</small>
+            </span>
+          </Link>
+        </MenuLink>
+      )}
     />
   );
 }
