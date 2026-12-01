@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { defineExtension } from '@retainer/extension';
 import { RetainerClient } from '@retainer/sdk';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { ExtensionCatalog, hash } from '../../src/extensions/catalog.js';
 import { VERSION } from '../../src/version.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -83,6 +83,22 @@ const install = (planDigest: string, key = keys.admin, receipt = 'install-1') =>
 let id: string, originalDigest: string;
 
 describe('inert extension control with real RLS Postgres', () => {
+  it('rejects new installation of a release reviewed only for existing pins', async () => {
+    const retained = { ...manifest, serverVersions: ['999.0.0'] };
+    const digest = hash(retained);
+    const retainedApp = startTestApp(db, {
+      extensionCatalog: new ExtensionCatalog(
+        [{ manifest: retained, actorCeiling: 'integration' }],
+        { [digest]: [VERSION] },
+      ),
+    });
+    const result = await retainedApp.request('/v1/extensions/preview', {
+      key: keys.admin,
+      body: input,
+    });
+    expect(result.status).toBe(409);
+    expect(result.body.error.code).toBe('release_retired');
+  });
   it('previews without mutation and forbids agent approval', async () => {
     const p = await preview(keys.agent);
     expect(p.status).toBe(200);

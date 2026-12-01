@@ -1455,8 +1455,15 @@ A server patch inside the range needs no new release. For a move to a new server
 line, first review/test a bridge extension release whose range covers both,
 publish/install it while the old server is running, and verify all referenced
 installations (including disabled and live cleanup) support the new server before
-rolling it out. A genuinely incompatible adapter needs an explicit migration or
-removal plan; availability quarantine never authorizes incompatible execution.
+rolling it out. When an existing artifact works on the new server, a reviewed
+entry in the server package's `extensionServerCompatibility` maps its immutable
+manifest digest to the exact server versions it was tested on. The entry lets
+existing installations keep their approved release, settings and bindings. It
+does not offer the retained release for a new install or upgrade. Deployment
+preflight and the runtime catalog use the same packaged records; the executable
+and manifest identities are checked as before. A genuinely incompatible adapter
+needs an explicit migration or removal plan. Availability quarantine never
+authorizes incompatible execution.
 Packaged catalog and executable files may also pin expected SHA-256 hashes;
 missing or mismatched release configuration fails before runtime initialization.
 

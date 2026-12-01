@@ -691,6 +691,14 @@ export class Extensions {
     >`select * from extension_installations where registration_id = ${input.registrationId}`;
     if (input.installationId && (!existing || existing.id !== input.installationId))
       throw notFound('extension installation');
+    if (
+      this.catalog.isRetainedOnly(release.digest) &&
+      (existing?.release_digest !== release.digest || existing.state === 'uninstalled')
+    )
+      throw conflict(
+        'release_retired',
+        'this release is supported only for existing installations',
+      );
     // A release from before binding descriptions were required keeps running
     // where it is installed, but nothing new is planned from it.
     const retired = () =>

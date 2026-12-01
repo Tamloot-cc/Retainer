@@ -59,16 +59,34 @@ describe('release-owned catalog', () => {
     expect(catalog.list()).toEqual([]);
     expect(() => catalog.get(incompatible.universalId, incompatible.version)).toThrow('support');
   });
-  it('resolves a reviewed server range across server patches and keeps exact-list digests', () => {
+  it('accepts a reviewed exact digest only for its reviewed server version and retains its identity', () => {
+    const retained = { ...manifest(), serverVersions: ['999.0.0'] };
+    const different = { ...retained, version: '2.0.0' };
+    const digest = hash(retained);
+    const releases = [retained, different].map((manifest) => ({
+      manifest,
+      actorCeiling: 'integration' as const,
+    }));
+    const catalog = new ExtensionCatalog(releases, { [digest]: [VERSION] });
+    expect(catalog.get(retained.universalId, retained.version).digest).toBe(digest);
+    expect(catalog.runtime.resolve(retained.universalId, retained.version)).toEqual(retained);
+    expect(catalog.byDigest(retained.universalId, hash(different))).toBeUndefined();
+    expect(catalog.runnable().map((release) => release.digest)).toEqual([digest]);
+    expect(catalog.list()).toEqual([]);
+    expect(catalog.isRetainedOnly(digest)).toBe(true);
+    const unreviewed = new ExtensionCatalog(releases, { [digest]: ['999.0.1'] });
+    expect(unreviewed.byDigest(retained.universalId, digest)).toBeUndefined();
+  });
+  it('resolves a reviewed server range across server lines and keeps exact-list digests', () => {
     const { serverVersions: _, ...base } = manifest();
-    const ranged = { ...base, serverRange: '>=0.1.0 <0.2.0' };
-    const outside = { ...base, version: '2.0.0', serverRange: '>=0.2.0 <0.3.0' };
+    const ranged = { ...base, serverRange: '>=0.1.0 <0.3.0' };
+    const outside = { ...base, version: '2.0.0', serverRange: '>=0.3.0 <0.4.0' };
     const catalog = new ExtensionCatalog([
       { manifest: ranged, actorCeiling: 'integration' },
       { manifest: outside, actorCeiling: 'integration' },
     ]);
     expect(catalog.list().map((r) => r.manifest.version)).toEqual(['1.0.0']);
-    expect(catalog.get(ranged.universalId, '1.0.0').manifest.serverRange).toBe('>=0.1.0 <0.2.0');
+    expect(catalog.get(ranged.universalId, '1.0.0').manifest.serverRange).toBe('>=0.1.0 <0.3.0');
     expect(() => catalog.get(outside.universalId, '2.0.0')).toThrow('support');
     // An already-built exact-list release keeps the digest it was installed with.
     const exact = manifest();

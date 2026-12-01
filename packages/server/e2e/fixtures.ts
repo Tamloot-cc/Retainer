@@ -511,7 +511,7 @@ export const test = base.extend<
       ? tamlootManifest({
           packageDigest: 'a'.repeat(64),
           handlerDigest: 'b'.repeat(64),
-          serverRange: '>=0.1.0 <0.2.0',
+          serverRange: '>=0.1.0 <0.3.0',
         })
       : undefined;
     const catalog = tamloot

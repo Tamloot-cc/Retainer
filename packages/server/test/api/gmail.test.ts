@@ -34,7 +34,7 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
   const manifest = gmailManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '>=0.1.0 <0.2.0',
+    serverRange: '>=0.1.0 <0.3.0',
   });
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },
