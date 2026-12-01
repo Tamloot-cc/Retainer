@@ -421,64 +421,55 @@ function Sidebar({
       >
         {collapsed ? null : accounts &&
           (accounts.workspaces.length > 1 || accounts.onNewWorkspace) ? (
-          <SidebarItemIcon
-            icon={chevronsUpAnimation}
-            size={14}
-            render={(icon, events) => (
-              <Menu
-                label="Workspaces"
-                trigger={
-                  <button
-                    {...events}
-                    type="button"
-                    aria-label={`Workspace: ${workspace}`}
-                    className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-                  >
+          <Menu
+            label="Workspaces"
+            trigger={
+              <SidebarIconButton
+                icon={chevronsUpAnimation}
+                size={14}
+                aria-label={`Workspace: ${workspace}`}
+                className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+              >
+                {(icon) => (
+                  <>
                     <BrandMark className="h-6 w-6" />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">
                       {workspace}
                     </span>
                     {icon}
-                  </button>
-                }
-              >
-                <MenuChoices
-                  value={accounts.workspaces.find((w) => w.current)?.id ?? ''}
-                  onChange={(id) => {
-                    const next = accounts.workspaces.find((w) => w.id === id);
-                    if (next && !next.current) window.location.assign(next.href);
+                  </>
+                )}
+              </SidebarIconButton>
+            }
+          >
+            <MenuChoices
+              value={accounts.workspaces.find((w) => w.current)?.id ?? ''}
+              onChange={(id) => {
+                const next = accounts.workspaces.find((w) => w.id === id);
+                if (next && !next.current) window.location.assign(next.href);
+              }}
+            >
+              {accounts.workspaces.map((w) => (
+                <MenuChoice key={w.id} value={w.id}>
+                  {w.name}
+                </MenuChoice>
+              ))}
+            </MenuChoices>
+            {accounts.onNewWorkspace ? (
+              <>
+                <MenuSeparator />
+                <SidebarMenuAction
+                  icon={plusCircleAnimation}
+                  onSelect={() => {
+                    onNavigate?.();
+                    accounts.onNewWorkspace?.();
                   }}
                 >
-                  {accounts.workspaces.map((w) => (
-                    <MenuChoice key={w.id} value={w.id}>
-                      {w.name}
-                    </MenuChoice>
-                  ))}
-                </MenuChoices>
-                {accounts.onNewWorkspace ? (
-                  <>
-                    <MenuSeparator />
-                    <SidebarItemIcon
-                      icon={plusCircleAnimation}
-                      size={14}
-                      render={(icon, events) => (
-                        <MenuAction
-                          {...events}
-                          onSelect={() => {
-                            onNavigate?.();
-                            accounts.onNewWorkspace?.();
-                          }}
-                        >
-                          {icon}
-                          New workspace
-                        </MenuAction>
-                      )}
-                    />
-                  </>
-                ) : null}
-              </Menu>
-            )}
-          />
+                  New workspace
+                </SidebarMenuAction>
+              </>
+            ) : null}
+          </Menu>
         ) : (
           <>
             <BrandMark className="h-6 w-6" />
@@ -667,25 +658,23 @@ function Sidebar({
           collapsed ? 'justify-center' : '',
         )}
       >
-        <SidebarItemIcon
-          icon={chevronDownAnimation}
-          size={14}
-          render={(icon, events) => (
-            <Menu
-              label="Account"
-              align={collapsed ? 'start' : 'end'}
-              trigger={
-                <button
-                  {...events}
-                  type="button"
-                  ref={accountButton}
-                  aria-label={`Account: ${user.name}`}
-                  title={collapsed ? user.name : undefined}
-                  className={cn(
-                    'flex min-w-0 items-center gap-2 rounded-md text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
-                    collapsed ? 'p-0.5' : 'flex-1 p-1',
-                  )}
-                >
+        <Menu
+          label="Account"
+          align={collapsed ? 'start' : 'end'}
+          trigger={
+            <SidebarIconButton
+              icon={chevronDownAnimation}
+              size={14}
+              ref={accountButton}
+              aria-label={`Account: ${user.name}`}
+              title={collapsed ? user.name : undefined}
+              className={cn(
+                'flex min-w-0 items-center gap-2 rounded-md text-left hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
+                collapsed ? 'p-0.5' : 'flex-1 p-1',
+              )}
+            >
+              {(icon) => (
+                <>
                   <span
                     aria-hidden
                     className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold"
@@ -704,123 +693,77 @@ function Sidebar({
                       {icon}
                     </>
                   )}
-                </button>
-              }
-            >
-              {accounts ? (
-                <>
-                  <SidebarItemIcon
-                    icon={userAnimation}
-                    size={15}
-                    render={(icon, events) => (
-                      <MenuLink>
-                        <Link
-                          {...events}
-                          to="/account"
-                          onClick={onNavigate}
-                          style={{ height: 'auto' }}
-                          className="py-1.5"
-                        >
-                          {icon}
-                          <span className="min-w-0">
-                            Your account
-                            <small className="block max-w-56 truncate text-muted-foreground">
-                              {accounts.email}
-                            </small>
-                          </span>
-                        </Link>
-                      </MenuLink>
-                    )}
-                  />
-                  <SidebarItemIcon
-                    icon={settingsAnimation}
-                    size={15}
-                    render={(icon, events) => (
-                      <MenuLink>
-                        <Link
-                          {...events}
-                          to="/settings"
-                          onClick={onNavigate}
-                          style={{ height: 'auto' }}
-                          className="py-1.5"
-                        >
-                          {icon}
-                          <span className="min-w-0">
-                            Workspace settings
-                            <small className="block max-w-56 truncate text-muted-foreground">
-                              {workspace}
-                            </small>
-                          </span>
-                        </Link>
-                      </MenuLink>
-                    )}
-                  />
-                  <MenuSeparator />
                 </>
-              ) : null}
-              <MenuHeading>
-                <span className="flex items-center justify-between gap-2">
-                  View
-                  <Kbd>{VIEW_SHORTCUT}</Kbd>
-                </span>
-              </MenuHeading>
-              <MenuSteps
-                label="View"
-                value={viewLevel}
-                options={VIEW_LEVELS.map((level) => ({ value: level, label: VIEW_LABELS[level] }))}
-                onChange={onViewLevelChange}
+              )}
+            </SidebarIconButton>
+          }
+        >
+          {accounts ? (
+            <>
+              <AccountMenuLink
+                to="/account"
+                icon={userAnimation}
+                label="Your account"
+                detail={accounts.email}
+                onNavigate={onNavigate}
+              />
+              <AccountMenuLink
+                to="/settings"
+                icon={settingsAnimation}
+                label="Workspace settings"
+                detail={workspace}
+                onNavigate={onNavigate}
               />
               <MenuSeparator />
-              <MenuHeading>
-                <span className="flex items-center justify-between gap-2">
-                  Theme
-                  <Kbd>{THEME_SHORTCUT}</Kbd>
-                </span>
-              </MenuHeading>
-              <MenuSteps label="Theme" value={theme} options={themeOptions} onChange={setTheme} />
-              <MenuSeparator />
-              <SidebarItemIcon
-                icon={commandAnimation}
-                size={14}
-                render={(icon, events) => (
-                  <MenuAction {...events} onSelect={() => setShortcutsOpen(true)}>
-                    {icon}
-                    Keyboard shortcuts
-                  </MenuAction>
-                )}
-              />
-              <SidebarItemIcon
-                icon={bookOpenAnimation}
-                size={14}
-                render={(icon, events) => (
-                  <MenuLink>
-                    <a
-                      {...events}
-                      href="https://docs.retainer.tamloot.cc/docs/"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {icon}
-                      Documentation
-                      <ExternalLink size={12} className="ml-auto text-muted-foreground" />
-                    </a>
-                  </MenuLink>
-                )}
-              />
-              <MenuSeparator />
-              <SidebarItemIcon
-                icon={logOutAnimation}
-                size={14}
-                render={(icon, events) => (
-                  <MenuAction {...events} onSelect={onSignOut}>
-                    {icon}
-                    Sign out
-                  </MenuAction>
-                )}
-              />
-            </Menu>
-          )}
-        />
+            </>
+          ) : null}
+          <MenuHeading>
+            <span className="flex items-center justify-between gap-2">
+              View
+              <Kbd>{VIEW_SHORTCUT}</Kbd>
+            </span>
+          </MenuHeading>
+          <MenuSteps
+            label="View"
+            value={viewLevel}
+            options={VIEW_LEVELS.map((level) => ({ value: level, label: VIEW_LABELS[level] }))}
+            onChange={onViewLevelChange}
+          />
+          <MenuSeparator />
+          <MenuHeading>
+            <span className="flex items-center justify-between gap-2">
+              Theme
+              <Kbd>{THEME_SHORTCUT}</Kbd>
+            </span>
+          </MenuHeading>
+          <MenuSteps label="Theme" value={theme} options={themeOptions} onChange={setTheme} />
+          <MenuSeparator />
+          <SidebarMenuAction icon={commandAnimation} onSelect={() => setShortcutsOpen(true)}>
+            Keyboard shortcuts
+          </SidebarMenuAction>
+          <SidebarItemIcon
+            icon={bookOpenAnimation}
+            size={14}
+            render={(icon, events) => (
+              <MenuLink>
+                <a
+                  {...events}
+                  href="https://docs.retainer.tamloot.cc/docs/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {icon}
+                  Documentation
+                  <ExternalLink size={12} className="ml-auto text-muted-foreground" />
+                </a>
+              </MenuLink>
+            )}
+          />
+          <MenuSeparator />
+          <SidebarMenuAction icon={logOutAnimation} onSelect={onSignOut}>
+            Sign out
+          </SidebarMenuAction>
+        </Menu>
         {shortcutsOpen && (
           <ShortcutsDialog
             page={shortcutPage}
@@ -1148,15 +1091,94 @@ function SidebarItemIcon({
       size={size}
       className={cn('shrink-0 [&_svg]:scale-125', color && 'category-color')}
       style={{ overflow: 'visible' }}
-      render={({ onMouseEnter, onMouseLeave, onPointerEnter, onFocus, onBlur }, iconProps) =>
-        render(<span {...iconProps} data-color={color} />, {
-          onMouseEnter,
-          onMouseLeave,
-          onPointerEnter,
-          onFocus,
-          onBlur,
-        })
+      render={({ onClick: _onClick, ...events }, iconProps) =>
+        render(<span {...iconProps} data-color={color} />, events)
       }
+    />
+  );
+}
+
+/** A button that plays its glyph from the whole row; passes through the props and ref Radix's `asChild` trigger adds. */
+function SidebarIconButton({
+  icon,
+  size,
+  children,
+  ...props
+}: {
+  icon: Animation;
+  size?: number;
+  children: (icon: ReactNode) => ReactNode;
+} & Omit<ComponentProps<'button'>, 'children'>) {
+  return (
+    <SidebarItemIcon
+      icon={icon}
+      size={size}
+      render={(icon, events) => (
+        <button {...events} {...props} type="button">
+          {children(icon)}
+        </button>
+      )}
+    />
+  );
+}
+
+function SidebarMenuAction({
+  icon,
+  onSelect,
+  children,
+}: {
+  icon: Animation;
+  onSelect: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <SidebarItemIcon
+      icon={icon}
+      size={14}
+      render={(icon, events) => (
+        <MenuAction {...events} onSelect={onSelect}>
+          {icon}
+          {children}
+        </MenuAction>
+      )}
+    />
+  );
+}
+
+function AccountMenuLink({
+  to,
+  icon,
+  label,
+  detail,
+  onNavigate,
+}: {
+  to: '/account' | '/settings';
+  icon: Animation;
+  label: string;
+  detail: string;
+  onNavigate?: () => void;
+}) {
+  return (
+    <SidebarItemIcon
+      icon={icon}
+      size={15}
+      render={(icon, events) => (
+        <MenuLink>
+          <Link
+            {...events}
+            to={to}
+            onClick={onNavigate}
+            style={{ height: 'auto' }}
+            className="py-1.5"
+          >
+            {icon}
+            <span className="min-w-0">
+              {label}
+              <small className="block max-w-56 truncate text-muted-foreground">{detail}</small>
+            </span>
+          </Link>
+        </MenuLink>
+      )}
     />
   );
 }
