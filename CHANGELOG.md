@@ -6,8 +6,10 @@ include breaking changes.
 
 ## 0.2.0
 
-Before upgrading a self-hosted server, move every installed extension and
-outstanding cleanup to a reviewed release that supports both server lines.
+Before upgrading a self-hosted server, verify that every installed extension
+and outstanding cleanup references a release that supports both server lines.
+The server also recognizes exact retained releases listed in its reviewed
+compatibility records.
 See [extension compatibility](https://github.com/Tamloot-cc/Retainer/blob/main/docs/specs/extensions.md#13-repository-layout-and-deployment).
 
 ### Added

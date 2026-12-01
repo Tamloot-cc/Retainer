@@ -161,7 +161,7 @@ export async function extensionServices(
     const routinesAvailable = !!tokens && routineRunner?.functionId === ROUTINE_RUNNER_FUNCTION_ID;
     const activationReady = new Set<string>();
     if (tokens && registry) {
-      for (const release of catalog.list()) {
+      for (const release of catalog.runnable()) {
         if (!release.runtimeEnabled || !runsHostedCode(release.manifest)) continue;
         for (const fn of release.manifest.functions) {
           if (['route', 'serverRoute'].includes(fn.trigger.kind)) {

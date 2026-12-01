@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { stableJson } from '../stable-json.js';
-import { VERSION } from '../version.js';
+import { EXTENSION_SERVER_COMPATIBILITY, VERSION } from '../version.js';
 
 /** The removed Last Contact extension. Its installations were uninstalled by migration. */
 export const LAST_CONTACT_REGISTRATION_ID = 'c1e8ba8a-69bb-4b2e-8db3-6ddc6c7b1606';
@@ -31,7 +31,16 @@ export class ExtensionCatalog {
   private readonly digests = new Map<string, ReviewedRelease & { digest: string }>();
   /** Releases that predate required descriptions: they run only where installed. */
   private readonly undescribed = new Set<string>();
-  constructor(releases: readonly ReviewedRelease[] = []) {
+  private readonly compatible: ReadonlySet<string>;
+  constructor(
+    releases: readonly ReviewedRelease[] = [],
+    reviewedVersions: Readonly<Record<string, readonly string[]>> = EXTENSION_SERVER_COMPATIBILITY,
+  ) {
+    this.compatible = new Set(
+      Object.entries(reviewedVersions)
+        .filter(([, versions]) => versions.includes(VERSION))
+        .map(([digest]) => digest),
+    );
     const actors = new Map<string, string>();
     const connections = new Map<string, string>();
     const locators = new Map<string, string>();
@@ -120,10 +129,23 @@ export class ExtensionCatalog {
       },
     });
   }
+  private canRun(release: ReviewedRelease & { digest: string }) {
+    return this.compatible.has(release.digest) || supportsServer(release.manifest, VERSION);
+  }
   list() {
     return [...this.releases.values()]
       .filter((r) => supportsServer(r.manifest, VERSION))
       .map((r) => structuredClone(r));
+  }
+  isRetainedOnly(digest: string) {
+    const release = this.digests.get(digest);
+    return !!release && this.compatible.has(digest) && !supportsServer(release.manifest, VERSION);
+  }
+  /** Includes verified retained releases for activation and runtime checks. */
+  runnable() {
+    return [...this.releases.values()]
+      .filter((release) => this.canRun(release))
+      .map((release) => structuredClone(release));
   }
   /**
    * Whether a release was published before descriptions were required. It
@@ -140,11 +162,7 @@ export class ExtensionCatalog {
   /** The registration's release with this digest, if this process can run it. */
   byDigest(registrationId: string, digest: string) {
     const release = this.digests.get(digest);
-    if (
-      release?.manifest.universalId !== registrationId ||
-      !supportsServer(release.manifest, VERSION)
-    )
-      return undefined;
+    if (release?.manifest.universalId !== registrationId || !this.canRun(release)) return undefined;
     return structuredClone(release);
   }
   /**
@@ -165,7 +183,7 @@ export class ExtensionCatalog {
   get(id: string, version: string) {
     const release = this.releases.get(`${id}:${version}`);
     if (!release) throw new AppError(404, 'not_found', 'extension release not found');
-    if (!supportsServer(release.manifest, VERSION))
+    if (!this.canRun(release))
       throw new AppError(
         409,
         'incompatible_runtime',

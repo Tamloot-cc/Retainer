@@ -1,6 +1,11 @@
 {
   "name": "@retainer/server",
   "version": "0.2.0",
+  "extensionServerCompatibility": {
+    "cf2f31db890adca3e94e0e343a0bbf21669392d1d6256255d585aadb6a4920fc": [
+      "0.2.0"
+    ]
+  },
   "private": true,
   "description": "Retainer server: REST API, MCP endpoint, workers and schema engine.",
   "license": "AGPL-3.0-only",
