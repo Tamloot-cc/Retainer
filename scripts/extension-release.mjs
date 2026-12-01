@@ -25,7 +25,7 @@ export function extensionRelease(git, development) {
 // release. Moving to a new line (0.2.0) is the bridge: a release whose range
 // covers both lines, installed while the old server still runs, retained across
 // the upgrade. The packaged server must be inside the range.
-export const REVIEWED_SERVER_RANGE = '>=0.1.0 <0.2.0';
+export const REVIEWED_SERVER_RANGE = '>=0.1.0 <0.3.0';
 export function extensionServerRange(currentVersion, range = REVIEWED_SERVER_RANGE) {
   if (!satisfiesServerRange(currentVersion, range))
     throw new Error('first-party extension compatibility must be reviewed for this server version');
