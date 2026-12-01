@@ -229,6 +229,10 @@ there (§7).
 
 ### 3.4 Running a manual routine from chat
 
+The [workspace capabilities contract](workspace-capabilities.md#4-confirming-routine-actions)
+replaces this action's handoff for newly prepared runs. Stored legacy cards
+continue to use the direct manual-run route.
+
 Implemented with the routine adapter in
 [Building with agents §6](feature-builds.md#6-rollout-and-acceptance).
 The **Run routine** card shares the web chat's rendering of tool results.

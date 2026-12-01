@@ -1,7 +1,8 @@
 # Building with agents in chat and over MCP
 
 Status: **implemented**, 2026-11-29. This contract covers new web chats
-and eligible MCP connections. [Chat builds](chat-builds.md) describes the
+and eligible MCP connections. The [workspace capabilities contract](workspace-capabilities.md)
+extends the same service to REST, the SDK, and new CLI chats. [Chat builds](chat-builds.md) describes the
 earlier draft handoff for chats with their original pinned tools.
 
 ### What this contract supersedes

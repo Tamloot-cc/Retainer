@@ -114,11 +114,18 @@ export class ChangeMaintenance {
       // Each call removes at most 1,000 rows per table; keep going while one
       // comes back full, so retention keeps up with a busy minute.
       for (;;) {
-        const [batch] = await this.discovery<{ calls: number; payloads: number; drafts: number }[]>`
+        const [batch] = await this.discovery<
+          { calls: number; payloads: number; drafts: number; actions: number }[]
+        >`
           select public.retainer_prune_model_calls() as calls,
             public.retainer_prune_model_call_payloads() as payloads,
-            public.retainer_prune_feature_build_drafts() as drafts`;
-        if (!batch || (batch.calls < 1000 && batch.payloads < 1000 && batch.drafts < 100)) break;
+            public.retainer_prune_feature_build_drafts() as drafts,
+            public.retainer_prune_routine_actions() as actions`;
+        if (
+          !batch ||
+          (batch.calls < 1000 && batch.payloads < 1000 && batch.drafts < 100 && batch.actions < 100)
+        )
+          break;
         if (this.stopped || Date.now() >= deadline) break;
       }
     } catch {

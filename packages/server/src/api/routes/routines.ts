@@ -149,17 +149,15 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
   app.get('/routines/:id/enrollments', requireScope('read'), async (c) =>
     c.json(await routines.enrollments.list(c.get('caller'), { routineId: idParam(c) })),
   );
-  app.post('/routines/:id/enrollments', requireScope('write'), async (c) =>
-    c.json(
-      await routines.enrollments.start(
-        c.get('caller'),
-        idParam(c),
-        await readBody(c, enrollmentStartSchema.extend({ expectedVersionId: z.uuid().optional() })),
-        c.req.header('idempotency-key'),
-      ),
-      202,
-    ),
-  );
+  app.post('/routines/:id/enrollments', requireScope('write'), async (c) => {
+    const input = await readBody(
+      c,
+      enrollmentStartSchema.extend({ expectedVersionId: z.uuid().optional() }),
+    );
+    const key = c.req.header('idempotency-key');
+    requireCliExecution(c.get('caller'), input.expectedVersionId, key);
+    return c.json(await routines.enrollments.start(c.get('caller'), idParam(c), input, key), 202);
+  });
   app.get('/enrollments', requireScope('read'), async (c) => {
     const record = z.uuid().safeParse(c.req.query('record'));
     if (!record.success) throw new AppError(400, 'invalid_request', 'record must be an ID');
@@ -192,14 +190,25 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
         expectedVersionId: z.uuid().optional(),
       }),
     );
+    const key = c.req.header('idempotency-key');
+    requireCliExecution(c.get('caller'), expectedVersionId, key);
     return c.json(
       await routines.runManual(c.get('caller'), idParam(c), recordIds, {
         expectedVersionId,
-        idempotencyKey: c.req.header('idempotency-key'),
+        idempotencyKey: key,
       }),
       202,
     );
   });
+}
+
+function requireCliExecution(caller: { cli?: unknown }, version?: string, key?: string) {
+  if (caller.cli && (!version || !key))
+    throw new AppError(
+      400,
+      'invalid_request',
+      'CLI execution requires expectedVersionId and Idempotency-Key',
+    );
 }
 
 /**

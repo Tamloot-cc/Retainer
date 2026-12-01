@@ -49,7 +49,7 @@ export const extensionToolName = (tool: string) => `${EXTENSION_PREFIX}${tool}`;
 export const pinsBuilds = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_build');
 
-export const WEB_BUILD_TOOLS = [
+export const CHAT_BUILD_TOOLS = [
   'prepare_build',
   'get_build_status',
   'list_dashboards',
@@ -63,12 +63,13 @@ export async function pinnedTools(
   catalog: RuntimeCatalog | undefined,
   routines = false,
   web = false,
+  cli = false,
 ): Promise<{ tools: PinnedTool[]; extensionTools: Record<string, ExtensionToolRef> }> {
   const retainer = await host.list(caller, [
     ...RETAINER_TOOL_NAMES,
     ...(routines ? RETAINER_ROUTINE_TOOL_NAMES : []),
-    ...(web ? WEB_BUILD_TOOLS : []),
-    ...(web && routines ? ['prepare_routine_run', 'prepare_enrollment'] : []),
+    ...(web || cli ? CHAT_BUILD_TOOLS : []),
+    ...((web || cli) && routines ? ['prepare_routine_run', 'prepare_enrollment'] : []),
   ]);
   const tools: PinnedTool[] = retainer.map((tool) => ({
     kind: 'retainer',

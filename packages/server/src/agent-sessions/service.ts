@@ -254,6 +254,7 @@ export class AgentSessions {
         this.extensions.catalog,
         this.config.routines,
         client === 'web',
+        client === 'cli' && !!caller.cli,
       );
       const [row] = await tx<SessionRow[]>`
         insert into agent_sessions (workspace_id, kind, client, owner, person_id, tools, extension_tools, system_blocks, limits)

@@ -4,16 +4,17 @@ import {
   type EnrollmentLogLine,
   type EnrollmentView,
   enrollmentLimitsSchema,
-  type PreparedEnrollment,
   type RoutineManifest,
   type ToolContract,
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
+import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { validateInput } from '../extension-runtime/queue.js';
+import { calendarOwnerTool } from '../extensions/tools.js';
 import {
   claimIdempotencyKey,
   hasIdempotentResult,
@@ -33,6 +34,8 @@ import {
   wakeableEnrollment,
 } from '../routine-runtime/enrollments.js';
 import { getSchema } from '../schema/compiled.js';
+import { checkActionConnections, checkActionWrite } from './action-access.js';
+import type { CalendarOwner } from './calendar-owner.js';
 import type { RoutineConfig } from './capabilities.js';
 import { mapFilter, objectFor } from './manifest.js';
 import { hourlyAllowance, queueRun } from './runs.js';
@@ -54,6 +57,8 @@ type ActiveVersion = {
   summary: string;
   manifest: RoutineManifest;
   tool_contracts: Record<string, ToolContract>;
+  account_owner: CalendarOwner | null;
+  source_id: string;
 };
 
 export function checkEnrollmentInput(
@@ -104,7 +109,7 @@ async function checkStart(
   if (routine.status !== 'active')
     throw new AppError(409, 'routine_paused', 'the routine is not active');
   const [version] = await tx<ActiveVersion[]>`
-    select v.id,v.number,coalesce(v.name,r.name) as name,v.summary,v.tool_contracts,s.manifest
+    select v.id,v.number,coalesce(v.name,r.name) as name,v.summary,v.tool_contracts,v.account_owner,v.source_id,s.manifest
     from routine_versions v join routine_sources s on s.id=v.source_id join routines r on r.id=v.routine_id
     where v.id=${routine.active_version_id}`;
   const when = version?.manifest.when;
@@ -224,43 +229,43 @@ export class Enrollments {
     });
   }
 
-  async prepare(caller: Caller, routineId: string, input: StartInput): Promise<PreparedEnrollment> {
-    read(caller);
-    return this.tx(caller, async (tx) => {
-      const { version, when, records, limits } = await checkStart(
-        tx,
-        caller.workspaceId,
-        routineId,
-        recordIds(input.recordIds),
-        input,
-        false,
-      );
-      return {
-        actionId: crypto.randomUUID(),
-        expiresAt: new Date(Date.now() + DAY).toISOString(),
-        routineId,
-        versionId: version.id,
-        versionNumber: version.number,
-        name: when.label ?? version.name,
-        summary: version.summary,
-        records,
-        input: input.input,
-        inputFields: Object.entries(when.input?.properties ?? {}).map(([key, property]) => ({
-          key,
-          ...(property.description ? { description: property.description } : {}),
-        })),
-        limits,
-        tools: Object.entries(version.tool_contracts).map(([name, tool]) => ({
-          name,
-          effect: tool.effect,
-          connection: tool.connection,
-        })),
-      };
-    });
+  async prepareInTransaction(tx: Tx, caller: Caller, routineId: string, input: StartInput) {
+    const { version, when, records, limits } = await checkStart(
+      tx,
+      caller.workspaceId,
+      routineId,
+      recordIds(input.recordIds),
+      input,
+      false,
+    );
+    return {
+      actionId: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + DAY).toISOString(),
+      routineId,
+      versionId: version.id,
+      versionNumber: version.number,
+      name: when.label ?? version.name,
+      summary: version.summary,
+      records,
+      input: input.input,
+      inputFields: Object.entries(when.input?.properties ?? {}).map(([key, property]) => ({
+        key,
+        ...(property.description ? { description: property.description } : {}),
+      })),
+      limits,
+      tools: Object.entries(version.tool_contracts).map(([name, tool]) => ({
+        name,
+        effect: tool.effect,
+        connection: tool.connection,
+        ...(version.account_owner && calendarOwnerTool(tool)
+          ? { accountOwner: { id: version.account_owner.id, name: version.account_owner.name } }
+          : {}),
+      })),
+    };
   }
 
   async start(caller: Caller, routineId: string, input: StartInput, key?: string) {
-    personWrite(caller);
+    if (!caller.cli) personWrite(caller);
     const result = await this.tx(
       caller,
       async (tx) => {
@@ -280,26 +285,77 @@ export class Enrollments {
                   expectedVersionId: input.expectedVersionId ?? null,
                 }),
               );
-        if (claim?.kind === 'replay') return claim.result as { enrollments: string[] };
-        const { limits } = await checkStart(tx, caller.workspaceId, routineId, ids, input, true);
-        const [head] = await tx<
-          { position: string }[]
-        >`select position::text from change_counters where workspace_id=${caller.workspaceId}`;
-        const rows = await tx<{ id: string }[]>`
-        insert into routine_enrollments(workspace_id,routine_id,record_id,input,limits,started_by,
-          starter_user_id,wake_at,wake,expires_at,feed_position)
-        select ${caller.workspaceId},${routineId},ids.id,${tx.json(jsonValue(input.input))},${tx.json(jsonValue(limits))},
-          ${tx.json(jsonValue(caller.actor))},${caller.userId ?? caller.person?.id ?? null},
-          statement_timestamp(),${tx.json(START)},statement_timestamp()+${limits.days}*interval '24 hours',
-          ${head?.position ?? '0'}::bigint from unnest(${ids}::uuid[]) ids(id) returning id`;
-        const result = { enrollments: rows.map((row) => row.id) };
-        if (claim?.kind === 'new') await storeIdempotentResult(tx, claim.id, result);
-        return result;
+        if (claim?.kind === 'replay') {
+          await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
+          return claim.result as { enrollments: string[] };
+        }
+        const started = await this.startInTransaction(tx, caller, routineId, input, !!caller.cli);
+        if (claim?.kind === 'new') await storeIdempotentResult(tx, claim.id, started);
+        return started;
       },
       true,
     );
-    await this.wake(caller.workspaceId, routineId);
+    if (caller.cli) await this.config.wake?.();
+    else await this.wake(caller.workspaceId, routineId);
     return result;
+  }
+
+  async startInTransaction(
+    tx: Tx,
+    caller: Caller,
+    routineId: string,
+    input: StartInput,
+    checked: boolean,
+  ) {
+    const ids = recordIds(input.recordIds);
+    const { limits, version } = await checkStart(
+      tx,
+      caller.workspaceId,
+      routineId,
+      ids,
+      input,
+      true,
+    );
+    if (checked) {
+      await checkActionConnections(
+        tx,
+        caller,
+        this.config,
+        version.tool_contracts,
+        version.account_owner,
+      );
+      await checkActionWrite(tx, caller);
+    }
+    const [head] = await tx<{ position: string }[]>`
+      select position::text from change_counters where workspace_id=${caller.workspaceId}`;
+    const starter = caller.cli ? null : (caller.userId ?? caller.person?.id ?? null);
+    const rows = await tx<{ id: string; record_id: string; wake_at: Date }[]>`
+      insert into routine_enrollments(workspace_id,routine_id,record_id,input,limits,started_by,
+        starter_user_id,reviewed_start_version_id,wake_at,wake,expires_at,feed_position)
+      select ${caller.workspaceId},${routineId},ids.id,${tx.json(jsonValue(input.input))},${tx.json(jsonValue(limits))},
+        ${tx.json(jsonValue(caller.actor))},${starter},${checked ? version.id : null},
+        statement_timestamp(),${tx.json(START)},statement_timestamp()+${limits.days}*interval '24 hours',
+        ${head?.position ?? '0'}::bigint from unnest(${ids}::uuid[]) ids(id) returning id,record_id,wake_at`;
+    // Store the initial run against the exact reviewed version before approval can change it.
+    if (checked) {
+      for (const row of rows) {
+        await queueRun(tx, caller.workspaceId, {
+          mode: 'run',
+          triggerKind: 'enrollment',
+          routineId,
+          enrollmentId: row.id,
+          enrollmentStart: true,
+          exactRecord: true,
+          versionId: version.id,
+          sourceId: version.source_id,
+          recordId: row.record_id,
+          runAt: row.wake_at,
+          initiatedBy: caller.actor,
+          initiatorUserId: starter,
+        });
+      }
+    }
+    return { enrollments: rows.map((row) => row.id) };
   }
 
   async startReceipt(caller: Caller, actionId: string) {
@@ -365,11 +421,12 @@ export class Enrollments {
   }
 
   async stop(caller: Caller, id: string) {
-    personWrite(caller);
+    if (!caller.cli) personWrite(caller);
     await this.tx(
       caller,
       async (tx) => {
         const row = await lockEnrollmentById(tx, id);
+        await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
         await stopEnrollments(tx, [row.id], 'stopped', 'stopped');
       },
       true,
@@ -452,6 +509,11 @@ export async function dispatchEnrollments(sql: Sql, workspace: string, routineId
         continue;
       }
       const start = row.wake.reason === 'start' && row.run_count === 0;
+      const reviewed = start ? row.reviewed_start_version_id : null;
+      if (reviewed && reviewed !== routine.version_id) {
+        await stopEnrollments(tx, [row.id], 'stopped', 'reviewed_version_changed');
+        continue;
+      }
       if (!start && !(await hourlyAllowance(tx, routineId))) continue;
       await queueRun(tx, workspace, {
         mode: 'run',
@@ -459,6 +521,7 @@ export async function dispatchEnrollments(sql: Sql, workspace: string, routineId
         routineId,
         enrollmentId: row.id,
         enrollmentStart: start,
+        exactRecord: !!reviewed,
         versionId: routine.version_id,
         sourceId: routine.source_id,
         recordId: row.record_id,

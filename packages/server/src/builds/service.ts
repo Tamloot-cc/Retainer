@@ -18,7 +18,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { lockPerson } from '../memory/profiles.js';
+import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { proposeInputSchema, type Routines } from '../routines/service.js';
 import { getSchema } from '../schema/compiled.js';
 import {
@@ -113,7 +113,7 @@ type Draft = {
   receipt: Receipt | null;
 };
 
-export type BuildSurface = 'chat' | 'mcp';
+export type BuildSurface = 'chat' | 'mcp' | 'rest';
 type Access = { reviewScope: string; chatId: string | null };
 
 const targetRevision = (target: Target) =>
@@ -123,15 +123,13 @@ const canRead = ({ scopes }: Caller) => scopes.includes('read') || scopes.includ
 const canWrite = ({ scopes }: Caller) => scopes.includes('write') || scopes.includes('admin');
 
 export function canBuild(caller: Caller, surface: BuildSurface, accounts: boolean) {
-  if (caller.run || caller.installation || caller.routine || caller.cli || caller.agent?.task)
-    return false;
-  return (
-    surface === 'chat' ||
-    (!caller.agent && (accounts ? !!caller.person && !caller.userId : !!caller.apiKey))
-  );
+  if (caller.run || caller.installation || caller.routine || caller.agent?.task) return false;
+  if (surface === 'chat') return !caller.cli || (accounts && !!caller.person);
+  if (caller.agent || (surface === 'mcp' && caller.cli)) return false;
+  return accounts ? !!caller.person && (surface === 'rest' || !caller.userId) : !!caller.apiKey;
 }
 
-async function prepareAccess(
+export async function prepareAccess(
   tx: Tx,
   caller: Caller,
   surface: BuildSurface,
@@ -141,14 +139,15 @@ async function prepareAccess(
     throw forbidden('This connection cannot prepare a build');
   if (surface === 'chat') {
     const binding = caller.agent;
-    if (!binding) throw forbidden('Build tools need a web chat turn');
+    if (!binding) throw forbidden('Build tools need an interactive chat turn');
     const keyActor = accounts ? undefined : (await requireKeyRead(tx, caller)).actor;
     if (accounts) await lockPerson(tx, caller);
     const [chat] = await tx<{ owner: string; person_id: string | null }[]>`
       select owner, person_id from agent_sessions where id = ${binding.sessionId}
-      and kind = 'chat' and client = 'web' and status = 'open' for share`;
+      and kind = 'chat' and (client = 'web' or (${accounts} and client = 'cli'))
+      and status = 'open' for share`;
     await admitCaller(tx, caller);
-    if (!chat) throw forbidden('Build tools need an open web chat');
+    if (!chat) throw forbidden('Build tools need an open interactive chat');
     if (accounts && (!chat.person_id || chat.person_id !== caller.person?.id))
       throw forbidden('This chat has no personal review destination');
     return {
@@ -158,13 +157,21 @@ async function prepareAccess(
   }
   if (accounts) {
     const person = await lockPerson(tx, caller);
+    if (person.check.kind === 'key') await requireKeyRead(tx, caller);
+    if (person.check.kind === 'oauth') {
+      const { subject, workspace, client } = person.check;
+      const [grant] = await tx<{ scopes: string[] }[]>`
+        select scopes from retainer_token_access(${subject}, ${workspace}, ${client})`;
+      if (!grant?.scopes.some((scope) => scope === 'read' || scope === 'admin'))
+        throw forbidden('This connection no longer has read access');
+    }
     return { chatId: null, reviewScope: `user:${person.id}` };
   }
   await requireKeyRead(tx, caller);
   return { chatId: null, reviewScope: 'key-link' };
 }
 
-async function requireKeyRead(tx: Tx, caller: Caller) {
+export async function requireKeyRead(tx: Tx, caller: Caller) {
   if (!caller.apiKey) throw forbidden('A workspace API key is required');
   const [key] = await tx<{ workspace_id: string; scopes: string[]; actor: Actor }[]>`
     select workspace_id, scopes, actor from retainer_lookup_api_key(${caller.apiKey.hash})`;
@@ -176,12 +183,24 @@ async function requireKeyRead(tx: Tx, caller: Caller) {
   return key;
 }
 
-function reviewScope(caller: Caller, accounts: boolean, browser: boolean) {
+export function reviewScope(
+  caller: Caller,
+  accounts: boolean,
+  browser: boolean,
+  resource = 'build draft',
+) {
   if (browser) {
     if (accounts && caller.actor.type === 'user' && caller.userId) return `user:${caller.userId}`;
     if (!accounts && caller.apiKey) return `key:${caller.actor.type}:${caller.actor.id}`;
   }
-  throw notFound('build draft');
+  throw notFound(resource);
+}
+
+function matchesReviewScope(stored: string, scope: string, caller: Caller) {
+  return (
+    stored === scope ||
+    (stored === 'key-link' && caller.actor.type === 'user' && scope.startsWith('key:'))
+  );
 }
 
 async function load(tx: Tx, id: string): Promise<Draft> {
@@ -205,11 +224,7 @@ function matches(draft: Draft, access: Access, actor: Actor) {
 
 async function visibleDraft(tx: Tx, id: string, scope: string, caller: Caller) {
   const draft = await load(tx, id);
-  if (
-    draft.review_scope !== scope &&
-    !(draft.review_scope === 'key-link' && caller.actor.type === 'user' && scope.startsWith('key:'))
-  )
-    throw notFound('build draft');
+  if (!matchesReviewScope(draft.review_scope, scope, caller)) throw notFound('build draft');
   return draft;
 }
 
@@ -328,6 +343,8 @@ export class FeatureBuilds {
       const id = randomUUID();
       const result = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
         await lockSchemaShared(tx, caller.workspaceId);
+        // Resolve the binding before using any existing draft, then recheck it
+        // after validation and waits immediately before persisting.
         const access = await prepareAccess(tx, caller, surface, this.accounts);
         let series: string = id;
         if (input.revisesDraftId) {
@@ -702,6 +719,7 @@ export class FeatureBuilds {
           values (${caller.workspaceId}, ${draft.feature}, 'keep', ${id}, ${draft.chat_id}, ${draft.feature === 'routine' ? saved.updatedAt : saved.id}, ${agentAccessOf(caller, { keys: true })?.owner ?? caller.actor.id})
           on conflict do nothing`;
       }
+      if (this.accounts) await recheckBrowserWrite(tx, caller);
       const receipt: Receipt = {
         draftId: id,
         action,

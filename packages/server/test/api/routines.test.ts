@@ -3016,7 +3016,18 @@ describe('shared routine builds and manual actions', () => {
         error: { code: 'preview_mismatch' },
       });
       const own = (await mcp.call('preview_routine', { sourceId: validation.sourceId })).body;
-      const draft = (await prepared(own.previewId)).body;
+      const restDraft = await s.app.request('/v1/builds', {
+        key: s.keys.agent,
+        body: {
+          feature: 'routine',
+          definition: { ...text, sourceId: validation.sourceId, previewId: own.previewId },
+        },
+      });
+      expect(restDraft.status).toBe(200);
+      const draft = restDraft.body;
+      expect(
+        (await s.app.request(`/v1/builds/${draft.draftId}/status`, { key: s.keys.agent })).body,
+      ).toEqual({ status: 'pending' });
       const [check] = await db.owner<{ expires_at: Date }[]>`
         select finished_at + interval '7 days' as expires_at from routine_runs where id = ${validation.jobId}`;
       expect(draft).toMatchObject({
@@ -3048,6 +3059,9 @@ describe('shared routine builds and manual actions', () => {
       const [first, again] = await Promise.all([keep(), keep()]);
       expect(first.status, JSON.stringify(first.body)).toBe(200);
       expect(again.body).toEqual(first.body);
+      expect(
+        (await s.app.request(`/v1/builds/${draft.draftId}/status`, { key: s.keys.agent })).body,
+      ).toMatchObject({ status: 'kept', receipt: { draftId: draft.draftId, action: 'propose' } });
       const saved = await s.app.request(`/v1/routines/${first.body.savedId}`, {
         key: s.keys.admin,
       });
@@ -3097,12 +3111,16 @@ describe('shared routine builds and manual actions', () => {
         body: { ...source, ...text, routineId: first.routineId },
       });
       expect(next.status).toBe(201);
-      const run = (action: { actionId: string; versionId: string }, key = s.keys.admin) =>
-        s.app.request(`/v1/routines/${first.routineId}/run`, {
-          key,
-          headers: { 'Idempotency-Key': action.actionId },
-          body: { recordIds: [recordId], expectedVersionId: action.versionId },
-        });
+      const browser = await s.app.request('/auth/session', {
+        headers: { 'X-Retainer-Client': 'web' },
+        body: { key: s.keys.admin },
+      });
+      const headers = {
+        'X-Retainer-Client': 'web',
+        cookie: browser.headers.get('set-cookie')?.split(';')[0] ?? '',
+      };
+      const run = (action: { actionId: string }) =>
+        s.app.request(`/v1/routine-actions/${action.actionId}/confirm`, { headers, body: {} });
       const approve = () =>
         s.app.request(`/v1/routines/${first.routineId}/versions/${next.body.versionId}/approve`, {
           key: s.keys.admin,
@@ -3114,11 +3132,32 @@ describe('shared routine builds and manual actions', () => {
       });
       expect(await queued()).toHaveLength(0);
       const action = await prepare();
-      expect((await run(action, s.keys.agent)).status).toBe(403);
+      expect(
+        (
+          await s.app.request(`/v1/routine-actions/${action.actionId}/confirm`, {
+            key: s.keys.agent,
+            body: {},
+          })
+        ).status,
+      ).toBe(404);
+      expect(
+        (await s.app.request(`/v1/routine-actions/${action.actionId}`, { headers })).body,
+      ).toMatchObject({ status: 'pending', versionId: next.body.versionId });
+      expect(await queued()).toHaveLength(0);
       const [started, retry] = await Promise.all([run(action), run(action)]);
       expect(started.status).toBe(202);
       expect(retry.body).toEqual(started.body);
       expect(await queued()).toEqual([{ id: started.body.runs[0] }]);
+      const survivor = await createCompany(s.app, s.keys.admin, 'Merge survivor');
+      const merge = await s.app.request(`/v1/records/${survivor}/merge`, {
+        key: s.keys.admin,
+        body: { recordId },
+      });
+      expect(merge.status).toBe(200);
+      expect(await s.executor.claim(s.workspace, started.body.runs[0])).toBeNull();
+      expect(
+        await db.owner`select status,code,record_id from routine_runs where id=${started.body.runs[0]}`,
+      ).toEqual([{ status: 'discarded', code: 'reviewed_target_changed', record_id: recordId }]);
       expect(
         (
           await s.app.request(`/v1/routines/${first.routineId}/pause`, {

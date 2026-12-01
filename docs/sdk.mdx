@@ -82,6 +82,37 @@ For a separately hosted app, call Retainer from the app’s server with a REST i
 </Accordion>
 </Accordions>
 
+## Prepare builds and routine actions
+
+`prepareBuild` uses the same definitions as the MCP tool. Pass the
+returned `previewUrl` (or open `previewPath` against your Retainer
+address) to the person who will review it. A signed-in browser uses
+`featureBuild` to review and `keepFeatureBuild` to save a view, pin a
+dashboard, or submit an inactive routine proposal. The preparing
+credential can poll `buildStatus`.
+
+```ts
+const draft = await retainer.prepareBuild({
+  feature: 'view',
+  definition: { object: 'company', kind: 'table', name: 'Companies to review' },
+});
+if (draft.ok) console.log(draft.draftId, draft.previewUrl ?? draft.previewPath);
+else console.error(draft.problems);
+```
+
+`prepareRoutineRun(routineId, recordIds)` and
+`prepareEnrollment(routineId, recordIds, input)` return a link for
+reviewing and confirming exact work. `routineAction` reads the action from
+the browser session, and `confirmRoutineAction` executes it using that
+session. Authorized scripts can call `runRoutine` or `startEnrollment`
+directly with the approved version and a stable idempotency key. In
+accounts mode, use a person-bound credential where the method requires
+one, and supply the workspace ID for browser and CLI-token clients.
+
+`previewRecordAction` previews an individual delete or merge and returns
+a browser review link. Use `bulkDeleteImpact` to estimate the effect of
+deleting a group. See the [REST contracts](rest-api.md#prepared-builds).
+
 ## Query and paginate records
 
 Use the object name from `retainer.schema()`. Pass the returned `nextCursor` to the next request with the same query and stop when it is null. See [Query records](/docs/api/records/query-records/) for the request and response contract.

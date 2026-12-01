@@ -321,6 +321,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_prune_model_call_payloads: 'retainer_executor',
     // Removes expired standalone definitions and receipts in bounded batches.
     retainer_prune_feature_build_drafts: 'retainer_executor',
+    retainer_prune_routine_actions: 'retainer_executor',
     retainer_lookup_api_key: RUNTIME_ROLE,
     retainer_lookup_extension_key: RUNTIME_ROLE,
     retainer_bootstrap_oauth_reference: null,
@@ -341,6 +342,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_token_access: RUNTIME_ROLE,
     retainer_cli_access: RUNTIME_ROLE,
     retainer_cli_elevation: RUNTIME_ROLE,
+    retainer_cli_elevation_deadline: RUNTIME_ROLE,
     retainer_token_keys: RUNTIME_ROLE,
     retainer_token_workspaces: RUNTIME_ROLE,
     retainer_workspaces_due: RUNTIME_ROLE,

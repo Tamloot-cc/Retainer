@@ -44,6 +44,7 @@ export type EnrollmentRow = {
   misses: number;
   started_by: Actor;
   starter_user_id: string | null;
+  reviewed_start_version_id: string | null;
   created_at: Date;
   outcome: string | null;
   code: string | null;

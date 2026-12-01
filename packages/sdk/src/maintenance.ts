@@ -30,7 +30,7 @@ export function waitForRetry(ms: number, signal?: AbortSignal | null): Promise<v
 }
 
 const POST_READ =
-  /^\/v1\/(search|feed\/query|events\/query|calendar\/query|records\/delete-impact|objects\/[^/]+\/(query|aggregate))$/;
+  /^\/v1\/(search|feed\/query|events\/query|calendar\/query|record-actions|records\/delete-impact|objects\/[^/]+\/(query|aggregate))$/;
 
 export function isMaintenanceRead(method: string, path: string): boolean {
   return method === 'GET' || method === 'HEAD' || (method === 'POST' && POST_READ.test(path));

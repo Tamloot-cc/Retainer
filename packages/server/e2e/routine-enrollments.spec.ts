@@ -80,25 +80,40 @@ test('starts from the reviewed card, answers in Review, and stops from the routi
   expect(
     (await retainer.request(`/routines/${routineId}/enrollments`, undefined, key)).enrollments,
   ).toEqual([]);
+  const direct = await retainer.request(
+    '/routine-actions',
+    {
+      kind: 'enrollment',
+      routineId,
+      recordIds: [record.id],
+      input,
+    },
+    retainer.keys.agent,
+  );
+  const reviewTab = await page.context().newPage();
+  await reviewTab.goto(`${retainer.url}${direct.previewPath}`);
+  await expect(reviewTab.getByRole('heading', { name: 'Review routine action' })).toBeVisible();
+  await expect(reviewTab.getByText('Confirm the next review')).toBeVisible();
+  await expect(reviewTab.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  expect(
+    (await retainer.request(`/routines/${routineId}/enrollments`, undefined, key)).enrollments,
+  ).toEqual([]);
+  expect(await retainer.runRoutines()).toEqual({ executed: 0 });
+  await reviewTab.close();
   const started = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
-      response.url().endsWith(`/routines/${routineId}/enrollments`),
+      /\/v1\/routine-actions\/[^/]+\/confirm$/.test(response.url()),
   );
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   const response = await started;
   expect(response.status()).toBe(202);
-  expect(response.request().postDataJSON()).toEqual({
-    recordIds: [record.id],
-    input,
-    expectedVersionId: versionId,
-  });
-  expect(response.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(response.request().postDataJSON()).toEqual({});
   expect(await retainer.runRoutines()).toEqual({ executed: 1 });
-  await expect(page.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open enrollments', exact: true })).toBeVisible();
   const reopened = await page.context().newPage();
   await reopened.goto(page.url());
-  await expect(reopened.getByRole('link', { name: 'Open', exact: true })).toBeVisible();
+  await expect(reopened.getByRole('link', { name: 'Open enrollments', exact: true })).toBeVisible();
   await expect(reopened.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
   await reopened.close();
 
@@ -177,6 +192,8 @@ test('offers preparation again when the Start card is more than 24 hours old', a
   // Advance only the browser's clock, as when a saved chat is opened the next day.
   await page.clock.setFixedTime(new Date(Date.now() + 25 * 3_600_000));
   await page.reload();
-  await expect(page.getByText('Ask the agent to prepare the start again.')).toBeVisible();
+  await expect(
+    page.getByText('This action expired. Prepare a new action to continue.'),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
 });

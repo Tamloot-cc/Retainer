@@ -2,19 +2,22 @@ import { randomUUID } from 'node:crypto';
 import { executeRoutine } from '@retainer/runner/routine';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config.js';
+import { lockMemberExclusive } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { createOpsHandler } from '../../src/lambda/ops.js';
 import { RoutineExecutor, RoutineMaintenance } from '../../src/worker/routines.js';
+import { endLostMemberships } from '../../src/workspaces/leaving.js';
 import {
   createOrganization,
   moveWorkspace,
   setOrganizationMember,
+  setWorkspaceMember,
 } from '../../src/workspaces/organizations.js';
 import { AUTH_SECRET, ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { startTestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
 import { testRunTokens } from '../helpers/model.js';
 
@@ -230,6 +233,60 @@ async function setup(
 }
 
 describe('routine tool calls', () => {
+  it('serializes a reviewed member-tool run against membership removal', async () => {
+    const s = await setup('member');
+    const email = `reviewer-${randomUUID()}@example.com`;
+    const { userId, cookie } = await startAccountsApp(db).signIn({ email });
+    const organization = await createOrganization(db.owner, { name: 'Member tool review' });
+    await setOrganizationMember(db.owner, { organization: organization.id, role: 'member', email });
+    await moveWorkspace(db.owner, { workspace: s.workspace, organization: organization.id });
+    await setWorkspaceMember(db.owner, { workspace: s.workspace, email, role: 'editor' });
+    await db.owner`
+      insert into extension_connections(workspace_id,installation_id,owner,owner_id,state)
+      values(${s.workspace},${s.installationId},${db.owner.json({ type: 'user', id: userId })},${userId},'active')`;
+    const app = startTestApp(db, {
+      accountsSecret: AUTH_SECRET,
+      publicOrigin: ORIGIN,
+      extensionCatalog: s.catalog,
+      runTokens: tokens,
+      routines: { available: true },
+    });
+    const headers = {
+      cookie,
+      origin: ORIGIN,
+      'X-Retainer-Client': 'web',
+      'X-Retainer-Workspace': s.workspace,
+    };
+    const prepared = await app.request('/v1/routine-actions', {
+      headers,
+      body: { kind: 'run', routineId: s.routineId, recordIds: [await s.another()] },
+    });
+    expect(prepared.status).toBe(200);
+
+    const membership = { workspaceId: s.workspace, userId };
+    const removal = await holdLock(
+      db,
+      (tx) => lockMemberExclusive(tx, s.workspace, userId),
+      async (tx) => {
+        await tx`delete from workspace_members where workspace_id=${s.workspace} and user_id=${userId}`;
+        await endLostMemberships(tx, [membership]);
+      },
+    );
+    const confirmation = app.request(`/v1/routine-actions/${prepared.body.actionId}/confirm`, {
+      headers,
+      body: {},
+    });
+    try {
+      await lockWaiters(db, 1);
+    } finally {
+      await removal.release();
+    }
+    expect((await confirmation).status).toBe(403);
+    expect(
+      await db.owner`select id from routine_runs where routine_id=${s.routineId} and mode='run'`,
+    ).toHaveLength(0);
+  });
+
   it('tests a manual member tool with the initiating admin’s own connection', async () => {
     const s = await setup('member');
     const email = `admin-${randomUUID()}@example.com`;

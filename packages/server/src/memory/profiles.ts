@@ -1,8 +1,8 @@
 import { type Actor, type FactPlace, isProfileAlias, type ProfileAlias } from '@retainer/shared';
-import type { CallerPerson } from '../caller.js';
+import type { Caller, CallerPerson } from '../caller.js';
 import { isUuid } from '../db/ids.js';
 import { lockMemberShared, lockProfileCreation, type Tx } from '../db/tx.js';
-import { AppError, noPerson, notFound } from '../errors.js';
+import { AppError, forbidden, noPerson, notFound } from '../errors.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 /**
@@ -97,6 +97,26 @@ export async function lockPerson(
   await lockMemberShared(tx, context.workspaceId, person.id);
   await recheckPerson(tx, context.workspaceId, person);
   return person;
+}
+
+/** Authorize a browser confirmation using the credential’s current workspace access. */
+export async function recheckBrowserWrite(tx: Tx, caller: Caller) {
+  const check = caller.person?.check;
+  if (caller.userId && check?.kind === 'session') {
+    await lockMemberShared(tx, caller.workspaceId, caller.userId);
+    const [current] = await tx<{ role: string | null }[]>`
+      select role from retainer_session_access(${check.token}, ${caller.workspaceId})`;
+    if (current?.role === 'editor' || current?.role === 'admin') return;
+  } else if (caller.apiKey && caller.actor.type === 'user') {
+    const [current] = await tx<{ workspace_id: string; scopes: string[] }[]>`
+      select workspace_id, scopes from retainer_lookup_api_key(${caller.apiKey.hash})`;
+    if (
+      current?.workspace_id === caller.workspaceId &&
+      current.scopes.some((scope) => scope === 'write' || scope === 'admin')
+    )
+      return;
+  }
+  throw forbidden('This action needs current write access');
 }
 
 async function findProfile(

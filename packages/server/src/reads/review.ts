@@ -1,11 +1,15 @@
 import type { Actor, PresentedFact, ReviewQueue, UnresolvedParticipant } from '@retainer/shared';
 import type { Fragment } from 'postgres';
+import type { Caller } from '../caller.js';
+import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { currentFact } from '../memory/events.js';
 import { factSources } from '../memory/facts.js';
-import { factPlace } from '../memory/profiles.js';
+import { factPlace, resolveTarget } from '../memory/profiles.js';
+import { findLiveRecord } from '../records/read.js';
 import { references } from '../records/references.js';
+import { withRead } from '../records/service.js';
 import { type CompiledSchema, eventText } from '../schema/compiled.js';
 import { assertions } from './records.js';
 
@@ -131,6 +135,34 @@ export async function reviewPage(
     },
   };
 }
+export function currentFactsPage(
+  sql: Sql,
+  caller: Caller,
+  id: string,
+  limit: number,
+  cursor?: string,
+) {
+  return withRead(sql, caller, async (tx, schema) => {
+    const target = await resolveTarget(
+      tx,
+      { workspaceId: caller.workspaceId, schema, person: caller.person },
+      id,
+    );
+    if (target.kind === 'profile') {
+      const { alias, id } = target.profile;
+      const page = id
+        ? await factsPage(tx, schema, tx`f.record_id = ${id}`, limit, cursor)
+        : { facts: [], nextCursor: null };
+      return { profile: alias, ...page };
+    }
+    const record = await findLiveRecord(tx, caller.workspaceId, schema, target.id);
+    return {
+      record: record.id,
+      ...(await factsPage(tx, schema, tx`f.record_id = ${record.id}`, limit, cursor)),
+    };
+  });
+}
+
 export async function factsPage(
   tx: Tx,
   schema: CompiledSchema,

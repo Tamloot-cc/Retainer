@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { upcomingEntries } from '../calendars/attachments.js';
 import type { Caller } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
+import { recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import type { WorkspaceSettings } from '../db/schema.js';
 import { inWorkspace, lockSchemaExclusive, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -56,6 +57,7 @@ import {
   MAX_MERGE_HOPS,
   markDeleted,
   objectOf,
+  type ReviewedDeletion,
   resolveRecordId,
   softDeleteRecord,
   UniqueConflictError,
@@ -129,7 +131,7 @@ export async function withWrite<T>(
           const routine = enrollmentRun ? effect : undefined;
           if (routine)
             await admitRoutine(tx, caller.workspaceId, routine, { write: true, lock: false });
-          else await admitCaller(tx, caller, true);
+          else await admitCaller(tx, caller, !caller.agent?.cli);
           const schema = await getSchema(tx, caller.workspaceId);
           const [workspace] = await tx<{ settings: WorkspaceSettings }[]>`
             select settings from workspaces where id = ${caller.workspaceId}`;
@@ -147,6 +149,12 @@ export async function withWrite<T>(
             changes,
           });
           if (routine) await admitRoutine(tx, caller.workspaceId, routine, { write: true });
+          // Check after CRM locks and before commit so a downgrade or expiry
+          // while a data write waits rolls back the entire transaction.
+          if (caller.actor.type === 'agent' && (caller.cli || caller.agent?.cli)) {
+            if (caller.agent?.cli) await admitCaller(tx, caller);
+            await recheckCliDataWrite(tx, caller.workspaceId, caller.cli ?? caller.agent?.cli);
+          }
           return result;
         },
         person?.id,
@@ -550,17 +558,24 @@ export async function patchRecord(
 }
 
 /** Records outside `roots` that deleting them would take along, counted by object. */
-async function cascadeCounts(
+async function cascadeCounts(tx: Tx, schema: CompiledSchema, roots: string[]) {
+  const cascades = await cascadeSet(tx, schema, roots);
+  return deletionCounts(
+    tx,
+    schema,
+    [...cascades].filter((id) => !roots.includes(id)),
+  );
+}
+
+export async function deletionCounts(
   tx: Tx,
   schema: CompiledSchema,
-  roots: string[],
+  ids: string[],
 ): Promise<DeleteImpact['records']> {
-  const ids = await cascadeSet(tx, schema, roots);
-  for (const id of roots) ids.delete(id);
-  const rows = ids.size
+  const rows = ids.length
     ? await tx<{ object_type_id: string; count: number }[]>`
         select object_type_id, count(*)::int as count from records
-        where id = any(${[...ids]}::uuid[]) group by object_type_id`
+        where id = any(${ids}::uuid[]) group by object_type_id`
     : [];
   return rows
     .map((r) => ({
@@ -645,22 +660,32 @@ export async function deleteRecord(
   id: string,
   bindings?: BindingWriteStamp,
 ): Promise<DeleteRecordResult> {
-  return withWrite(sql, caller, async (tx, context) => {
-    if (context.installation) {
-      const record = await lockRecord(tx, caller.workspaceId, id);
-      await requireStandaloneBinding(tx, context, objectOf(context.schema, record), [], bindings);
-    }
-    const deletedRecordIds = await softDeleteRecord(tx, context, id);
-    const events = await eventsAmong(tx, context.schema, deletedRecordIds);
-    // Deleting an event retracts what cites it, and says how much (6.4).
-    const retraction = events.length > 0 ? await retractEventClaims(tx, context, events) : {};
-    return {
-      id: await resolveRecordId(tx, caller.workspaceId, id),
-      deleted: true,
-      deletedRecordIds,
-      ...retraction,
-    };
-  });
+  return withWrite(sql, caller, (tx, context) =>
+    deleteRecordInTransaction(tx, context, id, bindings),
+  );
+}
+
+export async function deleteRecordInTransaction(
+  tx: Tx,
+  context: WriteContext,
+  id: string,
+  bindings?: BindingWriteStamp,
+  reviewed?: ReviewedDeletion,
+): Promise<DeleteRecordResult> {
+  if (context.installation) {
+    const record = await lockRecord(tx, context.workspaceId, id);
+    await requireStandaloneBinding(tx, context, objectOf(context.schema, record), [], bindings);
+  }
+  const deletedRecordIds = await softDeleteRecord(tx, context, id, reviewed);
+  const events = await eventsAmong(tx, context.schema, deletedRecordIds);
+  // Deleting an event retracts what cites it, and says how much (6.4).
+  const retraction = events.length > 0 ? await retractEventClaims(tx, context, events) : {};
+  return {
+    id: await resolveRecordId(tx, context.workspaceId, id),
+    deleted: true,
+    deletedRecordIds,
+    ...retraction,
+  };
 }
 
 /** The event records among `ids`. */
