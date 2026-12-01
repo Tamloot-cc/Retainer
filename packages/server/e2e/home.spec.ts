@@ -250,17 +250,25 @@ test('Extensions and record glyphs animate from their row including in the colla
   await expect.poll(() => dealGlyph.innerHTML(), { intervals: [16] }).not.toBe(dealFrame);
 
   await page.keyboard.press('Escape');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.getByRole('button', { name: /^Account:/ }).click();
+  const account = page.getByRole('button', { name: /^Account:/ });
+  await account.click();
   const signOut = page.getByRole('menuitem', { name: 'Sign out' });
   const signOutGlyph = signOut.locator('[data-useanimations] svg');
   await expect(signOutGlyph).toBeVisible();
   const signOutFrame = await signOutGlyph.innerHTML();
   await signOut.hover();
+  await expect.poll(() => signOutGlyph.innerHTML(), { intervals: [16] }).not.toBe(signOutFrame);
+
+  await page.keyboard.press('Escape');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await account.click();
+  await expect(signOutGlyph).toBeVisible();
+  const reducedSignOutFrame = await signOutGlyph.innerHTML();
+  await signOut.hover();
   await page.evaluate(
     'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
   );
-  expect(await signOutGlyph.innerHTML()).toBe(signOutFrame);
+  expect(await signOutGlyph.innerHTML()).toBe(reducedSignOutFrame);
 });
 
 test('pins a record type to the sidebar and restores it after reload', async ({
