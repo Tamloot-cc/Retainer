@@ -153,7 +153,7 @@ describe('operator runtime configuration and dedicated key-mode control', () => 
     const manifest = enrichmentManifest({
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
-      serverRange: '>=0.1.0 <0.2.0',
+      serverRange: '>=0.1.0 <0.3.0',
     });
     const entries = [{ manifest, actorCeiling: 'agent' as const, runtimeEnabled: true }];
     const release = new ExtensionCatalog(entries).list()[0];
@@ -333,7 +333,7 @@ describe('operator runtime configuration and dedicated key-mode control', () => 
       packageDigest: 'a'.repeat(64),
       handlerDigest: 'b'.repeat(64),
       verifierDigest: 'b'.repeat(64),
-      serverRange: '>=0.1.0 <0.2.0',
+      serverRange: '>=0.1.0 <0.3.0',
     });
     const releases = [
       { manifest: hosted, actorCeiling: 'integration' as const, runtimeEnabled: true },

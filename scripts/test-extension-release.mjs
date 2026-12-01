@@ -52,11 +52,14 @@ test('accepts clean detached main commits and never reuses a published version a
   }
 });
 
-test('requires reviewed server compatibility and does not silently claim support after a version bump', () => {
-  assert.equal(extensionServerRange('0.1.0'), '>=0.1.0 <0.2.0');
-  // A server patch inside the reviewed range needs no new release.
-  assert.equal(extensionServerRange('0.1.7'), '>=0.1.0 <0.2.0');
-  assert.throws(() => extensionServerRange('0.2.0'), /compatibility must be reviewed/);
+test('produces bridge releases for both reviewed server lines and rejects the next line', () => {
+  const bridge = '>=0.1.0 <0.3.0';
+  assert.equal(extensionServerRange('0.1.1'), bridge);
+  assert.equal(extensionServerRange('0.2.0'), bridge);
+  // A server patch inside either reviewed line needs no new extension release.
+  assert.equal(extensionServerRange('0.1.7'), bridge);
+  assert.equal(extensionServerRange('0.2.1'), bridge);
+  assert.throws(() => extensionServerRange('0.3.0'), /compatibility must be reviewed/);
   assert.throws(() => extensionServerRange('0.1.0', '>=0.1.0'), /upper bound/);
 });
 

@@ -1,6 +1,6 @@
 {
   "name": "@retainer/cli",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Retainer's browser-authenticated administration CLI.",
   "license": "MIT",
   "repository": {

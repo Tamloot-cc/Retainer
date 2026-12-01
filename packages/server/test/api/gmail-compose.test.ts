@@ -31,7 +31,7 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
   const manifest = gmailManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '>=0.1.0 <0.2.0',
+    serverRange: '>=0.1.0 <0.3.0',
   });
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },

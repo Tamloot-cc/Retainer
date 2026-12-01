@@ -4,7 +4,11 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
-## 0.1.2
+## 0.2.0
+
+Before upgrading a self-hosted server, move every installed extension and
+outstanding cleanup to a reviewed release that supports both server lines.
+See [extension compatibility](https://github.com/Tamloot-cc/Retainer/blob/main/docs/specs/extensions.md#13-repository-layout-and-deployment).
 
 ### Added
 
