@@ -226,6 +226,103 @@ async function setup() {
   };
 }
 
+it('serializes browser confirmations across key actors and replays the reviewed enrollment batch', async () => {
+  const s = await setup();
+  const { routineId, versionId } = await s.activate();
+  const alice = await s.record('Alice');
+  const bob = await s.record('Bob');
+  const prepare = (recordIds: string[]) =>
+    s.app.request('/v1/routine-actions', {
+      key: s.keys.agent,
+      body: { kind: 'enrollment', routineId, recordIds, input: { goal: 'Check progress' } },
+    });
+  const prepared = await prepare([alice, bob]);
+  expect(prepared.status, JSON.stringify(prepared.body)).toBe(200);
+  expect(prepared.body).toMatchObject({ versionId, input: { goal: 'Check progress' } });
+  const path = `/v1/routine-actions/${prepared.body.actionId}`;
+  expect(prepared.body.previewPath).toBe(
+    `/app/routine-actions/${s.workspace}/${prepared.body.actionId}`,
+  );
+  const browser = async (key: string) => {
+    const login = await s.app.request('/auth/session', {
+      headers: { 'X-Retainer-Client': 'web' },
+      body: { key },
+    });
+    expect(login.status).toBe(200);
+    return {
+      'X-Retainer-Client': 'web',
+      cookie: login.headers.get('set-cookie')?.split(';')[0] ?? '',
+    };
+  };
+  const [admin, other, agent] = await Promise.all([
+    browser(s.keys.admin),
+    browser(s.keys.other),
+    browser(s.keys.agent),
+  ]);
+  const confirm = (headers: Record<string, string>) =>
+    s.app.request(`${path}/confirm`, { headers, body: {} });
+  expect((await s.app.request(path, { key: s.keys.admin })).status).toBe(404);
+  expect((await s.app.request(path, { headers: agent })).status).toBe(404);
+  expect((await s.app.request(path, { headers: admin })).body).toMatchObject({ status: 'pending' });
+  expect(
+    (await s.app.request(`/v1/routines/${routineId}/enrollments`, { key: s.keys.admin })).body,
+  ).toEqual({ enrollments: [] });
+  expect(
+    (await s.app.request(`${path}/confirm`, { headers: admin, body: { recordIds: [alice] } }))
+      .status,
+  ).toBe(400);
+  const [result, replay] = await Promise.all([confirm(admin), confirm(other)]);
+  expect(result.status, JSON.stringify(result.body)).toBe(202);
+  expect(replay).toMatchObject({ status: 202, body: result.body });
+  const ids = result.body.enrollments as string[];
+  expect(ids).toHaveLength(2);
+  const started =
+    await db.owner`select record_id,version_id,initiated_by from routine_runs where enrollment_id=any(${ids}::uuid[]) order by record_id`;
+  expect(started.map((row) => row.record_id)).toEqual([alice, bob].sort());
+  expect(
+    started.every((row) => row.version_id === versionId && row.initiated_by.type === 'user'),
+  ).toBe(true);
+  await db.owner`update routine_actions set expires_at=now()-interval '1 minute' where id=${prepared.body.actionId}`;
+  expect((await confirm(other)).body).toEqual(result.body);
+
+  const deleted = await s.record('Removed after preparation');
+  const stale = await prepare([deleted]);
+  expect(stale.status).toBe(200);
+  await s.app.request(`/v1/records/${deleted}`, { method: 'DELETE', key: s.keys.admin });
+  const rejected = await s.app.request(`/v1/routine-actions/${stale.body.actionId}/confirm`, {
+    headers: admin,
+    body: {},
+  });
+  expect(rejected.body).toMatchObject({ error: { code: 'record_ineligible' } });
+
+  const merged = await s.post(`/v1/records/${alice}/merge`, { recordId: bob });
+  expect(merged.status).toBe(200);
+  const bobEnrollment =
+    (
+      await db.owner<{ id: string }[]>`
+    select id from routine_enrollments where id=any(${ids}::uuid[]) and record_id=${bob}`
+    )[0]?.id ?? '';
+  expect(await s.enrollment(bobEnrollment)).toMatchObject({
+    status: 'stopped',
+    code: 'reviewed_target_changed',
+  });
+  expect(await s.runs(bobEnrollment)).toMatchObject([
+    { status: 'discarded', record_id: bob, version_id: versionId },
+  ]);
+
+  const next = await s.propose({ manifest, code }, routineId);
+  expect((await s.approve(next)).status).toBe(200);
+  await s.maintenance.maintain();
+  const aliceEnrollment = ids.find((id) => id !== bobEnrollment) ?? '';
+  expect(await s.enrollment(aliceEnrollment)).toMatchObject({
+    status: 'stopped',
+    code: 'reviewed_version_changed',
+  });
+  expect(await s.runs(aliceEnrollment)).toMatchObject([
+    { status: 'discarded', record_id: alice, version_id: versionId },
+  ]);
+});
+
 it('prepares without writing, validates the reviewed input, and starts an atomic idempotent batch', async () => {
   const s = await setup();
   const { routineId, versionId } = await s.activate();

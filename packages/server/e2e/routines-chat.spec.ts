@@ -635,16 +635,12 @@ test.describe('prepared routines', () => {
     ).toHaveAttribute('href', `/app/r/${company.id}`);
     expect((await retainer.request(`/routines/${routineId}`, undefined, key)).runs).toEqual([]);
     const queued = page.waitForResponse((response) =>
-      response.url().endsWith(`/routines/${routineId}/run`),
+      /\/v1\/routine-actions\/[^/]+\/confirm$/.test(response.url()),
     );
     await run.click();
     const response = await queued;
     expect(response.status()).toBe(202);
-    expect(response.request().postDataJSON()).toEqual({
-      recordIds: [company.id],
-      expectedVersionId: versionId,
-    });
-    expect(response.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.request().postDataJSON()).toEqual({});
     const runLink = page.getByRole('link', { name: 'Open run', exact: true });
     await expect(runLink).toBeVisible();
     const runHref = await runLink.getAttribute('href');

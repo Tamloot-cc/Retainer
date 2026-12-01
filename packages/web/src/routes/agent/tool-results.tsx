@@ -11,6 +11,9 @@ import { type ChatMessage, isToolPart, toolName } from './model.js';
 const BuildPreview = lazy(() =>
   import('../builds/preview.js').then((module) => ({ default: module.BuildPreview })),
 );
+const RoutineActionCard = lazy(() =>
+  import('../routines/action-review.js').then((module) => ({ default: module.RoutineActionCard })),
+);
 const ManualRunCard = lazy(() =>
   import('../routines/manual-run-card.js').then((module) => ({ default: module.ManualRunCard })),
 );
@@ -30,8 +33,8 @@ type BuildResult = {
 
 export type ToolCard =
   | BuildResult
-  | { type: 'run'; action: PreparedRoutineRun }
-  | { type: 'enrollment'; action: PreparedEnrollment };
+  | { type: 'run'; action: PreparedRoutineRun; stored?: boolean }
+  | { type: 'enrollment'; action: PreparedEnrollment; stored?: boolean };
 
 function reviewedRun(output: unknown): output is PreparedRoutineRun {
   const action = output as Partial<PreparedRoutineRun> | undefined;
@@ -82,10 +85,16 @@ export function toolCards(message: ChatMessage): ToolCard[] {
   return message.parts.flatMap((part): ToolCard[] => {
     if (!isToolPart(part) || part.state !== 'output-available') return [];
     const name = toolName(part);
+    const stored =
+      typeof (part.output as { previewPath?: unknown } | null)?.previewPath === 'string';
     if (name === 'prepare_routine_run')
-      return reviewedRun(part.output) ? [{ type: 'run', action: part.output }] : [];
+      return reviewedRun(part.output)
+        ? [{ type: 'run', action: part.output, ...(stored ? { stored } : {}) }]
+        : [];
     if (name === 'prepare_enrollment')
-      return reviewedEnrollment(part.output) ? [{ type: 'enrollment', action: part.output }] : [];
+      return reviewedEnrollment(part.output)
+        ? [{ type: 'enrollment', action: part.output, ...(stored ? { stored } : {}) }]
+        : [];
     if (name !== 'prepare_build') return [];
     const output = part.output as (Partial<BuildResult> & { ok?: boolean }) | null | undefined;
     if (
@@ -130,7 +139,9 @@ export function ToolResultCards({
           chatId={chatId}
           historical={latest[card.feature] !== card.draftId}
         />
-      ) : answering ? null : card.type === 'enrollment' ? (
+      ) : answering ? null : card.stored ? (
+        <RoutineActionCard actionId={card.action.actionId} />
+      ) : card.type === 'enrollment' ? (
         <EnrollmentStartCard action={card.action} />
       ) : (
         <ManualRunCard action={card.action} />

@@ -44,6 +44,19 @@ describe('rendering the agent stream', () => {
     );
   });
 
+  it('prints an unabridged build review link from the tool output', () => {
+    const state = renderState(false);
+    state.toolNames.set('build', 'prepare_build');
+    const url = 'https://retainer.example/app/builds/workspace-id/long-draft-id';
+    expect(
+      renderChunk(state, {
+        type: 'tool-output-available',
+        toolCallId: 'build',
+        output: { ok: true, draftId: 'long-draft-id', previewUrl: url },
+      }),
+    ).toBe(`Draft long-draft-id\nPreview in Retainer: ${url}\n`);
+  });
+
   it('says in plain words how a cut turn ended', () => {
     const state = renderState(false);
     expect(

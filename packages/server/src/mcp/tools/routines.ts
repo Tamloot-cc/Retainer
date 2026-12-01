@@ -1,6 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { enrollmentStartSchema } from '@retainer/shared';
 import { z } from 'zod';
+import {
+  prepareEnrollmentSchema,
+  prepareRunSchema,
+  type RoutineActions,
+} from '../../builds/routine-actions.js';
+import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
 import {
   checkAnswer,
@@ -39,7 +44,7 @@ export function registerRoutineTools(
   server: McpServer,
   routines: Routines,
   caller: Caller,
-  showRunAction = false,
+  preparation?: { actions: RoutineActions; surface: BuildSurface },
 ) {
   server.registerTool(
     'get_routine_capabilities',
@@ -144,16 +149,13 @@ export function registerRoutineTools(
     ({ id }) => run(caller, 'read', () => routines.get(caller, id)),
   );
   server.registerTool(
-    'prepare_enrollment',
+    'get_routine_run',
     {
-      description: showRunAction
-        ? 'Prepare an enrollment start on 1–20 exact records with the reviewed input. Queues nothing. The web chat shows a Start card with the approved version and limits.'
-        : 'Check an enrollment start on 1–20 exact records with the proposed input. Queues nothing. Direct the person to a new Retainer web chat to prepare and press Start.',
-      inputSchema: enrollmentStartSchema.extend({ routineId: z.uuid() }),
+      description: 'Read one routine run with its status and recorded result.',
+      inputSchema: z.strictObject({ routineId: z.uuid(), runId: z.uuid() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ routineId, ...input }) =>
-      run(caller, 'read', () => routines.enrollments.prepare(caller, routineId, input)),
+    ({ routineId, runId }) => run(caller, 'read', () => routines.getRun(caller, routineId, runId)),
   );
   server.registerTool(
     'list_enrollments',
@@ -177,19 +179,31 @@ export function registerRoutineTools(
     },
     ({ id }) => run(caller, 'read', () => routines.enrollments.get(caller, id)),
   );
-  if (showRunAction)
+  if (preparation) {
+    const { actions, surface } = preparation;
+    server.registerTool(
+      'prepare_enrollment',
+      {
+        description:
+          'Prepare a browser review link for an approved enrollment on 1–20 exact records with checked input. Share the link so the person can review and press Start. Queues nothing.',
+        inputSchema: prepareEnrollmentSchema,
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      (input) =>
+        run(caller, 'read', () =>
+          actions.prepare(caller, surface, { kind: 'enrollment', ...input }),
+        ),
+    );
     server.registerTool(
       'prepare_routine_run',
       {
         description:
-          'Review an existing approved active manual routine and 1–50 exact target records. Find the routine and records first; ask if ambiguous. This queues nothing. Retainer web chat shows a Run routine button. In MCP, direct the person to the routine button on the record.',
-        inputSchema: z.strictObject({
-          routineId: z.uuid(),
-          recordIds: z.array(z.uuid()).min(1).max(50),
-        }),
-        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+          'Prepare a browser review link for an active approved manual routine on 1–50 exact records. Find the routine and records first. Queues nothing. Share the link so the person can review and press Run routine.',
+        inputSchema: prepareRunSchema,
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       },
-      ({ routineId, recordIds }) =>
-        run(caller, 'read', () => routines.prepareRun(caller, routineId, recordIds)),
+      (input) =>
+        run(caller, 'read', () => actions.prepare(caller, surface, { kind: 'run', ...input })),
     );
+  }
 }

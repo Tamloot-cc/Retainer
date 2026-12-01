@@ -7,6 +7,7 @@ import { admitCliRoutes } from '../auth/cli-routes.js';
 import { authenticate } from '../auth/middleware.js';
 import { cliOAuthSettings, installationOAuthSettings, oauthSettings } from '../auth/oauth-token.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
+import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
 import { publicOriginSchema } from '../config.js';
 import type { Sql } from '../db/client.js';
@@ -46,8 +47,10 @@ import { extensionRoutes } from './routes/extensions.js';
 import { featureActivityRoutes } from './routes/feature-activity.js';
 import { fileRoutes } from './routes/files.js';
 import { memoryRoutes } from './routes/memory.js';
+import { recordActionRoutes } from './routes/record-actions.js';
 import { recordRoutes } from './routes/records.js';
 import { retrievalRoutes } from './routes/retrieval.js';
+import { routineActionRoutes } from './routes/routine-actions.js';
 import { routineRoutes, routineRuntimeRoutes } from './routes/routines.js';
 import { schemaRoutes } from './routes/schema.js';
 import { templateRoutes } from './routes/templates.js';
@@ -180,6 +183,7 @@ export function createApp(deps: AppDeps) {
   // included where routines are enabled (routines-in-chat spec §3.1).
   const routines = routinesAvailable ? new Routines(deps.sql, routineConfig) : undefined;
   const toolOptions: InProcessMcpOptions = {
+    publicOrigin,
     extensionCatalog: deps.extensionCatalog,
     extensionActivation: deps.extensionActivation,
     fileStorage: deps.fileStorage,
@@ -256,6 +260,7 @@ export function createApp(deps: AppDeps) {
   schemaRoutes(v1, deps.sql);
   templateRoutes(v1, deps.sql);
   recordRoutes(v1, deps.sql);
+  recordActionRoutes(v1, deps.sql, publicOrigin);
   memoryRoutes(v1, deps.sql);
   commentRoutes(v1, deps.sql);
   retrievalRoutes(v1, deps.sql);
@@ -280,6 +285,10 @@ export function createApp(deps: AppDeps) {
   webhookRuntime(v1, deps.webhooks);
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
   if (routines && deps.runTokens) {
+    routineActionRoutes(
+      v1,
+      new RoutineActions(deps.sql, routines, !!deps.accountsSecret, publicOrigin),
+    );
     routineRoutes(v1, routines, agent);
     routineRuntimeRoutes(
       v1,

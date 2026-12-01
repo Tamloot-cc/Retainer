@@ -1,15 +1,17 @@
 #!/usr/bin/env node
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
+import { text } from 'node:stream/consumers';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import {
   type CliAccount,
   type CliOrganization,
   type CliWorkspace,
+  type PrepareBuildInput,
   RetainerAccountClient,
   RetainerApiError,
 } from '@retainer/sdk';
-import { pinnedMcpAddress } from '@retainer/shared';
+import { enrollmentInputSchema, pinnedMcpAddress } from '@retainer/shared';
 import { interactiveChat, sendMessage, startFailure } from './agent-chat.js';
 import { commandGroups } from './commands.js';
 import {
@@ -40,8 +42,37 @@ const noArguments = new Set([
   'schema-changes',
   'extensions',
   'routines',
+  'build prepare',
+  'enrollment list',
+  'schema',
+  'dashboards',
+  'events query',
+  'event log',
+  'records delete-impact',
+  'routine capabilities',
+  'routine validate',
+  'routine preview',
+  'routine propose',
 ]);
-const twoArguments = new Set(['role', 'routine approve', 'routine reject']);
+const twoArguments = new Set([
+  'role',
+  'routine approve',
+  'routine reject',
+  'routine run-show',
+  'record merge',
+]);
+const fileCommands = new Set([
+  'build prepare',
+  'record create',
+  'record update',
+  'record upsert',
+  'event log',
+  'event link',
+  'memory remember',
+  'routine validate',
+  'routine preview',
+  'routine propose',
+]);
 
 function validateArguments(command: string, args: string[], options: Options) {
   const expected = noArguments.has(command) ? 0 : twoArguments.has(command) ? 2 : 1;
@@ -51,6 +82,26 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (command === 'role' && !!options.org === !!options.workspace?.length)
     throw new Usage('Choose either --org or --workspace for a role change.');
   if (command === 'duplicates merge') required(options.keep, '--keep');
+  if (fileCommands.has(command)) required(options.file, '--file <path|->');
+  if (command === 'records delete-impact' && !options.record?.length)
+    throw new Usage('Give at least one --record <id>.');
+  if (
+    command === 'enrollment list' &&
+    Number(!!options.routine) + (options.record?.length ?? 0) !== 1
+  )
+    throw new Usage('Give one --routine or --record.');
+  if (options.execute && command !== 'routine run' && command !== 'enrollment start')
+    throw new Usage('--execute applies to routine run and enrollment start.');
+  if (command === 'routine run' || command === 'enrollment start') {
+    if (!options.record?.length) throw new Usage('Give at least one --record <id>.');
+    if (command === 'enrollment start') required(options.file, '--file <path|->');
+    if (options.execute) {
+      required(options['expected-version'], '--expected-version <id>');
+      required(options['idempotency-key'], '--idempotency-key <key>');
+    } else if (options['expected-version'] || options['idempotency-key']) {
+      throw new Usage('Version and idempotency options require --execute.');
+    }
+  }
   if (command === 'key create' && !['read', 'write', 'schema'].includes(options.access ?? ''))
     throw new Usage('Choose --access read, write or schema.');
 }
@@ -75,6 +126,14 @@ function parse(argv: string[]) {
       access: { type: 'string' },
       keep: { type: 'string' },
       message: { type: 'string' },
+      file: { type: 'string' },
+      record: { type: 'string', multiple: true },
+      routine: { type: 'string' },
+      execute: { type: 'boolean' },
+      after: { type: 'string' },
+      cursor: { type: 'string' },
+      'expected-version': { type: 'string' },
+      'idempotency-key': { type: 'string' },
     },
   });
 }
@@ -89,6 +148,15 @@ function required(value: string | undefined, name: string) {
 }
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+async function jsonInput(path: string): Promise<unknown> {
+  const source = path === '-' ? await text(process.stdin) : await readFile(path, 'utf8');
+  try {
+    return JSON.parse(source);
+  } catch {
+    throw new Usage('Provide valid JSON in the input file or stdin.');
+  }
+}
 
 class CommandContext {
   private identity?: Promise<CliAccount>;
@@ -461,10 +529,74 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
   );
   const api = await ctx.client(workspace);
   const wrap = (value: unknown) => done({ workspace, result: value });
+  const readInput = async <Input>(fallback?: Input): Promise<Input> => {
+    if (!options.file && fallback !== undefined) return fallback;
+    return (await jsonInput(required(options.file, '--file <path|->'))) as Input;
+  };
   const extensionPath = (suffix: string) =>
     ctx.workspacePage(workspace, `extensions/${encodeURIComponent(first())}${suffix}`);
   const routinePath = () => ctx.workspacePage(workspace, `routines/${encodeURIComponent(first())}`);
   switch (command) {
+    case 'schema':
+      return wrap(await api.schema());
+    case 'search':
+      return wrap(await api.search({ query: first() }));
+    case 'records query':
+      return wrap(await api.queryRecords(first(), await readInput({})));
+    case 'records aggregate':
+      return wrap(await api.aggregate(first(), await readInput({})));
+    case 'record show':
+      return wrap(await api.record(first()));
+    case 'record context':
+      return wrap(await api.context(first()));
+    case 'record timeline':
+      return wrap(await api.timeline(first(), options.cursor ? { cursor: options.cursor } : {}));
+    case 'record create':
+      return wrap(await api.createRecord(first(), await readInput(), options['idempotency-key']));
+    case 'record upsert':
+      return wrap(await api.upsertRecord(first(), await readInput()));
+    case 'record update':
+      return wrap(await api.patchRecord(first(), await readInput()));
+    case 'record delete':
+      return done(await api.previewRecordAction({ kind: 'delete', recordId: first() }));
+    case 'record merge':
+      return done(
+        await api.previewRecordAction({
+          kind: 'merge',
+          recordId: first(),
+          mergedId: required(args[1], '<merge-id>'),
+        }),
+      );
+    case 'records delete-impact':
+      return wrap(await api.bulkDeleteImpact(options.record ?? []));
+    case 'events query':
+      return wrap(await api.queryEvents(await readInput({})));
+    case 'event show':
+      return wrap(await api.event(first()));
+    case 'event content':
+      return wrap(await api.eventContent(first(), options.after));
+    case 'event log':
+      return wrap(await api.logEvent(await readInput()));
+    case 'event link':
+      return wrap(await api.addEventLinks(first(), await readInput()));
+    case 'memory list':
+      return wrap(await api.facts(first(), options.cursor ? { cursor: options.cursor } : {}));
+    case 'memory remember':
+      return wrap(await api.remember(first(), await readInput(), options['idempotency-key']));
+    case 'views':
+      return wrap(await api.views(first()));
+    case 'view show':
+      return wrap(await api.view(first()));
+    case 'dashboards':
+      return wrap(await api.dashboards());
+    case 'dashboard show':
+      return wrap(await api.dashboard(first()));
+    case 'build prepare': {
+      const result = await api.prepareBuild(await readInput<PrepareBuildInput>());
+      return result.ok ? done(result) : { data: result, exit: 1 };
+    }
+    case 'build status':
+      return done({ draftId: first(), ...(await api.buildStatus(first())) });
     case 'use':
       first();
       await locked(server, () =>
@@ -587,6 +719,60 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return waiting({ url: extensionPath('/upgrade') });
     case 'routines':
       return wrap(await api.routines());
+    case 'routine capabilities':
+      return wrap(await api.routineCapabilities());
+    case 'routine validate':
+      return wrap(await api.validateRoutine(await readInput(), 0));
+    case 'routine check-status':
+      return wrap(await api.routineJob(first()));
+    case 'routine preview':
+      return wrap(await api.previewRoutine(await readInput()));
+    case 'routine preview-status':
+      return wrap(await api.routinePreview(first()));
+    case 'routine propose':
+      return wrap(await api.proposeRoutine(await readInput()));
+    case 'routine show':
+      return wrap(await api.routine(first()));
+    case 'routine run-show':
+      return wrap(await api.routineRun(first(), required(args[1], '<run>')));
+    case 'routine run':
+    case 'enrollment start': {
+      const recordIds = options.record ?? [];
+      const reviewed = options.execute
+        ? {
+            expectedVersionId: required(options['expected-version'], '--expected-version <id>'),
+            actionId: required(options['idempotency-key'], '--idempotency-key <key>'),
+          }
+        : undefined;
+      if (command === 'routine run') {
+        return reviewed
+          ? wrap(await api.runRoutine(first(), recordIds, reviewed))
+          : done(await api.prepareRoutineRun(first(), recordIds));
+      }
+      const parsed = enrollmentInputSchema.safeParse(
+        await jsonInput(required(options.file, '--file <path|->')),
+      );
+      if (!parsed.success) throw new Usage('Give enrollment input as a JSON object.');
+      return reviewed
+        ? wrap(
+            await api.startEnrollment(
+              first(),
+              { recordIds, input: parsed.data, expectedVersionId: reviewed.expectedVersionId },
+              reviewed.actionId,
+            ),
+          )
+        : done(await api.prepareEnrollment(first(), recordIds, parsed.data));
+    }
+    case 'enrollment list':
+      return wrap(
+        options.routine
+          ? await api.routineEnrollments(options.routine)
+          : await api.recordEnrollments(required(options.record?.[0], '--record <id>')),
+      );
+    case 'enrollment show':
+      return wrap(await api.enrollment(first()));
+    case 'enrollment stop':
+      return wrap(await api.stopEnrollment(first()));
     case 'routine approve': {
       const version = required(args[1], 'the version');
       return waiting({ url: `${routinePath()}?version=${encodeURIComponent(version)}` });

@@ -420,6 +420,30 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
+    path: '/record-actions/$workspaceId/$recordId/delete',
+    component: lazyRouteComponent(
+      () => import('./routes/records/action-review.js'),
+      'RecordActionReviewPage',
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/record-actions/$workspaceId/$recordId/merge/$mergedId',
+    component: lazyRouteComponent(
+      () => import('./routes/records/action-review.js'),
+      'RecordActionReviewPage',
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/routine-actions/$workspaceId/$actionId',
+    component: lazyRouteComponent(
+      () => import('./routes/routines/action-review.js'),
+      'RoutineActionReviewPage',
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
     path: '/',
     beforeLoad: ({ search }) => {
       if (
@@ -787,7 +811,8 @@ const LazyCliApproval = lazy(() =>
     default: m.CliApprovalPage,
   })),
 );
-const BUILD_REVIEW_PATH = /^\/app(\/builds\/([0-9a-f-]{36})\/[0-9a-f-]{36})\/?$/i;
+const WORKSPACE_REVIEW_PATH =
+  /^\/app(\/(?:builds|routine-actions|record-actions)\/([0-9a-f-]{36})\/[0-9a-f-]{36}(?:\/delete|\/merge\/[0-9a-f-]{36})?)\/?$/i;
 const CLI_APPROVAL_PATH = /^\/app\/cli\/approve\/([0-9a-f-]{36})$/i;
 const LazyYourAccount = lazy(() =>
   loadModule('WorkspaceAccountPage', () => import('./accounts/your-account.js')).then((m) => ({
@@ -809,11 +834,11 @@ function AccountsApp({ account }: { account: Account }) {
   if (!workspaceSlug && (path === '/app/account' || path === '/app/account/'))
     return <LazyYourAccount account={account} />;
   const reachable = allWorkspaces(account);
-  const build = BUILD_REVIEW_PATH.exec(path);
-  if (build) {
-    const destination = reachable.find(({ workspace }) => workspace.id === build[2]);
+  const review = WORKSPACE_REVIEW_PATH.exec(path);
+  if (review) {
+    const destination = reachable.find(({ workspace }) => workspace.id === review[2]);
     if (!destination) return <LazyNoAccess account={account} />;
-    window.location.replace(workspaceHref(destination.workspace.slug, build[1]));
+    window.location.replace(workspaceHref(destination.workspace.slug, review[1]));
     return null;
   }
   if (workspaceSlug) {
@@ -890,7 +915,7 @@ function App() {
           <LazySignIn
             {...(window.location.pathname.startsWith('/app/oauth/') ||
             CLI_APPROVAL_PATH.test(window.location.pathname) ||
-            BUILD_REVIEW_PATH.test(window.location.pathname)
+            WORKSPACE_REVIEW_PATH.test(window.location.pathname)
               ? { returnTo: window.location.pathname + withoutSignInError(window.location.search) }
               : {})}
           />

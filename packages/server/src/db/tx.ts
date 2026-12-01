@@ -2,13 +2,21 @@ import type { TransactionSql } from 'postgres';
 import type { Sql } from './client.js';
 
 export type Tx = TransactionSql<Record<string, never>>;
-const publications = new WeakMap<Tx, { publish?: () => Promise<void> }>();
+type CommitStage = { publish?: () => Promise<void>; validate?: () => Promise<void> };
+const publications = new WeakMap<Tx, CommitStage>();
 /** One terminal publication stage, after all workspace work and before COMMIT. No network I/O. */
 export function publishAtCommit(tx: Tx, publish: () => Promise<void>) {
   const stage = publications.get(tx);
   if (!stage) throw new Error('publication requires an inWorkspace transaction');
   if (stage.publish) throw new Error('workspace publication already registered');
   stage.publish = publish;
+}
+
+/** A lock-free check after publication, while admission and counter locks remain held. */
+export function validateAtCommit(tx: Tx, validate: () => Promise<void>) {
+  const stage = publications.get(tx);
+  if (!stage || stage.validate) throw new Error('invalid workspace commit validation');
+  stage.validate = validate;
 }
 
 /** What `sql.json` accepts. */
@@ -41,12 +49,13 @@ export async function inWorkspaceTransaction<T>(
   userId?: string,
 ): Promise<T> {
   if (publications.has(tx)) throw new Error('workspace transaction is already scoped');
-  const stage: { publish?: () => Promise<void> } = {};
+  const stage: CommitStage = {};
   publications.set(tx, stage);
   try {
     await setScope(tx, workspaceId, userId);
     const result = await fn(tx);
     await stage.publish?.();
+    await stage.validate?.();
     return result;
   } finally {
     publications.delete(tx);

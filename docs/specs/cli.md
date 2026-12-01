@@ -82,6 +82,10 @@ sudo mode (a short window of higher access after a fresh check), and cloud
 CLIs that print a link and wait for approval in the browser (`gcloud auth
 login --no-launch-browser`, device-code flows).
 
+The [workspace capabilities contract](workspace-capabilities.md) extends the
+original CLI scope in §§3, 5.2, 6.4, and 9.1. See the
+[command reference](../cli/commands.mdx) for the workspace data commands.
+
 ## 3. Who can do what
 
 Everything is capped by the person's role, as everywhere else (accounts spec
