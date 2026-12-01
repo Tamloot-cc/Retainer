@@ -1,18 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GmailProvider } from './gmail-provider.js';
+import { gmailProviderFor } from './google-emulator-test-fixture.js';
 
 const signal = new AbortController().signal;
 const id = '18a0';
 const threadId = '18b0';
 const historyId = '18446744073709551615';
 
-function providerFor(transport: typeof fetch) {
-  return new GmailProvider((path, query, signal) => {
-    const target = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`);
-    target.search = query.toString();
-    return transport(target, { signal });
-  }, signal);
-}
+const providerFor = (transport: typeof fetch) => gmailProviderFor(transport, signal);
 
 function respond(body: unknown, status = 200) {
   return vi.fn<typeof fetch>().mockImplementation(async () => Response.json(body, { status }));
