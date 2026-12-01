@@ -749,9 +749,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
           ? wrap(await api.runRoutine(first(), recordIds, reviewed))
           : done(await api.prepareRoutineRun(first(), recordIds));
       }
-      const parsed = enrollmentInputSchema.safeParse(
-        await jsonInput(required(options.file, '--file <path|->')),
-      );
+      const parsed = enrollmentInputSchema.safeParse(await readInput());
       if (!parsed.success) throw new Usage('Give enrollment input as a JSON object.');
       return reviewed
         ? wrap(

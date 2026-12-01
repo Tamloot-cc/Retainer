@@ -117,14 +117,22 @@ export class RoutineActions {
     return receipt;
   }
 
-  review(caller: Caller, id: string, browser: boolean) {
+  private reviewerScope(caller: Caller, browser: boolean) {
     if (caller.actor.type !== 'user') throw missing();
-    const reviewerScope = reviewScope(caller, this.accounts, browser, 'routine action');
-    const scope = this.accounts ? reviewerScope : 'key-link';
+    const scope = reviewScope(caller, this.accounts, browser, 'routine action');
+    return this.accounts ? scope : 'key-link';
+  }
+
+  private async recheckReviewer(tx: Tx, caller: Caller) {
+    if (this.accounts) await lockPerson(tx, caller);
+    else await requireKeyRead(tx, caller);
+  }
+
+  review(caller: Caller, id: string, browser: boolean) {
+    const scope = this.reviewerScope(caller, browser);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const action = await this.load(tx, scope, id);
-      if (this.accounts) await lockPerson(tx, caller);
-      else await requireKeyRead(tx, caller);
+      await this.recheckReviewer(tx, caller);
       return {
         ...action.preview,
         status: action.receipt ? 'confirmed' : action.expired ? 'expired' : 'pending',
@@ -140,15 +148,12 @@ export class RoutineActions {
   }
 
   async confirm(caller: Caller, id: string, browser: boolean) {
-    if (caller.actor.type !== 'user') throw missing();
-    const reviewerScope = reviewScope(caller, this.accounts, browser, 'routine action');
-    const scope = this.accounts ? reviewerScope : 'key-link';
+    const scope = this.reviewerScope(caller, browser);
     const result = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
       const action = await this.load(tx, scope, id, true);
       if (action.receipt) {
-        if (this.accounts) await lockPerson(tx, caller);
-        else await requireKeyRead(tx, caller);
+        await this.recheckReviewer(tx, caller);
         return { receipt: await this.visibleReceipt(tx, action.receipt), queued: false };
       }
       if (!caller.scopes.some((scope) => scope === 'write' || scope === 'admin'))
