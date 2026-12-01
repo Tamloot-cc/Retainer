@@ -126,6 +126,8 @@ const SKIPPED: Record<string, string> = {
 
 /** A run's status, explained in words when the word alone is not enough. */
 export function runStatusText(run: Pick<RoutineRunView, 'status' | 'code'>) {
+  if (run.code === 'reviewed_target_changed')
+    return 'The reviewed record was merged. Prepare a new action to continue.';
   if (run.status === 'skipped' && run.code && SKIPPED[run.code]) return SKIPPED[run.code];
   return RUN_STATUS_TEXT[run.status];
 }

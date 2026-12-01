@@ -1,6 +1,7 @@
 import * as MenuPrimitive from '@radix-ui/react-dropdown-menu';
 import { Check } from 'lucide-react';
 import {
+  type ComponentPropsWithoutRef,
   type ReactElement,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -25,13 +26,11 @@ export function Menu({
   trigger,
   label,
   align = 'start',
-  className,
   children,
 }: {
   trigger: ReactNode;
   label: string;
   align?: 'start' | 'end';
-  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -46,7 +45,6 @@ export function Menu({
           className={cn(
             PANEL,
             'flex max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 max-w-[92vw] flex-col overflow-y-auto p-1',
-            className,
           )}
         >
           {children}
@@ -61,13 +59,18 @@ export function MenuAction({
   onSelect,
   destructive = false,
   children,
+  ...events
 }: {
   onSelect: () => void;
   destructive?: boolean;
   children: ReactNode;
-}) {
+} & Pick<
+  ComponentPropsWithoutRef<typeof MenuPrimitive.Item>,
+  'onMouseEnter' | 'onMouseLeave' | 'onPointerEnter' | 'onFocus' | 'onBlur'
+>) {
   return (
     <MenuPrimitive.Item
+      {...events}
       onSelect={onSelect}
       className={cn(ITEM, destructive && 'text-destructive data-highlighted:bg-destructive/10')}
     >

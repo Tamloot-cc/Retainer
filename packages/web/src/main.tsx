@@ -12,7 +12,6 @@ import {
   createRoute,
   createRouter,
   Link,
-  lazyRouteComponent,
   notFound,
   Outlet,
   RouterProvider,
@@ -65,6 +64,12 @@ import {
   writeViewLevel,
 } from './routes/developer.js';
 import { appLinksKey } from './routes/extensions/model.js';
+import {
+  AppErrorBoundary,
+  lazyRouteComponent,
+  loadModule,
+  RouteError,
+} from './routes/route-loading.js';
 import type { ReportFn, ViewSearch } from './routes/state.js';
 import { QueryError, ReportContext, sortObjects } from './routes/state.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
@@ -72,12 +77,14 @@ import { watchTheme } from './ui/theme.js';
 import { nextViewLevel } from './ui/view-level.js';
 import './style.css';
 
-const onboarding = () => import('./accounts/onboarding.js');
+const onboarding = () => loadModule('onboarding', () => import('./accounts/onboarding.js'));
 const LazyHostedFirstRun = lazy(() => onboarding().then((m) => ({ default: m.HostedFirstRun })));
 const LazyWorkspaceSetup = lazy(() => onboarding().then((m) => ({ default: m.WorkspaceSetup })));
 
 const LazyNewWorkspace = lazy(() =>
-  import('./accounts/settings.js').then((m) => ({ default: m.NewWorkspaceDialog })),
+  loadModule('SettingsPage', () => import('./accounts/settings.js')).then((m) => ({
+    default: m.NewWorkspaceDialog,
+  })),
 );
 
 function workspaceSchemaQuery(client: QueryClient, workspaceId: string) {
@@ -338,11 +345,7 @@ const rootRoute = createRootRoute({
       <Link to="/">Go home</Link>
     </Page>
   ),
-  errorComponent: ({ error, reset }) => (
-    <Page title="Something went wrong">
-      <QueryError error={error instanceof Error ? error : new Error(String(error))} retry={reset} />
-    </Page>
-  ),
+  errorComponent: RouteError,
 });
 const routinesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -414,6 +417,30 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: '/builds/$workspaceId/$draftId',
     component: lazyRouteComponent(() => import('./routes/builds/preview.js'), 'BuildReviewPage'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/record-actions/$workspaceId/$recordId/delete',
+    component: lazyRouteComponent(
+      () => import('./routes/records/action-review.js'),
+      'RecordActionReviewPage',
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/record-actions/$workspaceId/$recordId/merge/$mergedId',
+    component: lazyRouteComponent(
+      () => import('./routes/records/action-review.js'),
+      'RecordActionReviewPage',
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/routine-actions/$workspaceId/$actionId',
+    component: lazyRouteComponent(
+      () => import('./routes/routines/action-review.js'),
+      'RoutineActionReviewPage',
+    ),
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -764,26 +791,33 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
   );
 }
 
-const screens = () => import('./accounts/screens.js');
+const screens = () => loadModule('account-screens', () => import('./accounts/screens.js'));
 const LazySignIn = lazy(() => screens().then((m) => ({ default: m.AccountSignIn })));
 const LazyFirstRun = lazy(() => screens().then((m) => ({ default: m.FirstRun })));
 const LazyInvite = lazy(() => screens().then((m) => ({ default: m.InvitePage })));
 const LazyNoAccess = lazy(() => screens().then((m) => ({ default: m.NoAccess })));
-const oauth = () => import('./accounts/oauth.js');
+const oauth = () => loadModule('oauth', () => import('./accounts/oauth.js'));
 const LazyOAuthContinue = lazy(() => oauth().then((m) => ({ default: m.OAuthContinue })));
 const LazyOAuthConsent = lazy(() => oauth().then((m) => ({ default: m.OAuthConsent })));
 /** Where an extension's OAuth provider sends a member back (Tamloot connect spec 6.1). */
 const CONNECT_CALLBACK = '/app/connect/callback';
 const LazyConnectCallback = lazy(() =>
-  import('./routes/extensions/callback.js').then((m) => ({ default: m.ConnectCallback })),
+  loadModule('connect-callback', () => import('./routes/extensions/callback.js')).then((m) => ({
+    default: m.ConnectCallback,
+  })),
 );
 const LazyCliApproval = lazy(() =>
-  import('./accounts/cli-approval.js').then((m) => ({ default: m.CliApprovalPage })),
+  loadModule('cli-approval', () => import('./accounts/cli-approval.js')).then((m) => ({
+    default: m.CliApprovalPage,
+  })),
 );
-const BUILD_REVIEW_PATH = /^\/app(\/builds\/([0-9a-f-]{36})\/[0-9a-f-]{36})\/?$/i;
+const WORKSPACE_REVIEW_PATH =
+  /^\/app(\/(?:builds|routine-actions|record-actions)\/([0-9a-f-]{36})\/[0-9a-f-]{36}(?:\/delete|\/merge\/[0-9a-f-]{36})?)\/?$/i;
 const CLI_APPROVAL_PATH = /^\/app\/cli\/approve\/([0-9a-f-]{36})$/i;
 const LazyYourAccount = lazy(() =>
-  import('./accounts/your-account.js').then((m) => ({ default: m.YourAccount })),
+  loadModule('WorkspaceAccountPage', () => import('./accounts/your-account.js')).then((m) => ({
+    default: m.YourAccount,
+  })),
 );
 
 /** Which screen a signed-in person sees at this address (accounts spec 5). */
@@ -800,11 +834,11 @@ function AccountsApp({ account }: { account: Account }) {
   if (!workspaceSlug && (path === '/app/account' || path === '/app/account/'))
     return <LazyYourAccount account={account} />;
   const reachable = allWorkspaces(account);
-  const build = BUILD_REVIEW_PATH.exec(path);
-  if (build) {
-    const destination = reachable.find(({ workspace }) => workspace.id === build[2]);
+  const review = WORKSPACE_REVIEW_PATH.exec(path);
+  if (review) {
+    const destination = reachable.find(({ workspace }) => workspace.id === review[2]);
     if (!destination) return <LazyNoAccess account={account} />;
-    window.location.replace(workspaceHref(destination.workspace.slug, build[1]));
+    window.location.replace(workspaceHref(destination.workspace.slug, review[1]));
     return null;
   }
   if (workspaceSlug) {
@@ -881,7 +915,7 @@ function App() {
           <LazySignIn
             {...(window.location.pathname.startsWith('/app/oauth/') ||
             CLI_APPROVAL_PATH.test(window.location.pathname) ||
-            BUILD_REVIEW_PATH.test(window.location.pathname)
+            WORKSPACE_REVIEW_PATH.test(window.location.pathname)
               ? { returnTo: window.location.pathname + withoutSignInError(window.location.search) }
               : {})}
           />
@@ -898,6 +932,8 @@ if (container)
   createRoot(container).render(
     <StrictMode>
       <UpdatingBanner />
-      <App />
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
     </StrictMode>,
   );

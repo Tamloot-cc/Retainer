@@ -19,6 +19,7 @@ import {
   objectOf,
   recomputeFields,
   refuseOwnedRecordChange,
+  requireReviewedRecord,
   resolveRecordId,
   type WriteContext,
   writeFields,
@@ -121,6 +122,7 @@ export async function mergeRecords(
   survivorId: string,
   input: MergeInput,
   suggestionId?: string,
+  reviewed?: { keptUpdatedAt: string; mergedUpdatedAt: string },
 ): Promise<MergeResult> {
   requireUser(context.actor, 'merge records');
   const { workspaceId } = context;
@@ -129,6 +131,8 @@ export async function mergeRecords(
   }
   const a = await resolveRecordId(tx, workspaceId, survivorId);
   const b = await resolveRecordId(tx, workspaceId, input.recordId);
+  if (reviewed && (a !== survivorId || b !== input.recordId))
+    throw new AppError(409, 'record_changed', 'The records changed. Refresh the merge preview.');
   if (suggestionId && (a !== survivorId || b !== input.recordId)) {
     throw new AppError(409, 'not_pending', 'The suggested records have already changed.');
   }
@@ -165,6 +169,10 @@ export async function mergeRecords(
         recordId: record.id,
       });
     }
+  }
+  if (reviewed) {
+    await requireReviewedRecord(tx, a, reviewed.keptUpdatedAt);
+    await requireReviewedRecord(tx, b, reviewed.mergedUpdatedAt);
   }
   await refuseOwnedRecordChange(tx, context, [survivor, merged], 'merge');
   const object = objectOf(context.schema, survivor);

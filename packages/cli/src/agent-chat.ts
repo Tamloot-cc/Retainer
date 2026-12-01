@@ -81,7 +81,25 @@ export function renderChunk(state: RenderState, chunk: Record<string, unknown>):
       return line(dim(`→ ${chunk.toolName} ${short(chunk.input)}`, state.color));
     case 'tool-output-available': {
       const name = state.toolNames.get(String(chunk.toolCallId)) ?? 'tool';
-      const output = chunk.output as { error?: { code?: string } } | undefined;
+      const output = chunk.output as
+        | {
+            error?: { code?: string };
+            draftId?: string;
+            actionId?: string;
+            previewUrl?: string;
+            previewPath?: string;
+          }
+        | undefined;
+      if (name === 'prepare_build' && output?.draftId && (output.previewUrl || output.previewPath))
+        return line(
+          `Draft ${output.draftId}\nPreview in Retainer: ${output.previewUrl ?? output.previewPath}`,
+        );
+      if (
+        (name === 'prepare_routine_run' || name === 'prepare_enrollment') &&
+        output?.actionId &&
+        (output.previewUrl || output.previewPath)
+      )
+        return line(`Review in Retainer: ${output.previewUrl ?? output.previewPath}`);
       const error = output && typeof output === 'object' ? output.error : undefined;
       return line(
         dim(

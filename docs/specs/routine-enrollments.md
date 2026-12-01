@@ -476,6 +476,9 @@ history, and the log is on the enrollment.
 
 ## 7. Starting from the chat
 
+Newly prepared starts use the [shared review and confirmation contract](workspace-capabilities.md#4-confirming-routine-actions).
+Stored legacy cards continue to use the direct enrollment route.
+
 A start follows the **Run routine** card, which shipped after this spec
 was first written (`routines-in-chat.md` §3.4, `feature-builds.md` §4): a
 read-only tool prepares the action, the chat draws a card from the tool's

@@ -16,6 +16,7 @@ export type QueueRun = {
   routineId?: string | null;
   enrollmentId?: string;
   enrollmentStart?: boolean;
+  exactRecord?: boolean;
   versionId?: string | null;
   sourceId?: string | null;
   recordId?: string | null;
@@ -35,13 +36,13 @@ export type QueueRun = {
 export async function queueRun(tx: Tx, workspace: string, run: QueueRun): Promise<string> {
   const [row] = await tx<{ id: string }[]>`
     insert into routine_runs(workspace_id,routine_id,version_id,source_id,mode,trigger_kind,record_id,preview_id,
-      input,change_position,cause,cause_depth,initiated_by,initiator_user_id,run_at,status,enrollment_id,enrollment_start)
+      input,change_position,cause,cause_depth,initiated_by,initiator_user_id,run_at,status,enrollment_id,enrollment_start,exact_record)
     values(${workspace},${run.routineId ?? null},${run.versionId ?? null},${run.sourceId ?? null},${run.mode},
       ${run.triggerKind},${run.recordId ?? null},${run.previewId ?? null},
       ${run.input ? tx.json(jsonValue(run.input)) : null},${run.changePosition ?? null}::bigint,
       ${tx.json(run.cause ?? [])},${run.causeDepth ?? 0},
       ${run.initiatedBy ? tx.json(jsonValue(run.initiatedBy)) : null},${run.initiatorUserId ?? null},
-      ${run.runAt ?? new Date()},${run.held ? 'held' : 'queued'},${run.enrollmentId ?? null},${run.enrollmentStart ?? false})
+      ${run.runAt ?? new Date()},${run.held ? 'held' : 'queued'},${run.enrollmentId ?? null},${run.enrollmentStart ?? false},${run.exactRecord ?? false})
     returning id`;
   if (!row) throw new Error('run insert returned no row');
   return row.id;

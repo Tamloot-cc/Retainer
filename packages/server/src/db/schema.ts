@@ -3362,6 +3362,8 @@ export const routineEnrollments = pgTable(
     misses: integer('misses').notNull().default(0),
     startedBy: jsonb('started_by').$type<Actor>().notNull(),
     starterUserId: text('starter_user_id'),
+    /** The approved version required for the first reviewed start. */
+    reviewedStartVersionId: uuid('reviewed_start_version_id'),
     outcome: text('outcome'),
     code: text('code'),
     createdAt: createdAt(),
@@ -3473,6 +3475,8 @@ export const routineRuns = pgTable(
     enrollmentEnded: text('enrollment_ended'),
     enrollmentSettled: boolean('enrollment_settled').notNull().default(false),
     enrollmentStart: boolean('enrollment_start').notNull().default(false),
+    /** A reviewed target must never follow a merge to another record. */
+    exactRecord: boolean('exact_record').notNull().default(false),
     /** Groups the dry runs of one preview. */
     previewId: uuid('preview_id'),
     /** Build input (the description), never record content. */
@@ -3959,6 +3963,24 @@ export const featureBuildDrafts = pgTable(
     index('feature_build_drafts_chat_idx').on(t.workspaceId, t.chatId),
     index('feature_build_drafts_expiry_idx').on(t.expiresAt).where(sql`${t.chatId} is null`),
     tenantPolicy('feature_build_drafts_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const routineActions = pgTable(
+  'routine_actions',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    reviewScope: text('review_scope').notNull(),
+    preview: jsonb('preview').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    receipt: jsonb('receipt'),
+    receiptExpiresAt: timestamptz('receipt_expires_at'),
+  },
+  (t) => [
+    index('routine_actions_expiry_idx').on(sql`coalesce(${t.receiptExpiresAt}, ${t.expiresAt})`),
+    index('routine_actions_workspace_idx').on(t.workspaceId),
+    tenantPolicy('routine_actions_workspace', t.workspaceId),
   ],
 ).enableRLS();
 

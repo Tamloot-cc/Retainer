@@ -5,12 +5,21 @@ import { forbidden } from '../errors.js';
 import type { AppEnv } from '../http/response.js';
 
 const id = '[0-9a-fA-F-]{36}';
+const object = '[A-Za-z][A-Za-z0-9_]*';
+const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
-  `^/v1/(review|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|routines(?:/${id})?|records/${id}(?:/assertions)?)$`,
+  `^/v1/(review|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|routines(?:/capabilities|/(?:jobs|previews|drafts)/${id}|/${id}(?:/enrollments|/runs/${id})?)?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|enrollments(?:/${id})?|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
+);
+const v1ReadPosts = new RegExp(
+  `^/v1/(builds|routine-actions|record-actions|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check|routines/(?:validate|preview))$`,
 );
 const v1Decisions = new RegExp(
   `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|routines/${id}/(?:versions/${id}/reject|pause|resume)|extensions/${id}/(?:disable|uninstall))$`,
 );
+const v1WritePosts = new RegExp(
+  `^/v1/(routines(?:/${id}/(?:run|enrollments))?|enrollments/${id}/stop|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+);
+const v1WritePatches = new RegExp(`^/v1/records/${id}$`);
 
 /**
  * Chats with the workspace agent (agent spec §6.7): the CLI reaches them as
@@ -33,6 +42,15 @@ export function admitCliRoutes() {
     if (!caller.cli) return next();
     const { method, path } = c.req;
     if (method === 'GET' && v1Reads.test(path)) return next();
+    if (method === 'POST' && v1ReadPosts.test(path)) return next();
+    if (
+      (method === 'POST' && v1WritePosts.test(path)) ||
+      (method === 'PATCH' && v1WritePatches.test(path))
+    ) {
+      if (caller.cli.role === 'viewer') throw forbidden('This action needs write access');
+      c.set('caller', { ...caller, scopes: ['read', 'write'] });
+      return next();
+    }
     if (agentChatRoute(method, path)) return next();
     if (method !== 'POST' || !v1Decisions.test(path)) {
       throw forbidden('The Retainer CLI cannot call this route.');

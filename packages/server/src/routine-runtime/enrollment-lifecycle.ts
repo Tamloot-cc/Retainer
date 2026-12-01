@@ -70,14 +70,21 @@ export async function stopDeletedEnrollments(tx: Tx, ids: readonly string[]) {
 
 export async function moveEnrollments(tx: Tx, from: string, to: string) {
   await lockRecordEnrollments(tx, [from, to]);
-  const rows = await tx<{ id: string; conflict: boolean }[]>`
-    select e.id,e.status ${liveEnrollment(tx)} and exists (
+  const rows = await tx<{ id: string; conflict: boolean; exact: boolean }[]>`
+    select e.id,(e.status ${liveEnrollment(tx)} and
+      ((e.run_count=0 and e.reviewed_start_version_id is not null) or exists (
+        select 1 from routine_runs r where r.enrollment_id=e.id and r.exact_record
+          and r.status in ('queued','running','waiting','held')))) as exact,e.status ${liveEnrollment(tx)} and exists (
       select 1 from routine_enrollments s where s.record_id=${to}
         and s.routine_id=e.routine_id and s.status ${liveEnrollment(tx)}
     ) as conflict
     from routine_enrollments e where e.record_id=${from} order by e.id for no key update`;
   const runs: string[] = [];
-  for (const { id, conflict } of rows) {
+  for (const { id, conflict, exact } of rows) {
+    if (exact) {
+      await stopEnrollments(tx, [id], 'stopped', 'reviewed_target_changed');
+      continue;
+    }
     if (conflict) {
       await endEnrollment(tx, id, 'stopped', 'merged');
       runs.push(...(await fenceEnrollmentRuns(tx, id, 'merged')));

@@ -25,6 +25,9 @@ const END_REASONS: Record<string, string> = {
   missing_ending: 'Two runs ended without a next step.',
   merged: 'The surviving record already has an enrollment.',
   record_gone: 'The record was deleted.',
+  reviewed_target_changed: 'The reviewed record was merged. Prepare a new enrollment to continue.',
+  reviewed_version_changed:
+    'The approved version changed before the enrollment started. Prepare a new enrollment.',
 };
 
 export function RoutineEnrollments({ routineId }: { routineId: string }) {

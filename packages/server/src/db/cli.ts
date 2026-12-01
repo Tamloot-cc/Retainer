@@ -1,5 +1,5 @@
 import { AppError } from '../errors.js';
-import type { Tx } from './tx.js';
+import { lockMemberShared, type Tx, validateAtCommit } from './tx.js';
 
 export const CLI_CLIENT_ID = 'retainer-cli';
 export const CLI_LOGIN_CLAIM = 'cli_login';
@@ -19,11 +19,36 @@ export async function recheckElevation(
   const [row] = await tx<{ allowed: boolean }[]>`
     select retainer_cli_elevation(${cli.userId}::uuid, ${cli.loginId}::uuid,
       ${cli.elevationId ?? null}::uuid, ${requiredRole}) as allowed`;
-  if (!row?.allowed) {
-    throw new AppError(
-      403,
-      'elevation_required',
-      "This is your person's decision. Ask them to elevate in this workspace.",
-    );
-  }
+  if (!row?.allowed) throw elevationRequired();
+}
+
+function elevationRequired() {
+  return new AppError(
+    403,
+    'elevation_required',
+    "This is your person's decision. Ask them to elevate in this workspace.",
+  );
+}
+
+/** Ordinary CLI writes keep agent attribution and recheck membership after domain locks. */
+export async function recheckCliDataWrite(
+  tx: Tx,
+  workspaceId: string,
+  cli: CliDecision | undefined,
+) {
+  if (!cli) return;
+  await lockMemberShared(tx, workspaceId, cli.userId);
+  const [approval] = await tx<{ deadline: string | null }[]>`
+    select retainer_cli_elevation_deadline(${cli.userId}::uuid, ${cli.loginId}::uuid,
+      ${cli.elevationId ?? null}::uuid, 'editor')::text as deadline`;
+  const deadline = approval?.deadline;
+  if (!deadline) throw elevationRequired();
+  validateAtCommit(tx, async () => {
+    const [current] = await tx<{ allowed: boolean }[]>`
+      select clock_timestamp() < ${deadline}::timestamptz and exists(
+        select 1 from retainer_cli_access(${cli.userId}::uuid, 'retainer-cli', ${cli.loginId}::uuid, ${workspaceId}::uuid)
+        where role in ('editor','admin')
+      ) as allowed`;
+    if (!current?.allowed) throw elevationRequired();
+  });
 }
