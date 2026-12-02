@@ -44,11 +44,31 @@ describe('measuring audio from its bytes (§5.2)', () => {
     expect(await measure(fixture('m4a.m4a'), 'audio/webm')).toBeGreaterThan(2900);
   });
 
+  it.each([
+    ['a free box first', 'audio/webm', '\0\0\0\x08free'],
+    ['an ID3 tag first', 'audio/webm', 'ID3\x04\0\0\0\0'],
+    ['an MP4 declared type', 'audio/mp4', 'RIFFxxxx'],
+    ['a split ftyp', 'audio/webm', '\0\0\0'],
+  ])('keeps the MP4 read limit with %s', async (_, mediaType, start) => {
+    const length = new AudioLength(mediaType, [{ bytes: 70 * 1024 * 1024 }]);
+    await length.write(Buffer.from(start, 'latin1'));
+    if (start === '\0\0\0') await length.write(Buffer.from('\x20ftypisom', 'latin1'));
+    expect((length as unknown as { limit: number }).limit).toBe(64 * 1024 * 1024);
+    await length.end();
+  });
+
+  it('reads a WebM without a limit', async () => {
+    const length = new AudioLength('audio/webm', [{ bytes: 8 }]);
+    await length.write(Buffer.from('\x1a\x45\xdf\xa3\0\0\0\0', 'latin1'));
+    expect((length as unknown as { limit: number }).limit).toBe(Number.POSITIVE_INFINITY);
+    await length.end();
+  });
+
   it('stops reading an MP4 past its limit, whatever its declared type', async () => {
     const length = new AudioLength('audio/webm', [{ bytes: 70 * 1024 * 1024 }]);
-    const chunk = new Uint8Array(1024 * 1024);
-    chunk.set(Buffer.from('\0\0\0\x20ftypisom', 'latin1'));
-    await length.write(chunk);
+    // The signature split over parts of a few bytes each.
+    for (const piece of ['\0\0\0', '\x20ft', 'yp', 'isom'])
+      await length.write(Buffer.from(piece, 'latin1'));
     const rest = new Uint8Array(1024 * 1024);
     for (let i = 1; i < 70; i++) await length.write(rest);
     expect(await length.end()).toBeNull();

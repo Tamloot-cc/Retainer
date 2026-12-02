@@ -657,6 +657,34 @@ describe('a workspace removed for good (§11)', () => {
     ).rejects.toThrow(/permission denied/);
   });
 
+  it('waits for a delivery noting a request ID while the workspace is removed', async () => {
+    const { workspace, keys } = await t.workspace();
+    fake.mode = 'lose';
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    fake.mode = 'answer';
+    const [lost] = await attempts(id);
+    expect(lost).toMatchObject({ provider_id: null, request_id: null });
+    await db.owner`update workspaces set deletion_scheduled_at=now()-interval '8 days'
+      where id=${workspace.id}`;
+    const control = db.connect({ role: CONTROL_ROLE, max: 2 });
+    let purge: Promise<unknown> | undefined;
+    try {
+      // The delivery's note holds the attempt while the removal starts.
+      await db.owner.begin(async (tx) => {
+        await tx`select retainer_note_transcription_request(${lost?.id as string}::uuid,'req_race')`;
+        purge = purgeDeletedWorkspaces(control);
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      await purge;
+    } finally {
+      await control.end();
+    }
+    const [owed] = await db.owner<{ provider_id: string }[]>`
+      select provider_id from transcript_deletions where attempt_id=${lost?.id as string}`;
+    expect(owed?.provider_id).toBe('req_race');
+  });
+
   it('keeps a request ID a delivery brings during the deletion grace period', async () => {
     const { workspace, keys } = await t.workspace();
     fake.mode = 'lose';

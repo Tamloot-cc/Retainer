@@ -32,6 +32,8 @@ export type SpeechClient = {
     path: '/start' | '/result' | '/delete',
     claims: Omit<SpeechClaims, 'call'>,
     body: unknown,
+    /** Ends the call sooner than the client's own timeout. */
+    signal?: AbortSignal,
   ): Promise<unknown>;
 };
 
@@ -43,7 +45,7 @@ export function httpSpeechClient(
 ): SpeechClient {
   const base = origin.replace(/\/$/, '');
   return {
-    async call(path, claims, body) {
+    async call(path, claims, body, signal) {
       const token = await tokens.issueSpeech({
         ...claims,
         call: path.slice(1) as SpeechClaims['call'],
@@ -52,7 +54,9 @@ export function httpSpeechClient(
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': token },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(330_000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(330_000)])
+          : AbortSignal.timeout(330_000),
       });
       if (!response.ok) throw new Error(`speech route answered ${response.status}`);
       return response.json();
@@ -366,6 +370,7 @@ export class Transcription implements RecordingTranscriber {
     recordingId: string,
     attemptId: string,
     providerId: string,
+    signal?: AbortSignal,
   ): Promise<boolean> {
     try {
       speechDeleteResultSchema.parse(
@@ -373,6 +378,7 @@ export class Transcription implements RecordingTranscriber {
           '/delete',
           { workspaceId, recordingId, attemptId, target: providerId },
           { providerId },
+          signal,
         ),
       );
       return true;
@@ -406,6 +412,8 @@ export class Transcription implements RecordingTranscriber {
         owed.recording_id,
         owed.attempt_id,
         owed.provider_id,
+        // A stalled provider cannot hold the pass past the budget.
+        AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]),
       );
       const [finished] = await discovery<{ acknowledged: boolean }[]>`
         select retainer_finish_transcript_deletion(

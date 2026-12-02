@@ -1171,9 +1171,10 @@ What the first pull request changed or added, against the text above.
     data size, MP3 and AAC frames; nothing is decoded) and keeps it as the
     recording's `durationMs`, in place of the length the client sent. A
     file it cannot read, or a length past the eight-hour limit, keeps the
-    client's length. It reads at most 64 MiB of an MP4 (its parser keeps
-    every metadata tag), so a longer MP4 whose header comes last is not
-    measured. The cap's plausible bitrate floor stays, against a forged
+    client's length. It reads at most 64 MiB of anything its parser might
+    read as an MP4 (an ISO box first, a leading ID3 tag, or an MP4 declared
+    type), since that parser keeps every metadata tag; a longer such file
+    whose header comes last is not measured. The cap's plausible bitrate floor stays, against a forged
     header.
   - A workspace removed for good keeps its provider deletes: just before
     its delete, the removal copies every transcript still owed one (a

@@ -7,6 +7,13 @@
 -- transaction: a removal that rolls back keeps nothing here.
 CREATE FUNCTION public.retainer_preserve_transcript_deletions(p_workspace uuid) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  -- First lock every attempt that may be owed, with or without a provider
+  -- reference yet: a delivery noting a request ID holds that lock, and the
+  -- insert below, a new statement, then reads what it saved.
+  SELECT 1 FROM public.transcription_attempts a
+  WHERE a.workspace_id=p_workspace
+    AND (a.delete_due_at IS NOT NULL OR a.state IN ('sending','sent','unknown'))
+  FOR UPDATE;
   -- Owed: a delete already due, or a job still at the provider. The
   -- re-delete a day after the job matches Transcription.deleteDue.
   INSERT INTO public.transcript_deletions (attempt_id,workspace_id,recording_id,provider_id,final_after)
@@ -18,8 +25,6 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
       WHERE w.id=p_workspace AND w.deletion_scheduled_at IS NOT NULL)
     AND coalesce(a.provider_id,a.request_id) IS NOT NULL
     AND (a.delete_due_at IS NOT NULL OR a.state IN ('sending','sent','unknown'))
-  -- Waits for a delivery still noting a request ID, and reads what it saved.
-  FOR UPDATE OF a
   ON CONFLICT (attempt_id) DO NOTHING
 $$;
 --> statement-breakpoint
