@@ -80,8 +80,9 @@ export function audioSeconds(
   row: Pick<RecordingRow, 'duration_ms' | 'audio_bytes' | 'media_type'>,
 ) {
   const bytes = Number(row.audio_bytes ?? 0);
-  // No saved length: the stored size at 32 kbit/s.
-  if (!row.duration_ms || row.duration_ms <= 0) return Math.max(1, Math.ceil(bytes / 4000));
+  // No saved length (a web recording the server sealed): the stored size at
+  // the web recorder's 64 kbit/s.
+  if (!row.duration_ms || row.duration_ms <= 0) return Math.max(1, Math.ceil(bytes / 8000));
   // The sealed length is the client's word: it is charged as given unless
   // the stored size is more than the highest plausible bitrate allows for
   // it, so an honest recording is never overcharged. The provider's
@@ -90,9 +91,16 @@ export function audioSeconds(
   return Math.max(1, Math.ceil(row.duration_ms / 1000), plausible);
 }
 
-/** The highest bitrate a recording of this type plausibly has: CD-quality WAV, else 320 kbit/s. */
+const LOSSLESS = new Set(['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/flac', 'audio/x-flac']);
+
+/**
+ * The highest bitrate a recording of this type plausibly has. It only bounds
+ * an understated length, so it is generous: 8 Mbit/s for video, CD quality
+ * for lossless audio, 320 kbit/s for compressed audio.
+ */
 function maxBytesPerSecond(mediaType: string) {
-  return mediaType === 'audio/wav' || mediaType === 'audio/x-wav' ? 176_400 : 40_000;
+  if (mediaType.startsWith('video/')) return 1_000_000;
+  return LOSSLESS.has(mediaType) ? 176_400 : 40_000;
 }
 
 /** Every minute for the first hour, then every 5 minutes (§6.2). */

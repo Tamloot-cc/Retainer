@@ -443,7 +443,7 @@ describe('review fixes (§6.2, §10.1)', () => {
     await worker.tick();
     const [sent] = await db.owner<{ audio_seconds: number }[]>`
       select audio_seconds from transcription_attempts where recording_id=${id}`;
-    expect(sent?.audio_seconds).toBe(10);
+    expect(sent?.audio_seconds).toBe(5);
     (fake.jobs.at(-1) as Job).ready = true;
     await pass(id);
     const [done] = await db.owner<{ audio_seconds: number }[]>`
@@ -464,6 +464,13 @@ describe('review fixes (§6.2, §10.1)', () => {
     expect(
       audioSeconds({ duration_ms: 1_200_000, audio_bytes: 211_680_000, media_type: 'audio/wav' }),
     ).toBe(1200);
+    // Nor are a 30-minute 1 Mbit/s MP4 video and an 800 kbit/s FLAC.
+    expect(
+      audioSeconds({ duration_ms: 1_800_000, audio_bytes: 225_000_000, media_type: 'video/mp4' }),
+    ).toBe(1800);
+    expect(
+      audioSeconds({ duration_ms: 1_800_000, audio_bytes: 180_000_000, media_type: 'audio/flac' }),
+    ).toBe(1800);
     // A length sealed shorter than the size allows: charged at 320 kbit/s.
     expect(
       audioSeconds({ duration_ms: 1000, audio_bytes: 300 * 1024 * 1024, media_type: webm }),

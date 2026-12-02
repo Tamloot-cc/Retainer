@@ -1137,13 +1137,15 @@ What the first pull request changed or added, against the text above.
   - The monthly cap counts what was sent or is being sent, never a refused
     attempt, and admissions in one organization wait for each other. The
     sealed length is the client's word: it is charged as given, unless the
-    stored size is more than the highest plausible bitrate allows (1411
-    kbit/s for WAV, 320 kbit/s otherwise), so an honest recording is never
-    overcharged or refused. A member who seals a low-bitrate file as
-    shorter than it is can overrun the cap for one batch, until the
-    provider's measured lengths count. A recording with no saved length is
-    charged by its size at 32 kbit/s. Measuring the length on the server
-    before admission is a follow-up.
+    stored size is more than the highest plausible bitrate allows (8 Mbit/s
+    for video, 1411 kbit/s for lossless audio, 320 kbit/s otherwise), so an
+    honest recording is never overcharged or refused. A member who seals a
+    low-bitrate file as shorter than it is can overrun the cap for one
+    batch, until the
+    provider's measured lengths count. A web recording the server sealed,
+    with no saved length, is charged by its size at the recorder's 64
+    kbit/s. Measuring the length on the server before admission is a
+    follow-up (#281).
   - A join that gives up (`join_failed`) erases its target: the recording
     has no audio to show or play.
   - The owner's write access is checked again in the transaction that logs
