@@ -9,6 +9,8 @@ CREATE TABLE "whatsapp_attempts" (
 	"state" text NOT NULL,
 	"dispatched" timestamp with time zone,
 	"message_id" text,
+	"acknowledged_at" timestamp with time zone,
+	"acknowledged_by" jsonb,
 	"next_check" timestamp with time zone,
 	"error_code" integer,
 	CONSTRAINT "whatsapp_attempts_workspace_id_request_id_pk" PRIMARY KEY("workspace_id","request_id"),
@@ -97,6 +99,15 @@ CREATE TABLE "whatsapp_phone_periods" (
 );
 --> statement-breakpoint
 ALTER TABLE "whatsapp_phone_periods" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "whatsapp_signup_cleanups" (
+	"attempt_id" uuid PRIMARY KEY NOT NULL,
+	"customer" text,
+	"setup_link" text,
+	"phone_id" text,
+	"number_hash" text
+);
+--> statement-breakpoint
+ALTER TABLE "whatsapp_signup_cleanups" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "whatsapp_threads" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"workspace_id" uuid NOT NULL,

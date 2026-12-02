@@ -1,5 +1,5 @@
 {
-  "id": "64efba53-2f6f-43c6-a196-78eced1f2d20",
+  "id": "ac2b7f8e-7998-4e8c-a6c5-942ffd904936",
   "prevId": "bf95708e-3c0f-43a7-a461-5d1448f4d9c6",
   "version": "7",
   "dialect": "postgresql",
@@ -18178,6 +18178,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "acknowledged_at": {
+          "name": "acknowledged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "acknowledged_by": {
+          "name": "acknowledged_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "next_check": {
           "name": "next_check",
           "type": "timestamp with time zone",
@@ -19043,6 +19055,49 @@
           "withCheck": "\"whatsapp_phone_periods\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
         }
       },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.whatsapp_signup_cleanups": {
+      "name": "whatsapp_signup_cleanups",
+      "schema": "",
+      "columns": {
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "customer": {
+          "name": "customer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "setup_link": {
+          "name": "setup_link",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phone_id": {
+          "name": "phone_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "number_hash": {
+          "name": "number_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": true
     },
