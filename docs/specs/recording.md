@@ -2,7 +2,7 @@
 
 Status: **proposed**, 2026-12-02. Nothing here is built. Section 2 lists what
 is decided and what is only proposed. Revised the same day after a comparison
-with a second draft (`recording-codex.md`): the calendar link (§7.1), two
+with a second, shorter draft, since removed: the calendar link (§7.1), two
 recordings of one meeting (§5.4), the sharing decision (§10.3) and the
 acceptance list (§16.1) come from it.
 
