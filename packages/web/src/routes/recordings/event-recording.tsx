@@ -130,8 +130,9 @@ function Player({
       <Row>
         {length ? <Muted small>Length {clock(length)}</Muted> : null}
         <Button size="small" variant="ghost" asChild>
-          <a href={playback.data.url} download>
-            Download the audio
+          {/* Its address is on another origin, where `download` is ignored. */}
+          <a href={playback.data.url} target="_blank" rel="noopener noreferrer">
+            Open the audio
           </a>
         </Button>
       </Row>

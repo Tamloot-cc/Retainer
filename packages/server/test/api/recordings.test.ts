@@ -119,6 +119,23 @@ describe('starting (§5.1, §10.1)', () => {
     expect(a.body.recording.id).toBe(b.body.recording.id);
   });
 
+  it('returns the recording to a retried start after Recording is turned off', async () => {
+    const { keys } = await t.workspace();
+    const clientRecordingId = randomUUID();
+    const first = await t.start(keys.editor, { clientRecordingId });
+    await t.request('/v1/recordings/settings', {
+      key: keys.admin,
+      method: 'PUT',
+      body: { enabled: false },
+    });
+    const again = await t.start(keys.editor, { clientRecordingId });
+    expect(again.status).toBe(200);
+    expect(again.body.recording.id).toBe(first.body.recording.id);
+    expect((await t.start(keys.editor, { clientRecordingId: randomUUID() })).body.error.code).toBe(
+      'recording_off',
+    );
+  });
+
   it('says who is already recording the same meeting, and records anyway (§5.4)', async () => {
     const { keys } = await t.workspace();
     const meeting = { url: 'https://meet.example.com/abc-defg-hij', platform: 'meet' };

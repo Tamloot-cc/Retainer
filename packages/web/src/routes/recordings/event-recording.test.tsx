@@ -85,7 +85,7 @@ describe('a recorded meeting on its event page (§12)', () => {
     });
     renderIn(<EventRecording recording={{ ...recording, transcript: 'pending' }} canEdit />);
     await screen.findByText('This browser cannot play this audio file.');
-    expect(screen.getByRole('link', { name: 'Download the audio' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the audio' })).toBeTruthy();
     expect(screen.getByText(/Writing out the text/)).toBeTruthy();
   });
 

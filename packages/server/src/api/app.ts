@@ -71,13 +71,26 @@ export function recordingOptions(
       | 'RETAINER_RECORDING_QUOTA_BYTES'
       | 'RETAINER_SPEECH_API_KEY'
       | 'RETAINER_SPEECH_ORIGIN'
+      | 'RETAINER_EXTENSION_RUN_PUBLIC_KEY'
+      | 'RETAINER_EXTENSION_API_ORIGIN'
+      | 'RETAINER_PUBLIC_ORIGIN'
     >
   > = {},
 ): RecordingOptions {
   return {
     maxBytes: config.RETAINER_RECORDING_MAX_BYTES ?? 314572800,
     quotaBytes: config.RETAINER_RECORDING_QUOTA_BYTES ?? 10737418240,
-    transcription: !!(config.RETAINER_SPEECH_API_KEY || config.RETAINER_SPEECH_ORIGIN),
+    // What this process can check of what the transcribe job needs: a
+    // speech key or route, the run key that checks its tokens, and an
+    // address for the route. The worker logs anything else it lacks.
+    transcription:
+      !!(config.RETAINER_SPEECH_API_KEY || config.RETAINER_SPEECH_ORIGIN) &&
+      !!config.RETAINER_EXTENSION_RUN_PUBLIC_KEY &&
+      !!(
+        config.RETAINER_SPEECH_ORIGIN ||
+        config.RETAINER_EXTENSION_API_ORIGIN ||
+        config.RETAINER_PUBLIC_ORIGIN
+      ),
     provider: 'ElevenLabs',
   };
 }

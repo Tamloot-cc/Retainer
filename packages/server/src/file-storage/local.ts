@@ -576,8 +576,9 @@ export function createFileServer(options: {
     }
   });
   // A recording part may be 8 MiB from a phone on a slow network (recording
-  // spec §5.6); a file's upload address still lasts only 5 minutes.
-  server.requestTimeout = 300000;
+  // spec §5.6): a request may take as long as its address lasts. A file's
+  // upload address still lasts only 5 minutes, checked when it starts.
+  server.requestTimeout = LONG_TRANSFER_SECONDS * 1000;
   server.headersTimeout = 10000;
   server.maxConnections = 128;
   return server;

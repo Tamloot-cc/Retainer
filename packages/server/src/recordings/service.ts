@@ -270,21 +270,11 @@ export class Recordings {
       this.sql,
       caller,
       async (tx) => {
-        const settings = await readSettings(tx);
-        if (!settings.enabled)
-          throw new AppError(
-            409,
-            'recording_off',
-            'recording is off in this workspace; an admin turns it on in Settings',
-          );
-        await this.checkLinks(tx, input);
         await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${caller.workspaceId}))`;
+        // The same client ID returns the same recording, whatever changed
+        // since: a start whose answer was lost must find its recording.
         const [existing] = await tx<RecordingRow[]>`select * from recordings
           where owner=${owner} and client_recording_id=${input.clientRecordingId}`;
-        const meeting = {
-          calendarEntry: input.calendarEntry ?? null,
-          url: input.meeting?.url ?? null,
-        };
         if (existing)
           return {
             recording: await this.view(tx, existing, caller),
@@ -296,6 +286,18 @@ export class Recordings {
               existing.id,
             ),
           };
+        const settings = await readSettings(tx);
+        if (!settings.enabled)
+          throw new AppError(
+            409,
+            'recording_off',
+            'recording is off in this workspace; an admin turns it on in Settings',
+          );
+        await this.checkLinks(tx, input);
+        const meeting = {
+          calendarEntry: input.calendarEntry ?? null,
+          url: input.meeting?.url ?? null,
+        };
         if ((await this.usage(tx)) >= this.options.quotaBytes) throw this.quotaExceeded();
         const [row] = await tx<RecordingRow[]>`insert into recordings(workspace_id,owner,actor,
             client_recording_id,source,intake,media_type,storage_id,started_at,title,participants,
