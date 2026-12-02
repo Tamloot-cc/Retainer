@@ -913,8 +913,12 @@ CRM access. Generic verifier results cannot choose a second workspace. The separ
 protocol carries a base64 encoding of exact raw bytes, an allowlisted header map,
 one candidate secret, pinned release/function identity and a five-second deadline.
 It cannot contain an installation/workspace selector, CRM token, API origin or
-executable path. Results contain only verified delivery/source identities,
-rejection or an explicitly allowed bounded plain-text challenge. A dedicated
+executable path. Results contain verified delivery/source identities, rejection or an explicitly
+allowed bounded plain-text challenge. An account-scoped callback that declares
+`verifiedEvidence` may also return an authenticated account identity and a
+bounded evidence object. Ingress compares the account to its candidate's
+verified source binding and stores the evidence on the durable receipt.
+Authenticated malformed payloads on those routes return 400. A dedicated
 launcher bearer can invoke `/verify` only; ordinary execution uses another bearer
 and another function allowlist. Compose verifiers have no network interface
 except loopback and no proxy/API connection. Secrets arrive through stdin,
@@ -922,11 +926,11 @@ never environment or command arguments. The transport result is bounded to
 16 KiB; request bodies remain capped at 256 KiB before envelope encoding.
 
 After successful verification, atomically record the delivery and enqueue its
-job, then answer 202. Duplicate authenticated deliveries answer 202 with no new
-job. Reusing an authenticated delivery identity with a different body returns
-`409 delivery_conflict`. The verifier returns only delivery/source external
-identities; the server reserves the local source item and enqueues its ID in that
-same transaction. Deleted sources are refused rather than acknowledged as
+job, then answer 202 by default. A reviewed callback can declare
+`successStatus: 200` when its provider requires 200, as Kapso does.
+Authenticated replays return the same success status and add no job. Reusing an authenticated delivery identity with a different body returns
+`409 delivery_conflict`. The server reserves the local source item and enqueues only its ID in that
+same transaction. Verified evidence stays on the receipt. Deleted sources are refused rather than acknowledged as
 new work. Persistence unavailable means 503, never a false acknowledgement. Reject bad
 signatures with 401 and oversized bodies with 413 (256 KiB default). Rate-limit
 with 429 before invoking the verifier, in two layers (100/minute per binding by
@@ -943,8 +947,8 @@ deployment) or on Lambda without `CloudFront-Viewer-Address`, every request
 shares the proxy's address, and the limit degrades to one in-memory count per
 callback per process.
 A body not received within ten seconds returns 408; setup not yet active returns
-503 for normal deliveries. Only explicitly registered plain-text challenges can
-answer 200 without an ingestion job. Retain receipt dedupe for seven days; source
+503 for normal deliveries. A plain-text challenge answers 200 without queuing
+ingestion only when the route explicitly declares it. Retain receipt dedupe for seven days; source
 idempotency remains permanent. Maintenance prunes retired callback metadata after
 30 days; pending physical file deletion has its separate durable lifetime. Routes must follow provider-specific signature
 contracts; the example header names are not a universal protocol.

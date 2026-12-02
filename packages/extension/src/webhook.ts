@@ -43,8 +43,14 @@ export const verificationResultSchema = z.discriminatedUnion('status', [
     status: z.literal('verified'),
     deliveryId: z.string().min(1).max(500),
     externalId: z.string().min(1).max(500),
+    accountId: z.string().min(1).max(500).optional(),
+    evidence: z
+      .json()
+      .refine((value) => JSON.stringify(value).length <= 2048)
+      .optional(),
   }),
   z.strictObject({ status: z.literal('rejected') }),
+  z.strictObject({ status: z.literal('invalid_payload') }),
   z.strictObject({
     status: z.literal('challenge'),
     body: z.string().max(8192),

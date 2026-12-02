@@ -81,6 +81,9 @@ export function startAccountsApp(
     agent?: AppDeps['agent'];
     routines?: AppDeps['routines'];
     runTokens?: AppDeps['runTokens'];
+    extensionActivation?: AppDeps['extensionActivation'];
+    extensionSecrets?: AppDeps['extensionSecrets'];
+    webhooks?: AppDeps['webhooks'];
   } = {},
 ): AccountsTestApp {
   const config = loadConfig({
@@ -140,6 +143,9 @@ export function startAccountsApp(
     ...(options.fileStorage ? { fileStorage: options.fileStorage } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
     ...(options.routines ? { routines: options.routines } : {}),
+    ...(options.extensionActivation ? { extensionActivation: options.extensionActivation } : {}),
+    ...(options.extensionSecrets ? { extensionSecrets: options.extensionSecrets } : {}),
+    ...(options.webhooks ? { webhooks: options.webhooks } : {}),
     ...(options.runTokens ? { runTokens: options.runTokens } : {}),
   });
 

@@ -352,6 +352,7 @@ describe('SECURITY DEFINER functions', () => {
     // delete and retention as the runtime role, the purge as control), the
     // orphan sweep, and the maintenance discovery.
     retainer_agent_access: RUNTIME_ROLE,
+    retainer_preserve_whatsapp_signup_cleanups: 'retainer_control',
     retainer_erase_agent_content: ['retainer_control', RUNTIME_ROLE],
     retainer_sweep_agent_orphans: RUNTIME_ROLE,
     retainer_agent_maintenance_due: 'retainer_executor',

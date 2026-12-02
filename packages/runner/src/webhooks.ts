@@ -1,5 +1,6 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { VerificationInvocation, VerificationResult } from '@retainer/extension';
+import { authenticated, WHATSAPP, webhookObservation } from '@retainer/extension/whatsapp-provider';
 import { z } from 'zod';
 import { GRANOLA, granolaNoteId, granolaTime } from './granola-contract.js';
 
@@ -42,6 +43,44 @@ export function verifyStandardWebhook(
 
 /** Reviewed static imports only. A verifier receives no SDK, fetch transport or CRM credential. */
 export async function verifyWebhook(input: VerificationInvocation): Promise<VerificationResult> {
+  if (input.functionId === WHATSAPP.verifier) {
+    const raw = Buffer.from(input.rawBody, 'base64');
+    if (!authenticated(raw, input.headers['x-webhook-signature'], input.secret))
+      return { status: 'rejected' };
+    try {
+      const result = webhookObservation(
+        JSON.parse(raw.toString('utf8')),
+        input.headers['x-webhook-event'],
+      );
+      if (
+        result &&
+        result.messageId.length <= 500 &&
+        result.accountId.length <= 500 &&
+        (result.evidence.origin?.length ?? 0) <= 100
+      ) {
+        const { evidence } = result;
+        return {
+          status: 'verified',
+          deliveryId: createHash('sha256').update(raw).digest('hex'),
+          externalId: result.messageId,
+          accountId: result.accountId,
+          evidence: {
+            direction: evidence.direction,
+            ...(evidence.origin && evidence.origin.length <= 100
+              ? { origin: evidence.origin }
+              : {}),
+            ...(evidence.counterparty ? { counterparty: evidence.counterparty } : {}),
+            group: evidence.group ?? false,
+            failed: evidence.failed ?? false,
+            ...(evidence.code === undefined ? {} : { code: evidence.code }),
+          },
+        };
+      }
+    } catch {
+      return { status: 'invalid_payload' };
+    }
+    return { status: 'invalid_payload' };
+  }
   // Deliberately unresponsive development fixture proves host-enforced termination.
   if (input.functionId === FIXTURE_VERIFIER_TIMEOUT_ID) return new Promise(() => {});
   if (![FIXTURE_WEBHOOK_ID, GRANOLA.verifier].includes(input.functionId))

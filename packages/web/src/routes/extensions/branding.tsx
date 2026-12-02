@@ -1,5 +1,5 @@
 import { TAMLOOT_REGISTRATION_ID } from '@retainer/extension';
-import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID, WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { Puzzle } from 'lucide-react';
 import { IdentityTag } from '../../ui/index.js';
 import exa from './logos/exa.svg?no-inline';
@@ -16,6 +16,7 @@ const branding = new Map<string, { name: string; logo?: string }>([
   ['4c60fc8e-45f9-49c8-919e-5c05c947a9aa', { name: 'Gmail', logo: gmail }],
   [GOOGLE_CALENDAR_REGISTRATION_ID, { name: 'Google Calendar', logo: googleCalendar }],
   ['9e427713-3c8a-4981-872c-c8db69703113', { name: 'Granola', logo: granola }],
+  [WHATSAPP_REGISTRATION_ID, { name: 'WhatsApp' }],
   [TAMLOOT_REGISTRATION_ID, { name: 'Tamloot', logo: tamloot }],
 ]);
 

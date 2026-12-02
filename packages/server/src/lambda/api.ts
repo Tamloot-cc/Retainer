@@ -7,6 +7,7 @@ import { extensionServices } from '../extension-control/configuration.js';
 import { setLogLevel } from '../log.js';
 import { clientIpOf, requireEdge } from './edge.js';
 import { executorWake } from './executor-wake.js';
+import { hostedKapso } from './kapso-client.js';
 import { withHttpWriter } from './writer-admission.js';
 
 /**
@@ -36,6 +37,7 @@ export function createApiHandler(
     ...(restricted ? { restricted } : {}),
     webDir: config.RETAINER_WEB_DIR,
     publicOrigin: config.RETAINER_PUBLIC_ORIGIN,
+    whatsappProvider: hostedKapso(config.RETAINER_WHATSAPP_KAPSO_FUNCTION),
     // Checks people's session cookies; never loads Better Auth (4.4).
     accountsSecret: config.RETAINER_AUTH_SECRET,
     rateLimit: { limit: rateLimitPerMinute(config) },

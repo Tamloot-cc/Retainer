@@ -13,6 +13,29 @@ import { textVector } from '../records/search-sql.js';
 /** Parts per page of `eventContentPage`. */
 const PAGE_SIZE = 5;
 
+/** The persisted provider timestamp replaces a provisional WhatsApp dispatch time on reads. */
+export function eventActivityTime(tx: Tx) {
+  return tx`case when e.channel='whatsapp' then coalesce(
+    (select b.original_date from event_bodies b join whatsapp_messages m
+      on m.workspace_id=b.workspace_id and m.event_id=b.event_id
+      where b.workspace_id=e.workspace_id and b.event_id=e.record_id),e.occurred_at)
+    else e.occurred_at end`;
+}
+
+/** Shared order for transcript cursors and the latest evidence of an Activity card. */
+export function eventBodyOrder(
+  tx: Tx,
+  body: 'b' | 'c' | 'm' | 'newer',
+  message: 'm' | 'cm' | 'wm' | 'wn',
+) {
+  const occurred = tx(`${body}.occurred_at`);
+  const original = tx(`${body}.original_date`);
+  const event = tx(`${body}.event_id`);
+  const provider = tx(`${message}.message_id`);
+  return tx`case when ${provider} is null then ${occurred} else coalesce(${original},${occurred}) end,
+    coalesce(${provider},${event}::text),${event}`;
+}
+
 export type EventBody = {
   eventId: string;
   /** Events with the same thread read as one conversation; null for a standalone event. */
@@ -75,20 +98,40 @@ export async function eventContentPage(
     }
   }
   const rows = await tx<
-    { id: string; occurred_at: Date; original_date: Date | null; body: string }[]
+    {
+      id: string;
+      occurred_at: Date;
+      original_date: Date | null;
+      body: string;
+      direction: 'inbound' | 'outbound' | null;
+      sender: string | null;
+      failed: boolean;
+    }[]
   >`
-    select b.event_id as id,b.occurred_at,b.original_date,b.body from event_bodies b
+    select b.event_id as id,b.occurred_at,b.original_date,b.body,m.direction,
+      case m.direction when 'inbound' then t.recipient when 'outbound' then t.business end as sender,
+      exists(select 1 from whatsapp_attempts a
+        where a.workspace_id=b.workspace_id and a.thread=m.thread and a.message_id=m.message_id
+          and a.state='failed') as failed
+    from event_bodies b
+    left join whatsapp_messages m on m.workspace_id=b.workspace_id and m.event_id=b.event_id
+    left join whatsapp_threads t on t.workspace_id=m.workspace_id and t.id=m.thread
     join records r on r.id=b.event_id and r.workspace_id=b.workspace_id
     where b.workspace_id=${workspaceId} and ${scope} and r.deleted_at is null
       and r.object_type_id=any(${eventTypes}::uuid[])
-      and (${after}::uuid is null or (b.occurred_at,b.event_id) >
-        (select c.occurred_at,c.event_id from event_bodies c where c.event_id=${after}))
-    order by b.occurred_at,b.event_id limit ${PAGE_SIZE + 1}`;
+      and (${after}::uuid is null or (${eventBodyOrder(tx, 'b', 'm')}) >
+        (select ${eventBodyOrder(tx, 'c', 'cm')} from event_bodies c
+        left join whatsapp_messages cm on cm.workspace_id=c.workspace_id and cm.event_id=c.event_id
+        where c.workspace_id=${workspaceId} and c.event_id=${after}))
+    order by ${eventBodyOrder(tx, 'b', 'm')} limit ${PAGE_SIZE + 1}`;
   const parts = rows.slice(0, PAGE_SIZE).map((row) => ({
     id: row.id,
     occurredAt: row.occurred_at.toISOString(),
     originalDate: row.original_date?.toISOString() ?? null,
     text: row.body,
+    ...(row.direction && row.sender
+      ? { whatsapp: { direction: row.direction, sender: row.sender, failed: row.failed } }
+      : {}),
   }));
   return {
     parts,

@@ -5,6 +5,7 @@ import { createExtensionControlApp } from '../extension-control/app.js';
 import { extensionServices } from '../extension-control/configuration.js';
 import { setLogLevel } from '../log.js';
 import { clientIpOf, requireEdge } from './edge.js';
+import { hostedKapso } from './kapso-client.js';
 import { withHttpWriter } from './writer-admission.js';
 
 /** Dedicated key/accounts runtime and secret broker, independent of the sign-in control flag. */
@@ -22,6 +23,7 @@ async function createHandler() {
     ...(services.broker ? { extensionSecrets: services.broker } : {}),
     extensionOAuthClients: services.oauthClients,
     publicOrigin: config.RETAINER_PUBLIC_ORIGIN,
+    whatsappProvider: hostedKapso(config.RETAINER_WHATSAPP_KAPSO_FUNCTION),
     accountsSecret: config.RETAINER_AUTH_SECRET,
     rateLimit: { limit: rateLimitPerMinute(config) },
     // The hosted `model` function reports usage here (model calls spec 3.6).

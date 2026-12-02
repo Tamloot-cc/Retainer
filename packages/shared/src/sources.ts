@@ -4,6 +4,8 @@ import { isoDateTimeSchema } from './values.js';
 /** The longest full text an event may carry (an email's body, a transcript), in characters. */
 export const EVENT_CONTENT_MAX = 256_000;
 
+export const WHATSAPP_REGISTRATION_ID = '72dd67a0-4824-4657-9c72-92a39a7a4586';
+
 /** Fixed enumeration bounds; provider cursors and contact data never belong here. */
 export const sourceScanSchema = z
   .strictObject({

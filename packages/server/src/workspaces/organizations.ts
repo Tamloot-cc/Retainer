@@ -1,4 +1,5 @@
 import {
+  isOrganizationManager,
   isOrganizationRole,
   isWorkspaceRole,
   type OrganizationRole,
@@ -10,7 +11,12 @@ import type { OrganizationLimits } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { getWorkspace } from '../db/workspaces.js';
 import { AppError } from '../errors.js';
-import { endLostMemberships, membersOf, organizationMemberships } from './leaving.js';
+import {
+  endLostMemberships,
+  lockMembershipChanges,
+  membersOf,
+  organizationMemberships,
+} from './leaving.js';
 
 /**
  * Organizations and their members (accounts spec 4.2, 4.5). Operator
@@ -210,6 +216,8 @@ export async function setOrganizationMember(
       await assertKeepsAnOwner(tx, organization.id, user.id);
     }
     const before = await organizationMemberships(tx, organization.id, user.id);
+    if (current && isOrganizationManager(current.role) && !isOrganizationManager(role))
+      await lockMembershipChanges(tx, before);
     await tx`
       insert into organization_members (organization_id, user_id, role)
       values (${organization.id}, ${user.id}, ${role})
@@ -247,6 +255,7 @@ export async function setWorkspaceMember(
         `${user.email} is not in this workspace's organization; add them to it first`,
       );
     }
+    await lockMembershipChanges(tx, [{ workspaceId: id, userId: user.id }]);
     await tx`
       insert into workspace_members (organization_id, workspace_id, user_id, role)
       values (${organizationId}, ${id}, ${user.id}, ${role})
@@ -271,6 +280,7 @@ export async function moveWorkspace(
     if (!from) throw new AppError(404, 'not_found', `workspace "${input.workspace}" not found`);
     if (organization.id === from) return { organization, removedMembers: 0 };
     const before = await membersOf(tx, [workspace.id]);
+    await lockMembershipChanges(tx, before);
     const removed = await tx`
       delete from workspace_members where workspace_id = ${workspace.id} returning 1`;
     // Who may use it changes, so apps connected to it must be connected again.

@@ -2882,6 +2882,7 @@ export const webhookReceipts = pgTable(
     bindingId: uuid('binding_id').notNull(),
     deliveryHash: text('delivery_hash').notNull(),
     bodyDigest: text('body_digest').notNull(),
+    evidence: jsonb('evidence'),
     sourceItemId: uuid('source_item_id').notNull(),
     jobId: uuid('job_id').notNull(),
     createdAt: createdAt(),
@@ -4225,5 +4226,207 @@ export const calendarObservations = pgTable(
     ),
     index('calendar_observations_workspace_idx').on(t.workspaceId),
     tenantPolicy('calendar_observations_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const whatsappConnections = pgTable(
+  'whatsapp_connections',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    createdBy: jsonb('created_by').$type<Actor>().notNull(),
+    state: text('state').notNull(),
+    history: boolean('history').notNull(),
+    expiresAt: timestamptz('expires_at').notNull(),
+    installationId: uuid('installation_id'),
+    extensionGeneration: integer('extension_generation'),
+    callbackId: uuid('callback_id'),
+    customer: text('customer'),
+    setupLink: text('setup_link'),
+    project: text('project'),
+    phoneId: text('phone_id'),
+    business: text('business'),
+    webhook: text('webhook'),
+    activeAt: timestamptz('active_at'),
+    replies: boolean('replies').notNull().default(false),
+    nextScan: timestamptz('next_scan'),
+    scan: jsonb('scan'),
+    cleanupRequested: timestamptz('cleanup_requested'),
+    cleanupConfirmed: timestamptz('cleanup_confirmed'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('whatsapp_connections_installation_idx').on(t.workspaceId, t.installationId),
+    tenantPolicy('whatsapp_connections_workspace', t.workspaceId),
+    tenantFk(
+      'whatsapp_installation_fk',
+      [t.workspaceId, t.installationId],
+      [extensionInstallations.workspaceId, extensionInstallations.id],
+    ),
+
+    uniqueIndex('whatsapp_current_connection')
+      .on(t.workspaceId)
+      .where(sql`${t.state} in ('setup','verified','binding','active','attention')`),
+  ],
+).enableRLS();
+
+/** Exact provider identities for operator cleanup of purged, unapproved signups. */
+export const whatsappSignupCleanups = pgTable('whatsapp_signup_cleanups', {
+  attemptId: uuid('attempt_id').primaryKey(),
+  customer: text('customer'),
+  setupLink: text('setup_link'),
+  phoneId: text('phone_id'),
+  numberHash: text('number_hash'),
+}).enableRLS();
+
+/** A purged workspace cannot free a number whose provider cleanup was unconfirmed. */
+export const whatsappNumberClaims = pgTable(
+  'whatsapp_number_claims',
+  {
+    numberHash: text('number_hash').primaryKey(),
+    workspaceId: uuid('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }),
+    connectionId: uuid('connection_id').references(() => whatsappConnections.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (t) => [
+    tenantPolicy('whatsapp_number_claims_workspace', t.workspaceId),
+    unique('whatsapp_number_claim_connection').on(t.connectionId),
+    index('whatsapp_number_claim_workspace').on(t.workspaceId),
+  ],
+).enableRLS();
+
+export const whatsappPhonePeriods = pgTable(
+  'whatsapp_phone_periods',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    phone: text('phone').notNull(),
+    person: uuid('person').notNull(),
+    began: timestamptz('began').notNull(),
+    ended: timestamptz('ended'),
+  },
+  (t) => [
+    index('whatsapp_phone_periods_workspace_idx').on(t.workspaceId, t.phone),
+    tenantPolicy('whatsapp_phone_periods_workspace', t.workspaceId),
+
+    uniqueIndex('whatsapp_current_phone_period')
+      .on(t.workspaceId, t.phone)
+      .where(sql`${t.ended} is null`),
+  ],
+).enableRLS();
+
+export const whatsappThreads = pgTable(
+  'whatsapp_threads',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    business: text('business').notNull(),
+    recipient: text('recipient').notNull(),
+    period: uuid('period').notNull(),
+    person: uuid('person').notNull(),
+  },
+  (t) => [
+    tenantPolicy('whatsapp_threads_workspace', t.workspaceId),
+    unique('whatsapp_thread_association').on(t.workspaceId, t.business, t.period),
+  ],
+).enableRLS();
+
+export const whatsappMessages = pgTable(
+  'whatsapp_messages',
+  {
+    workspaceId: workspaceId(),
+    business: text('business').notNull(),
+    messageId: text('message_id').notNull(),
+    eventId: uuid('event_id').notNull().unique(),
+    thread: uuid('thread').notNull(),
+    direction: text('direction').notNull(),
+    origin: text('origin').notNull(),
+    occurredAt: timestamptz('occurred_at').notNull(),
+  },
+  (t) => [
+    tenantPolicy('whatsapp_messages_workspace', t.workspaceId),
+    primaryKey({ columns: [t.workspaceId, t.business, t.messageId] }),
+  ],
+).enableRLS();
+
+export const whatsappWindows = pgTable(
+  'whatsapp_windows',
+  {
+    workspaceId: workspaceId(),
+    generation: uuid('generation').notNull(),
+    thread: uuid('thread').notNull(),
+    inbound: timestamptz('inbound'),
+    cutoff: timestamptz('cutoff'),
+  },
+  (t) => [
+    index('whatsapp_windows_workspace_idx').on(t.workspaceId),
+    tenantPolicy('whatsapp_windows_workspace', t.workspaceId),
+    primaryKey({ columns: [t.generation, t.thread] }),
+  ],
+).enableRLS();
+
+export const whatsappConsent = pgTable(
+  'whatsapp_consent',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    thread: uuid('thread').notNull(),
+    business: text('business').notNull(),
+    recipient: text('recipient').notNull(),
+    actor: jsonb('actor').$type<Actor>().notNull(),
+    affirmative: boolean('affirmative').notNull(),
+    givenAt: timestamptz('given_at').notNull(),
+    evidence: text('evidence').notNull(),
+    recordedAt: timestamptz('recorded_at').notNull().defaultNow(),
+  },
+  (t) => [
+    tenantPolicy('whatsapp_consent_workspace', t.workspaceId),
+    index('whatsapp_consent_pair').on(t.workspaceId, t.business, t.recipient, t.recordedAt),
+  ],
+).enableRLS();
+
+export const whatsappAttempts = pgTable(
+  'whatsapp_attempts',
+  {
+    workspaceId: workspaceId(),
+    requestId: uuid('request_id').notNull(),
+    generation: uuid('generation').notNull(),
+    thread: uuid('thread').notNull(),
+    conversation: uuid('conversation').notNull(),
+    actor: jsonb('actor').$type<Actor>().notNull(),
+    body: text('body').notNull(),
+    state: text('state').notNull(),
+    dispatched: timestamptz('dispatched'),
+    messageId: text('message_id'),
+    acknowledgedAt: timestamptz('acknowledged_at'),
+    acknowledgedBy: jsonb('acknowledged_by').$type<Actor>(),
+    nextCheck: timestamptz('next_check'),
+    errorCode: integer('error_code'),
+  },
+  (t) => [
+    index('whatsapp_attempts_due_idx')
+      .on(t.generation, t.nextCheck)
+      .where(sql`${t.nextCheck} is not null`),
+    index('whatsapp_attempts_thread_idx').on(t.workspaceId, t.thread),
+    tenantPolicy('whatsapp_attempts_workspace', t.workspaceId),
+
+    primaryKey({ columns: [t.workspaceId, t.requestId] }),
+    unique('whatsapp_attempt_message').on(t.generation, t.messageId),
+  ],
+).enableRLS();
+
+export const whatsappFailures = pgTable(
+  'whatsapp_failures',
+  {
+    workspaceId: workspaceId(),
+    generation: uuid('generation').notNull(),
+    messageId: text('message_id').notNull(),
+    errorCode: integer('error_code'),
+  },
+  (t) => [
+    index('whatsapp_failures_workspace_idx').on(t.workspaceId),
+    tenantPolicy('whatsapp_failures_workspace', t.workspaceId),
+    primaryKey({ columns: [t.generation, t.messageId] }),
   ],
 ).enableRLS();

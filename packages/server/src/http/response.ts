@@ -22,7 +22,7 @@ export type ErrorBody = {
 const QUERY_CANCELED = '57014';
 
 /** Maps a thrown error to the AppError the API reports. An unknown one is logged and hidden. */
-export function toAppError(error: unknown): AppError {
+export function toAppError(error: unknown, redact = false): AppError {
   if (error instanceof AppError) return error;
   if (isWriterAdmissionDenied(error)) {
     const { code, message } = maintenanceBody.error;
@@ -41,7 +41,7 @@ export function toAppError(error: unknown): AppError {
       'the request took too long and was stopped; narrow it (a tighter filter or fewer results) and try again',
     );
   }
-  log.error(error);
+  log.error(redact ? 'WhatsApp request failed internally' : error);
   return new AppError(500, 'internal', 'internal server error');
 }
 

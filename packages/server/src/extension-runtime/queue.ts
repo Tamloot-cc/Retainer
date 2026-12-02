@@ -10,6 +10,7 @@ import {
   RELEASE_INCIDENT_PATTERN,
   SYSTEM_LIFECYCLE_FUNCTION_ID,
 } from '@retainer/extension';
+import { WHATSAPP, WHATSAPP_CLEANUP_PROGRESS } from '@retainer/extension/whatsapp-provider';
 import { GOOGLE_CALENDAR_REGISTRATION_ID, sourceScanSchema } from '@retainer/shared';
 import { z } from 'zod';
 import {
@@ -1533,6 +1534,26 @@ export class ExtensionQueue {
       }
       return true;
     }
+    if (
+      job.function_id === WHATSAPP.cleanup &&
+      installation.registration_id === WHATSAPP.registration
+    ) {
+      const [pending] =
+        await tx`select 1 from whatsapp_connections where installation_id=${installation.id}
+        and business is not null and cleanup_confirmed is null`;
+      if (pending) {
+        await tx`update extension_jobs set status='failed',code='provider_cleanup_unconfirmed' where id=${job.id}`;
+        await failInstallation(tx, installation, job, 'provider_cleanup_unconfirmed');
+        return false;
+      }
+      await tx`delete from source_bindings where installation_id=${installation.id}`;
+      await tx`delete from whatsapp_number_claims c using whatsapp_connections w
+        where w.installation_id=${installation.id} and w.state='cleanup' and w.cleanup_confirmed is not null
+        and c.workspace_id=w.workspace_id and c.connection_id=w.id`;
+      // Release the claim in the transaction that completes the registered uninstall.
+      await tx`update whatsapp_connections set state='disconnected',business=null
+        where installation_id=${installation.id} and state='cleanup' and cleanup_confirmed is not null`;
+    }
     const [memberCleanup] =
       await tx`select 1 from extension_jobs where installation_id=${installation.id} and generation=${installation.generation}
       and trigger_kind='disconnect' and not retainer_partial_release_job(trigger_kind,input) and status<>'succeeded' limit 1`;
@@ -1586,25 +1607,30 @@ export class ExtensionQueue {
           result = { status: 'failed', code: 'agent_task_unknown' };
         }
         await dropStagedTasks(tx, job.id);
+        // A completed batch of WhatsApp status lookups advances the cleanup; it
+        // should leave a fresh retry allowance for the next bounded batch.
+        const cleanupProgress =
+          result.status === 'retry' &&
+          result.code === WHATSAPP_CLEANUP_PROGRESS &&
+          installation.registration_id === WHATSAPP.registration &&
+          job.trigger_kind === 'uninstall' &&
+          job.function_id === WHATSAPP.cleanup;
+        const cycleAttempt = cleanupProgress ? 0 : job.cycle_attempt;
         const status =
-          result.status === 'retry'
-            ? job.cycle_attempt >= 10
-              ? 'failed'
-              : 'queued'
-            : result.status;
+          result.status === 'retry' ? (cycleAttempt >= 10 ? 'failed' : 'queued') : result.status;
         const code =
-          job.cycle_attempt >= 10 && result.status === 'retry'
+          cycleAttempt >= 10 && result.status === 'retry'
             ? 'retry_exhausted'
             : (result.code ?? null);
         const delay = Math.min(
           3600,
           Math.max(
             result.retryAfterSeconds ?? 0,
-            30 * 2 ** (job.cycle_attempt - 1) * (0.5 + Math.random()),
+            30 * 2 ** (cycleAttempt - 1) * (0.5 + Math.random()),
           ),
         );
         await tx`update extension_jobs set status=${status},code=${code},lease_owner=null,lease_until=null,
-        available_at=now()+${delay}*interval '1 second',updated_at=now() where id=${job.id}`;
+        cycle_attempt=${cycleAttempt},available_at=now()+${delay}*interval '1 second',updated_at=now() where id=${job.id}`;
         await tx`update extension_attempts set status=${result.status},code=${code},finished_at=now() where job_id=${job.id} and attempt=${job.attempt}`;
         // Reported with any status; recorded once per connection (spec 4.7).
         if (job.connection_id && result.releaseIncomplete?.length)

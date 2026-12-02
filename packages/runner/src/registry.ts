@@ -13,6 +13,7 @@ import { apiFetch, retryTransient } from './outcome.js';
 import { executeTamloot } from './tamloot.js';
 import { TAMLOOT_FUNCTION_IDS } from './tamloot-contract.js';
 import { executeWebhookFixture, WEBHOOK_SETUP_ID, WEBHOOK_SYNC_ID } from './webhook-fixture.js';
+import { executeWhatsApp, whatsappFunctionIds } from './whatsapp.js';
 
 /** Permanent fixture identity. Production integrations add reviewed, build-time imports here. */
 export const FIXTURE_FUNCTION_ID = '07c46550-e0f9-4f2e-b469-4a90931f1970';
@@ -26,6 +27,8 @@ export async function execute(
   signal: AbortSignal,
   transport: typeof fetch = fetch,
 ): Promise<ExecutionResult> {
+  if (whatsappFunctionIds.includes(invocation.functionId))
+    return executeWhatsApp(invocation, signal, transport);
   if (GOOGLE_CALENDAR_FUNCTION_IDS.includes(invocation.functionId))
     return executeGoogleCalendar(invocation, signal, transport);
   if (GMAIL_FUNCTION_IDS.includes(invocation.functionId))

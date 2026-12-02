@@ -32,6 +32,14 @@ const alias = {
   '@retainer/runner/enrichment': fileURLToPath(
     new URL('../runner/src/enrichment.ts', import.meta.url),
   ),
+  '@retainer/extension/whatsapp-provider': fileURLToPath(
+    new URL('../extension/src/whatsapp-provider.ts', import.meta.url),
+  ),
+  '@retainer/runner/whatsapp-contract': fileURLToPath(
+    new URL('../runner/src/whatsapp-contract.ts', import.meta.url),
+  ),
+  '@retainer/runner/whatsapp': fileURLToPath(new URL('../runner/src/whatsapp.ts', import.meta.url)),
+  '@retainer/runner/webhooks': fileURLToPath(new URL('../runner/src/webhooks.ts', import.meta.url)),
   '@retainer/extension': fileURLToPath(new URL('../extension/src/index.ts', import.meta.url)),
   '@retainer/shared': fileURLToPath(new URL('../shared/src/index.ts', import.meta.url)),
   '@retainer/sdk': fileURLToPath(new URL('../sdk/src/index.ts', import.meta.url)),

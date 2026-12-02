@@ -21,7 +21,11 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { SYSTEM_ACTOR } from '../schema-engine/engine.js';
 import { applyTemplate, seedWorkspace } from '../templates/apply.js';
 import { DELETION_GRACE_DAYS, purgeAfter, uninstallExtensions } from '../workspaces/deletion.js';
-import { endLostMemberships, organizationMemberships } from '../workspaces/leaving.js';
+import {
+  endLostMemberships,
+  lockMembershipChanges,
+  organizationMemberships,
+} from '../workspaces/leaving.js';
 import {
   assertKeepsAnOwner,
   assertWithinLimit,
@@ -466,6 +470,7 @@ export async function setWorkspaceRole(
     const [before] = await tx<
       { role: string }[]
     >`select role from workspace_members where workspace_id = ${workspaceId} and user_id = ${userId}`;
+    await lockMembershipChanges(tx, [{ workspaceId, userId }]);
     await accountElevation(tx, person.cli, { workspaceId });
     if (before && before.role !== role) await endTargetApprovals(tx, userId, { workspaceId });
     await tx`
@@ -488,6 +493,8 @@ export async function removeFromWorkspace(
   await asWorkspaceAdmin(sql, person, workspaceId, async (tx, workspace) => {
     const target = await organizationRole(tx, workspace.organizationId, userId);
     if (target && isOrganizationManager(target)) throw organizationAdminConflict();
+    const membership = [{ workspaceId, userId }];
+    await lockMembershipChanges(tx, membership);
     await accountElevation(tx, person.cli, { workspaceId });
     await endTargetApprovals(tx, userId, { workspaceId });
     await tx`delete from workspace_members where workspace_id = ${workspace.id} and user_id = ${userId}`;
@@ -495,7 +502,7 @@ export async function removeFromWorkspace(
     // they are added back (4.5).
     await endGrants(tx, tx`oc.user_id = ${userId} and oc.reference_id = ${workspace.id}`);
     // Their access here ends; their personal memory stays private to them (4.6).
-    await endLostMemberships(tx, [{ workspaceId: workspace.id, userId }]);
+    await endLostMemberships(tx, membership);
   });
 }
 
@@ -718,6 +725,9 @@ export async function setOrganizationRole(
     if ((current === 'owner' || role === 'owner') && mine !== 'owner') {
       throw forbidden('Only an owner can make or change owners.');
     }
+    const before = await organizationMemberships(tx, organizationId, userId);
+    if (isOrganizationManager(current) && !isOrganizationManager(role))
+      await lockMembershipChanges(tx, before);
     if (person.cli && (current === 'owner' || role === 'owner')) {
       const [target] = await tx<{ email: string }[]>`select email from users where id=${userId}`;
       await confirmAction(
@@ -732,7 +742,6 @@ export async function setOrganizationRole(
     } else await accountElevation(tx, person.cli, { organizationId });
     if (current === 'owner' && role !== 'owner')
       await assertKeepsAnOwner(tx, organizationId, userId);
-    const before = await organizationMemberships(tx, organizationId, userId);
     if (current !== role) {
       await endTargetApprovals(tx, userId, { organizationId });
       if (isOrganizationManager(current) !== isOrganizationManager(role)) {
@@ -764,6 +773,8 @@ export async function removeFromOrganization(
     if (current === 'owner' && mine !== 'owner') {
       throw forbidden('Only an owner can remove an owner.');
     }
+    const before = await organizationMemberships(tx, organizationId, userId);
+    await lockMembershipChanges(tx, before);
     if (current === 'owner') {
       await assertKeepsAnOwner(tx, organizationId, userId);
       const [target] = await tx<{ email: string }[]>`select email from users where id=${userId}`;
@@ -778,7 +789,6 @@ export async function removeFromOrganization(
     await tx`update cli_approvals a set status='ended' from cli_logins l, workspaces w
       where a.login_id=l.id and l.user_id=${userId} and w.id=a.workspace_id and w.organization_id=${organizationId}
       and a.status in ('pending', 'approved') and a.expires_at > clock_timestamp()`;
-    const before = await organizationMemberships(tx, organizationId, userId);
     await tx`
       delete from organization_members
       where organization_id = ${organizationId} and user_id = ${userId}`;

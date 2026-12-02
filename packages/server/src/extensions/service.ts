@@ -20,6 +20,7 @@ import {
   SIDEBAR_INSTALLATION_PARAM,
 } from '@retainer/extension';
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
+import { WHATSAPP } from '@retainer/extension/whatsapp-provider';
 import type { Actor, ExtensionRunFieldStatus, ExtensionRunInspection } from '@retainer/shared';
 import { z } from 'zod';
 import { disconnectConnection, disconnectResourceCalendars } from '../calendars/lifecycle.js';
@@ -30,8 +31,10 @@ import {
   inWorkspace,
   jsonValue,
   lockExtension as lockInstallation,
+  lockMemberShared,
   lockSchemaExclusive,
   lockSchemaShared,
+  lockWhatsAppAuthorization,
   type Tx,
 } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -62,6 +65,7 @@ import { deriveUuid } from '../schema-engine/apply.js';
 import { planSchemaChange, runSchemaChange, SYSTEM_ACTOR } from '../schema-engine/engine.js';
 import { checkExistingRecords, SchemaCheckError } from '../schema-engine/persist.js';
 import { detachEditedTasks } from '../sources/task-detach.js';
+import { disconnectWhatsApp, lockWhatsApp, whatsappBindings } from '../sources/whatsapp.js';
 import {
   createViewInTransaction,
   type ManagedView,
@@ -280,6 +284,18 @@ export class Extensions {
     return !runsHostedCode(manifest) || this.activation.has(digest);
   }
   readonly connections: MemberConnections;
+
+  canActivate(registrationId: string) {
+    return this.catalog
+      .list()
+      .some(
+        (release) =>
+          release.manifest.universalId === registrationId &&
+          release.runtimeEnabled &&
+          this.ready(release.manifest, release.digest),
+      );
+  }
+
   private queue() {
     return new ExtensionQueue(this.sql, this.catalog.runtime);
   }
@@ -689,6 +705,26 @@ export class Extensions {
     const [existing] = await tx<
       Row[]
     >`select * from extension_installations where registration_id = ${input.registrationId}`;
+    const whatsappSignup =
+      input.registrationId === WHATSAPP.registration &&
+      (!existing || ['uninstalled', 'configuring'].includes(existing.state))
+        ? (
+            await tx<{ id: string }[]>`select id from whatsapp_connections where state='verified'
+          and created_by->>'id'=${caller.actor.id} and expires_at>clock_timestamp()`
+          )[0]?.id
+        : undefined;
+    if (input.registrationId === WHATSAPP.registration) {
+      if ((!existing || ['uninstalled', 'configuring'].includes(existing.state)) && !whatsappSignup)
+        throw conflict(
+          'connection_required',
+          'Verify your WhatsApp signup before reviewing the installation.',
+        );
+      if (input.replaceSourceAccount)
+        throw conflict(
+          'connection_required',
+          'Disconnect WhatsApp before connecting another number.',
+        );
+    }
     if (input.installationId && (!existing || existing.id !== input.installationId))
       throw notFound('extension installation');
     if (
@@ -1118,6 +1154,7 @@ export class Extensions {
         settingsRevision: existing?.settings_revision ?? 0,
         secretRefs: refs,
         draftId,
+        ...(whatsappSignup ? { whatsappSignup } : {}),
         operation: input.turnOn ? 'turn-on' : input.installationId ? 'upgrade' : 'install',
         // The resolved targets by universal ID, so a rename or retype after
         // preview changes the digest.
@@ -1265,6 +1302,18 @@ export class Extensions {
       );
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaExclusive(tx, caller.workspaceId);
+      if (input.registrationId === WHATSAPP.registration) {
+        const session = caller.person?.check;
+        if (!caller.userId || session?.kind !== 'session')
+          throw forbidden('Sign in as a workspace admin to install WhatsApp.');
+        await lockWhatsAppAuthorization(tx, caller.workspaceId, caller.userId);
+        await lockMemberShared(tx, caller.workspaceId, caller.userId);
+        const [access] = await tx<
+          { role: string }[]
+        >`select role from retainer_session_access(${session.token},${caller.workspaceId})`;
+        if (access?.role !== 'admin')
+          throw forbidden('Only workspace admins can install WhatsApp.');
+      }
       await lockInstallation(tx, caller.workspaceId, input.registrationId);
       const requestHash = hash({ input, actor: caller.actor });
       const [receipt] = await tx<
@@ -1519,6 +1568,23 @@ export class Extensions {
         updated_at = now()
       returning *`;
     if (!row) throw new Error('installation insert returned no row');
+    if (manifest.universalId === WHATSAPP.registration) {
+      if (!ready) throw conflict('connection_required', 'The WhatsApp runtime is unavailable.');
+      const schema = await getSchema(tx, caller.workspaceId);
+      whatsappBindings(schema, plan.bound?.plan ?? null);
+      await lockWhatsApp(tx, caller.workspaceId);
+      if (!plan.existing || ['uninstalled', 'configuring'].includes(plan.existing.state)) {
+        const [claimed] = await tx<{ id: string; business: string }[]>`update whatsapp_connections
+          set installation_id=${row.id},state='binding',extension_generation=${row.generation}
+          where state='verified' and expires_at>clock_timestamp() and created_by->>'id'=${caller.actor.id}
+          returning id,business`;
+        if (!claimed) throw conflict('connection_required', 'Verify a current WhatsApp signup.');
+        const [claim] =
+          await tx`insert into whatsapp_number_claims(number_hash, workspace_id, connection_id)
+          values(${hash(claimed.business)},${caller.workspaceId},${claimed.id}) on conflict do nothing returning 1`;
+        if (!claim) throw conflict('whatsapp_ineligible', 'This business number is unavailable.');
+      }
+    }
     if (dispatchAfter !== undefined) {
       await tx`insert into change_dispatch(workspace_id,installation_id,generation,position,trigger_starts)
         values(${caller.workspaceId},${row.id},${row.generation},${dispatchAfter}::bigint,${tx.json(starts)})
@@ -2257,19 +2323,61 @@ export class Extensions {
     });
   }
 
-  async transition(caller: Caller, id: string, state: 'disabled' | 'uninstalled') {
+  canRunWhatsApp(installation: { version: string; release_digest: string }) {
+    return releaseAvailability(
+      this.catalog.runtime,
+      { ...installation, registration_id: WHATSAPP.registration },
+      this.activation,
+    ).available;
+  }
+
+  async transition(
+    caller: Caller,
+    id: string,
+    state: 'disabled' | 'uninstalled',
+    guard?: { authorize: (tx: Tx) => Promise<void>; check: (tx: Tx) => Promise<void> },
+  ) {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await guard?.authorize(tx);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!candidate) throw notFound('extension installation');
+      const session =
+        candidate.registration_id === WHATSAPP.registration &&
+        caller.userId &&
+        caller.person?.check.kind === 'session'
+          ? { userId: caller.userId, token: caller.person.check.token }
+          : undefined;
+      if (session) {
+        await lockWhatsAppAuthorization(tx, caller.workspaceId, session.userId);
+        await lockMemberShared(tx, caller.workspaceId, session.userId);
+      }
       await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
       // Re-read after acquiring the lock: another transition may have committed
       // since the routing lookup. Disable must never reverse an uninstall.
       const [current] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!current) throw notFound('extension installation');
       await recheckElevation(tx, caller.cli, 'admin');
-      if (['uninstalled', 'uninstalling'].includes(current.state)) return present(current);
+      if (session) {
+        const [access] = await tx<
+          { role: string }[]
+        >`select role from retainer_session_access(${session.token},${caller.workspaceId})`;
+        if (access?.role !== 'admin') throw forbidden('Only workspace admins can manage WhatsApp.');
+      }
+      await guard?.check(tx);
+      const retryWhatsApp =
+        state === 'uninstalled' &&
+        current.registration_id === WHATSAPP.registration &&
+        ['uninstalled', 'uninstalling'].includes(current.state) &&
+        (current.state === 'uninstalled' || current.last_error !== null) &&
+        !!(
+          await tx`select 1 from whatsapp_connections where installation_id=${id} and state='cleanup'`
+        )[0];
+      if (['uninstalled', 'uninstalling'].includes(current.state) && !retryWhatsApp)
+        return present(current);
+      if (state === 'uninstalled' && current.registration_id === WHATSAPP.registration)
+        await disconnectWhatsApp(tx, caller.workspaceId, id);
       const resolution =
         state === 'uninstalled' ? resolveRelease(this.catalog.runtime, current) : undefined;
       if (current.state === 'configuring' && state !== 'uninstalled')

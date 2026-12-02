@@ -18,6 +18,7 @@ import type { Fragment } from 'postgres';
 import { z } from 'zod';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { eventActivityTime } from '../memory/event-bodies.js';
 import {
   currentActivityEvidence,
   currentSourceEvidence,
@@ -107,11 +108,12 @@ function columnOf(
   }
   const event = events !== 'none' ? EVENT_COLUMN_NAMES[name] : undefined;
   if (event) {
+    const value = event === 'occurred_at' ? eventActivityTime(tx) : tx`${tx(`e.${event}`)}`;
     return {
       expr:
         events === 'joined'
-          ? tx`${tx(`e.${event}`)}`
-          : tx`(select ${tx(`e.${event}`)} from event_records e where e.record_id = r.id)`,
+          ? value
+          : tx`(select ${value} from event_records e where e.record_id = r.id)`,
       type: event === 'occurred_at' ? 'timestamptz' : 'text',
     };
   }

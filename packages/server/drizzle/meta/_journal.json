@@ -1324,6 +1324,20 @@
       "when": 1796137032870,
       "tag": "0188_cli_elevation_deadline",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1796202093014,
+      "tag": "0189_whatsapp_coexistence",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1796202094735,
+      "tag": "0190_whatsapp_access",
+      "breakpoints": true
     }
   ]
 }

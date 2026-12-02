@@ -1,4 +1,5 @@
 import { hasOptionalSetupModel } from '@retainer/extension';
+import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
@@ -68,6 +69,7 @@ import {
 import { RunHistory } from './run-history.js';
 import { SettingFields } from './setting-fields.js';
 import { ExtensionCard, ExtensionFacts } from './surface.js';
+import { WhatsAppSettings } from './whatsapp-settings.js';
 
 type Settings = Installation['settings'];
 type Tab = 'overview' | 'connections' | 'bindings' | 'settings' | 'runs' | 'credentials';
@@ -295,7 +297,10 @@ function InstalledExtension({
         onChange={(value) => void setSearch({ tab: value === opening ? undefined : value })}
       />
       {tab === 'overview' ? (
-        <Overview installation={installation} release={release} />
+        <>
+          {installation.registrationId === WHATSAPP_REGISTRATION_ID ? <WhatsAppSettings /> : null}
+          <Overview installation={installation} release={release} />
+        </>
       ) : tab === 'connections' && release ? (
         <MemberConnectionPanel
           installation={installation}

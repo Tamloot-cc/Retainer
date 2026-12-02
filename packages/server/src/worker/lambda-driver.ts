@@ -21,7 +21,7 @@ export type LambdaInvoke = (
 
 // Even importing this module on Compose does not load the AWS SDK.
 let client: Promise<LambdaInvoke> | undefined;
-const invokeLambda: LambdaInvoke = async (target, payload, signal) => {
+export const invokeLambda: LambdaInvoke = async (target, payload, signal) => {
   client ??= import('@aws-sdk/client-lambda').then(({ LambdaClient, InvokeCommand }) => {
     const lambda = new LambdaClient({
       // The job lease and idempotency keys govern application retries.

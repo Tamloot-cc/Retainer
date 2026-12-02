@@ -1,4 +1,5 @@
 import { type ExtensionManifest, sourceDeletePolicy } from '@retainer/extension';
+import { WHATSAPP } from '@retainer/extension/whatsapp-provider';
 import {
   type SourceScan,
   type SourceSyncStatus,
@@ -197,6 +198,11 @@ export class Sources {
       await lockSchemaShared(tx, caller.workspaceId);
       const [i] = await tx`select registration_id from extension_installations where id=${id}`;
       if (!i) throw notFound('installation source');
+      if (i.registration_id === WHATSAPP.registration)
+        throw conflict(
+          'connection_required',
+          'Disconnect WhatsApp through its extension settings.',
+        );
       await lockExtension(tx, caller.workspaceId, i.registration_id);
       const [current] =
         await tx`select generation,state from extension_installations where id=${id}`;
