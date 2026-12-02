@@ -112,3 +112,22 @@ $$;
 REVOKE ALL ON FUNCTION public.retainer_recording_writer(uuid,text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.retainer_recording_writer(uuid,text) TO retainer_app;
+--> statement-breakpoint
+-- The hosted service may cap transcription hours a month per organization
+-- (§6.2, `organizations.limits.transcriptionHoursPerMonth`); null is no cap.
+-- Returns the cap and this month's use across the organization's
+-- workspaces, and nothing else about them.
+CREATE FUNCTION public.retainer_transcription_allowance(workspace uuid)
+  RETURNS TABLE(cap_seconds bigint, used_seconds bigint) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+    SELECT (o.limits->>'transcriptionHoursPerMonth')::bigint*3600,
+      (SELECT coalesce(sum(a.audio_seconds),0)::bigint FROM public.transcription_attempts a
+        JOIN public.workspaces aw ON aw.id=a.workspace_id
+        WHERE aw.organization_id=w.organization_id AND a.state NOT IN ('sending','refused')
+          AND a.created_at>=date_trunc('month',now()))
+    FROM public.workspaces w LEFT JOIN public.organizations o ON o.id=w.organization_id
+    WHERE w.id=workspace
+  $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.retainer_transcription_allowance(uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.retainer_transcription_allowance(uuid) TO retainer_app;

@@ -204,13 +204,24 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         return 0;
       }
       case 'org limit': {
-        const limits: { workspaces?: number | null; members?: number | null } = {};
+        const limits: {
+          workspaces?: number | null;
+          members?: number | null;
+          transcriptionHoursPerMonth?: number | null;
+        } = {};
         for (const kind of ['workspaces', 'members'] as const) {
           const value = values[kind];
           if (value !== undefined) limits[kind] = parseLimit(value, kind);
         }
+        const hours = values['transcription-hours'];
+        if (hours !== undefined)
+          limits.transcriptionHoursPerMonth = parseLimit(hours, 'transcription hours');
         if (Object.keys(limits).length === 0) {
-          throw new AppError(400, 'invalid_request', 'give --workspaces, --members or both');
+          throw new AppError(
+            400,
+            'invalid_request',
+            'give --workspaces, --members, --transcription-hours or several',
+          );
         }
         const set = await setOrganizationLimits(io.sql, {
           organization: required(values.org, 'org'),
@@ -219,7 +230,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         const limitLine = (kind: 'workspaces' | 'members') =>
           `${kind}: ${set.limits[kind] ?? 'no limit'}`;
         print(
-          `Limits of "${set.organization.name}"\n  ${limitLine('workspaces')}\n  ${limitLine('members')}`,
+          `Limits of "${set.organization.name}"\n  ${limitLine('workspaces')}\n  ${limitLine('members')}\n  transcription hours a month: ${set.limits.transcriptionHoursPerMonth ?? 'no limit'}`,
           set,
         );
         return 0;
@@ -373,6 +384,7 @@ function parse(argv: string[]) {
       id: { type: 'string' },
       workspaces: { type: 'string' },
       members: { type: 'string' },
+      'transcription-hours': { type: 'string' },
       days: { type: 'string' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },

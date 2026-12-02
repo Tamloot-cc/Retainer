@@ -13,6 +13,12 @@ import { AppError } from '../../errors.js';
 import type { FileStorage } from '../../file-storage/contract.js';
 import { idParam, limitParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
+import {
+  DELIVERY_MAX_BYTES,
+  readDelivery,
+  receiveDelivery,
+  verifySpeechSignature,
+} from '../../recordings/delivery.js';
 import { type RecordingOptions, Recordings } from '../../recordings/service.js';
 
 /** The recording API (docs/specs/recording.md §9), under /v1. */
@@ -128,4 +134,30 @@ export function recordingRoutes(
   app.delete('/recordings/:id/audio', requireScope('write'), async (c) =>
     c.json(await recordings.eraseAudio(c.get('caller'), idParam(c))),
   );
+}
+
+/**
+ * The speech provider's deliveries (recording spec §6.2), outside `/v1`'s
+ * authentication: the signature is the credential. Without a secret the
+ * route answers 503, so a provider retrying sees it is not set up.
+ */
+export function speechDeliveryRoute(app: Hono<AppEnv>, sql: Sql, secret: string | undefined) {
+  app.post('/hooks/speech', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    if (!secret)
+      throw new AppError(503, 'speech_unavailable', 'speech deliveries are not configured');
+    const length = Number(c.req.header('content-length') ?? 0);
+    if (length > DELIVERY_MAX_BYTES)
+      throw new AppError(413, 'payload_too_large', 'the delivery is too large');
+    const body = await c.req.text();
+    if (body.length > DELIVERY_MAX_BYTES)
+      throw new AppError(413, 'payload_too_large', 'the delivery is too large');
+    if (!verifySpeechSignature(c.req.header('elevenlabs-signature') ?? null, body, secret))
+      throw new AppError(401, 'unauthorized', 'the delivery signature is invalid or too old');
+    const delivery = readDelivery(body);
+    // Not one of ours (a shared account's other webhooks): accepted and ignored.
+    if (!delivery) return c.json({ accepted: true });
+    await receiveDelivery(sql, delivery);
+    return c.json({ accepted: true });
+  });
 }

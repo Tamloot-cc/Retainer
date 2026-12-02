@@ -1,0 +1,368 @@
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { MODEL_PROXY_PATH } from '../../src/extension-runtime/tokens.js';
+import { turnsFromWords } from '../../src/model/speech.js';
+import { readDelivery, verifySpeechSignature } from '../../src/recordings/delivery.js';
+import { RecordingMaintenance } from '../../src/worker/recordings.js';
+import { httpSpeechClient, Transcription } from '../../src/worker/transcription.js';
+import { useTestDatabase } from '../helpers/db.js';
+import { testRunTokens } from '../helpers/model.js';
+import { recordingApp, startByteService } from '../helpers/recordings.js';
+
+/**
+ * The `transcribe` job against a fake ElevenLabs (recording spec §6.2,
+ * §16.2): the speech route runs in the test app, the worker calls it over
+ * HTTP with a speech token, and the fake counts every request it gets.
+ */
+
+const db = useTestDatabase();
+const SECRET = 'whsec_test_secret';
+
+type Job = { id: string; requestId: string; attempt: string; ready: boolean; deleted: boolean };
+const fake = {
+  jobs: [] as Job[],
+  starts: 0,
+  /** What the next starts do: answer, refuse, or take the job and drop the answer. */
+  mode: 'answer' as 'answer' | 'refuse' | 'lose',
+  deletes: [] as string[],
+  words: [
+    { text: 'Hello', start: 0.5, type: 'word', speaker_id: 'speaker_0' },
+    { text: ' ', start: 0.9, type: 'spacing', speaker_id: 'speaker_0' },
+    { text: 'there.', start: 1, type: 'word', speaker_id: 'speaker_0' },
+    { text: '(laughs)', start: 1.5, type: 'audio_event', speaker_id: 'speaker_0' },
+    { text: 'Hi', start: 2.25, type: 'word', speaker_id: 'speaker_1' },
+    { text: ' ', start: 2.5, type: 'spacing', speaker_id: 'speaker_1' },
+    { text: 'Dana.', start: 2.6, type: 'word', speaker_id: 'speaker_1' },
+  ],
+};
+async function provider(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const url = new URL(input instanceof Request ? input.url : input.toString());
+  const method = init?.method ?? 'GET';
+  if (url.pathname === '/v1/speech-to-text' && method === 'POST') {
+    fake.starts++;
+    if (fake.mode === 'refuse') return Response.json({ detail: 'bad audio' }, { status: 422 });
+    const form = init?.body as FormData;
+    expect(form.get('model_id')).toBe('scribe_v3');
+    expect(form.get('source_url')).toMatch(/^http/);
+    expect(form.get('webhook_id')).toBe('wh_retainer');
+    const attempt = JSON.parse(String(form.get('webhook_metadata'))).attempt;
+    const job = {
+      id: `tr_${randomUUID()}`,
+      requestId: `req_${randomUUID()}`,
+      attempt,
+      ready: false,
+      deleted: false,
+    };
+    fake.jobs.push(job);
+    if (fake.mode === 'lose') throw new TypeError('fetch failed');
+    return Response.json({ transcription_id: job.id, request_id: job.requestId });
+  }
+  const match = url.pathname.match(/^\/v1\/speech-to-text\/transcripts\/(.+)$/);
+  if (match) {
+    const id = decodeURIComponent(match[1] as string);
+    const job = fake.jobs.find((j) => j.id === id || j.requestId === id);
+    if (method === 'DELETE') {
+      fake.deletes.push(id);
+      if (!job?.ready) return new Response('', { status: 404 });
+      job.deleted = true;
+      return Response.json({});
+    }
+    if (!job?.ready || job.deleted) return Response.json({ detail: 'not found' }, { status: 404 });
+    return Response.json({
+      words: fake.words,
+      language_code: 'en',
+      speaker_names: { speaker_0: 'Eli', speaker_1: 'Dana' },
+      audio_duration_secs: 16,
+    });
+  }
+  return new Response('unexpected', { status: 500 });
+}
+
+let bytes: Awaited<ReturnType<typeof startByteService>>;
+let t: Awaited<ReturnType<typeof recordingApp>>;
+let worker: RecordingMaintenance;
+beforeAll(async () => {
+  bytes = await startByteService();
+  const { tokens } = await testRunTokens();
+  t = await recordingApp(
+    db,
+    bytes.storage,
+    { transcription: true },
+    {
+      runTokens: tokens,
+      speech: {
+        apiKey: 'xi_test',
+        upstream: 'https://speech.test/',
+        webhookId: 'wh_retainer',
+        fetch: provider as typeof fetch,
+      },
+      speechWebhookSecret: SECRET,
+    },
+  );
+  const client = httpSpeechClient(
+    `http://retainer.test${MODEL_PROXY_PATH}`,
+    tokens,
+    t.inProcessFetch,
+  );
+  worker = new RecordingMaintenance(
+    t.sql,
+    db.connect({ role: 'retainer_executor' }),
+    bytes.storage,
+    {
+      transcriber: new Transcription(t.sql, bytes.storage, client),
+    },
+  );
+});
+afterAll(() => bytes.close());
+beforeEach(() => {
+  fake.mode = 'answer';
+});
+
+const read = async (key: string, id: string) =>
+  (await t.request(`/v1/recordings/${id}`, { key })).body;
+const attempts = (id: string) =>
+  db.owner<
+    {
+      id: string;
+      state: string;
+      provider_id: string | null;
+      request_id: string | null;
+      delete_due_at: Date | null;
+    }[]
+  >`
+    select * from transcription_attempts where recording_id=${id} order by created_at`;
+/** Makes the recording due now and runs a pass. */
+async function pass(id: string) {
+  await db.owner`update recordings set due_at=now(),lease_until=null where id=${id}`;
+  await worker.tick();
+}
+function sign(body: string, at = Math.floor(Date.now() / 1000)) {
+  return `t=${at},v0=${createHmac('sha256', SECRET).update(`${at}.${body}`).digest('hex')}`;
+}
+async function deliver(job: Job, header?: string) {
+  const body = JSON.stringify({
+    type: 'speech_to_text_transcription',
+    data: { request_id: job.requestId, webhook_metadata: JSON.stringify({ attempt: job.attempt }) },
+  });
+  return t.app.request('/hooks/speech', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'elevenlabs-signature': header ?? sign(body) },
+    body,
+  });
+}
+const audio = () => [randomBytes(40), randomBytes(30)];
+
+describe('transcription (§6.2)', () => {
+  it('starts once, waits, takes the delivery as a hint, logs the turns and deletes the copy', async () => {
+    const { keys } = await t.workspace();
+    const before = fake.starts;
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    expect(await read(keys.editor, id)).toMatchObject({ status: 'joined', transcript: 'pending' });
+    expect(fake.starts).toBe(before + 1);
+    const job = fake.jobs.at(-1) as Job;
+    expect((await attempts(id))[0]).toMatchObject({ state: 'sent', provider_id: job.id });
+    // Still running: "not found" keeps it waiting, a minute later.
+    await pass(id);
+    const [waiting] = await db.owner`select due_at from recordings where id=${id}`;
+    expect(waiting?.due_at.getTime()).toBeGreaterThan(Date.now() + 30_000);
+    job.ready = true;
+    expect((await deliver(job)).status).toBe(200);
+    const [due] = await db.owner`select due_at from recordings where id=${id}`;
+    expect(due?.due_at.getTime()).toBeLessThanOrEqual(Date.now());
+    await worker.tick();
+    await worker.tick();
+    const done = await read(keys.editor, id);
+    expect(done).toMatchObject({ status: 'done', transcript: 'ready' });
+    expect(fake.starts).toBe(before + 1);
+    // Turns use the provider's labels; its guessed names are stored apart.
+    const [row] =
+      await db.owner`select turns,provider_speaker_names,language from recordings where id=${id}`;
+    expect(row?.turns).toEqual([
+      { speaker: 'speaker_0', startMs: 500, text: 'Hello there.' },
+      { speaker: 'speaker_1', startMs: 2250, text: 'Hi Dana.' },
+    ]);
+    expect(row?.provider_speaker_names).toEqual({ speaker_0: 'Eli', speaker_1: 'Dana' });
+    expect(row?.language).toBe('en');
+    const content = await t.request(`/v1/events/${done.eventId}/content`, { key: keys.viewer });
+    expect(content.body.parts.map((p: { text: string }) => p.text)).toEqual([
+      '[00:00:00] Speaker 1: Hello there.\n[00:00:02] Speaker 2: Hi Dana.',
+    ]);
+    // The provider's copy is deleted on the next pass.
+    await worker.tick();
+    expect(job.deleted).toBe(true);
+    expect((await attempts(id))[0]).toMatchObject({ state: 'done', delete_due_at: null });
+  });
+
+  it('never sends again after a lost answer; the delivery brings the ID', async () => {
+    const { keys } = await t.workspace();
+    fake.mode = 'lose';
+    const before = fake.starts;
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    fake.mode = 'answer';
+    expect((await attempts(id))[0]).toMatchObject({ state: 'unknown', provider_id: null });
+    await pass(id);
+    await pass(id);
+    expect(fake.starts).toBe(before + 1);
+    const job = fake.jobs.at(-1) as Job;
+    job.ready = true;
+    await deliver(job);
+    expect((await attempts(id))[0]).toMatchObject({ request_id: job.requestId });
+    await worker.tick();
+    await worker.tick();
+    expect(await read(keys.editor, id)).toMatchObject({ status: 'done', transcript: 'ready' });
+    expect(fake.starts).toBe(before + 1);
+  });
+
+  it('tries a refused start three times, then fails; Try again starts afresh', async () => {
+    const { keys } = await t.workspace();
+    fake.mode = 'refuse';
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    await pass(id);
+    await pass(id);
+    expect(await read(keys.editor, id)).toMatchObject({
+      status: 'failed',
+      error: 'transcription_failed',
+      audio: { erased: false },
+    });
+    fake.mode = 'answer';
+    const retried = await t.request(`/v1/recordings/${id}/retry`, {
+      key: keys.editor,
+      method: 'POST',
+    });
+    expect(retried.status, JSON.stringify(retried.body)).toBe(200);
+    await worker.tick();
+    expect(await read(keys.editor, id)).toMatchObject({ status: 'joined', transcript: 'pending' });
+    expect((await attempts(id)).at(-1)).toMatchObject({ state: 'sent' });
+  });
+
+  it('fails after 6 hours; a late delivery only queues the delete', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    const job = fake.jobs.at(-1) as Job;
+    await db.owner`update transcription_attempts set created_at=now()-interval '7 hours' where recording_id=${id}`;
+    await pass(id);
+    expect(await read(keys.editor, id)).toMatchObject({
+      status: 'failed',
+      error: 'transcription_failed',
+    });
+    job.ready = true;
+    await db.owner`update transcription_attempts set delete_due_at=null where recording_id=${id}`;
+    expect((await deliver(job)).status).toBe(200);
+    const [attempt] = await attempts(id);
+    expect(attempt?.state).toBe('failed');
+    expect(attempt?.delete_due_at).not.toBeNull();
+    expect((await read(keys.editor, id)).status).toBe('failed');
+  });
+
+  it('stores the text of a recording logged without it, when Transcribe runs later', async () => {
+    const { keys } = await t.workspace();
+    fake.mode = 'refuse';
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    await pass(id);
+    await pass(id);
+    fake.mode = 'answer';
+    const logged = await t.request(`/v1/recordings/${id}/log`, {
+      key: keys.editor,
+      method: 'POST',
+    });
+    expect(logged.status, JSON.stringify(logged.body)).toBe(200);
+    await worker.tick();
+    const done = await read(keys.editor, id);
+    expect(done).toMatchObject({ status: 'done', transcript: 'failed' });
+    const transcribe = await t.request(`/v1/recordings/${id}/transcribe`, {
+      key: keys.editor,
+      method: 'POST',
+    });
+    expect(transcribe.status, JSON.stringify(transcribe.body)).toBe(200);
+    await worker.tick();
+    (fake.jobs.at(-1) as Job).ready = true;
+    await pass(id);
+    expect(await read(keys.editor, id)).toMatchObject({ status: 'done', transcript: 'ready' });
+    const content = await t.request(`/v1/events/${done.eventId}/content`, { key: keys.editor });
+    expect(content.body.parts[0].text).toContain('Speaker 2: Hi Dana.');
+  });
+
+  it("logs without text past the organization's monthly hours", async () => {
+    const { workspace, keys } = await t.workspace();
+    await db.owner`update organizations set limits='{"transcriptionHoursPerMonth":0}'
+      where id=(select organization_id from workspaces where id=${workspace.id})`;
+    const before = fake.starts;
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    await worker.tick();
+    expect(await read(keys.editor, id)).toMatchObject({ status: 'done', transcript: 'off' });
+    expect(fake.starts).toBe(before);
+  });
+});
+
+describe('the delivery route (§6.2)', () => {
+  it('refuses a bad or old signature, and accepts deliveries that are not ours', async () => {
+    const body = JSON.stringify({
+      data: { request_id: 'x', webhook_metadata: { attempt: randomUUID() } },
+    });
+    const post = (header: string, payload = body) =>
+      t.app.request('/hooks/speech', {
+        method: 'POST',
+        headers: { 'elevenlabs-signature': header },
+        body: payload,
+      });
+    expect((await post(sign(`${body} `))).status).toBe(401);
+    expect((await post(sign(body, Math.floor(Date.now() / 1000) - 31 * 60))).status).toBe(401);
+    expect((await post('')).status).toBe(401);
+    expect((await post(sign(body))).status).toBe(200);
+    const other = JSON.stringify({ data: { request_id: 'y', webhook_metadata: null } });
+    expect((await post(sign(other), other)).status).toBe(200);
+  });
+
+  it('reads the attempt from metadata given as a string or an object', () => {
+    const attempt = randomUUID();
+    expect(
+      readDelivery(
+        JSON.stringify({
+          data: { request_id: 'r', webhook_metadata: JSON.stringify({ attempt }) },
+        }),
+      ),
+    ).toEqual({ attempt, requestId: 'r' });
+    expect(readDelivery(JSON.stringify({ data: { webhook_metadata: { attempt } } }))).toEqual({
+      attempt,
+      requestId: null,
+    });
+    expect(readDelivery('{"data":{"webhook_metadata":{"other":1}}}')).toBeNull();
+    expect(verifySpeechSignature('t=1,v0=zz', '{}', SECRET)).toBe(false);
+  });
+
+  it('answers the speech route only with a speech token', async () => {
+    const path = `${MODEL_PROXY_PATH}/speech/result`;
+    const none = await t.app.request(path, { method: 'POST', body: '{"providerId":"x"}' });
+    expect(none.status).toBe(401);
+    const { keys } = await t.workspace(false);
+    const key = await t.app.request(path, {
+      method: 'POST',
+      headers: { 'x-api-key': keys.admin },
+      body: '{"providerId":"x"}',
+    });
+    expect(key.status).toBe(401);
+  });
+});
+
+describe('turns (§6.2)', () => {
+  it("joins one speaker's words, skips sound tags, and keeps the label when a word has none", () => {
+    expect(
+      turnsFromWords([
+        { text: 'A', start: 0, type: 'word', speaker_id: 'speaker_1' },
+        { text: ' ', type: 'spacing' },
+        { text: 'b', start: 0.4, type: 'word' },
+        { text: '[music]', start: 1, type: 'audio_event', speaker_id: 'speaker_0' },
+        { text: 'C', start: 2, type: 'word', speaker_id: 'speaker_0' },
+      ]),
+    ).toEqual([
+      { speaker: 'speaker_1', startMs: 0, text: 'A b' },
+      { speaker: 'speaker_0', startMs: 2000, text: 'C' },
+    ]);
+  });
+});

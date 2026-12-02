@@ -120,6 +120,7 @@ export async function assertKeepsAnOwner(tx: Tx, organizationId: string, userId:
 const QUOTA_WORDS: Record<keyof OrganizationLimits, string> = {
   workspaces: 'workspaces',
   members: 'people',
+  transcriptionHoursPerMonth: 'transcription hours',
 };
 
 /**
@@ -184,7 +185,7 @@ export async function setOrganizationLimits(
     const [row] = await tx<{ limits: OrganizationLimits | null }[]>`
       select limits from organizations where id = ${organization.id}`;
     const limits: OrganizationLimits = { ...(row?.limits ?? {}) };
-    for (const kind of ['workspaces', 'members'] as const) {
+    for (const kind of ['workspaces', 'members', 'transcriptionHoursPerMonth'] as const) {
       const value = input.limits[kind];
       if (value === null) delete limits[kind];
       else if (value !== undefined) limits[kind] = value;

@@ -135,6 +135,17 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             upstream: config.RETAINER_MODEL_UPSTREAM_ORIGIN,
           },
           modelUsageSecret: config.RETAINER_MODEL_USAGE_SECRET,
+          ...(config.RETAINER_SPEECH_API_KEY
+            ? {
+                speech: {
+                  apiKey: config.RETAINER_SPEECH_API_KEY,
+                  upstream: config.RETAINER_SPEECH_UPSTREAM_ORIGIN,
+                  webhookId: config.RETAINER_SPEECH_WEBHOOK_ID,
+                  send: config.RETAINER_SPEECH_SEND,
+                },
+              }
+            : {}),
+          speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
           routines: {
             available: extensions.routinesAvailable,

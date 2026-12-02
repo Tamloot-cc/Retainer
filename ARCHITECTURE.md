@@ -17,7 +17,7 @@ It combines two ideas:
   emails and anything else that happens). Every value records who wrote it
   and which event it came from.
 
-Retainer's core never calls a language model. Agents decide what to remember;
+Retainer's core stays deterministic and calls no language model. Agents decide what to remember;
 Retainer validates it, resolves conflicts, keeps its history and makes it
 searchable. Conversations can stay with the agent or be retained as authorized
 file attachments; transcript bytes never enter record JSON or search indexes.
@@ -955,7 +955,10 @@ Postgres is the only dependency, with the standard `pg_trgm`, `btree_gin`
 and `unaccent` extensions for search (5.1); the job queue runs on Postgres
 too. The core calls no language model. A model API key
 (`RETAINER_MODEL_API_KEY`) is optional: it lets extensions and routines call a
-model through the model proxy (docs/specs/extensions-model-calls.md).
+model through the model proxy (docs/specs/extensions-model-calls.md). A speech
+key (`RETAINER_SPEECH_API_KEY`) is optional too: it lets the recording jobs
+transcribe audio through the proxy's speech route
+([recording spec](docs/specs/recording.md) §6).
 
 The same code also runs as AWS Lambda functions
 (`packages/server/src/lambda/`), which is how the hosted service runs; its
@@ -1122,8 +1125,10 @@ so it can be added without a migration.
 
 ### 4.3 No language model in Retainer's core
 
-Retainer's core (writes, conflict resolution, search, consolidation) never
-calls a language model or an embedding provider. Every judgment about what a
+Retainer's core (writes, conflict resolution, search, consolidation) stays
+deterministic and calls no model. Extensions, routines and the transcription
+of recordings may call one, through the model proxy. The core never calls an
+embedding provider. Every judgment about what a
 conversation means is made by the agent, with the agent's own model. This keeps
 the core deterministic and testable, keeps full conversations with the agent,
 and keeps a self-hosted Retainer working without a model key.
@@ -1134,6 +1139,14 @@ A routine gets a model only when its manifest says so, within a daily cap per
 workspace (`RETAINER_ROUTINE_MODEL_CALLS_PER_DAY`, 1,000 by default). Without a
 key the proxy answers `503 model_unavailable`, and each extension works without
 a model.
+
+Transcription turns a recording's audio into text
+([recording spec](docs/specs/recording.md) §6). It makes no judgment about
+what was said and writes through the same event path as any source. The
+`transcribe` job (`worker/transcription.ts`) calls the speech route on the
+model proxy over HTTP with a speech token; the core folders never import it.
+A Retainer without a speech key still records, stores and plays audio, and
+logs the event without a transcript.
 
 ---
 
@@ -2139,7 +2152,9 @@ when a new folder has no layer. It also refuses MIT packages importing server
 code, and lets only `api`, `extension-control`, `operator` and `lambda` import
 `model`, the proxy for extension model calls
 ([extensions-model-calls.md](docs/specs/extensions-model-calls.md) §3.5).
-Retainer's core never calls a model. The workspace agent's server folders,
+Retainer's core calls no model; the recording jobs reach the speech route
+only over HTTP, through `extension-runtime/speech.ts`, the route's contract.
+The workspace agent's server folders,
 `agent-runtime` (tokens, the turn lease, the erasure of stored agent content)
 and `agent-sessions` (the session API and runtime routes), are never imported
 by the core. The agent itself runs in

@@ -259,6 +259,11 @@ const configSchema = z
     RETAINER_SPEECH_WEBHOOK_ID: z.preprocess(emptyToUndefined, z.string().max(200).optional()),
     /** `bytes`: the transcribe job sends the audio itself, for storage the provider cannot reach (§5.6). */
     RETAINER_SPEECH_SEND: z.enum(['address', 'bytes']).default('address'),
+    /**
+     * Where the speech route is served, when not in this process: the hosted
+     * `model` function's URL. Setting it turns transcription on without a key here.
+     */
+    RETAINER_SPEECH_ORIGIN: z.preprocess(emptyToUndefined, z.url().optional()),
     /** Where speech requests go; ElevenLabs unless a test fakes it. */
     RETAINER_SPEECH_UPSTREAM_ORIGIN: z.preprocess(
       emptyToUndefined,

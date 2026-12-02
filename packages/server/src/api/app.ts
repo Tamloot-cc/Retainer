@@ -50,7 +50,7 @@ import { featureActivityRoutes } from './routes/feature-activity.js';
 import { fileRoutes } from './routes/files.js';
 import { memoryRoutes } from './routes/memory.js';
 import { recordActionRoutes } from './routes/record-actions.js';
-import { recordingRoutes } from './routes/recordings.js';
+import { recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
 import { recordRoutes } from './routes/records.js';
 import { retrievalRoutes } from './routes/retrieval.js';
 import { routineActionRoutes } from './routes/routine-actions.js';
@@ -67,14 +67,17 @@ export function recordingOptions(
   config: Partial<
     Pick<
       Config,
-      'RETAINER_RECORDING_MAX_BYTES' | 'RETAINER_RECORDING_QUOTA_BYTES' | 'RETAINER_SPEECH_API_KEY'
+      | 'RETAINER_RECORDING_MAX_BYTES'
+      | 'RETAINER_RECORDING_QUOTA_BYTES'
+      | 'RETAINER_SPEECH_API_KEY'
+      | 'RETAINER_SPEECH_ORIGIN'
     >
   > = {},
 ): RecordingOptions {
   return {
     maxBytes: config.RETAINER_RECORDING_MAX_BYTES ?? 314572800,
     quotaBytes: config.RETAINER_RECORDING_QUOTA_BYTES ?? 10737418240,
-    transcription: !!config.RETAINER_SPEECH_API_KEY,
+    transcription: !!(config.RETAINER_SPEECH_API_KEY || config.RETAINER_SPEECH_ORIGIN),
     provider: 'ElevenLabs',
   };
 }
@@ -117,6 +120,13 @@ export type AppDeps = {
    * The hosted service runs it as its own `model` function instead.
    */
   model?: { apiKey: string | undefined; upstream: string };
+  /**
+   * Serve the speech route in this process (self-hosted; recording spec
+   * §6.2). The hosted service serves it from its `model` function.
+   */
+  speech?: Omit<import('../model/speech.js').SpeechOptions, 'tokens'>;
+  /** Speech deliveries (recording spec §6.2): the provider's signing secret. */
+  speechWebhookSecret?: string | undefined;
   /** RETAINER_MODEL_USAGE_SECRET: mounts the hosted `model` function's usage report. */
   modelUsageSecret?: string | undefined;
   /**
@@ -242,6 +252,7 @@ export function createApp(deps: AppDeps) {
   if (!deps.agent?.origin) agentStreamForward(app, agent ? deps.agent?.upstream : undefined);
 
   webhookIngress(app, deps.webhooks, deps.clientIp);
+  speechDeliveryRoute(app, deps.sql, deps.speechWebhookSecret);
   mountModelRoutes(app, deps);
   // Chat works only with its read store and somewhere to stream to: the agent's own
   // origin (hosted) or the container this server forwards to (self-hosted).

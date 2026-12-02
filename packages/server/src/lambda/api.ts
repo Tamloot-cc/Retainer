@@ -31,6 +31,7 @@ export function createApiHandler(
     | 'fileStorage'
     | 'fileQuota'
     | 'recordings'
+    | 'speechWebhookSecret'
   > = {},
   routinesAvailable = false,
   restricted?: AppDeps['restricted'],
@@ -79,6 +80,7 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
           fileStorage: extensions.fileStorage,
           fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
           recordings: recordingOptions(config),
+          speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           extensionCatalog: extensions.catalog,
           extensionActivation: extensions.activationReady,
           ...(extensions.tokens ? { runTokens: extensions.tokens } : {}),

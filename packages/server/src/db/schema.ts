@@ -504,7 +504,12 @@ export const oauthClientAssertions = pgTable('oauth_client_assertions', {
 });
 
 /** Quotas an organization may use; null means unlimited (4.10). */
-export type OrganizationLimits = { workspaces?: number; members?: number };
+export type OrganizationLimits = {
+  workspaces?: number;
+  members?: number;
+  /** Hours of audio transcribed a month across the organization (recording spec §6.2). */
+  transcriptionHoursPerMonth?: number;
+};
 
 export const organizations = pgTable('organizations', {
   id: id(),

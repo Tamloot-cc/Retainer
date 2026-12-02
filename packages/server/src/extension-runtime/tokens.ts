@@ -73,6 +73,22 @@ export type ExtensionModelClaims = z.infer<typeof extensionModelClaims>;
 export type RoutineModelClaims = z.infer<typeof routineModelClaims>;
 
 /**
+ * A speech token opens the speech route for one transcription attempt and
+ * nothing else (recording spec §6.2). Its audience keeps the API and the
+ * model proxy from taking it, and it from taking theirs.
+ */
+const speechAudience = 'retainer:speech';
+const speechTokenType = 'retainer-speech+jwt';
+const speechPrefix = 'rt_speech_';
+export const isSpeechToken = (token: string) => token.startsWith(speechPrefix);
+const speechClaims = z.strictObject({
+  workspaceId: z.uuid(),
+  recordingId: z.uuid(),
+  attemptId: z.uuid(),
+});
+export type SpeechClaims = z.infer<typeof speechClaims>;
+
+/**
  * A routine run's credential (routines spec §3.3): bound to one run and its
  * fence, agent rank, limited to the tools its manifest lists. A dry run's
  * binding has no write scope. It carries no model access.
@@ -225,6 +241,48 @@ export class RunTokens {
       .setJti(randomUUID())
       .sign(key);
     return modelPrefix + token;
+  }
+  /** A speech token for one attempt, for five minutes (recording spec §6.2). */
+  async issueSpeech(claims: SpeechClaims) {
+    const key = this.options.signingKey;
+    if (!key) throw new Error('run signing key is unavailable');
+    const token = await new SignJWT({ speech: speechClaims.parse(claims) })
+      .setProtectedHeader({ alg: 'EdDSA', typ: speechTokenType, kid: this.options.keyId })
+      .setIssuer(this.options.issuer)
+      .setAudience(speechAudience)
+      .setIssuedAt()
+      .setExpirationTime('300s')
+      .setJti(randomUUID())
+      .sign(key);
+    return speechPrefix + token;
+  }
+  /** Checks a speech token's signature, audience and lifetime, without the database. */
+  async verifySpeech(token: string): Promise<SpeechClaims> {
+    try {
+      if (!isSpeechToken(token)) throw new Error('wrong credential type');
+      const { payload, protectedHeader } = await jwtVerify(
+        token.slice(speechPrefix.length),
+        this.options.verificationKey,
+        {
+          algorithms: ['EdDSA'],
+          issuer: this.options.issuer,
+          audience: speechAudience,
+          maxTokenAge: '5m',
+          requiredClaims: ['iat', 'exp', 'jti'],
+        },
+      );
+      if (
+        protectedHeader.typ !== speechTokenType ||
+        protectedHeader.kid !== this.options.keyId ||
+        typeof payload.iat !== 'number' ||
+        typeof payload.exp !== 'number' ||
+        payload.exp - payload.iat > 300
+      )
+        throw new Error('invalid speech token header or lifetime');
+      return speechClaims.parse(payload.speech);
+    } catch {
+      throw new AppError(401, 'unauthorized', 'speech credential is invalid or expired');
+    }
   }
   /** A routine run's token, valid until `until` and at most five minutes. */
   async issueRoutine(workspaceId: string, binding: RoutineBinding, until: Date) {

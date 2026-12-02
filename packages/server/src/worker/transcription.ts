@@ -1,0 +1,314 @@
+import type { Sql } from '../db/client.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
+import {
+  SPEECH_PATH,
+  speechDeleteResultSchema,
+  speechResultSchema,
+  speechStartResultSchema,
+} from '../extension-runtime/speech.js';
+import type { RunTokens, SpeechClaims } from '../extension-runtime/tokens.js';
+import type { FileStorage } from '../file-storage/contract.js';
+import { storeLateTranscript } from '../recordings/log.js';
+import { move } from '../recordings/moves.js';
+import { ADDRESS_SECONDS } from '../recordings/service.js';
+import type { RecordingRow } from '../recordings/types.js';
+import type { RecordingTranscriber } from './recordings.js';
+
+/**
+ * The `transcribe` job (recording spec §6.2). Every request to the provider
+ * is an attempt, written before anything is sent. A start with no clear
+ * answer is never sent again: the recording waits on the attempt it has,
+ * fetching the result by its ID, and only the deadline ends the wait.
+ */
+
+/** A transcription that has not arrived after this long fails (§6.2). */
+export const TRANSCRIPTION_DEADLINE_MS = 6 * 60 * 60 * 1000;
+/** A start the provider refuses clearly is tried this many times. */
+const REFUSALS = 3;
+/** Speech route calls the worker makes, over HTTP with a speech token. */
+export type SpeechClient = {
+  call(
+    path: '/start' | '/result' | '/delete',
+    claims: SpeechClaims,
+    body: unknown,
+  ): Promise<unknown>;
+};
+
+/** Calls the speech route at `origin` (the model proxy's base URL). */
+export function httpSpeechClient(
+  origin: string,
+  tokens: Pick<RunTokens, 'issueSpeech'>,
+  transport: typeof fetch = fetch,
+): SpeechClient {
+  const base = origin.replace(/\/$/, '');
+  return {
+    async call(path, claims, body) {
+      const token = await tokens.issueSpeech(claims);
+      const response = await transport(`${base}${SPEECH_PATH}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': token },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(330_000),
+      });
+      if (!response.ok) throw new Error(`speech route answered ${response.status}`);
+      return response.json();
+    },
+  };
+}
+
+type AttemptRow = {
+  id: string;
+  state: 'sending' | 'sent' | 'unknown' | 'refused' | 'done' | 'failed' | 'abandoned';
+  provider_id: string | null;
+  request_id: string | null;
+  created_at: Date;
+  sent_at: Date | null;
+  finished_at: Date | null;
+};
+
+/** Every minute for the first hour, then every 5 minutes (§6.2). */
+function pollDelaySeconds(attempt: AttemptRow) {
+  return Date.now() - attempt.created_at.getTime() < 3_600_000 ? 60 : 300;
+}
+
+export class Transcription implements RecordingTranscriber {
+  constructor(
+    private readonly sql: Sql,
+    private readonly storage: FileStorage,
+    private readonly speech: SpeechClient,
+    private readonly options: { send?: 'address' | 'bytes' } = {},
+  ) {}
+
+  private async held(tx: Tx, row: RecordingRow): Promise<RecordingRow | null> {
+    const [fresh] = await tx<
+      RecordingRow[]
+    >`select * from recordings where id=${row.id} for update`;
+    return fresh && String(fresh.fence) === String(row.fence) ? fresh : null;
+  }
+
+  private release(tx: Tx, id: string, seconds: number) {
+    return tx`update recordings set lease_until=null,
+      due_at=clock_timestamp()+${seconds}*interval '1 second' where id=${id}`;
+  }
+
+  async step(workspace: string, row: RecordingRow): Promise<void> {
+    if (!row.audio_key) {
+      // The audio was erased: nothing to write out (§11).
+      await inWorkspace(this.sql, workspace, async (tx) => {
+        if (!(await this.held(tx, row))) return;
+        if (row.status === 'joined')
+          await tx`update recordings set transcript='failed',due_at=clock_timestamp(),lease_until=null where id=${row.id}`;
+        else
+          await tx`update recordings set transcript='failed',lease_until=null where id=${row.id}`;
+      });
+      return;
+    }
+    if (!row.attempt_id) return this.start(workspace, row);
+    const [attempt] = await inWorkspace(
+      this.sql,
+      workspace,
+      (tx) => tx<AttemptRow[]>`select * from transcription_attempts where id=${row.attempt_id}`,
+    );
+    if (!attempt) throw new Error('a recording names an attempt that does not exist');
+    if (Date.now() - attempt.created_at.getTime() > TRANSCRIPTION_DEADLINE_MS)
+      return this.giveUp(workspace, row, attempt);
+    const providerId = attempt.provider_id ?? attempt.request_id;
+    if (!providerId) {
+      // The answer to the start was lost: only a delivery can bring an ID.
+      await inWorkspace(this.sql, workspace, async (tx) => {
+        if (await this.held(tx, row)) await this.release(tx, row.id, 300);
+      });
+      return;
+    }
+    const result = speechResultSchema.parse(
+      await this.speech.call(
+        '/result',
+        { workspaceId: workspace, recordingId: row.id, attemptId: attempt.id },
+        { providerId },
+      ),
+    );
+    await inWorkspace(this.sql, workspace, async (tx) => {
+      const fresh = await this.held(tx, row);
+      if (!fresh || fresh.attempt_id !== attempt.id) {
+        // Discarded or tried again meanwhile: drop this result, delete the copy.
+        await tx`update transcription_attempts set state='abandoned',finished_at=coalesce(finished_at,clock_timestamp()),
+          delete_due_at=clock_timestamp() where id=${attempt.id} and state<>'done'`;
+        return;
+      }
+      if (result.state === 'pending') {
+        await this.release(tx, row.id, pollDelaySeconds(attempt));
+        return;
+      }
+      // A delivery's request_id fetched it: that is the provider's ID.
+      await tx`update transcription_attempts set state='done',provider_id=coalesce(provider_id,${providerId}),
+          finished_at=clock_timestamp(),delete_due_at=clock_timestamp()
+        where id=${attempt.id}`;
+      await tx`update recordings set transcript='ready',turns=${tx.json(result.turns)},language=${result.language},
+          provider_speaker_names=${result.speakerNames ? tx.json(result.speakerNames) : null},
+          due_at=clock_timestamp(),lease_until=null,updated_at=clock_timestamp()
+        where id=${row.id}`;
+      if (fresh.status === 'done') {
+        // Logged without text earlier: the body is stored now, as its first (§7).
+        const [updated] = await tx<RecordingRow[]>`select * from recordings where id=${row.id}`;
+        if (updated) await storeLateTranscript(tx, workspace, updated);
+      }
+    });
+  }
+
+  /** Writes the attempt, then sends it; never sends one twice. */
+  private async start(workspace: string, row: RecordingRow) {
+    const attempt = await inWorkspace(this.sql, workspace, async (tx) => {
+      const fresh = await this.held(tx, row);
+      if (!fresh || fresh.attempt_id) return null;
+      // Past the organization's monthly hours, recordings are stored and logged without text.
+      const [allowance] = await tx<{ cap_seconds: string | null; used_seconds: string }[]>`
+        select * from retainer_transcription_allowance(${workspace})`;
+      if (
+        allowance?.cap_seconds !== null &&
+        allowance?.cap_seconds !== undefined &&
+        Number(allowance.used_seconds) + Math.ceil((fresh.duration_ms ?? 0) / 1000) >
+          Number(allowance.cap_seconds)
+      ) {
+        await tx`update recordings set transcript=${fresh.status === 'done' ? 'failed' : 'off'},
+          due_at=clock_timestamp(),lease_until=null where id=${row.id}`;
+        return null;
+      }
+      const [created] = await tx<{ id: string }[]>`
+        insert into transcription_attempts(workspace_id,recording_id,provider,audio_seconds)
+        values(${workspace},${row.id},'elevenlabs',${Math.ceil((fresh.duration_ms ?? 0) / 1000)})
+        returning id`;
+      if (!created) throw new Error('attempt insert returned no row');
+      await tx`update recordings set attempt_id=${created.id} where id=${row.id}`;
+      return created.id;
+    });
+    if (!attempt) return;
+    const audio = await this.storage.downloadLong(
+      row.audio_key as string,
+      { mediaType: row.media_type, bytes: Number(row.audio_bytes) },
+      ADDRESS_SECONDS,
+      this.options.send === 'bytes' ? 'run' : 'public',
+    );
+    let answer: ReturnType<typeof speechStartResultSchema.parse>;
+    try {
+      answer = speechStartResultSchema.parse(
+        await this.speech.call(
+          '/start',
+          { workspaceId: workspace, recordingId: row.id, attemptId: attempt },
+          { audioUrl: audio.url, mediaType: row.media_type },
+        ),
+      );
+    } catch {
+      // The route itself failed: the provider may still have been called.
+      answer = { state: 'unknown' };
+    }
+    await inWorkspace(this.sql, workspace, async (tx) => {
+      if (answer.state === 'sent') {
+        await tx`update transcription_attempts set state=case when state='sending' then 'sent' else state end,
+            provider_id=${answer.providerId},request_id=${answer.requestId},sent_at=clock_timestamp(),
+            delete_due_at=case when state='abandoned' then clock_timestamp() else delete_due_at end
+          where id=${attempt}`;
+      } else if (answer.state === 'unknown') {
+        await tx`update transcription_attempts set state=case when state='sending' then 'unknown' else state end,
+            sent_at=clock_timestamp() where id=${attempt}`;
+      } else {
+        await tx`update transcription_attempts set state='refused',finished_at=clock_timestamp() where id=${attempt}`;
+      }
+      const fresh = await this.held(tx, row);
+      if (!fresh || fresh.attempt_id !== attempt) return;
+      if (answer.state !== 'refused') {
+        await this.release(tx, row.id, 60);
+        return;
+      }
+      const [refused] = await tx<
+        { n: number }[]
+      >`select count(*)::int as n from transcription_attempts
+        where recording_id=${row.id} and state='refused'`;
+      if ((refused?.n ?? 0) >= REFUSALS) {
+        // Spent: Try again starts counting afresh.
+        await tx`update transcription_attempts set state='failed'
+          where recording_id=${row.id} and state='refused'`;
+        await this.fail(tx, fresh);
+      } else {
+        await tx`update recordings set attempt_id=null where id=${row.id}`;
+        await this.release(tx, row.id, 60);
+      }
+    });
+  }
+
+  private async fail(tx: Tx, row: RecordingRow) {
+    if (row.status === 'joined') {
+      await move(tx, row.id, 'joined', 'failed', {
+        error: 'transcription_failed',
+        attempt_id: null,
+      });
+    } else {
+      // A late transcription of a logged recording: it stays logged, without text.
+      await tx`update recordings set transcript='failed',attempt_id=null,lease_until=null where id=${row.id}`;
+    }
+  }
+
+  /** After 6 hours the recording fails; its audio is kept, and a late result is dropped. */
+  private async giveUp(workspace: string, row: RecordingRow, attempt: AttemptRow) {
+    await inWorkspace(this.sql, workspace, async (tx) => {
+      const fresh = await this.held(tx, row);
+      await tx`update transcription_attempts set state='failed',finished_at=clock_timestamp(),
+          delete_due_at=case when coalesce(provider_id,request_id) is null then null else clock_timestamp() end
+        where id=${attempt.id} and state not in ('done','failed')`;
+      if (fresh && fresh.attempt_id === attempt.id) await this.fail(tx, fresh);
+    });
+  }
+
+  /**
+   * Deletes the provider's copies (§6.2). The delete does not cover the
+   * audio the provider read. A job that never returned may still store its
+   * transcript after answering "not found", so it is deleted again a day later.
+   */
+  async deleteDue(workspace: string, signal: AbortSignal) {
+    const due = await inWorkspace(
+      this.sql,
+      workspace,
+      (tx) =>
+        tx<(AttemptRow & { recording_id: string })[]>`
+        select * from transcription_attempts where delete_due_at<=clock_timestamp()
+        order by delete_due_at limit 20`,
+    );
+    let deleted = 0,
+      failed = 0;
+    for (const attempt of due) {
+      if (signal.aborted) break;
+      const providerId = attempt.provider_id ?? attempt.request_id;
+      let ok = false;
+      if (providerId)
+        try {
+          speechDeleteResultSchema.parse(
+            await this.speech.call(
+              '/delete',
+              { workspaceId: workspace, recordingId: attempt.recording_id, attemptId: attempt.id },
+              { providerId },
+            ),
+          );
+          ok = true;
+        } catch {
+          ok = false;
+        }
+      await inWorkspace(this.sql, workspace, async (tx) => {
+        if (!providerId) {
+          await tx`update transcription_attempts set delete_due_at=null where id=${attempt.id}`;
+          return;
+        }
+        if (!ok) {
+          await tx`update transcription_attempts set delete_due_at=clock_timestamp()+interval '1 hour' where id=${attempt.id}`;
+          return;
+        }
+        // Done, or a day past its end: deleted for good. Otherwise once more in a day.
+        await tx`update transcription_attempts set delete_due_at=case
+            when state='done' or coalesce(finished_at,sent_at,created_at)<=clock_timestamp()-interval '24 hours' then null
+            else coalesce(finished_at,sent_at,created_at)+interval '24 hours 1 minute' end
+          where id=${attempt.id}`;
+      });
+      if (ok) deleted++;
+      else if (providerId) failed++;
+    }
+    return { deleted, failed };
+  }
+}

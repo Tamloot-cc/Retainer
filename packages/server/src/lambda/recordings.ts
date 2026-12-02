@@ -1,5 +1,6 @@
 import { type Config, EXECUTOR_ROLE, loadConfig, ownerDatabaseUrl } from '../config.js';
 import { createRuntimeSql, createSql } from '../db/client.js';
+import { runTokensFrom, transcriberFrom } from '../extension-control/configuration.js';
 import { createFileStorage } from '../file-storage/configuration.js';
 import { RecordingMaintenance } from '../worker/recordings.js';
 import { withPassLock } from './deploy-lock.js';
@@ -18,7 +19,10 @@ export async function createRecordingHandler(config: Config) {
   const discovery = config.RETAINER_EXECUTOR_DATABASE_URL
     ? createSql(config.RETAINER_EXECUTOR_DATABASE_URL, { max: 1 })
     : createSql(ownerDatabaseUrl(config), { role: EXECUTOR_ROLE, max: 1 });
-  const maintenance = new RecordingMaintenance(sql, discovery, storage);
+  const tokens = await runTokensFrom(config, true);
+  const maintenance = new RecordingMaintenance(sql, discovery, storage, {
+    transcriber: transcriberFrom(config, sql, storage, tokens),
+  });
   const deployLock = createRuntimeSql(config, { max: 1, keepConnections: true });
   return async () => {
     const result = await withPassLock(deployLock, () => maintenance.tick());
