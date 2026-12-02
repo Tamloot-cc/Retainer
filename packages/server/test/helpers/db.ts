@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres from 'postgres';
-import { afterAll, beforeAll, inject } from 'vitest';
+import { afterAll, beforeAll, beforeEach, inject, onTestFinished } from 'vitest';
 import { createSql, type Sql, type SqlOptions } from '../../src/db/client.js';
 import type { Tx } from '../../src/db/tx.js';
 
@@ -40,7 +40,10 @@ export function databaseUrl(baseUrl: string, database: string): string {
 }
 
 /** Clones the migrated template into a database of its own. */
-export async function createTestDatabase(templateOverride?: string): Promise<TestDatabase> {
+export async function createTestDatabase(
+  templateOverride?: string,
+  getTestPools?: () => Sql[] | undefined,
+): Promise<TestDatabase> {
   const adminUrl = inject('adminDatabaseUrl');
   const template = templateOverride ?? inject('templateDatabase');
   const name = `retainer_test_${randomBytes(8).toString('hex')}`;
@@ -64,21 +67,17 @@ export async function createTestDatabase(templateOverride?: string): Promise<Tes
   const url = databaseUrl(adminUrl, name);
   const owner = createSql(url, { max: 5 });
   const pools: Sql[] = [owner];
+  function track(sql: Sql) {
+    (getTestPools?.() ?? pools).push(sql);
+    return sql;
+  }
 
   return {
     name,
     url,
     owner,
-    connect: (options) => {
-      const sql = createSql(url, options);
-      pools.push(sql);
-      return sql;
-    },
-    connectUrl: (other) => {
-      const sql = createSql(other, { max: 1 });
-      pools.push(sql);
-      return sql;
-    },
+    connect: (options) => track(createSql(url, options)),
+    connectUrl: (other) => track(createSql(other, { max: 1 })),
     drop: async () => {
       await Promise.all(pools.map((sql) => sql.end()));
       const dropper = postgres(adminUrl, { max: 1, onnotice: false });
@@ -94,12 +93,25 @@ export async function createTestDatabase(templateOverride?: string): Promise<Tes
 /**
  * Gives the test file a fresh database, created before its tests and dropped
  * after them. The returned object is filled in by `beforeAll`.
+ * Files that build an app for each case can close those pools as each test
+ * finishes. The owner and any pools opened in suite setup remain file-scoped.
  */
-export function useTestDatabase(): TestDatabase {
+export function useTestDatabase({ perTestPools = false } = {}): TestDatabase {
   const db = {} as TestDatabase;
+  let testPools: Sql[] | undefined;
   beforeAll(async () => {
-    Object.assign(db, await createTestDatabase());
+    Object.assign(db, await createTestDatabase(undefined, () => testPools));
   });
+  if (perTestPools) {
+    beforeEach(() => {
+      const pools: Sql[] = [];
+      testPools = pools;
+      onTestFinished(async () => {
+        testPools = undefined;
+        await Promise.all(pools.map((sql) => sql.end()));
+      });
+    });
+  }
   afterAll(async () => {
     await db.drop?.();
   });

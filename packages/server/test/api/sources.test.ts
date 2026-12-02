@@ -16,7 +16,7 @@ import { bindingStamp, extensionFixture, testCompanyBinding } from '../helpers/e
 import { setupGmailEvidence } from '../helpers/gmail-evidence.js';
 import { sourceTestBindings } from '../helpers/source-bindings.js';
 
-const db = useTestDatabase();
+const db = useTestDatabase({ perTestPools: true });
 let storage: LocalFileStorage,
   server: ReturnType<typeof createFileServer>,
   directory: string,

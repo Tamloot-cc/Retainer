@@ -21,7 +21,7 @@ import { restoreWorkspace } from '../../src/workspaces/deletion.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { holdLock, useTestDatabase } from '../helpers/db.js';
 
-const db = useTestDatabase();
+const db = useTestDatabase({ perTestPools: true });
 const business = '+14155550100';
 const recipient = '+972501234567';
 

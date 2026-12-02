@@ -17,7 +17,7 @@ import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { answer, fakeAnthropic, type Received, type Upstream } from '../helpers/model.js';
 
-const db = useTestDatabase();
+const db = useTestDatabase({ perTestPools: true });
 let tokens: RunTokens, upstream: Upstream;
 beforeAll(async () => {
   upstream = await fakeAnthropic();

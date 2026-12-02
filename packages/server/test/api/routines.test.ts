@@ -23,7 +23,7 @@ import { useTestDatabase } from '../helpers/db.js';
  * real routine runner in its sandbox, and the runtime API it calls, all
  * against real Postgres. Only the transport is in-process.
  */
-const db = useTestDatabase(),
+const db = useTestDatabase({ perTestPools: true }),
   workspaces: string[] = [];
 let tokens: RunTokens;
 beforeAll(async () => {
