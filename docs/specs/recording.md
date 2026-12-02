@@ -442,9 +442,11 @@ good for the speech route and nothing else.
   its transcript stays at the provider, where Retainer cannot delete it.
 - **Turns, not words.** The result's word-by-word data is about 2.4 MB an
   hour, too much to pass back through a hosted function. The speech route
-  asks for a timed subtitle format as well and returns turns built from
-  that. The provider labels only the first line of a speaker's turn; a line
-  with no label keeps the previous speaker.
+  reads the words itself and returns turns: consecutive words with one
+  `speaker_id` make a turn, starting at its first word. It does not use the
+  subtitle formats, because with `infer_speaker_names` on they label lines
+  with the guessed names instead of the speaker IDs (tested 2026-12-02), and
+  the guess must not reach the turns (§8.2).
 - **Deleting the provider's copy.** When the turns are stored, Retainer asks
   the provider to delete the transcript. That call does not cover the audio
   the provider read. For a job that never returned, the delete is sent
@@ -989,34 +991,32 @@ listening test (§17, item 8), and the acceptance list (§16.1).
 No product decision is waiting: sharing is decided (§10.3). These are for
 the build to settle:
 
-1. **Seeking in joined audio.** A joined fragmented MP4 or WebM has no index,
-   and browsers may not seek in it well. A first test passed: six seconds
-   recorded in Chrome 158, joined, served with byte ranges and sought to
-   three seconds played in both formats, also with the last two parts
-   dropped. The WebM reported no length, so the player takes it from the
-   recording (§12). What is left is one quick check: a short recording
-   served by the real storage adapter plays and seeks in Chrome and in
-   Safari. Long recordings are not tested before the build; a file that
-   short sits whole in the browser's buffer, so how seeking behaves in a
-   long one is learned in use. Until something fails, the join stays a
-   concatenation. If it fails, the join gains the step
-   Tamloot's worker has: it appends iOS segments the same way, then remuxes
-   the result with ffmpeg (a stream copy, no re-encoding) and checks its
-   duration (`backend/services/src/segment_recordings/worker.py`). The same
-   spike checks a second assumption: that the speech provider reads joined
-   audio that was never remuxed. Neither Safari nor the provider has been
-   tried.
+1. **Seeking in joined audio.** Settled 2026-12-02 for short recordings. Sixteen
+   seconds of speech recorded in Chromium 159 as fragmented MP4 with AAC and
+   as WebM with Opus, one part a second, joined by concatenation and served
+   with byte ranges: Chrome 158 and Safari 27.2 loaded both, sought to 3 and
+   to 10 seconds and played on. The WebM reports no length, so the player
+   takes it from the recording (§12). The join stays a concatenation, with
+   no ffmpeg. How seeking behaves in a long recording is learned in use; if
+   it fails, the join gains the step Tamloot's worker has: a remux with
+   ffmpeg (a stream copy, no re-encoding) and a duration check
+   (`backend/services/src/segment_recordings/worker.py`).
 2. **The providers' interfaces.** Tamloot has run these in production:
    asynchronous jobs through a registered webhook, fetching a result by its
-   ID, deleting the transcript, and Recall's signed deliveries. Three things
-   are from ElevenLabs' documentation only: reading audio through
-   `source_url` (Tamloot sends the deprecated `cloud_storage_url`),
-   `infer_speaker_names`, and joined audio that was never remuxed (item 1).
-   One thing the documentation does not say: whether the `request_id` a
-   delivery carries is the ID that fetches and deletes a transcript, which
-   decides whether a delivery can rescue a lost answer (§6.2). The live run
-   checks it. One risk is open on Tamloot's side too: whether a run of
-   deliveries too large to accept makes ElevenLabs switch the webhook off.
+   ID, deleting the transcript, and Recall's signed deliveries. Tested on
+   2026-12-02 with the same two joined files, never remuxed: `scribe_v3`
+   read each from `source_url` and transcribed it, with two speakers and
+   the language detected; the transcript fetched by its ID, and the delete
+   made it answer "not found". `infer_speaker_names` returns
+   `speaker_names`, a map from `speaker_0` to a name, and also puts the
+   names into the subtitle formats, so turns are built from the words
+   (§6.2). One thing is still open: whether the `request_id` a delivery
+   carries is the ID that fetches and deletes a transcript, which decides
+   whether a delivery can rescue a lost answer (§6.2). Answering it needs a
+   webhook registered in the account, so the hosted live run checks it,
+   after `retainer-cloud` registers Retainer's. One risk is open on
+   Tamloot's side too: whether a run of deliveries too large to accept
+   makes ElevenLabs switch the webhook off.
 3. **Reaching outside providers on the hosted service.** The hosted `api`
    and worker functions have no route to the internet. Which function runs
    the `transcribe` job and the calls to Recall, and how it reaches the
