@@ -1,8 +1,6 @@
 import type { RecordingView } from '@retainer/shared';
-import { canAddWithoutText } from './moves.js';
+import { canAddWithoutText, hasAudio } from './moves.js';
 import type { PartRow, RecordingRow } from './types.js';
-
-export type { PartRow, RecordingRow } from './types.js';
 
 /** Who a recording belongs to, as `recordings.owner` stores it. */
 export function ownerName(row: Pick<RecordingRow, 'actor'>): string | null {
@@ -36,9 +34,8 @@ export function presentRecording(
     meeting: row.meeting,
     calendarEntry: row.calendar_entry,
     eventId: row.event_id,
-    // A sealed recording's key names the join under way, not stored audio.
     audio:
-      row.status !== 'open' && row.status !== 'sealed' && (row.audio_key || row.audio_erased_at)
+      hasAudio(row) || row.audio_erased_at
         ? { bytes: Number(row.audio_bytes ?? 0), erased: !row.audio_key }
         : null,
     parts: open

@@ -43,6 +43,7 @@ type Patch = Partial<{
   due_at: Date | typeof NOW | null;
   lease_until: Date | null;
   partial: boolean;
+  part_count: number | null;
   seal_hash: string | null;
   sealed_at: Date | typeof NOW | null;
   duration_ms: number | null;
@@ -96,4 +97,24 @@ export async function move(
       updated_at=clock_timestamp()
     where id=${id} and status=any(${sources}::text[]) returning *`;
   return row ?? null;
+}
+
+/** The row, locked, whatever its lease: to tell a retired step from a lost lease. */
+export async function lockRow(tx: Tx, id: string): Promise<RecordingRow | null> {
+  const [row] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;
+  return row ?? null;
+}
+
+/** The row again, locked, if the worker that claimed `row` still holds it (its fence). */
+export async function held(tx: Tx, row: RecordingRow): Promise<RecordingRow | null> {
+  const fresh = await lockRow(tx, row.id);
+  return fresh && String(fresh.fence) === String(row.fence) ? fresh : null;
+}
+
+/**
+ * Whether the recording has stored audio. A sealed recording's `audio_key`
+ * names the join under way (§5.2), not audio that can be played.
+ */
+export function hasAudio(row: Pick<RecordingRow, 'status' | 'audio_key'>): boolean {
+  return !!row.audio_key && row.status !== 'open' && row.status !== 'sealed';
 }

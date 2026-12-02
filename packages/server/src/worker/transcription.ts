@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import {
@@ -6,11 +5,12 @@ import {
   speechDeleteResultSchema,
   speechResultSchema,
   speechStartResultSchema,
+  speechTarget,
 } from '../extension-runtime/speech.js';
 import type { RunTokens, SpeechClaims } from '../extension-runtime/tokens.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { storeLateTranscript } from '../recordings/log.js';
-import { move } from '../recordings/moves.js';
+import { held, lockRow, move } from '../recordings/moves.js';
 import { ADDRESS_SECONDS } from '../recordings/service.js';
 import type { RecordingRow } from '../recordings/types.js';
 import type { RecordingTranscriber } from './recordings.js';
@@ -81,10 +81,6 @@ export function audioSeconds(row: Pick<RecordingRow, 'duration_ms' | 'audio_byte
   return Math.max(1, Math.ceil(Number(row.audio_bytes ?? 0) / 4000));
 }
 
-/** What a start's token is bound to: the audio address, by its hash. */
-export const speechTarget = (audioUrl: string) =>
-  createHash('sha256').update(audioUrl).digest('hex');
-
 /** Every minute for the first hour, then every 5 minutes (§6.2). */
 function pollDelaySeconds(attempt: AttemptRow) {
   return Date.now() - attempt.created_at.getTime() < 3_600_000 ? 60 : 300;
@@ -98,22 +94,9 @@ export class Transcription implements RecordingTranscriber {
     private readonly options: { send?: 'address' | 'bytes' } = {},
   ) {}
 
-  private async held(tx: Tx, row: RecordingRow): Promise<RecordingRow | null> {
-    const [fresh] = await tx<
-      RecordingRow[]
-    >`select * from recordings where id=${row.id} for update`;
-    return fresh && String(fresh.fence) === String(row.fence) ? fresh : null;
-  }
-
   private release(tx: Tx, id: string, seconds: number) {
     return tx`update recordings set lease_until=null,
       due_at=clock_timestamp()+${seconds}*interval '1 second' where id=${id}`;
-  }
-
-  /** The row, locked, whatever its fence: to tell a retired attempt from a lost lease. */
-  private async current(tx: Tx, id: string): Promise<RecordingRow | null> {
-    const [fresh] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;
-    return fresh ?? null;
   }
 
   async step(workspace: string, row: RecordingRow): Promise<void> {
@@ -121,7 +104,7 @@ export class Transcription implements RecordingTranscriber {
       if (row.audio_key) return this.start(workspace, row);
       // The audio was erased before anything was sent: nothing to write out (§11).
       await inWorkspace(this.sql, workspace, async (tx) => {
-        const fresh = await this.held(tx, row);
+        const fresh = await held(tx, row);
         if (!fresh || fresh.attempt_id) return;
         if (fresh.status === 'joined')
           await tx`update recordings set transcript='failed',due_at=clock_timestamp(),lease_until=null where id=${row.id}`;
@@ -144,7 +127,7 @@ export class Transcription implements RecordingTranscriber {
     if (!providerId) {
       // The answer to the start was lost: only a delivery can bring an ID.
       await inWorkspace(this.sql, workspace, async (tx) => {
-        if (await this.held(tx, row)) await this.release(tx, row.id, 300);
+        if (await held(tx, row)) await this.release(tx, row.id, 300);
       });
       return;
     }
@@ -156,7 +139,7 @@ export class Transcription implements RecordingTranscriber {
       ),
     );
     await inWorkspace(this.sql, workspace, async (tx) => {
-      const fresh = await this.current(tx, row.id);
+      const fresh = await lockRow(tx, row.id);
       if (!fresh) return;
       if (fresh.attempt_id !== attempt.id) {
         // The recording retired this attempt (discarded, tried again, past its
@@ -203,7 +186,7 @@ export class Transcription implements RecordingTranscriber {
       this.options.send === 'bytes' ? 'run' : 'public',
     );
     const attempt = await inWorkspace(this.sql, workspace, async (tx) => {
-      const fresh = await this.held(tx, row);
+      const fresh = await held(tx, row);
       // Discarded, erased, tried again or logged meanwhile: send nothing.
       if (
         !fresh ||
@@ -266,7 +249,7 @@ export class Transcription implements RecordingTranscriber {
       } else {
         await tx`update transcription_attempts set state='refused',finished_at=clock_timestamp() where id=${attempt}`;
       }
-      const fresh = await this.held(tx, row);
+      const fresh = await held(tx, row);
       if (!fresh || fresh.attempt_id !== attempt) return;
       if (answer.state !== 'refused') {
         await this.release(tx, row.id, 60);
@@ -304,7 +287,7 @@ export class Transcription implements RecordingTranscriber {
   /** After 6 hours the recording fails; its audio is kept, and a late result is dropped. */
   private async giveUp(workspace: string, row: RecordingRow, attempt: AttemptRow) {
     await inWorkspace(this.sql, workspace, async (tx) => {
-      const fresh = await this.held(tx, row);
+      const fresh = await held(tx, row);
       await tx`update transcription_attempts set state='failed',finished_at=clock_timestamp(),
           delete_due_at=case when coalesce(provider_id,request_id) is null then null else clock_timestamp() end
         where id=${attempt.id} and state not in ('done','failed')`;

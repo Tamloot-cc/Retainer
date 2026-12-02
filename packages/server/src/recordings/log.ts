@@ -21,9 +21,6 @@ import type { RecordingRow } from './types.js';
 
 export const RECORDING_CHANNEL = 'recording';
 
-/** `speaker_0` → `Speaker 1`. */
-export { speakerLabel };
-
 function clock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -97,8 +94,8 @@ export async function logRecording(
       return moved ? error : ('moved' as const);
     });
   const row = await inWorkspace(sql, workspaceId, async (tx) => {
-    const [row] = await tx<(RecordingRow & { writer: boolean })[]>`
-      select r.*,retainer_recording_writer(r.workspace_id,r.owner) as writer
+    const [row] = await tx<(Pick<RecordingRow, 'actor'> & { writer: boolean })[]>`
+      select r.actor,retainer_recording_writer(r.workspace_id,r.owner) as writer
       from recordings r where r.id=${id} and r.status='joined' and r.fence=${fence}`;
     return row ?? null;
   });

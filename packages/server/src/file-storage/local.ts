@@ -16,6 +16,7 @@ import {
   recordingObjectSchema,
   type SignedTransfer,
   type StoredObject,
+  sha256Schema,
 } from './contract.js';
 
 const ticketSchema = z.strictObject({
@@ -38,10 +39,7 @@ const longTicketSchema = z.strictObject({
   expires: z.number().int().positive(),
   object: recordingObjectSchema.optional(),
   /** The SHA-256 of a join request's body: the parts it may read. */
-  digest: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
+  digest: sha256Schema.optional(),
 });
 type LongTicket = z.infer<typeof longTicketSchema>;
 const joinBodySchema = z.strictObject({
@@ -51,7 +49,7 @@ const joinBodySchema = z.strictObject({
       z.strictObject({
         key: objectKeySchema,
         bytes: z.number().int().positive(),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        sha256: sha256Schema,
       }),
     )
     .min(1)
@@ -181,7 +179,7 @@ export class LocalFileStorage implements FileStorage {
       !Number.isSafeInteger(bytes) ||
       bytes < 0 ||
       !sha256 ||
-      !/^[a-f0-9]{64}$/.test(sha256) ||
+      !sha256Schema.safeParse(sha256).success ||
       !mediaType
     )
       throw new Error('invalid object metadata');
@@ -256,7 +254,7 @@ export class LocalFileStorage implements FileStorage {
     const result = z
       .strictObject({
         bytes: z.number().int().positive(),
-        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+        sha256: sha256Schema,
       })
       .parse(await response.json());
     return { ok: true, ...result } satisfies JoinResult;

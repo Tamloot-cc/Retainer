@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const SHA256 = /^[a-f0-9]{64}$/;
+
 export const fileMetadataSchema = z.strictObject({
   name: z
     .string()
@@ -18,10 +20,12 @@ export const fileMetadataSchema = z.strictObject({
     .regex(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/)
     .max(150),
   bytes: z.number().int().min(1).max(MAX_FILE_BYTES),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  sha256: z.string().regex(SHA256),
 });
 export type FileMetadata = z.infer<typeof fileMetadataSchema>;
-export const objectKeySchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const objectKeySchema = z.string().regex(SHA256);
+/** A hex SHA-256: file contents, object keys and join digests. */
+export const sha256Schema = objectKeySchema;
 export type SignedTransfer = { url: string; headers: Record<string, string>; expiresAt: string };
 export type StoredObject = { bytes: number; sha256: string; mediaType: string; version?: string };
 /**
@@ -34,10 +38,7 @@ export const MAX_RECORDING_OBJECT_BYTES = 1024 * 1024 * 1024;
 export const recordingObjectSchema = z.strictObject({
   mediaType: fileMetadataSchema.shape.mediaType,
   bytes: z.number().int().min(1).max(MAX_RECORDING_OBJECT_BYTES),
-  sha256: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
+  sha256: z.string().regex(SHA256).optional(),
 });
 export type RecordingObject = z.infer<typeof recordingObjectSchema>;
 /** A part to join: its key, and the size and hash it must have. */

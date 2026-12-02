@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 /**
@@ -16,7 +17,6 @@ export const speechStartSchema = z.strictObject({
   audioUrl: z.url().max(8000),
   mediaType: z.string().min(1).max(150),
 });
-export type SpeechStart = z.infer<typeof speechStartSchema>;
 
 /**
  * How a start ended. `sent`: the provider took the job. `refused`: it said
@@ -34,6 +34,10 @@ export const speechStartResultSchema = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('unknown') }),
 ]);
 export type SpeechStartResult = z.infer<typeof speechStartResultSchema>;
+
+/** What a start's token is bound to: the audio address, by its SHA-256. */
+export const speechTarget = (audioUrl: string) =>
+  createHash('sha256').update(audioUrl).digest('hex');
 
 export const speechIdSchema = z.strictObject({ providerId: z.string().min(1).max(200) });
 

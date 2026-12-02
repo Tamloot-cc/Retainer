@@ -1,12 +1,13 @@
-import { createHash } from 'node:crypto';
 import type { RecordingTurn } from '@retainer/shared';
 import { z } from 'zod';
+import { bearerToken } from '../auth/middleware.js';
 import {
   SPEECH_PATH,
   type SpeechResult,
   type SpeechStartResult,
   speechIdSchema,
   speechStartSchema,
+  speechTarget,
 } from '../extension-runtime/speech.js';
 import type { RunTokens, SpeechClaims } from '../extension-runtime/tokens.js';
 
@@ -166,9 +167,7 @@ export function createSpeechRoute(options: SpeechOptions) {
       );
     if (request.method !== 'POST') return error(405, 'method_not_allowed', 'POST only');
     const token =
-      request.headers.get('x-api-key') ??
-      request.headers.get('authorization')?.replace(/^Bearer /i, '') ??
-      '';
+      request.headers.get('x-api-key') ?? bearerToken(request.headers.get('authorization')) ?? '';
     let claims: SpeechClaims;
     try {
       claims = await options.tokens.verifySpeech(token);
@@ -186,7 +185,7 @@ export function createSpeechRoute(options: SpeechOptions) {
       // The token opens one call on one target, both set by the worker.
       const target =
         call === '/start'
-          ? createHash('sha256').update(speechStartSchema.parse(body).audioUrl).digest('hex')
+          ? speechTarget(speechStartSchema.parse(body).audioUrl)
           : speechIdSchema.parse(body).providerId;
       if (`/${claims.call}` !== call || claims.target !== target)
         return error(403, 'forbidden', 'the speech credential does not cover this request');

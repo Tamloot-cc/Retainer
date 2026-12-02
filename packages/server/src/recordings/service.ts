@@ -30,9 +30,10 @@ import { normalizeParticipants } from '../memory/event-links.js';
 import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
-import { canAddWithoutText, move, NOW, retryTarget } from './moves.js';
-import { type PartRow, presentRecording, type RecordingRow } from './rows.js';
+import { canAddWithoutText, hasAudio, move, NOW, retryTarget } from './moves.js';
+import { presentRecording } from './rows.js';
 import { eventSpeakers, type SpeakerEntry } from './speakers.js';
+import type { PartRow, RecordingRow } from './types.js';
 
 /**
  * Recordings for one caller (docs/specs/recording.md §5, §9, §10): the
@@ -132,10 +133,6 @@ export class Recordings {
   private adapter(): FileStorage {
     if (!this.storage) throw unavailable();
     return this.storage;
-  }
-
-  private viewer(caller: Caller) {
-    return { owner: ownerOf(caller), manage: false };
   }
 
   private async parts(tx: Tx, id: string): Promise<PartRow[]> {
@@ -427,8 +424,8 @@ export class Recordings {
         if (input.calendarEntry !== undefined) details.calendar_entry = input.calendarEntry;
         if (Object.keys(details).length)
           await tx`update recordings set ${tx(details as Record<string, never>, Object.keys(details) as never[])} where id=${id}`;
-        await tx`update recordings set part_count=${input.parts.length} where id=${id}`;
         const moved = await move(tx, id, 'open', 'sealed', {
+          part_count: input.parts.length,
           seal_hash: hash,
           sealed_at: NOW,
           duration_ms: input.durationMs,
@@ -506,9 +503,11 @@ export class Recordings {
         }
         if (row.error === 'transcription_failed') {
           await forgetTranscriptsOf(tx, id);
-          await tx`update recordings set attempt_id=null,transcript='pending' where id=${id}`;
         }
         const moved = await move(tx, id, 'failed', target, {
+          ...(row.error === 'transcription_failed'
+            ? { attempt_id: null, transcript: 'pending' as const }
+            : {}),
           due_at: NOW,
           ...(target === 'sealed' ? { sealed_at: NOW } : {}),
         });
@@ -610,8 +609,7 @@ export class Recordings {
     const row = await withRead(this.sql, caller, (tx, schema) =>
       this.visible(tx, caller, schema, id),
     );
-    // A sealed recording's key names a join under way, not playable audio.
-    if (!row.audio_key || row.status === 'open' || row.status === 'sealed')
+    if (!hasAudio(row) || !row.audio_key)
       throw new AppError(404, 'not_found', 'the recording has no stored audio', { id });
     if (row.storage_id !== storage.id) throw unavailable();
     const signed = await storage.downloadLong(
@@ -637,40 +635,8 @@ export class Recordings {
       this.sql,
       caller,
       async (tx, context) => {
-        const row = await this.visible(tx, caller, context.schema, id);
-        await tx`select 1 from recordings where id=${id} for update`;
-        const [fresh] = await tx<RecordingRow[]>`select * from recordings where id=${id}`;
-        if (!fresh) throw notFound('recording', { id });
-        const labels = new Set((fresh.turns ?? []).map((t) => t.speaker));
-        const speakers = { ...fresh.speakers };
-        for (const [label, speaker] of Object.entries(input.speakers)) {
-          if (!labels.has(label))
-            throw new AppError(422, 'unknown_speaker', `no turn is labeled ${label}`, { label });
-          if (speaker === null) delete speakers[label];
-          else {
-            if ('recordId' in speaker) {
-              const [record] = await tx`select 1 from records where id=${speaker.recordId}
-                and deleted_at is null and object_type_id=any(${context.schema.entityTypeIds}::uuid[])`;
-              if (!record)
-                throw new AppError(
-                  422,
-                  'invalid_speaker',
-                  'a speaker is a person or other entity',
-                  {
-                    label,
-                    recordId: speaker.recordId,
-                  },
-                );
-            }
-            speakers[label] = speaker;
-          }
-        }
-        const [updated] = await tx<
-          RecordingRow[]
-        >`update recordings set speakers=${tx.json(speakers)},
-          updated_at=clock_timestamp() where id=${row.id} returning *`;
-        if (!updated) throw notFound('recording', { id });
-        return this.view(tx, updated, caller);
+        await this.visible(tx, caller, context.schema, id);
+        return this.view(tx, await applySpeakerNames(tx, context.schema, id, input), caller);
       },
       { asPerson: false },
     );
@@ -849,6 +815,44 @@ export async function discardRow(tx: Tx, row: RecordingRow): Promise<RecordingRo
 }
 
 /**
+ * Applies speaker names to a recording the caller may see (§8.2): each label
+ * must appear in the turns, and a named record must be a live entity.
+ */
+async function applySpeakerNames(
+  tx: Tx,
+  schema: CompiledSchema,
+  id: string,
+  input: NameSpeakersInput,
+): Promise<RecordingRow> {
+  const [fresh] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;
+  if (!fresh) throw notFound('recording', { id });
+  const labels = new Set((fresh.turns ?? []).map((t) => t.speaker));
+  const speakers = { ...fresh.speakers };
+  for (const [label, speaker] of Object.entries(input.speakers)) {
+    if (!labels.has(label))
+      throw new AppError(422, 'unknown_speaker', `no turn is labeled ${label}`, { label });
+    if (speaker === null) {
+      delete speakers[label];
+      continue;
+    }
+    if ('recordId' in speaker) {
+      const [record] = await tx`select 1 from records where id=${speaker.recordId}
+        and deleted_at is null and object_type_id=any(${schema.entityTypeIds}::uuid[])`;
+      if (!record)
+        throw new AppError(422, 'invalid_speaker', 'a speaker is a person or other entity', {
+          label,
+          recordId: speaker.recordId,
+        });
+    }
+    speakers[label] = speaker;
+  }
+  const [updated] = await tx<RecordingRow[]>`update recordings set speakers=${tx.json(speakers)},
+      updated_at=clock_timestamp() where id=${id} returning *`;
+  if (!updated) throw notFound('recording', { id });
+  return updated;
+}
+
+/**
  * Names the speakers of the recording that became an event (§8.2), for the
  * `name_speakers` tool: agents know events, not recordings. Returns every
  * speaker as `get_event_content` shows them.
@@ -859,22 +863,25 @@ export async function nameEventSpeakers(
   eventId: string,
   input: NameSpeakersInput,
 ): Promise<{ event: string; speakers: SpeakerEntry[] }> {
-  const [found] = await withRead(
+  return withWrite(
     sql,
     caller,
-    (tx) => tx<{ id: string }[]>`select id from recordings where event_id=${eventId}`,
+    async (tx, context) => {
+      // Visible through its event, which must be live and visible to the caller.
+      const [found] = await tx<{ id: string }[]>`select r.id from recordings r
+        join records e on e.id=r.event_id and e.deleted_at is null
+          and e.object_type_id=any(${context.schema.visibleObjectIds}::uuid[])
+        where r.event_id=${eventId}`;
+      if (!found)
+        throw new AppError(404, 'not_found', `event ${eventId} is not a recorded meeting`, {
+          eventId,
+        });
+      await applySpeakerNames(tx, context.schema, found.id, input);
+      return {
+        event: eventId,
+        speakers: (await eventSpeakers(tx, caller.workspaceId, eventId)) ?? [],
+      };
+    },
+    { asPerson: false },
   );
-  if (!found)
-    throw new AppError(404, 'not_found', `event ${eventId} is not a recorded meeting`, {
-      eventId,
-    });
-  await new Recordings(sql, undefined, {
-    maxBytes: 0,
-    quotaBytes: 0,
-    transcription: false,
-  }).nameSpeakers(caller, found.id, input);
-  const speakers = await withRead(sql, caller, (tx) =>
-    eventSpeakers(tx, caller.workspaceId, eventId),
-  );
-  return { event: eventId, speakers: speakers ?? [] };
 }

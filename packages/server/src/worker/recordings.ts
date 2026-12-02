@@ -5,9 +5,9 @@ import type { FileStorage, JoinPart } from '../file-storage/contract.js';
 import { log as serverLog } from '../log.js';
 import { eraseAudioOf, erasePartsOf, queueObjectErasure } from '../recordings/erasure.js';
 import { logRecording } from '../recordings/log.js';
-import { move, NOW } from '../recordings/moves.js';
+import { held, move, NOW } from '../recordings/moves.js';
 import { discardRow, SILENT_HOURS, sealByServer } from '../recordings/service.js';
-import type { RecordingRow } from '../recordings/types.js';
+import type { PartRow, RecordingRow } from '../recordings/types.js';
 
 /**
  * The recording jobs (docs/specs/recording.md §4.2, §5.2, §5.3, §7, §11).
@@ -129,14 +129,6 @@ export class RecordingMaintenance {
     });
   }
 
-  /** The row again, locked, if this worker still holds it. */
-  private async held(tx: Tx, row: RecordingRow): Promise<RecordingRow | null> {
-    const [fresh] = await tx<
-      RecordingRow[]
-    >`select * from recordings where id=${row.id} for update`;
-    return fresh && String(fresh.fence) === String(row.fence) ? fresh : null;
-  }
-
   private async step(workspace: string, row: RecordingRow, pass: RecordingPass) {
     if (row.status === 'open') return this.silent(workspace, row, pass);
     if (row.status === 'sealed') return this.join(workspace, row, pass);
@@ -144,7 +136,7 @@ export class RecordingMaintenance {
       if (this.options.transcriber) return this.options.transcriber.step(workspace, row);
       // No speech key: recordings are stored and logged without text (§6.1).
       await inWorkspace(this.sql, workspace, async (tx) => {
-        if (await this.held(tx, row))
+        if (await held(tx, row))
           await tx`update recordings set transcript='off',due_at=clock_timestamp(),lease_until=null where id=${row.id}`;
       });
       return;
@@ -158,7 +150,7 @@ export class RecordingMaintenance {
     if (row.status === 'done' && row.transcript === 'pending') {
       if (this.options.transcriber) return this.options.transcriber.step(workspace, row);
       await inWorkspace(this.sql, workspace, async (tx) => {
-        if (await this.held(tx, row))
+        if (await held(tx, row))
           await tx`update recordings set transcript='off',lease_until=null where id=${row.id}`;
       });
     }
@@ -171,7 +163,7 @@ export class RecordingMaintenance {
    */
   private async silent(workspace: string, row: RecordingRow, pass: RecordingPass) {
     await inWorkspace(this.sql, workspace, async (tx) => {
-      const fresh = await this.held(tx, row);
+      const fresh = await held(tx, row);
       if (!fresh || fresh.status !== 'open') return;
       const [quiet] = await tx`select 1 from recordings where id=${row.id}
         and activity_at<=clock_timestamp()-${SILENT_HOURS}*interval '1 hour'`;
@@ -202,14 +194,13 @@ export class RecordingMaintenance {
       this.sql,
       workspace,
       (tx) =>
-        tx<{ index: number; bytes: number; sha256: string; object_key: string }[]>`
+        tx<PartRow[]>`
         select index,bytes,sha256,object_key from recording_parts
         where recording_id=${row.id} order by index`,
     );
-    type Part = { index: number; bytes: number; sha256: string; object_key: string };
-    const toJoin = (list: readonly Part[]): JoinPart[] =>
+    const toJoin = (list: readonly PartRow[]): JoinPart[] =>
       list.map((p) => ({ key: p.object_key, bytes: p.bytes, sha256: p.sha256 }));
-    let listed: Part[] =
+    let listed: PartRow[] =
       row.part_count === null
         ? parts.filter((p, i) => p.index === i)
         : parts.filter((p) => p.index < (row.part_count as number));
@@ -223,7 +214,7 @@ export class RecordingMaintenance {
     // left behind is queued for erasure first.
     const target = randomBytes(32).toString('hex');
     const claimed = await inWorkspace(this.sql, workspace, async (tx) => {
-      const fresh = await this.held(tx, row);
+      const fresh = await held(tx, row);
       if (!fresh || fresh.status !== 'sealed') return false;
       if (fresh.audio_key)
         await queueObjectErasure(tx, workspace, fresh.storage_id, fresh.audio_key);
@@ -254,14 +245,14 @@ export class RecordingMaintenance {
         throw error;
       }
       await inWorkspace(this.sql, workspace, async (tx) => {
-        if (await this.held(tx, row))
+        if (await held(tx, row))
           await move(tx, row.id, 'sealed', 'failed', { error: 'join_failed' });
       });
       pass.failed++;
       return;
     }
     await inWorkspace(this.sql, workspace, async (tx) => {
-      const fresh = await this.held(tx, row);
+      const fresh = await held(tx, row);
       if (!result.ok) {
         if (!fresh || fresh.status !== 'sealed') return;
         // Nothing was joined; forget the target (erasing it if anything landed).
@@ -287,8 +278,8 @@ export class RecordingMaintenance {
         await queueObjectErasure(tx, workspace, row.storage_id, target);
         return;
       }
-      await tx`update recordings set part_count=${listed.length} where id=${row.id}`;
       const moved = await move(tx, row.id, 'sealed', 'joined', {
+        part_count: listed.length,
         audio_key: target,
         audio_bytes: result.bytes,
         audio_sha256: result.sha256,
