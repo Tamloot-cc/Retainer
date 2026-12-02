@@ -103,6 +103,15 @@ function kapsoSignupUrl(value: string) {
   return url.href;
 }
 
+async function signupPhones(provider: Kapso, customer: string) {
+  try {
+    return await provider.phones(customer);
+  } catch (error) {
+    if (!(error instanceof KapsoError) || error.status !== 404) throw error;
+    return [];
+  }
+}
+
 async function abandonSignup(tx: Tx, row: Connection, provider: Kapso | undefined) {
   const blocksOnboarding = row.state !== 'retired';
   const cleanupState = blocksOnboarding ? 'cleanup' : 'retired';
@@ -113,28 +122,39 @@ async function abandonSignup(tx: Tx, row: Connection, provider: Kapso | undefine
   };
   if (!row.customer) return disconnect();
   if (!provider) throw unavailable();
-  let phones: Awaited<ReturnType<Kapso['phones']>>;
-  try {
-    phones = await provider.phones(row.customer);
-  } catch (error) {
-    if (!(error instanceof KapsoError) || error.status !== 404) throw error;
-    phones = [];
-  }
+  const customer = row.customer;
+  let phones = await signupPhones(provider, customer);
   if (!phones.length && !row.phone_id) {
-    if (!row.setup_link) return disconnect();
-    const link = (await provider.setupLinks(row.customer)).data.find(
-      (item) => item.id === row.setup_link,
-    );
-    if (
+    const setupLink = row.setup_link;
+    if (!setupLink) return disconnect();
+    const readLink = async () =>
+      (await provider.setupLinks(customer)).data.find((item) => item.id === setupLink);
+    let link = await readLink();
+    if (link?.status === 'active' && link.whatsapp_setup_status === 'failed') {
+      try {
+        await provider.revokeSetupLink(customer, setupLink);
+      } catch (error) {
+        // The request may have succeeded even when its response was lost.
+        if (!(error instanceof KapsoError)) throw error;
+        if (error.status >= 400 && error.status < 500)
+          log.warn('Kapso rejected WhatsApp signup link revocation.', {
+            status: error.status,
+            code: error.providerCode,
+          });
+      }
+      link = await readLink();
+    }
+    const settled =
       link?.status === 'expired' ||
       link?.status === 'revoked' ||
-      (link?.status === 'used' && link.whatsapp_setup_status === 'failed')
-    )
-      return disconnect();
-    // An open link or an onboarding still settling can attach a number after
-    // this lookup. Retain the dedicated customer and retry reconciliation.
-    await tx`update whatsapp_connections set state=${cleanupState} where id=${row.id}`;
-    return blocksOnboarding;
+      (link?.status === 'used' && link.whatsapp_setup_status === 'failed');
+    if (!settled) {
+      // A link or onboarding that can still complete may attach a number later.
+      await tx`update whatsapp_connections set state=${cleanupState} where id=${row.id}`;
+      return blocksOnboarding;
+    }
+    phones = await signupPhones(provider, customer);
+    if (!phones.length) return disconnect();
   }
   if (phones.length > 1) throw numberUnavailable();
   const phone = phones[0];

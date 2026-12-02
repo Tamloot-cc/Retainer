@@ -161,9 +161,21 @@ const subscription = z.object({
   buffer_enabled: z.boolean().nullish(),
   secret_key: z.string().nullish(),
   events: z.array(z.string()),
-  project_id: providerId,
+  // Kapso can omit the project from phone-scoped webhook responses.
+  project_id: providerId.nullish(),
   phone_number_id: providerId,
 });
+
+function matchesSubscriptionScope(
+  hook: z.infer<typeof subscription>,
+  phone: string,
+  project?: string,
+) {
+  return (
+    hook.phone_number_id === phone &&
+    (!project || hook.project_id == null || hook.project_id === project)
+  );
+}
 
 export class Kapso {
   constructor(private readonly transport: KapsoTransport) {}
@@ -210,6 +222,15 @@ export class Kapso {
     return this.request(items(link), `${platform}/customers/${customer}/setup_links`);
   }
 
+  async revokeSetupLink(customer: string, setupLink: string) {
+    await this.request(
+      z.unknown(),
+      `${platform}/customers/${customer}/setup_links/${setupLink}`,
+      'PATCH',
+      { setup_link: { status: 'revoked' } },
+    );
+  }
+
   async createLink(customer: string, redirect: string, business?: string) {
     return (
       await this.request(data(link), `${platform}/customers/${customer}/setup_links`, 'POST', {
@@ -243,17 +264,12 @@ export class Kapso {
     const existing = current[0];
     const correct = (row: z.infer<typeof subscription>) =>
       row.url === url &&
-      row.phone_number_id === phoneId &&
-      (!project || row.project_id === project) &&
+      matchesSubscriptionScope(row, phoneId, project) &&
       row.active &&
       !row.buffer_enabled &&
       messageEvents.every((event) => row.events.includes(event));
     if (existing && correct(existing) && existing.secret_key === secret) return existing;
-    if (
-      existing &&
-      (existing.phone_number_id !== phoneId || (project && existing.project_id !== project))
-    )
-      throw new KapsoError(0);
+    if (existing && !matchesSubscriptionScope(existing, phoneId, project)) throw new KapsoError(0);
     const row = (
       await this.request(
         data(subscription),
@@ -281,8 +297,7 @@ export class Kapso {
       (row) => row.url === url,
     );
     for (const row of callbacks) {
-      if (row.phone_number_id !== phoneId || (project && row.project_id !== project))
-        throw new KapsoError(0);
+      if (!matchesSubscriptionScope(row, phoneId, project)) throw new KapsoError(0);
       await this.removeSubscription(phoneId, row.id);
     }
   }

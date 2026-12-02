@@ -97,7 +97,7 @@ async function configureWebhook(
       secret.value,
       connection.project ?? undefined,
     );
-    await tx`update whatsapp_connections set state='active',project=${webhook.project_id},
+    await tx`update whatsapp_connections set state='active',project=coalesce(${webhook.project_id ?? null},project),
       callback_id=${binding.id},webhook=${webhook.id},extension_generation=${run.generation},
       active_at=coalesce(active_at,clock_timestamp()),next_scan=now() where id=${connection.id}`;
     return { subscriptionId: webhook.id };

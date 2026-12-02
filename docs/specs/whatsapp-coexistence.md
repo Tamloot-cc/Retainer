@@ -263,9 +263,11 @@ survives without a workspace or connection reference. The operator must
 confirm release with Kapso before removing that claim.
 
 Cancelling an unapproved signup keeps the attempt while Kapso can still
-complete its link. On retry, Retainer checks the dedicated customer again
-and confirms cleanup before releasing a number it can claim. If another
-workspace holds the number claim, Retainer retires the losing attempt
+complete its link. If Kapso reports a failed signup with an active link,
+Retainer revokes that exact link and rechecks the link and its dedicated
+customer's numbers. On retry, Retainer confirms cleanup before releasing a
+number it can claim. If another workspace holds the number claim, Retainer
+retires the losing attempt
 without touching the provider connection. The workspace can start a new
 signup with a different number.
 

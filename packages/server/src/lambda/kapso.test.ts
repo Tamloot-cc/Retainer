@@ -106,6 +106,34 @@ describe('hosted Kapso egress', () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
+  it('only allows revocation when patching a customer setup link', async () => {
+    const upstream = vi.fn<KapsoTransport>().mockResolvedValue({ status: 200, payload: null });
+    const kapso = client(fixture(upstream).provider);
+    const path = '/platform/v1/customers/customer-fixture/setup_links/link-fixture';
+    await kapso.revokeSetupLink('customer-fixture', 'link-fixture');
+    expect(upstream).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        method: 'PATCH',
+        path,
+        body: { setup_link: { status: 'revoked' } },
+      }),
+    );
+    await expect(
+      serveKapso(
+        {
+          protocolVersion: 1,
+          deadlineAt: Date.now() + KAPSO_REQUEST_TIMEOUT_MS,
+          method: 'PATCH',
+          path,
+          body: { setup_link: { status: 'revoked', allowed_connection_types: ['dedicated'] } },
+        },
+        origin,
+        upstream,
+      ),
+    ).resolves.toEqual({ status: 0, payload: null });
+    expect(upstream).toHaveBeenCalledOnce();
+  });
+
   it('serves webhook setup and cleanup and keeps polling scoped to the phone', async () => {
     const listing = '/platform/v1/whatsapp/messages?phone_number_id=12345&limit=25&after=cursor';
     const phonePath = '/platform/v1/whatsapp/phone_numbers/12345';
@@ -153,6 +181,61 @@ describe('hosted Kapso egress', () => {
       listing,
       `${hookPath}/hook-fixture`,
       phonePath,
+    ]);
+  });
+
+  it('reuses and removes an exact phone callback when listing omits a known project', async () => {
+    const hookPath = '/platform/v1/whatsapp/phone_numbers/12345/webhooks';
+    const callback = `${origin}/extensions/hooks/installations/${attempt}/messages`;
+    const signingSecret = 'a'.repeat(64);
+    const hook = {
+      id: 'hook-fixture',
+      url: callback,
+      active: true,
+      buffer_enabled: false,
+      secret_key: signingSecret,
+      phone_number_id: '12345',
+      events: ['whatsapp.message.received', 'whatsapp.message.sent', 'whatsapp.message.failed'],
+    };
+    let installed = false;
+    let listedProject: string | undefined;
+    const upstream = vi.fn<KapsoTransport>(async ({ method, path }) => {
+      if (method === 'GET' && path === hookPath)
+        return {
+          status: 200,
+          payload: { data: installed ? [{ ...hook, project_id: listedProject }] : [] },
+        };
+      if (method === 'POST' && path === hookPath) {
+        installed = true;
+        return { status: 201, payload: { data: { ...hook, project_id: 'project-fixture' } } };
+      }
+      if (method === 'DELETE' && path === `${hookPath}/${hook.id}`)
+        return { status: 204, payload: null };
+      throw new Error('Unexpected provider operation.');
+    });
+    const provider = client(fixture(upstream).provider);
+    const first = await provider.ensureSubscription('12345', callback, signingSecret);
+    expect(first.project_id).toBe('project-fixture');
+    await expect(
+      provider.ensureSubscription('12345', callback, signingSecret, first.project_id ?? undefined),
+    ).resolves.toMatchObject({ id: hook.id });
+    listedProject = 'other-project';
+    await expect(
+      provider.ensureSubscription('12345', callback, signingSecret, 'project-fixture'),
+    ).rejects.toMatchObject({ status: 0 });
+    await expect(
+      provider.removeCallback('12345', callback, 'project-fixture'),
+    ).rejects.toMatchObject({ status: 0 });
+    listedProject = undefined;
+    await provider.removeCallback('12345', callback, 'project-fixture');
+    expect(upstream.mock.calls.map(([request]) => request.method)).toEqual([
+      'GET',
+      'POST',
+      'GET',
+      'GET',
+      'GET',
+      'GET',
+      'DELETE',
     ]);
   });
 
