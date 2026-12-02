@@ -110,8 +110,13 @@ export async function logRecording(
     sql,
     caller,
     async (tx, context): Promise<LogOutcome> => {
-      const [locked] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;
+      const [locked] = await tx<(RecordingRow & { writer: boolean })[]>`
+        select r.*,retainer_recording_writer(r.workspace_id,r.owner) as writer
+        from recordings r where r.id=${id} for update`;
       if (!locked || locked.status !== 'joined' || String(locked.fence) !== fence) return 'moved';
+      // Checked again in the transaction that writes, so access removed
+      // since the first check is seen.
+      if (!locked.writer) return 'owner_left';
       const settings = await readSettings(tx);
       const object = settings.event_type_id
         ? context.schema.objectsById.get(settings.event_type_id)
@@ -158,7 +163,7 @@ export async function logRecording(
     },
     { asPerson: false },
   );
-  if (outcome === 'cannot_log') return fail('cannot_log');
+  if (outcome === 'cannot_log' || outcome === 'owner_left') return fail(outcome);
   return outcome;
 }
 

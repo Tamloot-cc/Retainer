@@ -144,11 +144,14 @@ transcript. To write out the text, Retainer sends the audio to ElevenLabs:
 | `RETAINER_RECORDING_MAX_BYTES`   | 300 MiB   | One recording's limit.                                                                                                                                  |
 | `RETAINER_RECORDING_QUOTA_BYTES` | 10 GiB    | Stored audio per workspace, about 350 hours.                                                                                                            |
 
-Transcription runs in the worker, which calls the speech route on its own
-API with a short-lived token, so it also needs the extension run key pair
-(`RETAINER_EXTENSION_RUN_PUBLIC_KEY`, `RETAINER_EXTENSION_RUN_PRIVATE_KEY`)
-and `RETAINER_PUBLIC_ORIGIN`. Without them the worker logs that recordings
-will not be transcribed and logs them without text.
+Transcription runs in the storage worker, which calls the speech route on
+the API with a short-lived token it signs. So it also needs the extension
+run key pair (`RETAINER_EXTENSION_RUN_PUBLIC_KEY`,
+`RETAINER_EXTENSION_RUN_PRIVATE_KEY`) and `RETAINER_PUBLIC_ORIGIN`. Put them
+in the `.env` file beside the Compose files with the speech settings above;
+`docker/compose.files.yml` passes them to the API and the worker, and points
+the worker at the API once a speech key is set. Without them the worker
+logs that recordings will not be transcribed and logs them without text.
 `retainer-ops org limit --org <org> --transcription-hours <n>` caps the
 hours an organization transcribes a month.
 

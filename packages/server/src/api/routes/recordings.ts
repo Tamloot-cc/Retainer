@@ -11,7 +11,7 @@ import { requireScope } from '../../auth/middleware.js';
 import type { Sql } from '../../db/client.js';
 import { AppError } from '../../errors.js';
 import type { FileStorage } from '../../file-storage/contract.js';
-import { idParam, limitParam, readBody } from '../../http/request.js';
+import { idParam, limitParam, readBody, readCapped } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import {
   DELIVERY_MAX_BYTES,
@@ -149,12 +149,13 @@ export function speechDeliveryRoute(app: Hono<AppEnv>, sql: Sql, secret: string 
     const length = Number(c.req.header('content-length') ?? 0);
     if (length > DELIVERY_MAX_BYTES)
       throw new AppError(413, 'payload_too_large', 'the delivery is too large');
-    const body = await c.req.text();
-    if (body.length > DELIVERY_MAX_BYTES)
-      throw new AppError(413, 'payload_too_large', 'the delivery is too large');
-    if (!verifySpeechSignature(c.req.header('elevenlabs-signature') ?? null, body, secret))
+    // Counted in bytes as they arrive, with or without a Content-Length.
+    const bytes = await readCapped(c.req.raw.body, DELIVERY_MAX_BYTES);
+    if (!bytes) throw new AppError(413, 'payload_too_large', 'the delivery is too large');
+    const raw = Buffer.from(bytes);
+    if (!verifySpeechSignature(c.req.header('elevenlabs-signature') ?? null, raw, secret))
       throw new AppError(401, 'unauthorized', 'the delivery signature is invalid or too old');
-    const delivery = readDelivery(body);
+    const delivery = readDelivery(raw.toString('utf8'));
     // Not one of ours (a shared account's other webhooks): accepted and ignored.
     if (!delivery) return c.json({ accepted: true });
     await receiveDelivery(sql, delivery);

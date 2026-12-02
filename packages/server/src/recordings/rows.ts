@@ -36,8 +36,9 @@ export function presentRecording(
     meeting: row.meeting,
     calendarEntry: row.calendar_entry,
     eventId: row.event_id,
+    // A sealed recording's key names the join under way, not stored audio.
     audio:
-      row.audio_key || row.audio_erased_at
+      row.status !== 'open' && row.status !== 'sealed' && (row.audio_key || row.audio_erased_at)
         ? { bytes: Number(row.audio_bytes ?? 0), erased: !row.audio_key }
         : null,
     parts: open

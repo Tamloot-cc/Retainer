@@ -99,7 +99,9 @@ const notOpen = (status: string) =>
 
 /** An event type a recording may become: an event type that can be logged with a title alone (§7). */
 export function eventTypeProblem(object: CompiledObject | undefined) {
-  if (!object?.isEvent) return 'missing' as const;
+  // A deleted (deprecated) or hidden type is as good as missing.
+  if (!object?.isEvent || object.state.status !== 'active' || object.hidden)
+    return 'missing' as const;
   const title = object.core?.title.id;
   const required = object.activeFields.filter(
     (f) => f.id !== title && !f.settings.isInverse && writeRules(f).required,
@@ -174,13 +176,15 @@ export class Recordings {
   ): Promise<RecordingRow> {
     const [row] = await tx<RecordingRow[]>`select * from recordings where id=${id}`;
     if (!row) throw notFound('recording', { id });
-    const owner = ownerOf(caller);
-    if (owner === row.owner || isAdmin(caller)) return row;
+    // Once the event exists it decides, for everyone: a deleted event hides
+    // its transcript from its recorder and admins too (§10.1, §11).
     if (row.event_id) {
       const [event] = await tx`select 1 from records where id=${row.event_id} and deleted_at is null
         and object_type_id=any(${schema.visibleObjectIds}::uuid[])`;
       if (event) return row;
+      throw notFound('recording', { id });
     }
+    if (ownerOf(caller) === row.owner || isAdmin(caller)) return row;
     throw notFound('recording', { id });
   }
 
@@ -554,6 +558,8 @@ export class Recordings {
       const everyone = !!options.all && isAdmin(caller);
       const rows = await tx<RecordingRow[]>`select * from recordings
         where (${everyone} or owner=${owner}) and status<>'discarded'
+          and (event_id is null or exists(select 1 from records e
+            where e.id=recordings.event_id and e.deleted_at is null))
           and (${options.before ?? null}::uuid is null or id<${options.before ?? null})
         order by id desc limit ${limit + 1}`;
       const page = rows.slice(0, limit);
@@ -604,7 +610,8 @@ export class Recordings {
     const row = await withRead(this.sql, caller, (tx, schema) =>
       this.visible(tx, caller, schema, id),
     );
-    if (!row.audio_key)
+    // A sealed recording's key names a join under way, not playable audio.
+    if (!row.audio_key || row.status === 'open' || row.status === 'sealed')
       throw new AppError(404, 'not_found', 'the recording has no stored audio', { id });
     if (row.storage_id !== storage.id) throw unavailable();
     const signed = await storage.downloadLong(

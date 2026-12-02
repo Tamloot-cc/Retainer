@@ -274,7 +274,12 @@ describe('deleting and keeping audio (§11)', () => {
     await settle();
     const one = await read(keys.editor, first.id);
     await t.request(`/v1/events/${one.eventId}`, { key: keys.admin, method: 'DELETE' });
-    expect((await read(keys.editor, first.id)).audio).toEqual({ bytes: 90, erased: true });
+    // The deleted event hides the recording, and its audio is gone.
+    expect((await t.request(`/v1/recordings/${first.id}`, { key: keys.editor })).status).toBe(404);
+    const [gone] =
+      await db.owner`select audio_key,audio_erased_at from recordings where id=${first.id}`;
+    expect(gone?.audio_key).toBeNull();
+    expect(gone?.audio_erased_at).not.toBeNull();
     await t.request('/v1/recordings/settings', {
       key: keys.admin,
       method: 'PUT',
@@ -330,6 +335,53 @@ describe('deleting and keeping audio (§11)', () => {
       });
     const [row] = await db.owner`select audio_key from recordings where id=${id}`;
     expect(row?.audio_key).toBeNull();
+    // Settings says the chosen type is gone, so nothing tries to log into it.
+    const settings = await t.request('/v1/recordings/settings', { key: keys.admin });
+    expect(settings.body.eventTypeProblem).toBe('missing');
+  });
+});
+
+describe('storage (§5.2)', () => {
+  it('erases a join whose answer was lost, and joins again', async () => {
+    const { keys } = await t.workspace();
+    const audio = chunks();
+    const { id } = await t.record(keys.editor, audio);
+    let lost = '';
+    const losing: FileStorage = Object.assign(Object.create(bytes.storage), {
+      join: async (...args: Parameters<FileStorage['join']>) => {
+        await bytes.storage.join(...args);
+        lost = args[1];
+        throw new Error('connection reset');
+      },
+    });
+    const crashing = new RecordingMaintenance(
+      t.sql,
+      db.connect({ role: 'retainer_executor' }),
+      losing,
+    );
+    await crashing.tick();
+    const [during] = await db.owner`select status,audio_key from recordings where id=${id}`;
+    expect(during).toMatchObject({ status: 'sealed', audio_key: lost });
+    await db.owner`update recordings set due_at=now(),lease_until=null where id=${id}`;
+    await worker.tick();
+    const [after] = await db.owner`select status,audio_key from recordings where id=${id}`;
+    expect(after?.status).toBe('done');
+    expect(after?.audio_key).not.toBe(lost);
+    const [queued] = await db.owner`select 1 from file_deletions where object_key=${lost}`;
+    expect(queued).toBeDefined();
+  });
+
+  it('leaves recordings on other storage to the worker that has it', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, chunks());
+    const elsewhere = Object.assign(Object.create(bytes.storage), { id: 'other-bucket' });
+    const other = new RecordingMaintenance(
+      t.sql,
+      db.connect({ role: 'retainer_executor' }),
+      elsewhere,
+    );
+    await other.tick();
+    expect((await read(keys.editor, id)).status).toBe('sealed');
   });
 });
 

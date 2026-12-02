@@ -22,7 +22,7 @@ export const DELIVERY_MAX_BYTES = 16 * 1024 * 1024;
  */
 export function verifySpeechSignature(
   header: string | null,
-  body: string,
+  body: string | Buffer,
   secret: string,
   now = Date.now(),
 ): boolean {
@@ -38,7 +38,7 @@ export function verifySpeechSignature(
   if (timestamp === undefined || signatures.length === 0) return false;
   if (Math.abs(now / 1000 - timestamp) > TOLERANCE_SECONDS) return false;
   const expected = Buffer.from(
-    createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex'),
+    createHmac('sha256', secret).update(`${timestamp}.`).update(body).digest('hex'),
   );
   return signatures.some((signature) => timingSafeEqual(Buffer.from(signature), expected));
 }

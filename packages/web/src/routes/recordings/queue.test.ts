@@ -11,7 +11,14 @@ import {
   statusWords,
   uploadMediaType,
 } from './parts.js';
-import { MemoryStore, RecordingQueue, type Session } from './queue.js';
+import {
+  isLimitError,
+  MemoryStore,
+  mergeSession,
+  RecordingQueue,
+  type Session,
+  sentPrefix,
+} from './queue.js';
 
 const hex = (data: Uint8Array) => createHash('sha256').update(Buffer.from(data)).digest('hex');
 const bytes = (...values: number[]) => new Uint8Array(values).buffer;
@@ -48,6 +55,7 @@ function fakeServer(failPut?: (index: number) => boolean) {
 const session = (over: Partial<Session> = {}): Session => ({
   id: 'r1',
   workspace: 'w1',
+  owner: 'user:u1',
   source: 'web',
   mediaType: 'audio/webm',
   startedAt: new Date().toISOString(),
@@ -131,6 +139,96 @@ describe('the parts queue (§5.1, §12)', () => {
     expect(Buffer.concat([0, 1, 2].map((i) => server.stored.get(i) as Buffer))).toEqual(
       Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
     );
+  });
+});
+
+describe('the parts queue on a shared browser, and at its limits (§5.1, §12)', () => {
+  it("keeps each member's saved recordings apart in one workspace", async () => {
+    const store = new MemoryStore();
+    await store.saveSession(session({ id: 'a' }));
+    await store.saveSession(session({ id: 'b', owner: 'user:u2' }));
+    await store.saveSession(session({ id: 'c', workspace: 'w2' }));
+    expect((await store.sessions('w1', 'user:u1')).map((s) => s.id)).toEqual(['a']);
+    expect((await store.sessions('w1', 'user:u2')).map((s) => s.id)).toEqual(['b']);
+  });
+
+  it('never lets one writer undo another: length grows, stopped and discarding stay', () => {
+    const stored = session({ durationMs: 9000, state: 'stopped', discard: true });
+    const merged = mergeSession(stored, session({ durationMs: 4000, state: 'recording' }));
+    expect(merged).toMatchObject({ durationMs: 9000, state: 'stopped', discard: true });
+    expect(
+      mergeSession(session({ durationMs: 1000 }), session({ durationMs: 2000 })).durationMs,
+    ).toBe(2000);
+  });
+
+  it('sends nothing of a recording being discarded', async () => {
+    const store = new MemoryStore();
+    const server = fakeServer();
+    const queue = new RecordingQueue(store, server.client, 1000, server.transfer);
+    await store.saveSession(session({ state: 'stopped', discard: true }));
+    for (let seq = 0; seq < 20; seq++)
+      await store.addChunk({ recordingId: 'r1', seq, data: bytes(seq), size: 1 });
+    await queue.pack('r1', true);
+    await queue.upload('r1');
+    expect(server.stored.size).toBe(0);
+    await expect(queue.finish('r1')).rejects.toThrow('being discarded');
+  });
+
+  it('seals the parts the server took once it takes no more of a live recording', async () => {
+    const store = new MemoryStore();
+    const server = fakeServer();
+    const tooLarge = Object.assign(new Error('the recording is too large'), {
+      status: 413,
+      code: 'recording_too_large',
+    });
+    const client = {
+      ...server.client,
+      recordingPart: async (id: string, part: RecordingPartInput) => {
+        if (part.index === 2) throw tooLarge;
+        return server.client.recordingPart(id, part);
+      },
+    };
+    const queue = new RecordingQueue(store, client, 1000, server.transfer, 3_600_000);
+    await store.saveSession(session({ durationMs: 60_000, state: 'stopped' }));
+    for (let seq = 0; seq < 60; seq++)
+      await store.addChunk({ recordingId: 'r1', seq, data: bytes(seq % 256), size: 1 });
+    await queue.finish('r1');
+    expect(server.sealed).toEqual([
+      {
+        parts: [expect.objectContaining({ index: 0 }), expect.objectContaining({ index: 1 })],
+        durationMs: 40_000,
+      },
+    ]);
+    expect(await store.session('r1')).toBeUndefined();
+  });
+
+  it('does not cut an uploaded file at a limit: a part of a file does not play (§5.3)', async () => {
+    const store = new MemoryStore();
+    const server = fakeServer();
+    const client = {
+      ...server.client,
+      recordingPart: async () => {
+        throw Object.assign(new Error('over quota'), {
+          status: 429,
+          code: 'storage_quota_exceeded',
+        });
+      },
+    };
+    const queue = new RecordingQueue(store, client, 4, server.transfer);
+    await store.saveSession(
+      session({ source: 'upload', state: 'stopped', file: new Blob([new Uint8Array(10)]) }),
+    );
+    await expect(queue.finish('r1')).rejects.toThrow('over quota');
+    expect(server.sealed).toEqual([]);
+  });
+
+  it('knows the limit errors and the unbroken run of sent parts', () => {
+    expect(isLimitError({ status: 413, code: 'recording_too_large' })).toBe(true);
+    expect(isLimitError({ status: 429, code: 'rate_limited' })).toBe(false);
+    const part = (index: number) => ({ index, bytes: 1, sha256: 'x' });
+    expect(
+      sentPrefix({ sent: [part(0), part(1), part(3)], seconds: { 0: 20, 1: 20, 3: 20 } }),
+    ).toEqual({ parts: [part(0), part(1)], durationMs: 40_000 });
   });
 });
 

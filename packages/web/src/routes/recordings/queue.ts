@@ -4,7 +4,7 @@ import type {
   RecordingView,
   SealRecordingInput,
 } from '@retainer/shared';
-import { fileSlices, groupChunks, sha256Hex } from './parts.js';
+import { CHUNK_MS, fileSlices, groupChunks, sha256Hex } from './parts.js';
 
 /**
  * Parts wait in the browser until they are sent (recording spec §12), so a
@@ -18,6 +18,8 @@ export type Session = {
   /** The recording's ID on the server. */
   id: string;
   workspace: string;
+  /** Who recorded it (`<actor type>:<actor id>`): another member on this browser never sees it. */
+  owner: string;
   source: 'web' | 'upload';
   mediaType: string;
   startedAt: string;
@@ -30,15 +32,64 @@ export type Session = {
   /** The file an upload slices. */
   file?: Blob;
   title?: string;
+  /** Seconds of audio in each part of a live recording, by index. */
+  seconds?: Record<number, number>;
+  /** Discard was asked for and the server has not confirmed it: nothing more is sent. */
+  discard?: true;
+  /** The server took no more of this live recording (§5.1 limits, §13 quota): why. */
+  limited?: string;
 };
+
+/**
+ * Two writers change a session: the recorder saving each second, and the
+ * queue between network calls, each from its own copy. Merging keeps
+ * either from undoing the other: the length only grows, a stopped or
+ * discarded recording stays so, and part records are combined.
+ */
+export function mergeSession(stored: Session | undefined, next: Session): Session {
+  if (!stored) return next;
+  const sent = new Map(stored.sent.map((p) => [p.index, p]));
+  for (const p of next.sent) sent.set(p.index, p);
+  return {
+    ...stored,
+    ...next,
+    durationMs: Math.max(stored.durationMs, next.durationMs),
+    state: stored.state === 'stopped' ? 'stopped' : next.state,
+    nextIndex: Math.max(stored.nextIndex, next.nextIndex),
+    sent: [...sent.values()],
+    seconds: { ...stored.seconds, ...next.seconds },
+    ...(stored.discard || next.discard ? { discard: true as const } : {}),
+    ...(stored.limited || next.limited ? { limited: stored.limited ?? next.limited } : {}),
+  };
+}
+
+/** A per-recording limit or the workspace quota: more audio will never be taken (§5.1, §13). */
+export function isLimitError(error: unknown): error is Error & { status: number; code: string } {
+  const e = error as { status?: unknown; code?: unknown };
+  return (
+    (e?.status === 413 && e.code === 'recording_too_large') ||
+    (e?.status === 429 && e.code === 'storage_quota_exceeded')
+  );
+}
+
+/** The parts sent without a gap from index 0: what a stopped live recording can seal (§5.3). */
+export function sentPrefix(session: Pick<Session, 'sent' | 'seconds'>) {
+  const byIndex = new Map(session.sent.map((p) => [p.index, p]));
+  const parts = [];
+  for (let i = 0; byIndex.has(i); i++) parts.push(byIndex.get(i) as RecordingPartInput);
+  const seconds = parts.reduce((sum, p) => sum + (session.seconds?.[p.index] ?? 0), 0);
+  return { parts, durationMs: seconds * CHUNK_MS };
+}
 export type Chunk = { recordingId: string; seq: number; data: ArrayBuffer; size: number };
 export type Part = { recordingId: string; index: number; data: ArrayBuffer } & RecordingPartInput;
 
 /** Where sessions, chunks and parts wait. IndexedDB in the browser; memory in tests. */
 export interface PartStore {
+  /** Stores a session, merged with the stored one (`mergeSession`), in one step. */
   saveSession(session: Session): Promise<void>;
   session(id: string): Promise<Session | undefined>;
-  sessions(workspace: string): Promise<Session[]>;
+  /** One member's sessions in one workspace. */
+  sessions(workspace: string, owner: string): Promise<Session[]>;
   /** Removes a session with its chunks and parts. */
   removeSession(id: string): Promise<void>;
   addChunk(chunk: Chunk): Promise<void>;
@@ -63,6 +114,8 @@ export class RecordingQueue {
     private readonly client: RecordingClient,
     private readonly partBytes: number,
     private readonly transfer: typeof fetch = (...args) => fetch(...args),
+    /** The longest recording the server takes (§5.1): a seal never claims more. */
+    private readonly maxDurationMs = Number.POSITIVE_INFINITY,
   ) {}
 
   /** Runs one recording's steps one after another, so two never send the same part. */
@@ -96,6 +149,7 @@ export class RecordingQueue {
           bytes: data.byteLength,
           sha256: await sha256Hex(data),
         };
+        session.seconds = { ...session.seconds, [part.index]: group.length };
         session.nextIndex++;
         await this.store.commitPart(
           part,
@@ -110,7 +164,7 @@ export class RecordingQueue {
   upload(id: string) {
     return this.serial(id, async () => {
       const session = await this.store.session(id);
-      if (!session) return;
+      if (!session || session.discard || session.limited) return;
       if (session.source === 'upload') {
         if (!session.file) throw new Error('the file to upload is no longer available');
         const sent = new Set(session.sent.map((p) => p.index));
@@ -131,7 +185,14 @@ export class RecordingQueue {
       const parts = (await this.store.parts(id)).sort((a, b) => a.index - b.index);
       for (const part of parts) {
         const input = { index: part.index, bytes: part.bytes, sha256: part.sha256 };
-        await this.send(id, input, part.data);
+        try {
+          await this.send(id, input, part.data);
+        } catch (e) {
+          // No more of this recording will be taken: keep what was sent (§5.1).
+          if (isLimitError(e))
+            await this.store.saveSession({ ...session, limited: (e as Error).message });
+          throw e;
+        }
         session.sent = [...session.sent.filter((p) => p.index !== part.index), input];
         await this.store.markSent(id, part.index, session);
       }
@@ -150,20 +211,37 @@ export class RecordingQueue {
       throw new Error(`the audio could not be sent (${response.status})`);
   }
 
-  /** Sends what is left and seals with every part (§5.1); the session is then removed. */
+  /**
+   * Sends what is left and seals with every part (§5.1); the session is then
+   * removed. A live recording the server took no more of seals the parts it
+   * took, with their length.
+   */
   async finish(id: string) {
     await this.pack(id, true);
-    await this.upload(id);
+    try {
+      await this.upload(id);
+    } catch (e) {
+      if (!isLimitError(e) || (await this.store.session(id))?.source !== 'web') throw e;
+    }
     return this.serial(id, async () => {
       const session = await this.store.session(id);
       if (!session) throw new Error('this recording is no longer on this device');
-      if ((await this.store.parts(id)).length || (await this.store.chunks(id)).length)
-        throw new Error('some audio has not been sent yet');
-      const parts = [...session.sent].sort((a, b) => a.index - b.index);
+      if (session.discard) throw new Error('this recording is being discarded');
+      let parts: RecordingPartInput[];
+      let durationMs = session.durationMs;
+      if (session.limited && session.source === 'web') {
+        const prefix = sentPrefix(session);
+        parts = prefix.parts;
+        durationMs = Math.min(durationMs, prefix.durationMs || durationMs);
+      } else {
+        if ((await this.store.parts(id)).length || (await this.store.chunks(id)).length)
+          throw new Error('some audio has not been sent yet');
+        parts = [...session.sent].sort((a, b) => a.index - b.index);
+      }
       if (!parts.length) throw new Error('nothing was recorded');
       const sealed = await this.client.sealRecording(id, {
         parts,
-        durationMs: Math.round(session.durationMs),
+        durationMs: Math.round(Math.min(durationMs, this.maxDurationMs)),
       });
       await this.store.removeSession(id);
       return sealed;
@@ -181,15 +259,18 @@ export class MemoryStore implements PartStore {
     return { ...session, sent: session.sent.map((p) => ({ ...p })) };
   }
   async saveSession(session: Session) {
-    this.sessionsById.set(session.id, this.copy(session));
+    this.sessionsById.set(
+      session.id,
+      this.copy(mergeSession(this.sessionsById.get(session.id), session)),
+    );
   }
   async session(id: string) {
     const found = this.sessionsById.get(id);
     return found ? this.copy(found) : undefined;
   }
-  async sessions(workspace: string) {
+  async sessions(workspace: string, owner: string) {
     return [...this.sessionsById.values()]
-      .filter((s) => s.workspace === workspace)
+      .filter((s) => s.workspace === workspace && s.owner === owner)
       .map((s) => this.copy(s));
   }
   async removeSession(id: string) {
@@ -258,18 +339,27 @@ export class IndexedDbStore implements PartStore {
   private range(id: string) {
     return IDBKeyRange.bound([id, -Infinity], [id, Infinity]);
   }
+  /** Reads the stored session and writes the merge, in the caller's transaction. */
+  private putMerged(tx: IDBTransaction, session: Session) {
+    const store = tx.objectStore('sessions');
+    const read = store.get(session.id);
+    read.onsuccess = () => store.put(mergeSession(read.result as Session | undefined, session));
+  }
   async saveSession(session: Session) {
     const tx = await this.tx(['sessions'], 'readwrite');
-    tx.objectStore('sessions').put(session);
+    this.putMerged(tx, session);
     await done(tx);
   }
   async session(id: string) {
     const tx = await this.tx(['sessions'], 'readonly');
     return request<Session | undefined>(tx.objectStore('sessions').get(id));
   }
-  async sessions(workspace: string) {
+  async sessions(workspace: string, owner: string) {
     const tx = await this.tx(['sessions'], 'readonly');
-    return request<Session[]>(tx.objectStore('sessions').index('workspace').getAll(workspace));
+    const all = await request<Session[]>(
+      tx.objectStore('sessions').index('workspace').getAll(workspace),
+    );
+    return all.filter((s) => s.owner === owner);
   }
   async removeSession(id: string) {
     const tx = await this.tx(['sessions', 'chunks', 'parts'], 'readwrite');
@@ -291,7 +381,7 @@ export class IndexedDbStore implements PartStore {
     const tx = await this.tx(['sessions', 'chunks', 'parts'], 'readwrite');
     tx.objectStore('parts').put(part);
     for (const seq of seqs) tx.objectStore('chunks').delete([part.recordingId, seq]);
-    tx.objectStore('sessions').put(session);
+    this.putMerged(tx, session);
     await done(tx);
   }
   async parts(id: string) {
@@ -301,7 +391,7 @@ export class IndexedDbStore implements PartStore {
   async markSent(id: string, index: number, session: Session) {
     const tx = await this.tx(['sessions', 'parts'], 'readwrite');
     tx.objectStore('parts').delete([id, index]);
-    tx.objectStore('sessions').put(session);
+    this.putMerged(tx, session);
     await done(tx);
   }
 }

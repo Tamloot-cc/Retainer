@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
-import { EventRecording } from './event-recording.js';
+import { addressExpired, EventRecording, renewDelay } from './event-recording.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
   ...(await original<typeof import('@tanstack/react-router')>()),
@@ -98,5 +98,15 @@ describe('a recorded meeting on its event page (§12)', () => {
     );
     expect(screen.getByText(/The audio was erased \(2:05\)/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Write out the text' })).toBeNull();
+  });
+});
+
+describe('the playback address (§5.6)', () => {
+  it('is renewed five minutes before it ends, and counts as ended in its last 30 seconds', () => {
+    const now = Date.parse('2026-12-02T10:00:00Z');
+    expect(renewDelay('2026-12-02T11:00:00Z', now)).toBe(55 * 60_000);
+    expect(renewDelay('2026-12-02T10:01:00Z', now)).toBe(5000);
+    expect(addressExpired('2026-12-02T10:00:20Z', now)).toBe(true);
+    expect(addressExpired('2026-12-02T10:10:00Z', now)).toBe(false);
   });
 });

@@ -1120,6 +1120,45 @@ What the first pull request changed or added, against the text above.
 - **Routines** read an event's full text with
   `retainer.events.content(id, after?)`: the same pages as
   `get_event_content`, and null for an event with no full text.
+- **After the local review** (2026-12-02), with tests for each:
+  - The join's target is saved on the row (`audio_key` of a `sealed`
+    recording) before storage is called, so a join whose answer is lost is
+    erased by the next try, by discard or by the workspace cascade. The API
+    shows no audio for a recording until it is joined.
+  - Claims name the storage the recording was started on; a worker with
+    other storage leaves it alone.
+  - The transcribe job checks under lock that the recording is still
+    waiting for text, with the same audio, before it writes an attempt; it
+    signs the audio's address first, so a signing failure sends nothing. A
+    sent attempt is polled even after its audio is erased. A worker that
+    lost its lease leaves the current attempt alone.
+  - A speech token opens one call (`start`, `result` or `delete`) on one
+    target: the provider's ID, or the SHA-256 of the audio address.
+  - The monthly cap counts what was sent or is being sent, never a refused
+    attempt, and admissions in one organization wait for each other. A
+    recording with no saved length is charged by its size at 32 kbit/s
+    until the provider's measured length corrects it.
+  - The owner's write access is checked again in the transaction that logs
+    the event, and a disabled person cannot log.
+  - The writer and allowance functions answer only for the workspace in
+    scope.
+  - Once the event exists it decides who sees the recording, owners and
+    admins included: a deleted event's transcript is hidden from everyone,
+    and the recording leaves the list.
+  - A deleted or hidden event type is `missing` in Settings.
+  - Deliveries are read with a byte cap whether or not they say their
+    length, and the signature is checked over the bytes.
+  - `docker/compose.files.yml` passes the speech settings and the run key
+    pair, and points the storage worker at the API's speech route once a
+    speech key is set.
+  - The web recorder saves every second of audio on its own, holds a Web
+    Lock per recording so another tab cannot finish it, keeps a discard the
+    server has not confirmed, keeps saved recordings per member, stops at
+    the limits and seals what was sent, renews the playback address, and
+    lists past the first page.
+- **Deferred to a follow-up:** keeping the provider-delete obligations of a
+  deleted workspace beyond its cascade, a Compose test that transcribes
+  through a fake provider, and a status filter on `GET /recordings`.
 - **Not added:** the Recall settings (`RETAINER_RECALL_API_KEY`,
   `RETAINER_RECALL_WEBHOOK_SECRET`), which come with §14.
 - **Still to check live:** whether a delivery's `request_id` fetches a

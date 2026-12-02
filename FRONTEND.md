@@ -415,10 +415,18 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   calendar entry on now and saying when someone is already recording that
   meeting. Every second of audio waits in IndexedDB until it is sent, so a
   closed tab loses nothing: the panel lists it under **Not sent yet** with
-  Finish and Discard. Below that, the member's recordings (an admin's lists
-  everyone's) in plain words (Recording, Uploading, Writing out the text,
+  Finish and Discard. Saved recordings belong to the member, never to
+  another person on the same browser. A recording another tab is still
+  capturing is not offered (Web Locks), and a Discard the server has not
+  confirmed keeps the recording on the device, sends nothing more of it and
+  is tried again. Capture stops at the limits the server sets (§5.1); when
+  the server takes no more, what it took is sealed and the member is told.
+  Turning Recording off blocks new starts and keeps Stop for one under way.
+  Below that, the member's recordings (an admin's lists everyone's, with
+  **Show more**) in plain words (Recording, Uploading, Writing out the text,
   Done, Failed), with the actions the server offers for each. A dot on the
-  button marks one recording now, being processed, or failed.
+  button marks one recording now, or one of the member's being processed or
+  failed.
 - **Browse records** expands to show entity types under **Records** and
   event types under **Activity**. Each type can be pinned to **Favorites**.
   Pins start empty and are remembered in this browser per workspace and actor.

@@ -1,14 +1,30 @@
-import type { RecordingElsewhere, RecordingView } from '@retainer/shared';
+import type { RecordingConfig, RecordingElsewhere, RecordingView } from '@retainer/shared';
 import { api } from '../../api/client.js';
-import { baseMediaType, CHUNK_MS, liveMediaType } from './parts.js';
-import { browserStore, type PartStore, RecordingQueue, type Session } from './queue.js';
+import {
+  browserLocks,
+  captureLock,
+  heldLocks,
+  holdLock,
+  type Locks,
+  sendLock,
+  withLock,
+} from './locks.js';
+import { baseMediaType, CHUNK_MS, clock, liveMediaType, PART_SECONDS } from './parts.js';
+import {
+  browserStore,
+  isLimitError,
+  type PartStore,
+  RecordingQueue,
+  type Session,
+} from './queue.js';
 
 /**
- * The microphone recorder and the upload queue for one workspace (recording
- * spec §12). It lives outside React, so closing the Record panel never stops
- * a recording. Every second of audio is saved to IndexedDB before anything
- * is sent; parts go out in the background and are tried again every few
- * seconds while they wait.
+ * The microphone recorder and the upload queue for one member in one
+ * workspace (recording spec §12). It lives outside React, so closing the
+ * Record panel never stops a recording. Every second of audio is saved to
+ * IndexedDB on its own, before and apart from anything sent; parts go out in
+ * the background and are tried again every few seconds while they wait.
+ * Web Locks keep two tabs from capturing, sending or finishing one recording.
  */
 
 export type LiveState =
@@ -17,7 +33,30 @@ export type LiveState =
   | { phase: 'recording'; id: string; startedAt: number; alsoRecording: RecordingElsewhere[] }
   | { phase: 'stopping'; id: string };
 
+export type RecorderLimits = RecordingConfig['limits'];
+
 const RETRY_MS = 5000;
+
+/** Why capture must stop now (§5.1), or null: checked after each saved second. */
+export function captureLimit(
+  progress: { elapsedMs: number; bytes: number; chunks: number },
+  limits: RecorderLimits,
+): string | null {
+  if (progress.elapsedMs >= limits.durationMs - CHUNK_MS)
+    return `the ${clock(limits.durationMs)} limit for one recording`;
+  if (progress.bytes >= limits.bytes - limits.partBytes) return 'the size limit for one recording';
+  if (Math.ceil(progress.chunks / PART_SECONDS) >= limits.parts - 1)
+    return 'the limit on parts for one recording';
+  return null;
+}
+
+/** Whether a discard the server answered with this error is settled (§4.1). */
+function discardSettled(error: unknown): 'gone' | 'moved_on' | null {
+  const status = (error as { status?: number })?.status;
+  if (status === 404) return 'gone';
+  if (status === 409) return 'moved_on';
+  return null;
+}
 
 export class Recorder {
   private state: LiveState = { phase: 'idle' };
@@ -25,17 +64,26 @@ export class Recorder {
   private recorder: MediaRecorder | undefined;
   private stream: MediaStream | undefined;
   private timer: ReturnType<typeof setInterval> | undefined;
-  /** Parts sent or waiting for each session on this device, for the panel. */
+  private releaseCapture: (() => void) | undefined;
+  /** Sessions saved on this device that this tab may recover, for the panel. */
   private waiting: Session[] = [];
   readonly store: PartStore;
   readonly queue: RecordingQueue;
-  /** The last error a background send met; cleared when one succeeds. */
+  /** The last error a background step met; cleared when one succeeds. */
   error: string | null = null;
+  /** Why the last recording stopped on its own, for the member. */
+  notice: string | null = null;
 
   constructor(
     readonly workspace: string,
-    partBytes: number,
+    /** `<actor type>:<actor id>`: whose recordings these are on a shared browser. */
+    readonly owner: string,
+    readonly limits: RecorderLimits,
     store: PartStore = browserStore(),
+    private readonly locks: Locks | undefined = browserLocks(),
+    private readonly client: Pick<typeof api, 'discardRecording'> = {
+      discardRecording: (id) => api.discardRecording(id),
+    },
   ) {
     this.store = store;
     // `api` changes when a workspace opens: read it at each call.
@@ -45,7 +93,9 @@ export class Recorder {
         recordingPart: (id, part) => api.recordingPart(id, part),
         sealRecording: (id, input) => api.sealRecording(id, input),
       },
-      partBytes,
+      limits.partBytes,
+      undefined,
+      limits.durationMs,
     );
   }
 
@@ -55,6 +105,13 @@ export class Recorder {
   };
   snapshot = () => this.state;
   sessions = () => this.waiting;
+  /** Whether this tab is capturing now. */
+  live = () => this.state.phase === 'recording' || this.state.phase === 'stopping';
+  private liveId() {
+    return this.state.phase === 'recording' || this.state.phase === 'stopping'
+      ? this.state.id
+      : null;
+  }
   private set(state: LiveState) {
     this.state = state;
     this.emit();
@@ -63,25 +120,48 @@ export class Recorder {
     for (const listener of this.listeners) listener();
   }
 
-  /** Sessions saved on this device; one not being recorded here was interrupted. */
+  /**
+   * Sessions saved on this device for this member. One captured here, or in
+   * another tab that still holds its capture lock, is not offered.
+   */
   async refresh() {
-    const all = await this.store.sessions(this.workspace);
-    const live =
-      this.state.phase === 'recording' || this.state.phase === 'stopping' ? this.state.id : null;
-    this.waiting = all.filter((s) => s.id !== live);
+    const all = await this.store.sessions(this.workspace, this.owner);
+    const held = await heldLocks(this.locks);
+    const live = this.liveId();
+    this.waiting = all.filter((s) => s.id !== live && !held.has(captureLock(s.id)));
     this.emit();
   }
 
   /** Sends what waits, in the background; failures wait for the next pass. */
   private async sendWaiting() {
-    const sessions = await this.store.sessions(this.workspace);
+    const sessions = await this.store.sessions(this.workspace, this.owner);
+    const held = await heldLocks(this.locks);
+    const live = this.liveId();
     for (const session of sessions) {
+      // Another tab is capturing it: that tab sends it.
+      if (session.id !== live && held.has(captureLock(session.id))) continue;
       try {
-        if (session.source === 'web') await this.queue.pack(session.id);
-        if (session.source === 'web' || session.state === 'stopped')
-          await this.queue.upload(session.id);
+        if (session.discard) {
+          await this.settleDiscard(session.id).catch(() => {});
+          continue;
+        }
+        await withLock(
+          this.locks,
+          sendLock(session.id),
+          async () => {
+            if (session.source === 'web') await this.queue.pack(session.id);
+            if (session.source === 'web' || session.state === 'stopped')
+              await this.queue.upload(session.id);
+          },
+          { ifAvailable: true },
+        );
         this.error = null;
       } catch (e) {
+        if (isLimitError(e) && session.id === live) {
+          this.notice = `Retainer took no more of this recording (${(e as Error).message}). It stopped, and what was sent is kept.`;
+          this.stop();
+          continue;
+        }
         this.error = (e as Error).message;
       }
     }
@@ -97,6 +177,7 @@ export class Recorder {
   async start(input: { title?: string; calendarEntry?: string }) {
     if (this.state.phase !== 'idle') return;
     this.set({ phase: 'starting' });
+    this.notice = null;
     try {
       const type = liveMediaType((t) => MediaRecorder.isTypeSupported(t));
       if (!type) throw new Error('This browser cannot record audio.');
@@ -111,9 +192,11 @@ export class Recorder {
         ...(input.calendarEntry ? { calendarEntry: input.calendarEntry } : {}),
       });
       const id = started.recording.id;
-      await this.store.saveSession({
+      this.releaseCapture = await holdLock(this.locks, captureLock(id));
+      const base: Session = {
         id,
         workspace: this.workspace,
+        owner: this.owner,
         source: 'web',
         mediaType: baseMediaType(type),
         startedAt: new Date(startedAt).toISOString(),
@@ -122,27 +205,46 @@ export class Recorder {
         nextIndex: 0,
         sent: [],
         ...(input.title ? { title: input.title } : {}),
-      });
+      };
+      await this.store.saveSession(base);
       const recorder = new MediaRecorder(this.stream, {
         mimeType: type,
         audioBitsPerSecond: 64_000,
       });
       let seq = 0;
-      // Saved in order: each chunk waits for the one before it.
-      let saving = Promise.resolve();
+      let bytes = 0;
+      let savedMs = 0;
+      // Each second is saved in its own short step, never behind a send.
+      const pending = new Set<Promise<void>>();
+      const fail = (e: unknown) => {
+        if (this.state.phase !== 'recording') return;
+        this.notice = `Saving the audio on this device failed (${(e as Error).message ?? e}). The first ${clock(savedMs)} was saved.`;
+        this.stop();
+      };
       recorder.ondataavailable = (event) => {
         if (!event.data.size) return;
-        const at = Date.now();
+        const elapsedMs = Date.now() - startedAt;
         const mine = seq++;
-        saving = saving.then(async () => {
+        const step = (async () => {
           const data = await event.data.arrayBuffer();
           await this.store.addChunk({ recordingId: id, seq: mine, data, size: data.byteLength });
-          await this.queue.update(id, { durationMs: at - startedAt });
-        });
+          bytes += data.byteLength;
+          savedMs = Math.max(savedMs, elapsedMs);
+          await this.store.saveSession({ ...base, durationMs: elapsedMs });
+          const limit = captureLimit({ elapsedMs, bytes, chunks: seq }, this.limits);
+          if (limit && this.state.phase === 'recording') {
+            this.notice = `The recording stopped at ${limit}.`;
+            this.stop();
+          }
+        })().catch(fail);
+        pending.add(step);
+        void step.finally(() => pending.delete(step));
       };
       recorder.onstop = () => {
-        void saving.then(() => this.finishLive(id, Date.now() - startedAt));
+        const durationMs = Math.min(Date.now() - startedAt, this.limits.durationMs);
+        void Promise.allSettled([...pending]).then(() => this.finishLive(id, durationMs));
       };
+      recorder.onerror = () => fail(new Error('the browser stopped recording'));
       this.recorder = recorder;
       recorder.start(CHUNK_MS);
       this.set({ phase: 'recording', id, startedAt, alsoRecording: started.alsoRecording });
@@ -156,15 +258,28 @@ export class Recorder {
   stop() {
     if (this.state.phase !== 'recording' || !this.recorder) return;
     this.set({ phase: 'stopping', id: this.state.id });
+    if (this.recorder.state === 'inactive') {
+      // Already stopped by the browser: its stop handler has run or will run.
+      this.release();
+      return;
+    }
     this.recorder.stop();
   }
 
+  /** Runs once capture ends, however it ends: frees the microphone, then seals. */
   private async finishLive(id: string, durationMs: number) {
     this.release();
-    await this.queue.update(id, { durationMs, state: 'stopped' });
-    this.set({ phase: 'idle' });
     try {
-      await this.queue.finish(id);
+      await this.queue.update(id, { durationMs, state: 'stopped' });
+    } catch (e) {
+      this.error = (e as Error).message;
+    } finally {
+      this.releaseCapture?.();
+      this.releaseCapture = undefined;
+      this.set({ phase: 'idle' });
+    }
+    try {
+      await withLock(this.locks, sendLock(id), () => this.queue.finish(id));
     } catch (e) {
       // It waits on this device; the panel offers Finish again.
       this.error = (e as Error).message;
@@ -179,7 +294,7 @@ export class Recorder {
   }
 
   /** Uploads an audio file through the same parts (§5.1). */
-  async upload(file: File, mediaType: string) {
+  async upload(file: File, mediaType: string, input: { calendarEntry?: string } = {}) {
     const durationMs = await fileDuration(file);
     const started = await api.startRecording({
       clientRecordingId: crypto.randomUUID(),
@@ -187,11 +302,13 @@ export class Recorder {
       mediaType,
       startedAt: new Date(file.lastModified || Date.now()).toISOString(),
       title: file.name.replace(/\.[^.]+$/, '') || file.name,
+      ...(input.calendarEntry ? { calendarEntry: input.calendarEntry } : {}),
     });
     const id = started.recording.id;
     await this.store.saveSession({
       id,
       workspace: this.workspace,
+      owner: this.owner,
       source: 'upload',
       mediaType,
       startedAt: new Date().toISOString(),
@@ -203,7 +320,7 @@ export class Recorder {
     });
     await this.refresh();
     try {
-      await this.queue.finish(id);
+      await withLock(this.locks, sendLock(id), () => this.queue.finish(id));
     } finally {
       await this.refresh();
     }
@@ -211,20 +328,55 @@ export class Recorder {
 
   /** Finish for a recording interrupted on this device: send the rest, then seal. */
   async finishWaiting(id: string) {
-    await this.queue.update(id, { state: 'stopped' });
     try {
-      return await this.queue.finish(id);
+      const done = await withLock(
+        this.locks,
+        captureLock(id),
+        () =>
+          withLock(this.locks, sendLock(id), async () => {
+            await this.queue.update(id, { state: 'stopped' });
+            return this.queue.finish(id);
+          }),
+        { ifAvailable: true },
+      );
+      if (!done.held) throw new Error('This recording is still going in another tab.');
+      return done.value.held ? done.value.value : undefined;
     } finally {
       await this.refresh();
     }
   }
 
-  /** Forgets a recording on this device and discards it on the server. */
+  /**
+   * Discards a recording on the server, then forgets it here. The local copy
+   * is kept, and nothing more sent, until the server confirms (§4.1): a
+   * recording left open on the server would be sealed and shared later.
+   */
   async discardWaiting(id: string): Promise<RecordingView | null> {
-    const discarded = await api.discardRecording(id).catch(() => null);
-    await this.store.removeSession(id);
-    await this.refresh();
-    return discarded;
+    const session = await this.store.session(id);
+    if (session) await this.store.saveSession({ ...session, discard: true });
+    try {
+      return await this.settleDiscard(id);
+    } finally {
+      await this.refresh();
+    }
+  }
+
+  private async settleDiscard(id: string): Promise<RecordingView | null> {
+    try {
+      const discarded = await this.client.discardRecording(id);
+      await this.store.removeSession(id);
+      return discarded;
+    } catch (e) {
+      const settled = discardSettled(e);
+      if (!settled)
+        throw new Error(
+          `It could not be discarded yet (${(e as Error).message}). Retainer keeps trying, and sends nothing more of it.`,
+        );
+      await this.store.removeSession(id);
+      if (settled === 'moved_on')
+        throw new Error('It was already finished on the server, so it was not discarded.');
+      return null;
+    }
   }
 }
 
@@ -246,12 +398,17 @@ function fileDuration(file: Blob): Promise<number> {
 }
 
 const recorders = new Map<string, Recorder>();
-/** One recorder a workspace, for the life of the page. */
-export function recorderFor(workspace: string, partBytes: number) {
-  let recorder = recorders.get(workspace);
+const recorderKey = (workspace: string, owner: string) => `${workspace}\n${owner}`;
+/** One recorder per member and workspace, for the life of the page. */
+export function recorderFor(workspace: string, owner: string, limits: RecorderLimits) {
+  const key = recorderKey(workspace, owner);
+  let recorder = recorders.get(key);
   if (!recorder) {
-    recorder = new Recorder(workspace, partBytes);
-    recorders.set(workspace, recorder);
+    recorder = new Recorder(workspace, owner, limits);
+    recorders.set(key, recorder);
   }
   return recorder;
 }
+/** The recorder already made for this member and workspace, if any. */
+export const existingRecorder = (workspace: string, owner: string) =>
+  recorders.get(recorderKey(workspace, owner));

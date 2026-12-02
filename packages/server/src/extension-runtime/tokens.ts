@@ -85,6 +85,10 @@ const speechClaims = z.strictObject({
   workspaceId: z.uuid(),
   recordingId: z.uuid(),
   attemptId: z.uuid(),
+  /** The one call it opens. */
+  call: z.enum(['start', 'result', 'delete']),
+  /** What that call may touch: the provider's ID, or the SHA-256 of the audio address. */
+  target: z.string().min(1).max(200),
 });
 export type SpeechClaims = z.infer<typeof speechClaims>;
 

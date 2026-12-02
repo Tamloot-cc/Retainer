@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import {
@@ -29,7 +30,7 @@ const REFUSALS = 3;
 export type SpeechClient = {
   call(
     path: '/start' | '/result' | '/delete',
-    claims: SpeechClaims,
+    claims: Omit<SpeechClaims, 'call'>,
     body: unknown,
   ): Promise<unknown>;
 };
@@ -43,7 +44,10 @@ export function httpSpeechClient(
   const base = origin.replace(/\/$/, '');
   return {
     async call(path, claims, body) {
-      const token = await tokens.issueSpeech(claims);
+      const token = await tokens.issueSpeech({
+        ...claims,
+        call: path.slice(1) as SpeechClaims['call'],
+      });
       const response = await transport(`${base}${SPEECH_PATH}${path}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': token },
@@ -65,6 +69,21 @@ type AttemptRow = {
   sent_at: Date | null;
   finished_at: Date | null;
 };
+
+/**
+ * The seconds an attempt is charged before the provider measures them: the
+ * saved length, or for a recording with none (a seal by the server, a file
+ * the browser could not time) its size at 32 kbit/s, which overstates speech
+ * audio rather than understating it.
+ */
+export function audioSeconds(row: Pick<RecordingRow, 'duration_ms' | 'audio_bytes'>) {
+  if (row.duration_ms && row.duration_ms > 0) return Math.ceil(row.duration_ms / 1000);
+  return Math.max(1, Math.ceil(Number(row.audio_bytes ?? 0) / 4000));
+}
+
+/** What a start's token is bound to: the audio address, by its hash. */
+export const speechTarget = (audioUrl: string) =>
+  createHash('sha256').update(audioUrl).digest('hex');
 
 /** Every minute for the first hour, then every 5 minutes (§6.2). */
 function pollDelaySeconds(attempt: AttemptRow) {
@@ -91,19 +110,28 @@ export class Transcription implements RecordingTranscriber {
       due_at=clock_timestamp()+${seconds}*interval '1 second' where id=${id}`;
   }
 
+  /** The row, locked, whatever its fence: to tell a retired attempt from a lost lease. */
+  private async current(tx: Tx, id: string): Promise<RecordingRow | null> {
+    const [fresh] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;
+    return fresh ?? null;
+  }
+
   async step(workspace: string, row: RecordingRow): Promise<void> {
-    if (!row.audio_key) {
-      // The audio was erased: nothing to write out (§11).
+    if (!row.attempt_id) {
+      if (row.audio_key) return this.start(workspace, row);
+      // The audio was erased before anything was sent: nothing to write out (§11).
       await inWorkspace(this.sql, workspace, async (tx) => {
-        if (!(await this.held(tx, row))) return;
-        if (row.status === 'joined')
+        const fresh = await this.held(tx, row);
+        if (!fresh || fresh.attempt_id) return;
+        if (fresh.status === 'joined')
           await tx`update recordings set transcript='failed',due_at=clock_timestamp(),lease_until=null where id=${row.id}`;
         else
           await tx`update recordings set transcript='failed',lease_until=null where id=${row.id}`;
       });
       return;
     }
-    if (!row.attempt_id) return this.start(workspace, row);
+    // A sent attempt is polled without its audio: erasing the audio after the
+    // provider took it must not strand the provider's copy.
     const [attempt] = await inWorkspace(
       this.sql,
       workspace,
@@ -123,24 +151,30 @@ export class Transcription implements RecordingTranscriber {
     const result = speechResultSchema.parse(
       await this.speech.call(
         '/result',
-        { workspaceId: workspace, recordingId: row.id, attemptId: attempt.id },
+        { workspaceId: workspace, recordingId: row.id, attemptId: attempt.id, target: providerId },
         { providerId },
       ),
     );
     await inWorkspace(this.sql, workspace, async (tx) => {
-      const fresh = await this.held(tx, row);
-      if (!fresh || fresh.attempt_id !== attempt.id) {
-        // Discarded or tried again meanwhile: drop this result, delete the copy.
+      const fresh = await this.current(tx, row.id);
+      if (!fresh) return;
+      if (fresh.attempt_id !== attempt.id) {
+        // The recording retired this attempt (discarded, tried again, past its
+        // deadline): drop the result and delete the provider's copy.
         await tx`update transcription_attempts set state='abandoned',finished_at=coalesce(finished_at,clock_timestamp()),
           delete_due_at=clock_timestamp() where id=${attempt.id} and state<>'done'`;
         return;
       }
+      // Another worker holds the recording now: leave its attempt alone.
+      if (String(fresh.fence) !== String(row.fence)) return;
       if (result.state === 'pending') {
         await this.release(tx, row.id, pollDelaySeconds(attempt));
         return;
       }
-      // A delivery's request_id fetched it: that is the provider's ID.
+      // A delivery's request_id fetched it: that is the provider's ID. The
+      // provider's measured length corrects an estimated one.
       await tx`update transcription_attempts set state='done',provider_id=coalesce(provider_id,${providerId}),
+          audio_seconds=coalesce(${result.durationSeconds === null ? null : Math.ceil(result.durationSeconds)}::int,audio_seconds),
           finished_at=clock_timestamp(),delete_due_at=clock_timestamp()
         where id=${attempt.id}`;
       await tx`update recordings set transcript='ready',turns=${tx.json(result.turns)},language=${result.language},
@@ -155,19 +189,39 @@ export class Transcription implements RecordingTranscriber {
     });
   }
 
-  /** Writes the attempt, then sends it; never sends one twice. */
+  /**
+   * Signs the audio's address, writes the attempt, then sends it; never
+   * sends one twice. Signing comes first, so a failure there sent nothing
+   * and is simply tried again.
+   */
   private async start(workspace: string, row: RecordingRow) {
+    const audioKey = row.audio_key as string;
+    const audio = await this.storage.downloadLong(
+      audioKey,
+      { mediaType: row.media_type, bytes: Number(row.audio_bytes) },
+      ADDRESS_SECONDS,
+      this.options.send === 'bytes' ? 'run' : 'public',
+    );
     const attempt = await inWorkspace(this.sql, workspace, async (tx) => {
       const fresh = await this.held(tx, row);
-      if (!fresh || fresh.attempt_id) return null;
-      // Past the organization's monthly hours, recordings are stored and logged without text.
+      // Discarded, erased, tried again or logged meanwhile: send nothing.
+      if (
+        !fresh ||
+        fresh.attempt_id ||
+        fresh.audio_key !== audioKey ||
+        fresh.transcript !== 'pending' ||
+        (fresh.status !== 'joined' && fresh.status !== 'done')
+      )
+        return null;
+      const seconds = audioSeconds(fresh);
+      // Past the organization's monthly hours, recordings are stored and logged
+      // without text. The allowance serializes admissions per organization.
       const [allowance] = await tx<{ cap_seconds: string | null; used_seconds: string }[]>`
         select * from retainer_transcription_allowance(${workspace})`;
       if (
         allowance?.cap_seconds !== null &&
         allowance?.cap_seconds !== undefined &&
-        Number(allowance.used_seconds) + Math.ceil((fresh.duration_ms ?? 0) / 1000) >
-          Number(allowance.cap_seconds)
+        Number(allowance.used_seconds) + seconds > Number(allowance.cap_seconds)
       ) {
         await tx`update recordings set transcript=${fresh.status === 'done' ? 'failed' : 'off'},
           due_at=clock_timestamp(),lease_until=null where id=${row.id}`;
@@ -175,25 +229,24 @@ export class Transcription implements RecordingTranscriber {
       }
       const [created] = await tx<{ id: string }[]>`
         insert into transcription_attempts(workspace_id,recording_id,provider,audio_seconds)
-        values(${workspace},${row.id},'elevenlabs',${Math.ceil((fresh.duration_ms ?? 0) / 1000)})
+        values(${workspace},${row.id},'elevenlabs',${seconds})
         returning id`;
       if (!created) throw new Error('attempt insert returned no row');
       await tx`update recordings set attempt_id=${created.id} where id=${row.id}`;
       return created.id;
     });
     if (!attempt) return;
-    const audio = await this.storage.downloadLong(
-      row.audio_key as string,
-      { mediaType: row.media_type, bytes: Number(row.audio_bytes) },
-      ADDRESS_SECONDS,
-      this.options.send === 'bytes' ? 'run' : 'public',
-    );
     let answer: ReturnType<typeof speechStartResultSchema.parse>;
     try {
       answer = speechStartResultSchema.parse(
         await this.speech.call(
           '/start',
-          { workspaceId: workspace, recordingId: row.id, attemptId: attempt },
+          {
+            workspaceId: workspace,
+            recordingId: row.id,
+            attemptId: attempt,
+            target: speechTarget(audio.url),
+          },
           { audioUrl: audio.url, mediaType: row.media_type },
         ),
       );
@@ -224,7 +277,8 @@ export class Transcription implements RecordingTranscriber {
       >`select count(*)::int as n from transcription_attempts
         where recording_id=${row.id} and state='refused'`;
       if ((refused?.n ?? 0) >= REFUSALS) {
-        // Spent: Try again starts counting afresh.
+        // Spent: Try again starts counting afresh. A refused attempt was never
+        // sent (no sent_at), so it never counts against the monthly hours.
         await tx`update transcription_attempts set state='failed'
           where recording_id=${row.id} and state='refused'`;
         await this.fail(tx, fresh);
@@ -283,7 +337,12 @@ export class Transcription implements RecordingTranscriber {
           speechDeleteResultSchema.parse(
             await this.speech.call(
               '/delete',
-              { workspaceId: workspace, recordingId: attempt.recording_id, attemptId: attempt.id },
+              {
+                workspaceId: workspace,
+                recordingId: attempt.recording_id,
+                attemptId: attempt.id,
+                target: providerId,
+              },
               { providerId },
             ),
           );

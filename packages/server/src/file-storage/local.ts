@@ -393,7 +393,12 @@ export function createFileServer(options: {
         // Every part first: a join that waits for a missing part writes nothing.
         const missing: number[] = [];
         for (const [index, part] of body.parts.entries()) {
-          const info = await stat(join(options.directory, part.key)).catch(() => null);
+          // Only an absent object (or an erasure barrier) is missing; any other
+          // file system error fails the join, which the worker tries again.
+          const info = await stat(join(options.directory, part.key)).catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+            throw error;
+          });
           if (!info?.isFile() || info.size === 0) missing.push(index);
           else if (info.size !== part.bytes) throw new Error('stored part has the wrong size');
         }

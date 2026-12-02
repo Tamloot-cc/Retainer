@@ -97,12 +97,15 @@ GRANT EXECUTE ON FUNCTION public.retainer_transcription_attempt(uuid) TO retaine
 -- or, in key mode, `key:<actor id>` with a live key that may write.
 CREATE FUNCTION public.retainer_recording_writer(workspace uuid, who text) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT CASE WHEN who LIKE 'key:%' THEN EXISTS(SELECT 1 FROM public.api_keys k
+  -- Only for the workspace the caller's transaction is scoped to.
+  SELECT workspace=nullif(current_setting('app.workspace_id',true),'')::uuid AND CASE
+    WHEN who LIKE 'key:%' THEN EXISTS(SELECT 1 FROM public.api_keys k
       WHERE k.workspace_id=workspace AND k.revoked_at IS NULL
         AND ('write'=ANY(k.scopes) OR 'admin'=ANY(k.scopes))
         AND k.actor->>'type'='user' AND k.actor->>'id'=substr(who,5))
     ELSE EXISTS(SELECT 1 FROM public.workspaces w
       JOIN public.organization_members om ON om.organization_id=w.organization_id
+      JOIN public.users u ON u.id=om.user_id AND u.disabled_at IS NULL
       LEFT JOIN public.workspace_members wm ON wm.workspace_id=w.id AND wm.user_id=om.user_id
       WHERE w.id=workspace AND w.deletion_scheduled_at IS NULL AND om.user_id::text=who
         AND (om.role IN ('owner','admin') OR wm.role IN ('editor','admin')))
@@ -118,15 +121,29 @@ GRANT EXECUTE ON FUNCTION public.retainer_recording_writer(uuid,text) TO retaine
 -- Returns the cap and this month's use across the organization's
 -- workspaces, and nothing else about them.
 CREATE FUNCTION public.retainer_transcription_allowance(workspace uuid)
-  RETURNS TABLE(cap_seconds bigint, used_seconds bigint) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-    SELECT (o.limits->>'transcriptionHoursPerMonth')::bigint*3600,
+  RETURNS TABLE(cap_seconds bigint, used_seconds bigint) LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  DECLARE org uuid;
+  BEGIN
+    -- Only for the workspace the caller's transaction is scoped to.
+    IF workspace IS DISTINCT FROM nullif(current_setting('app.workspace_id',true),'')::uuid THEN
+      RETURN;
+    END IF;
+    SELECT w.organization_id INTO org FROM public.workspaces w WHERE w.id=workspace;
+    -- Admissions in one organization wait for each other until commit, so two
+    -- workers cannot both take the last hour.
+    PERFORM pg_advisory_xact_lock(hashtextextended('retainer:transcription:'||coalesce(org::text,workspace::text),0));
+    RETURN QUERY SELECT (o.limits->>'transcriptionHoursPerMonth')::bigint*3600,
+      -- What reached the provider, or is about to: an attempt being sent, or
+      -- one that was sent. A clearly refused attempt was never sent.
       (SELECT coalesce(sum(a.audio_seconds),0)::bigint FROM public.transcription_attempts a
         JOIN public.workspaces aw ON aw.id=a.workspace_id
-        WHERE aw.organization_id=w.organization_id AND a.state NOT IN ('sending','refused')
+        WHERE (aw.organization_id=org OR aw.id=workspace)
+          AND (a.state='sending' OR a.sent_at IS NOT NULL)
           AND a.created_at>=date_trunc('month',now()))
     FROM public.workspaces w LEFT JOIN public.organizations o ON o.id=w.organization_id
-    WHERE w.id=workspace
-  $$;
+    WHERE w.id=workspace;
+  END
+$$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.retainer_transcription_allowance(uuid) FROM PUBLIC;
 --> statement-breakpoint

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { RecordingTurn } from '@retainer/shared';
 import { z } from 'zod';
 import {
@@ -182,6 +183,13 @@ export function createSpeechRoute(options: SpeechOptions) {
     }
     try {
       const call = path.slice(SPEECH_PATH.length);
+      // The token opens one call on one target, both set by the worker.
+      const target =
+        call === '/start'
+          ? createHash('sha256').update(speechStartSchema.parse(body).audioUrl).digest('hex')
+          : speechIdSchema.parse(body).providerId;
+      if (`/${claims.call}` !== call || claims.target !== target)
+        return error(403, 'forbidden', 'the speech credential does not cover this request');
       const answer =
         call === '/start'
           ? await start(claims, body)

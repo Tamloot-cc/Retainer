@@ -1,8 +1,10 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { inWorkspace } from '../../src/db/tx.js';
 import { MODEL_PROXY_PATH } from '../../src/extension-runtime/tokens.js';
 import { turnsFromWords } from '../../src/model/speech.js';
 import { readDelivery, verifySpeechSignature } from '../../src/recordings/delivery.js';
+import type { RecordingRow } from '../../src/recordings/types.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { httpSpeechClient, Transcription } from '../../src/worker/transcription.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -81,9 +83,11 @@ async function provider(input: string | URL | Request, init?: RequestInit): Prom
 let bytes: Awaited<ReturnType<typeof startByteService>>;
 let t: Awaited<ReturnType<typeof recordingApp>>;
 let worker: RecordingMaintenance;
+let transcriber: Transcription;
+let tokens: Awaited<ReturnType<typeof testRunTokens>>['tokens'];
 beforeAll(async () => {
   bytes = await startByteService();
-  const { tokens } = await testRunTokens();
+  ({ tokens } = await testRunTokens());
   t = await recordingApp(
     db,
     bytes.storage,
@@ -109,7 +113,7 @@ beforeAll(async () => {
     db.connect({ role: 'retainer_executor' }),
     bytes.storage,
     {
-      transcriber: new Transcription(t.sql, bytes.storage, client),
+      transcriber: (transcriber = new Transcription(t.sql, bytes.storage, client)),
     },
   );
 });
@@ -359,6 +363,225 @@ describe('naming speakers (§8.2)', () => {
         })
       ).isError,
     ).toBe(true);
+  });
+});
+
+describe('review fixes (§6.2, §10.1)', () => {
+  const rowOf = async (id: string) =>
+    (await db.owner<RecordingRow[]>`select * from recordings where id=${id}`)[0] as RecordingRow;
+
+  it('sends nothing for a recording discarded after a worker claimed it', async () => {
+    const { workspace, keys } = await t.workspace();
+    fake.mode = 'refuse';
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    fake.mode = 'answer';
+    const claimed = await rowOf(id);
+    expect(claimed).toMatchObject({ status: 'joined', attempt_id: null });
+    const discarded = await t.request(`/v1/recordings/${id}`, {
+      key: keys.editor,
+      method: 'DELETE',
+    });
+    expect(discarded.body.status).toBe('discarded');
+    const before = fake.starts;
+    await transcriber.step(workspace.id, claimed);
+    expect(fake.starts).toBe(before);
+    expect((await attempts(id)).filter((a) => a.state !== 'refused')).toEqual([]);
+  });
+
+  it('leaves the current attempt alone when a worker lost its lease', async () => {
+    const { workspace, keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    const stale = await rowOf(id);
+    await db.owner`update recordings set fence=fence+1 where id=${id}`;
+    await transcriber.step(workspace.id, stale);
+    const [attempt] = await attempts(id);
+    expect(attempt).toMatchObject({ state: 'sent', delete_due_at: null });
+    expect((await rowOf(id)).attempt_id).toBe(attempt?.id);
+  });
+
+  it('keeps polling a sent attempt after the audio is erased', async () => {
+    const { workspace, keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    const [attempt] = await attempts(id);
+    await db.owner`update recordings set audio_key=null,audio_erased_at=now() where id=${id}`;
+    const job = fake.jobs.find((j) => j.attempt === attempt?.id) as Job;
+    job.ready = true;
+    await transcriber.step(workspace.id, await rowOf(id));
+    expect((await rowOf(id)).transcript).toBe('ready');
+  });
+
+  it('writes no attempt when signing the audio address fails', async () => {
+    const { workspace, keys } = await t.workspace();
+    fake.mode = 'refuse';
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    fake.mode = 'answer';
+    const failing = Object.assign(Object.create(bytes.storage), {
+      downloadLong: async () => {
+        throw new Error('no credentials');
+      },
+    });
+    const client = httpSpeechClient(
+      `http://retainer.test${MODEL_PROXY_PATH}`,
+      tokens,
+      t.inProcessFetch,
+    );
+    const broken = new Transcription(t.sql, failing, client);
+    await expect(broken.step(workspace.id, await rowOf(id))).rejects.toThrow('no credentials');
+    expect((await attempts(id)).filter((a) => a.state !== 'refused')).toEqual([]);
+    expect((await rowOf(id)).attempt_id).toBeNull();
+  });
+
+  it('charges a recording with no saved length by its size, and the measured length after', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, [randomBytes(40_000)], {});
+    await db.owner`update recordings set duration_ms=null where id=${id}`;
+    await worker.tick();
+    const [sent] = await db.owner<{ audio_seconds: number }[]>`
+      select audio_seconds from transcription_attempts where recording_id=${id}`;
+    expect(sent?.audio_seconds).toBe(10);
+    (fake.jobs.at(-1) as Job).ready = true;
+    await pass(id);
+    const [done] = await db.owner<{ audio_seconds: number }[]>`
+      select audio_seconds from transcription_attempts where recording_id=${id}`;
+    expect(done?.audio_seconds).toBe(16);
+  });
+
+  it('counts no refused attempt against the cap, and admits one of two racing recordings', async () => {
+    const { workspace, keys } = await t.workspace();
+    const org = db.owner`(select organization_id from workspaces where id=${workspace.id})`;
+    try {
+      fake.mode = 'refuse';
+      const refused = await t.record(keys.editor, audio());
+      await worker.tick();
+      await pass(refused.id);
+      await pass(refused.id);
+      expect((await read(keys.editor, refused.id)).error).toBe('transcription_failed');
+      fake.mode = 'answer';
+      // One hour a month; each recording is 40 minutes.
+      const used = await db.owner<{ n: string }[]>`
+        select coalesce(sum(a.audio_seconds),0)::text as n from transcription_attempts a
+        join workspaces w on w.id=a.workspace_id where w.organization_id=${org}
+          and (a.state='sending' or a.sent_at is not null) and a.created_at>=date_trunc('month',now())`;
+      await db.owner`update organizations set limits=${db.owner.json({ transcriptionHoursPerMonth: 1 })}
+        where id=${org}`;
+      const already = Number(used[0]?.n ?? 0);
+      const second = await t.workspace();
+      const one = await t.record(keys.editor, audio());
+      const two = await t.record(second.keys.editor, audio());
+      await db.owner`update recordings set duration_ms=${(3600 - already - 1200) * 1000}
+        where id in (${one.id},${two.id})`;
+      const other = new RecordingMaintenance(
+        t.sql,
+        db.connect({ role: 'retainer_executor' }),
+        bytes.storage,
+        { transcriber },
+      );
+      await Promise.all([worker.tick(), other.tick()]);
+      await Promise.all([worker.tick(), other.tick()]);
+      const states = [
+        (await read(keys.editor, one.id)).transcript,
+        (await read(second.keys.editor, two.id)).transcript,
+      ].sort();
+      expect(states).toEqual(['off', 'pending']);
+    } finally {
+      await db.owner`update organizations set limits=null where id=${org}`;
+    }
+  });
+
+  it('hides the transcript of a deleted event from its recorder and admins', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    (fake.jobs.at(-1) as Job).ready = true;
+    await pass(id);
+    await worker.tick();
+    const { eventId } = await read(keys.editor, id);
+    expect((await t.request(`/v1/recordings/${id}/transcript`, { key: keys.editor })).status).toBe(
+      200,
+    );
+    await t.request(`/v1/events/${eventId}`, { key: keys.admin, method: 'DELETE' });
+    for (const key of [keys.editor, keys.admin])
+      expect((await t.request(`/v1/recordings/${id}/transcript`, { key })).status).toBe(404);
+  });
+
+  it('refuses a speech token used for another call or target', async () => {
+    const claims = {
+      workspaceId: randomUUID(),
+      recordingId: randomUUID(),
+      attemptId: randomUUID(),
+    };
+    const post = async (
+      path: string,
+      call: 'start' | 'result' | 'delete',
+      target: string,
+      body: unknown,
+    ) =>
+      t.app.request(`${MODEL_PROXY_PATH}/speech${path}`, {
+        method: 'POST',
+        headers: { 'x-api-key': await tokens.issueSpeech({ ...claims, call, target }) },
+        body: JSON.stringify(body),
+      });
+    expect((await post('/delete', 'result', 'tr_a', { providerId: 'tr_a' })).status).toBe(403);
+    expect((await post('/delete', 'delete', 'tr_a', { providerId: 'tr_b' })).status).toBe(403);
+    expect(
+      (
+        await post('/start', 'start', 'f'.repeat(64), {
+          audioUrl: 'https://x.test/a',
+          mediaType: 'audio/webm',
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it('answers the definer functions only for the workspace in scope', async () => {
+    const a = await t.workspace();
+    const b = await t.workspace();
+    const [row] = await inWorkspace(
+      t.sql,
+      a.workspace.id,
+      (tx) =>
+        tx<
+          { writer: boolean }[]
+        >`select retainer_recording_writer(${b.workspace.id},'key:eli') as writer`,
+    );
+    expect(row?.writer).toBe(false);
+    const allowance = await inWorkspace(
+      t.sql,
+      a.workspace.id,
+      (tx) => tx`select * from retainer_transcription_allowance(${b.workspace.id})`,
+    );
+    expect(allowance).toHaveLength(0);
+  });
+});
+
+describe('a delivery body (§6.2)', () => {
+  it('refuses a chunked body past the limit, and checks multibyte bodies by their bytes', async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent++ >= 17) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const big = await t.app.request('/hooks/speech', {
+      method: 'POST',
+      headers: { 'elevenlabs-signature': 't=1,v0=00' },
+      body: stream,
+      duplex: 'half',
+    });
+    expect(big.status).toBe(413);
+    const body = JSON.stringify({ data: { request_id: 'r', webhook_metadata: { note: 'שלום' } } });
+    const ok = await t.app.request('/hooks/speech', {
+      method: 'POST',
+      headers: { 'elevenlabs-signature': sign(body) },
+      body,
+    });
+    expect(ok.status).toBe(200);
   });
 });
 

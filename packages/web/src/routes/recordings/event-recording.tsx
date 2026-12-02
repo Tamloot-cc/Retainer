@@ -1,6 +1,6 @@
 import type { EventDetails, RecordingSpeaker, RecordingTurn } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Input, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
@@ -13,6 +13,16 @@ import { clock, speakerLabel, speakerName } from './parts.js';
  */
 
 type Recording = NonNullable<EventDetails['recording']>;
+
+/** Fetch a new playback address this long before the old one ends (§5.6). */
+const RENEW_BEFORE_MS = 5 * 60_000;
+/** When to fetch a new playback address: before it expires, never sooner than 5 s. */
+export function renewDelay(expiresAt: string, now = Date.now()) {
+  return Math.max(5000, Date.parse(expiresAt) - now - RENEW_BEFORE_MS);
+}
+/** Whether an address is too close to its end to start playing or seeking with. */
+export const addressExpired = (expiresAt: string, now = Date.now()) =>
+  Date.parse(expiresAt) - now < 30_000;
 
 export function EventRecording({ recording, canEdit }: { recording: Recording; canEdit: boolean }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -69,10 +79,30 @@ function Player({
   const playback = useQuery({
     queryKey: [session.workspace.id, 'recordings', id, 'playback'],
     queryFn: () => api.recordingPlayback(id),
-    // The address lasts an hour; fetch a new one well before.
-    staleTime: 30 * 60_000,
+    // The address lasts an hour: a new one comes before it ends, on an open page too.
+    refetchInterval: (query) => (query.state.data ? renewDelay(query.state.data.expiresAt) : false),
     refetchOnWindowFocus: false,
   });
+  const url = playback.data?.url;
+  // A new address keeps where the player was, and whether it was playing.
+  useEffect(() => {
+    const player = audio.current;
+    if (!player || !url || player.getAttribute('src') === url) return;
+    const at = player.currentTime;
+    const playing = !player.paused;
+    player.setAttribute('src', url);
+    if (!at && !playing) return;
+    const resume = () => {
+      player.currentTime = at;
+      if (playing) void player.play().catch(() => {});
+    };
+    player.addEventListener('loadedmetadata', resume, { once: true });
+    player.load();
+  }, [url, audio]);
+  // Playing or seeking with an address about to end asks for a new one first.
+  const renewIfDue = () => {
+    if (playback.data && addressExpired(playback.data.expiresAt)) void playback.refetch();
+  };
   if (playback.error) return <Notice error>{playback.error.message}</Notice>;
   if (!playback.data) return <Muted>Loading the audio…</Muted>;
   const length = durationMs ?? playback.data.durationMs;
@@ -88,10 +118,11 @@ function Player({
           ref={audio}
           controls
           preload="metadata"
-          src={playback.data.url}
           aria-label="Meeting audio"
           className="w-full"
           onTimeUpdate={(e) => onTime(e.currentTarget.currentTime * 1000)}
+          onPlay={renewIfDue}
+          onSeeking={renewIfDue}
         />
       ) : (
         <Muted>This browser cannot play this audio file.</Muted>

@@ -112,6 +112,8 @@ export class RecordingMaintenance {
         where id=(select id from recordings
           where (status in ('open','sealed','joined') or (status='done' and transcript='pending'))
             and due_at<=clock_timestamp() and (lease_until is null or lease_until<=clock_timestamp())
+            -- Parts and audio live in the storage the recording was started on.
+            and storage_id=${this.storage.id}
           order by due_at,id limit 1 for update skip locked)
         returning *`;
       return row ?? null;
@@ -215,7 +217,21 @@ export class RecordingMaintenance {
       this.shutdown.signal,
       AbortSignal.timeout(LEASE_SECONDS * 900),
     ]);
+    // The target is saved on the row before storage is called, so discard,
+    // the workspace cascade and the next try can erase it even when the
+    // object was written and the answer was lost. A target an earlier try
+    // left behind is queued for erasure first.
     const target = randomBytes(32).toString('hex');
+    const claimed = await inWorkspace(this.sql, workspace, async (tx) => {
+      const fresh = await this.held(tx, row);
+      if (!fresh || fresh.status !== 'sealed') return false;
+      if (fresh.audio_key)
+        await queueObjectErasure(tx, workspace, fresh.storage_id, fresh.audio_key);
+      await tx`update recordings set audio_key=${target},audio_bytes=null,audio_sha256=null
+        where id=${row.id}`;
+      return true;
+    });
+    if (!claimed) return;
     let result: Awaited<ReturnType<FileStorage['join']>>;
     try {
       if (row.part_count !== null && listed.length !== row.part_count)
@@ -248,6 +264,9 @@ export class RecordingMaintenance {
       const fresh = await this.held(tx, row);
       if (!result.ok) {
         if (!fresh || fresh.status !== 'sealed') return;
+        // Nothing was joined; forget the target (erasing it if anything landed).
+        await queueObjectErasure(tx, workspace, fresh.storage_id, target);
+        await tx`update recordings set audio_key=null where id=${row.id} and audio_key=${target}`;
         if (row.part_count === null) {
           // A seal by the server with no stored part: nothing to keep.
           await discardRow(tx, fresh);
@@ -263,7 +282,7 @@ export class RecordingMaintenance {
         pass.failed++;
         return;
       }
-      if (!fresh || fresh.status !== 'sealed') {
+      if (!fresh || fresh.status !== 'sealed' || fresh.audio_key !== target) {
         // Discarded while joining: the new object belongs to nobody.
         await queueObjectErasure(tx, workspace, row.storage_id, target);
         return;

@@ -186,9 +186,12 @@ describe('functions (§4.2)', () => {
   it('says whether a key-mode owner can still write', async () => {
     const h = await setup();
     const writer = (who: string) =>
-      h.app.sql<
-        { ok: boolean }[]
-      >`select retainer_recording_writer(${h.workspace.id},${who}) as ok`.then(([r]) => r?.ok);
+      inWorkspace(
+        h.app.sql,
+        h.workspace.id,
+        (tx) =>
+          tx<{ ok: boolean }[]>`select retainer_recording_writer(${h.workspace.id},${who}) as ok`,
+      ).then(([r]) => r?.ok);
     expect(await writer('key:admin')).toBe(true);
     expect(await writer('key:nobody')).toBe(false);
     await db.owner`update api_keys set revoked_at=now() where workspace_id=${h.workspace.id}`;

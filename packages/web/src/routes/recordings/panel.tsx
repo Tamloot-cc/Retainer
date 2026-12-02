@@ -1,5 +1,5 @@
 import type { RecordingConfig, RecordingView, Session as WebSession } from '@retainer/shared';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, canMutate } from '../../api/client.js';
@@ -17,7 +17,7 @@ import {
 import type { ShellRecorder } from '../../ui/shell.js';
 import { clock, ERROR_WORDS, recordingsMark, statusWords, uploadMediaType } from './parts.js';
 import type { Session } from './queue.js';
-import { type Recorder, recorderFor } from './recorder.js';
+import { existingRecorder, type Recorder, recorderFor } from './recorder.js';
 
 /**
  * The Record button's panel (recording spec §12): start a recording of a
@@ -27,6 +27,9 @@ import { type Recorder, recorderFor } from './recorder.js';
 
 const configKey = (workspace: string) => [workspace, 'recordings', 'config'] as const;
 const listKey = (workspace: string) => [workspace, 'recordings', 'list'] as const;
+const PAGE = 20;
+/** Whose recordings these are on this browser (§12): never another member's. */
+export const recordingOwner = (session: WebSession) => `${session.actor.type}:${session.actor.id}`;
 
 /** Whether the workspace records, read once a session; shared by Settings. */
 export function useRecordingConfig(workspace: string, enabled = true) {
@@ -42,28 +45,50 @@ export function useRecordingConfig(workspace: string, enabled = true) {
 /** What the shell needs for the Record button, or undefined when the member cannot record here. */
 export function useRecorderButton(session: WebSession): ShellRecorder | undefined {
   const workspace = session.workspace.id;
+  const owner = recordingOwner(session);
   const allowed = canMutate(session);
   const config = useRecordingConfig(workspace, allowed);
   const usable = allowed && !!config.data?.available && !!config.data.enabled;
   const [open, setOpen] = useState(false);
+  // Turning Recording off blocks new starts; a recording under way keeps its Stop.
+  const running = existingRecorder(workspace, owner);
   const recorder =
-    usable && config.data ? recorderFor(workspace, config.data.limits.partBytes) : undefined;
-  const live = useSyncExternalStore(recorder?.subscribe ?? noSubscribe, recorder?.snapshot ?? idle);
+    usable && config.data
+      ? recorderFor(workspace, owner, config.data.limits)
+      : running?.live()
+        ? running
+        : undefined;
+  const live = useSyncExternalStore(
+    recorder?.subscribe ?? running?.subscribe ?? noSubscribe,
+    recorder?.snapshot ?? running?.snapshot ?? idle,
+  );
   useEffect(() => recorder?.run(), [recorder]);
   const admin = session.scopes.includes('admin');
-  const list = useQuery({
-    queryKey: listKey(workspace),
-    queryFn: ({ signal }) => api.recordings({ all: admin, limit: 20 }, signal),
-    enabled: usable,
-    // Kept fresh while open or while one is being processed.
+  // The mark follows the member's own work, whatever page the list shows.
+  const mine = useQuery({
+    queryKey: [workspace, 'recordings', 'mine'],
+    queryFn: ({ signal }) => api.recordings({ limit: 200 }, signal),
+    enabled: !!recorder,
     refetchInterval: (query) =>
       open || recordingsMark(query.state.data?.recordings ?? []) === 'busy' ? 5000 : 60_000,
   });
-  if (!recorder || !config.data) return undefined;
+  const list = useInfiniteQuery({
+    queryKey: listKey(workspace),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) =>
+      api.recordings(
+        { all: admin, limit: PAGE, ...(pageParam ? { before: pageParam } : {}) },
+        signal,
+      ),
+    getNextPageParam: (page) => page.nextBefore ?? undefined,
+    enabled: !!recorder && open,
+    refetchInterval: open ? 5000 : false,
+  });
+  if (!recorder) return undefined;
   const mark =
     live.phase === 'recording' || live.phase === 'stopping'
       ? 'recording'
-      : recordingsMark(list.data?.recordings ?? []);
+      : recordingsMark(mine.data?.recordings ?? []);
   return {
     mark,
     open,
@@ -71,9 +96,14 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
     panel: (
       <RecorderPanel
         recorder={recorder}
-        config={config.data}
+        config={usable ? config.data : undefined}
         workspaceName={session.workspace.name}
-        recordings={list.data?.recordings}
+        recordings={list.data?.pages.flatMap((page) => page.recordings)}
+        more={
+          list.hasNextPage
+            ? { loading: list.isFetchingNextPage, load: () => void list.fetchNextPage() }
+            : undefined
+        }
         loadError={list.error}
       />
     ),
@@ -89,12 +119,15 @@ function RecorderPanel({
   config,
   workspaceName,
   recordings,
+  more,
   loadError,
 }: {
   recorder: Recorder;
-  config: RecordingConfig;
+  /** Undefined once Recording is turned off: no new start. */
+  config: RecordingConfig | undefined;
   workspaceName: string;
   recordings: RecordingView[] | undefined;
+  more: { loading: boolean; load: () => void } | undefined;
   loadError: Error | null;
 }) {
   const client = useQueryClient();
@@ -102,7 +135,11 @@ function RecorderPanel({
   const waiting = useSyncExternalStore(recorder.subscribe, recorder.sessions);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const refresh = () => client.invalidateQueries({ queryKey: listKey(recorder.workspace) });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: listKey(recorder.workspace) }),
+      client.invalidateQueries({ queryKey: [recorder.workspace, 'recordings', 'mine'] }),
+    ]);
   async function act(run: () => Promise<unknown>) {
     setBusy(true);
     setError('');
@@ -124,8 +161,11 @@ function RecorderPanel({
       <PanelBody>
         <Stack>
           {error ? <Notice error>{error}</Notice> : null}
+          {recorder.notice ? <Notice warning>{recorder.notice}</Notice> : null}
           {live.phase === 'recording' || live.phase === 'stopping' ? (
             <LiveRecording recorder={recorder} workspaceName={workspaceName} />
+          ) : !config ? (
+            <Muted small>Recording is turned off in this workspace.</Muted>
           ) : (
             <StartRecording
               recorder={recorder}
@@ -152,6 +192,7 @@ function RecorderPanel({
           ) : null}
           <RecordingList
             recordings={recordings?.filter((r) => !waiting.some((s) => s.id === r.id))}
+            more={more}
             loadError={loadError}
             busy={busy}
             act={act}
@@ -297,7 +338,7 @@ function StartRecording({
               if (!type) throw new Error('That file is not an audio format Retainer takes.');
               if (chosenFile.size > config.limits.bytes)
                 throw new Error('That file is too large to upload.');
-              await recorder.upload(chosenFile, type);
+              await recorder.upload(chosenFile, type, entry ? { calendarEntry: entry } : {});
             });
           }}
         />
@@ -368,25 +409,29 @@ function Waiting({
         <Muted small>{clock(session.durationMs)}</Muted>
       </Row>
       <Muted small>
-        {session.source === 'upload'
-          ? 'Part of this file has not been sent.'
-          : 'This recording stopped before it was all sent. It is saved on this device.'}
+        {session.discard
+          ? 'Discarding: Retainer has not confirmed it yet, and sends nothing more of it.'
+          : session.source === 'upload'
+            ? 'Part of this file has not been sent.'
+            : 'This recording stopped before it was all sent. It is saved on this device.'}
       </Muted>
       <Row>
-        <Button
-          size="small"
-          disabled={busy}
-          onClick={() => void act(() => recorder.finishWaiting(session.id))}
-        >
-          Finish
-        </Button>
+        {session.discard ? null : (
+          <Button
+            size="small"
+            disabled={busy}
+            onClick={() => void act(() => recorder.finishWaiting(session.id))}
+          >
+            Finish
+          </Button>
+        )}
         <Button
           size="small"
           variant="ghost"
           disabled={busy}
           onClick={() => void act(() => recorder.discardWaiting(session.id))}
         >
-          Discard
+          {session.discard ? 'Try discarding again' : 'Discard'}
         </Button>
       </Row>
     </div>
@@ -395,11 +440,13 @@ function Waiting({
 
 function RecordingList({
   recordings,
+  more,
   loadError,
   busy,
   act,
 }: {
   recordings: RecordingView[] | undefined;
+  more: { loading: boolean; load: () => void } | undefined;
   loadError: Error | null;
   busy: boolean;
   act: (run: () => Promise<unknown>) => Promise<void>;
@@ -451,6 +498,13 @@ function RecordingList({
           </li>
         ))}
       </ul>
+      {more ? (
+        <Row>
+          <Button size="small" variant="ghost" disabled={more.loading} onClick={more.load}>
+            {more.loading ? 'Loading…' : 'Show more'}
+          </Button>
+        </Row>
+      ) : null}
     </Stack>
   );
 }
