@@ -874,7 +874,7 @@ Three pull requests:
 3. **The hand-over from Recall** (§14), when the desktop app starts.
 
 The desktop apps, the Chrome extension and the iOS app follow in their own
-repositories.
+repositories. §16.3 is the order of the work.
 
 ### 16.1 Acceptance of the first release
 
@@ -914,6 +914,65 @@ Beyond the usual unit and integration layers against real Postgres:
   event is logged, and the provider's copy is deleted.
 - **Web.** Playwright: record with a fake microphone, close the tab, return,
   finish; play and jump from the transcript.
+
+### 16.3 Build plan
+
+The first release is one pull request here and one in `retainer-cloud`. It
+is not split further: the pieces do not stand alone, it is one migration,
+and each migration is a slow hosted deploy with the API in maintenance.
+Sign-in for private clients and the hand-over from Recall come later, and
+are one pull request if the desktop app is the first private client, since
+it needs both.
+
+**Before the build.** One decision: sharing (§10.3). It changes only steps
+6 and 8 below, so the work can start without it. One thing to obtain: an
+ElevenLabs key and a registered webhook that are not production's, for step
+1 and for the live run.
+
+**The first pull request, in this order.** Each step ends with its tests
+from §16.2 passing.
+
+1. **Two spikes, before any product code**, because their answers change
+   the join. Seeking in a long joined recording, in Chrome and in Safari
+   (§17, item 1). One live run at ElevenLabs on a joined file that was never
+   remuxed, sent as `source_url`, which also shows what `infer_speaker_names`
+   returns and whether a delivery's `request_id` fetches a transcript (§17,
+   item 2). If either fails, the join gains the remux step, and the hosted
+   storage worker needs ffmpeg: say so in `retainer-cloud` before step 3.
+2. **Tables and statuses.** The three tables, row-level security, the
+   discovery and webhook-lookup functions, the workspace cascade, and the
+   `recordings` folder with its guarded status moves (§4).
+3. **Storage.** `join`, the longer-lived addresses and requests for part of
+   a file, in both adapters (§5.2, §5.6).
+4. **The API and SDK for audio.** Start, parts, seal, finish, discard, list
+   and config, with the limits and the quota (§5, §9, §13).
+5. **Jobs.** The join job, the server's own seal, and erasure (§5.2, §5.3,
+   §11).
+6. **The event.** Logging once, the calendar link, the actor, the ways
+   logging fails, and every kind of deletion (§7, §11). From here a server
+   with no speech key works end to end.
+7. **Transcription.** The speech route and its token, attempts, the
+   `transcribe` job, the webhook route, turns, the long-transcript limit,
+   and deleting the provider's copy (§6, §7). The rule in `CLAUDE.md` and
+   `ARCHITECTURE.md` changes in this step (§6.1).
+8. **The web app.** Settings, the recorder for the microphone and for a
+   file, the Recordings list, the player and the transcript, and naming
+   speakers (§12).
+9. **Agents and routines.** `name_speakers`, the speakers map in
+   `get_event_content`, the routine call that reads an event's full text,
+   and the suggested routine (§8).
+10. **Documents.** The ones listed at the top of this spec, and this spec's
+    status.
+
+**The `retainer-cloud` pull request.** The speech key and webhook secret,
+the webhook's registration at ElevenLabs, the storage worker's permission to
+join, the schedules for the jobs, and the alarms (§13). It settles how the
+hosted functions reach ElevenLabs (§17, item 3). The pull request here
+merges first, and this one follows the same day. Between the two a hosted
+recording would wait unprocessed; with no users yet, that is harmless.
+
+**Then.** The live run against ElevenLabs on the hosted service, the Hebrew
+listening test (§17, item 8), and the acceptance list (§16.1).
 
 ## 17. Open questions
 
