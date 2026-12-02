@@ -1,9 +1,26 @@
 import { disconnectMemberConnections } from '../calendars/lifecycle.js';
 import { RUNTIME_ROLE } from '../db/client.js';
-import { lockMemberExclusive, lockSchemaShared, setScope, type Tx } from '../db/tx.js';
+import {
+  lockMemberExclusive,
+  lockSchemaShared,
+  lockWhatsAppAuthorization,
+  setScope,
+  type Tx,
+} from '../db/tx.js';
 
 /** A person and a workspace they may have lost access to. */
 export type Membership = { workspaceId: string; userId: string };
+
+/** Fence authorization before changing an effective workspace role. */
+export async function lockMembershipChanges(tx: Tx, candidates: readonly Membership[]) {
+  const ordered = candidates.toSorted(
+    (a, b) => a.workspaceId.localeCompare(b.workspaceId) || a.userId.localeCompare(b.userId),
+  );
+  for (const { workspaceId, userId } of ordered) {
+    await lockSchemaShared(tx, workspaceId);
+    await lockWhatsAppAuthorization(tx, workspaceId, userId, false);
+  }
+}
 
 /**
  * Ends a person's access where they stopped being members (personal memory

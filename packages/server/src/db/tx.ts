@@ -99,6 +99,18 @@ export async function lockMemberExclusive(
     hashtext(${memberKey(workspaceId, userId)}))`;
 }
 
+/** Fence WhatsApp's non-retryable external effects against workspace role changes. */
+export async function lockWhatsAppAuthorization(
+  tx: Tx,
+  workspaceId: string,
+  userId: string,
+  shared = true,
+) {
+  if (shared)
+    await tx`select pg_advisory_xact_lock_shared(21421, hashtext(${memberKey(workspaceId, userId)}))`;
+  else await tx`select pg_advisory_xact_lock(21421, hashtext(${memberKey(workspaceId, userId)}))`;
+}
+
 /** Serializes creating one person's profile in one workspace (4.1). */
 export async function lockProfileCreation(
   tx: Tx,

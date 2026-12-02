@@ -34,7 +34,9 @@ export function webhookIngress(
     );
     c.header('Cache-Control', 'no-store');
     c.header('X-Content-Type-Options', 'nosniff');
-    return result.kind === 'challenge' ? c.text(result.body) : c.json({ accepted: true }, 202);
+    return result.kind === 'challenge'
+      ? c.text(result.body)
+      : c.json({ accepted: true }, result.status);
   });
   app.post('/extensions/hooks/:registration/:route', async (c) => {
     const result = await receive(
@@ -47,7 +49,9 @@ export function webhookIngress(
     );
     c.header('Cache-Control', 'no-store');
     c.header('X-Content-Type-Options', 'nosniff');
-    return result.kind === 'challenge' ? c.text(result.body) : c.json({ accepted: true }, 202);
+    return result.kind === 'challenge'
+      ? c.text(result.body)
+      : c.json({ accepted: true }, result.status);
   });
 }
 export function webhookRuntime(app: Hono<AppEnv>, webhooks?: Webhooks) {

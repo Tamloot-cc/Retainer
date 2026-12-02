@@ -34,6 +34,8 @@ import {
   useRecordLabel,
 } from '../state.js';
 
+import { WhatsAppReply } from './whatsapp-reply.js';
+
 export const REASONS: Record<UnmatchedReason, string> = {
   no_match: 'No matching record',
   phone_only: 'Phone only',
@@ -219,6 +221,9 @@ export function EventDetailsView({
       ) : null}
       {error ? <Notice error>{error}</Notice> : null}
       {event.content ? <EventContent eventId={id} /> : null}
+      {event.channel === 'whatsapp' ? (
+        <WhatsAppReply key={`${session.workspace.id}:${id}`} eventId={id} />
+      ) : null}
       <PropertyList>
         <Property label="Occurred" apiName={apiName('occurredAt')}>
           {new Date(event.occurredAt).toLocaleString()}
@@ -436,6 +441,13 @@ function EventContent({ eventId }: { eventId: string }) {
               <time dateTime={part.originalDate ?? part.occurredAt} className="text-sm">
                 {new Date(part.originalDate ?? part.occurredAt).toLocaleString()}
               </time>
+              {part.whatsapp ? (
+                <p className="text-sm text-muted-foreground">
+                  {part.whatsapp.direction === 'inbound' ? 'Received' : 'Sent'} ·{' '}
+                  {part.whatsapp.sender}
+                  {part.whatsapp.failed ? ' · Failed' : ''}
+                </p>
+              ) : null}
               <p className="mt-2 whitespace-pre-wrap break-words text-sm">{part.text}</p>
             </li>
           ))}

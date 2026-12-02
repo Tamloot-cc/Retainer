@@ -6,6 +6,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { lockTargets, MAX_MERGE_HOPS } from '../records/write.js';
 import { type CompiledSchema, eventText } from '../schema/compiled.js';
+import { eventActivityTime } from './event-bodies.js';
 import { type Handle, parseHandle } from './handles.js';
 
 /**
@@ -374,7 +375,7 @@ export async function eventDetails(
   const ids = events.map((e) => e.id);
   const [columns, links] = await Promise.all([
     tx<EventColumnsRow[]>`
-      select e.record_id,e.occurred_at,e.channel,e.external_id,
+      select e.record_id,${eventActivityTime(tx)} as occurred_at,e.channel,e.external_id,
         exists(select 1 from event_bodies b where b.workspace_id=e.workspace_id and b.event_id=e.record_id) as content,
         case when v.id is null then null else json_build_object('sourceItemId',v.item_id,'revisionId',v.id,'current',v.is_current,'previousEventId',v.previous_event_id) end as source
       from event_records e left join source_revisions v on v.workspace_id=e.workspace_id and v.event_id=e.record_id

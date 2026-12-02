@@ -17,8 +17,96 @@ export function resetSessionTransport() {
   sessionRequests.abort();
   sessionRequests = new AbortController();
 }
+export type WhatsAppAttempt = {
+  id: string;
+  state: 'pending' | 'accepted' | 'failed' | 'unconfirmed' | 'acknowledged';
+  text?: string;
+  reason?: string;
+};
+type WhatsAppConnection = {
+  id: string;
+  state:
+    | 'setup'
+    | 'verified'
+    | 'paused'
+    | 'binding'
+    | 'active'
+    | 'attention'
+    | 'cleanup'
+    | 'expired';
+  business: string | null;
+  replies: boolean;
+  history: 'unavailable' | 'new_only';
+  syncIssue: 'subscription' | 'stalled' | 'coverage' | null;
+};
+type WhatsAppSettings = {
+  available: boolean;
+  registrationId: string | null;
+  bindingError: boolean;
+  connection: WhatsAppConnection | null;
+};
+type WhatsAppReply = {
+  business: string;
+  recipient: string;
+  consent: 'needed' | 'opted_in' | 'withdrawn';
+  open: boolean;
+  reason: string | null;
+  attempts: WhatsAppAttempt[];
+  unresolved?: boolean;
+  acknowledgeableSendId?: string | null;
+};
+
+class WebClient extends RetainerClient {
+  whatsApp(signal?: AbortSignal) {
+    return this.get<WhatsAppSettings>('/v1/whatsapp', {}, signal);
+  }
+
+  whatsAppSetup(history: boolean) {
+    return this.send<{ url: string }>('POST', '/v1/whatsapp/setup', { history });
+  }
+
+  whatsAppRecover() {
+    return this.send<{ url: string }>('POST', '/v1/whatsapp/recover');
+  }
+
+  whatsAppVerify() {
+    return this.send<WhatsAppConnection | null>('POST', '/v1/whatsapp/verify');
+  }
+
+  whatsAppReplies(enabled: boolean) {
+    return this.send('PATCH', '/v1/whatsapp/replies', { enabled });
+  }
+
+  whatsAppDisconnect() {
+    return this.send('DELETE', '/v1/whatsapp');
+  }
+
+  whatsAppReply(id: string, signal?: AbortSignal) {
+    return this.get<WhatsAppReply>(`/v1/whatsapp/conversations/${id}`, {}, signal);
+  }
+
+  whatsAppSend(id: string, text: string, requestId: string) {
+    return this.send<WhatsAppAttempt>('POST', `/v1/whatsapp/conversations/${id}/send`, {
+      text,
+      requestId,
+    });
+  }
+
+  whatsAppAcknowledgeSend(id: string, requestId: string) {
+    return this.send<{ acknowledged: boolean }>(
+      'POST',
+      `/v1/whatsapp/conversations/${id}/acknowledge-send`,
+      { requestId },
+    );
+  }
+
+  whatsAppConsent(id: string, input: { affirmative: boolean; evidence: string; givenAt: string }) {
+    return this.send('POST', `/v1/whatsapp/conversations/${id}/consent`, input);
+  }
+}
+
 const makeClient = (workspace?: string) =>
-  new RetainerClient({
+  new WebClient({
     baseUrl: window.location.origin,
     credentials: 'include',
     ...(workspace ? { workspace } : {}),

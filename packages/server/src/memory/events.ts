@@ -38,6 +38,7 @@ import {
 } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import { detachEditedTasks } from '../sources/task-detach.js';
+import { eventActivityTime, eventBodyOrder } from './event-bodies.js';
 import {
   type AddLinksInput,
   addLinks,
@@ -582,8 +583,11 @@ export function currentActivityEvidence(tx: Tx, event: Fragment): Fragment {
     and not exists(
       select 1 from event_bodies m
       join event_bodies newer on newer.workspace_id=m.workspace_id
-        and newer.thread_id=m.thread_id and (newer.occurred_at,newer.event_id)>(m.occurred_at,m.event_id)
+        and newer.thread_id=m.thread_id
+      left join whatsapp_messages wm on wm.workspace_id=m.workspace_id and wm.event_id=m.event_id
+      left join whatsapp_messages wn on wn.workspace_id=newer.workspace_id and wn.event_id=newer.event_id
       where m.event_id=${event}
+        and (${eventBodyOrder(tx, 'newer', 'wn')})>(${eventBodyOrder(tx, 'm', 'wm')})
     )`;
 }
 
@@ -722,11 +726,11 @@ function historyBranches(
     ? options.eventTypeIds.filter((id) => schema.eventTypeIds.includes(id))
     : schema.eventTypeIds;
   const newest = (events: Fragment) => tx`
-    select d.event_id, e.occurred_at, d.rank, d.field_id
+    select d.event_id, ${eventActivityTime(tx)} as occurred_at, d.rank, d.field_id
     from ${events} d
     join event_records e on e.record_id = d.event_id
-    where ${where ? where(tx`e.occurred_at`, tx`d.event_id`) : tx`true`}
-    ${limit === undefined ? tx`` : tx`order by e.occurred_at desc, d.event_id desc limit ${limit}`}`;
+    where ${where ? where(eventActivityTime(tx), tx`d.event_id`) : tx`true`}
+    ${limit === undefined ? tx`` : tx`order by occurred_at desc, d.event_id desc limit ${limit}`}`;
   const branches = [
     tx`select t.*, null::uuid as via_record_id
       from (${newest(directAttachments(tx, schema, workspaceId, recordId, link, types))}) t`,

@@ -11,6 +11,7 @@ import { gmailManifest } from '../packages/runner/dist/gmail-contract.js';
 import { googleCalendarManifest } from '../packages/runner/dist/google-calendar-contract.js';
 import { granolaManifest } from '../packages/runner/dist/granola-contract.js';
 import { tamlootManifest } from '../packages/runner/dist/tamloot-contract.js';
+import { whatsappManifest } from '../packages/runner/dist/whatsapp-contract.js';
 import { stableJson } from '../packages/server/dist/stable-json.js';
 import {
   ROUTINE_RUNNER_FUNCTION_ID,
@@ -602,3 +603,48 @@ writeRoutine('executables.json', [
     })),
   );
 }
+
+// The operator selects this first-party bundle when publishing the catalog.
+const whatsapp = whatsappManifest({
+  version,
+  packageDigest,
+  handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/whatsapp.js'))),
+  verifierDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/webhooks.js'))),
+  serverRange: manifest.serverRange,
+});
+const whatsappDigest = hash(stableJson(whatsapp)),
+  whatsappOut = resolve(root, 'artifacts/extensions/whatsapp');
+mkdirSync(whatsappOut, { recursive: true });
+const writeWhatsApp = (name, value) =>
+  writeFileSync(resolve(whatsappOut, name), `${JSON.stringify(value, null, 2)}\n`);
+writeWhatsApp('manifest.json', whatsapp);
+writeWhatsApp('catalog.json', [
+  { manifest: whatsapp, actorCeiling: 'integration', runtimeEnabled: true },
+]);
+writeWhatsApp('metadata.json', {
+  commit,
+  version: whatsapp.version,
+  development,
+  releaseDigest: whatsappDigest,
+  contentDigest: contentDigest(whatsapp),
+  packageDigest,
+  bundleId: 'whatsapp',
+  functionIds: whatsapp.functions
+    .filter((f) => f.trigger.kind !== 'route')
+    .map((f) => f.universalId),
+  verifierFunctionIds: whatsapp.functions
+    .filter((f) => f.trigger.kind === 'route')
+    .map((f) => f.universalId),
+});
+writeWhatsApp(
+  'executables.json',
+  whatsapp.functions.map((fn) => ({
+    registrationId: whatsapp.universalId,
+    releaseDigest: whatsappDigest,
+    functionId: fn.universalId,
+    handlerDigest: fn.handlerDigest,
+    packageDigest,
+    runtimeVersion: 'node24',
+    driverTarget: 'whatsapp',
+  })),
+);

@@ -6,10 +6,11 @@ import {
   type VerificationResult,
   verificationResultSchema,
 } from '@retainer/extension';
+import { WHATSAPP } from '@retainer/extension/whatsapp-provider';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitRun } from '../extension-runtime/admission.js';
 import { releaseAvailability } from '../extension-runtime/availability.js';
@@ -51,7 +52,7 @@ export type HookTarget = {
   clientIp?: string | undefined;
 };
 
-async function rawBytes(request: Request) {
+async function rawBytes(request: Request, timeoutMs = 10_000) {
   if (request.signal.aborted)
     throw new AppError(408, 'request_timeout', 'webhook body was not received');
   if (Number(request.headers.get('content-length') ?? 0) > MAX_WEBHOOK_BYTES)
@@ -67,7 +68,7 @@ async function rawBytes(request: Request) {
   const timer = setTimeout(() => {
     timedOut = true;
     cancel();
-  }, 10000);
+  }, timeoutMs);
   request.signal.addEventListener('abort', cancel, { once: true });
   try {
     for (;;) {
@@ -358,23 +359,31 @@ export class Webhooks {
     tx: Tx,
     candidate: Candidate,
     hook: Hook,
-    deliveryId: string,
-    externalId: string,
+    result: Extract<VerificationResult, { status: 'verified' }>,
     digest: string,
   ) {
     await lockSchemaShared(tx, candidate.workspace_id);
     await lockExtension(tx, candidate.workspace_id, candidate.registration_id, true);
     await lockQueue(tx, candidate.workspace_id, candidate.installation_id);
     const [binding] = await tx<
-      SourceIdentityBinding[]
-    >`select a.id as account_id,a.registration_id,a.provider,a.namespace from webhook_bindings b
+      (SourceIdentityBinding & { identity: string })[]
+    >`select a.id as account_id,a.registration_id,a.provider,a.namespace,a.identity from webhook_bindings b
       join extension_installations i on i.id=b.installation_id and i.generation=b.generation and i.release_digest=b.release_digest and i.registration_id=b.registration_id and i.state='active'
       join source_bindings s on s.installation_id=i.id and s.generation=b.generation and s.account_id=b.source_account_id join source_accounts a on a.id=s.account_id
       join workspaces w on w.id=i.workspace_id and w.deletion_scheduled_at is null
       where b.id=${candidate.binding_id} and b.state='active' and b.generation=${candidate.generation} and b.release_digest=${candidate.release_digest} and b.source_account_id=${candidate.source_account_id} for share of b`;
     if (!binding)
       throw new AppError(410, 'binding_revoked', 'webhook binding was revoked or replaced');
-    const deliveryHash = hash(deliveryId);
+    if (
+      hook.verifiedEvidence &&
+      (result.accountId !== binding.identity || result.evidence === undefined)
+    )
+      throw new AppError(
+        400,
+        'invalid_webhook_payload',
+        'webhook payload does not match its binding',
+      );
+    const deliveryHash = hash(result.deliveryId);
     const [receipt] = await tx<
       { body_digest: string }[]
     >`select body_digest from webhook_receipts where binding_id=${candidate.binding_id} and delivery_hash=${deliveryHash} and created_at>=clock_timestamp()-interval '7 days'`;
@@ -387,7 +396,14 @@ export class Webhooks {
         );
       return;
     }
-    const item = await reserveSourceItem(tx, candidate.workspace_id, binding, externalId);
+    if (candidate.registration_id === WHATSAPP.registration) {
+      const [active] =
+        await tx`select 1 from whatsapp_connections where installation_id=${candidate.installation_id}
+        and extension_generation=${candidate.generation} and callback_id=${candidate.binding_id} and state='active' for share`;
+      if (!active)
+        throw new AppError(503, 'connection_required', 'WhatsApp connection needs attention');
+    }
+    const item = await reserveSourceItem(tx, candidate.workspace_id, binding, result.externalId);
     if (['retracted', 'deleted'].includes(item.state))
       throw new AppError(410, 'source_deleted', 'this source was deleted and cannot be reimported');
     const job = await this.queue.enqueueWebhook(
@@ -402,12 +418,13 @@ export class Webhooks {
       },
     );
     await tx`delete from webhook_receipts where binding_id=${candidate.binding_id} and delivery_hash=${deliveryHash}`;
-    await tx`insert into webhook_receipts(workspace_id,binding_id,delivery_hash,body_digest,source_item_id,job_id) values(${candidate.workspace_id},${candidate.binding_id},${deliveryHash},${digest},${item.id},${job.id})`;
+    await tx`insert into webhook_receipts(workspace_id,binding_id,delivery_hash,body_digest,source_item_id,job_id,evidence) values(${candidate.workspace_id},${candidate.binding_id},${deliveryHash},${digest},${item.id},${job.id},${hook.verifiedEvidence ? tx.json(jsonValue(result.evidence)) : null})`;
   }
   async receive(
     target: HookTarget,
     request: Request,
-  ): Promise<{ kind: 'accepted' } | { kind: 'challenge'; body: string }> {
+  ): Promise<{ kind: 'accepted'; status: 200 | 202 } | { kind: 'challenge'; body: string }> {
+    const started = performance.now();
     // One source per callback; unknown addresses share one source.
     const source = `${target.clientIp ?? ''}|${target.bindingId ?? target.registrationId}|${target.route}`;
     let admitted = false,
@@ -416,9 +433,38 @@ export class Webhooks {
       this.validate(target);
       if (!this.limiter.admit(source)) throw rateLimited();
       admitted = true;
-      const candidate = await this.locate(target, request.headers),
-        { hook, executable } = this.contract(candidate, target.route);
-      await this.failureBudget(candidate);
+      // The opaque installation URL has no registration ID until this lookup.
+      // Apply the provider budget to its route before acquiring a database connection.
+      let capacity = target.route === WHATSAPP.route ? 9_500 : Infinity;
+      const remaining = (maximum: number) => {
+        const time = Math.floor(Math.min(maximum, capacity - (performance.now() - started)));
+        if (time <= 0)
+          throw new AppError(503, 'webhook_unavailable', 'webhook acceptance deadline expired');
+        return time;
+      };
+      const withinReceiptDeadline = async <T>(operation: () => Promise<T>) => {
+        if (!Number.isFinite(capacity)) return operation();
+        const timeout = remaining(capacity);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const expired = new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new AppError(503, 'webhook_unavailable', 'webhook acceptance deadline expired'),
+              ),
+            timeout,
+          );
+        });
+        try {
+          return await Promise.race([operation(), expired]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      const candidate = await withinReceiptDeadline(() => this.locate(target, request.headers));
+      const { hook, executable } = this.contract(candidate, target.route);
+      if (candidate.registration_id !== WHATSAPP.registration) capacity = Infinity;
+      await withinReceiptDeadline(() => this.failureBudget(candidate));
       const headers: Record<string, string> = {};
       for (const key of hook.headers) {
         const value = request.headers.get(key);
@@ -433,16 +479,20 @@ export class Webhooks {
           'invalid_headers',
           'webhook verification headers exceed their limit',
         );
-      const bytes = await rawBytes(request);
-      const secret = await this.options.broker.readWebhook(
-        candidate.workspace_id,
-        candidate.binding_id,
-        candidate.generation,
-        candidate.release_digest,
+      const bytes = await rawBytes(request, remaining(10_000));
+      const secret = await withinReceiptDeadline(() =>
+        this.options.broker.readWebhook(
+          candidate.workspace_id,
+          candidate.binding_id,
+          candidate.generation,
+          candidate.release_digest,
+          Number.isFinite(capacity) ? remaining(capacity) : undefined,
+        ),
       );
       const controller = new AbortController(),
         signal = AbortSignal.any([request.signal, controller.signal]);
-      const timer = setTimeout(() => controller.abort(), 5000);
+      const verificationMs = remaining(5_000);
+      const timer = setTimeout(() => controller.abort(), verificationMs);
       let stop = () => {};
       const aborted = new Promise<never>((_resolve, reject) => {
         stop = () => reject(new Error('verification cancelled'));
@@ -461,7 +511,7 @@ export class Webhooks {
             rawBody: Buffer.from(bytes).toString('base64'),
             headers,
             secret: secret.value,
-            deadline: new Date(Date.now() + 5000).toISOString(),
+            deadline: new Date(Date.now() + verificationMs).toISOString(),
           }),
         );
         result = verificationResultSchema.parse(
@@ -477,8 +527,30 @@ export class Webhooks {
       if (result.status === 'rejected') {
         failed = true;
         // The rejection stands even if the count cannot be stored.
-        await this.recordFailure(candidate).catch(() => {});
+        await withinReceiptDeadline(() => this.recordFailure(candidate)).catch(() => {});
         throw new AppError(401, 'invalid_signature', 'webhook signature is invalid');
+      }
+      if (result.status === 'invalid_payload') {
+        if (!hook.verifiedEvidence)
+          throw new AppError(
+            503,
+            'invalid_verifier_result',
+            'verified payload input is not registered',
+          );
+        if (candidate.registration_id === WHATSAPP.registration) {
+          await withinReceiptDeadline(() =>
+            inWorkspace(this.options.sql, candidate.workspace_id, async (tx) => {
+              await tx`update whatsapp_connections set scan=coalesce(scan,'{}')||'{"issue":"subscription"}'::jsonb
+              where installation_id=${candidate.installation_id} and state='active'
+              and callback_id=${candidate.binding_id}`;
+            }),
+          );
+        }
+        throw new AppError(
+          400,
+          'invalid_webhook_payload',
+          'unexpected authenticated webhook payload',
+        );
       }
       if (result.status === 'challenge') {
         if (!hook.challenge)
@@ -487,10 +559,16 @@ export class Webhooks {
       }
       if (candidate.state !== 'active' || candidate.binding_state !== 'active')
         throw new AppError(503, 'setup_in_progress', 'webhook setup has not completed');
-      await inWorkspace(this.options.sql, candidate.workspace_id, (tx) =>
-        this.accept(tx, candidate, hook, result.deliveryId, result.externalId, hash(bytes)),
+      await withinReceiptDeadline(() =>
+        inWorkspace(this.options.sql, candidate.workspace_id, async (tx) => {
+          if (Number.isFinite(capacity))
+            await tx`select set_config('statement_timeout', ${String(remaining(capacity))}, true)`;
+          await this.accept(tx, candidate, hook, result, hash(bytes));
+          if (Number.isFinite(capacity)) remaining(capacity);
+        }),
       );
-      return { kind: 'accepted' };
+      if (Number.isFinite(capacity)) remaining(capacity);
+      return { kind: 'accepted', status: hook.successStatus ?? 202 };
     } catch (error) {
       if (!request.bodyUsed) await request.body?.cancel().catch(() => {});
       if (error instanceof AppError) throw error;

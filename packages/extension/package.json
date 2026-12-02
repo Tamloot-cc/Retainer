@@ -25,6 +25,10 @@
       "types": "./dist/gmail-provider.d.ts",
       "default": "./dist/gmail-provider.js"
     },
+    "./whatsapp-provider": {
+      "types": "./dist/whatsapp-provider.d.ts",
+      "default": "./dist/whatsapp-provider.js"
+    },
     "./model": {
       "types": "./dist/model.d.ts",
       "default": "./dist/model.js"

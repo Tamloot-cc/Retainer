@@ -31,6 +31,7 @@ import { mcpRoute, PINNED_MCP_ROUTE } from '../mcp/route.js';
 import { mountModelRoutes } from '../model/mount.js';
 import { RoutineRuntime } from '../routines/runtime.js';
 import { Routines } from '../routines/service.js';
+import { type KapsoProvider, localKapso } from '../sources/kapso.js';
 import { VERSION } from '../version.js';
 import type { Webhooks } from '../webhooks/service.js';
 import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
@@ -57,9 +58,11 @@ import { templateRoutes } from './routes/templates.js';
 import { viewRoutes } from './routes/views.js';
 import { webReadRoutes } from './routes/web-read.js';
 import { webhookIngress, webhookRuntime } from './routes/webhooks.js';
+import { whatsappRoutes } from './routes/whatsapp.js';
 
 export type AppDeps = {
   webhooks?: Webhooks | undefined;
+  whatsappProvider?: KapsoProvider;
   fileStorage?: FileStorage | undefined;
   fileQuota?: number | undefined;
   /** A pool connected as the runtime role, so RLS applies to every query. */
@@ -142,7 +145,7 @@ export function createApp(deps: AppDeps) {
   app.onError((error, c) =>
     deps.restricted && readOnlyViolation(error)
       ? maintenanceResponse(false, 'reads')
-      : errorResponse(c, toAppError(error)),
+      : errorResponse(c, toAppError(error, /^\/v1\/whatsapp(?:\/|$)/.test(c.req.path))),
   );
   if (deps.restricted) app.use('*', admitRestrictedApi);
 
@@ -279,10 +282,20 @@ export function createApp(deps: AppDeps) {
     extensions.oauthClients,
     deps.agent?.tasks === false ? undefined : agentTools,
   );
-  extensionDataRoutes(v1, deps.sql, extensions.catalog);
+  const whatsappProvider = deps.whatsappProvider ?? localKapso;
+  extensionDataRoutes(
+    v1,
+    deps.sql,
+    extensions.catalog,
+    deps.extensionSecrets,
+    publicOrigin,
+    whatsappProvider,
+  );
   calendarProviderRoutes(v1, deps.sql, extensions.catalog);
   calendarReadRoutes(v1, deps.sql);
   webhookRuntime(v1, deps.webhooks);
+  if (!deps.restricted)
+    whatsappRoutes(v1, deps.sql, extensions, publicOrigin, deps.routines?.wake, whatsappProvider);
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
   if (routines && deps.runTokens) {
     routineActionRoutes(

@@ -53,7 +53,14 @@ export function createExtensionControlApp(deps: AppDeps) {
   );
   extensionRoutes(v1, extensions, !deps.accountsSecret);
   runtimeRoutes(v1, deps.sql, extensions.catalog, deps.extensionSecrets, extensions.oauthClients);
-  extensionDataRoutes(v1, deps.sql, extensions.catalog);
+  extensionDataRoutes(
+    v1,
+    deps.sql,
+    extensions.catalog,
+    deps.extensionSecrets,
+    deps.publicOrigin,
+    deps.whatsappProvider,
+  );
   webhookRuntime(v1, deps.webhooks);
   app.route('/v1', v1);
   return app;

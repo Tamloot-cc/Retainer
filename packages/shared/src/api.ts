@@ -825,7 +825,13 @@ export type EventHit = {
 /** The full text behind an event, oldest part first (1.3). */
 export type EventContentPage = {
   /** One part for a standalone event; each message, for a conversation thread. */
-  parts: { id: string; occurredAt: string; originalDate: string | null; text: string }[];
+  parts: {
+    id: string;
+    occurredAt: string;
+    originalDate: string | null;
+    text: string;
+    whatsapp?: { direction: 'inbound' | 'outbound'; sender: string; failed: boolean };
+  }[];
   /** Pass as `after` for the next page; null on the last page. */
   nextAfter: string | null;
 };

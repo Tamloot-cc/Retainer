@@ -6,7 +6,9 @@ import { getWorkspace, type Workspace } from '../db/workspaces.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { uninstallForWorkspaceDeletion } from '../extension-runtime/workspace-deletion.js';
+import { requestHash } from '../idempotency.js';
 import { log } from '../log.js';
+import { lockWhatsApp } from '../sources/whatsapp.js';
 
 /**
  * Deleting a workspace (accounts spec 4.5, "Deleting"). Deleting only sets
@@ -60,9 +62,18 @@ export async function uninstallExtensions(
   catalog?: RuntimeCatalog,
 ): Promise<number> {
   await tx.unsafe(`set local role ${RUNTIME_ROLE}`);
-  return inWorkspaceTransaction(tx, workspaceId, (scoped) =>
-    uninstallForWorkspaceDeletion(scoped, workspaceId, catalog),
-  );
+  return inWorkspaceTransaction(tx, workspaceId, async (scoped) => {
+    const moved = await uninstallForWorkspaceDeletion(scoped, workspaceId, catalog);
+    await lockWhatsApp(scoped, workspaceId);
+    const [signup] = await scoped<{ id: string; business: string | null }[]>`
+      update whatsapp_connections set state='cleanup'
+      where workspace_id=${workspaceId} and installation_id is null and state in ('setup','verified')
+      returning id,business`;
+    if (signup?.business)
+      await scoped`insert into whatsapp_number_claims(number_hash,workspace_id,connection_id)
+        values(${requestHash(signup.business)},${workspaceId},${signup.id}) on conflict do nothing`;
+    return moved;
+  });
 }
 
 /**
@@ -138,6 +149,9 @@ export async function purgeDeletedWorkspaces(sql: Sql): Promise<PurgeReport> {
           // delete then finds the workspace restored or not yet due, the
           // whole transaction rolls back, erasure included.
           await setScope(tx as unknown as Tx, id);
+          // Preserve only the exact provider references before the workspace cascade.
+          await lockWhatsApp(tx as unknown as Tx, id);
+          await tx`select retainer_preserve_whatsapp_signup_cleanups(${id}::uuid)`;
           await eraseAgentContent(tx as unknown as Tx, id, null);
           const gone = await tx`
             delete from workspaces

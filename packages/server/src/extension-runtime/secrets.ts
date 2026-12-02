@@ -282,8 +282,11 @@ export class SecretBroker {
     bindingId: string,
     generation: number,
     releaseDigest: string,
+    timeoutMs?: number,
   ) {
     return inWorkspace(this.sql, workspace, async (tx) => {
+      if (timeoutMs !== undefined)
+        await tx`select set_config('statement_timeout', ${String(timeoutMs)}, true)`;
       const [admitted] = await tx<
         { installation_id: string; registration_id: string; secret_name: string }[]
       >`select * from retainer_admit_webhook(${bindingId}::uuid,${generation},${releaseDigest})`;

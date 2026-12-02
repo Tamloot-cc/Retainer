@@ -1,9 +1,10 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { executeGranola } from '@retainer/runner/granola';
 import { GRANOLA, granolaManifest } from '@retainer/runner/granola-contract';
+import { verifyWebhook } from '@retainer/runner/webhooks';
 import { generateKeyPair } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type ClaimedJob, ExtensionQueue } from '../../src/extension-runtime/queue.js';
@@ -46,7 +47,7 @@ afterAll(async () => {
   await new Promise<void>((r) => fileServer.close(() => r()));
   await rm(directory, { recursive: true, force: true });
 });
-async function setup() {
+async function setup(enableWebhooks = false) {
   const manifest = granolaManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
@@ -61,9 +62,19 @@ async function setup() {
       sql: base.sql,
       catalog,
       broker,
-      registry: new ExecutionRegistry([]),
-      publicOrigin: 'http://retainer.test',
-      driver: { verify: async () => ({ status: 'rejected' }) },
+      registry: new ExecutionRegistry(
+        catalog.list().map((release) => ({
+          registrationId: GRANOLA.registration,
+          releaseDigest: release.digest,
+          functionId: GRANOLA.verifier,
+          handlerDigest: 'c'.repeat(64),
+          packageDigest: manifest.packageDigest,
+          runtimeVersion: 'node24',
+          driverTarget: 'granola',
+        })),
+      ),
+      publicOrigin: 'https://retainer.test',
+      driver: { verify: async (_, input) => verifyWebhook(input) },
     });
   const app = startTestApp(db, {
     extensionCatalog: catalog,
@@ -81,7 +92,7 @@ async function setup() {
     shareAccessibleNotes: true,
     createPeople: 'never',
     backfillDays: 1,
-    webhooks: false,
+    webhooks: enableWebhooks,
   };
   const stage = await app.request('/v1/extensions/secrets', {
     key: keys.admin,
@@ -141,10 +152,26 @@ async function setup() {
     ],
   });
   const seenApiBodies: string[] = [];
+  const signing = randomBytes(32);
+  let callback: string | undefined;
   const transport: typeof fetch = async (url, init) => {
     const target = new URL(String(url));
     if (target.origin === 'https://public-api.granola.ai') {
       expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${expectedKey}`);
+      if (target.pathname === '/v1/webhook-endpoints') {
+        if (init?.method !== 'POST') return Response.json({ webhook_endpoints: [] });
+        const body = JSON.parse(String(init.body));
+        callback = body.url;
+        return Response.json({
+          ...body,
+          id: 'whe_123456789abcde',
+          enabled: true,
+          url_redacted: false,
+          created_by: null,
+          folder_ids: [],
+          signing_secret: `whsec_${signing.toString('base64')}`,
+        });
+      }
       if (target.pathname === '/v1/notes')
         return Response.json({
           notes: [{ id: providerId, updated_at: providerNote().updated_at }],
@@ -224,6 +251,32 @@ async function setup() {
     drain,
     sync,
     seenApiBodies,
+    async deliver() {
+      const url = callback;
+      if (!url) throw new Error('Missing Granola callback');
+      const id = randomUUID();
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const body = JSON.stringify({
+        event_id: id,
+        note_id: providerId,
+        event_type: 'note.edited',
+        occurred_at: new Date().toISOString(),
+      });
+      const signature = createHmac('sha256', signing)
+        .update(`${id}.${timestamp}.${body}`)
+        .digest('base64');
+      const send = () =>
+        app.inProcessFetch(url, {
+          method: 'POST',
+          body,
+          headers: {
+            'webhook-id': id,
+            'webhook-timestamp': timestamp,
+            'webhook-signature': `v1,${signature}`,
+          },
+        });
+      return Promise.all([send(), send()]);
+    },
     setCredential: (value: string) => {
       expectedKey = value;
     },
@@ -237,6 +290,16 @@ async function setup() {
 }
 
 describe('Granola provider fixture through real API, RLS Postgres and file byte storage', () => {
+  it('keeps HTTP 202 for authenticated Granola callbacks and replays', async () => {
+    const h = await setup(true);
+    expect((await h.drain()).every((result) => result.status === 'succeeded')).toBe(true);
+    expect((await h.deliver()).map((response) => response.status)).toEqual([202, 202]);
+    expect(
+      await db.owner`select id from extension_jobs where installation_id=${h.id}
+      and dedupe_key like 'webhook:%'`,
+    ).toHaveLength(1);
+  });
+
   it('imports history, stores complete transcripts as files and content, preserves edits and reports unavailable notes without deleting evidence', async () => {
     const h = await setup();
     expect(await h.drain()).toEqual([

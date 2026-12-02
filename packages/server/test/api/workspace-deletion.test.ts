@@ -1,7 +1,9 @@
+import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createApiKey } from '../../src/auth/keys.js';
 import { CONTROL_ROLE, loadConfig } from '../../src/config.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
+import { hash } from '../../src/extensions/catalog.js';
 import { createControlHandler } from '../../src/lambda/control.js';
 import { runCli } from '../../src/operator/commands.js';
 import { PURGE_TASK } from '../../src/worker/purge.js';
@@ -201,6 +203,122 @@ describe('deleting a workspace', () => {
 
 describe('removing deleted workspaces for good', () => {
   const control = () => db.connect({ role: CONTROL_ROLE, max: 1 });
+
+  it.each(['setup', 'verified'])(
+    'preserves provider cleanup for an unapproved %s signup after purging the workspace',
+    async (state) => {
+      const t = await setup();
+      const { id } = t.workspace;
+      const number = state === 'verified' ? '+14155550124' : null;
+      const phoneId = number ? '90124' : null;
+      const [attempt] = await db.owner<{ id: string }[]>`
+        insert into whatsapp_connections
+          (workspace_id,created_by,state,history,expires_at,customer,setup_link,phone_id,business)
+        values (${id},${db.owner.json({ type: 'user', id: t.owner.userId })},${state},false,
+          now()+interval '1 hour','pending-customer','pending-link',${phoneId},${number})
+        returning id`;
+      if (!attempt) throw new Error('Missing signup attempt');
+      expect((await remove(t.owner, id, 'Doomed')).status).toBe(200);
+      expect(await db.owner`select state from whatsapp_connections where id=${attempt.id}`).toEqual(
+        [{ state: 'cleanup' }],
+      );
+      const numberHash = number ? hash(number) : null;
+      if (numberHash)
+        expect(
+          await db.owner`select workspace_id,connection_id from whatsapp_number_claims
+            where number_hash=${numberHash}`,
+        ).toEqual([{ workspace_id: id, connection_id: attempt.id }]);
+      await backdate(id, 8);
+      const purgeSql = control();
+      expect(await purgeDeletedWorkspaces(purgeSql)).toEqual({ purged: 1, failed: 0, waiting: 0 });
+      expect(await exists(id)).toBe(false);
+      expect(
+        await db.owner`select 1 from whatsapp_connections where id=${attempt.id}`,
+      ).toHaveLength(0);
+      expect(
+        await db.owner`select * from whatsapp_signup_cleanups where attempt_id=${attempt.id}`,
+      ).toEqual([
+        {
+          attempt_id: attempt.id,
+          customer: 'pending-customer',
+          setup_link: 'pending-link',
+          phone_id: phoneId,
+          number_hash: numberHash,
+        },
+      ]);
+      if (numberHash)
+        expect(
+          await db.owner`select workspace_id,connection_id from whatsapp_number_claims
+          where number_hash=${numberHash}`,
+        ).toEqual([{ workspace_id: null, connection_id: null }]);
+      await expect(purgeSql`select * from whatsapp_signup_cleanups`).rejects.toMatchObject({
+        code: '42501',
+      });
+    },
+  );
+
+  it.each([false, true])(
+    'purges a workspace with a CRM phone (WhatsApp claim: %s)',
+    async (claimed) => {
+      const t = await setup();
+      const { id } = t.workspace;
+      const recipient = '+14155550121';
+      const business = '+14155550122';
+      const saved = await withKey(t.key, '/v1/objects/person/records', {
+        method: 'POST',
+        body: {
+          values: { name: { first: 'Recipient' }, phones: { primary: { number: recipient } } },
+        },
+      });
+      expect(saved.status, await saved.text()).toBe(201);
+      expect(
+        await db.owner`select phone from whatsapp_phone_periods where workspace_id=${id}`,
+      ).toEqual([{ phone: recipient }]);
+
+      expect((await remove(t.owner, id, 'Doomed')).status).toBe(200);
+      await backdate(id, 8);
+      if (claimed) {
+        const admin = db.owner.json({ type: 'user', id: t.owner.userId });
+        // The provider never confirmed cleanup before the extension's deadline.
+        await db.owner`
+        with installation as (
+          insert into extension_installations
+            (workspace_id, registration_id, version, release_digest, state, granted_actor,
+             granted_scopes, created_by, cleanup_deadline)
+          values (${id}, ${WHATSAPP_REGISTRATION_ID}, '1.0.0', ${'a'.repeat(64)},
+            'uninstalling', 'integration', '["read","write"]', ${admin}, now() - interval '1 day')
+          returning id
+        ), connection as (
+          insert into whatsapp_connections
+            (workspace_id, created_by, state, history, expires_at, installation_id, business)
+          select ${id}, ${admin}, 'cleanup', false, now() - interval '1 day', installation.id, ${business}
+          from installation returning id
+        )
+        insert into whatsapp_number_claims (number_hash, workspace_id, connection_id)
+        select ${hash(business)}, ${id}, connection.id from connection`;
+      }
+
+      const purgeSql = control();
+      expect(
+        await purgeSql`select current_user as role,
+      has_table_privilege(current_user, 'record_identifiers', 'select') as reads_identifiers`,
+      ).toEqual([{ role: CONTROL_ROLE, reads_identifiers: false }]);
+      expect(await purgeDeletedWorkspaces(purgeSql)).toEqual({ purged: 1, failed: 0, waiting: 0 });
+      expect(await exists(id)).toBe(false);
+      expect(
+        await db.owner`select 1 from whatsapp_phone_periods where workspace_id=${id}`,
+      ).toHaveLength(0);
+      expect(
+        await db.owner`select 1 from whatsapp_connections where workspace_id=${id}`,
+      ).toHaveLength(0);
+      if (claimed) {
+        expect(
+          await db.owner`select workspace_id, connection_id from whatsapp_number_claims
+        where number_hash=${hash(business)}`,
+        ).toEqual([{ workspace_id: null, connection_id: null }]);
+      }
+    },
+  );
 
   it('removes those deleted over 7 days ago with all their data, and keeps the rest', async () => {
     const old = await setup();

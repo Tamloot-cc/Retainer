@@ -474,6 +474,8 @@ const manifestSchema = z.strictObject({
           .regex(/^[a-z0-9-]{1,100}$/)
           .optional(),
         challenge: z.boolean().optional(),
+        successStatus: z.literal(200).optional(),
+        verifiedEvidence: z.literal(true).optional(),
         optional: z.boolean().optional(),
       }),
     )
@@ -992,6 +994,7 @@ function validManifest(value: unknown): ExtensionManifest {
       !manifest.settings[hook.secretSetting]?.secret ||
       new Set(hook.headers).size !== hook.headers.length ||
       hookRoutes.has(hook.route) ||
+      (hook.verifiedEvidence && manifest.source.identity !== 'account') ||
       (verifier.trigger.kind === 'serverRoute') !== (hook.accountHeader !== undefined) ||
       (hook.accountHeader !== undefined &&
         (manifest.source.identity !== 'account' || !hook.headers.includes(hook.accountHeader)))

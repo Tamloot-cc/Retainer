@@ -30,6 +30,9 @@
     "./tamloot-contract": "./dist/tamloot-contract.js",
     "./gmail": "./dist/gmail.js",
     "./gmail-contract": "./dist/gmail-contract.js",
+    "./whatsapp": "./dist/whatsapp.js",
+    "./whatsapp-contract": "./dist/whatsapp-contract.js",
+    "./webhooks": "./dist/webhooks.js",
     "./routine": "./dist/routine.js"
   },
   "devDependencies": {

@@ -1,3 +1,4 @@
+import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { ArrowUpRight } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -17,6 +18,7 @@ import {
 import { QueryError } from '../state.js';
 import { ExtensionIcon, extensionName } from './branding.js';
 import { installedRelease, sharingNote, status, useExtensions } from './model.js';
+import { WhatsAppSettings } from './whatsapp-settings.js';
 
 /**
  * Extensions: the ones this workspace has installed, each opening its own
@@ -31,6 +33,7 @@ export function ExtensionsPage() {
       title="Extensions"
       description="Manage the services that bring data into this workspace or keep records up to date."
     >
+      <WhatsAppSettings onboarding />
       {children}
     </Page>
   );
@@ -39,7 +42,9 @@ export function ExtensionsPage() {
   // Until an uninstall finishes the extension stays listed, so it cannot be set up twice.
   const installed = data.installed.filter((i) => i.state !== 'uninstalled');
   const available = [...data.newest.values()].filter(
-    (release) => !installed.some((i) => i.registrationId === release.manifest.universalId),
+    (release) =>
+      release.manifest.universalId !== WHATSAPP_REGISTRATION_ID &&
+      !installed.some((i) => i.registrationId === release.manifest.universalId),
   );
   if (!installed.length && !available.length)
     return page(
