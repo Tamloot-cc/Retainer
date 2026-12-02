@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { RECORDING_LIMITS } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import type { FileStorage, JoinPart } from '../file-storage/contract.js';
@@ -31,9 +32,19 @@ export interface RecordingTranscriber {
   step(workspaceId: string, row: RecordingRow): Promise<void>;
   /** Deletes the provider's copies of transcripts that are due (§6.2). */
   deleteDue(workspaceId: string, signal: AbortSignal): Promise<{ deleted: number; failed: number }>;
-  /** Deletes the provider's copies owed by workspaces removed for good (§11). */
-  deleteOrphaned(signal: AbortSignal): Promise<{ deleted: number; failed: number }>;
+  /**
+   * Deletes the provider's copies owed by workspaces removed for good (§11),
+   * claimed through the discovery connection, until `deadline`.
+   */
+  deleteOrphaned(
+    discovery: Sql,
+    deadline: number,
+    signal: AbortSignal,
+  ): Promise<{ deleted: number; failed: number }>;
 }
+
+/** How long one pass spends on deletes owed by removed workspaces. */
+const ORPHAN_DELETE_BUDGET_MS = 30_000;
 
 export type RecordingPass = {
   sealed: number;
@@ -76,7 +87,12 @@ export class RecordingMaintenance {
     };
     if (this.options.transcriber)
       try {
-        await this.options.transcriber.deleteOrphaned(this.shutdown.signal);
+        // A slow provider cannot take the pass from live recordings.
+        await this.options.transcriber.deleteOrphaned(
+          this.discovery,
+          Math.min(deadline, Date.now() + ORPHAN_DELETE_BUDGET_MS),
+          this.shutdown.signal,
+        );
       } catch (error) {
         pass.errors++;
         (this.options.log ?? serverLog).error(
@@ -298,8 +314,11 @@ export class RecordingMaintenance {
         audio_key: target,
         audio_bytes: result.bytes,
         audio_sha256: result.sha256,
-        // The server's own measure, in place of the length the client sent.
-        ...(result.durationMs ? { duration_ms: result.durationMs } : {}),
+        // The server's own measure, in place of the length the client sent,
+        // when it is one a recording can have.
+        ...(result.durationMs && result.durationMs <= RECORDING_LIMITS.durationMs
+          ? { duration_ms: result.durationMs }
+          : {}),
         transcript: 'pending',
         due_at: NOW,
         lease_until: null,

@@ -20,6 +20,8 @@ BEGIN
   WHERE a.workspace_id=p_workspace
     AND coalesce(a.provider_id,a.request_id) IS NOT NULL
     AND (a.delete_due_at IS NOT NULL OR a.state IN ('sending','sent','unknown'))
+  -- Waits for a delivery still noting a request ID, and reads what it saved.
+  FOR UPDATE OF a
   ON CONFLICT (attempt_id) DO NOTHING;
 END $$;
 --> statement-breakpoint
@@ -27,6 +29,10 @@ REVOKE ALL ON FUNCTION public.retainer_preserve_transcript_deletions(uuid) FROM 
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.retainer_preserve_transcript_deletions(uuid) TO retainer_control;
 --> statement-breakpoint
+
+-- The worker's discovery role (retainer_executor) claims and finishes these
+-- deletes; the API's role cannot, so no workspace's connection reaches
+-- another's provider references.
 
 -- Leases up to `batch_limit` due deletes for five minutes. `tries`, counted
 -- by each claim, is the claim's fence: only the worker holding it may finish
@@ -47,7 +53,7 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.retainer_claim_transcript_deletions(integer) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.retainer_claim_transcript_deletions(integer) TO retainer_app;
+GRANT EXECUTE ON FUNCTION public.retainer_claim_transcript_deletions(integer) TO retainer_executor;
 --> statement-breakpoint
 
 -- Records a claimed delete's outcome. Deleted after `final_after`: done for
@@ -77,4 +83,22 @@ END $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.retainer_finish_transcript_deletion(uuid,integer,boolean) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.retainer_finish_transcript_deletion(uuid,integer,boolean) TO retainer_app;
+GRANT EXECUTE ON FUNCTION public.retainer_finish_transcript_deletion(uuid,integer,boolean) TO retainer_executor;
+--> statement-breakpoint
+
+-- A delivery for a workspace whose deletion is scheduled resumes nothing
+-- (§6.2), but its request ID may be the only reference to a provider copy
+-- whose start answer was lost. This saves just that, so the removal can
+-- keep it for a delete. It holds the attempt's row lock until it commits,
+-- which the removal's preserve waits for.
+CREATE FUNCTION public.retainer_note_transcription_request(attempt uuid, request text) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  UPDATE public.transcription_attempts a SET request_id=coalesce(a.request_id,request)
+  FROM public.workspaces w
+  WHERE a.id=attempt AND w.id=a.workspace_id AND w.deletion_scheduled_at IS NOT NULL
+    AND request IS NOT NULL AND length(request) BETWEEN 1 AND 200
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.retainer_note_transcription_request(uuid,text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.retainer_note_transcription_request(uuid,text) TO retainer_app;

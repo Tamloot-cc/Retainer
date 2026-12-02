@@ -29,14 +29,15 @@ const port = await freePort(),
   speechPort = await freePort(),
   origin = `http://127.0.0.1:${port}`;
 const keypair = generateKeyPairSync('ed25519'),
-  webhookSecret = randomBytes(24).toString('hex');
+  webhookSecret = randomBytes(24).toString('hex'),
+  speechKey = `xi_${randomBytes(16).toString('hex')}`;
 const environment = {
   ...process.env,
   RETAINER_PUBLIC_ORIGIN: origin,
   RETAINER_FILE_PUBLIC_ORIGIN: `http://127.0.0.1:${filePort}`,
   RETAINER_FILE_SIGNING_KEY: randomBytes(32).toString('base64'),
   // Transcription (recording spec §6) against a fake provider on this host.
-  RETAINER_SPEECH_API_KEY: 'xi_compose',
+  RETAINER_SPEECH_API_KEY: speechKey,
   RETAINER_SPEECH_WEBHOOK_SECRET: webhookSecret,
   RETAINER_SPEECH_WEBHOOK_ID: 'wh_compose',
   RETAINER_SPEECH_UPSTREAM_ORIGIN: `http://host.docker.internal:${speechPort}/`,
@@ -49,10 +50,13 @@ const environment = {
  * was given (as the real one does), answers with an ID, sends the signed
  * delivery to Retainer's hook, serves the result and takes the delete.
  */
-const speech = { started: [], fetched: [], deleted: [] };
+const speech = { started: [], fetched: [], deleted: [], deliveries: [] };
 const fakeSpeech = createHttpServer(async (req, res) => {
   try {
-    assert.equal(req.headers['xi-api-key'], 'xi_compose');
+    if (req.headers['xi-api-key'] !== speechKey) {
+      res.writeHead(401).end();
+      return;
+    }
     const url = new URL(req.url ?? '/', 'http://fake');
     if (req.method === 'POST' && url.pathname === '/v1/speech-to-text') {
       const form = await new Request('http://fake', {
@@ -61,8 +65,14 @@ const fakeSpeech = createHttpServer(async (req, res) => {
         body: req,
         duplex: 'half',
       }).formData();
-      const audio = await fetch(String(form.get('source_url')));
+      // Only the test's own file service, never a redirect, and a bounded read.
+      const source = new URL(String(form.get('source_url')));
+      assert.equal(source.origin, environment.RETAINER_FILE_PUBLIC_ORIGIN);
+      assert.match(source.pathname, /^\/objects\/[a-f0-9]{64}$/);
+      const audio = await fetch(source, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
       assert.equal(audio.status, 200, 'the provider must be able to fetch the audio address');
+      const length = Number(audio.headers.get('content-length'));
+      assert.ok(length > 0 && length < 1024 * 1024, 'the audio is the small test file');
       speech.fetched.push((await audio.arrayBuffer()).byteLength);
       const id = `tr_${randomUUID()}`;
       speech.started.push(id);
@@ -81,7 +91,10 @@ const fakeSpeech = createHttpServer(async (req, res) => {
             'elevenlabs-signature': `t=${at},v0=${signature}`,
           },
           body,
-        }).catch(() => {});
+        }).then(
+          (r) => speech.deliveries.push(r.status),
+          () => speech.deliveries.push('failed'),
+        );
       }, 300);
       return;
     }
@@ -302,6 +315,7 @@ try {
   );
   // Transcribed through the API's speech route by the storage worker.
   assert.equal(recording.transcript, 'ready', 'the recording must be transcribed');
+  assert.deepEqual(speech.deliveries, [200], 'the signed delivery must be accepted');
   assert.deepEqual(speech.fetched, [webm.length], 'the provider fetched the whole audio once');
   const transcript = await sdk.recordingTranscript(started.recording.id);
   assert.equal(transcript.turns[0]?.text, 'Hello Compose.');

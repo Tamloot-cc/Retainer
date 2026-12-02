@@ -381,20 +381,21 @@ export class Transcription implements RecordingTranscriber {
    * removal copied them out of its cascade. Each is deleted, then once more
    * a day after its job, then forgotten.
    */
-  async deleteOrphaned(signal: AbortSignal) {
-    const due = await this.sql<
-      {
-        attempt_id: string;
-        workspace_id: string;
-        recording_id: string;
-        provider_id: string;
-        tries: number;
-      }[]
-    >`select * from retainer_claim_transcript_deletions(20)`;
+  async deleteOrphaned(discovery: Sql, deadline: number, signal: AbortSignal) {
     let deleted = 0,
       failed = 0;
-    for (const owed of due) {
-      if (signal.aborted) break;
+    // One at a time, so a claim is never held while others are called.
+    while (!signal.aborted && Date.now() < deadline) {
+      const [owed] = await discovery<
+        {
+          attempt_id: string;
+          workspace_id: string;
+          recording_id: string;
+          provider_id: string;
+          tries: number;
+        }[]
+      >`select * from retainer_claim_transcript_deletions(1)`;
+      if (!owed) break;
       let ok = false;
       try {
         speechDeleteResultSchema.parse(
@@ -413,8 +414,10 @@ export class Transcription implements RecordingTranscriber {
       } catch {
         ok = false;
       }
-      await this.sql`select retainer_finish_transcript_deletion(
-        ${owed.attempt_id}::uuid,${owed.tries}::int,${ok})`;
+      const [finished] = await discovery<{ acknowledged: boolean }[]>`
+        select retainer_finish_transcript_deletion(
+          ${owed.attempt_id}::uuid,${owed.tries}::int,${ok}) as acknowledged`;
+      if (!finished?.acknowledged) continue;
       if (ok) deleted++;
       else failed++;
     }

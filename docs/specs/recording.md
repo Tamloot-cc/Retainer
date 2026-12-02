@@ -1170,13 +1170,20 @@ What the first pull request changed or added, against the text above.
     (music-metadata, MIT: a WebM's block times, an MP4's header, a WAV's
     data size, MP3 and AAC frames; nothing is decoded) and keeps it as the
     recording's `durationMs`, in place of the length the client sent. A
-    file it cannot read keeps the client's length. The cap's plausible
-    bitrate floor stays, against a forged header.
+    file it cannot read, or a length past the eight-hour limit, keeps the
+    client's length. It reads at most 64 MiB of an MP4 (its parser keeps
+    every metadata tag), so a longer MP4 whose header comes last is not
+    measured. The cap's plausible bitrate floor stays, against a forged
+    header.
   - A workspace removed for good keeps its provider deletes: just before
     its delete, the removal copies every transcript still owed one (a
     delete due, or a job still at the provider) to `transcript_deletions`,
     which the cascade cannot reach. The transcription worker deletes each,
-    once more a day after its job, then forgets it.
+    once more a day after its job, then forgets it, through its discovery
+    role (the API's role cannot claim them), for at most 30 seconds a pass.
+    A delivery that arrives during the deletion grace period saves only its
+    request ID, which may be the only reference to a copy whose start
+    answer was lost; the removal waits for it and keeps it.
   - `GET /v1/recordings?outstanding=true` lists only recordings still under
     way or failed (`sealed`, `joined`, `failed`, or `done` with text
     pending); the Record button's mark reads it, so it counts every one,

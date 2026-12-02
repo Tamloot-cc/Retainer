@@ -38,4 +38,11 @@ describe('measuring audio from its bytes (§5.2)', () => {
     expect(await measure(new Uint8Array(200_000).fill(7), 'audio/webm')).toBeNull();
     expect(await measure(new Uint8Array(), 'audio/mpeg')).toBeNull();
   });
+
+  it('stops reading an MP4 past its limit, and measures nothing', async () => {
+    const length = new AudioLength('video/mp4', 70 * 1024 * 1024);
+    const chunk = new Uint8Array(1024 * 1024);
+    for (let i = 0; i < 70; i++) await length.write(chunk);
+    expect(await length.end()).toBeNull();
+  });
 });

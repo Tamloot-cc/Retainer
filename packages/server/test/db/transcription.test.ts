@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { CONTROL_ROLE } from '../../src/config.js';
+import { CONTROL_ROLE, EXECUTOR_ROLE } from '../../src/config.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { MODEL_PROXY_PATH } from '../../src/extension-runtime/tokens.js';
 import { turnsFromWords } from '../../src/model/speech.js';
@@ -615,11 +615,15 @@ describe('a workspace removed for good (§11)', () => {
     await worker.tick();
     expect(fake.deletes).toContain(providerId);
     // Once more a day after its job, then forgotten.
-    const [waiting] = await owed();
-    expect(waiting?.due_at.getTime()).toBe(waiting?.final_after.getTime());
+    const waiting = await owed();
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]?.due_at.getTime()).toBe(waiting[0]?.final_after.getTime());
+    const job = fake.jobs.find((j) => j.id === providerId) as Job;
+    job.ready = true;
     await db.owner`update transcript_deletions set due_at=now(),final_after=now()
       where workspace_id=${workspace.id}`;
     await worker.tick();
+    expect(job.deleted).toBe(true);
     expect(await owed()).toEqual([]);
   });
 
@@ -627,8 +631,9 @@ describe('a workspace removed for good (§11)', () => {
     for (let i = 0; i < 6; i++)
       await db.owner`insert into transcript_deletions(attempt_id,workspace_id,recording_id,provider_id,final_after)
         values (${randomUUID()},${randomUUID()},${randomUUID()},${`tr_race_${i}`},now())`;
+    const executor = db.connect({ role: EXECUTOR_ROLE, max: 4 });
     const claim = () =>
-      t.sql<{ provider_id: string }[]>`select * from retainer_claim_transcript_deletions(4)`;
+      executor<{ provider_id: string }[]>`select * from retainer_claim_transcript_deletions(4)`;
     const [a, b] = await Promise.all([claim(), claim()]);
     const ids = [...a, ...b].map((r) => r.provider_id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -636,10 +641,51 @@ describe('a workspace removed for good (§11)', () => {
     // A claim held by another worker cannot be finished with a stale count.
     const [held] = await db.owner<{ attempt_id: string; tries: number }[]>`
       select attempt_id,tries from transcript_deletions where provider_id='tr_race_0'`;
-    const [stale] = await t.sql<{ ok: boolean }[]>`select retainer_finish_transcript_deletion(
+    const [stale] = await executor<{ ok: boolean }[]>`select retainer_finish_transcript_deletion(
       ${held?.attempt_id as string}::uuid,${(held?.tries ?? 0) - 1}::int,true) as ok`;
     expect(stale?.ok).toBe(false);
+    await executor.end();
     await db.owner`delete from transcript_deletions where provider_id like 'tr_race_%'`;
+  });
+
+  it('keeps the API’s connection away from every workspace’s owed deletes', async () => {
+    await expect(t.sql`select * from retainer_claim_transcript_deletions(1)`).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(
+      t.sql`select retainer_finish_transcript_deletion(${randomUUID()}::uuid,1,true)`,
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it('keeps a request ID a delivery brings during the deletion grace period', async () => {
+    const { workspace, keys } = await t.workspace();
+    fake.mode = 'lose';
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    fake.mode = 'answer';
+    const [lost] = await attempts(id);
+    expect(lost).toMatchObject({ provider_id: null, request_id: null });
+    const job = fake.jobs.find((j) => j.attempt === lost?.id) as Job;
+    await db.owner`update workspaces set deletion_scheduled_at=now()-interval '8 days'
+      where id=${workspace.id}`;
+    const body = JSON.stringify({
+      data: { request_id: job.requestId, webhook_metadata: JSON.stringify({ attempt: lost?.id }) },
+    });
+    const hook = await t.app.request('/hooks/speech', {
+      method: 'POST',
+      headers: { 'elevenlabs-signature': sign(body) },
+      body,
+    });
+    expect(hook.status).toBe(200);
+    const control = db.connect({ role: CONTROL_ROLE, max: 2 });
+    try {
+      await purgeDeletedWorkspaces(control);
+    } finally {
+      await control.end();
+    }
+    const [owed] = await db.owner<{ provider_id: string }[]>`
+      select provider_id from transcript_deletions where attempt_id=${lost?.id as string}`;
+    expect(owed?.provider_id).toBe(job.requestId);
   });
 
   it('tries a failed delete again later', async () => {
