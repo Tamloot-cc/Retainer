@@ -824,6 +824,7 @@ async function syncFixture(
   name: string,
   business: string,
   respond: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+  history = false,
 ) {
   const t = await workspace(name);
   const person = await t.request('/v1/objects/person/upsert', {
@@ -833,7 +834,7 @@ async function syncFixture(
   await db.owner`update whatsapp_phone_periods set began=now()-interval '10 minutes' where workspace_id=${t.id}`;
   await db.owner`insert into whatsapp_connections
     (workspace_id,created_by,state,history,expires_at,customer,phone_id,business)
-    values(${t.id},${db.owner.json({ type: 'user', id: t.member.userId })},'verified',false,
+    values(${t.id},${db.owner.json({ type: 'user', id: t.member.userId })},'verified',${history},
       now()+interval '1 hour','fixture-customer','9010',${business})`;
   let callback: { path: string; secret: string } | undefined;
   vi.stubEnv('KAPSO_API_KEY', 'test-key');
@@ -1351,6 +1352,46 @@ it('preserves a signed conversation phone and rejects a conflicting lookup', asy
     1,
   );
   expect(await db.owner`select 1 from whatsapp_windows where workspace_id=${t.id}`).toHaveLength(1);
+});
+
+// Kapso marks history rows only with origin `history_sync` and the number's ID.
+// That cannot show Meta released them for this signup, so the admin's choice
+// alone must not admit them, even when a late row falls inside the live interval.
+it('keeps history_sync rows out when the admin chose history (#279)', async () => {
+  const business = '+14155550115';
+  const live = syncMessage('wamid.live-after-history-choice');
+  const history = {
+    ...syncMessage('wamid.history-after-history-choice'),
+    kapso: { direction: 'inbound', origin: 'history_sync', phone_number_id: '9010' },
+  };
+  const rows = [history, live];
+  const t = await syncFixture(
+    'coexistence-history-choice',
+    business,
+    (url) => {
+      if (url.pathname.endsWith('/9010')) return syncPhone(business);
+      if (url.pathname.endsWith('/whatsapp/messages')) return Response.json({ data: rows });
+      const row = rows.find((m) => url.pathname.endsWith(`/messages/${m.id}`));
+      return row ? Response.json(row) : new Response(null, { status: 404 });
+    },
+    true,
+  );
+  const admitted = () =>
+    db.owner<{ message_id: string }[]>`select message_id from whatsapp_messages
+      where workspace_id=${t.id} order by message_id`;
+
+  expect((await t.webhook({ phone_number_id: '9010', message: history })).status).toBe(200);
+  expect(await t.execute(WHATSAPP.sync)).toEqual({ status: 'succeeded' });
+  expect(await admitted()).toEqual([]);
+  expect(await db.owner`select 1 from whatsapp_windows where workspace_id=${t.id}`).toHaveLength(0);
+
+  expect((await t.webhook({ phone_number_id: '9010', message: live })).status).toBe(200);
+  expect(await t.execute(WHATSAPP.sync)).toEqual({ status: 'succeeded' });
+  expect(await t.poll()).toEqual({ status: 'succeeded' });
+  expect(await admitted()).toEqual([{ message_id: live.id }]);
+  expect(await (await t.request('/v1/whatsapp')).json()).toMatchObject({
+    connection: { state: 'active', history: 'unavailable' },
+  });
 });
 
 it('keeps the subscription warning when an in-flight scan cursor expires', async () => {
