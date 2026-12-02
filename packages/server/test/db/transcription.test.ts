@@ -6,7 +6,7 @@ import { turnsFromWords } from '../../src/model/speech.js';
 import { readDelivery, verifySpeechSignature } from '../../src/recordings/delivery.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
-import { httpSpeechClient, Transcription } from '../../src/worker/transcription.js';
+import { audioSeconds, httpSpeechClient, Transcription } from '../../src/worker/transcription.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { testRunTokens } from '../helpers/model.js';
 import { recordingApp, startByteService } from '../helpers/recordings.js';
@@ -449,6 +449,11 @@ describe('review fixes (§6.2, §10.1)', () => {
     const [done] = await db.owner<{ audio_seconds: number }[]>`
       select audio_seconds from transcription_attempts where recording_id=${id}`;
     expect(done?.audio_seconds).toBe(16);
+  });
+
+  it('never charges less than the stored size allows, whatever length was sealed', () => {
+    expect(audioSeconds({ duration_ms: 1000, audio_bytes: 300 * 1024 * 1024 })).toBe(7865);
+    expect(audioSeconds({ duration_ms: 600_000, audio_bytes: 40_000 })).toBe(600);
   });
 
   it('counts no refused attempt against the cap, and admits one of two racing recordings', async () => {

@@ -245,8 +245,12 @@ export class RecordingMaintenance {
         throw error;
       }
       await inWorkspace(this.sql, workspace, async (tx) => {
-        if (await held(tx, row))
-          await move(tx, row.id, 'sealed', 'failed', { error: 'join_failed' });
+        const fresh = await held(tx, row);
+        if (!fresh) return;
+        // The target was never written, or only partly: it is not audio.
+        if (fresh.audio_key)
+          await queueObjectErasure(tx, workspace, fresh.storage_id, fresh.audio_key);
+        await move(tx, row.id, 'sealed', 'failed', { error: 'join_failed', audio_key: null });
       });
       pass.failed++;
       return;

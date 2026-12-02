@@ -1135,9 +1135,13 @@ What the first pull request changed or added, against the text above.
   - A speech token opens one call (`start`, `result` or `delete`) on one
     target: the provider's ID, or the SHA-256 of the audio address.
   - The monthly cap counts what was sent or is being sent, never a refused
-    attempt, and admissions in one organization wait for each other. A
-    recording with no saved length is charged by its size at 32 kbit/s
-    until the provider's measured length corrects it.
+    attempt, and admissions in one organization wait for each other. The
+    sealed length is the client's word, so an attempt is never charged less
+    than its stored size allows at 320 kbit/s; a recording with no saved
+    length is charged by its size at 32 kbit/s. The provider's measured
+    length corrects either.
+  - A join that gives up (`join_failed`) erases its target: the recording
+    has no audio to show or play.
   - The owner's write access is checked again in the transaction that logs
     the event, and a disabled person cannot log.
   - The writer and allowance functions answer only for the workspace in

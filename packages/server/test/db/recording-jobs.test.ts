@@ -371,6 +371,35 @@ describe('storage (§5.2)', () => {
     expect(queued).toBeDefined();
   });
 
+  it('erases the target of a join that gave up, and plays nothing', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, chunks());
+    let target = '';
+    const broken: FileStorage = Object.assign(Object.create(bytes.storage), {
+      join: async (...args: Parameters<FileStorage['join']>) => {
+        target = args[1];
+        throw new Error('storage is down');
+      },
+    });
+    const failing = new RecordingMaintenance(
+      t.sql,
+      db.connect({ role: 'retainer_executor' }),
+      broken,
+    );
+    await db.owner`update recordings set sealed_at=now()-interval '2 hours' where id=${id}`;
+    await failing.tick();
+    const [row] = await db.owner`select status,error,audio_key from recordings where id=${id}`;
+    expect(row).toMatchObject({ status: 'failed', error: 'join_failed', audio_key: null });
+    const [queued] = await db.owner`select 1 from file_deletions where object_key=${target}`;
+    expect(queued).toBeDefined();
+    expect((await read(keys.editor, id)).audio).toBeNull();
+    const play = await t.request(`/v1/recordings/${id}/playback`, {
+      key: keys.editor,
+      method: 'POST',
+    });
+    expect(play.status).toBe(404);
+  });
+
   it('leaves recordings on other storage to the worker that has it', async () => {
     const { keys } = await t.workspace();
     const { id } = await t.record(keys.editor, chunks());

@@ -77,8 +77,12 @@ type AttemptRow = {
  * audio rather than understating it.
  */
 export function audioSeconds(row: Pick<RecordingRow, 'duration_ms' | 'audio_bytes'>) {
-  if (row.duration_ms && row.duration_ms > 0) return Math.ceil(row.duration_ms / 1000);
-  return Math.max(1, Math.ceil(Number(row.audio_bytes ?? 0) / 4000));
+  const bytes = Number(row.audio_bytes ?? 0);
+  // The sealed length is the client's word: never less than the stored size
+  // allows at 320 kbit/s. With no length, 32 kbit/s.
+  if (row.duration_ms && row.duration_ms > 0)
+    return Math.max(Math.ceil(row.duration_ms / 1000), Math.ceil(bytes / 40_000));
+  return Math.max(1, Math.ceil(bytes / 4000));
 }
 
 /** Every minute for the first hour, then every 5 minutes (§6.2). */
