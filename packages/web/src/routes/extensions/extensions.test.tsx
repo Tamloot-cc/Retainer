@@ -1,15 +1,16 @@
 import { MODEL_USE_NOTICE } from '@retainer/extension';
 import { RetainerApiError } from '@retainer/sdk';
-import type { SchemaDescription, Session } from '@retainer/shared';
+import { type SchemaDescription, type Session, WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { exaRegistrationId } from './branding.js';
+import { navigation } from './connect-return.js';
 import { ExtensionPage, InstallationCredentials, SourceSyncStatus } from './detail.js';
 import { ExtensionsPage } from './list.js';
-import { ExtensionSetup } from './setup.js';
+import { ExtensionInstallPage, ExtensionSetup } from './setup.js';
 import { router } from './test-router.js';
 
 vi.mock('@tanstack/react-router', async (original) =>
@@ -61,7 +62,16 @@ const preview: Awaited<ReturnType<typeof api.previewExtension>> = {
   notices: [],
   warnings: ['Runtime activation is unavailable.'],
 };
-function mount(element: React.ReactNode, admin = true) {
+const whatsAppRelease: Release = {
+  ...release,
+  manifest: {
+    ...release.manifest,
+    universalId: WHATSAPP_REGISTRATION_ID,
+    name: 'WhatsApp',
+    settings: {},
+  },
+};
+function mount(element: React.ReactNode, admin = true, person = false) {
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -72,6 +82,7 @@ function mount(element: React.ReactNode, admin = true) {
             actor: { type: 'user', id: 'admin' },
             scopes: admin ? ['admin'] : ['read'],
             workspace: { id: 'workspace' },
+            person,
           } as Session,
           schema: { objects: [] } as unknown as SchemaDescription,
         }}
@@ -84,8 +95,65 @@ function mount(element: React.ReactNode, admin = true) {
 afterEach(() => {
   vi.restoreAllMocks();
   router.reset();
+  window.history.replaceState(null, '', '/');
 });
 describe('extension pages and human approval', () => {
+  it('shows WhatsApp alongside the available extension cards without the signup form', async () => {
+    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release, whatsAppRelease] });
+    vi.spyOn(api, 'extensions').mockResolvedValue({ installations: [] });
+    const settings = vi.spyOn(api, 'whatsApp');
+    mount(<ExtensionsPage />, true, true);
+    const link = await screen.findByRole('link', { name: 'Set up WhatsApp' });
+    expect(link.getAttribute('href')).toBe(`/extensions/new/${WHATSAPP_REGISTRATION_ID}`);
+    const card = link.closest('li') as HTMLElement;
+    expect(within(card).getByText('Version 1.0.0')).toBeTruthy();
+    expect(card.querySelector('img')?.getAttribute('src')).toContain('whatsapp.webp');
+    expect(card.querySelector('img')?.getAttribute('alt')).toBe('');
+    expect(screen.queryByRole('form', { name: 'WhatsApp setup' })).toBeNull();
+    expect(settings).not.toHaveBeenCalled();
+  });
+
+  it('runs WhatsApp signup on the setup page before exposing installation review', async () => {
+    router.params = { registration: WHATSAPP_REGISTRATION_ID };
+    vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [whatsAppRelease] });
+    vi.spyOn(api, 'extensions').mockResolvedValue({ installations: [] });
+    const settings = {
+      available: true,
+      bindingError: false,
+      registrationId: WHATSAPP_REGISTRATION_ID,
+    };
+    const query = vi.spyOn(api, 'whatsApp').mockResolvedValue({ ...settings, connection: null });
+    const signup = vi
+      .spyOn(api, 'whatsAppSetup')
+      .mockResolvedValue({ url: 'https://kapso.example' });
+    const assign = vi.spyOn(navigation, 'assign').mockImplementation(() => {});
+    const connection = {
+      id: 'connection',
+      state: 'verified',
+      business: null,
+      history: 'new_only',
+      replies: false,
+      syncIssue: null,
+    } as const;
+    const verify = vi.spyOn(api, 'whatsAppVerify').mockImplementation(async () => {
+      query.mockResolvedValue({ ...settings, connection });
+      return connection;
+    });
+    const plan = vi.spyOn(api, 'previewExtension').mockResolvedValue(preview);
+    mount(<ExtensionInstallPage />, true, true);
+    expect(
+      (await screen.findByRole<HTMLInputElement>('radio', { name: 'Sync new messages' })).checked,
+    ).toBe(true);
+    expect(plan).not.toHaveBeenCalled();
+    query.mockResolvedValue({ ...settings, connection: { ...connection, state: 'setup' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to WhatsApp' }));
+    expect(signup).toHaveBeenCalledWith(false);
+    expect(assign).toHaveBeenCalledWith('https://kapso.example');
+    await userEvent.click(await screen.findByRole('button', { name: 'Check signup' }));
+    expect(verify).toHaveBeenCalledOnce();
+    await userEvent.click(await screen.findByRole('button', { name: 'Review extension access' }));
+    await vi.waitFor(() => expect(plan).toHaveBeenCalledOnce());
+  });
   it('offers the newest numeric version once while retaining older installed release metadata', async () => {
     vi.spyOn(api, 'extensionCatalog').mockResolvedValue({
       releases: ['1.0.1', '1.0.10', '1.0.2'].map((version) => ({
@@ -179,6 +247,30 @@ describe('extension pages and human approval', () => {
     grantedUses: [],
     createdBy: { type: 'user', id: 'admin' },
   };
+  it.each([false, true])(
+    'routes a Kapso return to the right WhatsApp page (installed=%s)',
+    async (installed) => {
+      window.history.replaceState(
+        null,
+        '',
+        '/app/w/demo/extensions?whatsapp=refresh&status=completed&phone_number_id=fixture',
+      );
+      const replace = vi.spyOn(navigation, 'replace').mockImplementation(() => {});
+      vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [whatsAppRelease] });
+      vi.spyOn(api, 'extensions').mockResolvedValue({
+        installations: installed
+          ? [{ ...installation, registrationId: WHATSAPP_REGISTRATION_ID }]
+          : [],
+      });
+      mount(<ExtensionsPage />, true, true);
+      const destination = installed ? installation.id : `new/${WHATSAPP_REGISTRATION_ID}`;
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledWith(
+          `/app/w/demo/extensions/${destination}?whatsapp=refresh`,
+        ),
+      );
+    },
+  );
   it('explains unavailable execution while keeping the provider connection separate', async () => {
     vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release] });
     vi.spyOn(api, 'extensions').mockResolvedValue({

@@ -1,11 +1,14 @@
+import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Button, Muted, Notice, Radio, Row, Section, Stack } from '../../ui/index.js';
+import { Button, Loading, Muted, Notice, Radio, Row, Section, Stack } from '../../ui/index.js';
+import { QueryError } from '../state.js';
+import { ExtensionIcon } from './branding.js';
 
 import { navigation } from './connect-return.js';
 import { queryKey as extensionsQueryKey } from './model.js';
+import { ExtensionCard } from './surface.js';
 
 const syncIssueText = {
   coverage: 'Kapso could not confirm full live message coverage.',
@@ -13,7 +16,7 @@ const syncIssueText = {
   subscription: 'Kapso sent an unexpected webhook payload. Check the subscription configuration.',
 };
 
-export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean }) {
+export function WhatsAppSettings({ review }: { review?: ReactNode }) {
   const { session } = useWorkspace();
   const id = useId();
   const queryClient = useQueryClient();
@@ -30,6 +33,7 @@ export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean 
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [reviewing, setReviewing] = useState(false);
   const state = settings.data?.connection?.state;
 
   async function act(action: () => Promise<unknown>) {
@@ -76,10 +80,14 @@ export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean 
       );
   }, [admin, settings.data?.available, state, queryClient, session.workspace.id]);
 
-  if (!settings.data?.available && !settings.data?.connection) return null;
+  if (review && settings.error)
+    return <QueryError error={settings.error} retry={() => void settings.refetch()} />;
+  if (review && settings.isPending) return <Loading>Loading WhatsApp setup…</Loading>;
+  if (!settings.data?.available && !settings.data?.connection)
+    return review ? <Notice>WhatsApp setup is currently unavailable.</Notice> : null;
+  if (reviewing && state === 'verified') return review;
   const connection = settings.data.connection;
   const ready = !connection || state === 'expired';
-  if (onboarding && ['active', 'attention', 'binding', 'paused'].includes(state ?? '')) return null;
   const labels = {
     setup: 'Waiting for signup',
     paused: 'Sync paused',
@@ -90,8 +98,9 @@ export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean 
     cleanup: 'Disconnected · provider cleanup pending',
     expired: 'Signup expired or failed',
   };
+  const Frame = review ? WhatsAppSetupCard : Section;
   return (
-    <Section title="WhatsApp">
+    <Frame title={review ? 'Connect your business number' : 'WhatsApp'}>
       <Stack>
         {connection ? (
           <p role="status">
@@ -151,7 +160,7 @@ export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean 
                   type="submit"
                   disabled={busy || settings.data.bindingError || !settings.data.available}
                 >
-                  Set up WhatsApp
+                  Continue to WhatsApp
                 </Button>
               </Row>
             </Stack>
@@ -160,14 +169,9 @@ export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean 
         {admin && connection && !ready ? (
           <>
             <Row>
-              {state === 'verified' && settings.data.registrationId ? (
-                <Button asChild>
-                  <Link
-                    to="/extensions/new/$registration"
-                    params={{ registration: settings.data.registrationId }}
-                  >
-                    Review extension access
-                  </Link>
+              {state === 'verified' && review ? (
+                <Button type="button" onClick={() => setReviewing(true)} disabled={busy}>
+                  Review extension access
                 </Button>
               ) : null}
               {state === 'setup' || state === 'attention' ? (
@@ -246,6 +250,17 @@ export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean 
           </>
         ) : null}
       </Stack>
-    </Section>
+    </Frame>
+  );
+}
+
+function WhatsAppSetupCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <ExtensionCard
+      title={title}
+      leading={<ExtensionIcon registrationId={WHATSAPP_REGISTRATION_ID} />}
+    >
+      {children}
+    </ExtensionCard>
   );
 }

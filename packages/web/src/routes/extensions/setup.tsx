@@ -8,6 +8,7 @@ import {
   sourceDeletePolicy,
 } from '@retainer/extension';
 import { RetainerApiError } from '@retainer/sdk';
+import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { Info, LayoutList, Settings2, ShieldCheck } from 'lucide-react';
@@ -56,6 +57,7 @@ import {
 } from './model.js';
 import { SettingFields } from './setting-fields.js';
 import { ExtensionCard } from './surface.js';
+import { WhatsAppSettings } from './whatsapp-settings.js';
 
 type Settings = Installation['settings'];
 type Preview = Awaited<ReturnType<typeof api.previewExtension>>;
@@ -1015,18 +1017,27 @@ export function ExtensionInstallPage() {
         </Notice>
       </SetupPage>
     );
+  const setup = (
+    <ExtensionSetup
+      release={release}
+      {...(existing ? { installation: existing } : {})}
+      mode="install"
+      onCancel={() => void navigate({ to: '/extensions' })}
+      onDone={(id) => {
+        void refresh();
+        void navigate({ to: '/extensions/$id', params: { id } });
+      }}
+    />
+  );
   return (
     <SetupPage title={TITLES.install(name)}>
-      <ExtensionSetup
-        release={release}
-        {...(existing ? { installation: existing } : {})}
-        mode="install"
-        onCancel={() => void navigate({ to: '/extensions' })}
-        onDone={(id) => {
-          void refresh();
-          void navigate({ to: '/extensions/$id', params: { id } });
-        }}
-      />
+      {registration !== WHATSAPP_REGISTRATION_ID ? (
+        setup
+      ) : session.person ? (
+        <WhatsAppSettings review={setup} />
+      ) : (
+        <Notice>Sign in as a workspace admin to set up WhatsApp.</Notice>
+      )}
     </SetupPage>
   );
 }

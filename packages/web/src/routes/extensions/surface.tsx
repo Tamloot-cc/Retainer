@@ -9,20 +9,17 @@ import {
 } from '../../ui/review.js';
 
 /** The same card anatomy used in the workspace review inbox. */
-export function ExtensionCard({
-  title,
-  icon,
-  children,
-  actions,
-}: {
-  title: string;
-  icon: LucideIcon;
-  children: ReactNode;
-  actions?: ReactNode;
-}) {
+export function ExtensionCard(
+  props: { title: string; children: ReactNode; actions?: ReactNode } & (
+    | { icon: LucideIcon }
+    | { leading: ReactNode }
+  ),
+) {
+  const { title, children, actions } = props;
+  const leading = 'icon' in props ? <ReviewIcon icon={props.icon} /> : props.leading;
   return (
     <ReviewCard>
-      <ReviewCardHeader title={title} leading={<ReviewIcon icon={icon} />} />
+      <ReviewCardHeader title={title} leading={leading} />
       <ReviewCardBody>{children}</ReviewCardBody>
       {actions ? <ReviewCardFooter>{actions}</ReviewCardFooter> : null}
     </ReviewCard>

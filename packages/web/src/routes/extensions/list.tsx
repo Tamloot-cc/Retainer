@@ -1,7 +1,7 @@
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { ArrowUpRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
@@ -17,8 +17,8 @@ import {
 } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { ExtensionIcon, extensionName } from './branding.js';
+import { navigation } from './connect-return.js';
 import { installedRelease, sharingNote, status, useExtensions } from './model.js';
-import { WhatsAppSettings } from './whatsapp-settings.js';
 
 /**
  * Extensions: the ones this workspace has installed, each opening its own
@@ -28,23 +28,38 @@ export function ExtensionsPage() {
   const { session } = useWorkspace();
   const { data, error, retry } = useExtensions();
   const admin = canMutate(session, 'admin');
+  const returningFromWhatsApp =
+    new URLSearchParams(window.location.search).get('whatsapp') === 'refresh';
+  const whatsAppInstallation = data?.installed.find(
+    (item) => item.registrationId === WHATSAPP_REGISTRATION_ID && item.state !== 'uninstalled',
+  );
+  const canReturnToWhatsApp =
+    !!data && (!!whatsAppInstallation || data.newest.has(WHATSAPP_REGISTRATION_ID));
+  useEffect(() => {
+    if (!returningFromWhatsApp || !canReturnToWhatsApp) return;
+    const listPath = window.location.pathname.replace(/\/$/, '');
+    const destination = whatsAppInstallation
+      ? encodeURIComponent(whatsAppInstallation.id)
+      : `new/${WHATSAPP_REGISTRATION_ID}`;
+    // Keep the verification cue and discard the provider's untrusted parameters.
+    navigation.replace(`${listPath}/${destination}?whatsapp=refresh`);
+  }, [returningFromWhatsApp, canReturnToWhatsApp, whatsAppInstallation]);
   const page = (children: React.ReactNode) => (
     <Page
       title="Extensions"
       description="Manage the services that bring data into this workspace or keep records up to date."
     >
-      <WhatsAppSettings onboarding />
       {children}
     </Page>
   );
   if (error) return page(<QueryError error={error} retry={retry} />);
   if (!data) return page(<Loading>Loading extensions…</Loading>);
+  if (returningFromWhatsApp && canReturnToWhatsApp)
+    return page(<Loading>Opening WhatsApp…</Loading>);
   // Until an uninstall finishes the extension stays listed, so it cannot be set up twice.
   const installed = data.installed.filter((i) => i.state !== 'uninstalled');
   const available = [...data.newest.values()].filter(
-    (release) =>
-      release.manifest.universalId !== WHATSAPP_REGISTRATION_ID &&
-      !installed.some((i) => i.registrationId === release.manifest.universalId),
+    (release) => !installed.some((i) => i.registrationId === release.manifest.universalId),
   );
   if (!installed.length && !available.length)
     return page(
@@ -121,7 +136,7 @@ export function ExtensionsPage() {
                     />
                     {sharing ? <Notice announce={false}>{sharing}</Notice> : null}
                   </div>
-                  {admin ? (
+                  {admin && (registrationId !== WHATSAPP_REGISTRATION_ID || session.person) ? (
                     <div className="flex justify-end border-t border-border bg-muted/30 px-4 py-2">
                       <Button size="small" className="min-h-11 sm:min-h-8" asChild>
                         <Link

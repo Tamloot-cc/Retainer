@@ -76,7 +76,7 @@ it('defaults onboarding to new messages and records the explicit history choice'
   expect((newOnly as HTMLInputElement).checked).toBe(true);
   expect(screen.getByText(/Meta unlinks companion devices/)).toBeTruthy();
   await user.click(screen.getByRole('radio', { name: 'Also import eligible onboarding history' }));
-  await user.click(screen.getByRole('button', { name: 'Set up WhatsApp' }));
+  await user.click(screen.getByRole('button', { name: 'Continue to WhatsApp' }));
   await waitFor(() => expect(setup).toHaveBeenCalledWith(true));
   expect(go).toHaveBeenCalledWith('https://app.kapso.ai/setup');
 });
