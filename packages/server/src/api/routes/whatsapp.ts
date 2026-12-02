@@ -144,11 +144,11 @@ async function abandonSignup(tx: Tx, row: Connection, provider: Kapso | undefine
       }
       link = await readLink();
     }
-    if (
-      link?.status !== 'expired' &&
-      link?.status !== 'revoked' &&
-      !(link?.status === 'used' && link.whatsapp_setup_status === 'failed')
-    ) {
+    const settled =
+      link?.status === 'expired' ||
+      link?.status === 'revoked' ||
+      (link?.status === 'used' && link.whatsapp_setup_status === 'failed');
+    if (!settled) {
       // A link or onboarding that can still complete may attach a number later.
       await tx`update whatsapp_connections set state=${cleanupState} where id=${row.id}`;
       return blocksOnboarding;
