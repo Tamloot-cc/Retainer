@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
-import { createApp } from './api/app.js';
+import { createApp, recordingOptions } from './api/app.js';
 import {
   accountsMode,
   accountsOrigin,
@@ -114,6 +114,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           sql: extensionApiSql as Sql,
           fileStorage: extensions.fileStorage,
           fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
+          recordings: recordingOptions(config),
           extensionCatalog: extensions.catalog,
           extensionActivation: extensions.activationReady,
           webhooks: extensions.webhooks,
