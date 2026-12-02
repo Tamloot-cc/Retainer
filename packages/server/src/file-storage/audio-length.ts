@@ -10,11 +10,17 @@ import { parseStream } from 'music-metadata';
  * behind leading tags, or by declared type), so the meter does not guess:
  * it reads at most this much of any file, except the two formats it knows
  * by their first bytes and must read to the end to measure, WebM (Matroska)
- * and Ogg. Past it, the length is unmeasured and the sent length stays.
+ * and Ogg. Past it, only a length a header gave (WAV, FLAC) is kept;
+ * otherwise the sent length stays.
  */
 const READ_LIMIT = 64 * 1024 * 1024;
 /** Matroska's EBML header, and Ogg's capture pattern. */
 const FULL_READ = [Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('OggS', 'latin1')];
+/**
+ * Formats whose length is in the header at the start, so a read cut at the
+ * limit still knows it. Others (MP3 counts frames) would undercount.
+ */
+const HEADER_LENGTH = new Set(['WAVE', 'FLAC']);
 /** What the reader may hold before the join waits for it. */
 const BUFFER_BYTES = 4 * 1024 * 1024;
 
@@ -35,6 +41,8 @@ export class AudioLength {
   private head = new Uint8Array(0);
   private limit = READ_LIMIT;
   private fed = 0;
+  /** Whether the read stopped at the limit. */
+  private cut = false;
 
   constructor(mediaType: string, parts: readonly { bytes: number }[]) {
     const size = parts.reduce((sum, part) => sum + part.bytes, 0);
@@ -44,6 +52,7 @@ export class AudioLength {
       { duration: true, skipCovers: true },
     )
       .then(({ format }) => {
+        if (this.cut && !HEADER_LENGTH.has(format.container ?? '')) return null;
         const ms = Math.round((format.duration ?? 0) * 1000);
         return Number.isFinite(ms) && ms > 0 && ms <= RECORDING_LIMITS.durationMs ? ms : null;
       })
@@ -53,7 +62,7 @@ export class AudioLength {
 
   /** Feeds the next bytes, waiting while the reader catches up. */
   async write(chunk: Uint8Array): Promise<void> {
-    if (this.input.destroyed) return;
+    if (this.input.destroyed || this.cut) return;
     // A part can be a few bytes, so the signature may span several writes.
     if (this.head.length < 4) {
       this.head = Buffer.concat([this.head, chunk.subarray(0, 4 - this.head.length)]);
@@ -61,7 +70,9 @@ export class AudioLength {
     }
     this.fed += chunk.byteLength;
     if (this.fed > this.limit) {
-      this.input.destroy(new Error('read limit'));
+      // Ends the read cleanly, so a length read from the header is kept.
+      this.cut = true;
+      this.input.end();
       return;
     }
     if (!this.input.write(chunk))
@@ -70,7 +81,7 @@ export class AudioLength {
 
   /** The length in milliseconds once every byte is fed, or null. */
   async end(): Promise<number | null> {
-    if (!this.input.destroyed) this.input.end();
+    if (!this.input.destroyed && !this.cut) this.input.end();
     return this.result;
   }
 }

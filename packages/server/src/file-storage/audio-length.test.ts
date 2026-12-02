@@ -74,4 +74,33 @@ describe('measuring audio from its bytes (§5.2)', () => {
     for (let i = 1; i < 70; i++) await length.write(rest);
     expect(await length.end()).toBeNull();
   });
+
+  it('keeps a header’s length past the read limit, and nothing else', async () => {
+    // A 70 MiB CD-quality WAV: its header says the length up front.
+    const data = 70 * 1024 * 1024;
+    const header = Buffer.alloc(44);
+    header.write('RIFF', 0, 'latin1');
+    header.writeUInt32LE(36 + data, 4);
+    header.write('WAVEfmt ', 8, 'latin1');
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(2, 22);
+    header.writeUInt32LE(44_100, 24);
+    header.writeUInt32LE(176_400, 28);
+    header.writeUInt16LE(4, 32);
+    header.writeUInt16LE(16, 34);
+    header.write('data', 36, 'latin1');
+    header.writeUInt32LE(data, 40);
+    const wav = new AudioLength('audio/wav', [{ bytes: 44 + data }]);
+    await wav.write(header);
+    const silence = new Uint8Array(1024 * 1024);
+    for (let i = 0; i < 70; i++) await wav.write(silence);
+    expect(await wav.end()).toBe(Math.round((data / 176_400) * 1000));
+    // An MP3 cut at the limit would undercount its frames.
+    const mp3 = fixture('vbr.mp3');
+    const cut = new AudioLength('audio/mpeg', [{ bytes: 70 * 1024 * 1024 }]);
+    await cut.write(mp3);
+    for (let i = 0; i < 70; i++) await cut.write(silence);
+    expect(await cut.end()).toBeNull();
+  });
 });
