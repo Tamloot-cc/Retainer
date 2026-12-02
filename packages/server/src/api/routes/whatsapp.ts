@@ -205,13 +205,7 @@ async function abandonSignup(tx: Tx, row: Connection, provider: Kapso | undefine
   return blocksOnboarding;
 }
 
-async function setupConnection(
-  sql: Sql,
-  caller: Caller,
-  provider: Kapso,
-  origin: string,
-  history: boolean,
-) {
+async function setupConnection(sql: Sql, caller: Caller, provider: Kapso, origin: string) {
   const workspace = caller.workspaceId;
   const id = await inWorkspace(sql, workspace, async (tx) => {
     await lockSchemaShared(tx, workspace);
@@ -234,7 +228,7 @@ async function setupConnection(
       if (
         current.state === 'setup' &&
         current.expires_at > new Date() &&
-        current.history === history &&
+        !current.history &&
         current.created_by.id === caller.actor.id
       )
         return current.id;
@@ -242,7 +236,7 @@ async function setupConnection(
     }
     const [next] = await tx<{ id: string }[]>`
       insert into whatsapp_connections(workspace_id,created_by,state,history,expires_at)
-      values(${workspace},${tx.json(caller.actor)},'setup',${history},now()+interval '24 hours')
+      values(${workspace},${tx.json(caller.actor)},'setup',false,now()+interval '24 hours')
       returning id`;
     if (!next) throw unavailable();
     return next.id;
@@ -467,11 +461,10 @@ export function whatsappRoutes(
     );
   });
   app.post('/whatsapp/setup', requireScope('admin'), async (c) => {
-    const { history } = await readBody(c, z.strictObject({ history: z.boolean() }));
+    // Kapso cannot tie onboarding history to a setup attempt (#279), so setup is new-only.
+    await readBody(c, z.strictObject({ history: z.literal(false) }));
     if (!origin || !extensions.canActivate(WHATSAPP.registration)) throw unavailable();
-    return c.json(
-      await wrap(() => setupConnection(sql, c.get('caller'), provider(), origin, history)),
-    );
+    return c.json(await wrap(() => setupConnection(sql, c.get('caller'), provider(), origin)));
   });
   app.post('/whatsapp/recover', requireScope('admin'), async (c) => {
     if (!origin) throw unavailable();

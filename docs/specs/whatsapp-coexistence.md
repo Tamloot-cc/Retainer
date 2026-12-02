@@ -8,8 +8,10 @@ matching Person's Activity timeline, reads the exchange and replies in the
 customer's existing chat. Staff can continue using the Business App. Each
 eligible message that Kapso makes available appears once in Retainer.
 
-V1 covers one number per workspace, one-to-one text, optional onboarding
-history and member-initiated replies. Templates, scheduled or out-of-window
+V1 covers one number per workspace, one-to-one text from the time of
+connection and member-initiated replies. Onboarding history import is outside
+V1 because Kapso cannot tie history to a signup (see **Onboarding history**).
+Templates, scheduled or out-of-window
 sends, a shared Retainer sender, provisioned numbers, multiple numbers, media
 and sends by agents or routines are outside this release.
 
@@ -20,11 +22,15 @@ and sends by agents or routines are outside this release.
    them, and that imported conversations are retained on disconnect. Explain
    that Meta unlinks companion devices during onboarding, staff must relink
    supported devices, and existing broadcast lists become read-only. Some
-   messages from unsupported clients are visible only in WhatsApp. Select
-   **Sync new messages** by default. Record an explicit choice to import
-   eligible onboarding history. Sending starts disabled.
+   messages from unsupported clients are visible only in WhatsApp. Setup
+   syncs new messages only and offers no history option, because Kapso
+   cannot tie history to a setup attempt (see **Onboarding history**). Say
+   that earlier chats aren't imported even if the business shares them in
+   the app. The setup API rejects a history request. Sending starts
+   disabled.
 2. Create a setup attempt bound to the workspace, initiating
-   admin, selected history mode, expiry and Kapso customer and setup-link IDs.
+   admin, history mode (always new-only in V1), expiry and Kapso customer and
+   setup-link IDs.
    Restrict the link to `allowed_connection_types: ["coexistence"]`. The
    account holder can complete Meta signup in the Business App even if a
    different person started setup in Retainer. Keep provider keys on the
@@ -48,7 +54,7 @@ and sends by agents or routines are outside this release.
    without identifying its owner.
 
 Settings show the verified number, connection state, independent replies
-toggle and history progress. A failed or expired signup offers a fresh link.
+toggle and live-sync issues. A failed or expired signup offers a fresh link.
 A lost provider binding moves the connection to **Needs attention**, suspends
 imports and sends, and offers reverification. Keep the claim during recovery.
 
@@ -96,7 +102,7 @@ setup links out of application logs. [Kapso message lookup](https://docs.kapso.a
 | Group, media, delivery receipt or other unsupported content | Exclude from Conversation text. | Only a verified live one-to-one inbound customer message may advance the window. |
 
 **Live recovery.** Kapso can exhaust its delivery retries or pause a webhook.
-In both history modes, the registered extension schedule scans Kapso's
+For every connection, the registered extension schedule scans Kapso's
 Platform message list with the verified `phone_number_id` filter, and scan again when a webhook resumes.
 Verify each row's number ID and origin. For live messages, require a provider
 message time within this generation's active interval. Start each scan at
@@ -120,6 +126,17 @@ scope whose isolation Kapso confirms. A number-scoped list, an old
 that association. If Kapso cannot supply it, show **History unavailable**
 and keep live sync running. An uncertain start must be reconciled with
 Kapso before asking the business to onboard again.
+
+**Status (2026-12-02, [#279](https://github.com/Tamloot-cc/Retainer/issues/279)).**
+Kapso confirmed in writing that it cannot supply this evidence. It records
+Meta's history request ID and the share, decline (`2593109`) and progress
+signals per phone connection, not per setup attempt, and exposes none of
+them through its API or webhooks. After a number is deleted and
+reconnected, Meta can resend overlapping history, and Kapso cannot tell it
+apart from the earlier attempt. Retainer therefore offers no history
+option, rejects `history: true` at setup and drops every `history_sync`
+row. The rules in this section and the next are outside V1 and apply only
+if a provider later supplies attempt-scoped evidence.
 [Kapso signup and sync](https://docs.kapso.ai/docs/how-to/whatsapp/connect-whatsapp) · [Meta history synchronization](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users#synchronizing-whatsapp-business-app-data)
 
 Show the count of distinct eligible history messages imported for this
@@ -292,7 +309,7 @@ Those rows contain no raw numbers, signup URLs, or credentials.
 
 Reconnect requires fresh provider verification. A verified same-number
 reconnect in the same workspace reuses message and Conversation identities,
-starts a fresh live-sync interval and requires a new history choice. Other
+starts a fresh live-sync interval and imports no onboarding history. Other
 workspaces receive neither earlier evidence nor window or consent state.
 
 ## Publication
@@ -316,28 +333,26 @@ the hosted path and real-provider acceptance are verified.
 ## Verification and release acceptance
 
 - **Unit tests** cover inbound and outbound counterparty selection, normalized
-  phone matching, history consent, unsupported content and the exact 24-hour
+  phone matching, history exclusion, unsupported content and the exact 24-hour
   boundary. Reordered callbacks cannot move a window backward or extend it
   from an outbound message. A future timestamp cannot open the window. Cover
   unknown and conflicting origin, a call, qualifying inbound media,
   whitespace-only text, 4,096 characters and 4,097 characters.
-- **Postgres integration tests** race two number claims, overlapping history
-  and live writes, send acceptance and echo, and disconnect against queued
+- **Postgres integration tests** race two number claims, overlapping live
+  and recovery writes, send acceptance and echo, and disconnect against queued
   dispatch and import. Assert one claim, one visible message and isolation
   across workspaces. Exercise stale setup callbacks, duplicate submit,
-  uncertain outcomes, deletion and number reassignment. Interrupt a history
-  page before its cursor advances and replay it. Deliver late history after an
-  empty scan in both history modes. Delay provider cleanup across same- and
+  uncertain outcomes, deletion and number reassignment. Reject a setup that
+  requests history, and exclude a `history_sync` row on every path, including
+  one dated inside the live interval. Delay provider cleanup across same- and
   cross-workspace reconnect attempts, then replay the old callback and job.
   After a number moves from Alice to Bob, first deliver a message sent
   before the move. Assert it never appears under Bob, including through
   direct content pagination. Race reassignment with import and verify Bob
   inherits neither Alice's opt-in nor her reply window. Let provider retries
-  expire with history disabled, then interrupt and resume a live scan while
-  webhooks continue. Assert each eligible live message appears once and history
-  stays excluded. Reconnect with sharing declined after an earlier approved
-  import and verify no previously unseen history is admitted from the old sync.
-- **Web tests** cover settings, new-only versus history consent, recovery
+  expire, then interrupt and resume a live scan while webhooks continue.
+  Assert each eligible live message appears once and history stays excluded.
+- **Web tests** cover settings, new-only setup without a history option, recovery
   actions, manual handoff and draft retention. Attempt direct sends with a
   revoked role, disabled replies, ambiguous recipient, opt-out and expired or
   unknown window. Each must fail before provider dispatch. Reply to a
@@ -350,14 +365,13 @@ the hosted path and real-provider acceptance are verified.
   newer inbound and verify the failed attempt and open composer independently.
 - **Provider acceptance** uses a real Business App number and a separate
   customer phone. Verify continued use of the app, capture of inbound text
-  and a staff reply from the app, optional history and one Retainer reply
+  and a staff reply from the app, and one Retainer reply
   received in the same chat and shown once in Activity. Verify unbuffered
   signed deliveries and number-scoped lookup for both directions, including
   Business App echoes. Record redacted field-level evidence for a live
-  inbound, app echo, history row and asynchronous failure across webhook,
-  lookup and list responses. Verify the scope of history consent on reconnect
-  before enabling history. Withhold one live callback and recover the message
-  by listing in new-only mode. Replay a committed delivery and verify Kapso
+  inbound, app echo and asynchronous failure across webhook, lookup and list
+  responses. If Kapso delivers a history row, verify it produces no CRM
+  content. Withhold one live callback and recover the message by listing. Replay a committed delivery and verify Kapso
   records both original and duplicate as HTTP 200 successes within 10 seconds.
   Inject an unexpected batch and verify rejection. Demonstrate correlation
   after a lost send response before enabling automatic reconciliation for that case.

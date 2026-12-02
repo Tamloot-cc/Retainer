@@ -338,7 +338,9 @@ it('verifies a dedicated setup and atomically claims a canonical number across w
     }),
   );
   expect((await a.request('/v1/whatsapp/setup', { history: false })).status).toBe(200);
-  expect((await b.request('/v1/whatsapp/setup', { history: true })).status).toBe(200);
+  // Kapso cannot tie onboarding history to a setup attempt (#279).
+  expect((await b.request('/v1/whatsapp/setup', { history: true })).status).toBe(400);
+  expect((await b.request('/v1/whatsapp/setup', { history: false })).status).toBe(200);
   expect((await a.request('/v1/whatsapp/verify', {})).status).toBe(200);
   expect((await b.request('/v1/whatsapp/verify', {})).status).toBe(200);
   const claims = await Promise.all([a.install(), b.install()]);

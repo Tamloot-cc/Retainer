@@ -61,8 +61,8 @@ class WebClient extends RetainerClient {
     return this.get<WhatsAppSettings>('/v1/whatsapp', {}, signal);
   }
 
-  whatsAppSetup(history: boolean) {
-    return this.send<{ url: string }>('POST', '/v1/whatsapp/setup', { history });
+  whatsAppSetup() {
+    return this.send<{ url: string }>('POST', '/v1/whatsapp/setup', { history: false });
   }
 
   whatsAppRecover() {
