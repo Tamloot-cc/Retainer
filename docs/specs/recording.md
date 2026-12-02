@@ -1174,8 +1174,8 @@ What the first pull request changed or added, against the text above.
     client's length. Some of its parsers keep every metadata tag they read,
     so it reads at most 64 MiB of any file except WebM and Ogg, which it
     knows by their first bytes and must read to the end. Past the limit it
-    keeps only a length a header gave (WAV, FLAC); a longer MP3, MP4 or
-    other file keeps the client's length. The cap's plausible bitrate floor stays, against a forged
+    keeps only a WAV's header length; a longer MP3, FLAC, MP4 or other
+    file keeps the client's length. The cap's plausible bitrate floor stays, against a forged
     header.
   - A workspace removed for good keeps its provider deletes: just before
     its delete, the removal copies every transcript still owed one (a

@@ -10,17 +10,18 @@ import { parseStream } from 'music-metadata';
  * behind leading tags, or by declared type), so the meter does not guess:
  * it reads at most this much of any file, except the two formats it knows
  * by their first bytes and must read to the end to measure, WebM (Matroska)
- * and Ogg. Past it, only a length a header gave (WAV, FLAC) is kept;
+ * and Ogg. Past it, only a WAV's header length is kept;
  * otherwise the sent length stays.
  */
 const READ_LIMIT = 64 * 1024 * 1024;
 /** Matroska's EBML header, and Ogg's capture pattern. */
 const FULL_READ = [Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('OggS', 'latin1')];
 /**
- * Formats whose length is in the header at the start, so a read cut at the
- * limit still knows it. Others (MP3 counts frames) would undercount.
+ * Formats whose length is always in the header at the start, so a read cut
+ * at the limit still knows it. Others would undercount: MP3 counts frames,
+ * and so does a FLAC whose encoder left STREAMINFO's sample count at 0.
  */
-const HEADER_LENGTH = new Set(['WAVE', 'FLAC']);
+const HEADER_LENGTH = new Set(['WAVE']);
 /** What the reader may hold before the join waits for it. */
 const BUFFER_BYTES = 4 * 1024 * 1024;
 

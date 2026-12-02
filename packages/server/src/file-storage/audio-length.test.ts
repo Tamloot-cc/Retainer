@@ -96,11 +96,15 @@ describe('measuring audio from its bytes (§5.2)', () => {
     const silence = new Uint8Array(1024 * 1024);
     for (let i = 0; i < 70; i++) await wav.write(silence);
     expect(await wav.end()).toBe(Math.round((data / 176_400) * 1000));
-    // An MP3 cut at the limit would undercount its frames.
-    const mp3 = fixture('vbr.mp3');
-    const cut = new AudioLength('audio/mpeg', [{ bytes: 70 * 1024 * 1024 }]);
-    await cut.write(mp3);
-    for (let i = 0; i < 70; i++) await cut.write(silence);
-    expect(await cut.end()).toBeNull();
+    // An MP3 or FLAC cut at the limit could undercount its frames.
+    for (const [file, type] of [
+      ['vbr.mp3', 'audio/mpeg'],
+      ['flac.flac', 'audio/flac'],
+    ] as const) {
+      const cut = new AudioLength(type, [{ bytes: 70 * 1024 * 1024 }]);
+      await cut.write(fixture(file));
+      for (let i = 0; i < 70; i++) await cut.write(silence);
+      expect(await cut.end()).toBeNull();
+    }
   });
 });
