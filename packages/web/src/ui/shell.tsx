@@ -1013,6 +1013,9 @@ function RecordButton({ recorder, collapsed }: { recorder: ShellRecorder; collap
       trigger={
         <SidebarIconButton
           icon={microphoneAnimation}
+          // The glyph is a mute toggle: played, it ends crossed out. Hold it on
+          // the plain microphone.
+          active={false}
           aria-label={collapsed ? 'Record' : undefined}
           aria-description={mark?.label}
           title={collapsed ? 'Record' : undefined}
@@ -1164,17 +1167,21 @@ function SidebarItemIcon({
 function SidebarIconButton({
   icon,
   size,
+  active,
   children,
   ...props
 }: {
   icon: Animation;
   size?: number;
+  /** Holds a toggle glyph in one state instead of playing it. */
+  active?: boolean;
   children: (icon: ReactNode) => ReactNode;
 } & Omit<ComponentProps<'button'>, 'children'>) {
   return (
     <SidebarItemIcon
       icon={icon}
       size={size}
+      active={active}
       render={(icon, events) => (
         <button {...events} {...props} type="button">
           {children(icon)}
