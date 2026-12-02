@@ -20,9 +20,12 @@ and sends by agents or routines are outside this release.
    them, and that imported conversations are retained on disconnect. Explain
    that Meta unlinks companion devices during onboarding, staff must relink
    supported devices, and existing broadcast lists become read-only. Some
-   messages from unsupported clients are visible only in WhatsApp. Select
-   **Sync new messages** by default. Record an explicit choice to import
-   eligible onboarding history. Sending starts disabled.
+   messages from unsupported clients are visible only in WhatsApp. Setup
+   syncs new messages only and offers no history option, because Kapso
+   cannot tie history to a setup attempt (see **Onboarding history**). Say
+   that earlier chats aren't imported even if the business shares them in
+   the app. The setup API rejects a history request. Sending starts
+   disabled.
 2. Create a setup attempt bound to the workspace, initiating
    admin, selected history mode, expiry and Kapso customer and setup-link IDs.
    Restrict the link to `allowed_connection_types: ["coexistence"]`. The
@@ -48,7 +51,7 @@ and sends by agents or routines are outside this release.
    without identifying its owner.
 
 Settings show the verified number, connection state, independent replies
-toggle and history progress. A failed or expired signup offers a fresh link.
+toggle and live-sync issues. A failed or expired signup offers a fresh link.
 A lost provider binding moves the connection to **Needs attention**, suspends
 imports and sends, and offers reverification. Keep the claim during recovery.
 
@@ -120,6 +123,17 @@ scope whose isolation Kapso confirms. A number-scoped list, an old
 that association. If Kapso cannot supply it, show **History unavailable**
 and keep live sync running. An uncertain start must be reconciled with
 Kapso before asking the business to onboard again.
+
+**Status (2026-12-02, [#279](https://github.com/Tamloot-cc/Retainer/issues/279)).**
+Kapso confirmed in writing that it cannot supply this evidence. It records
+Meta's history request ID and the share, decline (`2593109`) and progress
+signals per phone connection, not per setup attempt, and exposes none of
+them through its API or webhooks. After a number is deleted and
+reconnected, Meta can resend overlapping history, and Kapso cannot tell it
+apart from the earlier attempt. Retainer therefore offers no history
+option, rejects `history: true` at setup and drops every `history_sync`
+row. The rules in this section and the next apply only if a provider later
+supplies attempt-scoped evidence.
 [Kapso signup and sync](https://docs.kapso.ai/docs/how-to/whatsapp/connect-whatsapp) · [Meta history synchronization](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users#synchronizing-whatsapp-business-app-data)
 
 Show the count of distinct eligible history messages imported for this
@@ -292,7 +306,7 @@ Those rows contain no raw numbers, signup URLs, or credentials.
 
 Reconnect requires fresh provider verification. A verified same-number
 reconnect in the same workspace reuses message and Conversation identities,
-starts a fresh live-sync interval and requires a new history choice. Other
+starts a fresh live-sync interval and imports no onboarding history. Other
 workspaces receive neither earlier evidence nor window or consent state.
 
 ## Publication
@@ -337,7 +351,7 @@ the hosted path and real-provider acceptance are verified.
   webhooks continue. Assert each eligible live message appears once and history
   stays excluded. Reconnect with sharing declined after an earlier approved
   import and verify no previously unseen history is admitted from the old sync.
-- **Web tests** cover settings, new-only versus history consent, recovery
+- **Web tests** cover settings, new-only setup without a history option, recovery
   actions, manual handoff and draft retention. Attempt direct sends with a
   revoked role, disabled replies, ambiguous recipient, opt-out and expired or
   unknown window. Each must fail before provider dispatch. Reply to a

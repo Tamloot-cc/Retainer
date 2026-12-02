@@ -1,8 +1,8 @@
 import { WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Button, Loading, Muted, Notice, Radio, Row, Section, Stack } from '../../ui/index.js';
+import { Button, Loading, Muted, Notice, Row, Section, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { ExtensionIcon } from './branding.js';
 
@@ -18,7 +18,6 @@ const syncIssueText = {
 
 export function WhatsAppSettings({ review }: { review?: ReactNode }) {
   const { session } = useWorkspace();
-  const id = useId();
   const queryClient = useQueryClient();
   const queryKey = [session.workspace.id, 'whatsapp'];
   const admin = canMutate(session, 'admin') && session.person;
@@ -29,7 +28,6 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
     refetchInterval: 15_000,
     retry: false,
   });
-  const [history, setHistory] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -107,9 +105,6 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
             {labels[connection.state]} {connection.business}
           </p>
         ) : null}
-        {connection?.history === 'unavailable' && state === 'active' ? (
-          <Muted>History unavailable. New message sync is active.</Muted>
-        ) : null}
         {connection?.syncIssue ? <Notice>{syncIssueText[connection.syncIssue]}</Notice> : null}
         {settings.data.bindingError ? (
           <Notice error>
@@ -123,7 +118,7 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
             onSubmit={(event) => {
               event.preventDefault();
               void act(async () => {
-                const result = await api.whatsAppSetup(history);
+                const result = await api.whatsAppSetup();
                 navigation.assign(result.url);
               });
             }}
@@ -140,21 +135,10 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
                 Existing broadcast lists become read-only, and messages from some clients will only
                 appear in WhatsApp.
               </Muted>
-              <fieldset>
-                <legend>Message history</legend>
-                <Radio
-                  name={id}
-                  checked={!history}
-                  onChange={() => setHistory(false)}
-                  label="Sync new messages"
-                />
-                <Radio
-                  name={id}
-                  checked={history}
-                  onChange={() => setHistory(true)}
-                  label="Also import eligible onboarding history"
-                />
-              </fieldset>
+              <Muted>
+                Retainer syncs new messages from the time you connect. Earlier chat history isn't
+                imported, even if you choose to share it in the WhatsApp Business app.
+              </Muted>
               <Row>
                 <Button
                   type="submit"

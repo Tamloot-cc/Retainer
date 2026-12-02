@@ -60,7 +60,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('defaults onboarding to new messages and records the explicit history choice', async () => {
+it('starts a new-messages-only signup without offering history import', async () => {
   vi.spyOn(api, 'whatsApp').mockResolvedValue({
     available: true,
     registrationId: null,
@@ -72,12 +72,11 @@ it('defaults onboarding to new messages and records the explicit history choice'
     .mockResolvedValue({ url: 'https://app.kapso.ai/setup' });
   const go = vi.spyOn(navigation, 'assign').mockImplementation(() => {});
   const user = mount(<WhatsAppSettings />);
-  const newOnly = await screen.findByRole('radio', { name: 'Sync new messages' });
-  expect((newOnly as HTMLInputElement).checked).toBe(true);
+  expect(await screen.findByText(/Earlier chat history isn't imported/)).toBeTruthy();
   expect(screen.getByText(/Meta unlinks companion devices/)).toBeTruthy();
-  await user.click(screen.getByRole('radio', { name: 'Also import eligible onboarding history' }));
+  expect(screen.queryByRole('radio')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Continue to WhatsApp' }));
-  await waitFor(() => expect(setup).toHaveBeenCalledWith(true));
+  await waitFor(() => expect(setup).toHaveBeenCalledWith());
   expect(go).toHaveBeenCalledWith('https://app.kapso.ai/setup');
 });
 

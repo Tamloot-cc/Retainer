@@ -141,13 +141,11 @@ describe('extension pages and human approval', () => {
     });
     const plan = vi.spyOn(api, 'previewExtension').mockResolvedValue(preview);
     mount(<ExtensionInstallPage />, true, true);
-    expect(
-      (await screen.findByRole<HTMLInputElement>('radio', { name: 'Sync new messages' })).checked,
-    ).toBe(true);
+    expect(await screen.findByText(/Earlier chat history isn't imported/)).toBeTruthy();
     expect(plan).not.toHaveBeenCalled();
     query.mockResolvedValue({ ...settings, connection: { ...connection, state: 'setup' } });
     await userEvent.click(screen.getByRole('button', { name: 'Continue to WhatsApp' }));
-    expect(signup).toHaveBeenCalledWith(false);
+    expect(signup).toHaveBeenCalledWith();
     expect(assign).toHaveBeenCalledWith('https://kapso.example');
     await userEvent.click(await screen.findByRole('button', { name: 'Check signup' }));
     expect(verify).toHaveBeenCalledOnce();
