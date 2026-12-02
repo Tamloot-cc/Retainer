@@ -1,4 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const sealed: string[] = [];
+vi.mock('../../api/client.js', () => ({
+  api: {
+    startRecording: async () => ({ recording: { id: 'live1' }, alsoRecording: [] }),
+    recordingPart: async () => ({}),
+    sealRecording: async (id: string) => {
+      sealed.push(id);
+      return {};
+    },
+  },
+}));
+
 import { captureLock, FakeLocks, holdLock } from './locks.js';
 import { MemoryStore, type Session } from './queue.js';
 import { captureLimit, Recorder } from './recorder.js';
@@ -82,5 +95,43 @@ describe('the recorder (§12)', () => {
       /size limit/,
     );
     expect(captureLimit({ elapsedMs: 1000, bytes: 1, chunks: 20 * 1999 }, limits)).toMatch(/parts/);
+  });
+
+  describe('a save that fails after Stop', () => {
+    class FakeMediaRecorder {
+      static isTypeSupported = () => true;
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        // The last second arrives after Stop, then the recorder stops.
+        this.ondataavailable?.({ data: new Blob(['last']) });
+        this.onstop?.();
+      }
+    }
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('keeps the recording on this device, unsealed, and says so', async () => {
+      vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+      vi.stubGlobal('navigator', {
+        mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) },
+      });
+      const store = new MemoryStore();
+      store.addChunk = async () => {
+        throw new Error('quota exceeded');
+      };
+      const r = new Recorder('w1', 'user:u1', limits, store, new FakeLocks());
+      await r.start({});
+      r.stop();
+      await vi.waitFor(() => expect(r.snapshot().phase).toBe('idle'));
+      await vi.waitFor(() => expect(r.sessions().map((s) => s.id)).toEqual(['live1']));
+      expect(sealed).toEqual([]);
+      expect(r.notice).toMatch(/Saving the audio on this device failed \(quota exceeded\)/);
+    });
   });
 });

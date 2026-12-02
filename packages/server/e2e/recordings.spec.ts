@@ -77,3 +77,37 @@ test('records the microphone, survives a closed tab, finishes, and plays from th
   await again.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(again.getByRole('button', { name: /Noa Happy to be here\./ })).toBeVisible();
 });
+
+test('finishes a recording saved on this device after Recording is turned off', async ({
+  page,
+  context,
+  retainer: r,
+}) => {
+  test.setTimeout(90_000);
+  await r.request(
+    '/recordings/settings',
+    { enabled: true, eventType: 'conversation' },
+    r.keys.user,
+    'PUT',
+  );
+  await signIn(page, r.url, r.keys.user);
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Record' });
+  await panel.getByRole('button', { name: 'Start recording' }).click();
+  await expect(panel.getByLabel('Recording time')).toBeVisible();
+  await page.waitForTimeout(3000);
+  const [{ id }] = (await r.request('/recordings', undefined, r.keys.user)).recordings;
+  await page.close();
+  await r.request('/recordings/settings', { enabled: false }, r.keys.user, 'PUT');
+
+  const again = await context.newPage();
+  await again.goto(`${r.url}/app/`);
+  await again.getByRole('button', { name: 'Record', exact: true }).click();
+  const back = again.getByRole('dialog', { name: 'Record' });
+  await expect(back.getByText('Recording is turned off in this workspace.')).toBeVisible();
+  await expect(back.getByText('Not sent yet')).toBeVisible();
+  await back.getByRole('button', { name: 'Finish', exact: true }).click();
+  await expect
+    .poll(async () => (await r.request(`/recordings/${id}`, undefined, r.keys.user)).status)
+    .toBe('sealed');
+});

@@ -50,19 +50,19 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
   const config = useRecordingConfig(workspace, allowed);
   const usable = allowed && !!config.data?.available && !!config.data.enabled;
   const [open, setOpen] = useState(false);
-  // Turning Recording off blocks new starts; a recording under way keeps its Stop.
-  const running = existingRecorder(workspace, owner);
-  const recorder =
-    usable && config.data
+  // Turning Recording off blocks new starts. A recording under way keeps its
+  // Stop, and recordings saved on this device are still sent and finished.
+  const kept =
+    allowed && config.data?.available
       ? recorderFor(workspace, owner, config.data.limits)
-      : running?.live()
-        ? running
-        : undefined;
-  const live = useSyncExternalStore(
-    recorder?.subscribe ?? running?.subscribe ?? noSubscribe,
-    recorder?.snapshot ?? running?.snapshot ?? idle,
-  );
-  useEffect(() => recorder?.run(), [recorder]);
+      : existingRecorder(workspace, owner);
+  const live = useSyncExternalStore(kept?.subscribe ?? noSubscribe, kept?.snapshot ?? idle);
+  const waiting = useSyncExternalStore(kept?.subscribe ?? noSubscribe, kept?.sessions ?? none);
+  useEffect(() => kept?.run(), [kept]);
+  const recorder =
+    usable || live.phase === 'recording' || live.phase === 'stopping' || waiting.length
+      ? kept
+      : undefined;
   const admin = session.scopes.includes('admin');
   // The mark follows the member's own work, whatever page the list shows.
   const mine = useQuery({
@@ -113,6 +113,8 @@ const noSubscribe = () => () => {};
 /** One object, so the snapshot stays equal between renders. */
 const IDLE = { phase: 'idle' } as const;
 const idle = () => IDLE;
+const NONE: never[] = [];
+const none = () => NONE;
 
 function RecorderPanel({
   recorder,

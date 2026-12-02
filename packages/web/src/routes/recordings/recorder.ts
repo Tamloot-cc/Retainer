@@ -216,9 +216,13 @@ export class Recorder {
       let savedMs = 0;
       // Each second is saved in its own short step, never behind a send.
       const pending = new Set<Promise<void>>();
+      // A save that fails, even after Stop, keeps the recording on this
+      // device unsealed: the member is told, and chooses Finish or Discard.
+      let saveFailed = false;
       const fail = (e: unknown) => {
-        if (this.state.phase !== 'recording') return;
-        this.notice = `Saving the audio on this device failed (${(e as Error).message ?? e}). The first ${clock(savedMs)} was saved.`;
+        if (saveFailed) return;
+        saveFailed = true;
+        this.notice = `Saving the audio on this device failed (${(e as Error).message ?? e}). The first ${clock(savedMs)} was saved; finish or discard it below.`;
         this.stop();
       };
       recorder.ondataavailable = (event) => {
@@ -242,7 +246,9 @@ export class Recorder {
       };
       recorder.onstop = () => {
         const durationMs = Math.min(Date.now() - startedAt, this.limits.durationMs);
-        void Promise.allSettled([...pending]).then(() => this.finishLive(id, durationMs));
+        void Promise.allSettled([...pending]).then(() =>
+          this.finishLive(id, durationMs, { seal: !saveFailed }),
+        );
       };
       recorder.onerror = () => fail(new Error('the browser stopped recording'));
       this.recorder = recorder;
@@ -267,7 +273,7 @@ export class Recorder {
   }
 
   /** Runs once capture ends, however it ends: frees the microphone, then seals. */
-  private async finishLive(id: string, durationMs: number) {
+  private async finishLive(id: string, durationMs: number, { seal }: { seal: boolean }) {
     this.release();
     try {
       await this.queue.update(id, { durationMs, state: 'stopped' });
@@ -278,6 +284,7 @@ export class Recorder {
       this.releaseCapture = undefined;
       this.set({ phase: 'idle' });
     }
+    if (!seal) return this.refresh();
     try {
       await withLock(this.locks, sendLock(id), () => this.queue.finish(id));
     } catch (e) {
