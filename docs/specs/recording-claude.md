@@ -9,7 +9,9 @@ acceptance list (§16.1) come from it.
 A fresh review against the code followed (2026-12-02). It added the `failed`
 status (§4.1), how jobs and webhooks find a recording (§4.2), signed
 addresses (§5.6), the actor (§7), the limit on full text (§7) and what each
-kind of deletion erases (§11).
+kind of deletion erases (§11). Tamloot's two specs for leaving Hookdeck
+(§15) then replaced several assumptions about ElevenLabs and Recall with
+what Tamloot measured in production (§6.2, §14.2).
 
 If accepted, these documents change:
 
@@ -369,15 +371,32 @@ good for the speech route and nothing else.
   `cloud_storage_url` is deprecated. ElevenLabs takes MP4, AAC and
   WebM audio, up to 15 hours.
 - **Job.** The `transcribe` job starts the provider job in its asynchronous
-  mode. ElevenLabs then posts to a Retainer route when it is done. The route
-  is handled like Recall's (§14.2), with no gateway: checked, stored, matched
-  to its recording (§4.2), and used only as a signal to fetch the result by
-  its ID. The job also asks for
-  the result on its own every few minutes, so a delivery that is lost, or
-  too large for the hosted service's request limit, costs only time. On
-  success it stores the turns and the language, and asks the provider to
-  delete its copy. It tries three times, then the recording is `failed` with
-  `transcription_failed`, and its audio is kept (§4.1).
+  mode and keeps its ID. A start the provider rejects is tried three times.
+  Then the job waits for the result, as follows.
+- **The webhook is a hint.** Asynchronous mode needs a webhook registered
+  with ElevenLabs, and ElevenLabs switches off one that keeps failing, so
+  Retainer has a route that answers. It checks the signature
+  (`ElevenLabs-Signature`, a timestamp and an HMAC, at most 30 minutes old),
+  finds the recording (§4.2) and marks it due. It reads nothing else from
+  the delivery. A delivery for a long meeting is too large for the hosted
+  service to accept at all (about 2.4 MB an hour against a 6 MB limit), and
+  that is fine.
+- **The result is fetched by its ID.** The job asks every minute for the
+  first hour, then every 5 minutes. Until the result exists the provider
+  answers "not found", for a job still running and for one that failed
+  alike, so only a deadline can end the wait: after 6 hours the recording
+  is `failed` with `transcription_failed`, its audio is kept (§4.1), and a
+  result that arrives later is dropped.
+- **Turns, not words.** The result's word-by-word data is about 2.4 MB an
+  hour, too much to pass back through a hosted function. The speech route
+  asks for a timed subtitle format as well and returns turns built from
+  that. The provider labels only the first line of a speaker's turn; a line
+  with no label keeps the previous speaker.
+- **Deleting the provider's copy.** When the turns are stored, Retainer asks
+  the provider to delete the transcript. That call does not cover the audio
+  the provider read. For a job that never returned, the delete is sent
+  again 24 hours later, because a job still running answers "not found" and
+  stores its transcript afterwards.
 - **Usage.** Each job records the workspace, the recording and the seconds
   of audio, in a table of its own: model usage counts tokens, which do not
   fit. The hosted service may cap hours a month per organization in
@@ -642,7 +661,9 @@ Recordings that stay private for good are not in this spec.
 - **Deleting the workspace** erases its audio and any parts. The cascade
   that queues a workspace's files for erasure is a trigger on `files`;
   audio and parts are not files, so both new tables get the same trigger.
-- **The provider's copy** is deleted when the transcript is stored (§6.2).
+- **The provider's copy** of the transcript is deleted when the turns are
+  stored. The provider's delete call does not cover the audio it read
+  (§6.2).
 
 ## 12. Web app
 
@@ -716,24 +737,32 @@ A failed upload at Recall sets the recording `failed` with
 
 Recall posts straight to a Retainer route, with no service in between.
 
-- **Checked.** Recall signs each delivery (the Standard Webhooks scheme).
-  Retainer checks the signature and the timestamp and answers 401 to
-  anything else.
-- **Stored before answering.** In one transaction Retainer records the
-  delivery's ID, finds the recording (§4.2) and marks it due, then answers
-  200. A delivery whose ID is
-  already recorded is answered 200 and does nothing. Any failure before the
-  commit answers 5xx, and Recall sends it again.
-- **A signal, not the data.** The job asks Recall for the upload's state and
-  acts on that, so a late, repeated or out-of-order delivery cannot move a
-  recording backwards.
+- **Checked.** Recall signs each delivery through Svix: an ID, a timestamp
+  and an HMAC over both and the body. Retainer checks the signature, refuses
+  a timestamp more than 5 minutes off, and answers 401 to anything else.
+  Nothing is stored and no body is logged. Two secrets are accepted while
+  one is being replaced.
+- **A signal, not the data.** In one transaction Retainer finds the
+  recording (§4.2) and marks it due, then answers 200. Any failure before
+  the commit answers 5xx, and Recall sends it again, for up to 24 hours.
+  The job asks Recall for the upload's state and acts on that.
+- **Safe to repeat.** A repeated, late or out-of-order delivery only marks
+  the row due again. What protects the recording is the guarded move
+  (§4.1), keyed by Recall's own ID for the recording: "complete" moves it
+  out of `open` once, and a late "failed" cannot touch a recording that has
+  already moved on. There is no table of delivery IDs; it would not stop a
+  different, stale delivery about the same recording.
 - **Missed deliveries.** A recording whose intake is `recall` and that is
   still `open` an hour after it started is checked against Recall by a
   periodic job, every 10 minutes until it is 8 hours old. After 24 hours
   §5.3 seals it, and with no audio at Recall it ends `discarded`.
 
-The job's retries and the periodic check do what a gateway's retries
-would do, and the delivery IDs do its deduplication.
+Tamloot puts Recall's deliveries on a queue with a dead-letter queue,
+because its handler does the work from the delivery itself. Here a delivery
+only marks a row due and the periodic check recovers a lost one, which is
+how Tamloot treats ElevenLabs' webhook. The recording row is the durable
+record, and a recording that cannot proceed is `failed`, where people see
+it.
 
 ### 14.3 Where it works
 
@@ -756,7 +785,12 @@ What carries over, from `tamloot-monorepo`:
   Chrome extension (`frontend/apps/extension/src/stenographer`) and the Mac
   wrapper around Recall's SDK (`macos/sidecar`), for the private clients;
 - the lessons in its transcription runbooks
-  (`backend/services/docs/transcription-failures.md`).
+  (`backend/services/docs/transcription-failures.md`);
+- its two specs for leaving Hookdeck
+  (`docs/superpowers/specs/hookdeck-to-aws/`): the transcription lifecycle,
+  with what ElevenLabs does measured in production, and the webhook
+  transport, with each provider's signature and retry rules. §6.2 and §14.2
+  follow them.
 
 **The Tamloot extension** keeps importing Tamloot sessions until the private
 clients ship. Retiring it is a separate decision.
@@ -828,14 +862,14 @@ rest are for the build to settle:
    fails, the join gains that remux step. The same spike checks a second
    assumption: that the speech provider reads joined audio that was never
    remuxed.
-2. **The providers' interfaces.** From ElevenLabs' documentation: Scribe
-   reads audio from an address (`source_url`), its asynchronous mode answers
-   through a webhook, and `infer_speaker_names` exists (§6.2). Tamloot's
-   code uses neither parameter, so none of this is proven in production.
-   Fetching a result by its ID and deleting the provider's copy are taken
-   from Tamloot's code. So are the details of Recall in §14: its signing
-   scheme, its participant list and deleting its copy. All to confirm in
-   the build.
+2. **The providers' interfaces.** Tamloot has run these in production:
+   asynchronous jobs through a registered webhook, fetching a result by its
+   ID, deleting the transcript, and Recall's signed deliveries. Three things
+   are from ElevenLabs' documentation only: reading audio through
+   `source_url` (Tamloot sends the deprecated `cloud_storage_url`),
+   `infer_speaker_names`, and joined audio that was never remuxed (item 1).
+   One risk is open on Tamloot's side too: whether a run of deliveries too
+   large to accept makes ElevenLabs switch the webhook off.
 3. **Reaching outside providers on the hosted service.** The hosted `api`
    and worker functions have no route to the internet. Which function runs
    the `transcribe` job and the calls to Recall, and how it reaches the
