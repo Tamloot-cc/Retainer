@@ -452,7 +452,8 @@ describe('review fixes (§6.2, §10.1)', () => {
   });
 
   it('never charges less than the stored size allows, whatever length was sealed', () => {
-    expect(audioSeconds({ duration_ms: 1000, audio_bytes: 300 * 1024 * 1024 })).toBe(7865);
+    // An hour at 64 kbit/s sealed as one second: charged two hours until measured.
+    expect(audioSeconds({ duration_ms: 1000, audio_bytes: 28_800_000 })).toBe(7200);
     expect(audioSeconds({ duration_ms: 600_000, audio_bytes: 40_000 })).toBe(600);
   });
 
