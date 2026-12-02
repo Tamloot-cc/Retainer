@@ -399,6 +399,7 @@ What the SDK offers:
 | ----------------------------------------------- | ---------------------------------------------------------- | --------- |
 | `retainer.<object>.get`, `.query`, `.aggregate` | Reads records, with the API's own filters and aggregates   | No        |
 | `retainer.files.text(id)`                       | Reads the text of a file attached to a record, up to 1 MiB | No        |
+| `retainer.events.content(id, after?)`           | Reads an event's full text a page at a time, with a recorded meeting's speakers ([recording.md](recording.md) §8.1) | No        |
 | `retainer.<object>.create`, `.update`           | Writes a record                                            | Yes       |
 | `retainer.events.log`, `retainer.remember`      | Logs an event, stores a fact                               | Yes       |
 | `retainer.tools.<name>(input)`                  | Calls a tool an extension publishes (§8)                   | Yes       |

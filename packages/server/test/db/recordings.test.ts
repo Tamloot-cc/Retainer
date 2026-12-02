@@ -28,7 +28,7 @@ async function setup() {
       storage_id: 'local-v1',
       started_at: new Date(),
       ...values,
-    } as Record<string, never>)} returning id`;
+    } as unknown as Record<string, never>)} returning id`;
     return row?.id as string;
   };
   return { app, workspace, keys, insert };

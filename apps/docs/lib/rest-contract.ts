@@ -1039,6 +1039,204 @@ endpoint({
   access: 'read',
   response: { schema: ref('FileTransfer') },
 });
+const recordingId = '0198a2c4-7b3e-7c55-9d1a-2f6e8b4c1a07';
+const recordingNote =
+  'The owner and workspace admins see a recording before its event exists; afterwards, whoever can see the event.';
+endpoint({
+  tag: 'Recordings',
+  method: 'get',
+  path: '/v1/recordings/config',
+  operationId: 'get-recording-config',
+  summary: 'Read what this server supports for recordings',
+  access: 'read',
+  description:
+    'Limits, accepted formats and whether recordings are transcribed. Ask before offering to record.',
+  response: { schema: ref('RecordingConfig') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'get',
+  path: '/v1/recordings/settings',
+  operationId: 'get-recording-settings',
+  summary: "Read the workspace's recording settings",
+  access: 'read',
+  response: { schema: ref('RecordingSettings') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'put',
+  path: '/v1/recordings/settings',
+  operationId: 'update-recording-settings',
+  summary: 'Turn recording on or off',
+  access: 'admin',
+  description:
+    'Sets whether members may record, the event type recordings become, and how long audio is kept.',
+  request: { example: { enabled: true, eventType: 'conversation', keepAudioDays: 90 } },
+  response: { schema: ref('RecordingSettings') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings',
+  operationId: 'start-recording',
+  summary: 'Start a recording',
+  access: 'write',
+  description:
+    'Starting again with the same clientRecordingId returns the same recording (200). alsoRecording lists other recordings of the same meeting.',
+  request: {
+    example: {
+      clientRecordingId: 'web-2026-12-02-0001',
+      source: 'web',
+      mediaType: 'audio/webm',
+      startedAt: '2026-12-02T10:00:00Z',
+      title: 'Pilot review',
+    },
+  },
+  response: { status: 201, schema: ref('StartRecordingResult') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'get',
+  path: '/v1/recordings',
+  operationId: 'list-recordings',
+  summary: 'List recordings',
+  access: 'read',
+  description: 'Your own recordings, newest first; an admin may pass all=true for everyone’s.',
+  parameters: [
+    { in: 'query', name: 'all', schema: boolean },
+    { in: 'query', name: 'before', schema: timestamp },
+    { in: 'query', name: 'limit', schema: bound(1, 200, 50) },
+  ],
+  response: { schema: ref('RecordingPage') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'get',
+  path: '/v1/recordings/{id}',
+  operationId: 'get-recording',
+  summary: 'Read a recording',
+  access: 'read',
+  description: recordingNote,
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings/{id}/parts',
+  operationId: 'recording-part',
+  summary: 'Get an upload address for one part',
+  access: 'write',
+  description:
+    'PUT the part’s bytes to the address. Asking again with the same index and hash is a retry; a different hash is 409 part_conflict.',
+  request: { example: { index: 0, bytes: 1048576, sha256: 'a'.repeat(64) } },
+  response: { schema: ref('RecordingPartTransfer') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings/{id}/seal',
+  operationId: 'seal-recording',
+  summary: 'Seal a recording',
+  access: 'write',
+  description: 'Fixes the full list of parts and the duration. The server then joins the parts.',
+  request: {
+    example: { parts: [{ index: 0, bytes: 1048576, sha256: 'a'.repeat(64) }], durationMs: 60000 },
+  },
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings/{id}/finish',
+  operationId: 'finish-recording',
+  summary: 'Finish a live recording with what arrived',
+  access: 'write',
+  description: 'Not for an uploaded file: a cut file does not play.',
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'delete',
+  path: '/v1/recordings/{id}',
+  operationId: 'discard-recording',
+  summary: 'Discard a recording',
+  access: 'write',
+  description: 'Before its event exists. Erases everything the recording has.',
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings/{id}/retry',
+  operationId: 'retry-recording',
+  summary: 'Try a failed step again',
+  access: 'write',
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings/{id}/log',
+  operationId: 'log-recording-without-text',
+  summary: 'Add a recording without text',
+  access: 'write',
+  description: 'After transcription failed: logs the event with the audio and no transcript.',
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'get',
+  path: '/v1/recordings/{id}/transcript',
+  operationId: 'get-recording-transcript',
+  summary: "Read a recording's transcript",
+  access: 'read',
+  description: 'The whole transcript in turns, a page at a time; pass nextAfter as after.',
+  parameters: [{ in: 'query', name: 'after', schema: integer }],
+  response: { schema: ref('RecordingTranscriptPage') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings/{id}/playback',
+  operationId: 'play-recording',
+  summary: 'Get an address to play the audio',
+  access: 'read',
+  description: 'The address serves byte ranges, so a player can seek.',
+  response: { schema: ref('RecordingPlayback') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings/{id}/transcribe',
+  operationId: 'transcribe-recording',
+  summary: 'Transcribe a recording logged without text',
+  access: 'write',
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'put',
+  path: '/v1/recordings/{id}/speakers',
+  operationId: 'name-recording-speakers',
+  summary: 'Name the speakers',
+  access: 'write',
+  description: 'Maps a label (speaker_0) to a person record or a plain name; null removes it.',
+  request: {
+    example: { speakers: { speaker_0: { recordId: recordingId }, speaker_1: { name: 'Dana' } } },
+  },
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'delete',
+  path: '/v1/recordings/{id}/audio',
+  operationId: 'erase-recording-audio',
+  summary: "Erase a recording's audio",
+  access: 'write',
+  description: 'Keeps the event and its transcript. Erased audio cannot be brought back.',
+  response: { schema: ref('Recording') },
+});
+
 export const contract: Document = {
   openapi: '3.2.0',
   info: {

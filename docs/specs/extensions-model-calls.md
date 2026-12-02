@@ -439,6 +439,27 @@ queues one child job with the same input and `invocation.agentResult`;
 `withAgentResult` routes it to the function's `onAgentResult`. Tools can't
 hand tasks to the agent.
 
+### 3.8 The speech route
+
+Added with recordings ([recording.md](recording.md) §6.2). The proxy also
+serves `/speech/start`, `/speech/result` and `/speech/delete` under its base
+URL, in the same process self-hosted and in the hosted `model` function,
+before the catch-all that forwards to the model provider. The route holds
+the speech key (`RETAINER_SPEECH_API_KEY`) and calls ElevenLabs; it answers
+only a **speech token**: its own audience (`retainer:speech`), type and
+`rt_speech_` prefix, signed with the run key for five minutes and bound to
+one workspace, recording and transcription attempt. The API and the model
+proxy refuse it, and it refuses theirs.
+
+The `transcribe` job in the storage worker mints a token per call and calls
+the route over HTTP (`RETAINER_SPEECH_ORIGIN`, or the API origin plus this
+proxy's path), so the worker never holds the speech key and never imports
+the proxy: `extension-runtime/speech.ts` is the contract between them. The
+route returns turns, not the provider's words, so a long meeting's result
+fits through a hosted function. Usage is the `transcription_attempts` row,
+with the seconds of audio sent, not `ai_usage`; an organization's monthly
+hours (`organizations.limits.transcriptionHoursPerMonth`) cap it.
+
 ## 4. Draft runs (replaced)
 
 Draft runs were dropped for installation in two steps

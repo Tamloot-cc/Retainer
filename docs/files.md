@@ -89,6 +89,31 @@ The conditional-write and checksum contracts follow AWS's
 and [HeadObject API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html).
 Local tests verify the signed request policy; they are not a live S3 test.
 
+## Recordings: joins, long addresses and byte ranges
+
+Recording audio uses the same storage, not the `files` table
+([recording spec](specs/recording.md) §5). Three operations exist for it:
+
+- **`join(parts, target)`** concatenates stored parts into one new object and
+  returns its size and SHA-256. It first checks that every part is stored with
+  its size and hash and reports the indexes that are not, so a part that has
+  not arrived yet is waited for. The local byte service appends the parts on a
+  control request whose body is bound to its signed ticket; the S3 adapter
+  streams them into one multipart upload (buffered to at least 5 MiB a part),
+  checks each part's hash, and completes it with `If-None-Match: *` so a join
+  never overwrites. No transcoding: the parts are slices of one audio file.
+- **Long-lived addresses.** A part's upload address and a playback or
+  provider address last an hour, against the 60 seconds of a file download,
+  because a part may wait on a slow connection and a speech provider reads
+  the audio later.
+- **Byte ranges.** A playback address answers `Range` requests (206) and is
+  served inline with the recording's media type, so a player can seek. The
+  local byte service allows the `range` header across origins.
+
+Parts are erased once the join succeeds, and the joined audio when its event
+is deleted, when Keep audio is due, or when a person erases it, all through
+the deletion obligations below.
+
 ## Retention and deletion
 
 Unattached pending/ready objects expire after 24 hours. Collection holds file row

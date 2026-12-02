@@ -606,6 +606,28 @@ complete only when every requested schedule has fresh coverage of the range.
 The [Calendars design](docs/specs/calendars.md) describes provider reconciliation
 and the REST and MCP contracts.
 
+#### Recordings
+
+A recorded meeting becomes an ordinary event
+([recording spec](docs/specs/recording.md) §4, §7). A client uploads the
+audio as numbered parts straight to file storage (`recording_parts`), seals
+the list, and the storage worker joins them into one object by
+concatenation. `recordings` is the row and its own queue entry: its status
+(`open`, `sealed`, `joined`, `failed`, `done`, `discarded`) says which job
+is due, a lease and a fence keep two workers off it, and every move is a
+guarded update that §4.1 of the spec allows. `transcription_attempts`
+records every request to the speech provider before it is sent (6.2).
+`recording_settings` holds a workspace's switch, the event type recordings
+become and how long audio is kept.
+
+Once the audio is stored and the transcript is ready (or transcription is
+off or failed), a job logs the event once, through `logEvent` with channel
+`recording` and the recording's ID, under the owner's actor, and stores
+the transcript as its full text, one line per turn. The event's details
+carry `recording` (its length, transcript state and whether audio is
+kept). The turns stay on the row; the speaker map labels them, and the
+provider's guessed names are stored and never read.
+
 ### 1.4 Views and dashboards
 
 A view is a saved way of looking at one object's records: a table (optionally
@@ -793,6 +815,13 @@ locks it `FOR KEY SHARE` before locking any record, and deletion locks it
 with the rest) or sees the source deleted and fails.
 Restoring a source is not in v1; when added, it must revalidate its derived
 claims before exposing them.
+Deleting an event that a recording became erases the recording's audio in
+the same transaction (a trigger on `records.deleted_at`, so every path,
+including an event type's deletion, is covered); the transcript is hidden
+like any event body. Discarding a recording, erasing its audio, the
+workspace's Keep audio setting and the workspace's deletion queue its
+objects for erasure through `file_deletions`
+([recording spec](docs/specs/recording.md) §11).
 
 Deleting never hard-deletes in v1. A deleted record keeps its rows: it is
 hidden, and keeps its uniqueness claims (1.2). An event's identity is
@@ -949,8 +978,10 @@ executor, a continuous loop that claims due extension jobs and runs them in
 the sandbox (4.5); the routine executor, every second (4.7); change dispatch
 and retention, every second, which turns the change feed
 ([extensions spec](docs/specs/extensions.md) §9.4) into extension and
-routine work and prunes it; and file storage maintenance, every minute, when
-file storage is configured ([docs/files.md](docs/files.md)).
+routine work and prunes it; file storage maintenance, every minute, when
+file storage is configured ([docs/files.md](docs/files.md)); and recording
+maintenance, every 5 seconds, which joins, transcribes, logs and erases
+recordings ([recording spec](docs/specs/recording.md) §4.2).
 Postgres is the only dependency, with the standard `pg_trgm`, `btree_gin`
 and `unaccent` extensions for search (5.1); the job queue runs on Postgres
 too. The core calls no language model. A model API key
@@ -1510,6 +1541,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `PUT /v1/workspace/time-zone`                     | Set the workspace's IANA time zone, used by routine time triggers (`admin`)                                                             |
 | `GET /v1/events/:id/content`                      | The full text behind an event (an email's body, a transcript), or its whole thread (1.3)                                                |
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
+| `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |
 | `/v1/extensions/*`                                | Install, approve, configure, connect, keys, runs and source imports; `runtime/*` serves runs and the model proxy                        |
 | `/v1/routines/*`                                  | Build, validate, preview, approve, test, pause and run routines; `runtime/*` serves routine runs (routines spec)                        |
 
@@ -2190,9 +2222,10 @@ per-record conflicts.
 ## 10. Scope
 
 Not planned: embeddings and semantic search, and any language model in
-Retainer's core (server-side extraction, generated summaries). Extensions and
-routines (including a routine's dry run) may call a model through the
-model proxy (docs/specs/routines.md §4.5), and a workspace agent that
+Retainer's core (server-side extraction, generated summaries). Extensions,
+routines (including a routine's dry run) and the transcription of
+recordings may call a model through the model proxy
+(docs/specs/routines.md §4.5, docs/specs/recording.md §6), and a workspace agent that
 extensions hand tasks to is planned (docs/specs/extensions-model-calls.md §11).
 Search is Postgres full-text only. A BM25 backend may come later as an
 option (5.1).

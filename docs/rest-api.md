@@ -200,11 +200,28 @@ The [generated API reference](api/index.mdx) has request and response schemas an
 | `POST /v1/assertions/:id/accept` · `/reject`        | `write`, user    | Decide a pending value                                               |
 | `POST /v1/review/merges/:id/merge`                   | `write`, user    | Accept a merge suggestion and choose the surviving record            |
 | `POST /v1/review/merges/:id/dismiss`                 | `write`, user    | Dismiss a merge suggestion                                           |
+| `GET /v1/recordings/config` · `/settings`         | `read`           | What the server supports for recordings; the workspace's settings   |
+| `PUT /v1/recordings/settings`                       | `admin`          | Turn recording on or off; its event type and Keep audio              |
+| `POST` · `GET /v1/recordings`                       | `write` · `read` | Start a recording, or list your own (`?all=true` for an admin)       |
+| `POST /v1/recordings/:id/parts` · `/seal`           | `write`          | An upload address for one part; fix the parts and the duration       |
+| `POST /v1/recordings/:id/finish` · `/retry` · `/log` | `write`         | Finish now, Try again, Add without text                              |
+| `DELETE /v1/recordings/:id` · `/audio`              | `write`          | Discard before the event exists; erase only the audio after          |
+| `GET /v1/recordings/:id` · `/transcript`            | `read`           | One recording; its whole transcript in turns, paged                  |
+| `POST /v1/recordings/:id/playback` · `/transcribe`  | `read` · `write` | An address to play the audio; transcribe one logged without text     |
+| `PUT /v1/recordings/:id/speakers`                   | `write`          | Name the speakers                                                    |
 
 "user" means the key's actor must be a `user`; agents get 403 even with the
 scope. Request and response shapes are exported as TypeScript types from
 `@retainer/shared`, and [ARCHITECTURE.md section 6](../ARCHITECTURE.md#6-interfaces)
 shows annotated examples.
+
+Recordings ([recording spec](specs/recording.md)) upload audio as parts
+straight to file storage: start, ask for each part's address and `PUT` its
+bytes there, then seal with the full list. The server joins the parts,
+writes out the text when a speech key is set, and logs one event; the
+event's details then carry `recording`, and its full text is the
+transcript. The routes need file storage (`503 recording_unavailable`
+without it) and Recording turned on in the workspace.
 
 `POST /v1/search` takes `{ "query": "Dana", "limit": 10 }` and returns
 separately ranked `records`, `facts` and `events`. `limit` applies to each category
