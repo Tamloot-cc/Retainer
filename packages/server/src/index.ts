@@ -192,6 +192,31 @@ if (
   }
 }
 
+if (extensions.recordingMaintenance) {
+  const maintenance = extensions.recordingMaintenance;
+  let running = Promise.resolve(),
+    busy = false;
+  const tick = () => {
+    if (busy) return;
+    busy = true;
+    running = maintenance
+      .tick()
+      .then(() => {})
+      .catch(() => log.error('Recording maintenance failed.'))
+      .finally(() => {
+        busy = false;
+      });
+  };
+  // Every few seconds: a person waits for a recording to join and log.
+  const timer = setInterval(tick, 5000);
+  tick();
+  stops.push(async () => {
+    clearInterval(timer);
+    maintenance.stop();
+    await running;
+  });
+}
+
 if (extensions.fileMaintenance) {
   let running = Promise.resolve(),
     busy = false;

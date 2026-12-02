@@ -1,0 +1,300 @@
+import { randomBytes } from 'node:crypto';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
+import type { FileStorage, JoinPart } from '../file-storage/contract.js';
+import { log as serverLog } from '../log.js';
+import { eraseAudioOf, erasePartsOf, queueObjectErasure } from '../recordings/erasure.js';
+import { logRecording } from '../recordings/log.js';
+import { move } from '../recordings/moves.js';
+import { discardRow, SILENT_HOURS, sealByServer } from '../recordings/service.js';
+import type { RecordingRow } from '../recordings/types.js';
+
+/**
+ * The recording jobs (docs/specs/recording.md §4.2, §5.2, §5.3, §7, §11).
+ * A recording row is its own queue entry: its status says which job is
+ * due, `due_at` when, and a fenced lease keeps two workers off it. Workers
+ * find due workspaces through `retainer_recordings_due`, as the executor
+ * role, and do the work as the runtime role inside the workspace. No
+ * transaction is held while storage or a provider is called.
+ */
+
+/** How long a worker holds a recording; a crashed worker's lease runs out. */
+const LEASE_SECONDS = 600;
+/** A listed part that has not arrived is waited for this long (§5.2). */
+const MISSING_PART_WAIT_MS = 10 * 60 * 1000;
+/** A join that keeps failing for this long fails for good (`join_failed`). */
+const JOIN_GIVE_UP_MS = 60 * 60 * 1000;
+
+/** The transcription step (§6), when this server transcribes. */
+export interface RecordingTranscriber {
+  /** Moves a recording's transcription on by one step; returns when it is next due. */
+  step(workspaceId: string, row: RecordingRow): Promise<void>;
+  /** Deletes the provider's copies of transcripts that are due (§6.2). */
+  deleteDue(workspaceId: string, signal: AbortSignal): Promise<{ deleted: number; failed: number }>;
+}
+
+export type RecordingPass = {
+  sealed: number;
+  joined: number;
+  logged: number;
+  failed: number;
+  discarded: number;
+  erased: number;
+  errors: number;
+};
+
+export class RecordingMaintenance {
+  private stopped = false;
+  private readonly shutdown = new AbortController();
+  constructor(
+    private readonly sql: Sql,
+    private readonly discovery: Sql,
+    private readonly storage: FileStorage,
+    private readonly options: {
+      transcriber?: RecordingTranscriber | undefined;
+      log?: Pick<typeof serverLog, 'error'>;
+    } = {},
+  ) {}
+
+  stop() {
+    this.stopped = true;
+    this.shutdown.abort();
+  }
+
+  async tick(options: { budgetMs?: number } = {}): Promise<RecordingPass> {
+    const deadline = Date.now() + (options.budgetMs ?? 240_000);
+    const pass: RecordingPass = {
+      sealed: 0,
+      joined: 0,
+      logged: 0,
+      failed: 0,
+      discarded: 0,
+      erased: 0,
+      errors: 0,
+    };
+    const due = await this.discovery<{ workspace_id: string }[]>`
+      select workspace_id from retainer_recordings_due(100)`;
+    for (const { workspace_id: workspace } of due) {
+      if (this.stopped || Date.now() >= deadline) break;
+      try {
+        pass.erased += await this.retention(workspace);
+        if (this.options.transcriber)
+          await this.options.transcriber.deleteDue(workspace, this.shutdown.signal);
+        for (let count = 0; count < 50; count++) {
+          if (this.stopped || Date.now() >= deadline) break;
+          const row = await this.claim(workspace);
+          if (!row) break;
+          try {
+            await this.step(workspace, row, pass);
+          } catch (error) {
+            pass.errors++;
+            (this.options.log ?? serverLog).error(
+              `Recording ${row.id} step failed: ${(error as Error).message}`,
+            );
+            await this.release(workspace, row, 60);
+          }
+        }
+      } catch (error) {
+        pass.errors++;
+        (this.options.log ?? serverLog).error(
+          `Recording maintenance for workspace ${workspace} failed: ${(error as Error).message}`,
+        );
+      }
+    }
+    return pass;
+  }
+
+  /** Claims one due recording with a fresh lease. */
+  private claim(workspace: string): Promise<RecordingRow | null> {
+    return inWorkspace(this.sql, workspace, async (tx) => {
+      const [row] = await tx<RecordingRow[]>`
+        update recordings set lease_until=clock_timestamp()+${LEASE_SECONDS}*interval '1 second',fence=fence+1
+        where id=(select id from recordings
+          where (status in ('open','sealed','joined') or (status='done' and transcript='pending'))
+            and due_at<=clock_timestamp() and (lease_until is null or lease_until<=clock_timestamp())
+          order by due_at,id limit 1 for update skip locked)
+        returning *`;
+      return row ?? null;
+    });
+  }
+
+  /** Lets the recording go; it is next due in `seconds`. Only the lease holder can. */
+  private release(workspace: string, row: RecordingRow, seconds: number) {
+    return inWorkspace(this.sql, workspace, async (tx) => {
+      await tx`update recordings set lease_until=null,
+          due_at=clock_timestamp()+${seconds}*interval '1 second'
+        where id=${row.id} and fence=${row.fence}`;
+    });
+  }
+
+  /** The row again, locked, if this worker still holds it. */
+  private async held(tx: Tx, row: RecordingRow): Promise<RecordingRow | null> {
+    const [fresh] = await tx<
+      RecordingRow[]
+    >`select * from recordings where id=${row.id} for update`;
+    return fresh && String(fresh.fence) === String(row.fence) ? fresh : null;
+  }
+
+  private async step(workspace: string, row: RecordingRow, pass: RecordingPass) {
+    if (row.status === 'open') return this.silent(workspace, row, pass);
+    if (row.status === 'sealed') return this.join(workspace, row, pass);
+    if (row.status === 'joined' && row.transcript === 'pending') {
+      if (this.options.transcriber) return this.options.transcriber.step(workspace, row);
+      // No speech key: recordings are stored and logged without text (§6.1).
+      await inWorkspace(this.sql, workspace, async (tx) => {
+        if (await this.held(tx, row))
+          await tx`update recordings set transcript='off',due_at=clock_timestamp(),lease_until=null where id=${row.id}`;
+      });
+      return;
+    }
+    if (row.status === 'joined') {
+      const outcome = await logRecording(this.sql, workspace, row.id, String(row.fence));
+      if (outcome === 'logged') pass.logged++;
+      else if (outcome !== 'moved') pass.failed++;
+      return;
+    }
+    if (row.status === 'done' && row.transcript === 'pending') {
+      if (this.options.transcriber) return this.options.transcriber.step(workspace, row);
+      await inWorkspace(this.sql, workspace, async (tx) => {
+        if (await this.held(tx, row))
+          await tx`update recordings set transcript='off',lease_until=null where id=${row.id}`;
+      });
+    }
+  }
+
+  /**
+   * A recording with no new part for 24 hours (§5.3): a live one is sealed
+   * by the server with what arrived; an uploaded file is discarded, since
+   * the start of a file may not play.
+   */
+  private async silent(workspace: string, row: RecordingRow, pass: RecordingPass) {
+    await inWorkspace(this.sql, workspace, async (tx) => {
+      const fresh = await this.held(tx, row);
+      if (!fresh || fresh.status !== 'open') return;
+      const [quiet] = await tx`select 1 from recordings where id=${row.id}
+        and activity_at<=clock_timestamp()-${SILENT_HOURS}*interval '1 hour'`;
+      if (!quiet) {
+        await tx`update recordings set lease_until=null,
+          due_at=activity_at+${SILENT_HOURS}*interval '1 hour' where id=${row.id}`;
+        return;
+      }
+      if (fresh.source === 'upload') {
+        await discardRow(tx, fresh);
+        pass.discarded++;
+      } else {
+        await sealByServer(tx, fresh);
+        await tx`update recordings set lease_until=null where id=${row.id}`;
+        pass.sealed++;
+      }
+    });
+  }
+
+  /**
+   * The join (§5.2): concatenates the listed parts into one audio object,
+   * checking each stored part's size and hash. A listed part that has not
+   * arrived is waited for; a seal by the server takes the unbroken run of
+   * stored parts from index 0.
+   */
+  private async join(workspace: string, row: RecordingRow, pass: RecordingPass) {
+    const parts = await inWorkspace(
+      this.sql,
+      workspace,
+      (tx) =>
+        tx<{ index: number; bytes: number; sha256: string; object_key: string }[]>`
+        select index,bytes,sha256,object_key from recording_parts
+        where recording_id=${row.id} order by index`,
+    );
+    type Part = { index: number; bytes: number; sha256: string; object_key: string };
+    const toJoin = (list: readonly Part[]): JoinPart[] =>
+      list.map((p) => ({ key: p.object_key, bytes: p.bytes, sha256: p.sha256 }));
+    let listed: Part[] =
+      row.part_count === null
+        ? parts.filter((p, i) => p.index === i)
+        : parts.filter((p) => p.index < (row.part_count as number));
+    const signal = AbortSignal.any([
+      this.shutdown.signal,
+      AbortSignal.timeout(LEASE_SECONDS * 900),
+    ]);
+    const target = randomBytes(32).toString('hex');
+    let result: Awaited<ReturnType<FileStorage['join']>>;
+    try {
+      if (row.part_count !== null && listed.length !== row.part_count)
+        throw new Error('a listed part has no row');
+      if (!listed.length) result = { ok: false, missing: [] };
+      else {
+        result = await this.storage.join(toJoin(listed), target, row.media_type, signal);
+        // A seal by the server keeps what played up to the first gap.
+        if (!result.ok && row.part_count === null) {
+          listed = listed.slice(0, Math.min(...result.missing));
+          result = listed.length
+            ? await this.storage.join(toJoin(listed), target, row.media_type, signal)
+            : { ok: false, missing: [] };
+        }
+      }
+    } catch (error) {
+      const old = Date.now() - (row.sealed_at?.getTime() ?? Date.now()) > JOIN_GIVE_UP_MS;
+      if (!old) {
+        await this.release(workspace, row, 60);
+        throw error;
+      }
+      await inWorkspace(this.sql, workspace, async (tx) => {
+        if (await this.held(tx, row))
+          await move(tx, row.id, 'sealed', 'failed', { error: 'join_failed' });
+      });
+      pass.failed++;
+      return;
+    }
+    await inWorkspace(this.sql, workspace, async (tx) => {
+      const fresh = await this.held(tx, row);
+      if (!result.ok) {
+        if (!fresh || fresh.status !== 'sealed') return;
+        if (row.part_count === null) {
+          // A seal by the server with no stored part: nothing to keep.
+          await discardRow(tx, fresh);
+          pass.discarded++;
+          return;
+        }
+        const waited = Date.now() - (fresh.sealed_at?.getTime() ?? 0);
+        if (waited < MISSING_PART_WAIT_MS) {
+          await tx`update recordings set lease_until=null,due_at=clock_timestamp()+interval '30 seconds' where id=${row.id}`;
+          return;
+        }
+        await move(tx, row.id, 'sealed', 'failed', { error: 'missing_parts' });
+        pass.failed++;
+        return;
+      }
+      if (!fresh || fresh.status !== 'sealed') {
+        // Discarded while joining: the new object belongs to nobody.
+        await queueObjectErasure(tx, workspace, row.storage_id, target);
+        return;
+      }
+      await tx`update recordings set part_count=${listed.length} where id=${row.id}`;
+      const moved = await move(tx, row.id, 'sealed', 'joined', {
+        audio_key: target,
+        audio_bytes: result.bytes,
+        audio_sha256: result.sha256,
+        transcript: 'pending',
+        due_at: new Date(),
+        lease_until: null,
+      });
+      if (!moved) throw new Error('joining a held sealed recording failed');
+      // Every part the recording was issued an address for, listed or not.
+      await erasePartsOf(tx, row.id);
+      pass.joined++;
+    });
+  }
+
+  /** Erases audio past the workspace's Keep audio setting (§11). */
+  private retention(workspace: string): Promise<number> {
+    return inWorkspace(this.sql, workspace, async (tx) => {
+      const due = await tx<{ id: string }[]>`
+        select r.id from recordings r join recording_settings s on s.workspace_id=r.workspace_id
+        where s.keep_audio_days is not null and r.audio_key is not null and r.status in ('done','failed')
+          and r.started_at+s.keep_audio_days*interval '1 day'<=clock_timestamp()
+        order by r.started_at limit 100 for update of r skip locked`;
+      let erased = 0;
+      for (const { id } of due) if (await eraseAudioOf(tx, id)) erased++;
+      return erased;
+    });
+  }
+}

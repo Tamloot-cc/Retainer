@@ -23,6 +23,7 @@ import {
   LambdaVerifier,
 } from '../worker/lambda-driver.js';
 import { LauncherDriver } from '../worker/launch-driver.js';
+import { RecordingMaintenance } from '../worker/recordings.js';
 import { RoutineExecutor, RoutineMaintenance } from '../worker/routines.js';
 
 import { LauncherVerifier } from '../worker/verifier-driver.js';
@@ -148,6 +149,11 @@ export async function extensionServices(
     const fileMaintenance =
       fileStorage && options.workerSql && discovery
         ? new FileMaintenance(options.workerSql, discovery, fileStorage)
+        : undefined;
+    // Recording jobs (recording spec §4.2) run where file maintenance does.
+    const recordingMaintenance =
+      fileStorage && options.workerSql && discovery
+        ? new RecordingMaintenance(options.workerSql, discovery, fileStorage)
         : undefined;
     const executableEntries: unknown = config.RETAINER_EXTENSION_EXECUTABLES
       ? JSON.parse(config.RETAINER_EXTENSION_EXECUTABLES)
@@ -342,6 +348,7 @@ export async function extensionServices(
       activation,
       fileStorage,
       fileMaintenance,
+      recordingMaintenance,
       changeMaintenance,
       routineExecutor,
       routinesAvailable,

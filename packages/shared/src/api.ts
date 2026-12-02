@@ -442,6 +442,18 @@ export type EventDetails = {
   participants: Participants;
   /** Records the event concerns, e.g. a meeting's company or project (1.3). */
   about: string[];
+  /**
+   * The recording this event was logged from (recording spec §7): play it
+   * and read its timed transcript with `/v1/recordings/:id`.
+   */
+  recording?: {
+    id: string;
+    durationMs: number | null;
+    transcript: 'pending' | 'ready' | 'failed' | 'off';
+    partial: boolean;
+    calendarEntry: string | null;
+    audio: boolean;
+  };
 };
 /**
  * How an event is attached to the record whose history lists it (7.1). An
