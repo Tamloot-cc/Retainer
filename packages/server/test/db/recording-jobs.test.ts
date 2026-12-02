@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FileStorage } from '../../src/file-storage/contract.js';
 import { transcriptBody } from '../../src/recordings/log.js';
@@ -341,7 +342,52 @@ describe('deleting and keeping audio (§11)', () => {
   });
 });
 
+describe('listing (§12)', () => {
+  it('lists only outstanding recordings when asked, however old', async () => {
+    const { keys } = await t.workspace();
+    const done = await t.record(keys.editor, chunks());
+    const pending = await t.record(keys.editor, chunks());
+    await worker.tick();
+    await db.owner`update recordings set transcript='pending' where id=${pending.id}`;
+    const open = await t.start(keys.editor);
+    const sealed = await t.record(keys.editor, chunks());
+    const failed = await t.record(keys.editor, chunks());
+    await db.owner`update recordings set status='failed',error='missing_parts' where id=${failed.id}`;
+    const all = await t.request('/v1/recordings', { key: keys.editor });
+    expect(all.body.recordings).toHaveLength(5);
+    const outstanding = await t.request('/v1/recordings?outstanding=true', { key: keys.editor });
+    const ids = outstanding.body.recordings.map((r: { id: string }) => r.id).sort();
+    expect(ids).toEqual([pending.id, sealed.id, failed.id].sort());
+    expect(ids).not.toContain(done.id);
+    expect(ids).not.toContain(open.body.recording.id);
+  });
+});
+
 describe('storage (§5.2)', () => {
+  it('measures the joined audio and keeps that length, not the one sent', async () => {
+    const { keys } = await t.workspace();
+    const audio = readFileSync(new URL('../fixtures/audio/live.webm', import.meta.url));
+    const third = Math.ceil(audio.length / 3);
+    const parts = [0, 1, 2].map((i) => audio.subarray(i * third, (i + 1) * third));
+    // Sealed as 16 s; the browser-style WebM holds 3 s.
+    const { id } = await t.record(keys.editor, parts);
+    await worker.tick();
+    const [row] = await db.owner<{ status: string; duration_ms: number }[]>`
+      select status,duration_ms from recordings where id=${id}`;
+    expect(row?.status).toBe('done');
+    expect(row?.duration_ms).toBeGreaterThan(2900);
+    expect(row?.duration_ms).toBeLessThan(3100);
+  });
+
+  it('keeps the length sent when the audio cannot be measured', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, chunks());
+    await worker.tick();
+    const [row] = await db.owner<{ duration_ms: number }[]>`
+      select duration_ms from recordings where id=${id}`;
+    expect(row?.duration_ms).toBe(16_000);
+  });
+
   it('erases a join whose answer was lost, and joins again', async () => {
     const { keys } = await t.workspace();
     const audio = chunks();

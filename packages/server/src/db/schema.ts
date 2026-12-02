@@ -4612,6 +4612,29 @@ export const transcriptionAttempts = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * A provider's copy of a transcript still owed a delete when its workspace
+ * was removed for good (recording spec §11). The workspace's cascade
+ * removes its attempts, so the removal copies each one here first; no
+ * foreign key reaches it. Read and written only through definer functions.
+ */
+export const transcriptDeletions = pgTable(
+  'transcript_deletions',
+  {
+    attemptId: uuid('attempt_id').primaryKey(),
+    /** The removed workspace and recording: the speech token's claims. */
+    workspaceId: uuid('workspace_id').notNull(),
+    recordingId: uuid('recording_id').notNull(),
+    providerId: text('provider_id').notNull(),
+    /** Deleted once more after this, in case the provider finished a job late. */
+    finalAfter: timestamptz('final_after').notNull(),
+    dueAt: timestamptz('due_at').notNull().defaultNow(),
+    leaseUntil: timestamptz('lease_until'),
+    tries: integer('tries').notNull().default(0),
+  },
+  (t) => [index('transcript_deletions_due_idx').on(t.dueAt)],
+).enableRLS();
+
 /** Recording's workspace settings (§6.3, §7, §11). No row means off. */
 export const recordingSettings = pgTable(
   'recording_settings',

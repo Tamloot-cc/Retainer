@@ -3,6 +3,7 @@ import { link, mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promis
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { AudioLength } from './audio-length.js';
 import {
   disposition,
   type FileMetadata,
@@ -255,6 +256,7 @@ export class LocalFileStorage implements FileStorage {
       .strictObject({
         bytes: z.number().int().positive(),
         sha256: sha256Schema,
+        durationMs: z.number().int().positive().nullable(),
       })
       .parse(await response.json());
     return { ok: true, ...result } satisfies JoinResult;
@@ -408,6 +410,10 @@ export function createFileServer(options: {
         temporary = join(options.directory, `${key}.${randomUUID()}.pending`);
         const output = await open(temporary, 'wx', 0o600);
         const whole = createHash('sha256');
+        const length = new AudioLength(
+          body.mediaType,
+          body.parts.reduce((sum, part) => sum + part.bytes, 0),
+        );
         let bytes = 0;
         try {
           for (const part of body.parts) {
@@ -418,6 +424,7 @@ export function createFileServer(options: {
               for await (const chunk of input.createReadStream({ autoClose: false, start: 0 })) {
                 digest.update(chunk);
                 whole.update(chunk);
+                await length.write(chunk);
                 partBytes += chunk.length;
                 let offset = 0;
                 while (offset < chunk.length) {
@@ -437,9 +444,10 @@ export function createFileServer(options: {
         } finally {
           await output.close();
         }
+        const durationMs = await length.end();
         await publish(temporary, body.mediaType);
         res.writeHead(201, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ bytes, sha256: whole.digest('hex') }));
+        res.end(JSON.stringify({ bytes, sha256: whole.digest('hex'), durationMs }));
         return;
       }
       if (action === 'upload') {

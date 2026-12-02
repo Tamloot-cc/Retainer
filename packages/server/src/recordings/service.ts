@@ -550,7 +550,8 @@ export class Recordings {
   /** The caller's own recordings, and for an admin everyone's, newest first. */
   async list(
     caller: Caller,
-    options: { all?: boolean; limit?: number; before?: string } = {},
+    /** `outstanding`: only recordings still under way or failed (§12). */
+    options: { all?: boolean; limit?: number; before?: string; outstanding?: boolean } = {},
   ): Promise<{ recordings: RecordingView[]; nextBefore: string | null }> {
     const owner = ownerOf(caller);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
@@ -562,6 +563,8 @@ export class Recordings {
           and (event_id is null or exists(select 1 from records e
             where e.id=recordings.event_id and e.deleted_at is null))
           and (${options.before ?? null}::uuid is null or id<${options.before ?? null})
+          and (not ${!!options.outstanding} or status in ('sealed','joined','failed')
+            or (status='done' and transcript='pending'))
         order by id desc limit ${limit + 1}`;
       const page = rows.slice(0, limit);
       return {

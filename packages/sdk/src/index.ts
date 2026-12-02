@@ -973,7 +973,7 @@ export class RetainerClient {
     return this.post<import('@retainer/shared').StartRecordingResult>('/v1/recordings', input);
   }
   recordings(
-    options: { all?: boolean; before?: string; limit?: number } = {},
+    options: { all?: boolean; before?: string; limit?: number; outstanding?: boolean } = {},
     signal?: AbortSignal,
   ) {
     return this.get<{

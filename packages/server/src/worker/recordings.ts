@@ -31,6 +31,8 @@ export interface RecordingTranscriber {
   step(workspaceId: string, row: RecordingRow): Promise<void>;
   /** Deletes the provider's copies of transcripts that are due (§6.2). */
   deleteDue(workspaceId: string, signal: AbortSignal): Promise<{ deleted: number; failed: number }>;
+  /** Deletes the provider's copies owed by workspaces removed for good (§11). */
+  deleteOrphaned(signal: AbortSignal): Promise<{ deleted: number; failed: number }>;
 }
 
 export type RecordingPass = {
@@ -72,6 +74,15 @@ export class RecordingMaintenance {
       erased: 0,
       errors: 0,
     };
+    if (this.options.transcriber)
+      try {
+        await this.options.transcriber.deleteOrphaned(this.shutdown.signal);
+      } catch (error) {
+        pass.errors++;
+        (this.options.log ?? serverLog).error(
+          `Deleting transcripts of removed workspaces failed: ${(error as Error).message}`,
+        );
+      }
     const due = await this.discovery<{ workspace_id: string }[]>`
       select workspace_id from retainer_recordings_due(100)`;
     for (const { workspace_id: workspace } of due) {
@@ -287,6 +298,8 @@ export class RecordingMaintenance {
         audio_key: target,
         audio_bytes: result.bytes,
         audio_sha256: result.sha256,
+        // The server's own measure, in place of the length the client sent.
+        ...(result.durationMs ? { duration_ms: result.durationMs } : {}),
         transcript: 'pending',
         due_at: NOW,
         lease_until: null,

@@ -64,10 +64,10 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
       ? kept
       : undefined;
   const admin = session.scopes.includes('admin');
-  // The mark follows the member's own work, whatever page the list shows.
+  // The mark follows the member's own outstanding recordings, however old.
   const mine = useQuery({
     queryKey: [workspace, 'recordings', 'mine'],
-    queryFn: ({ signal }) => api.recordings({ limit: 200 }, signal),
+    queryFn: ({ signal }) => api.recordings({ outstanding: true, limit: 200 }, signal),
     enabled: !!recorder,
     refetchInterval: (query) =>
       open || recordingsMark(query.state.data?.recordings ?? []) === 'busy' ? 5000 : 60_000,

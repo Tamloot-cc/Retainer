@@ -375,4 +375,49 @@ export class Transcription implements RecordingTranscriber {
     }
     return { deleted, failed };
   }
+
+  /**
+   * Deletes provider copies owed by workspaces removed for good (§11): the
+   * removal copied them out of its cascade. Each is deleted, then once more
+   * a day after its job, then forgotten.
+   */
+  async deleteOrphaned(signal: AbortSignal) {
+    const due = await this.sql<
+      {
+        attempt_id: string;
+        workspace_id: string;
+        recording_id: string;
+        provider_id: string;
+        tries: number;
+      }[]
+    >`select * from retainer_claim_transcript_deletions(20)`;
+    let deleted = 0,
+      failed = 0;
+    for (const owed of due) {
+      if (signal.aborted) break;
+      let ok = false;
+      try {
+        speechDeleteResultSchema.parse(
+          await this.speech.call(
+            '/delete',
+            {
+              workspaceId: owed.workspace_id,
+              recordingId: owed.recording_id,
+              attemptId: owed.attempt_id,
+              target: owed.provider_id,
+            },
+            { providerId: owed.provider_id },
+          ),
+        );
+        ok = true;
+      } catch {
+        ok = false;
+      }
+      await this.sql`select retainer_finish_transcript_deletion(
+        ${owed.attempt_id}::uuid,${owed.tries}::int,${ok})`;
+      if (ok) deleted++;
+      else failed++;
+    }
+    return { deleted, failed };
+  }
 }

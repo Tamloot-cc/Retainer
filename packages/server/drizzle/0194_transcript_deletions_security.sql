@@ -1,0 +1,80 @@
+-- Provider transcript copies still owed a delete when a workspace is removed
+-- for good (recording spec §11). The removal copies them out of the cascade's
+-- reach; the transcription worker deletes them. The table has no policies:
+-- only these functions read or write it.
+
+-- Called by the removal, just before the workspace's delete, in the same
+-- transaction: a removal that rolls back keeps nothing here.
+CREATE FUNCTION public.retainer_preserve_transcript_deletions(p_workspace uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.workspaces
+    WHERE id=p_workspace AND deletion_scheduled_at IS NOT NULL
+  ) THEN RETURN; END IF;
+  -- Owed: a delete already due, or a job still at the provider.
+  INSERT INTO public.transcript_deletions (attempt_id,workspace_id,recording_id,provider_id,final_after)
+  SELECT a.id, a.workspace_id, a.recording_id, coalesce(a.provider_id,a.request_id),
+    coalesce(a.finished_at,a.sent_at,a.created_at)+interval '24 hours 1 minute'
+  FROM public.transcription_attempts a
+  WHERE a.workspace_id=p_workspace
+    AND coalesce(a.provider_id,a.request_id) IS NOT NULL
+    AND (a.delete_due_at IS NOT NULL OR a.state IN ('sending','sent','unknown'))
+  ON CONFLICT (attempt_id) DO NOTHING;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.retainer_preserve_transcript_deletions(uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.retainer_preserve_transcript_deletions(uuid) TO retainer_control;
+--> statement-breakpoint
+
+-- Leases up to `batch_limit` due deletes for five minutes. `tries`, counted
+-- by each claim, is the claim's fence: only the worker holding it may finish
+-- the delete.
+CREATE FUNCTION public.retainer_claim_transcript_deletions(batch_limit integer)
+RETURNS TABLE(attempt_id uuid, workspace_id uuid, recording_id uuid, provider_id text, tries integer)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  UPDATE public.transcript_deletions d
+  SET lease_until=clock_timestamp()+interval '5 minutes', tries=d.tries+1
+  WHERE d.attempt_id IN (
+    SELECT attempt_id FROM public.transcript_deletions
+    WHERE due_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<=clock_timestamp())
+    ORDER BY due_at LIMIT least(greatest(batch_limit,1),50)
+    FOR UPDATE SKIP LOCKED
+  )
+  RETURNING d.attempt_id, d.workspace_id, d.recording_id, d.provider_id, d.tries
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.retainer_claim_transcript_deletions(integer) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.retainer_claim_transcript_deletions(integer) TO retainer_app;
+--> statement-breakpoint
+
+-- Records a claimed delete's outcome. Deleted after `final_after`: done for
+-- good. Deleted before it: once more then. Failed: tried again, backing off
+-- to an hour.
+CREATE FUNCTION public.retainer_finish_transcript_deletion(p_attempt uuid, p_tries integer, p_deleted boolean)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE
+  pending public.transcript_deletions;
+BEGIN
+  SELECT * INTO pending FROM public.transcript_deletions
+  WHERE attempt_id=p_attempt AND tries=p_tries AND lease_until>clock_timestamp() FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF p_deleted AND clock_timestamp()>=pending.final_after THEN
+    DELETE FROM public.transcript_deletions WHERE attempt_id=p_attempt;
+  ELSIF p_deleted THEN
+    UPDATE public.transcript_deletions SET due_at=pending.final_after, lease_until=NULL
+    WHERE attempt_id=p_attempt;
+  ELSE
+    UPDATE public.transcript_deletions
+    SET due_at=clock_timestamp()+least(3600, 30*2^least(pending.tries,7))*interval '1 second', lease_until=NULL
+    WHERE attempt_id=p_attempt;
+  END IF;
+  RETURN true;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.retainer_finish_transcript_deletion(uuid,integer,boolean) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.retainer_finish_transcript_deletion(uuid,integer,boolean) TO retainer_app;

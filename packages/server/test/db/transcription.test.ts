@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { CONTROL_ROLE } from '../../src/config.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { MODEL_PROXY_PATH } from '../../src/extension-runtime/tokens.js';
 import { turnsFromWords } from '../../src/model/speech.js';
@@ -7,6 +8,7 @@ import { readDelivery, verifySpeechSignature } from '../../src/recordings/delive
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { audioSeconds, httpSpeechClient, Transcription } from '../../src/worker/transcription.js';
+import { purgeDeletedWorkspaces } from '../../src/workspaces/deletion.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { testRunTokens } from '../helpers/model.js';
 import { recordingApp, startByteService } from '../helpers/recordings.js';
@@ -27,6 +29,8 @@ const fake = {
   /** What the next starts do: answer, refuse, or take the job and drop the answer. */
   mode: 'answer' as 'answer' | 'refuse' | 'lose',
   deletes: [] as string[],
+  /** Whether deletes fail, as a provider outage would. */
+  failDeletes: false,
   words: [
     { text: 'Hello', start: 0.5, type: 'word', speaker_id: 'speaker_0' },
     { text: ' ', start: 0.9, type: 'spacing', speaker_id: 'speaker_0' },
@@ -64,6 +68,7 @@ async function provider(input: string | URL | Request, init?: RequestInit): Prom
     const id = decodeURIComponent(match[1] as string);
     const job = fake.jobs.find((j) => j.id === id || j.requestId === id);
     if (method === 'DELETE') {
+      if (fake.failDeletes) return Response.json({ detail: 'unavailable' }, { status: 503 });
       fake.deletes.push(id);
       if (!job?.ready) return new Response('', { status: 404 });
       job.deleted = true;
@@ -582,6 +587,74 @@ describe('review fixes (§6.2, §10.1)', () => {
       (tx) => tx`select * from retainer_transcription_allowance(${b.workspace.id})`,
     );
     expect(allowance).toHaveLength(0);
+  });
+});
+
+describe('a workspace removed for good (§11)', () => {
+  it('still deletes the provider’s copy of a transcript under way, then forgets it', async () => {
+    const { workspace, keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    const [attempt] = await attempts(id);
+    expect(attempt?.state).toBe('sent');
+    const providerId = attempt?.provider_id as string;
+    await db.owner`update workspaces set deletion_scheduled_at=now()-interval '8 days'
+      where id=${workspace.id}`;
+    const control = db.connect({ role: CONTROL_ROLE, max: 2 });
+    try {
+      expect((await purgeDeletedWorkspaces(control)).purged).toBeGreaterThanOrEqual(1);
+    } finally {
+      await control.end();
+    }
+    expect(await attempts(id)).toEqual([]);
+    const owed = () =>
+      db.owner<{ provider_id: string; due_at: Date; final_after: Date }[]>`
+        select * from transcript_deletions where workspace_id=${workspace.id}`;
+    expect((await owed()).map((o) => o.provider_id)).toEqual([providerId]);
+    fake.deletes = [];
+    await worker.tick();
+    expect(fake.deletes).toContain(providerId);
+    // Once more a day after its job, then forgotten.
+    const [waiting] = await owed();
+    expect(waiting?.due_at.getTime()).toBe(waiting?.final_after.getTime());
+    await db.owner`update transcript_deletions set due_at=now(),final_after=now()
+      where workspace_id=${workspace.id}`;
+    await worker.tick();
+    expect(await owed()).toEqual([]);
+  });
+
+  it('hands each owed delete to one worker at a time', async () => {
+    for (let i = 0; i < 6; i++)
+      await db.owner`insert into transcript_deletions(attempt_id,workspace_id,recording_id,provider_id,final_after)
+        values (${randomUUID()},${randomUUID()},${randomUUID()},${`tr_race_${i}`},now())`;
+    const claim = () =>
+      t.sql<{ provider_id: string }[]>`select * from retainer_claim_transcript_deletions(4)`;
+    const [a, b] = await Promise.all([claim(), claim()]);
+    const ids = [...a, ...b].map((r) => r.provider_id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => id.startsWith('tr_race_'))).toHaveLength(6);
+    // A claim held by another worker cannot be finished with a stale count.
+    const [held] = await db.owner<{ attempt_id: string; tries: number }[]>`
+      select attempt_id,tries from transcript_deletions where provider_id='tr_race_0'`;
+    const [stale] = await t.sql<{ ok: boolean }[]>`select retainer_finish_transcript_deletion(
+      ${held?.attempt_id as string}::uuid,${(held?.tries ?? 0) - 1}::int,true) as ok`;
+    expect(stale?.ok).toBe(false);
+    await db.owner`delete from transcript_deletions where provider_id like 'tr_race_%'`;
+  });
+
+  it('tries a failed delete again later', async () => {
+    await db.owner`insert into transcript_deletions(attempt_id,workspace_id,recording_id,provider_id,final_after)
+      values (${randomUUID()},${randomUUID()},${randomUUID()},'tr_unknown',now())`;
+    fake.failDeletes = true;
+    try {
+      await worker.tick();
+    } finally {
+      fake.failDeletes = false;
+    }
+    const [row] = await db.owner<{ tries: number; due_at: Date; lease_until: Date | null }[]>`
+      select * from transcript_deletions where provider_id='tr_unknown'`;
+    expect(row).toMatchObject({ tries: 1, lease_until: null });
+    expect(row?.due_at.getTime()).toBeGreaterThan(Date.now());
   });
 });
 

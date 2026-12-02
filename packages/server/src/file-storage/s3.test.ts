@@ -136,6 +136,8 @@ describe('joining recording parts on S3 (recording spec §5.2)', () => {
     expect(await s3.join(parts, 'f'.repeat(64), 'audio/webm')).toEqual({
       ok: true,
       bytes: whole.length,
+      // Not audio: nothing to measure.
+      durationMs: null,
       sha256: sha(whole),
     });
     const uploaded = sent.filter((c) => c.name === 'UploadPartCommand');
