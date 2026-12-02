@@ -80,6 +80,26 @@ it('starts a new-messages-only signup without offering history import', async ()
   expect(go).toHaveBeenCalledWith('https://app.kapso.ai/setup');
 });
 
+it('tells an admin that a connection which asked for history will not import it', async () => {
+  vi.spyOn(api, 'whatsApp').mockResolvedValue({
+    available: true,
+    registrationId: null,
+    bindingError: false,
+    connection: {
+      id: 'connection',
+      state: 'setup',
+      business: null,
+      history: 'unavailable',
+      replies: false,
+      syncIssue: null,
+    },
+  });
+  mount(<WhatsAppSettings />);
+  expect(
+    await screen.findByText("Earlier chat history won't be imported. Only new messages sync."),
+  ).toBeTruthy();
+});
+
 it('keeps the draft and disables another send when the outcome is unknown', async () => {
   vi.spyOn(api, 'whatsAppReply').mockResolvedValue({
     business: '+14155550101',

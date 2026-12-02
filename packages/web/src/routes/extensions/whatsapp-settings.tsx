@@ -105,6 +105,9 @@ export function WhatsAppSettings({ review }: { review?: ReactNode }) {
             {labels[connection.state]} {connection.business}
           </p>
         ) : null}
+        {connection?.history === 'unavailable' ? (
+          <Muted>Earlier chat history won't be imported. Only new messages sync.</Muted>
+        ) : null}
         {connection?.syncIssue ? <Notice>{syncIssueText[connection.syncIssue]}</Notice> : null}
         {settings.data.bindingError ? (
           <Notice error>
