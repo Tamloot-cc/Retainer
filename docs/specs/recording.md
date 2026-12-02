@@ -239,7 +239,9 @@ is still going.
    the join job checks the stored bytes (§5.2).
 
 A part is at most 8 MiB. A recording has at most 2,000 parts, 300 MiB and 8
-hours; speech at 64 kbit/s is about 29 MB an hour. Uploading a finished
+hours; speech at 64 kbit/s is about 29 MB an hour. So a live part must hold
+about 15 seconds or more, or 8 hours do not fit in 2,000 parts; the web
+recorder makes parts of 20 seconds or 8 MiB, whichever comes first. Uploading a finished
 audio file is the same protocol with `source: "upload"`: the client slices
 the file into parts. There is no single-file upload, in the web app or
 anywhere else.
@@ -609,9 +611,9 @@ with `retainer.events.content`, and the admin proposes and approves it. It
 is an ordinary routine: built, previewed and approved like any other, run
 with the workspace's model allowance, and the workspace can change it or
 remove it later. The server does not prepare it when the switch is turned
-on, because a routine draft is checked code. Without the agent, routines or
-a model key nothing is offered, and recordings are logged with their
-transcript only.
+on, because a routine draft is checked code. Without the workspace agent
+(which needs a model) or routines, nothing is offered, and recordings are
+logged with their transcript only.
 
 ### 8.2 Who said what
 
@@ -703,7 +705,9 @@ is searchable by every member and agent that can see it.
 - **Decided: Record shares.** A recorded meeting is workspace memory, like
   a meeting on the shared calendar and like the meetings the Tamloot
   extension imports. The recorder says so before the first recording: "The
-  text of this meeting will be visible to your workspace."
+  text of this meeting will be visible to your workspace." On a server that
+  writes out no text it says "This recording will be visible to your
+  workspace."
 - **Not built: share after review.** The transcript would be ready but
   seen only by its owner, and the event logged when they press Share. It
   fits the design as one more wait before `done`. It costs a step after
@@ -931,7 +935,9 @@ Beyond the usual unit and integration layers against real Postgres:
   worker restarts, then the delivery arrives. One request was sent, one
   event is logged, and the provider's copy is deleted.
 - **Web.** Playwright: record with a fake microphone, close the tab, return,
-  finish; play and jump from the transcript.
+  finish; play and jump from the transcript. Returning cannot add to the
+  interrupted file (§5.1): the recorder sends the parts it saved and seals
+  them, with Finish in the Recordings list.
 
 ### 16.3 Build plan
 
