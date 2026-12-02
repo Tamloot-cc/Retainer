@@ -23,6 +23,7 @@ import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { parseOAuthClients } from '../src/extensions/oauth-clients.js';
 import { createFileServer, LocalFileStorage } from '../src/file-storage/local.js';
 import { consolidateWorkspace } from '../src/worker/consolidate.js';
+import { RecordingMaintenance } from '../src/worker/recordings.js';
 import { RoutineExecutor } from '../src/worker/routines.js';
 import { createWorkspace } from '../src/workspaces/workspaces.js';
 import {
@@ -347,6 +348,10 @@ export const test = base.extend<
       request: (path: string, body?: unknown, key?: string, method?: string) => Promise<any>;
       /** Runs the consolidator once, which suggests merges. */
       consolidate: () => Promise<unknown>;
+      /** Runs the recording jobs (join, log) until nothing is due (recording spec §5.2, §7). */
+      processRecordings: () => Promise<void>;
+      /** The database as its owner, for seeding what the browser test cannot make. */
+      owner: ReturnType<typeof createSql>;
       activateMembers: () => Promise<void>;
       /** Installs the OAuth member fixture as the admin; returns its ID. */
       installOAuthMember: () => Promise<string>;
@@ -1064,6 +1069,17 @@ export const test = base.extend<
             where preview_id = ${previewId} and mode = 'dry'`;
         },
         consolidate: () => consolidateWorkspace(sql, workspace.id),
+        owner,
+        processRecordings: async () => {
+          if (!storage) throw new Error('Enable the fileStorage fixture first');
+          const discovery = createSql(dbUrl.toString(), { role: 'retainer_executor', max: 1 });
+          try {
+            const worker = new RecordingMaintenance(sql, discovery, storage);
+            for (let i = 0; i < 4; i++) await worker.tick();
+          } finally {
+            await discovery.end();
+          }
+        },
         sourceEvidence,
         activateMembers,
         installOAuthMember,

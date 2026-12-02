@@ -39,6 +39,7 @@ import mailAnimation from 'react-useanimations/lib/mail';
 import mapPinAnimation from 'react-useanimations/lib/mapPin';
 import chatAnimation from 'react-useanimations/lib/messageCircle';
 import messageSquareAnimation from 'react-useanimations/lib/messageSquare';
+import microphoneAnimation from 'react-useanimations/lib/microphone';
 import monitorAnimation from 'react-useanimations/lib/monitor';
 import packageAnimation from 'react-useanimations/lib/package';
 import phoneAnimation from 'react-useanimations/lib/phone';
@@ -123,7 +124,17 @@ type ShellProps = {
   onViewLevelChange: (level: ViewLevel) => void;
   onSignOut: () => void;
   onSearch: () => void;
+  /** The Record button and the panel it opens (recording spec §12). */
+  recorder?: ShellRecorder | undefined;
   children: ReactNode;
+};
+
+export type ShellRecorder = {
+  /** A dot on the button: recording now, still being processed, or failed. */
+  mark: 'recording' | 'busy' | 'failed' | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  panel: ReactNode;
 };
 
 export type ShellApp = Pick<ExtensionAppLink, 'installationId' | 'label' | 'icon' | 'url'>;
@@ -391,6 +402,7 @@ function Sidebar({
   onViewLevelChange,
   onSignOut,
   onSearch,
+  recorder,
   collapsed,
   onToggle,
   headerAction,
@@ -577,6 +589,7 @@ function Sidebar({
             </span>
           ) : null}
         </NavLink>
+        {recorder ? <RecordButton recorder={recorder} collapsed={collapsed} /> : null}
         {favoriteObjects.length ? (
           <NavGroup label="Favorites" collapsed={collapsed}>
             {favoriteObjects.map((object) => (
@@ -980,6 +993,55 @@ const navItem = (collapsed: boolean) =>
     'data-[status=active]:bg-selection data-[status=active]:font-medium data-[status=active]:text-selection-foreground',
     collapsed ? 'mx-auto w-8 justify-center' : 'px-2',
   );
+
+const RECORD_MARK = {
+  recording: { label: 'Recording now', tone: 'bg-destructive' },
+  busy: { label: 'A recording is being processed', tone: 'bg-primary' },
+  failed: { label: 'A recording needs attention', tone: 'bg-destructive' },
+} as const;
+
+/** Record: opens the recorder and the member's recordings, beside the sidebar. */
+function RecordButton({ recorder, collapsed }: { recorder: ShellRecorder; collapsed: boolean }) {
+  const mark = recorder.mark ? RECORD_MARK[recorder.mark] : null;
+  return (
+    <Popover
+      label="Record"
+      open={recorder.open}
+      onOpenChange={recorder.onOpenChange}
+      side="right"
+      className="w-[min(92vw,24rem)]"
+      trigger={
+        <SidebarIconButton
+          icon={microphoneAnimation}
+          aria-label={collapsed ? 'Record' : undefined}
+          aria-description={mark?.label}
+          title={collapsed ? 'Record' : undefined}
+          className={navItem(collapsed)}
+        >
+          {(icon) => (
+            <>
+              {icon}
+              <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Record</span>
+              {mark ? (
+                <span
+                  aria-hidden
+                  className={cn(
+                    'h-2 w-2 rounded-full',
+                    mark.tone,
+                    recorder.mark === 'recording' && 'motion-safe:animate-pulse',
+                    collapsed && 'absolute right-1 top-1',
+                  )}
+                />
+              ) : null}
+            </>
+          )}
+        </SidebarIconButton>
+      }
+    >
+      {recorder.panel}
+    </Popover>
+  );
+}
 
 /** An app on its own site: it opens in a new tab, where Retainer signs the person in. */
 function AppLink({ app, collapsed }: { app: ShellApp; collapsed: boolean }) {

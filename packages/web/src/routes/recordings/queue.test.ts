@@ -1,0 +1,172 @@
+import { createHash } from 'node:crypto';
+import type { RecordingPartInput } from '@retainer/shared';
+import { describe, expect, it } from 'vitest';
+import {
+  clock,
+  fileSlices,
+  groupChunks,
+  liveMediaType,
+  recordingsMark,
+  speakerLabel,
+  statusWords,
+  uploadMediaType,
+} from './parts.js';
+import { MemoryStore, RecordingQueue, type Session } from './queue.js';
+
+const hex = (data: Uint8Array) => createHash('sha256').update(Buffer.from(data)).digest('hex');
+const bytes = (...values: number[]) => new Uint8Array(values).buffer;
+
+/** A fake Retainer and byte service: addresses per part, stored bytes by index. */
+function fakeServer(failPut?: (index: number) => boolean) {
+  const stored = new Map<number, Buffer>();
+  const sealed: { parts: RecordingPartInput[]; durationMs: number }[] = [];
+  const client = {
+    recordingPart: async (_id: string, part: RecordingPartInput) => ({
+      index: part.index,
+      url: `https://bytes.test/${part.index}`,
+      headers: { 'x-sha256': part.sha256 },
+      expiresAt: new Date().toISOString(),
+    }),
+    sealRecording: async (
+      _id: string,
+      input: { parts: RecordingPartInput[]; durationMs: number },
+    ) => {
+      sealed.push(input);
+      return { id: 'r1' } as never;
+    },
+  };
+  const transfer = (async (url: string, init: RequestInit) => {
+    const index = Number(url.split('/').pop());
+    if (failPut?.(index)) return new Response('', { status: 503 });
+    if (stored.has(index)) return new Response('', { status: 409 });
+    stored.set(index, Buffer.from(init.body as ArrayBuffer));
+    return new Response('', { status: 201 });
+  }) as typeof fetch;
+  return { client, transfer, stored, sealed };
+}
+
+const session = (over: Partial<Session> = {}): Session => ({
+  id: 'r1',
+  workspace: 'w1',
+  source: 'web',
+  mediaType: 'audio/webm',
+  startedAt: new Date().toISOString(),
+  durationMs: 0,
+  state: 'recording',
+  nextIndex: 0,
+  sent: [],
+  ...over,
+});
+
+describe('the parts queue (§5.1, §12)', () => {
+  it('groups saved seconds into parts, sends them and seals with every part', async () => {
+    const store = new MemoryStore();
+    const server = fakeServer();
+    const queue = new RecordingQueue(store, server.client, 1024, server.transfer);
+    await store.saveSession(session());
+    for (let seq = 0; seq < 45; seq++)
+      await store.addChunk({ recordingId: 'r1', seq, data: bytes(seq), size: 1 });
+    await queue.pack('r1');
+    // Two full parts of 20 seconds; the last 5 seconds wait for more.
+    expect((await store.parts('r1')).map((p) => p.bytes)).toEqual([20, 20]);
+    expect(await store.chunks('r1')).toHaveLength(5);
+    await queue.upload('r1');
+    expect([...server.stored.keys()]).toEqual([0, 1]);
+    await queue.update('r1', { durationMs: 45_000, state: 'stopped' });
+    await queue.finish('r1');
+    expect(server.sealed).toEqual([
+      {
+        durationMs: 45_000,
+        parts: [0, 1, 2].map((index) => {
+          const data = Buffer.concat(
+            [...server.stored.entries()].filter(([i]) => i === index).map(([, b]) => b),
+          );
+          return { index, bytes: data.length, sha256: hex(data) };
+        }),
+      },
+    ]);
+    // The joined audio is every second, in order.
+    expect(Buffer.concat([0, 1, 2].map((i) => server.stored.get(i) as Buffer))).toEqual(
+      Buffer.from(Array.from({ length: 45 }, (_, i) => i)),
+    );
+    expect(await store.session('r1')).toBeUndefined();
+  });
+
+  it('keeps a part that failed to send, and sends it again after a reload', async () => {
+    const store = new MemoryStore();
+    let down = true;
+    const server = fakeServer(() => down);
+    await store.saveSession(session({ state: 'stopped', durationMs: 3000 }));
+    for (let seq = 0; seq < 3; seq++)
+      await store.addChunk({ recordingId: 'r1', seq, data: bytes(seq), size: 1 });
+    const first = new RecordingQueue(store, server.client, 1024, server.transfer);
+    await expect(first.finish('r1')).rejects.toThrow('could not be sent');
+    expect(await store.parts('r1')).toHaveLength(1);
+    // A new tab: a new queue over the same store.
+    down = false;
+    const second = new RecordingQueue(store, server.client, 1024, server.transfer);
+    await second.finish('r1');
+    expect(server.sealed[0]?.parts.map((p) => p.index)).toEqual([0]);
+  });
+
+  it('treats a part already stored as sent', async () => {
+    const store = new MemoryStore();
+    const server = fakeServer();
+    server.stored.set(0, Buffer.from([0]));
+    const queue = new RecordingQueue(store, server.client, 1024, server.transfer);
+    await store.saveSession(session({ durationMs: 1000 }));
+    await store.addChunk({ recordingId: 'r1', seq: 0, data: bytes(0), size: 1 });
+    await queue.finish('r1');
+    expect(server.sealed[0]?.parts).toHaveLength(1);
+  });
+
+  it('slices an uploaded file byte by byte', async () => {
+    const store = new MemoryStore();
+    const server = fakeServer();
+    const queue = new RecordingQueue(store, server.client, 4, server.transfer);
+    const file = new Blob([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])]);
+    await store.saveSession(session({ source: 'upload', state: 'stopped', file, durationMs: 10 }));
+    await queue.finish('r1');
+    expect(server.sealed[0]?.parts.map((p) => p.bytes)).toEqual([4, 4, 2]);
+    expect(Buffer.concat([0, 1, 2].map((i) => server.stored.get(i) as Buffer))).toEqual(
+      Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
+    );
+  });
+});
+
+describe('recording words and pieces', () => {
+  it('picks MP4 before WebM', () => {
+    expect(liveMediaType((t) => t === 'audio/webm;codecs=opus' || t === 'audio/mp4')).toBe(
+      'audio/mp4',
+    );
+    expect(liveMediaType((t) => t.startsWith('audio/webm'))).toBe('audio/webm;codecs=opus');
+    expect(liveMediaType(() => false)).toBeNull();
+  });
+  it('closes a part before it passes the size limit', () => {
+    const chunks = [5, 5, 5].map((size) => ({ size }));
+    expect(groupChunks(chunks, 10, true).map((g) => g.length)).toEqual([2, 1]);
+    expect(groupChunks(chunks, 10, false).map((g) => g.length)).toEqual([2]);
+  });
+  it('slices files and guesses types from names', () => {
+    expect(fileSlices(10, 4)).toEqual([
+      { index: 0, start: 0, end: 4 },
+      { index: 1, start: 4, end: 8 },
+      { index: 2, start: 8, end: 10 },
+    ]);
+    expect(uploadMediaType({ type: '', name: 'Call.M4A' }, ['audio/x-m4a'])).toBe('audio/x-m4a');
+    expect(uploadMediaType({ type: 'text/plain', name: 'notes.txt' }, ['audio/x-m4a'])).toBeNull();
+  });
+  it('says what a recording is doing in plain words', () => {
+    expect(statusWords({ status: 'joined', transcript: 'pending', error: null })).toBe(
+      'Writing out the text',
+    );
+    expect(statusWords({ status: 'sealed', transcript: 'pending', error: null })).toBe('Uploading');
+    expect(statusWords({ status: 'done', transcript: 'ready', error: null })).toBe('Done');
+    expect(recordingsMark([{ status: 'done', transcript: 'ready', mine: true }])).toBeNull();
+    expect(recordingsMark([{ status: 'joined', transcript: 'pending', mine: true }])).toBe('busy');
+    expect(recordingsMark([{ status: 'failed', transcript: 'pending', mine: false }])).toBeNull();
+    expect(clock(3_725_000)).toBe('1:02:05');
+    expect(clock(65_000)).toBe('1:05');
+    expect(speakerLabel('speaker_0')).toBe('Speaker 1');
+  });
+});

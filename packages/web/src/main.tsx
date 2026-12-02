@@ -64,6 +64,7 @@ import {
   writeViewLevel,
 } from './routes/developer.js';
 import { appLinksKey } from './routes/extensions/model.js';
+import { useRecorderButton } from './routes/recordings/panel.js';
 import {
   AppErrorBoundary,
   lazyRouteComponent,
@@ -137,6 +138,8 @@ function Layout() {
     refetchInterval: (query) => (query.state.data?.workspace.initialized === false ? 3000 : false),
   });
   const settingUp = schema.data?.workspace.initialized === false;
+  // Record (recording spec §12): for members who can write, once Recording is on.
+  const recorder = useRecorderButton(session);
   const inbox = useQuery({
     queryKey: [session.workspace.id, 'review', 'sidebar-count'],
     enabled: !settingUp,
@@ -277,6 +280,7 @@ function Layout() {
             onViewLevelChange={developerView.set}
             onSignOut={signOut}
             onSearch={() => setCommand(true)}
+            recorder={settingUp ? undefined : recorder}
           >
             {session.actor.type !== 'user' ? (
               <Notice>

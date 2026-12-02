@@ -1,0 +1,79 @@
+import { expect, test } from './fixtures.js';
+import { signIn } from './helpers.js';
+
+/**
+ * Recording in the web app (recording spec §12, §16.2 "Web"): record with a
+ * fake microphone, close the tab before it is sent, come back and finish;
+ * then play and jump from the transcript.
+ */
+test.use({
+  fileStorage: true,
+  launchOptions: {
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+  },
+  permissions: ['microphone'],
+});
+
+test('records the microphone, survives a closed tab, finishes, and plays from the transcript', async ({
+  page,
+  context,
+  retainer: r,
+}) => {
+  test.setTimeout(90_000);
+  await r.request(
+    '/recordings/settings',
+    { enabled: true, eventType: 'conversation' },
+    r.keys.user,
+    'PUT',
+  );
+  await signIn(page, r.url, r.keys.user);
+  await page.getByRole('button', { name: 'Record', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Record' });
+  // No speech key on this server: the notice says the recording, not its text, is shared.
+  await expect(panel.getByText('This recording will be visible to your workspace.')).toBeVisible();
+  await expect(panel.getByText('Acme')).toBeVisible();
+  await panel.getByRole('button', { name: 'Start recording' }).click();
+  await expect(panel.getByLabel('Recording time')).toBeVisible();
+  // A few seconds of audio, saved second by second; then the tab closes mid-recording.
+  await page.waitForTimeout(4000);
+  const [{ id }] = (await r.request('/recordings', undefined, r.keys.user)).recordings;
+  await page.close();
+
+  const again = await context.newPage();
+  await again.goto(`${r.url}/app/`);
+  await expect(again.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await again.getByRole('button', { name: 'Record', exact: true }).click();
+  const back = again.getByRole('dialog', { name: 'Record' });
+  await expect(back.getByText('Not sent yet')).toBeVisible();
+  await back.getByRole('button', { name: 'Finish', exact: true }).click();
+  await expect(back.getByText('Not sent yet')).toHaveCount(0);
+  await expect
+    .poll(async () => (await r.request(`/recordings/${id}`, undefined, r.keys.user)).status)
+    .toBe('sealed');
+  await r.processRecordings();
+  const done = await r.request(`/recordings/${id}`, undefined, r.keys.user);
+  expect(done).toMatchObject({ status: 'done', partial: false });
+  expect(done.durationMs).toBeGreaterThan(2000);
+  await expect(back.getByRole('link', { name: done.title ?? /./ })).toBeVisible({
+    timeout: 10_000,
+  });
+
+  // No speech key here: give the recording a transcript, as the transcribe job would.
+  await r.owner`update recordings set transcript='ready', turns=${r.owner.json([
+    { speaker: 'speaker_0', startMs: 0, text: 'Thanks for joining.' },
+    { speaker: 'speaker_1', startMs: 2000, text: 'Happy to be here.' },
+  ])} where id=${id}`;
+  await again.goto(`${r.url}/app/e/${done.eventId}`);
+  await expect(again.getByText('Length')).toBeVisible();
+  const audio = again.getByLabel('Meeting audio');
+  await expect(audio).toBeVisible();
+  await again.getByRole('button', { name: /Happy to be here\./ }).click();
+  await expect
+    .poll(() => audio.evaluate((el) => (el as unknown as { currentTime: number }).currentTime))
+    .toBeGreaterThanOrEqual(1.9);
+  // Naming a speaker shows the name in place of the label.
+  await again.getByRole('button', { name: 'Name Speaker 2' }).click();
+  await again.getByLabel('Name for Speaker 2').fill('Noa');
+  await again.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(again.getByRole('button', { name: /Noa Happy to be here\./ })).toBeVisible();
+});
