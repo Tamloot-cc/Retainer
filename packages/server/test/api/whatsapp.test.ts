@@ -849,7 +849,6 @@ async function syncFixture(
         data: {
           ...hook,
           id: 'fixture-webhook',
-          project_id: 'fixture-project',
           phone_number_id: '9010',
         },
       });
@@ -1207,10 +1206,12 @@ it('keeps a cancelled signup while its provider link can still complete', async 
       now()+interval '1 hour','fixture-customer','pending-link') returning id`;
   if (!attempt) throw new Error('Missing signup fixture');
   let expired = false;
+  const requests: string[] = [];
   vi.stubEnv('KAPSO_API_KEY', 'test-key');
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string) => {
+    vi.fn(async (input: string, init?: RequestInit) => {
+      requests.push(init?.method ?? 'GET');
       const url = new URL(input);
       if (url.pathname.endsWith('/whatsapp/phone_numbers')) return Response.json({ data: [] });
       if (url.pathname.endsWith('/setup_links'))
@@ -1220,6 +1221,7 @@ it('keeps a cancelled signup while its provider link can still complete', async 
               id: 'pending-link',
               url: 'https://kapso.ai/signup',
               status: expired ? 'expired' : 'active',
+              whatsapp_setup_status: 'pending',
             },
           ],
         });
@@ -1237,7 +1239,90 @@ it('keeps a cancelled signup while its provider link can still complete', async 
   expect(await db.owner`select state from whatsapp_connections where id=${attempt.id}`).toEqual([
     { state: 'disconnected' },
   ]);
+  expect(requests).not.toContain('PATCH');
 });
+
+it.each(['no number', 'number appeared', 'revocation unconfirmed'] as const)(
+  'reconciles a cancelled, failed signup after revocation: %s',
+  async (outcome) => {
+    const t = await workspace(`coexistence-revoke-${outcome.replaceAll(' ', '-')}`);
+    const business = '+14155550170';
+    const [attempt] = await db.owner<{ id: string }[]>`insert into whatsapp_connections
+      (workspace_id,created_by,state,history,expires_at,customer,setup_link)
+      values(${t.id},${db.owner.json({ type: 'user', id: t.member.userId })},'setup',false,
+        now()+interval '1 hour','fixture-customer','failed-link') returning id`;
+    if (!attempt) throw new Error('Missing signup fixture');
+    let revoked = false;
+    let released = false;
+    const revokeStarted = deferred();
+    const allowRevoke = deferred();
+    const patch = vi.fn(async (_method: string | undefined, _body: unknown) => {
+      revokeStarted.resolve();
+      await allowRevoke.promise;
+      revoked = outcome !== 'revocation unconfirmed';
+      throw new Error('The response was lost');
+    });
+    const release = vi.fn(() => new Response(null, { status: 204 }));
+    vi.stubEnv('KAPSO_API_KEY', 'test-key');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string, init?: RequestInit) => {
+        const url = new URL(input);
+        if (url.pathname.endsWith('/customers/fixture-customer/setup_links/failed-link')) {
+          return patch(init?.method, JSON.parse(String(init?.body)));
+        }
+        if (url.pathname.endsWith('/customers/fixture-customer/setup_links'))
+          return Response.json({
+            data: [
+              {
+                id: 'failed-link',
+                url: 'https://kapso.ai/signup',
+                status: revoked ? 'revoked' : 'active',
+                whatsapp_setup_status: 'failed',
+              },
+            ],
+          });
+        if (url.pathname.endsWith('/whatsapp/phone_numbers'))
+          return Response.json({
+            data:
+              revoked && outcome === 'number appeared' && !released
+                ? [syncPhoneData(business)]
+                : [],
+          });
+        if (url.pathname.endsWith('/whatsapp/phone_numbers/9010')) {
+          if (init?.method === 'DELETE') return release();
+          return released ? new Response(null, { status: 404 }) : syncPhone(business);
+        }
+        throw new Error('Unexpected provider request');
+      }),
+    );
+    const cancel = () => t.request('/v1/whatsapp', undefined, 'DELETE');
+    const first = cancel();
+    await revokeStarted.promise;
+    const second = cancel();
+    allowRevoke.resolve();
+    expect((await Promise.all([first, second])).map((response) => response.status)).toEqual([
+      200, 200,
+    ]);
+    expect(patch).toHaveBeenCalledTimes(outcome === 'revocation unconfirmed' ? 2 : 1);
+    for (const call of patch.mock.calls)
+      expect(call).toEqual(['PATCH', { setup_link: { status: 'revoked' } }]);
+    expect(await db.owner`select state from whatsapp_connections where id=${attempt.id}`).toEqual([
+      { state: outcome === 'no number' ? 'disconnected' : 'cleanup' },
+    ]);
+    if (outcome === 'number appeared') {
+      expect(release).toHaveBeenCalledOnce();
+      expect(
+        await db.owner`select 1 from whatsapp_number_claims where connection_id=${attempt.id}`,
+      ).toHaveLength(1);
+      released = true;
+      expect((await cancel()).status).toBe(200);
+      expect(
+        await db.owner`select 1 from whatsapp_number_claims where connection_id=${attempt.id}`,
+      ).toHaveLength(0);
+    }
+  },
+);
 
 it('preserves a signed conversation phone and rejects a conflicting lookup', async () => {
   const business = '+14155550110';

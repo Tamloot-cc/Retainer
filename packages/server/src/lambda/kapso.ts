@@ -26,6 +26,9 @@ const setupLink = z.strictObject({
     failure_redirect_url: z.string(),
   }),
 });
+const revokeSetupLink = z.strictObject({
+  setup_link: z.strictObject({ status: z.literal('revoked') }),
+});
 const subscription = z.strictObject({
   whatsapp_webhook: z.strictObject({
     url: z.string(),
@@ -113,7 +116,15 @@ function supported(raw: unknown, publicOrigin?: string) {
       if (method === 'POST' && !url.search && customer.safeParse(body).success) return input.data;
       return;
     }
-    if (parts.length !== 6 || !id(parts[4]) || parts[5] !== 'setup_links' || url.search) return;
+    if (!id(parts[4]) || parts[5] !== 'setup_links' || url.search) return;
+    if (
+      parts.length === 7 &&
+      id(parts[6]) &&
+      method === 'PATCH' &&
+      revokeSetupLink.safeParse(body).success
+    )
+      return input.data;
+    if (parts.length !== 6) return;
     if (method === 'GET' && bodyless) return input.data;
     if (method === 'POST') {
       const link = setupLink.safeParse(body).data?.setup_link;
