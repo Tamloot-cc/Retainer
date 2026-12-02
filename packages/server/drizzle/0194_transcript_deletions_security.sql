@@ -14,11 +14,14 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   WHERE a.workspace_id=p_workspace
     AND (a.delete_due_at IS NOT NULL OR a.state IN ('sending','sent','unknown'))
   FOR UPDATE;
-  -- Owed: a delete already due, or a job still at the provider. The
-  -- re-delete a day after the job matches Transcription.deleteDue.
+  -- Owed: a delete already due, or a job still at the provider. It is
+  -- deleted again a day after the job (as Transcription.deleteDue does) and
+  -- no sooner than a day after the removal, so a job still running when the
+  -- first delete finds nothing is deleted once it finishes.
   INSERT INTO public.transcript_deletions (attempt_id,workspace_id,recording_id,provider_id,final_after)
   SELECT a.id, a.workspace_id, a.recording_id, coalesce(a.provider_id,a.request_id),
-    coalesce(a.finished_at,a.sent_at,a.created_at)+interval '24 hours 1 minute'
+    greatest(coalesce(a.finished_at,a.sent_at,a.created_at), clock_timestamp())
+      +interval '24 hours 1 minute'
   FROM public.transcription_attempts a
   WHERE a.workspace_id=p_workspace
     AND EXISTS (SELECT 1 FROM public.workspaces w

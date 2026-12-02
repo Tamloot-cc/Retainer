@@ -598,6 +598,9 @@ describe('a workspace removed for good (§11)', () => {
     const [attempt] = await attempts(id);
     expect(attempt?.state).toBe('sent');
     const providerId = attempt?.provider_id as string;
+    // Sent before the deletion was scheduled, as it would be.
+    await db.owner`update transcription_attempts set created_at=now()-interval '9 days',
+      sent_at=now()-interval '9 days' where id=${attempt?.id as string}`;
     await db.owner`update workspaces set deletion_scheduled_at=now()-interval '8 days'
       where id=${workspace.id}`;
     const control = db.connect({ role: CONTROL_ROLE, max: 2 });
@@ -614,9 +617,11 @@ describe('a workspace removed for good (§11)', () => {
     fake.deletes = [];
     await worker.tick();
     expect(fake.deletes).toContain(providerId);
-    // Once more a day after its job, then forgotten.
+    // Once more a day after the removal (the job may still be running), then
+    // forgotten.
     const waiting = await owed();
     expect(waiting).toHaveLength(1);
+    expect(waiting[0]?.final_after.getTime()).toBeGreaterThan(Date.now() + 23 * 3600_000);
     expect(waiting[0]?.due_at.getTime()).toBe(waiting[0]?.final_after.getTime());
     const job = fake.jobs.find((j) => j.id === providerId) as Job;
     job.ready = true;
