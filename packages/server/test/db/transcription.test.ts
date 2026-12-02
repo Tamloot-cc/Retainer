@@ -108,12 +108,13 @@ beforeAll(async () => {
     tokens,
     t.inProcessFetch,
   );
+  transcriber = new Transcription(t.sql, bytes.storage, client);
   worker = new RecordingMaintenance(
     t.sql,
     db.connect({ role: 'retainer_executor' }),
     bytes.storage,
     {
-      transcriber: (transcriber = new Transcription(t.sql, bytes.storage, client)),
+      transcriber,
     },
   );
 });
