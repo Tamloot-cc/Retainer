@@ -13,6 +13,12 @@ kind of deletion erases (§11). Tamloot's two specs for leaving Hookdeck
 (§15) then replaced several assumptions about ElevenLabs and Recall with
 what Tamloot measured in production (§6.2, §14.2).
 
+A second review with two short tests followed the same day. An uploaded
+file that stops arriving is never joined (§5.3), every request to the speech
+provider is saved before it is sent (§6.2), the player takes its length from
+the recording (§12), and the open questions on seeking and on routines are
+narrower (§17).
+
 If accepted, these documents change:
 
 - `ARCHITECTURE.md`:
@@ -148,11 +154,16 @@ Two tables in the core, both under row-level security by `workspace_id`.
 | `speakers`                  | Who each speaker label is (§8.2)                             |
 | `provider_speaker_names`    | The provider's own guess at names; stored, not used (§8.2)   |
 | `turns`, `language`         | The transcript as timed turns, and the detected language     |
-| `provider_job`              | The speech provider's job ID while transcribing              |
+| `attempt_id`                | The current request to the speech provider (§6.2)            |
 | `event_id`                  | The event it became                                          |
 
 **`recording_parts`**: `(recording_id, index)`, `bytes`, `sha256` and the
 object key, one row for every part address issued.
+
+**`transcription_attempts`**: one row for every request sent to the speech
+provider: its own ID, the recording, the provider's IDs once they are known,
+the seconds of audio and how it ended. The row is written before the request
+is sent (§6.2), and it is also the usage record.
 
 The audio is not a `files` row. Files are attached through field values and
 capped at 25 MiB, and a workspace's event type may have no files field. The
@@ -198,8 +209,9 @@ workers do.
 
 A provider's webhook arrives with no workspace, and row-level security
 hides every recording from it. One narrow `SECURITY DEFINER` function
-resolves a provider's ID (Recall's upload, the speech provider's job) to
-the recording and its workspace, and returns nothing else.
+resolves an ID from the delivery (Recall's upload, or the attempt ID
+Retainer gave the speech provider, §6.2) to the recording and its
+workspace, and returns nothing else.
 
 ## 5. Upload
 
@@ -267,6 +279,15 @@ the server names no list: the join job takes the unbroken run of stored
 parts from index 0 and marks the recording `partial`. With no stored part
 the recording is `discarded`. A client that kept its parts on disk and
 returns within the 24 hours uploads the rest and seals normally.
+
+This recovery is for live capture only. A live recording is written so that
+it can be cut anywhere: what arrived plays up to the cut. An uploaded file
+is not. An M4A commonly keeps the index that makes it playable at its end,
+and the start of one does not open at all (tested: the first 60,000 bytes of
+an 88,785-byte M4A fail with "moov atom not found"). So the server never
+seals a recording whose source is `upload`, and Finish now is not offered
+for it. The client sends the missing parts when the member returns (§12), or
+the member discards it. After 24 hours with no new part it is `discarded`.
 
 ### 5.4 Two recordings of one meeting
 
@@ -376,23 +397,44 @@ good for the speech route and nothing else.
   from a signed address (§5.6), sent as `source_url`; the older
   `cloud_storage_url` is deprecated. ElevenLabs takes MP4, AAC and
   WebM audio, up to 15 hours.
-- **Job.** The `transcribe` job starts the provider job in its asynchronous
-  mode and keeps its ID. A start the provider rejects is tried three times.
-  Then the job waits for the result, as follows.
+- **Job.** Every request to the provider is an attempt. The `transcribe`
+  job writes the attempt's row (§4) before it sends anything. It then starts
+  the provider job in its asynchronous mode, with the attempt's ID as
+  `webhook_metadata`, which the provider returns in its delivery, and saves
+  the provider's IDs from the answer. A start the provider refuses with a
+  clear answer is tried three times. Then the job waits for the result, as
+  follows.
+- **A start with no clear answer is not sent again.** After a timeout, a
+  dropped connection or a server error, the provider may have accepted the
+  audio. A second request would transcribe it twice, charge twice and leave
+  a transcript Retainer holds no ID for. The recording waits on the attempt
+  it has.
 - **The webhook is a hint.** Asynchronous mode needs a webhook registered
   with ElevenLabs, and ElevenLabs switches off one that keeps failing, so
   Retainer has a route that answers. It checks the signature
   (`ElevenLabs-Signature`, a timestamp and an HMAC, at most 30 minutes old),
-  finds the recording (§4.2) and marks it due. It reads nothing else from
-  the delivery. A delivery for a long meeting is too large for the hosted
-  service to accept at all (about 2.4 MB an hour against a 6 MB limit), and
-  that is fine.
+  finds the attempt by the ID in the delivery (§4.2) and marks its recording
+  due. When the answer to the start was lost, the attempt has no provider ID
+  yet, and the route saves the `request_id` from the delivery. It reads
+  nothing else. A delivery for an attempt that is no longer the recording's
+  current one, because the recording was tried again, discarded or passed
+  its deadline, only queues the delete of that attempt's transcript. A
+  delivery for a long meeting is too large for the hosted service to accept
+  at all (about 2.4 MB an hour against a 6 MB limit), and that is fine.
 - **The result is fetched by its ID.** The job asks every minute for the
   first hour, then every 5 minutes. Until the result exists the provider
   answers "not found", for a job still running and for one that failed
   alike, so only a deadline can end the wait: after 6 hours the recording
   is `failed` with `transcription_failed`, its audio is kept (§4.1), and a
   result that arrives later is dropped.
+- **What a lost answer can still cost.** An attempt with no provider ID
+  cannot ask for its result; it waits for a delivery to bring the ID, under
+  the same deadline. Two cases never get a usable one: a meeting too long
+  for its delivery to be accepted, and, if the test in §17 fails, any
+  delivery, because the documentation does not say that the `request_id`
+  fetches a transcript. Such a recording fails at the deadline, and Try
+  again starts a new attempt. The lost attempt may have been charged, and
+  its transcript stays at the provider, where Retainer cannot delete it.
 - **Turns, not words.** The result's word-by-word data is about 2.4 MB an
   hour, too much to pass back through a hosted function. The speech route
   asks for a timed subtitle format as well and returns turns built from
@@ -403,9 +445,10 @@ good for the speech route and nothing else.
   the provider read. For a job that never returned, the delete is sent
   again 24 hours later, because a job still running answers "not found" and
   stores its transcript afterwards.
-- **Usage.** Each job records the workspace, the recording and the seconds
-  of audio, in a table of its own: model usage counts tokens, which do not
-  fit. The hosted service may cap hours a month per organization in
+- **Usage.** The attempts table is the usage record: the workspace, the
+  recording and the seconds of audio. Model usage counts tokens, which do
+  not fit. An attempt counts once it is sent, whether or not its answer
+  arrived. The hosted service may cap hours a month per organization in
   `organizations.limits`; null means no cap, as on a self-hosted install.
   Past the cap, recordings are still stored and logged, without text.
 
@@ -579,7 +622,7 @@ All under `/v1`, with the caller's own access.
 | `POST /recordings`                | Start a recording                                |
 | `POST /recordings/:id/parts`      | A signed upload address for one part             |
 | `POST /recordings/:id/seal`       | Fix the list of parts and the duration           |
-| `POST /recordings/:id/finish`     | Seal with the parts that arrived (§5.3)          |
+| `POST /recordings/:id/finish`     | Seal a live recording with what arrived (§5.3)   |
 | `DELETE /recordings/:id`          | Discard, before the event is logged (§4.1)       |
 | `POST /recordings/:id/retry`      | Try a failed step again (§4.1)                   |
 | `POST /recordings/:id/log`        | Add without text, after a failure (§4.1)         |
@@ -672,8 +715,9 @@ Recordings that stay private for good are not in this spec.
   that queues a workspace's files for erasure is a trigger on `files`;
   audio and parts are not files, so both new tables get the same trigger.
 - **The provider's copy** of the transcript is deleted when the turns are
-  stored. The provider's delete call does not cover the audio it read
-  (§6.2).
+  stored. The provider's delete call does not cover the audio it read, and
+  an attempt whose answer was lost may leave a transcript Retainer cannot
+  delete (§6.2).
 
 ## 12. Web app
 
@@ -690,11 +734,12 @@ Recordings that stay private for good are not in this spec.
   links there. The button shows a mark while one is being processed or has
   failed. It lists the member's own recordings, and for admins everyone's:
   Recording, Uploading, Writing out the text, Done, Failed. Actions: Finish
-  now, Discard, Try again, Add without text.
+  now (live recordings only, §5.3), Discard, Try again, Add without text.
 - **Event page.** A player, the transcript with a click on a line jumping to
   that moment, and speaker names that can be edited. The player plays what
   the browser can; an uploaded file in another format is offered as a
-  download.
+  download. It shows the length saved with the recording, not the one the
+  file reports: a joined WebM reports none (§17).
 
 Copy is written for a non-technical person: "Writing out the text", not
 "transcribing".
@@ -817,8 +862,9 @@ Three pull requests:
 
 1. **The public feature.** The tables, the API and SDK, the join and the
    longer-lived addresses in both storage adapters, the speech route, the
-   worker jobs, the event, Settings, the web recorder, the Recordings list
-   and the player. A new `recordings` folder in the core, beside `calendars`
+   worker jobs, the event, Settings, the web recorder, the Recordings list,
+   the player, and a call for routine code to read an event's full text
+   (§17). A new `recordings` folder in the core, beside `calendars`
    and `files`: it holds the rows, the statuses, the logging and the
    erasure, so the reads that build event details and the deletion of an
    event can reach it. The speech client stays in `model` and the jobs in
@@ -859,8 +905,13 @@ Beyond the usual unit and integration layers against real Postgres:
   ID, and one with a bad signature.
 - **Storage.** The join in the Docker file-storage tests (`pnpm test:docker`)
   and against the S3 adapter's signed requests.
+- **Uploads.** A file upload that stops is never joined: Finish now is
+  refused, and the timeout discards it.
 - **Transcription.** A fake provider for success, slow jobs, failure and
-  retry; one live run against the real provider before release.
+  retry; one live run against the real provider before release. A lost
+  answer: the fake provider accepts the job and drops its response, the
+  worker restarts, then the delivery arrives. One request was sent, one
+  event is logged, and the provider's copy is deleted.
 - **Web.** Playwright: record with a fake microphone, close the tab, return,
   finish; play and jump from the transcript.
 
@@ -870,21 +921,32 @@ Sharing (§10.3) is the one product decision to make before the build. The
 rest are for the build to settle:
 
 1. **Seeking in joined audio.** A joined fragmented MP4 or WebM has no index,
-   and browsers may not seek in it well. A short spike settles it. Expect to
-   need the fix: Tamloot's worker joins iOS segments the same way, by
-   appending bytes, and then remuxes the result with ffmpeg (a stream copy,
-   no re-encoding) and checks its duration
-   (`backend/services/src/segment_recordings/worker.py`). If the spike
-   fails, the join gains that remux step. The same spike checks a second
-   assumption: that the speech provider reads joined audio that was never
-   remuxed.
+   and browsers may not seek in it well. A first test passed: six seconds
+   recorded in Chrome 158, joined, served with byte ranges and sought to
+   three seconds played in both formats, also with the last two parts
+   dropped. The WebM reported no length, so the player takes it from the
+   recording (§12). A file that short sits whole in the browser's buffer, so
+   the test says nothing about a long one. The spike that is left: a long
+   recording served by the real storage adapter, in Chrome and in Safari,
+   where the first action is a click near the end of the transcript. The
+   right words play, and the player shows a length. Until that fails, the
+   join stays a concatenation. If it fails, the join gains the step
+   Tamloot's worker has: it appends iOS segments the same way, then remuxes
+   the result with ffmpeg (a stream copy, no re-encoding) and checks its
+   duration (`backend/services/src/segment_recordings/worker.py`). The same
+   spike checks a second assumption: that the speech provider reads joined
+   audio that was never remuxed. Neither Safari nor the provider has been
+   tried.
 2. **The providers' interfaces.** Tamloot has run these in production:
    asynchronous jobs through a registered webhook, fetching a result by its
    ID, deleting the transcript, and Recall's signed deliveries. Three things
    are from ElevenLabs' documentation only: reading audio through
    `source_url` (Tamloot sends the deprecated `cloud_storage_url`),
    `infer_speaker_names`, and joined audio that was never remuxed (item 1).
-   One risk is open on Tamloot's side too: whether a run of deliveries too
+   One thing the documentation does not say: whether the `request_id` a
+   delivery carries is the ID that fetches and deletes a transcript, which
+   decides whether a delivery can rescue a lost answer (§6.2). The live run
+   checks it. One risk is open on Tamloot's side too: whether a run of deliveries too
    large to accept makes ElevenLabs switch the webhook off.
 3. **Reaching outside providers on the hosted service.** The hosted `api`
    and worker functions have no route to the internet. Which function runs
@@ -895,9 +957,11 @@ rest are for the build to settle:
    in. Whether the private apps are offered to self-hosted users at all, and
    how such a server would learn their client IDs, is a product question for
    when they ship.
-5. **Reading the transcript from a routine.** The suggested routine (§8.1)
-   needs routine code to read an event's full text. If it cannot today, that
-   is added in the first pull request.
+5. **Reading the transcript from a routine.** Settled: the suggested routine
+   (§8.1) needs routine code to read an event's full text, and it cannot
+   today. The routine SDK logs and updates events and has no call that reads
+   a body (`packages/shared/src/routines.ts`). The first pull request adds
+   that read.
 6. **Event at the end of processing, or at the end of the meeting.** §7 logs
    it once the transcript exists, so reactions to a new event can read it.
    Logging at seal would put the meeting on the timeline sooner, and would
