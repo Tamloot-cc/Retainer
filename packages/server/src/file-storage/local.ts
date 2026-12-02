@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { link, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
+import { link, mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -8,7 +8,12 @@ import {
   type FileMetadata,
   type FileStorage,
   fileMetadataSchema,
+  type JoinPart,
+  type JoinResult,
+  LONG_TRANSFER_SECONDS,
   objectKeySchema,
+  type RecordingObject,
+  recordingObjectSchema,
   type SignedTransfer,
   type StoredObject,
 } from './contract.js';
@@ -21,16 +26,47 @@ const ticketSchema = z.strictObject({
   metadata: fileMetadataSchema.optional(),
 });
 type Ticket = z.infer<typeof ticketSchema>;
+/**
+ * Recording tickets (recording spec §5.6): they last up to an hour, carry
+ * audio larger than a file, download inline with byte ranges, and join
+ * parts. A file ticket can never pass for one, nor the other way round.
+ */
+const longTicketSchema = z.strictObject({
+  version: z.literal(2),
+  action: z.enum(['upload', 'download', 'join']),
+  key: objectKeySchema,
+  expires: z.number().int().positive(),
+  object: recordingObjectSchema.optional(),
+  /** The SHA-256 of a join request's body: the parts it may read. */
+  digest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+});
+type LongTicket = z.infer<typeof longTicketSchema>;
+const joinBodySchema = z.strictObject({
+  mediaType: fileMetadataSchema.shape.mediaType,
+  parts: z
+    .array(
+      z.strictObject({
+        key: objectKeySchema,
+        bytes: z.number().int().positive(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+    )
+    .min(1)
+    .max(2000),
+});
 export class FileTickets {
   constructor(private readonly key: Uint8Array) {
     if (key.length < 32) throw new Error('file signing key requires at least 32 bytes');
   }
-  sign(input: Ticket) {
-    const ticket = ticketSchema.parse(input),
+  sign(input: Ticket | LongTicket) {
+    const ticket = input.version === 2 ? longTicketSchema.parse(input) : ticketSchema.parse(input),
       payload = Buffer.from(JSON.stringify(ticket)).toString('base64url');
     return `${payload}.${createHmac('sha256', this.key).update(payload).digest('base64url')}`;
   }
-  verify(value: string, action: Ticket['action']): Ticket {
+  private open(value: string): unknown {
     if (value.length > 4096) throw new Error('invalid file ticket');
     const [payload, signature, extra] = value.split('.');
     if (!payload || !signature || extra) throw new Error('invalid file ticket');
@@ -38,7 +74,24 @@ export class FileTickets {
       received = Buffer.from(signature, 'base64url');
     if (received.length !== expected.length || !timingSafeEqual(received, expected))
       throw new Error('invalid file ticket');
-    const ticket = ticketSchema.parse(JSON.parse(Buffer.from(payload, 'base64url').toString()));
+    return JSON.parse(Buffer.from(payload, 'base64url').toString());
+  }
+  /** A ticket of either kind; the caller checks which it got. */
+  verifyAny(value: string, action: string): Ticket | LongTicket {
+    const opened = this.open(value) as { version?: unknown };
+    if (opened?.version !== 2) return this.verify(value, action as Ticket['action']);
+    const ticket = longTicketSchema.parse(opened);
+    const remaining = ticket.expires - Date.now();
+    if (ticket.action !== action || remaining <= 0 || remaining > LONG_TRANSFER_SECONDS * 1000)
+      throw new Error('expired file ticket');
+    if (ticket.action !== 'join' && !ticket.object) throw new Error('object metadata required');
+    if (ticket.action === 'upload' && !ticket.object?.sha256)
+      throw new Error('object hash required');
+    if (ticket.action === 'join' && !ticket.digest) throw new Error('join digest required');
+    return ticket;
+  }
+  verify(value: string, action: Ticket['action']): Ticket {
+    const ticket = ticketSchema.parse(this.open(value));
     const remaining = ticket.expires - Date.now();
     if (
       ticket.action !== action ||
@@ -134,6 +187,80 @@ export class LocalFileStorage implements FileStorage {
       throw new Error('invalid object metadata');
     return { bytes, sha256, mediaType };
   }
+  private long(
+    action: LongTicket['action'],
+    key: string,
+    seconds: number,
+    extra: Pick<LongTicket, 'object' | 'digest'>,
+  ) {
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > LONG_TRANSFER_SECONDS)
+      throw new Error('invalid transfer lifetime');
+    const expires = Date.now() + seconds * 1000;
+    return {
+      token: this.tickets.sign({
+        version: 2,
+        action,
+        key: objectKeySchema.parse(key),
+        expires,
+        ...extra,
+      }),
+      expires,
+    };
+  }
+  async uploadLong(key: string, object: RecordingObject & { sha256: string }, seconds: number) {
+    const parsed = recordingObjectSchema.parse(object);
+    const { token, expires } = this.long('upload', key, seconds, { object: parsed });
+    return {
+      url: `${this.origin}/objects/${key}?ticket=${token}`,
+      headers: { 'content-type': parsed.mediaType },
+      expiresAt: new Date(expires).toISOString(),
+    };
+  }
+  async downloadLong(
+    key: string,
+    object: RecordingObject,
+    seconds: number,
+    audience: 'public' | 'run' = 'public',
+  ) {
+    const parsed = recordingObjectSchema.parse(object);
+    const { token, expires } = this.long('download', key, seconds, { object: parsed });
+    const origin =
+      audience === 'run' ? (this.endpoints.executionOrigin ?? this.origin) : this.origin;
+    return {
+      url: `${origin}/objects/${key}?ticket=${token}`,
+      headers: {},
+      expiresAt: new Date(expires).toISOString(),
+    };
+  }
+  async join(parts: readonly JoinPart[], target: string, mediaType: string, signal?: AbortSignal) {
+    const body = JSON.stringify(joinBodySchema.parse({ mediaType, parts }));
+    const digest = createHash('sha256').update(body).digest('hex');
+    const { token } = this.long('join', target, 300, { digest });
+    const response = await this.transport(
+      `${this.endpoints.controlOrigin ?? this.origin}/objects/${target}?ticket=${token}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+        redirect: 'error',
+        signal: AbortSignal.any([AbortSignal.timeout(600000), ...(signal ? [signal] : [])]),
+      },
+    );
+    if (response.status === 409) {
+      const answer = z
+        .strictObject({ missing: z.array(z.number().int().min(0)) })
+        .safeParse(await response.json().catch(() => null));
+      if (answer.success) return { ok: false, missing: answer.data.missing } satisfies JoinResult;
+    }
+    if (!response.ok) throw new Error('file join unavailable');
+    const result = z
+      .strictObject({
+        bytes: z.number().int().positive(),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .parse(await response.json());
+    return { ok: true, ...result } satisfies JoinResult;
+  }
   async erase(key: string, signal?: AbortSignal) {
     const signed = this.transfer('erase', key);
     const response = await this.transport(signed.url, {
@@ -174,7 +301,7 @@ export function createFileServer(options: {
       res.setHeader('access-control-allow-origin', origin);
       res.setHeader('vary', 'Origin');
       res.setHeader('access-control-allow-methods', 'PUT, GET, HEAD');
-      res.setHeader('access-control-allow-headers', 'content-type');
+      res.setHeader('access-control-allow-headers', 'content-type, range');
     }
     if (req.method === 'OPTIONS') {
       res.writeHead(origin && origins.includes(origin) ? 204 : 403);
@@ -212,9 +339,11 @@ export function createFileServer(options: {
               ? 'head'
               : req.method === 'DELETE'
                 ? 'erase'
-                : null;
+                : req.method === 'POST'
+                  ? 'join'
+                  : null;
       if (!action) throw new Error('invalid method');
-      const ticket = tickets.verify(url.searchParams.get('ticket') ?? '', action);
+      const ticket = tickets.verifyAny(url.searchParams.get('ticket') ?? '', action);
       if (ticket.key !== key) throw new Error('wrong object');
       const path = join(options.directory, key);
       res.setHeader('cache-control', 'no-store');
@@ -236,12 +365,93 @@ export function createFileServer(options: {
         res.end();
         return;
       }
+      /** Publishes finished bytes under the key: never over an object or its erasure marker. */
+      const publish = (bytesAt: string, mediaType: string) =>
+        underKey(key, async () => {
+          await link(bytesAt, path);
+          const sidecar = await open(`${path}.metadata`, 'wx', 0o600);
+          try {
+            await sidecar.writeFile(JSON.stringify({ mediaType }));
+          } finally {
+            await sidecar.close();
+          }
+        });
+      if (action === 'join') {
+        if (ticket.version !== 2 || !ticket.digest)
+          throw new Error('join needs a recording ticket');
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 1024 * 1024) throw new Error('oversized join request');
+          chunks.push(chunk);
+        }
+        const raw = Buffer.concat(chunks);
+        if (createHash('sha256').update(raw).digest('hex') !== ticket.digest)
+          throw new Error('join request does not match its ticket');
+        const body = joinBodySchema.parse(JSON.parse(raw.toString('utf8')));
+        // Every part first: a join that waits for a missing part writes nothing.
+        const missing: number[] = [];
+        for (const [index, part] of body.parts.entries()) {
+          const info = await stat(join(options.directory, part.key)).catch(() => null);
+          if (!info?.isFile() || info.size === 0) missing.push(index);
+          else if (info.size !== part.bytes) throw new Error('stored part has the wrong size');
+        }
+        if (missing.length) {
+          res.writeHead(409, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ missing }));
+          return;
+        }
+        temporary = join(options.directory, `${key}.${randomUUID()}.pending`);
+        const output = await open(temporary, 'wx', 0o600);
+        const whole = createHash('sha256');
+        let bytes = 0;
+        try {
+          for (const part of body.parts) {
+            const input = await open(join(options.directory, part.key), 'r');
+            try {
+              const digest = createHash('sha256');
+              let partBytes = 0;
+              for await (const chunk of input.createReadStream({ autoClose: false, start: 0 })) {
+                digest.update(chunk);
+                whole.update(chunk);
+                partBytes += chunk.length;
+                let offset = 0;
+                while (offset < chunk.length) {
+                  const { bytesWritten } = await output.write(chunk, offset, chunk.length - offset);
+                  if (!bytesWritten) throw new Error('object write failed');
+                  offset += bytesWritten;
+                }
+              }
+              if (partBytes !== part.bytes || digest.digest('hex') !== part.sha256)
+                throw new Error('stored part does not match its hash');
+              bytes += partBytes;
+            } finally {
+              await input.close();
+            }
+          }
+          await output.sync();
+        } finally {
+          await output.close();
+        }
+        await publish(temporary, body.mediaType);
+        res.writeHead(201, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ bytes, sha256: whole.digest('hex') }));
+        return;
+      }
       if (action === 'upload') {
-        const metadata = ticket.metadata;
-        if (!metadata || req.headers['content-type'] !== metadata.mediaType)
+        const expected =
+          ticket.version === 2
+            ? ticket.object
+            : ticket.metadata && {
+                mediaType: ticket.metadata.mediaType,
+                bytes: ticket.metadata.bytes,
+                sha256: ticket.metadata.sha256,
+              };
+        if (!expected?.sha256 || req.headers['content-type'] !== expected.mediaType)
           throw new Error('wrong media type');
         const declared = req.headers['content-length'];
-        if (declared && Number(declared) !== metadata.bytes) throw new Error('wrong length');
+        if (declared && Number(declared) !== expected.bytes) throw new Error('wrong length');
         temporary = join(options.directory, `${key}.${randomUUID()}.pending`);
         const handle = await open(temporary, 'wx', 0o600);
         let bytes = 0;
@@ -249,7 +459,7 @@ export function createFileServer(options: {
         try {
           for await (const chunk of req) {
             bytes += chunk.length;
-            if (bytes > metadata.bytes) throw new Error('oversized object');
+            if (bytes > expected.bytes) throw new Error('oversized object');
             digest.update(chunk);
             let offset = 0;
             while (offset < chunk.length) {
@@ -258,23 +468,14 @@ export function createFileServer(options: {
               offset += bytesWritten;
             }
           }
-          if (bytes !== metadata.bytes || digest.digest('hex') !== metadata.sha256)
+          if (bytes !== expected.bytes || digest.digest('hex') !== expected.sha256)
             throw new Error('wrong checksum');
           await handle.sync();
         } finally {
           await handle.close();
         }
         // Hard-link is exclusive; neither another upload nor erasure can be overwritten.
-        const bytesAt = temporary;
-        await underKey(key, async () => {
-          await link(bytesAt, path);
-          const sidecar = await open(`${path}.metadata`, 'wx', 0o600);
-          try {
-            await sidecar.writeFile(JSON.stringify({ mediaType: metadata.mediaType }));
-          } finally {
-            await sidecar.close();
-          }
-        });
+        await publish(temporary, expected.mediaType);
         res.writeHead(201);
         res.end();
         return;
@@ -287,9 +488,6 @@ export function createFileServer(options: {
           res.end();
           return;
         }
-        const hash = createHash('sha256');
-        for await (const chunk of file.createReadStream({ autoClose: false, start: 0 }))
-          hash.update(chunk);
         const metadataFile = await open(`${path}.metadata`, 'r');
         let mediaType: string;
         try {
@@ -299,6 +497,45 @@ export function createFileServer(options: {
         } finally {
           await metadataFile.close();
         }
+        if (ticket.version === 2) {
+          // Recording audio plays inline and seeks with byte ranges; it is
+          // never hashed per request, since a range of a long file must be quick.
+          res.setHeader('content-type', mediaType);
+          res.setHeader('content-disposition', 'inline');
+          res.setHeader('accept-ranges', 'bytes');
+          const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+          let start = 0,
+            end = info.size - 1;
+          if (range && (range[1] || range[2])) {
+            if (range[1]) {
+              start = Number(range[1]);
+              if (range[2]) end = Math.min(Number(range[2]), info.size - 1);
+            } else start = Math.max(0, info.size - Number(range[2]));
+            if (start > end || start >= info.size) {
+              res.writeHead(416, { 'content-range': `bytes */${info.size}` });
+              res.end();
+              return;
+            }
+            res.writeHead(206, {
+              'content-range': `bytes ${start}-${end}/${info.size}`,
+              'content-length': end - start + 1,
+            });
+          } else res.writeHead(200, { 'content-length': info.size });
+          await new Promise<void>((resolve, reject) => {
+            const stream = file.createReadStream({ autoClose: false, start, end });
+            stream.on('error', reject);
+            res.on('finish', resolve);
+            res.on('close', () => {
+              stream.destroy();
+              resolve();
+            });
+            stream.pipe(res);
+          });
+          return;
+        }
+        const hash = createHash('sha256');
+        for await (const chunk of file.createReadStream({ autoClose: false, start: 0 }))
+          hash.update(chunk);
         res.setHeader('content-length', info.size);
         res.setHeader('content-type', mediaType);
         res.setHeader('x-content-sha256', hash.digest('hex'));
@@ -335,7 +572,9 @@ export function createFileServer(options: {
       if (temporary) await unlink(temporary).catch(() => {});
     }
   });
-  server.requestTimeout = 30000;
+  // A recording part may be 8 MiB from a phone on a slow network (recording
+  // spec §5.6); a file's upload address still lasts only 5 minutes.
+  server.requestTimeout = 300000;
   server.headersTimeout = 10000;
   server.maxConnections = 128;
   return server;

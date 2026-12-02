@@ -1338,6 +1338,20 @@
       "when": 1796202094735,
       "tag": "0190_whatsapp_access",
       "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1796216981097,
+      "tag": "0191_recordings",
+      "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1796216982849,
+      "tag": "0192_recordings_security",
+      "breakpoints": true
     }
   ]
 }

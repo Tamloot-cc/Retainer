@@ -1,10 +1,15 @@
+import { createHash } from 'node:crypto';
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectVersionsCommand,
   PutObjectCommand,
   type S3Client,
+  UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
@@ -12,8 +17,23 @@ import {
   type FileMetadata,
   type FileStorage,
   fileMetadataSchema,
+  type JoinPart,
+  type JoinResult,
+  LONG_TRANSFER_SECONDS,
   objectKeySchema,
+  type RecordingObject,
+  recordingObjectSchema,
 } from './contract.js';
+
+/** S3 needs every multipart part but the last to be at least 5 MiB. */
+const MULTIPART_MIN = 5 * 1024 * 1024;
+const lifetime = (seconds: number) => {
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > LONG_TRANSFER_SECONDS)
+    throw new Error('invalid transfer lifetime');
+  return seconds;
+};
+const status = (error: unknown) =>
+  (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
 
 /** Private, immutable S3 objects. Execution roles receive signed transfers, never bucket credentials. */
 export class S3FileStorage implements FileStorage {
@@ -146,6 +166,151 @@ export class S3FileStorage implements FileStorage {
       );
       if (deleted.Errors?.length) throw new Error('retained file versions could not be erased');
       // Restart enumeration after removal; a deleted pagination marker must never skip older content.
+    }
+  }
+  async uploadLong(key: string, raw: RecordingObject & { sha256: string }, seconds: number) {
+    objectKeySchema.parse(key);
+    const object = recordingObjectSchema.parse(raw);
+    const checksum = Buffer.from(raw.sha256, 'hex').toString('base64');
+    const url = await getSignedUrl(
+      this.client,
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ContentLength: object.bytes,
+        ContentType: object.mediaType,
+        ChecksumSHA256: checksum,
+        IfNoneMatch: '*',
+        ServerSideEncryption: 'AES256',
+      }),
+      {
+        expiresIn: lifetime(seconds),
+        signableHeaders: new Set(['content-type', 'content-length', 'if-none-match']),
+        unhoistableHeaders: new Set(['x-amz-checksum-sha256', 'x-amz-server-side-encryption']),
+      },
+    );
+    return {
+      url,
+      headers: {
+        'content-type': object.mediaType,
+        'content-length': String(object.bytes),
+        'x-amz-checksum-sha256': checksum,
+        'if-none-match': '*',
+        'x-amz-server-side-encryption': 'AES256',
+      },
+      expiresAt: new Date(Date.now() + seconds * 1000).toISOString(),
+    };
+  }
+  async downloadLong(key: string, raw: RecordingObject, seconds: number) {
+    objectKeySchema.parse(key);
+    const object = recordingObjectSchema.parse(raw);
+    // S3 answers byte ranges itself; inline with the audio's type, it plays.
+    const url = await getSignedUrl(
+      this.client,
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        ResponseContentDisposition: 'inline',
+        ResponseContentType: object.mediaType,
+        ResponseCacheControl: 'no-store',
+      }),
+      { expiresIn: lifetime(seconds) },
+    );
+    return { url, headers: {}, expiresAt: new Date(Date.now() + seconds * 1000).toISOString() };
+  }
+  async join(parts: readonly JoinPart[], target: string, mediaType: string, signal?: AbortSignal) {
+    objectKeySchema.parse(target);
+    const transport = signal ? { abortSignal: signal } : {};
+    // Every part first: a join that waits for a missing part writes nothing.
+    const missing: number[] = [];
+    for (const [index, part] of parts.entries()) {
+      objectKeySchema.parse(part.key);
+      try {
+        const head = await this.client.send(
+          new HeadObjectCommand({ Bucket: this.bucket, Key: part.key }),
+          transport,
+        );
+        if (!head.ContentLength) missing.push(index);
+        else if (head.ContentLength !== part.bytes)
+          throw new Error('stored part has the wrong size');
+      } catch (error) {
+        if (status(error) === 404) missing.push(index);
+        else throw error;
+      }
+    }
+    if (missing.length) return { ok: false, missing } satisfies JoinResult;
+    const upload = await this.client.send(
+      new CreateMultipartUploadCommand({
+        Bucket: this.bucket,
+        Key: target,
+        ContentType: mediaType,
+        ServerSideEncryption: 'AES256',
+      }),
+      transport,
+    );
+    const uploadId = upload.UploadId;
+    if (!uploadId) throw new Error('multipart upload has no ID');
+    try {
+      const whole = createHash('sha256');
+      const done: { ETag: string; PartNumber: number }[] = [];
+      let buffered: Buffer[] = [],
+        size = 0,
+        total = 0;
+      const flush = async () => {
+        const body = Buffer.concat(buffered);
+        buffered = [];
+        size = 0;
+        const number = done.length + 1;
+        const sent = await this.client.send(
+          new UploadPartCommand({
+            Bucket: this.bucket,
+            Key: target,
+            UploadId: uploadId,
+            PartNumber: number,
+            Body: body,
+            ContentLength: body.length,
+          }),
+          transport,
+        );
+        if (!sent.ETag) throw new Error('uploaded part has no ETag');
+        done.push({ ETag: sent.ETag, PartNumber: number });
+      };
+      for (const part of parts) {
+        const object = await this.client.send(
+          new GetObjectCommand({ Bucket: this.bucket, Key: part.key }),
+          transport,
+        );
+        const bytes = Buffer.from((await object.Body?.transformToByteArray()) ?? new Uint8Array());
+        if (
+          bytes.length !== part.bytes ||
+          createHash('sha256').update(bytes).digest('hex') !== part.sha256
+        )
+          throw new Error('stored part does not match its hash');
+        whole.update(bytes);
+        total += bytes.length;
+        buffered.push(bytes);
+        size += bytes.length;
+        if (size >= MULTIPART_MIN) await flush();
+      }
+      if (size > 0 || done.length === 0) await flush();
+      await this.client.send(
+        new CompleteMultipartUploadCommand({
+          Bucket: this.bucket,
+          Key: target,
+          UploadId: uploadId,
+          IfNoneMatch: '*',
+          MultipartUpload: { Parts: done },
+        }),
+        transport,
+      );
+      return { ok: true, bytes: total, sha256: whole.digest('hex') } satisfies JoinResult;
+    } catch (error) {
+      await this.client
+        .send(
+          new AbortMultipartUploadCommand({ Bucket: this.bucket, Key: target, UploadId: uploadId }),
+        )
+        .catch(() => {});
+      throw error;
     }
   }
 }

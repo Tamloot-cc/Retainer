@@ -4430,3 +4430,203 @@ export const whatsappFailures = pgTable(
     primaryKey({ columns: [t.generation, t.messageId] }),
   ],
 ).enableRLS();
+
+// ---------------------------------------------------------------------------
+// Recordings (docs/specs/recording.md §4): audio uploaded in parts, joined,
+// transcribed and logged as one event. The audio is not a `files` row: it
+// belongs to the recording and has its own quota.
+// ---------------------------------------------------------------------------
+
+export type {
+  RecordingError,
+  RecordingSource,
+  RecordingSpeaker,
+  RecordingStatus,
+  RecordingTurn,
+} from '@retainer/shared';
+
+type RecordingTranscript = import('@retainer/shared').RecordingTranscriptState;
+type RecordingError = import('@retainer/shared').RecordingError;
+type RecordingSource = import('@retainer/shared').RecordingSource;
+type RecordingSpeaker = import('@retainer/shared').RecordingSpeaker;
+type RecordingStatus = import('@retainer/shared').RecordingStatus;
+type RecordingTurn = import('@retainer/shared').RecordingTurn;
+type RecordingParticipant = import('@retainer/shared').RecordingParticipant;
+
+/** One row per recording; the row is also its own queue entry (§4.2). */
+export const recordings = pgTable(
+  'recordings',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    /** Who recorded: a user ID, or `key:<actor id>` for a person's own key in key mode. */
+    owner: text('owner').notNull(),
+    /** The actor the credential that started the recording gave (§7). */
+    actor: jsonb('actor').$type<Actor>().notNull(),
+    clientRecordingId: text('client_recording_id').notNull(),
+    source: text('source').$type<RecordingSource>().notNull(),
+    intake: text('intake').notNull().default('parts'),
+    /** Recall's IDs for the upload, when the intake is `recall` (§14). */
+    providerRef: jsonb('provider_ref'),
+    status: text('status').$type<RecordingStatus>().notNull().default('open'),
+    error: text('error').$type<RecordingError>(),
+    /** When the next job is due; the worker leaves a recording alone before it. */
+    dueAt: timestamptz('due_at').notNull().defaultNow(),
+    leaseUntil: timestamptz('lease_until'),
+    fence: bigint('fence', { mode: 'number' }).notNull().default(0),
+    transcript: text('transcript').$type<RecordingTranscript>().notNull().default('pending'),
+    startedAt: timestamptz('started_at').notNull(),
+    durationMs: integer('duration_ms'),
+    title: text('title'),
+    participants: jsonb('participants').$type<RecordingParticipant[]>().notNull().default([]),
+    attendeeNames: jsonb('attendee_names').$type<string[]>().notNull().default([]),
+    about: jsonb('about').$type<string[]>().notNull().default([]),
+    meeting: jsonb('meeting').$type<{ url?: string; platform?: string }>(),
+    calendarEntry: uuid('calendar_entry'),
+    mediaType: text('media_type').notNull(),
+    storageId: text('storage_id').notNull(),
+    audioKey: text('audio_key'),
+    audioBytes: bigint('audio_bytes', { mode: 'number' }),
+    audioSha256: text('audio_sha256'),
+    /** When the audio was erased, keeping the event and transcript (§11). */
+    audioErasedAt: timestamptz('audio_erased_at'),
+    partial: boolean('partial').notNull().default(false),
+    /** How many parts the seal listed (0..n-1); null for a seal by the server (§5.3). */
+    partCount: integer('part_count'),
+    /** The hash of the sealed list of parts and duration; a different seal is a conflict. */
+    sealHash: text('seal_hash'),
+    sealedAt: timestamptz('sealed_at'),
+    /** The last time a part's address was issued, for the 24-hour seal (§5.3). */
+    activityAt: timestamptz('activity_at').notNull().defaultNow(),
+    speakers: jsonb('speakers').$type<Record<string, RecordingSpeaker>>().notNull().default({}),
+    providerSpeakerNames: jsonb('provider_speaker_names').$type<Record<string, string>>(),
+    turns: jsonb('turns').$type<RecordingTurn[]>(),
+    language: text('language'),
+    attemptId: uuid('attempt_id'),
+    eventId: uuid('event_id'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('recordings_ws_id_uq').on(t.workspaceId, t.id),
+    unique('recordings_client_uq').on(t.workspaceId, t.owner, t.clientRecordingId),
+    unique('recordings_audio_key_uq').on(t.audioKey),
+    index('recordings_due_idx')
+      .on(t.dueAt)
+      .where(
+        sql`${t.status} in ('open','sealed','joined') or (${t.status}='done' and ${t.transcript}='pending')`,
+      ),
+    index('recordings_owner_idx').on(t.workspaceId, t.owner, t.createdAt),
+    index('recordings_event_idx').on(t.workspaceId, t.eventId),
+    index('recordings_calendar_idx').on(t.workspaceId, t.calendarEntry),
+    check('recordings_source', sql`${t.source} in ('web','upload','desktop','extension','ios')`),
+    check('recordings_intake', sql`${t.intake} in ('parts','recall')`),
+    check(
+      'recordings_status',
+      sql`${t.status} in ('open','sealed','joined','failed','done','discarded')`,
+    ),
+    check(
+      'recordings_error',
+      sql`(${t.status}='failed') = (${t.error} is not null) and (${t.error} is null or ${t.error} in ('missing_parts','join_failed','provider_failed','transcription_failed','cannot_log','owner_left'))`,
+    ),
+    check('recordings_transcript', sql`${t.transcript} in ('pending','ready','failed','off')`),
+    check('recordings_done', sql`(${t.status}='done') = (${t.eventId} is not null)`),
+    tenantPolicy('recordings_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** One row for every part address issued (§5.1). Erased parts are deleted. */
+export const recordingParts = pgTable(
+  'recording_parts',
+  {
+    workspaceId: workspaceId(),
+    recordingId: uuid('recording_id').notNull(),
+    index: integer('index').notNull(),
+    bytes: integer('bytes').notNull(),
+    sha256: text('sha256').notNull(),
+    storageId: text('storage_id').notNull(),
+    objectKey: text('object_key').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.recordingId, t.index] }),
+    unique('recording_parts_object_key_uq').on(t.objectKey),
+    tenantFk(
+      'recording_parts_recording_fk',
+      [t.workspaceId, t.recordingId],
+      [recordings.workspaceId, recordings.id],
+    ),
+    check('recording_parts_bytes', sql`${t.bytes}>0 and ${t.bytes}<=8388608`),
+    check('recording_parts_index', sql`${t.index}>=0 and ${t.index}<2000`),
+    tenantPolicy('recording_parts_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/**
+ * One row for every request sent to the speech provider (§6.2), written
+ * before the request is sent. It is also the usage record.
+ */
+export const transcriptionAttempts = pgTable(
+  'transcription_attempts',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    recordingId: uuid('recording_id').notNull(),
+    provider: text('provider').notNull(),
+    /** `sending` until the provider answered; `unknown` when that answer was lost. */
+    state: text('state').notNull().default('sending'),
+    /** The provider's transcript ID, which fetches and deletes the result. */
+    providerId: text('provider_id'),
+    requestId: text('request_id'),
+    audioSeconds: integer('audio_seconds').notNull(),
+    /** Starts the provider refused with a clear answer; three are tried. */
+    refusals: integer('refusals').notNull().default(0),
+    /** When the provider's copy must be deleted (again); null once deleted or never stored. */
+    deleteDueAt: timestamptz('delete_due_at'),
+    createdAt: createdAt(),
+    sentAt: timestamptz('sent_at'),
+    finishedAt: timestamptz('finished_at'),
+  },
+  (t) => [
+    unique('transcription_attempts_ws_id_uq').on(t.workspaceId, t.id),
+    tenantFk(
+      'transcription_attempts_recording_fk',
+      [t.workspaceId, t.recordingId],
+      [recordings.workspaceId, recordings.id],
+    ),
+    index('transcription_attempts_recording_idx').on(t.workspaceId, t.recordingId),
+    index('transcription_attempts_delete_idx')
+      .on(t.deleteDueAt)
+      .where(sql`${t.deleteDueAt} is not null`),
+    index('transcription_attempts_usage_idx').on(t.workspaceId, t.createdAt),
+    check(
+      'transcription_attempts_state',
+      sql`${t.state} in ('sending','sent','unknown','refused','done','failed','abandoned')`,
+    ),
+    tenantPolicy('transcription_attempts_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** Recording's workspace settings (§6.3, §7, §11). No row means off. */
+export const recordingSettings = pgTable(
+  'recording_settings',
+  {
+    workspaceId: uuid('workspace_id')
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').notNull().default(false),
+    /** The event type recordings become, by its stable ID. */
+    eventTypeId: uuid('event_type_id'),
+    /** Days after the recording the audio is erased; null keeps it forever. */
+    keepAudioDays: integer('keep_audio_days'),
+    updatedBy: jsonb('updated_by').$type<Actor>(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check(
+      'recording_settings_keep',
+      sql`${t.keepAudioDays} is null or ${t.keepAudioDays} in (30,90)`,
+    ),
+    tenantPolicy('recording_settings_workspace', t.workspaceId),
+  ],
+).enableRLS();
