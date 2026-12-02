@@ -410,10 +410,7 @@ export function createFileServer(options: {
         temporary = join(options.directory, `${key}.${randomUUID()}.pending`);
         const output = await open(temporary, 'wx', 0o600);
         const whole = createHash('sha256');
-        const length = new AudioLength(
-          body.mediaType,
-          body.parts.reduce((sum, part) => sum + part.bytes, 0),
-        );
+        const length = new AudioLength(body.mediaType, body.parts);
         let bytes = 0;
         try {
           for (const part of body.parts) {

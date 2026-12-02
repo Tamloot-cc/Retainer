@@ -6,24 +6,22 @@
 -- Called by the removal, just before the workspace's delete, in the same
 -- transaction: a removal that rolls back keeps nothing here.
 CREATE FUNCTION public.retainer_preserve_transcript_deletions(p_workspace uuid) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM public.workspaces
-    WHERE id=p_workspace AND deletion_scheduled_at IS NOT NULL
-  ) THEN RETURN; END IF;
-  -- Owed: a delete already due, or a job still at the provider.
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  -- Owed: a delete already due, or a job still at the provider. The
+  -- re-delete a day after the job matches Transcription.deleteDue.
   INSERT INTO public.transcript_deletions (attempt_id,workspace_id,recording_id,provider_id,final_after)
   SELECT a.id, a.workspace_id, a.recording_id, coalesce(a.provider_id,a.request_id),
     coalesce(a.finished_at,a.sent_at,a.created_at)+interval '24 hours 1 minute'
   FROM public.transcription_attempts a
   WHERE a.workspace_id=p_workspace
+    AND EXISTS (SELECT 1 FROM public.workspaces w
+      WHERE w.id=p_workspace AND w.deletion_scheduled_at IS NOT NULL)
     AND coalesce(a.provider_id,a.request_id) IS NOT NULL
     AND (a.delete_due_at IS NOT NULL OR a.state IN ('sending','sent','unknown'))
   -- Waits for a delivery still noting a request ID, and reads what it saved.
   FOR UPDATE OF a
-  ON CONFLICT (attempt_id) DO NOTHING;
-END $$;
+  ON CONFLICT (attempt_id) DO NOTHING
+$$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.retainer_preserve_transcript_deletions(uuid) FROM PUBLIC;
 --> statement-breakpoint
@@ -34,26 +32,26 @@ GRANT EXECUTE ON FUNCTION public.retainer_preserve_transcript_deletions(uuid) TO
 -- deletes; the API's role cannot, so no workspace's connection reaches
 -- another's provider references.
 
--- Leases up to `batch_limit` due deletes for five minutes. `tries`, counted
+-- Leases the next due delete for five minutes. `tries`, counted
 -- by each claim, is the claim's fence: only the worker holding it may finish
 -- the delete.
-CREATE FUNCTION public.retainer_claim_transcript_deletions(batch_limit integer)
+CREATE FUNCTION public.retainer_claim_transcript_deletions()
 RETURNS TABLE(attempt_id uuid, workspace_id uuid, recording_id uuid, provider_id text, tries integer)
 LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   UPDATE public.transcript_deletions d
   SET lease_until=clock_timestamp()+interval '5 minutes', tries=d.tries+1
-  WHERE d.attempt_id IN (
+  WHERE d.attempt_id=(
     SELECT attempt_id FROM public.transcript_deletions
     WHERE due_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<=clock_timestamp())
-    ORDER BY due_at LIMIT least(greatest(batch_limit,1),50)
+    ORDER BY due_at LIMIT 1
     FOR UPDATE SKIP LOCKED
   )
   RETURNING d.attempt_id, d.workspace_id, d.recording_id, d.provider_id, d.tries
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.retainer_claim_transcript_deletions(integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.retainer_claim_transcript_deletions() FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.retainer_claim_transcript_deletions(integer) TO retainer_executor;
+GRANT EXECUTE ON FUNCTION public.retainer_claim_transcript_deletions() TO retainer_executor;
 --> statement-breakpoint
 
 -- Records a claimed delete's outcome. Deleted after `final_after`: done for
@@ -75,6 +73,7 @@ BEGIN
     WHERE attempt_id=p_attempt;
   ELSE
     UPDATE public.transcript_deletions
+    -- The same backoff as file_deletions (worker/files.ts).
     SET due_at=clock_timestamp()+least(3600, 30*2^least(pending.tries,7))*interval '1 second', lease_until=NULL
     WHERE attempt_id=p_attempt;
   END IF;
@@ -96,7 +95,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   UPDATE public.transcription_attempts a SET request_id=coalesce(a.request_id,request)
   FROM public.workspaces w
   WHERE a.id=attempt AND w.id=a.workspace_id AND w.deletion_scheduled_at IS NOT NULL
-    AND request IS NOT NULL AND length(request) BETWEEN 1 AND 200
+    AND length(request) BETWEEN 1 AND 200
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.retainer_note_transcription_request(uuid,text) FROM PUBLIC;

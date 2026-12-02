@@ -38,6 +38,16 @@ export const UPLOAD_MEDIA_TYPES = [
 export const RECORDING_SOURCES = ['web', 'upload', 'desktop', 'extension', 'ios'] as const;
 export type RecordingSource = (typeof RECORDING_SOURCES)[number];
 export type RecordingStatus = 'open' | 'sealed' | 'joined' | 'failed' | 'done' | 'discarded';
+
+/**
+ * Whether a recording is outstanding (§12): still on its way to an event and
+ * its text, or failed. The list's `outstanding=true` filter is the same rule.
+ */
+export const isOutstanding = (r: { status: RecordingStatus; transcript: string }) =>
+  r.status === 'sealed' ||
+  r.status === 'joined' ||
+  r.status === 'failed' ||
+  (r.status === 'done' && r.transcript === 'pending');
 export type RecordingError =
   | 'missing_parts'
   | 'join_failed'

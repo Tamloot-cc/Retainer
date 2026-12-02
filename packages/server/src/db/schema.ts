@@ -4516,6 +4516,12 @@ export const recordings = pgTable(
     unique('recordings_ws_id_uq').on(t.workspaceId, t.id),
     unique('recordings_client_uq').on(t.workspaceId, t.owner, t.clientRecordingId),
     unique('recordings_audio_key_uq').on(t.audioKey),
+    // The list's outstanding filter (§12), per member, newest first.
+    index('recordings_outstanding_idx')
+      .on(t.workspaceId, t.owner, t.id)
+      .where(
+        sql`${t.status} in ('sealed','joined','failed') or (${t.status}='done' and ${t.transcript}='pending')`,
+      ),
     index('recordings_due_idx')
       .on(t.dueAt)
       .where(

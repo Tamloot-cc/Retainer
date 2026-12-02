@@ -338,23 +338,7 @@ export class Transcription implements RecordingTranscriber {
       const providerId = attempt.provider_id ?? attempt.request_id;
       let ok = false;
       if (providerId)
-        try {
-          speechDeleteResultSchema.parse(
-            await this.speech.call(
-              '/delete',
-              {
-                workspaceId: workspace,
-                recordingId: attempt.recording_id,
-                attemptId: attempt.id,
-                target: providerId,
-              },
-              { providerId },
-            ),
-          );
-          ok = true;
-        } catch {
-          ok = false;
-        }
+        ok = await this.deleteAtProvider(workspace, attempt.recording_id, attempt.id, providerId);
       await inWorkspace(this.sql, workspace, async (tx) => {
         if (!providerId) {
           await tx`update transcription_attempts set delete_due_at=null where id=${attempt.id}`;
@@ -376,6 +360,27 @@ export class Transcription implements RecordingTranscriber {
     return { deleted, failed };
   }
 
+  /** Asks the provider to delete one transcript; whether it answered that it did. */
+  private async deleteAtProvider(
+    workspaceId: string,
+    recordingId: string,
+    attemptId: string,
+    providerId: string,
+  ): Promise<boolean> {
+    try {
+      speechDeleteResultSchema.parse(
+        await this.speech.call(
+          '/delete',
+          { workspaceId, recordingId, attemptId, target: providerId },
+          { providerId },
+        ),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Deletes provider copies owed by workspaces removed for good (§11): the
    * removal copied them out of its cascade. Each is deleted, then once more
@@ -394,26 +399,14 @@ export class Transcription implements RecordingTranscriber {
           provider_id: string;
           tries: number;
         }[]
-      >`select * from retainer_claim_transcript_deletions(1)`;
+      >`select * from retainer_claim_transcript_deletions()`;
       if (!owed) break;
-      let ok = false;
-      try {
-        speechDeleteResultSchema.parse(
-          await this.speech.call(
-            '/delete',
-            {
-              workspaceId: owed.workspace_id,
-              recordingId: owed.recording_id,
-              attemptId: owed.attempt_id,
-              target: owed.provider_id,
-            },
-            { providerId: owed.provider_id },
-          ),
-        );
-        ok = true;
-      } catch {
-        ok = false;
-      }
+      const ok = await this.deleteAtProvider(
+        owed.workspace_id,
+        owed.recording_id,
+        owed.attempt_id,
+        owed.provider_id,
+      );
       const [finished] = await discovery<{ acknowledged: boolean }[]>`
         select retainer_finish_transcript_deletion(
           ${owed.attempt_id}::uuid,${owed.tries}::int,${ok}) as acknowledged`;

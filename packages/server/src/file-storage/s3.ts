@@ -253,10 +253,7 @@ export class S3FileStorage implements FileStorage {
     if (!uploadId) throw new Error('multipart upload has no ID');
     try {
       const whole = createHash('sha256');
-      const length = new AudioLength(
-        mediaType,
-        parts.reduce((sum, part) => sum + part.bytes, 0),
-      );
+      const length = new AudioLength(mediaType, parts);
       const done: { ETag: string; PartNumber: number }[] = [];
       let buffered: Buffer[] = [],
         size = 0,

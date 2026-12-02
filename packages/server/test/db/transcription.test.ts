@@ -633,9 +633,9 @@ describe('a workspace removed for good (§11)', () => {
         values (${randomUUID()},${randomUUID()},${randomUUID()},${`tr_race_${i}`},now())`;
     const executor = db.connect({ role: EXECUTOR_ROLE, max: 4 });
     const claim = () =>
-      executor<{ provider_id: string }[]>`select * from retainer_claim_transcript_deletions(4)`;
-    const [a, b] = await Promise.all([claim(), claim()]);
-    const ids = [...a, ...b].map((r) => r.provider_id);
+      executor<{ provider_id: string }[]>`select * from retainer_claim_transcript_deletions()`;
+    const claims = await Promise.all(Array.from({ length: 8 }, claim));
+    const ids = claims.flat().map((r) => r.provider_id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.filter((id) => id.startsWith('tr_race_'))).toHaveLength(6);
     // A claim held by another worker cannot be finished with a stale count.
@@ -649,7 +649,7 @@ describe('a workspace removed for good (§11)', () => {
   });
 
   it('keeps the API’s connection away from every workspace’s owed deletes', async () => {
-    await expect(t.sql`select * from retainer_claim_transcript_deletions(1)`).rejects.toThrow(
+    await expect(t.sql`select * from retainer_claim_transcript_deletions()`).rejects.toThrow(
       /permission denied/,
     );
     await expect(

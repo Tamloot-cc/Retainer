@@ -563,8 +563,12 @@ export class Recordings {
           and (event_id is null or exists(select 1 from records e
             where e.id=recordings.event_id and e.deleted_at is null))
           and (${options.before ?? null}::uuid is null or id<${options.before ?? null})
-          and (not ${!!options.outstanding} or status in ('sealed','joined','failed')
-            or (status='done' and transcript='pending'))
+          ${
+            // `isOutstanding` (@retainer/shared), served by recordings_outstanding_idx.
+            options.outstanding
+              ? tx`and (status in ('sealed','joined','failed') or (status='done' and transcript='pending'))`
+              : tx``
+          }
         order by id desc limit ${limit + 1}`;
       const page = rows.slice(0, limit);
       return {

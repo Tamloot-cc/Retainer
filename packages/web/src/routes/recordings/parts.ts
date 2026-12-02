@@ -1,4 +1,4 @@
-import type { RecordingSpeaker, RecordingView } from '@retainer/shared';
+import { isOutstanding, type RecordingSpeaker, type RecordingView } from '@retainer/shared';
 
 /**
  * The pure pieces of recording in the browser (recording spec §5.1, §12):
@@ -119,18 +119,9 @@ export const ERROR_WORDS: Record<NonNullable<RecordingView['error']>, string> = 
 export function recordingsMark(
   recordings: Pick<RecordingView, 'status' | 'transcript' | 'mine'>[],
 ) {
-  const mine = recordings.filter((r) => r.mine);
+  const mine = recordings.filter((r) => r.mine && isOutstanding(r));
   if (mine.some((r) => r.status === 'failed')) return 'failed' as const;
-  if (
-    mine.some(
-      (r) =>
-        r.status === 'sealed' ||
-        r.status === 'joined' ||
-        (r.status === 'done' && r.transcript === 'pending'),
-    )
-  )
-    return 'busy' as const;
-  return null;
+  return mine.length ? ('busy' as const) : null;
 }
 
 /** `1:02:05` or `2:05`. */

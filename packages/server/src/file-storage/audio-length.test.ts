@@ -7,7 +7,7 @@ const fixture = (name: string) =>
 
 /** Feeds a file in small chunks, as a join streams its parts. */
 async function measure(bytes: Uint8Array, mediaType: string, chunk = 1000) {
-  const length = new AudioLength(mediaType, bytes.length);
+  const length = new AudioLength(mediaType, [{ bytes: bytes.length }]);
   for (let at = 0; at < bytes.length; at += chunk)
     await length.write(bytes.subarray(at, at + chunk));
   return length.end();
@@ -39,10 +39,18 @@ describe('measuring audio from its bytes (§5.2)', () => {
     expect(await measure(new Uint8Array(), 'audio/mpeg')).toBeNull();
   });
 
-  it('stops reading an MP4 past its limit, and measures nothing', async () => {
-    const length = new AudioLength('video/mp4', 70 * 1024 * 1024);
+  it('reads a file by its bytes, not its declared type', async () => {
+    // So the MP4 limit below keys on the bytes too.
+    expect(await measure(fixture('m4a.m4a'), 'audio/webm')).toBeGreaterThan(2900);
+  });
+
+  it('stops reading an MP4 past its limit, whatever its declared type', async () => {
+    const length = new AudioLength('audio/webm', [{ bytes: 70 * 1024 * 1024 }]);
     const chunk = new Uint8Array(1024 * 1024);
-    for (let i = 0; i < 70; i++) await length.write(chunk);
+    chunk.set(Buffer.from('\0\0\0\x20ftypisom', 'latin1'));
+    await length.write(chunk);
+    const rest = new Uint8Array(1024 * 1024);
+    for (let i = 1; i < 70; i++) await length.write(rest);
     expect(await length.end()).toBeNull();
   });
 });
