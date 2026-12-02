@@ -4,23 +4,17 @@ import { RECORDING_LIMITS } from '@retainer/shared';
 import { parseStream } from 'music-metadata';
 
 /**
- * An MP4's parser keeps every metadata tag it reads until it is done, so a
- * file made of tags would hold memory the size of the file. Of anything the
- * parser might read as an MP4 (an ISO box at byte 4, a leading ID3 tag it
- * looks behind, or an MP4 declared type) it reads at most this much; past
- * it, the length is unmeasured. Over 2 hours
- * at 64 kbit/s; a longer MP4 whose header comes last keeps the sent length.
+ * Some of music-metadata's parsers (MP4's above all) keep every metadata tag
+ * they read until they are done, so a file made of tags would hold memory the
+ * size of the file. Which parser reads a file is its choice (by signature,
+ * behind leading tags, or by declared type), so the meter does not guess:
+ * it reads at most this much of any file, except the two formats it knows
+ * by their first bytes and must read to the end to measure, WebM (Matroska)
+ * and Ogg. Past it, the length is unmeasured and the sent length stays.
  */
-const MP4_READ_LIMIT = 64 * 1024 * 1024;
-/** The box types music-metadata reads as an MP4 at byte 4 (`MediaFileType`). */
-const ISO_BOXES = new Set(['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'styp', 'uuid']);
-const MP4_TYPES = new Set([
-  'audio/mp4',
-  'audio/x-m4a',
-  'audio/m4a',
-  'video/mp4',
-  'video/quicktime',
-]);
+const READ_LIMIT = 64 * 1024 * 1024;
+/** Matroska's EBML header, and Ogg's capture pattern. */
+const FULL_READ = [Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('OggS', 'latin1')];
 /** What the reader may hold before the join waits for it. */
 const BUFFER_BYTES = 4 * 1024 * 1024;
 
@@ -37,13 +31,12 @@ const BUFFER_BYTES = 4 * 1024 * 1024;
 export class AudioLength {
   private readonly input = new PassThrough({ highWaterMark: BUFFER_BYTES });
   private readonly result: Promise<number | null>;
-  /** The first bytes, which say whether it is an MP4, then what it may read. */
+  /** The first bytes, which say whether it may read the whole file. */
   private head = new Uint8Array(0);
-  private limit: number;
+  private limit = READ_LIMIT;
   private fed = 0;
 
   constructor(mediaType: string, parts: readonly { bytes: number }[]) {
-    this.limit = MP4_TYPES.has(mediaType) ? MP4_READ_LIMIT : Number.POSITIVE_INFINITY;
     const size = parts.reduce((sum, part) => sum + part.bytes, 0);
     this.result = parseStream(
       this.input,
@@ -62,9 +55,9 @@ export class AudioLength {
   async write(chunk: Uint8Array): Promise<void> {
     if (this.input.destroyed) return;
     // A part can be a few bytes, so the signature may span several writes.
-    if (this.head.length < 8) {
-      this.head = Buffer.concat([this.head, chunk.subarray(0, 8 - this.head.length)]);
-      if (mayBeMp4(this.head)) this.limit = MP4_READ_LIMIT;
+    if (this.head.length < 4) {
+      this.head = Buffer.concat([this.head, chunk.subarray(0, 4 - this.head.length)]);
+      if (FULL_READ.some((magic) => magic.equals(this.head))) this.limit = Number.POSITIVE_INFINITY;
     }
     this.fed += chunk.byteLength;
     if (this.fed > this.limit) {
@@ -81,9 +74,3 @@ export class AudioLength {
     return this.result;
   }
 }
-
-/** Whether the first bytes may lead the parser to read an MP4. */
-const mayBeMp4 = (head: Uint8Array) => {
-  const text = Buffer.from(head).toString('latin1');
-  return text.startsWith('ID3') || ISO_BOXES.has(text.slice(4, 8));
-};

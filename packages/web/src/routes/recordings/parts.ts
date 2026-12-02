@@ -145,3 +145,21 @@ export function speakerName(speaker: string, speakers: Record<string, RecordingS
   const named = speakers[speaker];
   return named && 'name' in named ? named.name : null;
 }
+
+/**
+ * A member's outstanding recordings for the mark: every page, until one
+ * holds a failure (which outranks busy) or the list ends.
+ */
+export async function outstandingRecordings<R extends { status: string }>(
+  page: (before?: string) => Promise<{ recordings: R[]; nextBefore?: string | null }>,
+): Promise<{ recordings: R[] }> {
+  const recordings: R[] = [];
+  let before: string | undefined;
+  do {
+    const next = await page(before);
+    recordings.push(...next.recordings);
+    if (next.recordings.some((r) => r.status === 'failed')) break;
+    before = next.nextBefore ?? undefined;
+  } while (before);
+  return { recordings };
+}
