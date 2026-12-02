@@ -1,0 +1,1 @@
+CREATE INDEX "recordings_outstanding_idx" ON "recordings" USING btree ("workspace_id","owner","id") WHERE "recordings"."status" in ('sealed','joined','failed') or ("recordings"."status"='done' and "recordings"."transcript"='pending');

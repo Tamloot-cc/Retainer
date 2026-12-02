@@ -1101,12 +1101,15 @@ endpoint({
   operationId: 'list-recordings',
   summary: 'List recordings',
   access: 'read',
-  description: 'Your own recordings, newest first; an admin may pass all=true for everyone’s.',
+  description:
+    'Your own recordings, newest first; an admin may pass all=true for everyone’s. outstanding=true keeps only those still under way or failed.',
   parameters: [
     { in: 'query', name: 'all', schema: boolean },
     // A recording's ID (UUIDv7, so newest first): the last page's nextBefore.
     { in: 'query', name: 'before', schema: id },
     { in: 'query', name: 'limit', schema: bound(1, 200, 50) },
+    // Only recordings still under way or failed: sealed, joined, failed, or done with text pending.
+    { in: 'query', name: 'outstanding', schema: boolean },
   ],
   response: { schema: ref('RecordingPage') },
 });

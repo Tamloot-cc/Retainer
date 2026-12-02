@@ -49,7 +49,8 @@ export type JoinPart = { key: string; bytes: number; sha256: string };
  * wrong size or hash throws: it cannot arrive later.
  */
 export type JoinResult =
-  | { ok: true; bytes: number; sha256: string }
+  /** `durationMs`: the joined audio's length, measured from its bytes, if a recording can have it. */
+  | { ok: true; bytes: number; sha256: string; durationMs: number | null }
   | { ok: false; missing: number[] };
 export interface FileStorage {
   readonly id: string;

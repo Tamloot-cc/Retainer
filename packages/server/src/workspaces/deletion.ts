@@ -167,6 +167,7 @@ export async function purgeDeletedWorkspaces(sql: Sql): Promise<PurgeReport> {
           // Preserve only the exact provider references before the workspace cascade.
           await lockWhatsApp(tx as unknown as Tx, id);
           await tx`select retainer_preserve_whatsapp_signup_cleanups(${id}::uuid)`;
+          await tx`select retainer_preserve_transcript_deletions(${id}::uuid)`;
           await eraseAgentContent(tx as unknown as Tx, id, null);
           const gone = await tx`
             delete from workspaces

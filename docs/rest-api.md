@@ -202,7 +202,7 @@ The [generated API reference](api/index.mdx) has request and response schemas an
 | `POST /v1/review/merges/:id/dismiss`                 | `write`, user    | Dismiss a merge suggestion                                           |
 | `GET /v1/recordings/config` · `/settings`         | `read`           | What the server supports for recordings; the workspace's settings   |
 | `PUT /v1/recordings/settings`                       | `admin`          | Turn recording on or off; its event type and Keep audio              |
-| `POST` · `GET /v1/recordings`                       | `write` · `read` | Start a recording, or list your own (`?all=true` for an admin)       |
+| `POST` · `GET /v1/recordings`                       | `write` · `read` | Start one, or list yours (`?all=true` admin, `?outstanding=true`)    |
 | `POST /v1/recordings/:id/parts` · `/seal`           | `write`          | An upload address for one part; fix the parts and the duration       |
 | `POST /v1/recordings/:id/finish` · `/retry` · `/log` | `write`         | Finish now, Try again, Add without text                              |
 | `DELETE /v1/recordings/:id` · `/audio`              | `write`          | Discard before the event exists; erase only the audio after          |

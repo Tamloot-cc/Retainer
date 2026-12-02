@@ -12,6 +12,7 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { AudioLength } from './audio-length.js';
 import {
   disposition,
   type FileMetadata,
@@ -252,6 +253,7 @@ export class S3FileStorage implements FileStorage {
     if (!uploadId) throw new Error('multipart upload has no ID');
     try {
       const whole = createHash('sha256');
+      const length = new AudioLength(mediaType, parts);
       const done: { ETag: string; PartNumber: number }[] = [];
       let buffered: Buffer[] = [],
         size = 0,
@@ -287,6 +289,7 @@ export class S3FileStorage implements FileStorage {
         )
           throw new Error('stored part does not match its hash');
         whole.update(bytes);
+        await length.write(bytes);
         total += bytes.length;
         buffered.push(bytes);
         size += bytes.length;
@@ -303,7 +306,12 @@ export class S3FileStorage implements FileStorage {
         }),
         transport,
       );
-      return { ok: true, bytes: total, sha256: whole.digest('hex') } satisfies JoinResult;
+      return {
+        ok: true,
+        bytes: total,
+        sha256: whole.digest('hex'),
+        durationMs: await length.end(),
+      } satisfies JoinResult;
     } catch (error) {
       await this.client
         .send(

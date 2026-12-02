@@ -84,7 +84,13 @@ export async function receiveDelivery(
 ): Promise<'due' | 'stale' | 'unknown'> {
   const [found] = await sql<{ workspace_id: string; recording_id: string }[]>`
     select * from retainer_transcription_attempt(${delivery.attempt})`;
-  if (!found) return 'unknown';
+  if (!found) {
+    // A workspace whose deletion is scheduled: keep only the provider's
+    // reference, so its copy is deleted if the workspace is removed (§11).
+    if (delivery.requestId)
+      await sql`select retainer_note_transcription_request(${delivery.attempt}::uuid,${delivery.requestId})`;
+    return 'unknown';
+  }
   return inWorkspace(sql, found.workspace_id, async (tx) => {
     await tx`update transcription_attempts set request_id=coalesce(request_id,${delivery.requestId})
       where id=${delivery.attempt}`;

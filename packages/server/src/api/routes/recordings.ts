@@ -71,13 +71,18 @@ export function recordingRoutes(
     return c.json(result, result.created ? 201 : 200);
   });
   app.get('/recordings', requireScope('read'), async (c) => {
-    const { all, before } = query(
-      z.object({ all: z.enum(['true', 'false']).optional(), before: z.uuid().optional() }),
+    const { all, before, outstanding } = query(
+      z.object({
+        all: z.enum(['true', 'false']).optional(),
+        before: z.uuid().optional(),
+        outstanding: z.enum(['true', 'false']).optional(),
+      }),
       c.req.query(),
     );
     return c.json(
       await recordings.list(c.get('caller'), {
         all: all === 'true',
+        outstanding: outstanding === 'true',
         limit: limitParam(c, 50, 200),
         ...(before ? { before } : {}),
       }),

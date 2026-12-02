@@ -6,6 +6,7 @@ import {
   fileSlices,
   groupChunks,
   liveMediaType,
+  outstandingRecordings,
   recordingsMark,
   speakerLabel,
   statusWords,
@@ -266,5 +267,20 @@ describe('recording words and pieces', () => {
     expect(clock(3_725_000)).toBe('1:02:05');
     expect(clock(65_000)).toBe('1:05');
     expect(speakerLabel('speaker_0')).toBe('Speaker 1');
+  });
+
+  it('reads outstanding pages until a failure, however old', async () => {
+    const pages: Record<string, { recordings: { status: string }[]; nextBefore: string | null }> = {
+      first: { recordings: [{ status: 'joined' }], nextBefore: 'b' },
+      b: { recordings: [{ status: 'sealed' }, { status: 'failed' }], nextBefore: 'c' },
+      c: { recordings: [{ status: 'joined' }], nextBefore: null },
+    };
+    const asked: (string | undefined)[] = [];
+    const { recordings } = await outstandingRecordings(async (before) => {
+      asked.push(before);
+      return pages[before ?? 'first'] as (typeof pages)[string];
+    });
+    expect(asked).toEqual([undefined, 'b']);
+    expect(recordings.map((r) => r.status)).toEqual(['joined', 'sealed', 'failed']);
   });
 });

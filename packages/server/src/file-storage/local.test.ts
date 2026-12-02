@@ -162,6 +162,8 @@ describe('recording audio (recording spec §5.2, §5.6)', () => {
     expect(await storage.join(parts, target, 'audio/webm')).toEqual({
       ok: true,
       bytes: whole.length,
+      // Not audio: nothing to measure.
+      durationMs: null,
       sha256: sha(whole),
     });
     const playback = await storage.downloadLong(

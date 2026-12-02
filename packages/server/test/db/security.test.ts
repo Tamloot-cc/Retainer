@@ -366,6 +366,14 @@ describe('SECURITY DEFINER functions', () => {
     retainer_transcription_allowance: RUNTIME_ROLE,
     retainer_queue_recording_erasure: null,
     retainer_erase_event_recording: null,
+    // Provider transcript deletes owed by a workspace removed for good (§11):
+    // kept by the removal (control), claimed and finished by the worker's
+    // discovery role, and a request ID a delivery brings during the grace
+    // period noted by the API.
+    retainer_preserve_transcript_deletions: 'retainer_control',
+    retainer_claim_transcript_deletions: 'retainer_executor',
+    retainer_finish_transcript_deletion: 'retainer_executor',
+    retainer_note_transcription_request: RUNTIME_ROLE,
   };
 
   it('exist only on the reviewed list, each fixing its search_path and execution role', async () => {

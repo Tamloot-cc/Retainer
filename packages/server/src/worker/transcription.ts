@@ -32,6 +32,8 @@ export type SpeechClient = {
     path: '/start' | '/result' | '/delete',
     claims: Omit<SpeechClaims, 'call'>,
     body: unknown,
+    /** Ends the call sooner than the client's own timeout. */
+    signal?: AbortSignal,
   ): Promise<unknown>;
 };
 
@@ -43,7 +45,7 @@ export function httpSpeechClient(
 ): SpeechClient {
   const base = origin.replace(/\/$/, '');
   return {
-    async call(path, claims, body) {
+    async call(path, claims, body, signal) {
       const token = await tokens.issueSpeech({
         ...claims,
         call: path.slice(1) as SpeechClaims['call'],
@@ -52,7 +54,9 @@ export function httpSpeechClient(
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-api-key': token },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(330_000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(330_000)])
+          : AbortSignal.timeout(330_000),
       });
       if (!response.ok) throw new Error(`speech route answered ${response.status}`);
       return response.json();
@@ -338,23 +342,7 @@ export class Transcription implements RecordingTranscriber {
       const providerId = attempt.provider_id ?? attempt.request_id;
       let ok = false;
       if (providerId)
-        try {
-          speechDeleteResultSchema.parse(
-            await this.speech.call(
-              '/delete',
-              {
-                workspaceId: workspace,
-                recordingId: attempt.recording_id,
-                attemptId: attempt.id,
-                target: providerId,
-              },
-              { providerId },
-            ),
-          );
-          ok = true;
-        } catch {
-          ok = false;
-        }
+        ok = await this.deleteAtProvider(workspace, attempt.recording_id, attempt.id, providerId);
       await inWorkspace(this.sql, workspace, async (tx) => {
         if (!providerId) {
           await tx`update transcription_attempts set delete_due_at=null where id=${attempt.id}`;
@@ -372,6 +360,67 @@ export class Transcription implements RecordingTranscriber {
       });
       if (ok) deleted++;
       else if (providerId) failed++;
+    }
+    return { deleted, failed };
+  }
+
+  /** Asks the provider to delete one transcript; whether it answered that it did. */
+  private async deleteAtProvider(
+    workspaceId: string,
+    recordingId: string,
+    attemptId: string,
+    providerId: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    try {
+      speechDeleteResultSchema.parse(
+        await this.speech.call(
+          '/delete',
+          { workspaceId, recordingId, attemptId, target: providerId },
+          { providerId },
+          signal,
+        ),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Deletes provider copies owed by workspaces removed for good (§11): the
+   * removal copied them out of its cascade. Each is deleted, then once more
+   * a day after its job, then forgotten.
+   */
+  async deleteOrphaned(discovery: Sql, deadline: number, signal: AbortSignal) {
+    let deleted = 0,
+      failed = 0;
+    // One at a time, so a claim is never held while others are called.
+    while (!signal.aborted && Date.now() < deadline) {
+      const [owed] = await discovery<
+        {
+          attempt_id: string;
+          workspace_id: string;
+          recording_id: string;
+          provider_id: string;
+          tries: number;
+        }[]
+      >`select * from retainer_claim_transcript_deletions()`;
+      if (!owed) break;
+      const ok = await this.deleteAtProvider(
+        owed.workspace_id,
+        owed.recording_id,
+        owed.attempt_id,
+        owed.provider_id,
+        // A stalled provider cannot hold the pass past the budget.
+        AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]),
+      );
+      const [finished] = await discovery<{ acknowledged: boolean }[]>`
+        select retainer_finish_transcript_deletion(
+          ${owed.attempt_id}::uuid,${owed.tries}::int,${ok}) as acknowledged`;
+      if (!finished?.acknowledged) continue;
+      if (ok) deleted++;
+      else failed++;
     }
     return { deleted, failed };
   }

@@ -2,8 +2,9 @@
 // Disposable Compose/real-Postgres/real-volume proof. Never prints credentials or edits other projects.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -25,17 +26,111 @@ const freePort = async () => {
 const port = await freePort(),
   filePort = await freePort(),
   pgPort = await freePort(),
+  speechPort = await freePort(),
   origin = `http://127.0.0.1:${port}`;
+const keypair = generateKeyPairSync('ed25519'),
+  webhookSecret = randomBytes(24).toString('hex'),
+  speechKey = `xi_${randomBytes(16).toString('hex')}`;
 const environment = {
   ...process.env,
   RETAINER_PUBLIC_ORIGIN: origin,
   RETAINER_FILE_PUBLIC_ORIGIN: `http://127.0.0.1:${filePort}`,
   RETAINER_FILE_SIGNING_KEY: randomBytes(32).toString('base64'),
+  // Transcription (recording spec §6) against a fake provider on this host.
+  RETAINER_SPEECH_API_KEY: speechKey,
+  RETAINER_SPEECH_WEBHOOK_SECRET: webhookSecret,
+  RETAINER_SPEECH_WEBHOOK_ID: 'wh_compose',
+  RETAINER_SPEECH_UPSTREAM_ORIGIN: `http://host.docker.internal:${speechPort}/`,
+  RETAINER_EXTENSION_RUN_PUBLIC_KEY: JSON.stringify(keypair.publicKey.export({ format: 'jwk' })),
+  RETAINER_EXTENSION_RUN_PRIVATE_KEY: JSON.stringify(keypair.privateKey.export({ format: 'jwk' })),
 };
+
+/**
+ * A fake ElevenLabs: it takes a start, fetches the audio from the address it
+ * was given (as the real one does), answers with an ID, sends the signed
+ * delivery to Retainer's hook, serves the result and takes the delete.
+ */
+const speech = { started: [], fetched: [], deleted: [], deliveries: [] };
+const fakeSpeech = createHttpServer(async (req, res) => {
+  try {
+    if (req.headers['xi-api-key'] !== speechKey) {
+      res.writeHead(401).end();
+      return;
+    }
+    const url = new URL(req.url ?? '/', 'http://fake');
+    if (req.method === 'POST' && url.pathname === '/v1/speech-to-text') {
+      const form = await new Request('http://fake', {
+        method: 'POST',
+        headers: { 'content-type': req.headers['content-type'] ?? '' },
+        body: req,
+        duplex: 'half',
+      }).formData();
+      // Only the test's own file service, never a redirect, and a bounded read.
+      const source = new URL(String(form.get('source_url')));
+      assert.equal(source.origin, environment.RETAINER_FILE_PUBLIC_ORIGIN);
+      assert.match(source.pathname, /^\/objects\/[a-f0-9]{64}$/);
+      const audio = await fetch(source, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
+      assert.equal(audio.status, 200, 'the provider must be able to fetch the audio address');
+      const length = Number(audio.headers.get('content-length'));
+      assert.ok(length > 0 && length < 1024 * 1024, 'the audio is the small test file');
+      speech.fetched.push((await audio.arrayBuffer()).byteLength);
+      const id = `tr_${randomUUID()}`;
+      speech.started.push(id);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ transcription_id: id, request_id: `req_${id}` }));
+      const body = JSON.stringify({
+        data: { request_id: `req_${id}`, webhook_metadata: form.get('webhook_metadata') },
+      });
+      const at = Math.floor(Date.now() / 1000);
+      const signature = createHmac('sha256', webhookSecret).update(`${at}.${body}`).digest('hex');
+      setTimeout(() => {
+        fetch(`${origin}/hooks/speech`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'elevenlabs-signature': `t=${at},v0=${signature}`,
+          },
+          body,
+        }).then(
+          (r) => speech.deliveries.push(r.status),
+          () => speech.deliveries.push('failed'),
+        );
+      }, 300);
+      return;
+    }
+    const match = url.pathname.match(/^\/v1\/speech-to-text\/transcripts\/(.+)$/);
+    if (match && req.method === 'DELETE') {
+      speech.deleted.push(decodeURIComponent(match[1]));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{}');
+      return;
+    }
+    if (match) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          words: [
+            { text: 'Hello', start: 0.2, type: 'word', speaker_id: 'speaker_0' },
+            { text: ' ', start: 0.6, type: 'spacing', speaker_id: 'speaker_0' },
+            { text: 'Compose.', start: 0.7, type: 'word', speaker_id: 'speaker_0' },
+          ],
+          language_code: 'en',
+          audio_duration_secs: 3,
+        }),
+      );
+      return;
+    }
+    res.writeHead(404).end();
+  } catch (error) {
+    res.writeHead(500).end(String(error));
+  }
+});
+// Reached from the containers through host.docker.internal.
+await new Promise((r) => fakeSpeech.listen(speechPort, '0.0.0.0', r));
 const override = resolve(temporary, 'ports.yml');
 writeFileSync(
   override,
-  `services:\n  postgres:\n    ports: !override ["127.0.0.1:${pgPort}:5432"]\n  retainer:\n    image: retainer:files-review\n    ports: !override ["127.0.0.1:${port}:8787"]\n  file-bytes:\n    ports: !override ["127.0.0.1:${filePort}:8790"]\n`,
+  `services:\n  postgres:\n    ports: !override ["127.0.0.1:${pgPort}:5432"]\n  retainer:\n    image: retainer:files-review\n    ports: !override ["127.0.0.1:${port}:8787"]\n    extra_hosts: ["host.docker.internal:host-gateway"]\n  file-bytes:\n    ports: !override ["127.0.0.1:${filePort}:8790"]\n`,
   { mode: 0o600 },
 );
 const base = [
@@ -183,7 +278,10 @@ try {
     startedAt: new Date(Date.now() - 60_000).toISOString(),
     title: 'Compose recording',
   });
-  const audio = [randomBytes(1000), randomBytes(700)];
+  // A browser-style WebM (no length in its header), in two parts.
+  const webm = readFileSync(resolve(root, 'packages/server/test/fixtures/audio/live.webm'));
+  const half = Math.ceil(webm.length / 2);
+  const audio = [webm.subarray(0, half), webm.subarray(half)];
   const parts = [];
   for (const [index, chunk] of audio.entries()) {
     const part = {
@@ -198,18 +296,37 @@ try {
     );
     parts.push(part);
   }
-  await sdk.sealRecording(started.recording.id, { parts, durationMs: 2000 });
+  // Sealed as 20 s: the join measures the 3 s the audio holds.
+  await sdk.sealRecording(started.recording.id, { parts, durationMs: 20_000 });
   let recording;
-  for (let n = 0; n < 120; n++) {
+  for (let n = 0; n < 240; n++) {
     recording = await sdk.recording(started.recording.id);
-    if (recording.status === 'done' || recording.status === 'failed') break;
+    if (
+      recording.status === 'failed' ||
+      (recording.status === 'done' && recording.transcript !== 'pending')
+    )
+      break;
     await delay(500);
   }
   assert.equal(recording?.status, 'done', 'the storage worker must join and log the recording');
+  assert.ok(
+    recording.durationMs > 2900 && recording.durationMs < 3100,
+    `the join must measure the audio, not keep the sealed length (${recording.durationMs})`,
+  );
+  // Transcribed through the API's speech route by the storage worker.
+  assert.equal(recording.transcript, 'ready', 'the recording must be transcribed');
+  assert.deepEqual(speech.deliveries, [200], 'the signed delivery must be accepted');
+  assert.deepEqual(speech.fetched, [webm.length], 'the provider fetched the whole audio once');
+  const transcript = await sdk.recordingTranscript(started.recording.id);
+  assert.equal(transcript.turns[0]?.text, 'Hello Compose.');
+  for (let n = 0; n < 60 && !speech.deleted.includes(speech.started[0]); n++) await delay(500);
+  assert.ok(speech.deleted.includes(speech.started[0]), "the provider's copy must be deleted");
   const playback = await sdk.recordingPlayback(started.recording.id);
-  const ranged = await fetch(playback.url, { headers: { range: 'bytes=1000-1699' } });
+  const ranged = await fetch(playback.url, {
+    headers: { range: `bytes=${half}-${webm.length - 1}` },
+  });
   assert.equal(ranged.status, 206);
-  assert.deepEqual(Buffer.from(await ranged.arrayBuffer()), audio[1]);
+  assert.deepEqual(Buffer.from(await ranged.arrayBuffer()), Buffer.from(audio[1]));
   console.log(
     JSON.stringify({
       status: 'passed',
@@ -221,9 +338,12 @@ try {
       expiredUploadDeleted: true,
       lateUploadBlocked: true,
       recordingJoinedAndPlayed: true,
+      recordingMeasured: true,
+      recordingTranscribed: true,
     }),
   );
 } finally {
+  fakeSpeech.close();
   await compose('down', '--volumes', '--remove-orphans', '--timeout', '30').catch(() => {});
   rmSync(temporary, { recursive: true, force: true });
 }

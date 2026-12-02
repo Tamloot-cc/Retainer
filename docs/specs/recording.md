@@ -735,6 +735,8 @@ Recordings that stay private for good are not in this spec.
 - **Deleting the workspace** erases its audio and any parts. The cascade
   that queues a workspace's files for erasure is a trigger on `files`;
   audio and parts are not files, so both new tables get the same trigger.
+  Provider copies still owed a delete outlive the cascade too: the removal
+  keeps them in `transcript_deletions` for the transcription worker (§18).
 - **The provider's copy** of the transcript is deleted when the turns are
   stored. The provider's delete call does not cover the audio it read, and
   an attempt whose answer was lost may leave a transcript Retainer cannot
@@ -1139,13 +1141,10 @@ What the first pull request changed or added, against the text above.
     sealed length is the client's word: it is charged as given, unless the
     stored size is more than the highest plausible bitrate allows (8 Mbit/s
     for video, 1411 kbit/s for lossless audio, 320 kbit/s otherwise), so an
-    honest recording is never overcharged or refused. A member who seals a
-    low-bitrate file as shorter than it is can overrun the cap for one
-    batch, until the
-    provider's measured lengths count. A web recording the server sealed,
-    with no saved length, is charged by its size at the recorder's 64
-    kbit/s. Measuring the length on the server before admission is a
-    follow-up (#281).
+    honest recording is never overcharged or refused. A web recording the
+    server sealed, with no saved length, is charged by its size at the
+    recorder's 64 kbit/s. Since #281 the join measures the length (below),
+    so the client's length counts only when the audio cannot be read.
   - A join that gives up (`join_failed`) erases its target: the recording
     has no audio to show or play.
   - The owner's write access is checked again in the transaction that logs
@@ -1166,9 +1165,33 @@ What the first pull request changed or added, against the text above.
     server has not confirmed, keeps saved recordings per member, stops at
     the limits and seals what was sent, renews the playback address, and
     lists past the first page.
-- **Deferred to a follow-up:** keeping the provider-delete obligations of a
-  deleted workspace beyond its cascade, a Compose test that transcribes
-  through a fake provider, and a status filter on `GET /recordings`.
+- **Follow-ups (#281):**
+  - The join measures the audio's length from the bytes it already streams
+    (music-metadata, MIT: a WebM's block times, an MP4's header, a WAV's
+    data size, MP3 and AAC frames; nothing is decoded) and keeps it as the
+    recording's `durationMs`, in place of the length the client sent. A
+    file it cannot read, or a length past the eight-hour limit, keeps the
+    client's length. Some of its parsers keep every metadata tag they read,
+    so it reads at most 64 MiB of any file except WebM and Ogg, which it
+    knows by their first bytes and must read to the end. Past the limit it
+    keeps only a WAV's header length; a longer MP3, FLAC, MP4 or other
+    file keeps the client's length. The cap's plausible bitrate floor stays, against a forged
+    header.
+  - A workspace removed for good keeps its provider deletes: just before
+    its delete, the removal copies every transcript still owed one (a
+    delete due, or a job still at the provider) to `transcript_deletions`,
+    which the cascade cannot reach. The transcription worker deletes each,
+    once more a day after its job, then forgets it, through its discovery
+    role (the API's role cannot claim them), for at most 30 seconds a pass.
+    A delivery that arrives during the deletion grace period saves only its
+    request ID, which may be the only reference to a copy whose start
+    answer was lost; the removal waits for it and keeps it.
+  - `GET /v1/recordings?outstanding=true` lists only recordings still under
+    way or failed (`sealed`, `joined`, `failed`, or `done` with text
+    pending); the Record button's mark reads it, so it counts every one,
+    however old.
+  - The files Compose test transcribes through a fake provider on the host:
+    the audio address, the signed delivery, the result and the delete.
 - **Not added:** the Recall settings (`RETAINER_RECALL_API_KEY`,
   `RETAINER_RECALL_WEBHOOK_SECRET`), which come with §14.
 - **Still to check live:** whether a delivery's `request_id` fetches a

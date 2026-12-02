@@ -15,7 +15,14 @@ import {
   Stack,
 } from '../../ui/index.js';
 import type { ShellRecorder } from '../../ui/shell.js';
-import { clock, ERROR_WORDS, recordingsMark, statusWords, uploadMediaType } from './parts.js';
+import {
+  clock,
+  ERROR_WORDS,
+  outstandingRecordings,
+  recordingsMark,
+  statusWords,
+  uploadMediaType,
+} from './parts.js';
 import type { Session } from './queue.js';
 import { existingRecorder, type Recorder, recorderFor } from './recorder.js';
 
@@ -64,10 +71,13 @@ export function useRecorderButton(session: WebSession): ShellRecorder | undefine
       ? kept
       : undefined;
   const admin = session.scopes.includes('admin');
-  // The mark follows the member's own work, whatever page the list shows.
+  // The mark follows the member's own outstanding recordings, however old.
   const mine = useQuery({
     queryKey: [workspace, 'recordings', 'mine'],
-    queryFn: ({ signal }) => api.recordings({ limit: 200 }, signal),
+    queryFn: ({ signal }) =>
+      outstandingRecordings((before) =>
+        api.recordings({ outstanding: true, limit: 200, ...(before ? { before } : {}) }, signal),
+      ),
     enabled: !!recorder,
     refetchInterval: (query) =>
       open || recordingsMark(query.state.data?.recordings ?? []) === 'busy' ? 5000 : 60_000,

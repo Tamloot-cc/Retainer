@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { CONTROL_ROLE, EXECUTOR_ROLE } from '../../src/config.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { MODEL_PROXY_PATH } from '../../src/extension-runtime/tokens.js';
 import { turnsFromWords } from '../../src/model/speech.js';
@@ -7,6 +8,7 @@ import { readDelivery, verifySpeechSignature } from '../../src/recordings/delive
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { audioSeconds, httpSpeechClient, Transcription } from '../../src/worker/transcription.js';
+import { purgeDeletedWorkspaces } from '../../src/workspaces/deletion.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { testRunTokens } from '../helpers/model.js';
 import { recordingApp, startByteService } from '../helpers/recordings.js';
@@ -27,6 +29,8 @@ const fake = {
   /** What the next starts do: answer, refuse, or take the job and drop the answer. */
   mode: 'answer' as 'answer' | 'refuse' | 'lose',
   deletes: [] as string[],
+  /** Whether deletes fail, as a provider outage would. */
+  failDeletes: false,
   words: [
     { text: 'Hello', start: 0.5, type: 'word', speaker_id: 'speaker_0' },
     { text: ' ', start: 0.9, type: 'spacing', speaker_id: 'speaker_0' },
@@ -64,6 +68,7 @@ async function provider(input: string | URL | Request, init?: RequestInit): Prom
     const id = decodeURIComponent(match[1] as string);
     const job = fake.jobs.find((j) => j.id === id || j.requestId === id);
     if (method === 'DELETE') {
+      if (fake.failDeletes) return Response.json({ detail: 'unavailable' }, { status: 503 });
       fake.deletes.push(id);
       if (!job?.ready) return new Response('', { status: 404 });
       job.deleted = true;
@@ -582,6 +587,153 @@ describe('review fixes (§6.2, §10.1)', () => {
       (tx) => tx`select * from retainer_transcription_allowance(${b.workspace.id})`,
     );
     expect(allowance).toHaveLength(0);
+  });
+});
+
+describe('a workspace removed for good (§11)', () => {
+  it('still deletes the provider’s copy of a transcript under way, then forgets it', async () => {
+    const { workspace, keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    const [attempt] = await attempts(id);
+    expect(attempt?.state).toBe('sent');
+    const providerId = attempt?.provider_id as string;
+    // Sent before the deletion was scheduled, as it would be.
+    await db.owner`update transcription_attempts set created_at=now()-interval '9 days',
+      sent_at=now()-interval '9 days' where id=${attempt?.id as string}`;
+    await db.owner`update workspaces set deletion_scheduled_at=now()-interval '8 days'
+      where id=${workspace.id}`;
+    const control = db.connect({ role: CONTROL_ROLE, max: 2 });
+    try {
+      expect((await purgeDeletedWorkspaces(control)).purged).toBeGreaterThanOrEqual(1);
+    } finally {
+      await control.end();
+    }
+    expect(await attempts(id)).toEqual([]);
+    const owed = () =>
+      db.owner<{ provider_id: string; due_at: Date; final_after: Date }[]>`
+        select * from transcript_deletions where workspace_id=${workspace.id}`;
+    expect((await owed()).map((o) => o.provider_id)).toEqual([providerId]);
+    fake.deletes = [];
+    await worker.tick();
+    expect(fake.deletes).toContain(providerId);
+    // Once more a day after the removal (the job may still be running), then
+    // forgotten.
+    const waiting = await owed();
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]?.final_after.getTime()).toBeGreaterThan(Date.now() + 23 * 3600_000);
+    expect(waiting[0]?.due_at.getTime()).toBe(waiting[0]?.final_after.getTime());
+    const job = fake.jobs.find((j) => j.id === providerId) as Job;
+    job.ready = true;
+    await db.owner`update transcript_deletions set due_at=now(),final_after=now()
+      where workspace_id=${workspace.id}`;
+    await worker.tick();
+    expect(job.deleted).toBe(true);
+    expect(await owed()).toEqual([]);
+  });
+
+  it('hands each owed delete to one worker at a time', async () => {
+    for (let i = 0; i < 6; i++)
+      await db.owner`insert into transcript_deletions(attempt_id,workspace_id,recording_id,provider_id,final_after)
+        values (${randomUUID()},${randomUUID()},${randomUUID()},${`tr_race_${i}`},now())`;
+    const executor = db.connect({ role: EXECUTOR_ROLE, max: 4 });
+    const claim = () =>
+      executor<{ provider_id: string }[]>`select * from retainer_claim_transcript_deletions()`;
+    const claims = await Promise.all(Array.from({ length: 8 }, claim));
+    const ids = claims.flat().map((r) => r.provider_id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => id.startsWith('tr_race_'))).toHaveLength(6);
+    // A claim held by another worker cannot be finished with a stale count.
+    const [held] = await db.owner<{ attempt_id: string; tries: number }[]>`
+      select attempt_id,tries from transcript_deletions where provider_id='tr_race_0'`;
+    const [stale] = await executor<{ ok: boolean }[]>`select retainer_finish_transcript_deletion(
+      ${held?.attempt_id as string}::uuid,${(held?.tries ?? 0) - 1}::int,true) as ok`;
+    expect(stale?.ok).toBe(false);
+    await executor.end();
+    await db.owner`delete from transcript_deletions where provider_id like 'tr_race_%'`;
+  });
+
+  it('keeps the API’s connection away from every workspace’s owed deletes', async () => {
+    await expect(t.sql`select * from retainer_claim_transcript_deletions()`).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(
+      t.sql`select retainer_finish_transcript_deletion(${randomUUID()}::uuid,1,true)`,
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it('waits for a delivery noting a request ID while the workspace is removed', async () => {
+    const { workspace, keys } = await t.workspace();
+    fake.mode = 'lose';
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    fake.mode = 'answer';
+    const [lost] = await attempts(id);
+    expect(lost).toMatchObject({ provider_id: null, request_id: null });
+    await db.owner`update workspaces set deletion_scheduled_at=now()-interval '8 days'
+      where id=${workspace.id}`;
+    const control = db.connect({ role: CONTROL_ROLE, max: 2 });
+    let purge: Promise<unknown> | undefined;
+    try {
+      // The delivery's note holds the attempt while the removal starts.
+      await db.owner.begin(async (tx) => {
+        await tx`select retainer_note_transcription_request(${lost?.id as string}::uuid,'req_race')`;
+        purge = purgeDeletedWorkspaces(control);
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      await purge;
+    } finally {
+      await control.end();
+    }
+    const [owed] = await db.owner<{ provider_id: string }[]>`
+      select provider_id from transcript_deletions where attempt_id=${lost?.id as string}`;
+    expect(owed?.provider_id).toBe('req_race');
+  });
+
+  it('keeps a request ID a delivery brings during the deletion grace period', async () => {
+    const { workspace, keys } = await t.workspace();
+    fake.mode = 'lose';
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    fake.mode = 'answer';
+    const [lost] = await attempts(id);
+    expect(lost).toMatchObject({ provider_id: null, request_id: null });
+    const job = fake.jobs.find((j) => j.attempt === lost?.id) as Job;
+    await db.owner`update workspaces set deletion_scheduled_at=now()-interval '8 days'
+      where id=${workspace.id}`;
+    const body = JSON.stringify({
+      data: { request_id: job.requestId, webhook_metadata: JSON.stringify({ attempt: lost?.id }) },
+    });
+    const hook = await t.app.request('/hooks/speech', {
+      method: 'POST',
+      headers: { 'elevenlabs-signature': sign(body) },
+      body,
+    });
+    expect(hook.status).toBe(200);
+    const control = db.connect({ role: CONTROL_ROLE, max: 2 });
+    try {
+      await purgeDeletedWorkspaces(control);
+    } finally {
+      await control.end();
+    }
+    const [owed] = await db.owner<{ provider_id: string }[]>`
+      select provider_id from transcript_deletions where attempt_id=${lost?.id as string}`;
+    expect(owed?.provider_id).toBe(job.requestId);
+  });
+
+  it('tries a failed delete again later', async () => {
+    await db.owner`insert into transcript_deletions(attempt_id,workspace_id,recording_id,provider_id,final_after)
+      values (${randomUUID()},${randomUUID()},${randomUUID()},'tr_unknown',now())`;
+    fake.failDeletes = true;
+    try {
+      await worker.tick();
+    } finally {
+      fake.failDeletes = false;
+    }
+    const [row] = await db.owner<{ tries: number; due_at: Date; lease_until: Date | null }[]>`
+      select * from transcript_deletions where provider_id='tr_unknown'`;
+    expect(row).toMatchObject({ tries: 1, lease_until: null });
+    expect(row?.due_at.getTime()).toBeGreaterThan(Date.now());
   });
 });
 

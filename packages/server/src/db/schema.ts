@@ -4516,6 +4516,12 @@ export const recordings = pgTable(
     unique('recordings_ws_id_uq').on(t.workspaceId, t.id),
     unique('recordings_client_uq').on(t.workspaceId, t.owner, t.clientRecordingId),
     unique('recordings_audio_key_uq').on(t.audioKey),
+    // The list's outstanding filter (§12), per member, newest first.
+    index('recordings_outstanding_idx')
+      .on(t.workspaceId, t.owner, t.id)
+      .where(
+        sql`${t.status} in ('sealed','joined','failed') or (${t.status}='done' and ${t.transcript}='pending')`,
+      ),
     index('recordings_due_idx')
       .on(t.dueAt)
       .where(
@@ -4610,6 +4616,29 @@ export const transcriptionAttempts = pgTable(
     ),
     tenantPolicy('transcription_attempts_workspace', t.workspaceId),
   ],
+).enableRLS();
+
+/**
+ * A provider's copy of a transcript still owed a delete when its workspace
+ * was removed for good (recording spec §11). The workspace's cascade
+ * removes its attempts, so the removal copies each one here first; no
+ * foreign key reaches it. Read and written only through definer functions.
+ */
+export const transcriptDeletions = pgTable(
+  'transcript_deletions',
+  {
+    attemptId: uuid('attempt_id').primaryKey(),
+    /** The removed workspace and recording: the speech token's claims. */
+    workspaceId: uuid('workspace_id').notNull(),
+    recordingId: uuid('recording_id').notNull(),
+    providerId: text('provider_id').notNull(),
+    /** Deleted once more after this, in case the provider finished a job late. */
+    finalAfter: timestamptz('final_after').notNull(),
+    dueAt: timestamptz('due_at').notNull().defaultNow(),
+    leaseUntil: timestamptz('lease_until'),
+    tries: integer('tries').notNull().default(0),
+  },
+  (t) => [index('transcript_deletions_due_idx').on(t.dueAt)],
 ).enableRLS();
 
 /** Recording's workspace settings (§6.3, §7, §11). No row means off. */
