@@ -451,10 +451,23 @@ describe('review fixes (§6.2, §10.1)', () => {
     expect(done?.audio_seconds).toBe(16);
   });
 
-  it('never charges less than the stored size allows, whatever length was sealed', () => {
-    // An hour at 64 kbit/s sealed as one second: charged two hours until measured.
-    expect(audioSeconds({ duration_ms: 1000, audio_bytes: 28_800_000 })).toBe(7200);
-    expect(audioSeconds({ duration_ms: 600_000, audio_bytes: 40_000 })).toBe(600);
+  it('charges the sealed length, unless the size is more than a plausible bitrate allows', () => {
+    const webm = 'audio/webm';
+    // An honest hour is charged an hour, at 64 or 128 kbit/s.
+    expect(
+      audioSeconds({ duration_ms: 3_600_000, audio_bytes: 28_800_000, media_type: webm }),
+    ).toBe(3600);
+    expect(
+      audioSeconds({ duration_ms: 3_600_000, audio_bytes: 57_600_000, media_type: 'audio/mpeg' }),
+    ).toBe(3600);
+    // So is 20 minutes of CD-quality WAV.
+    expect(
+      audioSeconds({ duration_ms: 1_200_000, audio_bytes: 211_680_000, media_type: 'audio/wav' }),
+    ).toBe(1200);
+    // A length sealed shorter than the size allows: charged at 320 kbit/s.
+    expect(
+      audioSeconds({ duration_ms: 1000, audio_bytes: 300 * 1024 * 1024, media_type: webm }),
+    ).toBe(7865);
   });
 
   it('counts no refused attempt against the cap, and admits one of two racing recordings', async () => {

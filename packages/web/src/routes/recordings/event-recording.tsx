@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Input, Muted, Notice, Row, Stack } from '../../ui/index.js';
 import { CandidateRecord } from '../records/record-actions.js';
+import { useRecordingConfig } from './panel.js';
 import { clock, speakerLabel, speakerName } from './parts.js';
 
 /**
@@ -166,6 +167,20 @@ function Transcript({
     mutationFn: () => api.transcribeRecording(recording.id),
     onSuccess: () => client.invalidateQueries({ queryKey: [session.workspace.id] }),
   });
+  const config = useRecordingConfig(session.workspace.id, canEdit);
+  // While the text is being written out, follow the recording, and reload
+  // the event once it is done.
+  const pending = recording.transcript === 'pending';
+  const latest = useQuery({
+    queryKey: [session.workspace.id, 'recordings', recording.id],
+    queryFn: ({ signal }) => api.recording(recording.id, signal),
+    enabled: pending,
+    refetchInterval: 5000,
+  });
+  const settled = pending && latest.data && latest.data.transcript !== 'pending';
+  useEffect(() => {
+    if (settled) void client.invalidateQueries({ queryKey: [session.workspace.id] });
+  }, [settled, client, session.workspace.id]);
   if (!ready)
     return (
       <Stack gap="small">
@@ -176,7 +191,7 @@ function Transcript({
               ? 'The text could not be written out.'
               : 'No text was written out for this recording.'}
         </Muted>
-        {canEdit && recording.transcript !== 'pending' && recording.audio ? (
+        {canEdit && !pending && recording.audio && config.data?.transcription ? (
           <Row>
             <Button
               size="small"

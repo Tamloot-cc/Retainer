@@ -76,12 +76,23 @@ type AttemptRow = {
  * the browser could not time) its size at 32 kbit/s, which overstates speech
  * audio rather than understating it.
  */
-export function audioSeconds(row: Pick<RecordingRow, 'duration_ms' | 'audio_bytes'>) {
-  // The sealed length is the client's word, so it never lowers the charge
-  // below the stored size at 32 kbit/s. The provider's measured length
-  // corrects the charge once the result is back.
-  const bySize = Math.ceil(Number(row.audio_bytes ?? 0) / 4000);
-  return Math.max(1, Math.ceil(Math.max(row.duration_ms ?? 0, 0) / 1000), bySize);
+export function audioSeconds(
+  row: Pick<RecordingRow, 'duration_ms' | 'audio_bytes' | 'media_type'>,
+) {
+  const bytes = Number(row.audio_bytes ?? 0);
+  // No saved length: the stored size at 32 kbit/s.
+  if (!row.duration_ms || row.duration_ms <= 0) return Math.max(1, Math.ceil(bytes / 4000));
+  // The sealed length is the client's word: it is charged as given unless
+  // the stored size is more than the highest plausible bitrate allows for
+  // it, so an honest recording is never overcharged. The provider's
+  // measured length corrects the charge once the result is back.
+  const plausible = Math.ceil(bytes / maxBytesPerSecond(row.media_type));
+  return Math.max(1, Math.ceil(row.duration_ms / 1000), plausible);
+}
+
+/** The highest bitrate a recording of this type plausibly has: CD-quality WAV, else 320 kbit/s. */
+function maxBytesPerSecond(mediaType: string) {
+  return mediaType === 'audio/wav' || mediaType === 'audio/x-wav' ? 176_400 : 40_000;
 }
 
 /** Every minute for the first hour, then every 5 minutes (§6.2). */

@@ -89,6 +89,41 @@ describe('a recorded meeting on its event page (§12)', () => {
     expect(screen.getByText(/Writing out the text/)).toBeTruthy();
   });
 
+  it('offers to write out the text only when the server transcribes', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
+    vi.spyOn(api, 'recordingPlayback').mockResolvedValue({
+      url: 'https://bytes.test/audio',
+      expiresAt: new Date().toISOString(),
+      mediaType: 'audio/webm',
+      durationMs: null,
+    });
+    const config = vi
+      .spyOn(api, 'recordingConfig')
+      .mockResolvedValue({ transcription: false } as never);
+    renderIn(<EventRecording recording={{ ...recording, transcript: 'off' }} canEdit />);
+    await waitFor(() => expect(config).toHaveBeenCalled());
+    await screen.findByText('No text was written out for this recording.');
+    expect(screen.queryByRole('button', { name: 'Write out the text' })).toBeNull();
+    config.mockResolvedValue({ transcription: true } as never);
+    renderIn(<EventRecording recording={{ ...recording, transcript: 'off' }} canEdit />);
+    await screen.findByRole('button', { name: 'Write out the text' });
+  });
+
+  it('follows text being written out, and reloads the event once it is done', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
+    vi.spyOn(api, 'recordingPlayback').mockResolvedValue({
+      url: 'https://bytes.test/audio',
+      expiresAt: new Date().toISOString(),
+      mediaType: 'audio/webm',
+      durationMs: null,
+    });
+    vi.spyOn(api, 'recordingConfig').mockResolvedValue({ transcription: true } as never);
+    vi.spyOn(api, 'recording').mockResolvedValue({ transcript: 'ready' } as never);
+    const reload = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    renderIn(<EventRecording recording={{ ...recording, transcript: 'pending' }} canEdit />);
+    await waitFor(() => expect(reload).toHaveBeenCalledWith({ queryKey: ['w1'] }));
+  });
+
   it('says plainly when the audio was erased', () => {
     renderIn(
       <EventRecording
