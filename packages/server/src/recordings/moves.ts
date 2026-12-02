@@ -35,13 +35,16 @@ export function canAddWithoutText(row: Pick<RecordingRow, 'status' | 'error' | '
   return row.status === 'failed' && row.error === 'transcription_failed' && !!row.audio_key;
 }
 
+/** The database's clock, for times that are compared with `now()` (never the app server's). */
+export const NOW = 'now' as const;
+
 type Patch = Partial<{
   error: RecordingError | null;
-  due_at: Date | null;
+  due_at: Date | typeof NOW | null;
   lease_until: Date | null;
   partial: boolean;
   seal_hash: string | null;
-  sealed_at: Date | null;
+  sealed_at: Date | typeof NOW | null;
   duration_ms: number | null;
   transcript: RecordingRow['transcript'];
   event_id: string | null;
@@ -81,9 +84,15 @@ export async function move(
   for (const key of ['turns', 'provider_speaker_names'])
     if (values[key] !== undefined && values[key] !== null)
       values[key] = tx.json(values[key] as Parameters<Tx['json']>[0]);
+  const dueNow = values.due_at === NOW;
+  const sealedNow = values.sealed_at === NOW;
+  if (dueNow) delete values.due_at;
+  if (sealedNow) delete values.sealed_at;
   const columns = Object.keys(values);
   const [row] = await tx<RecordingRow[]>`
     update recordings set ${tx(values as Record<string, never>, columns as never[])},
+      ${dueNow ? tx`due_at=clock_timestamp(),` : tx``}
+      ${sealedNow ? tx`sealed_at=clock_timestamp(),` : tx``}
       updated_at=clock_timestamp()
     where id=${id} and status=any(${sources}::text[]) returning *`;
   return row ?? null;

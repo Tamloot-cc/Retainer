@@ -13,6 +13,7 @@ Your MCP client discovers the tools and input schemas available to its connectio
 | Prepare approved routine work | `prepare_routine_run`, `prepare_enrollment` |
 | Preview destructive record changes | `preview_record_action`, `preview_bulk_delete` |
 | Write records and their evidence | `upsert_record`, `log_event`, `remember` |
+| Name the speakers of a recorded meeting | `name_speakers` (after reading it with `get_event_content`) |
 | Update the schema | `propose_schema_change` |
 | Find workspace-specific connection URLs | `list_workspaces` |
 

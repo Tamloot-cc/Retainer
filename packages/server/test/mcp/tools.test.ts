@@ -72,6 +72,7 @@ const TOOLS = [
   'list_workspaces',
   'log_event',
   'move_events',
+  'name_speakers',
   'prepare_build',
   'preview_bulk_delete',
   'preview_extension',

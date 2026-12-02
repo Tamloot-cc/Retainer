@@ -30,8 +30,9 @@ import { normalizeParticipants } from '../memory/event-links.js';
 import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
-import { canAddWithoutText, move, retryTarget } from './moves.js';
+import { canAddWithoutText, move, NOW, retryTarget } from './moves.js';
 import { type PartRow, presentRecording, type RecordingRow } from './rows.js';
+import { eventSpeakers, type SpeakerEntry } from './speakers.js';
 
 /**
  * Recordings for one caller (docs/specs/recording.md §5, §9, §10): the
@@ -425,9 +426,9 @@ export class Recordings {
         await tx`update recordings set part_count=${input.parts.length} where id=${id}`;
         const moved = await move(tx, id, 'open', 'sealed', {
           seal_hash: hash,
-          sealed_at: new Date(),
+          sealed_at: NOW,
           duration_ms: input.durationMs,
-          due_at: new Date(),
+          due_at: NOW,
         });
         if (!moved) throw new Error('sealing a locked open recording failed');
         return this.view(tx, moved, caller);
@@ -504,8 +505,8 @@ export class Recordings {
           await tx`update recordings set attempt_id=null,transcript='pending' where id=${id}`;
         }
         const moved = await move(tx, id, 'failed', target, {
-          due_at: new Date(),
-          ...(target === 'sealed' ? { sealed_at: new Date() } : {}),
+          due_at: NOW,
+          ...(target === 'sealed' ? { sealed_at: NOW } : {}),
         });
         if (!moved) throw new Error('retrying a locked failed recording failed');
         return this.view(tx, moved, caller);
@@ -532,7 +533,7 @@ export class Recordings {
         const moved = await move(tx, id, 'failed', 'joined', {
           transcript: 'failed',
           attempt_id: null,
-          due_at: new Date(),
+          due_at: NOW,
         });
         if (!moved) throw new Error('adding a locked failed recording failed');
         return this.view(tx, moved, caller);
@@ -819,8 +820,8 @@ export class Recordings {
 export async function sealByServer(tx: Tx, row: RecordingRow): Promise<RecordingRow> {
   const moved = await move(tx, row.id, 'open', 'sealed', {
     partial: true,
-    sealed_at: new Date(),
-    due_at: new Date(),
+    sealed_at: NOW,
+    due_at: NOW,
   });
   if (!moved) throw new AppError(409, 'recording_not_open', 'the recording is no longer open');
   return moved;
@@ -838,4 +839,35 @@ export async function discardRow(tx: Tx, row: RecordingRow): Promise<RecordingRo
   });
   if (!moved) throw new AppError(409, 'recording_moved', 'the recording moved on; look again');
   return moved;
+}
+
+/**
+ * Names the speakers of the recording that became an event (§8.2), for the
+ * `name_speakers` tool: agents know events, not recordings. Returns every
+ * speaker as `get_event_content` shows them.
+ */
+export async function nameEventSpeakers(
+  sql: Sql,
+  caller: Caller,
+  eventId: string,
+  input: NameSpeakersInput,
+): Promise<{ event: string; speakers: SpeakerEntry[] }> {
+  const [found] = await withRead(
+    sql,
+    caller,
+    (tx) => tx<{ id: string }[]>`select id from recordings where event_id=${eventId}`,
+  );
+  if (!found)
+    throw new AppError(404, 'not_found', `event ${eventId} is not a recorded meeting`, {
+      eventId,
+    });
+  await new Recordings(sql, undefined, {
+    maxBytes: 0,
+    quotaBytes: 0,
+    transcription: false,
+  }).nameSpeakers(caller, found.id, input);
+  const speakers = await withRead(sql, caller, (tx) =>
+    eventSpeakers(tx, caller.workspaceId, eventId),
+  );
+  return { event: eventId, speakers: speakers ?? [] };
 }

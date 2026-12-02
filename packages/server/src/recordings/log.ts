@@ -8,6 +8,7 @@ import { logEvent } from '../memory/events.js';
 import { withWrite } from '../records/service.js';
 import { move } from './moves.js';
 import { eventTypeProblem, readSettings } from './service.js';
+import { speakerLabel } from './speakers.js';
 import type { RecordingRow } from './types.js';
 
 /**
@@ -21,10 +22,7 @@ import type { RecordingRow } from './types.js';
 export const RECORDING_CHANNEL = 'recording';
 
 /** `speaker_0` → `Speaker 1`. */
-export function speakerLabel(label: string): string {
-  const match = /^speaker_(\d+)$/.exec(label);
-  return match ? `Speaker ${Number(match[1]) + 1}` : label;
-}
+export { speakerLabel };
 
 function clock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));

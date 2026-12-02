@@ -846,6 +846,16 @@ export type EventContentPage = {
   }[];
   /** Pass as `after` for the next page; null on the last page. */
   nextAfter: string | null;
+  /**
+   * For a recorded meeting: each speaker as the text writes it (`Speaker 1`),
+   * with the name a person or agent set (recording spec §8.2).
+   */
+  speakers?: {
+    speaker: string;
+    label: string;
+    name: string | null;
+    recordId: string | null;
+  }[];
 };
 /** Each list is ranked on its own; scores are not comparable across lists. */
 export type SearchResult = {

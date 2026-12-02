@@ -5,7 +5,7 @@ import type { FileStorage, JoinPart } from '../file-storage/contract.js';
 import { log as serverLog } from '../log.js';
 import { eraseAudioOf, erasePartsOf, queueObjectErasure } from '../recordings/erasure.js';
 import { logRecording } from '../recordings/log.js';
-import { move } from '../recordings/moves.js';
+import { move, NOW } from '../recordings/moves.js';
 import { discardRow, SILENT_HOURS, sealByServer } from '../recordings/service.js';
 import type { RecordingRow } from '../recordings/types.js';
 
@@ -274,7 +274,7 @@ export class RecordingMaintenance {
         audio_bytes: result.bytes,
         audio_sha256: result.sha256,
         transcript: 'pending',
-        due_at: new Date(),
+        due_at: NOW,
         lease_until: null,
       });
       if (!moved) throw new Error('joining a held sealed recording failed');

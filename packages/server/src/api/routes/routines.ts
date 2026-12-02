@@ -1,6 +1,7 @@
 import {
   enrollmentAnswerSchema,
   enrollmentStartSchema,
+  ROUTINE_READ_OPERATIONS,
   routineEffectRequestSchema,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
@@ -226,7 +227,7 @@ export function routineRuntimeRoutes(app: Hono<AppEnv>, runtime: RoutineRuntime)
     const { operation, args } = await readBody(
       c,
       z.strictObject({
-        operation: z.enum(['record.get', 'record.query', 'record.aggregate', 'files.text']),
+        operation: z.enum(ROUTINE_READ_OPERATIONS),
         args: z.record(z.string(), z.unknown()),
       }),
     );

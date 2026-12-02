@@ -297,6 +297,68 @@ describe('transcription (§6.2)', () => {
     await worker.tick();
     expect(await read(keys.editor, id)).toMatchObject({ status: 'done', transcript: 'off' });
     expect(fake.starts).toBe(before);
+    // Test workspaces share an organization: lift the cap for the tests after.
+    await db.owner`update organizations set limits=null
+      where id=(select organization_id from workspaces where id=${workspace.id})`;
+  });
+});
+
+describe('naming speakers (§8.2)', () => {
+  it('lists the speakers in get_event_content; name_speakers names them by record or name', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, audio());
+    await worker.tick();
+    const [attempt] = await attempts(id);
+    const job = fake.jobs.find((j) => j.attempt === attempt?.id) as Job;
+    job.ready = true;
+    await pass(id);
+    await worker.tick();
+    const done = await read(keys.editor, id);
+    expect(done, JSON.stringify(done)).toMatchObject({ status: 'done', transcript: 'ready' });
+    const { eventId } = done;
+    const agent = await t.mcpClient(keys.agent);
+    const before = await agent.call('get_event_content', { event: eventId });
+    expect(before.body.speakers).toEqual([
+      { speaker: 'speaker_0', label: 'Speaker 1', name: null, recordId: null },
+      { speaker: 'speaker_1', label: 'Speaker 2', name: null, recordId: null },
+    ]);
+    const person = await t.request('/v1/objects/person/upsert', {
+      key: keys.agent,
+      body: { values: { name: { first: 'Dana', last: 'Levi' } }, ifMissing: 'create' },
+    });
+    expect(person.status, JSON.stringify(person.body)).toBe(201);
+    const named = await agent.call('name_speakers', {
+      event: eventId,
+      speakers: { speaker_0: { name: 'Eli' }, speaker_1: { recordId: person.body.id } },
+    });
+    expect(named.body.speakers).toEqual([
+      { speaker: 'speaker_0', label: 'Speaker 1', name: 'Eli', recordId: null },
+      { speaker: 'speaker_1', label: 'Speaker 2', name: 'Dana Levi', recordId: person.body.id },
+    ]);
+    // The stored text keeps its labels; the provider's guess is never returned.
+    const after = await agent.call('get_event_content', { event: eventId });
+    expect(after.body.parts[0].text).toContain('Speaker 1: Hello there.');
+    expect(JSON.stringify(after.body)).not.toContain('provider');
+    const unknown = await agent.call('name_speakers', {
+      event: eventId,
+      speakers: { speaker_7: { name: 'Nobody' } },
+    });
+    expect(unknown.isError).toBe(true);
+    const removed = await agent.call('name_speakers', {
+      event: eventId,
+      speakers: { speaker_0: null },
+    });
+    expect(removed.body.speakers[0]).toMatchObject({ name: null });
+    // A viewer cannot name them.
+    const viewer = await t.mcpClient(keys.viewer);
+    expect(
+      (
+        await viewer.call('name_speakers', {
+          event: eventId,
+          speakers: { speaker_0: { name: 'X' } },
+        })
+      ).isError,
+    ).toBe(true);
   });
 });
 

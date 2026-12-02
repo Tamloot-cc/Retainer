@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { PROFILE_ALIASES } from '@retainer/shared';
+import { nameSpeakersSchema, PROFILE_ALIASES } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
@@ -14,6 +14,7 @@ import { logEventInputSchema } from '../../memory/events.js';
 import { rememberInputSchema } from '../../memory/facts.js';
 import { moveEventsInputSchema } from '../../memory/move.js';
 import { logEventFor, moveEventsFor, remember } from '../../memory/service.js';
+import { nameEventSpeakers } from '../../recordings/service.js';
 import { requestSchemaChange, schemaChangeRequestSchema } from '../../schema-engine/service.js';
 import { run } from '../shared.js';
 
@@ -108,6 +109,34 @@ const rememberInput = z.strictObject({
 });
 
 export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller): void {
+  server.registerTool(
+    'name_speakers',
+    {
+      title: 'Name the speakers of a recorded meeting',
+      description:
+        'A recorded meeting\'s transcript (get_event_content) labels speakers "Speaker 1", ' +
+        '"Speaker 2"; its speakers list maps each label to its key (speaker_0, speaker_1). ' +
+        'Once you know from what was said who a speaker is, name them: a person record by ' +
+        'recordId (preferred), or a plain name when there is no record. null removes a name. ' +
+        'Name only speakers you are sure of. The stored text keeps its labels; the names ' +
+        'show beside it. Returns every speaker with its name.',
+      inputSchema: z.strictObject({
+        event: z.uuid().describe('The event ID of the recorded meeting.'),
+        speakers: nameSpeakersSchema.shape.speakers.describe(
+          'speaker_N → { recordId } or { name }, or null to remove a name.',
+        ),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    ({ event, speakers }) =>
+      run(caller, 'write', () => nameEventSpeakers(sql, caller, event, { speakers })),
+  );
+
   server.registerTool(
     'upsert_record',
     {

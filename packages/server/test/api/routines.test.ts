@@ -1886,6 +1886,49 @@ describe('routines', () => {
     }
   });
 
+  it("reads an event's full text, and null for an event that has none", async () => {
+    const s = await setup();
+    const { routineId, versionId } = await activate(s, TIER_ROUTINE(s.key('tier'), s.key('name')));
+    const acme = await createCompany(s.app, s.keys.admin, 'Acme Content');
+    const { token } = await drive(s, routineId, versionId, acme);
+    const logged = async (title: string) => {
+      const event = await s.app.request('/v1/events', {
+        key: s.keys.admin,
+        body: {
+          type: 'conversation',
+          channel: 'meeting',
+          occurredAt: '2026-11-10T10:00:00Z',
+          title,
+        },
+      });
+      expect(event.status, JSON.stringify(event.body)).toBe(201);
+      return event.body.id as string;
+    };
+    const meeting = await logged('Pilot sync');
+    const bare = await logged('No text');
+    await db.owner`insert into event_bodies(event_id,workspace_id,occurred_at,body,search)
+      values(${meeting},${s.workspace},'2026-11-10T10:00:00Z','[00:00:00] Speaker 1: Hello.',
+        to_tsvector('simple','hello'))`;
+    const read = (id: string) =>
+      s.app.request('/v1/routines/runtime/read', {
+        key: token,
+        body: { operation: 'events.content', args: { id } },
+      });
+    const page = await read(meeting);
+    expect(page.status, JSON.stringify(page.body)).toBe(200);
+    expect(page.body.result).toEqual({
+      parts: [
+        {
+          id: meeting,
+          occurredAt: '2026-11-10T10:00:00.000Z',
+          text: '[00:00:00] Speaker 1: Hello.',
+        },
+      ],
+      nextAfter: null,
+    });
+    expect((await read(bare)).body.result).toBeNull();
+  });
+
   it('approving after the workspace changed queues one committed recheck', async () => {
     const s = await setup();
     const source = TIER_ROUTINE(s.key('tier'), s.key('name'));
