@@ -25,6 +25,7 @@ import clipboardAnimation from 'react-useanimations/lib/clipboard';
 import clockAnimation from 'react-useanimations/lib/clock';
 import commandAnimation from 'react-useanimations/lib/command';
 import databaseAnimation from 'react-useanimations/lib/database';
+import discAnimation from 'react-useanimations/lib/disc';
 import editAnimation from 'react-useanimations/lib/edit';
 import fileTextAnimation from 'react-useanimations/lib/fileText';
 import folderAnimation from 'react-useanimations/lib/folder';
@@ -39,7 +40,6 @@ import mailAnimation from 'react-useanimations/lib/mail';
 import mapPinAnimation from 'react-useanimations/lib/mapPin';
 import chatAnimation from 'react-useanimations/lib/messageCircle';
 import messageSquareAnimation from 'react-useanimations/lib/messageSquare';
-import microphoneAnimation from 'react-useanimations/lib/microphone';
 import monitorAnimation from 'react-useanimations/lib/monitor';
 import packageAnimation from 'react-useanimations/lib/package';
 import phoneAnimation from 'react-useanimations/lib/phone';
@@ -1012,10 +1012,8 @@ function RecordButton({ recorder, collapsed }: { recorder: ShellRecorder; collap
       className="w-[min(92vw,24rem)]"
       trigger={
         <SidebarIconButton
-          icon={microphoneAnimation}
-          // The glyph is a mute toggle: played, it ends crossed out. Hold it on
-          // the plain microphone.
-          active={false}
+          // A ring and a dot: the record symbol at sidebar size.
+          icon={discAnimation}
           aria-label={collapsed ? 'Record' : undefined}
           aria-description={mark?.label}
           title={collapsed ? 'Record' : undefined}
@@ -1167,21 +1165,17 @@ function SidebarItemIcon({
 function SidebarIconButton({
   icon,
   size,
-  active,
   children,
   ...props
 }: {
   icon: Animation;
   size?: number;
-  /** Holds a toggle glyph in one state instead of playing it. */
-  active?: boolean;
   children: (icon: ReactNode) => ReactNode;
 } & Omit<ComponentProps<'button'>, 'children'>) {
   return (
     <SidebarItemIcon
       icon={icon}
       size={size}
-      active={active}
       render={(icon, events) => (
         <button {...events} {...props} type="button">
           {children(icon)}
