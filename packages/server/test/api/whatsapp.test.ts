@@ -13,10 +13,11 @@ import { AppError } from '../../src/errors.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
-import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { ExtensionCatalog, hash } from '../../src/extensions/catalog.js';
 import { Extensions } from '../../src/extensions/service.js';
 import { Webhooks } from '../../src/webhooks/service.js';
 import { ExecutionRegistry } from '../../src/worker/extensions.js';
+import { restoreWorkspace } from '../../src/workspaces/deletion.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { holdLock, useTestDatabase } from '../helpers/db.js';
 
@@ -822,7 +823,7 @@ it('deduplicates signed callbacks and a live recovery scan, then fences reassign
 async function syncFixture(
   name: string,
   business: string,
-  respond: (url: URL, init?: RequestInit) => Response,
+  respond: (url: URL, init?: RequestInit) => Response | Promise<Response>,
 ) {
   const t = await workspace(name);
   const person = await t.request('/v1/objects/person/upsert', {
@@ -899,6 +900,85 @@ function syncMessage(id: string) {
     kapso: { direction: 'inbound', origin: 'cloud_api', phone_number_id: '9010' },
   };
 }
+
+it.each(['expired', 'unavailable'])(
+  'resumes provider cleanup after restoring a workspace whose cleanup was %s',
+  async (stop) => {
+    const name = `coexistence-restored-${stop}`;
+    const business = '+14155550125';
+    let numberGone = false;
+    let releases = 0;
+    const t = await syncFixture(name, business, (url, init) => {
+      if (url.pathname.endsWith('/9010/webhooks/fixture-webhook'))
+        return new Response(null, { status: 204 });
+      if (url.pathname.endsWith('/9010')) {
+        if (init?.method === 'DELETE') {
+          releases++;
+          return new Response(null, { status: 204 });
+        }
+        return numberGone ? new Response(null, { status: 404 }) : syncPhone(business);
+      }
+      throw new Error('Unexpected provider call');
+    });
+    const [installation] = await db.owner<{ id: string }[]>`
+      select installation_id as id from whatsapp_connections where id=${t.connection}`;
+    if (!installation) throw new Error('Expected the installed WhatsApp connection');
+    expect((await t.request('/v1/whatsapp/replies', { enabled: true }, 'PATCH')).status).toBe(200);
+    expect(
+      (
+        await t.app.account(`/account/workspaces/${t.id}`, {
+          cookie: t.member.cookie,
+          method: 'DELETE',
+          body: { name },
+        })
+      ).status,
+    ).toBe(200);
+    const expectClaim = async () =>
+      expect(
+        await db.owner`select connection_id from whatsapp_number_claims
+        where number_hash=${hash(business)}`,
+      ).toEqual([{ connection_id: t.connection }]);
+    expect(
+      await db.owner`select state,replies from whatsapp_connections where id=${t.connection}`,
+    ).toEqual([{ state: 'cleanup', replies: false }]);
+    await expectClaim();
+    if (stop === 'expired')
+      await db.owner`update extension_installations set cleanup_deadline=now()-interval '1 second'
+        where id=${installation.id}`;
+    // Maintenance has no runnable bundle during this pass.
+    const queue = new ExtensionQueue(
+      db.connect({ role: RUNTIME_ROLE }),
+      new ExtensionCatalog([]).runtime,
+    );
+    await queue.maintain(db.owner);
+    expect(
+      await db.owner`select state,last_error from extension_installations where id=${installation.id}`,
+    ).toEqual([
+      {
+        state: 'uninstalled',
+        last_error: stop === 'expired' ? 'cleanup_deadline_expired' : 'cleanup_unavailable',
+      },
+    ]);
+    await restoreWorkspace(db.owner, t.id);
+    expect((await t.request('/v1/whatsapp', undefined, 'DELETE')).status).toBe(200);
+    expect(
+      await db.owner`select state from extension_installations where id=${installation.id}`,
+    ).toEqual([{ state: 'uninstalling' }]);
+    expect(await t.execute(WHATSAPP.cleanup)).toMatchObject({ status: 'retry' });
+    expect(releases).toBe(1);
+    await expectClaim();
+    numberGone = true;
+    await db.owner`update extension_jobs set available_at=now() where installation_id=${installation.id}
+      and function_id=${WHATSAPP.cleanup} and status='queued'`;
+    expect(await t.execute(WHATSAPP.cleanup)).toEqual({ status: 'succeeded' });
+    expect(await db.owner`select state from whatsapp_connections where id=${t.connection}`).toEqual(
+      [{ state: 'disconnected' }],
+    );
+    expect(
+      await db.owner`select 1 from whatsapp_number_claims where number_hash=${hash(business)}`,
+    ).toHaveLength(0);
+  },
+);
 
 it.each([false, true])(
   'retains a claim while cleaning up a completed signup before approval (expired=%s)',
@@ -1021,8 +1101,12 @@ it('records a withdrawal after acquiring the consent write lock', async () => {
   ).toHaveLength(1);
 });
 
-it('keeps provider acceptance durable when Activity fails, then replays the approved reply on disconnect', async () => {
-  const number = '+14155550144';
+it.each([
+  ['disconnect', '+14155550144'],
+  ['status', '+14155550160'],
+  ['echo', '+14155550161'],
+  ['scan', '+14155550162'],
+])('repairs a durable accepted reply with its human author by %s', async (repair, number) => {
   const inbound = syncMessage('wamid.journal-inbound');
   const outbound = {
     ...syncMessage('wamid.journal-outbound'),
@@ -1035,13 +1119,15 @@ it('keeps provider acceptance durable when Activity fails, then replays the appr
       status: 'delivered',
     },
   };
+  const providerCopy = { ...outbound, text: { body: 'Provider response text' } };
   let released = false;
-  const t = await syncFixture('coexistence-journal-repair', number, (url) => {
+  const t = await syncFixture(`coexistence-journal-repair-${repair}`, number, (url) => {
     if (url.pathname.endsWith(inbound.id)) return Response.json(inbound);
-    if (url.pathname.endsWith(outbound.id)) return Response.json(outbound);
+    if (url.pathname.endsWith(outbound.id)) return Response.json(providerCopy);
     if (url.pathname.endsWith('/9010/messages'))
       return Response.json({ messages: [{ id: outbound.id }] });
-    if (url.pathname.endsWith('/whatsapp/messages')) return Response.json({ data: [] });
+    if (url.pathname.endsWith('/whatsapp/messages'))
+      return Response.json({ data: repair === 'scan' ? [providerCopy] : [] });
     return released ? new Response(null, { status: 404 }) : syncPhone(number);
   });
   expect((await t.webhook({ phone_number_id: '9010', message: inbound })).status).toBe(200);
@@ -1069,20 +1155,48 @@ it('keeps provider acceptance durable when Activity fails, then replays the appr
     const result = await t.request(`${path}/send`, { requestId, text: outbound.text.body });
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ state: 'accepted' });
-    expect(
-      await db.owner`select message_id from whatsapp_attempts where request_id=${requestId}`,
-    ).toEqual([{ message_id: outbound.id }]);
   } finally {
     await db.owner`drop trigger fixture_reject_whatsapp_body on event_bodies`;
     await db.owner`drop function fixture_reject_whatsapp_body()`;
   }
-  expect((await t.request('/v1/whatsapp', undefined, 'DELETE')).status).toBe(200);
-  released = true;
-  expect(await t.execute(WHATSAPP.cleanup)).toEqual({ status: 'succeeded' });
+  const [dispatch] = await db.owner`select message_id,actor from whatsapp_attempts
+    where workspace_id=${t.id} and request_id=${requestId}`;
+  if (!dispatch) throw new Error('Missing durable accepted attempt');
+  expect(dispatch).toMatchObject({
+    message_id: outbound.id,
+    actor: { type: 'user', id: t.member.userId },
+  });
   expect(
-    await db.owner`select event_id from whatsapp_messages where workspace_id=${t.id}
+    await db.owner`select 1 from whatsapp_messages where workspace_id=${t.id}
     and message_id=${outbound.id}`,
-  ).toHaveLength(1);
+  ).toHaveLength(0);
+  if (repair === 'disconnect') {
+    expect((await t.request('/v1/whatsapp', undefined, 'DELETE')).status).toBe(200);
+    released = true;
+    expect(await t.execute(WHATSAPP.cleanup)).toEqual({ status: 'succeeded' });
+  } else if (repair === 'echo') {
+    expect(
+      (await t.webhook({ phone_number_id: '9010', message: providerCopy }, 'whatsapp.message.sent'))
+        .status,
+    ).toBe(200);
+    expect(await t.execute(WHATSAPP.sync)).toEqual({ status: 'succeeded' });
+  } else {
+    if (repair === 'status')
+      await db.owner`update whatsapp_attempts set next_check=now() where workspace_id=${t.id}
+        and request_id=${requestId}`;
+    expect(await t.poll()).toEqual({ status: 'succeeded' });
+  }
+  const [record] = await db.owner<{ event_id: string; body: string }[]>`
+    select m.event_id,b.body from whatsapp_messages m
+    join event_bodies b on b.workspace_id=m.workspace_id and b.event_id=m.event_id
+    where m.workspace_id=${t.id}
+    and m.message_id=${outbound.id}`;
+  if (!record) throw new Error('Missing repaired Activity fixture');
+  expect(record.body).toBe(outbound.text.body);
+  expect(
+    await db.owner`select distinct actor from field_assertions where workspace_id=${t.id}
+    and record_id=${record.event_id}`,
+  ).toEqual([{ actor: dispatch.actor }]);
 });
 
 it('keeps a cancelled signup while its provider link can still complete', async () => {
@@ -1152,6 +1266,34 @@ it('preserves a signed conversation phone and rejects a conflicting lookup', asy
     1,
   );
   expect(await db.owner`select 1 from whatsapp_windows where workspace_id=${t.id}`).toHaveLength(1);
+});
+
+it('keeps the subscription warning when an in-flight scan cursor expires', async () => {
+  const business = '+14155550114';
+  const listing = deferred();
+  const continueListing = deferred();
+  const t = await syncFixture('coexistence-subscription-cursor', business, async (url) => {
+    if (url.pathname.endsWith('/9010')) return syncPhone(business);
+    if (!url.searchParams.has('after'))
+      return Response.json({ data: [], paging: { next: 'saved-cursor' } });
+    listing.resolve();
+    await continueListing.promise;
+    return new Response(null, { status: 400 });
+  });
+  await t.poll();
+  const scan = t.poll();
+  try {
+    await listing.promise;
+    expect(
+      (await t.webhook({ phone_number_id: '9010', messages: [syncMessage('wamid.batch')] })).status,
+    ).toBe(400);
+  } finally {
+    continueListing.resolve();
+    await scan;
+  }
+  expect(await db.owner`select scan from whatsapp_connections where id=${t.connection}`).toEqual([
+    { scan: { issue: 'subscription' } },
+  ]);
 });
 
 it('keeps its number claim and disables replies when the provider revokes access during paging', async () => {

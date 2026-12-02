@@ -1,5 +1,4 @@
 import { WHATSAPP } from '@retainer/extension/whatsapp-provider';
-import type { Actor } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Sql } from '../db/client.js';
@@ -19,6 +18,7 @@ import {
   providerPhone,
 } from '../sources/kapso.js';
 import {
+  acceptedDispatches,
   type Connection,
   disconnectWhatsApp,
   lockWhatsApp,
@@ -264,13 +264,18 @@ async function scanPage(sql: Sql, caller: Caller, connection: Connection, provid
           await recordFailure(tx, active, row.id, failureCode(row));
         await recordObservation(tx, context, active, observation, installation.bindings);
       }
-      const state = next.state;
-      if (active.scan?.issue === 'subscription') state.issue = 'subscription';
-      await tx`update whatsapp_connections set scan=${tx.json(jsonValue(state))},
-      next_scan=now()+make_interval(secs=>${next.end ? 60 : 0}) where id=${active.id}`;
+      await saveScan(tx, active, next.state, next.end ? 60 : 0);
     },
     { schema: 'exclusive', asPerson: false },
   );
+}
+
+async function saveScan(tx: Tx, connection: Connection, state: Scan, delay: number) {
+  // Read the stored issue in the update so a concurrent authenticated rejection survives.
+  await tx`update whatsapp_connections set scan=${tx.json(jsonValue(state))}::jsonb ||
+    case when scan->>'issue'='subscription' then '{"issue":"subscription"}'::jsonb else '{}'::jsonb end,
+    next_scan=now()+make_interval(secs=>${delay})
+    where id=${connection.id} and state='active' and date_trunc('milliseconds',next_scan)=${connection.next_scan}`;
 }
 
 async function rescheduleScan(sql: Sql, caller: Caller, connection: Connection, scan: Scan) {
@@ -282,8 +287,7 @@ async function rescheduleScan(sql: Sql, caller: Caller, connection: Connection, 
       runFor(caller, connection.installation_id ?? '', [WHATSAPP.poll]),
     );
     await lockWhatsApp(tx, caller.workspaceId);
-    await tx`update whatsapp_connections set scan=${tx.json(jsonValue(scan))},next_scan=now()+interval '1 minute'
-      where id=${connection.id} and state='active' and date_trunc('milliseconds',next_scan)=${connection.next_scan}`;
+    await saveScan(tx, connection, scan, 60);
   });
 }
 
@@ -421,38 +425,13 @@ async function reconcileAdmittedFailures(tx: Tx, connection: Connection) {
  * reassignment while keeping erased or suppressed conversations hidden. */
 async function publishAcceptedDispatches(tx: Tx, connection: Connection) {
   const workspaceId = connection.workspace_id;
-  const attempts = await tx<
-    {
-      message_id: string;
-      body: string;
-      actor: Actor;
-      recipient: string;
-      dispatched: Date;
-      period: string;
-      person: string;
-      began: Date;
-    }[]
-  >`
-    select a.message_id,a.body,a.actor,a.dispatched,t.recipient,t.period,t.person,p.began
-    from whatsapp_attempts a join whatsapp_threads t on t.workspace_id=a.workspace_id and t.id=a.thread
-    join whatsapp_phone_periods p on p.workspace_id=t.workspace_id and p.id=t.period
-      and p.person=t.person and p.phone=t.recipient and p.began<a.dispatched
-      and (p.ended is null or a.dispatched<p.ended)
-    join records r on r.workspace_id=t.workspace_id and r.id=a.conversation and r.deleted_at is null
-      and r.merged_into_id is null and r.private_to_user is null
-    join records person on person.workspace_id=t.workspace_id and person.id=t.person
-      and person.deleted_at is null and person.merged_into_id is null and person.private_to_user is null
-    where a.generation=${connection.id} and a.state in ('accepted','failed')
-      and t.business=${connection.business}
-      and a.message_id is not null and a.dispatched is not null
-      and not exists(select 1 from whatsapp_messages m where m.workspace_id=a.workspace_id
-        and m.business=t.business and m.message_id=a.message_id)
-    order by a.dispatched,a.request_id`;
+  const attempts = await acceptedDispatches(tx, connection);
   if (!attempts.length) return;
   const installation = await whatsappInstallation(tx, workspaceId);
   if (!installation) return;
   const schema = await getSchema(tx, workspaceId);
   for (const attempt of attempts) {
+    if (!attempt.began) continue;
     const changes = await ChangeCollector.forCaller(
       tx,
       {

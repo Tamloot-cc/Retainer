@@ -255,6 +255,9 @@ the claim. Before provider release, Retainer retries any missing Activity
 entry using the already accepted human send record and the original thread.
 New provider imports remain disabled. During that interval, attempts to activate the same number in
 any workspace must wait. A stale cleanup job must never act on a newer binding.
+Workspace deletion also moves an installed number into cleanup. If the
+workspace is restored after extension cleanup expired or was unavailable,
+Disconnect can requeue cleanup once the release is available again.
 If a workspace is purged after its cleanup deadline, the hashed number claim
 survives without a workspace or connection reference. The operator must
 confirm release with Kapso before removing that claim.

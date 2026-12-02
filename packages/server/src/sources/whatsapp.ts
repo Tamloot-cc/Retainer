@@ -143,6 +143,44 @@ async function association(tx: Tx, workspace: string, phone: string) {
   return row;
 }
 
+/** A provider lookup may identify an already dispatched reply by its exact message ID.
+ * Keep the attempt distinguishable from an unrelated import even if its original
+ * conversation can no longer be written. */
+export async function acceptedDispatches(tx: Tx, connection: Connection, messageId?: string) {
+  const target = messageId
+    ? tx`a.message_id=${messageId}`
+    : tx`not exists(select 1 from whatsapp_messages m where m.workspace_id=a.workspace_id
+        and m.business=t.business and m.message_id=a.message_id)`;
+  return tx<
+    {
+      message_id: string;
+      body: string;
+      actor: Actor;
+      recipient: string;
+      dispatched: Date;
+      period: string;
+      person: string;
+      began: Date | null;
+    }[]
+  >`
+    select a.message_id,a.body,a.actor,a.dispatched,t.recipient,t.period,t.person,
+      case when r.id is not null and person.id is not null then p.began end as began
+    from whatsapp_attempts a
+    join whatsapp_threads t on t.workspace_id=a.workspace_id and t.id=a.thread
+    left join whatsapp_phone_periods p on p.workspace_id=t.workspace_id and p.id=t.period
+      and p.person=t.person and p.phone=t.recipient and p.began<a.dispatched
+      and (p.ended is null or a.dispatched<p.ended)
+    left join records r on r.workspace_id=t.workspace_id and r.id=a.conversation and r.deleted_at is null
+      and r.merged_into_id is null and r.private_to_user is null
+    left join records person on person.workspace_id=t.workspace_id and person.id=t.person
+      and person.deleted_at is null and person.merged_into_id is null and person.private_to_user is null
+    where a.workspace_id=${connection.workspace_id} and a.generation=${connection.id}
+      and a.state in ('accepted','failed') and a.actor->>'type'='user'
+      and t.business=${connection.business} and a.message_id is not null and a.dispatched is not null
+      and ${target}
+    order by a.dispatched,a.request_id`;
+}
+
 /** The caller holds the schema lock and fences the final match against CRM changes. */
 export async function recordObservation(
   tx: Tx,
@@ -183,10 +221,19 @@ export async function recordObservation(
     return old.event_id;
   }
   const { conversation, medium, message } = whatsappBindings(context.schema, plan);
-  const match = options?.acceptedAssociation ?? (await association(tx, workspace, input.recipient));
+  const [dispatch] =
+    !options?.providerAccepted && input.direction === 'outbound' && input.source === 'cloud_api'
+      ? await acceptedDispatches(tx, connection, input.id)
+      : [];
+  if (dispatch && (!dispatch.began || input.recipient !== dispatch.recipient)) return;
+  const match = dispatch?.began
+    ? { id: dispatch.period, person: dispatch.person, began: dispatch.began }
+    : (options?.acceptedAssociation ?? (await association(tx, workspace, input.recipient)));
+  const occurredAt = dispatch?.dispatched ?? input.time;
+  const body = dispatch?.body ?? input.text;
   // Provider timestamps have second precision, so equality at a boundary cannot prove ownership.
-  if (!match || input.time.getTime() <= Math.floor(match.began.getTime() / 1000) * 1000) return;
-  if (!input.opensWindow && !input.text) return;
+  if (!match || occurredAt.getTime() <= Math.floor(match.began.getTime() / 1000) * 1000) return;
+  if (!input.opensWindow && !body) return;
   const [thread] = await tx<{ id: string }[]>`
     insert into whatsapp_threads(workspace_id,business,recipient,period,person)
     values(${workspace},${connection.business},${input.recipient},${match.id},${match.person})
@@ -198,7 +245,7 @@ export async function recordObservation(
       values(${workspace},${connection.id},${thread.id},${input.time})
       on conflict(generation,thread) do update set inbound=greatest(whatsapp_windows.inbound,excluded.inbound)`;
   }
-  if (!input.text || input.text.length > EVENT_CONTENT_MAX) return;
+  if (!body || body.length > EVENT_CONTENT_MAX) return;
   const [suppressed] = await tx`select 1 from event_bodies b
     join records r on r.id=b.event_id and r.workspace_id=b.workspace_id
     where b.workspace_id=${workspace} and b.thread_id=${thread.id} and r.deleted_at is not null limit 1`;
@@ -209,12 +256,12 @@ export async function recordObservation(
   if (existing) return;
   const event = await logEvent(
     tx,
-    context,
+    dispatch ? { ...context, actor: dispatch.actor, person: undefined } : context,
     {
       type: conversation.name,
       channel,
       externalId,
-      occurredAt: input.time.toISOString(),
+      occurredAt: occurredAt.toISOString(),
       title: 'WhatsApp conversation',
       fields: { [medium.name]: message },
       participants: [{ recordId: match.person }],
@@ -226,13 +273,14 @@ export async function recordObservation(
   await storeEventBody(tx, workspace, {
     eventId: event.id,
     threadId: thread.id,
-    occurredAt: input.time,
-    body: input.text,
+    occurredAt,
+    originalDate: dispatch ? input.time : undefined,
+    body,
   });
   await tx`
     insert into whatsapp_messages(workspace_id,business,message_id,event_id,thread,direction,origin,occurred_at)
     values(${workspace},${connection.business},${input.id},${event.id},${thread.id},
-      ${input.direction},${options?.providerAccepted ? 'accepted' : input.source},${input.time})`;
+      ${input.direction},${options?.providerAccepted ? 'accepted' : input.source},${occurredAt})`;
   return event.id;
 }
 

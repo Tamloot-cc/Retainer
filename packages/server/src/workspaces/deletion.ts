@@ -1,14 +1,20 @@
-import { PINNED_MCP_PATH } from '@retainer/shared';
+import { PINNED_MCP_PATH, WHATSAPP_REGISTRATION_ID } from '@retainer/shared';
 import { eraseAgentContent } from '../agent-runtime/erasure.js';
 import { RUNTIME_ROLE, type Sql } from '../db/client.js';
-import { inWorkspaceTransaction, lockSchemaShared, setScope, type Tx } from '../db/tx.js';
+import {
+  inWorkspaceTransaction,
+  lockExtension,
+  lockSchemaShared,
+  setScope,
+  type Tx,
+} from '../db/tx.js';
 import { getWorkspace, type Workspace } from '../db/workspaces.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { uninstallForWorkspaceDeletion } from '../extension-runtime/workspace-deletion.js';
 import { requestHash } from '../idempotency.js';
 import { log } from '../log.js';
-import { lockWhatsApp } from '../sources/whatsapp.js';
+import { disconnectWhatsApp, lockWhatsApp, whatsappInstallation } from '../sources/whatsapp.js';
 
 /**
  * Deleting a workspace (accounts spec 4.5, "Deleting"). Deleting only sets
@@ -62,18 +68,27 @@ export async function uninstallExtensions(
   catalog?: RuntimeCatalog,
 ): Promise<number> {
   await tx.unsafe(`set local role ${RUNTIME_ROLE}`);
-  return inWorkspaceTransaction(tx, workspaceId, async (scoped) => {
-    const moved = await uninstallForWorkspaceDeletion(scoped, workspaceId, catalog);
-    await lockWhatsApp(scoped, workspaceId);
-    const [signup] = await scoped<{ id: string; business: string | null }[]>`
-      update whatsapp_connections set state='cleanup'
-      where workspace_id=${workspaceId} and installation_id is null and state in ('setup','verified')
-      returning id,business`;
-    if (signup?.business)
-      await scoped`insert into whatsapp_number_claims(number_hash,workspace_id,connection_id)
-        values(${requestHash(signup.business)},${workspaceId},${signup.id}) on conflict do nothing`;
-    return moved;
-  });
+  return inWorkspaceTransaction(tx, workspaceId, (scoped) =>
+    uninstallScopedExtensions(scoped, workspaceId, catalog),
+  );
+}
+
+async function uninstallScopedExtensions(tx: Tx, workspaceId: string, catalog?: RuntimeCatalog) {
+  const moved = await uninstallForWorkspaceDeletion(tx, workspaceId, catalog);
+  const installation = await whatsappInstallation(tx, workspaceId);
+  if (installation) {
+    // Match admin uninstall even when the generic cleanup has already expired.
+    await lockExtension(tx, workspaceId, WHATSAPP_REGISTRATION_ID);
+    await disconnectWhatsApp(tx, workspaceId, installation.id);
+  } else await lockWhatsApp(tx, workspaceId);
+  const [signup] = await tx<{ id: string; business: string | null }[]>`
+    update whatsapp_connections set state='cleanup'
+    where workspace_id=${workspaceId} and installation_id is null and state in ('setup','verified')
+    returning id,business`;
+  if (signup?.business)
+    await tx`insert into whatsapp_number_claims(number_hash,workspace_id,connection_id)
+      values(${requestHash(signup.business)},${workspaceId},${signup.id}) on conflict do nothing`;
+  return moved;
 }
 
 /**
@@ -102,7 +117,7 @@ async function extensionCleanup(sql: Sql, id: string): Promise<Cleanup> {
     if (!due) return { pending: false, unfinished: 0 };
     await tx.unsafe(`set local role ${RUNTIME_ROLE}`);
     return inWorkspaceTransaction(tx, id, async (scoped) => {
-      const started = await uninstallForWorkspaceDeletion(scoped, id);
+      const started = await uninstallScopedExtensions(scoped, id);
       const [row] = await scoped<{ pending: number; unfinished: number }[]>`
         select
           count(*) filter (where state = 'uninstalling' and cleanup_deadline > clock_timestamp())::int as pending,

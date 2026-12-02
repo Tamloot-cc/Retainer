@@ -567,7 +567,7 @@ export class Webhooks {
           if (Number.isFinite(capacity)) remaining(capacity);
         }),
       );
-      if (Number.isFinite(capacity)) remaining(capacity);
+      // A confirmed receipt must be acknowledged even if the deadline has now elapsed.
       return { kind: 'accepted', status: hook.successStatus ?? 202 };
     } catch (error) {
       if (!request.bodyUsed) await request.body?.cancel().catch(() => {});
