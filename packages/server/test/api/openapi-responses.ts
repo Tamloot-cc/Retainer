@@ -963,7 +963,7 @@ const responses = {
     z.object({ url: text, headers: z.record(text, text), expiresAt: timestamp }),
   ),
   Recording: recording,
-  RecordingPage: z.object({ recordings: z.array(recording), nextBefore: timestamp.nullable() }),
+  RecordingPage: z.object({ recordings: z.array(recording), nextBefore: id.nullable() }),
   StartRecordingResult: response<StartRecordingResult>()(
     z.object({
       recording,
