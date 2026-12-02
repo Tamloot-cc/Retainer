@@ -4,7 +4,12 @@ import { AppError } from '../../errors.js';
 import type { SecretBroker } from '../../extension-runtime/secrets.js';
 import { idParam } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import { KapsoError, type KapsoProvider, localKapso } from '../../sources/kapso.js';
+import {
+  KapsoError,
+  type KapsoProvider,
+  localKapso,
+  whatsappUnavailable as unavailable,
+} from '../../sources/kapso.js';
 import { runWhatsApp, whatsappSetup } from '../../sources/whatsapp-sync.js';
 
 export function whatsappRuntimeRoutes(
@@ -14,8 +19,6 @@ export function whatsappRuntimeRoutes(
   origin?: string,
   whatsappProvider: KapsoProvider = localKapso,
 ) {
-  const unavailable = () =>
-    new AppError(503, 'whatsapp_unavailable', 'WhatsApp is temporarily unavailable.');
   for (const action of ['context', 'provision', 'run'] as const) {
     app.post(`/extensions/:id/runtime/whatsapp/${action}`, async (c) => {
       const provider = whatsappProvider();

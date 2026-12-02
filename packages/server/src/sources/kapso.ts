@@ -7,8 +7,10 @@ import {
   messageEvents,
   origin,
   providerId,
+  providerPhone as rawProviderPhone,
 } from '@retainer/extension/whatsapp-provider';
 import { z } from 'zod';
+import { AppError } from '../errors.js';
 import { normalizePhone } from '../records/derive.js';
 
 export {
@@ -20,6 +22,9 @@ export {
   textPayload,
   webhookObservation,
 } from '@retainer/extension/whatsapp-provider';
+
+export const whatsappUnavailable = () =>
+  new AppError(503, 'whatsapp_unavailable', 'WhatsApp is temporarily unavailable.');
 
 export const KAPSO_ORIGIN = 'https://api.kapso.ai';
 export const KAPSO_REQUEST_TIMEOUT_MS = 6500;
@@ -64,8 +69,8 @@ export const localKapso: KapsoProvider = () => {
 };
 
 export function providerPhone(raw?: string | null) {
-  if (!raw || !/^\+?[1-9]\d{5,14}$/.test(raw)) return undefined;
-  return normalizePhone(raw.startsWith('+') ? raw : `+${raw}`);
+  const phone = rawProviderPhone(raw);
+  return phone && normalizePhone(phone);
 }
 export function classify(message: KapsoMessage, evidence?: Evidence) {
   const remote = message.kapso.origin ?? undefined;

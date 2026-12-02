@@ -89,7 +89,7 @@ async function configureWebhook(
     if (!binding) throw new AppError(409, 'connection_required', 'Prepare the WhatsApp callback.');
     const { provider } = provision;
     const phone = (await provider.phone(connection.phone_id)).data;
-    if (!ownsPhone(connection, phone) || !phone.is_coexistence || phone.status !== 'CONNECTED')
+    if (!connectedPhone(connection, phone))
       throw new AppError(409, 'connection_required', 'Reverify the WhatsApp business number.');
     const webhook = await provider.ensureSubscription(
       connection.phone_id,
@@ -114,6 +114,12 @@ function ownsPhone(connection: Connection, phone: Awaited<ReturnType<Kapso['phon
     phone.customer_id === connection.customer &&
     providerPhone(phone.display_phone_number_normalized) === connection.business
   );
+}
+function connectedPhone(
+  connection: Connection,
+  phone: Awaited<ReturnType<Kapso['phone']>>['data'],
+) {
+  return ownsPhone(connection, phone) && phone.is_coexistence && phone.status === 'CONNECTED';
 }
 
 async function receiptJob(
@@ -206,7 +212,7 @@ async function scanPage(sql: Sql, caller: Caller, connection: Connection, provid
     }
     return;
   }
-  if (!ownsPhone(connection, phone) || !phone.is_coexistence || phone.status !== 'CONNECTED') {
+  if (!connectedPhone(connection, phone)) {
     await markAttention(sql, caller, connection);
     return;
   }

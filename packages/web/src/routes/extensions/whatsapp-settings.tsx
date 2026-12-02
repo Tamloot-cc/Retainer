@@ -7,6 +7,12 @@ import { Button, Muted, Notice, Radio, Row, Section, Stack } from '../../ui/inde
 import { navigation } from './connect-return.js';
 import { queryKey as extensionsQueryKey } from './model.js';
 
+const syncIssueText = {
+  coverage: 'Kapso could not confirm full live message coverage.',
+  stalled: 'Live sync is stalled at its saved checkpoint.',
+  subscription: 'Kapso sent an unexpected webhook payload. Check the subscription configuration.',
+};
+
 export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean }) {
   const { session } = useWorkspace();
   const id = useId();
@@ -95,17 +101,7 @@ export function WhatsAppSettings({ onboarding = false }: { onboarding?: boolean 
         {connection?.history === 'unavailable' && state === 'active' ? (
           <Muted>History unavailable. New message sync is active.</Muted>
         ) : null}
-        {connection?.syncIssue === 'coverage' ? (
-          <Notice>Kapso could not confirm full live message coverage.</Notice>
-        ) : null}
-        {connection?.syncIssue === 'stalled' ? (
-          <Notice>Live sync is stalled at its saved checkpoint.</Notice>
-        ) : null}
-        {connection?.syncIssue === 'subscription' ? (
-          <Notice>
-            Kapso sent an unexpected webhook payload. Check the subscription configuration.
-          </Notice>
-        ) : null}
+        {connection?.syncIssue ? <Notice>{syncIssueText[connection.syncIssue]}</Notice> : null}
         {settings.data.bindingError ? (
           <Notice error>
             Restore the Person phone field and the Conversation Message medium to connect WhatsApp.

@@ -31,6 +31,7 @@ import {
   providerPhone,
   replyWindow,
   textPayload,
+  whatsappUnavailable as unavailable,
 } from '../../sources/kapso.js';
 import {
   type Connection,
@@ -47,8 +48,6 @@ import {
   whatsappInstallation,
 } from '../../sources/whatsapp.js';
 
-const unavailable = () =>
-  new AppError(503, 'whatsapp_unavailable', 'WhatsApp is temporarily unavailable.');
 const conflict = (message: string) => new AppError(409, 'whatsapp_ineligible', message);
 const numberUnavailable = () => conflict('This business number is unavailable.');
 
@@ -363,7 +362,7 @@ async function eligibility(tx: Tx, workspace: string, thread: Thread, extensions
           : consent !== 'opted_in'
             ? 'Current customer consent is required.'
             : null;
-  return { connection, installation, consent, current, open, reason };
+  return { connection, installation, consent, open, reason };
 }
 
 async function unresolvedSend(tx: Tx, workspace: string, thread: string) {
@@ -415,9 +414,9 @@ export function whatsappRoutes(
   app.get('/whatsapp', requireScope('read'), async (c) => {
     const caller = c.get('caller');
     human(caller);
-    const release = extensions.catalog
+    const released = extensions.catalog
       .list()
-      .find((entry) => entry.manifest.universalId === WHATSAPP.registration);
+      .some((entry) => entry.manifest.universalId === WHATSAPP.registration);
     return c.json(
       await withRead(sql, caller, async (tx, schema) => {
         const installation = await whatsappInstallation(tx, caller.workspaceId);
@@ -440,7 +439,7 @@ export function whatsappRoutes(
             providerFactory() &&
             extensions.canActivate(WHATSAPP.registration)
           ),
-          registrationId: release?.manifest.universalId ?? null,
+          registrationId: released ? WHATSAPP.registration : null,
           bindingError,
           connection: paused && status ? { ...status, state: 'paused', replies: false } : status,
         };
@@ -592,14 +591,13 @@ export function whatsappRoutes(
   });
   app.post('/whatsapp/conversations/:id/acknowledge-send', requireScope('write'), async (c) => {
     const caller = c.get('caller');
-    human(caller);
+    const session = human(caller);
     const { requestId } = await readBody(c, z.strictObject({ requestId: z.uuid() }));
     await withWrite(sql, caller, async (tx, { schema, workspaceId }) => {
       await recheckBrowserWrite(tx, caller);
       await lockWhatsApp(tx, workspaceId);
       const thread = await threadOf(tx, workspaceId, schema, idParam(c));
       await findLiveRecord(tx, workspaceId, schema, thread.person);
-      const session = human(caller);
       const [access] = await tx<
         { role: string }[]
       >`select role from retainer_session_access(${session.token},${workspaceId})`;

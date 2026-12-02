@@ -4,6 +4,19 @@ import { useEffect, useId, useState } from 'react';
 import { api, canMutate, useWorkspace, type WhatsAppAttempt } from '../../api/client.js';
 import { Button, Muted, Notice, Row, Stack } from '../../ui/index.js';
 
+const consentLabel = {
+  needed: 'Consent needed',
+  opted_in: 'Opted in',
+  withdrawn: 'Withdrawn',
+};
+const attemptLabel: Record<WhatsAppAttempt['state'], string> = {
+  pending: 'Pending',
+  accepted: 'Accepted',
+  failed: 'Failed',
+  unconfirmed: 'Send unconfirmed. Check the Business App before sending again.',
+  acknowledged: 'Business App check acknowledged. The previous send remains unconfirmed.',
+};
+
 export function WhatsAppReply({ eventId }: { eventId: string }) {
   const { session } = useWorkspace();
   const writable = canMutate(session) && session.person;
@@ -86,36 +99,24 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
       });
   }
 
-  const consentLabel = { needed: 'Consent needed', opted_in: 'Opted in', withdrawn: 'Withdrawn' }[
-    data.consent
-  ];
+  function openConsent(affirmative: boolean) {
+    setConsent(affirmative);
+    setConsentError('');
+  }
+
   return (
     <Stack>
       <Muted>
         {data.business} to {data.recipient}
       </Muted>
-      <p role="status">{consentLabel}</p>
+      <p role="status">{consentLabel[data.consent]}</p>
       {writable ? (
         <>
           <Row>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setConsent(true);
-                setConsentError('');
-              }}
-            >
+            <Button type="button" variant="outline" onClick={() => openConsent(true)}>
               Record opt-in
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setConsent(false);
-                setConsentError('');
-              }}
-            >
+            <Button type="button" variant="outline" onClick={() => openConsent(false)}>
               Record withdrawal
             </Button>
           </Row>
@@ -239,20 +240,7 @@ export function WhatsAppReply({ eventId }: { eventId: string }) {
                   </a>
                 ) : null}
               </Row>
-              {status ? (
-                <p role="status">
-                  {
-                    {
-                      pending: 'Pending',
-                      accepted: 'Accepted',
-                      failed: 'Failed',
-                      unconfirmed: 'Send unconfirmed. Check the Business App before sending again.',
-                      acknowledged:
-                        'Business App check acknowledged. The previous send remains unconfirmed.',
-                    }[status.state]
-                  }
-                </p>
-              ) : null}
+              {status ? <p role="status">{attemptLabel[status.state]}</p> : null}
               {retryable ? (
                 <Button
                   type="button"

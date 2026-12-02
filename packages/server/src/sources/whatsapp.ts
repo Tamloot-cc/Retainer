@@ -74,11 +74,11 @@ export function whatsappBindings(schema: CompiledSchema, plan: StoredBindingPlan
     destination?.objects.length !== 1 ||
     !message ||
     personDestination?.objects.length !== 1 ||
-    personDestination.objects[0] !== person?.state.universalId ||
-    !person?.activeFields.some(
+    !person ||
+    personDestination.objects[0] !== person.state.universalId ||
+    !person.activeFields.some(
       (f) => f.type === 'phones' && f.universalId === personDestination.fields.phones?.id,
     ) ||
-    !person ||
     person.hidden ||
     person.state.status !== 'active' ||
     !conversation?.isEvent ||
