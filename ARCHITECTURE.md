@@ -17,7 +17,7 @@ It combines two ideas:
   emails and anything else that happens). Every value records who wrote it
   and which event it came from.
 
-Retainer's core never calls a language model. Agents decide what to remember;
+Retainer's core stays deterministic and calls no language model. Agents decide what to remember;
 Retainer validates it, resolves conflicts, keeps its history and makes it
 searchable. Conversations can stay with the agent or be retained as authorized
 file attachments; transcript bytes never enter record JSON or search indexes.
@@ -606,6 +606,28 @@ complete only when every requested schedule has fresh coverage of the range.
 The [Calendars design](docs/specs/calendars.md) describes provider reconciliation
 and the REST and MCP contracts.
 
+#### Recordings
+
+A recorded meeting becomes an ordinary event
+([recording spec](docs/specs/recording.md) §4, §7). A client uploads the
+audio as numbered parts straight to file storage (`recording_parts`), seals
+the list, and the storage worker joins them into one object by
+concatenation. `recordings` is the row and its own queue entry: its status
+(`open`, `sealed`, `joined`, `failed`, `done`, `discarded`) says which job
+is due, a lease and a fence keep two workers off it, and every move is a
+guarded update that §4.1 of the spec allows. `transcription_attempts`
+records every request to the speech provider before it is sent (6.2).
+`recording_settings` holds a workspace's switch, the event type recordings
+become and how long audio is kept.
+
+Once the audio is stored and the transcript is ready (or transcription is
+off or failed), a job logs the event once, through `logEvent` with channel
+`recording` and the recording's ID, under the owner's actor, and stores
+the transcript as its full text, one line per turn. The event's details
+carry `recording` (its length, transcript state and whether audio is
+kept). The turns stay on the row; the speaker map labels them, and the
+provider's guessed names are stored and never read.
+
 ### 1.4 Views and dashboards
 
 A view is a saved way of looking at one object's records: a table (optionally
@@ -793,6 +815,13 @@ locks it `FOR KEY SHARE` before locking any record, and deletion locks it
 with the rest) or sees the source deleted and fails.
 Restoring a source is not in v1; when added, it must revalidate its derived
 claims before exposing them.
+Deleting an event that a recording became erases the recording's audio in
+the same transaction (a trigger on `records.deleted_at`, so every path,
+including an event type's deletion, is covered); the transcript is hidden
+like any event body. Discarding a recording, erasing its audio, the
+workspace's Keep audio setting and the workspace's deletion queue its
+objects for erasure through `file_deletions`
+([recording spec](docs/specs/recording.md) §11).
 
 Deleting never hard-deletes in v1. A deleted record keeps its rows: it is
 hidden, and keeps its uniqueness claims (1.2). An event's identity is
@@ -949,13 +978,18 @@ executor, a continuous loop that claims due extension jobs and runs them in
 the sandbox (4.5); the routine executor, every second (4.7); change dispatch
 and retention, every second, which turns the change feed
 ([extensions spec](docs/specs/extensions.md) §9.4) into extension and
-routine work and prunes it; and file storage maintenance, every minute, when
-file storage is configured ([docs/files.md](docs/files.md)).
+routine work and prunes it; file storage maintenance, every minute, when
+file storage is configured ([docs/files.md](docs/files.md)); and recording
+maintenance, every 5 seconds, which joins, transcribes, logs and erases
+recordings ([recording spec](docs/specs/recording.md) §4.2).
 Postgres is the only dependency, with the standard `pg_trgm`, `btree_gin`
 and `unaccent` extensions for search (5.1); the job queue runs on Postgres
 too. The core calls no language model. A model API key
 (`RETAINER_MODEL_API_KEY`) is optional: it lets extensions and routines call a
-model through the model proxy (docs/specs/extensions-model-calls.md).
+model through the model proxy (docs/specs/extensions-model-calls.md). A speech
+key (`RETAINER_SPEECH_API_KEY`) is optional too: it lets the recording jobs
+transcribe audio through the proxy's speech route
+([recording spec](docs/specs/recording.md) §6).
 
 The same code also runs as AWS Lambda functions
 (`packages/server/src/lambda/`), which is how the hosted service runs; its
@@ -1122,8 +1156,10 @@ so it can be added without a migration.
 
 ### 4.3 No language model in Retainer's core
 
-Retainer's core (writes, conflict resolution, search, consolidation) never
-calls a language model or an embedding provider. Every judgment about what a
+Retainer's core (writes, conflict resolution, search, consolidation) stays
+deterministic and calls no model. Extensions, routines and the transcription
+of recordings may call one, through the model proxy. The core never calls an
+embedding provider. Every judgment about what a
 conversation means is made by the agent, with the agent's own model. This keeps
 the core deterministic and testable, keeps full conversations with the agent,
 and keeps a self-hosted Retainer working without a model key.
@@ -1134,6 +1170,14 @@ A routine gets a model only when its manifest says so, within a daily cap per
 workspace (`RETAINER_ROUTINE_MODEL_CALLS_PER_DAY`, 1,000 by default). Without a
 key the proxy answers `503 model_unavailable`, and each extension works without
 a model.
+
+Transcription turns a recording's audio into text
+([recording spec](docs/specs/recording.md) §6). It makes no judgment about
+what was said and writes through the same event path as any source. The
+`transcribe` job (`worker/transcription.ts`) calls the speech route on the
+model proxy over HTTP with a speech token; the core folders never import it.
+A Retainer without a speech key still records, stores and plays audio, and
+logs the event without a transcript.
 
 ---
 
@@ -1497,6 +1541,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `PUT /v1/workspace/time-zone`                     | Set the workspace's IANA time zone, used by routine time triggers (`admin`)                                                             |
 | `GET /v1/events/:id/content`                      | The full text behind an event (an email's body, a transcript), or its whole thread (1.3)                                                |
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
+| `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |
 | `/v1/extensions/*`                                | Install, approve, configure, connect, keys, runs and source imports; `runtime/*` serves runs and the model proxy                        |
 | `/v1/routines/*`                                  | Build, validate, preview, approve, test, pause and run routines; `runtime/*` serves routine runs (routines spec)                        |
 
@@ -2127,7 +2172,7 @@ from its own layer and the ones below it:
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
 | Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `routines`, `agent-sessions`, `builds`                                                                                | Changing a schema, creating workspaces, extensions and routines; agent sessions and feature builds   |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
-| Core       | `calendars`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                                    | The write rules                                                                   |
+| Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
 | Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `routine-runtime`, `agent-runtime`, `file-storage` | The database and reading a schema                                                 |
 
 The schema engine sits above the records because a schema change rewrites
@@ -2139,7 +2184,9 @@ when a new folder has no layer. It also refuses MIT packages importing server
 code, and lets only `api`, `extension-control`, `operator` and `lambda` import
 `model`, the proxy for extension model calls
 ([extensions-model-calls.md](docs/specs/extensions-model-calls.md) §3.5).
-Retainer's core never calls a model. The workspace agent's server folders,
+Retainer's core calls no model; the recording jobs reach the speech route
+only over HTTP, through `extension-runtime/speech.ts`, the route's contract.
+The workspace agent's server folders,
 `agent-runtime` (tokens, the turn lease, the erasure of stored agent content)
 and `agent-sessions` (the session API and runtime routes), are never imported
 by the core. The agent itself runs in
@@ -2175,9 +2222,10 @@ per-record conflicts.
 ## 10. Scope
 
 Not planned: embeddings and semantic search, and any language model in
-Retainer's core (server-side extraction, generated summaries). Extensions and
-routines (including a routine's dry run) may call a model through the
-model proxy (docs/specs/routines.md §4.5), and a workspace agent that
+Retainer's core (server-side extraction, generated summaries). Extensions,
+routines (including a routine's dry run) and the transcription of
+recordings may call a model through the model proxy
+(docs/specs/routines.md §4.5, docs/specs/recording.md §6), and a workspace agent that
 extensions hand tasks to is planned (docs/specs/extensions-model-calls.md §11).
 Search is Postgres full-text only. A BM25 backend may come later as an
 option (5.1).

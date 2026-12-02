@@ -4,11 +4,13 @@ import { importSPKI } from 'jose';
 import { z } from 'zod';
 import { emptyToUndefined as empty, publicOriginSchema } from '../config.js';
 import { HOSTED_WRITER_BUILD } from '../db/writer-build.js';
+import { SPEECH_PATH } from '../extension-runtime/speech.js';
 import { importRunPublicKey, RunTokens } from '../extension-runtime/tokens.js';
 import { LOG_LEVELS, setLogLevel } from '../log.js';
 import { capturePolicySchema } from '../model/capture.js';
 import { createModelProxy, type RecordUsage } from '../model/proxy.js';
 import { hostedModelAdmission, reportTrace, reportUsage } from '../model/routes.js';
+import { createSpeechRoute } from '../model/speech.js';
 import type { RecordTrace } from '../model/trace.js';
 
 /**
@@ -55,6 +57,13 @@ const modelConfigSchema = z.object({
       .optional(),
   ),
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+  /** The speech route (recording spec §6.2); without the key it answers `speech_unavailable`. */
+  RETAINER_SPEECH_API_KEY: z.preprocess(empty, z.string().optional()),
+  RETAINER_SPEECH_WEBHOOK_ID: z.preprocess(empty, z.string().max(200).optional()),
+  RETAINER_SPEECH_UPSTREAM_ORIGIN: z.preprocess(
+    empty,
+    publicOriginSchema.default('https://api.elevenlabs.io/'),
+  ),
 });
 
 /**
@@ -103,7 +112,16 @@ export async function createModelApp(
       config.RETAINER_MODEL_CAPTURE_WORKSPACES?.map((id) => id.toLowerCase()),
     ),
   });
+  const speech = createSpeechRoute({
+    tokens,
+    apiKey: config.RETAINER_SPEECH_API_KEY,
+    upstream: config.RETAINER_SPEECH_UPSTREAM_ORIGIN,
+    webhookId: config.RETAINER_SPEECH_WEBHOOK_ID,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
   const app = new Hono();
+  // The speech route, for the transcribe job; it never reaches the model provider.
+  app.all(`${SPEECH_PATH}/*`, (c) => speech(c.req.raw, c.req.path));
   // The function URL is the proxy's base URL: the SDK appends `/v1/messages`.
   app.all('*', (c) => proxy(c.req.raw, c.req.path));
   return app;

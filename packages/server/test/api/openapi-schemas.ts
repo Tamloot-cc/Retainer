@@ -1,5 +1,13 @@
 import { writeFileSync } from 'node:fs';
-import { calendarQuerySchema, EVENT_QUERY_COLUMNS } from '@retainer/shared';
+import {
+  calendarQuerySchema,
+  EVENT_QUERY_COLUMNS,
+  nameSpeakersSchema,
+  recordingPartSchema,
+  recordingSettingsSchema,
+  sealRecordingSchema,
+  startRecordingSchema,
+} from '@retainer/shared';
 import { z } from 'zod';
 import { createRecordInput, mergeSuggestionInput } from '../../src/api/routes/records.js';
 import { commentInputSchema } from '../../src/comments/service.js';
@@ -77,15 +85,20 @@ export const requestValidators = {
   'log-event': logEventInputSchema,
   'merge-record': mergeInputSchema,
   'move-events': moveEventsInputSchema,
+  'name-recording-speakers': nameSpeakersSchema,
+  'recording-part': recordingPartSchema,
   'query-events': eventQueryInput,
   'query-calendar': calendarQuerySchema,
   'query-records': viewQuerySchema,
   'remember-fact': rememberInputSchema,
   'request-schema-change': schemaChangeRequestSchema,
+  'seal-recording': sealRecordingSchema,
+  'start-recording': startRecordingSchema,
   search: searchInputSchema,
   'update-dashboard': updateDashboardSchema,
   'update-comment': commentInputSchema,
   'update-record': patchInputSchema,
+  'update-recording-settings': recordingSettingsSchema,
   'update-view': updateViewSchema,
   'upsert-record': upsertInputSchema.extend({ match: uniqueMatch }).meta({ not: exclusiveTarget }),
   'upsert-records': upsertRecordsInput.extend({

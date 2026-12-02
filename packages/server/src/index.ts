@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
-import { createApp } from './api/app.js';
+import { createApp, recordingOptions } from './api/app.js';
 import {
   accountsMode,
   accountsOrigin,
@@ -114,6 +114,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           sql: extensionApiSql as Sql,
           fileStorage: extensions.fileStorage,
           fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
+          recordings: recordingOptions(config),
           extensionCatalog: extensions.catalog,
           extensionActivation: extensions.activationReady,
           webhooks: extensions.webhooks,
@@ -134,6 +135,17 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             upstream: config.RETAINER_MODEL_UPSTREAM_ORIGIN,
           },
           modelUsageSecret: config.RETAINER_MODEL_USAGE_SECRET,
+          ...(config.RETAINER_SPEECH_API_KEY
+            ? {
+                speech: {
+                  apiKey: config.RETAINER_SPEECH_API_KEY,
+                  upstream: config.RETAINER_SPEECH_UPSTREAM_ORIGIN,
+                  webhookId: config.RETAINER_SPEECH_WEBHOOK_ID,
+                  send: config.RETAINER_SPEECH_SEND,
+                },
+              }
+            : {}),
+          speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
           routines: {
             available: extensions.routinesAvailable,
@@ -189,6 +201,31 @@ if (
       await running;
     });
   }
+}
+
+if (extensions.recordingMaintenance) {
+  const maintenance = extensions.recordingMaintenance;
+  let running = Promise.resolve(),
+    busy = false;
+  const tick = () => {
+    if (busy) return;
+    busy = true;
+    running = maintenance
+      .tick()
+      .then(() => {})
+      .catch(() => log.error('Recording maintenance failed.'))
+      .finally(() => {
+        busy = false;
+      });
+  };
+  // Every few seconds: a person waits for a recording to join and log.
+  const timer = setInterval(tick, 5000);
+  tick();
+  stops.push(async () => {
+    clearInterval(timer);
+    maintenance.stop();
+    await running;
+  });
 }
 
 if (extensions.fileMaintenance) {

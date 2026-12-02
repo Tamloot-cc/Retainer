@@ -248,6 +248,41 @@ const configSchema = z
       emptyToUndefined,
       publicOriginSchema.default('https://api.anthropic.com/'),
     ),
+    /**
+     * Recording and transcription (docs/specs/recording.md §13). Without a
+     * speech key, recordings are stored and logged with no transcript.
+     */
+    RETAINER_SPEECH_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    /** Checks that a speech webhook delivery is the provider's (§6.2). */
+    RETAINER_SPEECH_WEBHOOK_SECRET: z.preprocess(emptyToUndefined, z.string().optional()),
+    /** The provider account's webhook every request names, so a shared account delivers to it alone. */
+    RETAINER_SPEECH_WEBHOOK_ID: z.preprocess(emptyToUndefined, z.string().max(200).optional()),
+    /** `bytes`: the transcribe job sends the audio itself, for storage the provider cannot reach (§5.6). */
+    RETAINER_SPEECH_SEND: z.enum(['address', 'bytes']).default('address'),
+    /**
+     * Where the speech route is served, when not in this process: the hosted
+     * `model` function's URL. Setting it turns transcription on without a key here.
+     */
+    RETAINER_SPEECH_ORIGIN: z.preprocess(emptyToUndefined, z.url().optional()),
+    /** Where speech requests go; ElevenLabs unless a test fakes it. */
+    RETAINER_SPEECH_UPSTREAM_ORIGIN: z.preprocess(
+      emptyToUndefined,
+      publicOriginSchema.default('https://api.elevenlabs.io/'),
+    ),
+    /** One recording's limit: 300 MiB. */
+    RETAINER_RECORDING_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .max(1073741824)
+      .default(314572800),
+    /** Stored audio per workspace: 10 GiB, about 350 hours. */
+    RETAINER_RECORDING_QUOTA_BYTES: z.coerce
+      .number()
+      .int()
+      .positive()
+      .max(1099511627776)
+      .default(10737418240),
     /** Hosted routine model credentials. The API signs; the proxy and usage route verify. */
     RETAINER_ROUTINE_MODEL_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
     RETAINER_ROUTINE_MODEL_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().optional()),

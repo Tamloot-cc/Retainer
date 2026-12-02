@@ -124,6 +124,37 @@ Retainer's data through the API, with the person's access. The server
 forwards each chat's stream to it, so the web app keeps one origin. The agent
 calls Anthropic with your key; web search and fetch run at Anthropic.
 
+## Recording meetings
+
+Members can record a meeting in the web app, or upload an audio file, and
+the meeting becomes an event with its transcript
+([recording spec](specs/recording.md)). Recording needs
+[file storage](files.md) (`docker/compose.files.yml`); an admin turns it on
+in each workspace's settings.
+
+Without a speech key, recordings are stored, played and logged without a
+transcript. To write out the text, Retainer sends the audio to ElevenLabs:
+
+| Setting                          | Default   | Means                                                                                                                                                   |
+| -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RETAINER_SPEECH_API_KEY`        | —         | An ElevenLabs key with speech to text. Without it, no transcripts.                                                                                      |
+| `RETAINER_SPEECH_WEBHOOK_SECRET` | —         | The signing secret of a webhook you register at ElevenLabs for `https://<your origin>/hooks/speech`. Retainer fetches results anyway; the webhook only tells it sooner. |
+| `RETAINER_SPEECH_WEBHOOK_ID`     | —         | That webhook's ID, so an account with other webhooks delivers only to Retainer's.                                                                       |
+| `RETAINER_SPEECH_SEND`           | `address` | `address` lets ElevenLabs read the audio from a signed address, so `RETAINER_FILE_PUBLIC_ORIGIN` must be reachable from the internet. `bytes` sends the audio itself. |
+| `RETAINER_RECORDING_MAX_BYTES`   | 300 MiB   | One recording's limit.                                                                                                                                  |
+| `RETAINER_RECORDING_QUOTA_BYTES` | 10 GiB    | Stored audio per workspace, about 350 hours.                                                                                                            |
+
+Transcription runs in the storage worker, which calls the speech route on
+the API with a short-lived token it signs. So it also needs the extension
+run key pair (`RETAINER_EXTENSION_RUN_PUBLIC_KEY`,
+`RETAINER_EXTENSION_RUN_PRIVATE_KEY`) and `RETAINER_PUBLIC_ORIGIN`. Put them
+in the `.env` file beside the Compose files with the speech settings above;
+`docker/compose.files.yml` passes them to the API and the worker, and points
+the worker at the API once a speech key is set. Without them the worker
+logs that recordings will not be transcribed and logs them without text.
+`retainer-ops org limit --org <org> --transcription-hours <n>` caps the
+hours an organization transcribes a month.
+
 ## Accounts mode
 
 By default Retainer runs in key mode: everyone, people included, uses an API

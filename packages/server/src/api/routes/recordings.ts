@@ -1,0 +1,164 @@
+import {
+  nameSpeakersSchema,
+  recordingPartSchema,
+  recordingSettingsSchema,
+  sealRecordingSchema,
+  startRecordingSchema,
+} from '@retainer/shared';
+import type { Hono } from 'hono';
+import { z } from 'zod';
+import { requireScope } from '../../auth/middleware.js';
+import type { Sql } from '../../db/client.js';
+import { AppError } from '../../errors.js';
+import type { FileStorage } from '../../file-storage/contract.js';
+import { idParam, limitParam, readBody, readCapped } from '../../http/request.js';
+import type { AppEnv } from '../../http/response.js';
+import {
+  DELIVERY_MAX_BYTES,
+  readDelivery,
+  receiveDelivery,
+  verifySpeechSignature,
+} from '../../recordings/delivery.js';
+import { type RecordingOptions, Recordings } from '../../recordings/service.js';
+
+/** The recording API (docs/specs/recording.md §9), under /v1. */
+export function recordingRoutes(
+  app: Hono<AppEnv>,
+  sql: Sql,
+  storage: FileStorage | undefined,
+  options: RecordingOptions,
+) {
+  const recordings = new Recordings(sql, storage, options);
+  const query = <T extends z.ZodType>(schema: T, value: unknown): z.infer<T> => {
+    const parsed = schema.safeParse(value);
+    if (!parsed.success)
+      throw new AppError(
+        400,
+        'invalid_request',
+        parsed.error.issues[0]?.message ?? 'invalid query',
+      );
+    return parsed.data;
+  };
+
+  app.get('/recordings/config', requireScope('read'), async (c) =>
+    c.json(await recordings.config(c.get('caller'))),
+  );
+  app.get('/recordings/settings', requireScope('read'), async (c) =>
+    c.json(await recordings.settings(c.get('caller'))),
+  );
+  app.put('/recordings/settings', requireScope('admin'), async (c) =>
+    c.json(
+      await recordings.updateSettings(c.get('caller'), await readBody(c, recordingSettingsSchema)),
+    ),
+  );
+  app.get('/recordings/active', requireScope('read'), async (c) => {
+    const meeting = query(
+      z.strictObject({
+        calendarEntry: z.uuid().optional(),
+        meetingUrl: z.url().max(2000).optional(),
+      }),
+      c.req.query(),
+    );
+    return c.json({
+      recordings: await recordings.active(c.get('caller'), {
+        ...(meeting.calendarEntry ? { calendarEntry: meeting.calendarEntry } : {}),
+        ...(meeting.meetingUrl ? { url: meeting.meetingUrl } : {}),
+      }),
+    });
+  });
+  app.post('/recordings', requireScope('write'), async (c) => {
+    const result = await recordings.start(c.get('caller'), await readBody(c, startRecordingSchema));
+    return c.json(result, result.created ? 201 : 200);
+  });
+  app.get('/recordings', requireScope('read'), async (c) => {
+    const { all, before } = query(
+      z.object({ all: z.enum(['true', 'false']).optional(), before: z.uuid().optional() }),
+      c.req.query(),
+    );
+    return c.json(
+      await recordings.list(c.get('caller'), {
+        all: all === 'true',
+        limit: limitParam(c, 50, 200),
+        ...(before ? { before } : {}),
+      }),
+    );
+  });
+  app.get('/recordings/:id', requireScope('read'), async (c) =>
+    c.json(await recordings.get(c.get('caller'), idParam(c))),
+  );
+  app.post('/recordings/:id/parts', requireScope('write'), async (c) =>
+    c.json(
+      await recordings.part(c.get('caller'), idParam(c), await readBody(c, recordingPartSchema)),
+    ),
+  );
+  app.post('/recordings/:id/seal', requireScope('write'), async (c) =>
+    c.json(
+      await recordings.seal(c.get('caller'), idParam(c), await readBody(c, sealRecordingSchema)),
+    ),
+  );
+  app.post('/recordings/:id/finish', requireScope('write'), async (c) =>
+    c.json(await recordings.finish(c.get('caller'), idParam(c))),
+  );
+  app.delete('/recordings/:id', requireScope('write'), async (c) =>
+    c.json(await recordings.discard(c.get('caller'), idParam(c))),
+  );
+  app.post('/recordings/:id/retry', requireScope('write'), async (c) =>
+    c.json(await recordings.retry(c.get('caller'), idParam(c))),
+  );
+  app.post('/recordings/:id/log', requireScope('write'), async (c) =>
+    c.json(await recordings.addWithoutText(c.get('caller'), idParam(c))),
+  );
+  app.get('/recordings/:id/transcript', requireScope('read'), async (c) => {
+    const { after } = query(
+      z.object({ after: z.coerce.number().int().min(0).optional() }),
+      c.req.query(),
+    );
+    return c.json(await recordings.transcript(c.get('caller'), idParam(c), after ?? null));
+  });
+  app.post('/recordings/:id/playback', requireScope('read'), async (c) => {
+    c.header('cache-control', 'no-store');
+    return c.json(await recordings.playback(c.get('caller'), idParam(c)));
+  });
+  app.post('/recordings/:id/transcribe', requireScope('write'), async (c) =>
+    c.json(await recordings.transcribe(c.get('caller'), idParam(c))),
+  );
+  app.put('/recordings/:id/speakers', requireScope('write'), async (c) =>
+    c.json(
+      await recordings.nameSpeakers(
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, nameSpeakersSchema),
+      ),
+    ),
+  );
+  app.delete('/recordings/:id/audio', requireScope('write'), async (c) =>
+    c.json(await recordings.eraseAudio(c.get('caller'), idParam(c))),
+  );
+}
+
+/**
+ * The speech provider's deliveries (recording spec §6.2), outside `/v1`'s
+ * authentication: the signature is the credential. Without a secret the
+ * route answers 503, so a provider retrying sees it is not set up.
+ */
+export function speechDeliveryRoute(app: Hono<AppEnv>, sql: Sql, secret: string | undefined) {
+  app.post('/hooks/speech', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    if (!secret)
+      throw new AppError(503, 'speech_unavailable', 'speech deliveries are not configured');
+    const length = Number(c.req.header('content-length') ?? 0);
+    if (length > DELIVERY_MAX_BYTES)
+      throw new AppError(413, 'payload_too_large', 'the delivery is too large');
+    // Counted in bytes as they arrive, with or without a Content-Length.
+    const bytes = await readCapped(c.req.raw.body, DELIVERY_MAX_BYTES);
+    if (!bytes) throw new AppError(413, 'payload_too_large', 'the delivery is too large');
+    const raw = Buffer.from(bytes);
+    if (!verifySpeechSignature(c.req.header('elevenlabs-signature') ?? null, raw, secret))
+      throw new AppError(401, 'unauthorized', 'the delivery signature is invalid or too old');
+    const delivery = readDelivery(raw.toString('utf8'));
+    // Not one of ours (a shared account's other webhooks): accepted and ignored.
+    if (!delivery) return c.json({ accepted: true });
+    await receiveDelivery(sql, delivery);
+    return c.json({ accepted: true });
+  });
+}

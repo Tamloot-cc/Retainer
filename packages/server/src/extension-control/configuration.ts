@@ -7,11 +7,18 @@ import { type Config, EXECUTOR_ROLE, ownerDatabaseUrl, SECRET_BROKER_ROLE } from
 import { createSql, type Sql } from '../db/client.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { SecretBroker, SecretCipher } from '../extension-runtime/secrets.js';
-import { importRunPublicKey, RunTokens, runPublicJwkSchema } from '../extension-runtime/tokens.js';
+import {
+  importRunPublicKey,
+  MODEL_PROXY_PATH,
+  RunTokens,
+  runPublicJwkSchema,
+} from '../extension-runtime/tokens.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
 import { parseOAuthClients } from '../extensions/oauth-clients.js';
 import { Extensions } from '../extensions/service.js';
 import { createFileStorage } from '../file-storage/configuration.js';
+import type { FileStorage } from '../file-storage/contract.js';
+import { log } from '../log.js';
 import { Webhooks } from '../webhooks/service.js';
 import { ChangeMaintenance } from '../worker/changes.js';
 import { type Executable, ExecutionRegistry, ExtensionExecutor } from '../worker/extensions.js';
@@ -23,7 +30,9 @@ import {
   LambdaVerifier,
 } from '../worker/lambda-driver.js';
 import { LauncherDriver } from '../worker/launch-driver.js';
+import { RecordingMaintenance } from '../worker/recordings.js';
 import { RoutineExecutor, RoutineMaintenance } from '../worker/routines.js';
+import { httpSpeechClient, Transcription } from '../worker/transcription.js';
 
 import { LauncherVerifier } from '../worker/verifier-driver.js';
 
@@ -48,6 +57,89 @@ export function agentTasks(config: Config, sql: Sql, discovery: Sql) {
 }
 
 /** These are operator-provisioned release inputs. Workspace APIs cannot change them. */
+/**
+ * The run token verifier, and with `signing` its signer, from configuration.
+ * Undefined without the run public key.
+ */
+export async function runTokensFrom(
+  config: Config,
+  signing: boolean,
+): Promise<RunTokens | undefined> {
+  if (config.RETAINER_EXTENSION_RUN_PUBLIC_KEY) {
+    const publicJwk = runPublicJwkSchema.parse(
+      JSON.parse(config.RETAINER_EXTENSION_RUN_PUBLIC_KEY),
+    );
+    const verificationKey = await importRunPublicKey(config.RETAINER_EXTENSION_RUN_PUBLIC_KEY);
+    let signingKey: CryptoKey | undefined;
+    if (signing && config.RETAINER_EXTENSION_RUN_PRIVATE_KEY) {
+      const privateJwk = runPublicJwkSchema
+        .extend({ d: z.string().regex(/^[a-zA-Z0-9_-]{43}$/) })
+        .parse(JSON.parse(config.RETAINER_EXTENSION_RUN_PRIVATE_KEY));
+      if (privateJwk.x !== publicJwk.x) throw new Error('run key pair differs');
+      const imported = await importJWK(privateJwk, 'EdDSA');
+      if (imported instanceof Uint8Array) throw new Error('asymmetric run key required');
+      const challenge = new TextEncoder().encode('retainer extension signing key preflight');
+      const signature = await crypto.subtle.sign('Ed25519', imported, challenge);
+      if (!(await crypto.subtle.verify('Ed25519', verificationKey, signature, challenge)))
+        throw new Error('run key pair does not verify');
+      signingKey = imported;
+    }
+    const issuer = config.RETAINER_EXTENSION_ISSUER ?? config.RETAINER_PUBLIC_ORIGIN;
+    if (!issuer) throw new Error('extension issuer is required');
+    return new RunTokens({
+      issuer,
+      keyId: config.RETAINER_EXTENSION_RUN_KEY_ID,
+      verificationKey,
+      ...(signingKey ? { signingKey } : {}),
+      ...(config.RETAINER_ROUTINE_MODEL_PRIVATE_KEY
+        ? {
+            routineModelSigningKey: await importPKCS8(
+              config.RETAINER_ROUTINE_MODEL_PRIVATE_KEY,
+              'EdDSA',
+            ),
+          }
+        : {}),
+      ...(config.RETAINER_ROUTINE_MODEL_PUBLIC_KEY
+        ? {
+            routineModelVerificationKey: await importSPKI(
+              config.RETAINER_ROUTINE_MODEL_PUBLIC_KEY,
+              'EdDSA',
+            ),
+          }
+        : {}),
+    });
+  }
+  return undefined;
+}
+
+/**
+ * The transcription step (recording spec §6.2), when this server
+ * transcribes: a speech key in this process, or the origin of the function
+ * that serves the speech route. The worker mints a speech token per call,
+ * so it needs the run signing key.
+ */
+export function transcriberFrom(
+  config: Config,
+  sql: Sql,
+  storage: FileStorage,
+  tokens: RunTokens | undefined,
+): Transcription | undefined {
+  if (!config.RETAINER_SPEECH_API_KEY && !config.RETAINER_SPEECH_ORIGIN) return undefined;
+  const apiOrigin = config.RETAINER_EXTENSION_API_ORIGIN ?? config.RETAINER_PUBLIC_ORIGIN;
+  const origin =
+    config.RETAINER_SPEECH_ORIGIN ??
+    (apiOrigin ? `${apiOrigin.replace(/\/$/, '')}${MODEL_PROXY_PATH}` : undefined);
+  if (!tokens || !config.RETAINER_EXTENSION_RUN_PRIVATE_KEY || !origin) {
+    log.error(
+      'Recordings will not be transcribed: transcription needs RETAINER_EXTENSION_RUN_PRIVATE_KEY and RETAINER_PUBLIC_ORIGIN (or RETAINER_SPEECH_ORIGIN).',
+    );
+    return undefined;
+  }
+  return new Transcription(sql, storage, httpSpeechClient(origin, tokens), {
+    send: config.RETAINER_SPEECH_SEND,
+  });
+}
+
 export async function extensionServices(
   config: Config,
   options: { broker?: boolean; workerSql?: Sql; ingressSql?: Sql } = {},
@@ -65,51 +157,7 @@ export async function extensionServices(
       catalog,
       config.RETAINER_PUBLIC_ORIGIN,
     );
-    let tokens: RunTokens | undefined;
-    if (config.RETAINER_EXTENSION_RUN_PUBLIC_KEY) {
-      const publicJwk = runPublicJwkSchema.parse(
-        JSON.parse(config.RETAINER_EXTENSION_RUN_PUBLIC_KEY),
-      );
-      const verificationKey = await importRunPublicKey(config.RETAINER_EXTENSION_RUN_PUBLIC_KEY);
-      let signingKey: CryptoKey | undefined;
-      if (options.workerSql && config.RETAINER_EXTENSION_RUN_PRIVATE_KEY) {
-        const privateJwk = runPublicJwkSchema
-          .extend({ d: z.string().regex(/^[a-zA-Z0-9_-]{43}$/) })
-          .parse(JSON.parse(config.RETAINER_EXTENSION_RUN_PRIVATE_KEY));
-        if (privateJwk.x !== publicJwk.x) throw new Error('run key pair differs');
-        const imported = await importJWK(privateJwk, 'EdDSA');
-        if (imported instanceof Uint8Array) throw new Error('asymmetric run key required');
-        const challenge = new TextEncoder().encode('retainer extension signing key preflight');
-        const signature = await crypto.subtle.sign('Ed25519', imported, challenge);
-        if (!(await crypto.subtle.verify('Ed25519', verificationKey, signature, challenge)))
-          throw new Error('run key pair does not verify');
-        signingKey = imported;
-      }
-      const issuer = config.RETAINER_EXTENSION_ISSUER ?? config.RETAINER_PUBLIC_ORIGIN;
-      if (!issuer) throw new Error('extension issuer is required');
-      tokens = new RunTokens({
-        issuer,
-        keyId: config.RETAINER_EXTENSION_RUN_KEY_ID,
-        verificationKey,
-        ...(signingKey ? { signingKey } : {}),
-        ...(config.RETAINER_ROUTINE_MODEL_PRIVATE_KEY
-          ? {
-              routineModelSigningKey: await importPKCS8(
-                config.RETAINER_ROUTINE_MODEL_PRIVATE_KEY,
-                'EdDSA',
-              ),
-            }
-          : {}),
-        ...(config.RETAINER_ROUTINE_MODEL_PUBLIC_KEY
-          ? {
-              routineModelVerificationKey: await importSPKI(
-                config.RETAINER_ROUTINE_MODEL_PUBLIC_KEY,
-                'EdDSA',
-              ),
-            }
-          : {}),
-      });
-    }
+    const tokens = await runTokensFrom(config, !!options.workerSql);
     let broker: SecretBroker | undefined;
     if (options.broker && config.RETAINER_EXTENSION_SECRET_KEYS) {
       const keyring = z
@@ -148,6 +196,13 @@ export async function extensionServices(
     const fileMaintenance =
       fileStorage && options.workerSql && discovery
         ? new FileMaintenance(options.workerSql, discovery, fileStorage)
+        : undefined;
+    // Recording jobs (recording spec §4.2) run where file maintenance does.
+    const recordingMaintenance =
+      fileStorage && options.workerSql && discovery
+        ? new RecordingMaintenance(options.workerSql, discovery, fileStorage, {
+            transcriber: transcriberFrom(config, options.workerSql, fileStorage, tokens),
+          })
         : undefined;
     const executableEntries: unknown = config.RETAINER_EXTENSION_EXECUTABLES
       ? JSON.parse(config.RETAINER_EXTENSION_EXECUTABLES)
@@ -342,6 +397,7 @@ export async function extensionServices(
       activation,
       fileStorage,
       fileMaintenance,
+      recordingMaintenance,
       changeMaintenance,
       routineExecutor,
       routinesAvailable,

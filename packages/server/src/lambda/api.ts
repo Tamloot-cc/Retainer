@@ -1,6 +1,6 @@
 import { handle, type LambdaContext, type LambdaEvent } from 'hono/aws-lambda';
 import type { AppDeps } from '../api/app.js';
-import { createApp } from '../api/app.js';
+import { createApp, recordingOptions } from '../api/app.js';
 import { agentApiConfig, type Config, loadConfig, rateLimitPerMinute } from '../config.js';
 import { createApiSql, type Sql } from '../db/client.js';
 import { extensionServices } from '../extension-control/configuration.js';
@@ -25,7 +25,13 @@ export function createApiHandler(
   sql: Sql = createApiSql(config, { max: config.RETAINER_DB_POOL_MAX }),
   extensions: Pick<
     AppDeps,
-    'extensionCatalog' | 'runTokens' | 'extensionActivation' | 'fileStorage' | 'fileQuota'
+    | 'extensionCatalog'
+    | 'runTokens'
+    | 'extensionActivation'
+    | 'fileStorage'
+    | 'fileQuota'
+    | 'recordings'
+    | 'speechWebhookSecret'
   > = {},
   routinesAvailable = false,
   restricted?: AppDeps['restricted'],
@@ -73,6 +79,8 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
         {
           fileStorage: extensions.fileStorage,
           fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
+          recordings: recordingOptions(config),
+          speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           extensionCatalog: extensions.catalog,
           extensionActivation: extensions.activationReady,
           ...(extensions.tokens ? { runTokens: extensions.tokens } : {}),

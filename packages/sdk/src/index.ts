@@ -938,6 +938,121 @@ export class RetainerClient {
       `/v1/files/${encodeURIComponent(id)}/finalize`,
     );
   }
+  // Recording (recording spec §9). Parts go straight to storage: ask for an
+  // address with `recordingPart`, PUT the bytes with its headers, then seal.
+  recordingConfig(signal?: AbortSignal) {
+    return this.get<import('@retainer/shared').RecordingConfig>(
+      '/v1/recordings/config',
+      {},
+      signal,
+    );
+  }
+  recordingSettings(signal?: AbortSignal) {
+    return this.get<import('@retainer/shared').RecordingSettings>(
+      '/v1/recordings/settings',
+      {},
+      signal,
+    );
+  }
+  updateRecordingSettings(input: import('@retainer/shared').RecordingSettingsInput) {
+    return this.send<import('@retainer/shared').RecordingSettings>(
+      'PUT',
+      '/v1/recordings/settings',
+      input,
+    );
+  }
+  /** Who is recording a meeting now (§5.4), before starting another recording of it. */
+  activeRecordings(meeting: { calendarEntry?: string; meetingUrl?: string }, signal?: AbortSignal) {
+    return this.get<{ recordings: import('@retainer/shared').RecordingElsewhere[] }>(
+      '/v1/recordings/active',
+      meeting,
+      signal,
+    );
+  }
+  startRecording(input: import('@retainer/shared').StartRecordingInput) {
+    return this.post<import('@retainer/shared').StartRecordingResult>('/v1/recordings', input);
+  }
+  recordings(
+    options: { all?: boolean; before?: string; limit?: number } = {},
+    signal?: AbortSignal,
+  ) {
+    return this.get<{
+      recordings: import('@retainer/shared').RecordingView[];
+      nextBefore: string | null;
+    }>('/v1/recordings', options, signal);
+  }
+  recording(id: string, signal?: AbortSignal) {
+    return this.get<import('@retainer/shared').RecordingView>(
+      `/v1/recordings/${encodeURIComponent(id)}`,
+      {},
+      signal,
+    );
+  }
+  recordingPart(id: string, part: import('@retainer/shared').RecordingPartInput) {
+    return this.post<import('@retainer/shared').RecordingPartTransfer>(
+      `/v1/recordings/${encodeURIComponent(id)}/parts`,
+      part,
+    );
+  }
+  sealRecording(id: string, input: import('@retainer/shared').SealRecordingInput) {
+    return this.post<import('@retainer/shared').RecordingView>(
+      `/v1/recordings/${encodeURIComponent(id)}/seal`,
+      input,
+    );
+  }
+  /** Finish now (§5.3): seals a live recording with the parts that arrived. */
+  finishRecording(id: string) {
+    return this.post<import('@retainer/shared').RecordingView>(
+      `/v1/recordings/${encodeURIComponent(id)}/finish`,
+    );
+  }
+  discardRecording(id: string) {
+    return this.send<import('@retainer/shared').RecordingView>(
+      'DELETE',
+      `/v1/recordings/${encodeURIComponent(id)}`,
+    );
+  }
+  retryRecording(id: string) {
+    return this.post<import('@retainer/shared').RecordingView>(
+      `/v1/recordings/${encodeURIComponent(id)}/retry`,
+    );
+  }
+  /** Add without text (§4.1): logs the event with no transcript. */
+  logRecordingWithoutText(id: string) {
+    return this.post<import('@retainer/shared').RecordingView>(
+      `/v1/recordings/${encodeURIComponent(id)}/log`,
+    );
+  }
+  recordingTranscript(id: string, after?: number, signal?: AbortSignal) {
+    return this.get<import('@retainer/shared').RecordingTranscriptPage>(
+      `/v1/recordings/${encodeURIComponent(id)}/transcript`,
+      { after },
+      signal,
+    );
+  }
+  recordingPlayback(id: string) {
+    return this.post<import('@retainer/shared').RecordingPlayback>(
+      `/v1/recordings/${encodeURIComponent(id)}/playback`,
+    );
+  }
+  transcribeRecording(id: string) {
+    return this.post<import('@retainer/shared').RecordingView>(
+      `/v1/recordings/${encodeURIComponent(id)}/transcribe`,
+    );
+  }
+  nameRecordingSpeakers(id: string, input: import('@retainer/shared').NameSpeakersInput) {
+    return this.send<import('@retainer/shared').RecordingView>(
+      'PUT',
+      `/v1/recordings/${encodeURIComponent(id)}/speakers`,
+      input,
+    );
+  }
+  eraseRecordingAudio(id: string) {
+    return this.send<import('@retainer/shared').RecordingView>(
+      'DELETE',
+      `/v1/recordings/${encodeURIComponent(id)}/audio`,
+    );
+  }
   file(id: string, signal?: AbortSignal) {
     return this.get<import('@retainer/shared').FileView>(
       `/v1/files/${encodeURIComponent(id)}`,

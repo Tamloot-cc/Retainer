@@ -438,6 +438,22 @@ describe('routine sandbox', () => {
     expect(calls.every((c) => c.auth === 'Bearer rt_routine_test')).toBe(true);
   });
 
+  it("reads an event's full text through the runner", async () => {
+    const page = { parts: [{ id: 'e1', occurredAt: 'x', text: 'Speaker 1: hi' }], nextAfter: null };
+    const { result, calls } = await run(
+      context(`export async function main({ retainer, record }: RoutineContext<'deal'>) {
+        const content = await retainer.events.content(record.id);
+        return content?.parts[0]?.text ?? null;
+      }`),
+      (path) => (path === 'read' ? page : undefined),
+    );
+    expect(result).toMatchObject({ output: { outcome: 'succeeded', result: 'Speaker 1: hi' } });
+    expect(calls.find((c) => c.path === 'read')?.body).toEqual({
+      operation: 'events.content',
+      args: { id: 'deal-1' },
+    });
+  });
+
   it('numbers effects in call order and sends them one after another, even when started together', async () => {
     const seen: number[] = [];
     const { result } = await run(

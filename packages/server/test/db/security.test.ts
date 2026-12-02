@@ -357,6 +357,15 @@ describe('SECURITY DEFINER functions', () => {
     retainer_sweep_agent_orphans: RUNTIME_ROLE,
     retainer_agent_maintenance_due: 'retainer_executor',
     retainer_agent_tasks_due: 'retainer_executor',
+    // Recordings (recording spec §4.2, §6.2, §11): the worker's discovery, a
+    // delivery's attempt lookup, the owner's write check, the monthly cap, and
+    // two triggers that queue audio for erasure, called by no role.
+    retainer_recordings_due: 'retainer_executor',
+    retainer_transcription_attempt: RUNTIME_ROLE,
+    retainer_recording_writer: RUNTIME_ROLE,
+    retainer_transcription_allowance: RUNTIME_ROLE,
+    retainer_queue_recording_erasure: null,
+    retainer_erase_event_recording: null,
   };
 
   it('exist only on the reviewed list, each fixing its search_path and execution role', async () => {

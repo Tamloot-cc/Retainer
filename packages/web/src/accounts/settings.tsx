@@ -16,6 +16,7 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { useWorkspace } from '../api/client.js';
+import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
 import { TimeZoneSetting } from '../routes/routines/time-zone.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
@@ -56,10 +57,11 @@ import { WorkspaceTemplateField } from './workspace-template.js';
 
 /** `/app/w/<slug>/settings`: people, agents and the workspace (accounts spec 5.1). */
 
-type Tab = 'members' | 'memory' | 'agents' | 'workspace' | 'organization';
+type Tab = 'members' | 'memory' | 'agents' | 'recording' | 'workspace' | 'organization';
 
 export function SettingsPage() {
   const state = useAccount();
+  const { session } = useWorkspace();
   const { search, setSearch } = useView();
   const organization = useQuery({
     queryKey: ['account', 'organization', state?.organization.id],
@@ -69,10 +71,13 @@ export function SettingsPage() {
   if (!state)
     return (
       <Page title="Settings">
-        <Notice>
-          Settings are for accounts. With an API key, your operator manages people and keys with the
-          command line.
-        </Notice>
+        <Stack>
+          <Notice>
+            Settings are for accounts. With an API key, your operator manages people and keys with
+            the command line.
+          </Notice>
+          {session.scopes.includes('admin') ? <RecordingSettingsPanel canEdit /> : null}
+        </Stack>
       </Page>
     );
   const admin = state.workspace.role === 'admin';
@@ -97,6 +102,11 @@ export function SettingsPage() {
             value: 'agents',
             label: 'Agents',
             hint: 'API keys and apps people connected, such as Claude',
+          },
+          {
+            value: 'recording',
+            label: 'Recording',
+            hint: 'Recording meetings, and how long their audio is kept',
           },
           {
             value: 'workspace',
@@ -127,6 +137,8 @@ export function SettingsPage() {
         <MemoryTab />
       ) : tab === 'agents' ? (
         <AgentsTab state={state} />
+      ) : tab === 'recording' ? (
+        <RecordingSettingsPanel canEdit={admin} />
       ) : tab === 'workspace' ? (
         <WorkspaceTab state={state} />
       ) : (

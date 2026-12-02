@@ -1,6 +1,7 @@
 import type { EventContentPage } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { eventSpeakers } from '../recordings/speakers.js';
 import { textVector } from '../records/search-sql.js';
 
 /**
@@ -133,8 +134,10 @@ export async function eventContentPage(
       ? { whatsapp: { direction: row.direction, sender: row.sender, failed: row.failed } }
       : {}),
   }));
+  const speakers = await eventSpeakers(tx, workspaceId, eventId);
   return {
     parts,
     nextAfter: rows.length > parts.length ? (parts.at(-1)?.id ?? null) : null,
+    ...(speakers ? { speakers } : {}),
   };
 }

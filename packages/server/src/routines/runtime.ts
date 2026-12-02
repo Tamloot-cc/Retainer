@@ -30,6 +30,7 @@ import type { Files } from '../files/service.js';
 import { requestHash } from '../idempotency.js';
 import { lockSource, logEvent, logEventInputSchema } from '../memory/events.js';
 import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts.js';
+import { readEventContent } from '../memory/service.js';
 import { aggregateInputSchema, aggregateRecords } from '../records/aggregate.js';
 import { queryInputSchema, queryRecords } from '../records/query.js';
 import { getRecord } from '../records/read.js';
@@ -275,6 +276,21 @@ export class RoutineRuntime {
   async read(caller: Caller, operation: string, args: Record<string, unknown>) {
     await this.countRead(caller, operation);
     if (operation === 'files.text') return this.fileText(caller, z.uuid().parse(args.id));
+    if (operation === 'events.content') {
+      const id = z.uuid().parse(args.id);
+      const after = z.uuid().nullish().parse(args.after) ?? null;
+      try {
+        const page = await readEventContent(this.sql, caller, id, after);
+        return {
+          parts: page.parts.map(({ id, occurredAt, text }) => ({ id, occurredAt, text })),
+          nextAfter: page.nextAfter,
+          ...(page.speakers ? { speakers: page.speakers } : {}),
+        };
+      } catch (error) {
+        if (error instanceof AppError && error.status === 404 && !after) return null;
+        throw error;
+      }
+    }
     return withRead(this.sql, caller, async (tx, schema) => {
       const object = objectFor(schema, String(args.object ?? ''));
       if (!object) throw notFound(`object "${String(args.object)}"`);

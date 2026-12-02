@@ -9,7 +9,7 @@ import type {
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CornerDownRight, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { api, useWorkspace } from '../../api/client.js';
+import { api, canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
   Button,
@@ -24,6 +24,7 @@ import {
   Stack,
 } from '../../ui/index.js';
 import { useApiName } from '../developer.js';
+import { EventRecording } from '../recordings/event-recording.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import {
   objectByName,
@@ -220,7 +221,11 @@ export function EventDetailsView({
         </Notice>
       ) : null}
       {error ? <Notice error>{error}</Notice> : null}
-      {event.content ? <EventContent eventId={id} /> : null}
+      {event.recording ? (
+        <EventRecording recording={event.recording} canEdit={canMutate(session)} />
+      ) : event.content ? (
+        <EventContent eventId={id} />
+      ) : null}
       {event.channel === 'whatsapp' ? (
         <WhatsAppReply key={`${session.workspace.id}:${id}`} eventId={id} />
       ) : null}

@@ -1,0 +1,421 @@
+import type { RecordingConfig, RecordingElsewhere, RecordingView } from '@retainer/shared';
+import { api } from '../../api/client.js';
+import {
+  browserLocks,
+  captureLock,
+  heldLocks,
+  holdLock,
+  type Locks,
+  sendLock,
+  withLock,
+} from './locks.js';
+import { baseMediaType, CHUNK_MS, clock, liveMediaType, PART_SECONDS } from './parts.js';
+import {
+  browserStore,
+  isLimitError,
+  type PartStore,
+  RecordingQueue,
+  type Session,
+} from './queue.js';
+
+/**
+ * The microphone recorder and the upload queue for one member in one
+ * workspace (recording spec §12). It lives outside React, so closing the
+ * Record panel never stops a recording. Every second of audio is saved to
+ * IndexedDB on its own, before and apart from anything sent; parts go out in
+ * the background and are tried again every few seconds while they wait.
+ * Web Locks keep two tabs from capturing, sending or finishing one recording.
+ */
+
+export type LiveState =
+  | { phase: 'idle' }
+  | { phase: 'starting' }
+  | { phase: 'recording'; id: string; startedAt: number; alsoRecording: RecordingElsewhere[] }
+  | { phase: 'stopping'; id: string };
+
+export type RecorderLimits = RecordingConfig['limits'];
+
+const RETRY_MS = 5000;
+
+/** Why capture must stop now (§5.1), or null: checked after each saved second. */
+export function captureLimit(
+  progress: { elapsedMs: number; bytes: number; chunks: number },
+  limits: RecorderLimits,
+): string | null {
+  if (progress.elapsedMs >= limits.durationMs - CHUNK_MS)
+    return `the ${clock(limits.durationMs)} limit for one recording`;
+  if (progress.bytes >= limits.bytes - limits.partBytes) return 'the size limit for one recording';
+  if (Math.ceil(progress.chunks / PART_SECONDS) >= limits.parts - 1)
+    return 'the limit on parts for one recording';
+  return null;
+}
+
+/** Whether a discard the server answered with this error is settled (§4.1). */
+function discardSettled(error: unknown): 'gone' | 'moved_on' | null {
+  const status = (error as { status?: number })?.status;
+  if (status === 404) return 'gone';
+  if (status === 409) return 'moved_on';
+  return null;
+}
+
+export class Recorder {
+  private state: LiveState = { phase: 'idle' };
+  private listeners = new Set<() => void>();
+  private recorder: MediaRecorder | undefined;
+  private stream: MediaStream | undefined;
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private releaseCapture: (() => void) | undefined;
+  /** Sessions saved on this device that this tab may recover, for the panel. */
+  private waiting: Session[] = [];
+  readonly store: PartStore;
+  readonly queue: RecordingQueue;
+  /** The last error a background step met; cleared when one succeeds. */
+  error: string | null = null;
+  /** Why the last recording stopped on its own, for the member. */
+  notice: string | null = null;
+
+  constructor(
+    readonly workspace: string,
+    /** `<actor type>:<actor id>`: whose recordings these are on a shared browser. */
+    readonly owner: string,
+    readonly limits: RecorderLimits,
+    store: PartStore = browserStore(),
+    private readonly locks: Locks | undefined = browserLocks(),
+    private readonly client: Pick<typeof api, 'discardRecording'> = {
+      discardRecording: (id) => api.discardRecording(id),
+    },
+  ) {
+    this.store = store;
+    // `api` changes when a workspace opens: read it at each call.
+    this.queue = new RecordingQueue(
+      store,
+      {
+        recordingPart: (id, part) => api.recordingPart(id, part),
+        sealRecording: (id, input) => api.sealRecording(id, input),
+      },
+      limits.partBytes,
+      undefined,
+      limits.durationMs,
+    );
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  snapshot = () => this.state;
+  sessions = () => this.waiting;
+  /** Whether this tab is capturing now. */
+  live = () => this.state.phase === 'recording' || this.state.phase === 'stopping';
+  private liveId() {
+    return this.state.phase === 'recording' || this.state.phase === 'stopping'
+      ? this.state.id
+      : null;
+  }
+  private set(state: LiveState) {
+    this.state = state;
+    this.emit();
+  }
+  private emit() {
+    for (const listener of this.listeners) listener();
+  }
+
+  /**
+   * Sessions saved on this device for this member. One captured here, or in
+   * another tab that still holds its capture lock, is not offered.
+   */
+  async refresh() {
+    const all = await this.store.sessions(this.workspace, this.owner);
+    const held = await heldLocks(this.locks);
+    const live = this.liveId();
+    this.waiting = all.filter((s) => s.id !== live && !held.has(captureLock(s.id)));
+    this.emit();
+  }
+
+  /** Sends what waits, in the background; failures wait for the next pass. */
+  private async sendWaiting() {
+    const sessions = await this.store.sessions(this.workspace, this.owner);
+    const held = await heldLocks(this.locks);
+    const live = this.liveId();
+    for (const session of sessions) {
+      // Another tab is capturing it: that tab sends it.
+      if (session.id !== live && held.has(captureLock(session.id))) continue;
+      try {
+        if (session.discard) {
+          await this.settleDiscard(session.id).catch(() => {});
+          continue;
+        }
+        await withLock(
+          this.locks,
+          sendLock(session.id),
+          async () => {
+            if (session.source === 'web') await this.queue.pack(session.id);
+            if (session.source === 'web' || session.state === 'stopped')
+              await this.queue.upload(session.id);
+          },
+          { ifAvailable: true },
+        );
+        this.error = null;
+      } catch (e) {
+        if (isLimitError(e) && session.id === live) {
+          this.notice = `Retainer took no more of this recording (${(e as Error).message}). It stopped, and what was sent is kept.`;
+          this.stop();
+          continue;
+        }
+        this.error = (e as Error).message;
+      }
+    }
+    await this.refresh();
+  }
+  /** Starts the background sends; returns how to stop them. */
+  run() {
+    void this.sendWaiting();
+    this.timer = setInterval(() => void this.sendWaiting(), RETRY_MS);
+    return () => clearInterval(this.timer);
+  }
+
+  async start(input: { title?: string; calendarEntry?: string }) {
+    if (this.state.phase !== 'idle') return;
+    this.set({ phase: 'starting' });
+    this.notice = null;
+    try {
+      const type = liveMediaType((t) => MediaRecorder.isTypeSupported(t));
+      if (!type) throw new Error('This browser cannot record audio.');
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const startedAt = Date.now();
+      const started = await api.startRecording({
+        clientRecordingId: crypto.randomUUID(),
+        source: 'web',
+        mediaType: baseMediaType(type),
+        startedAt: new Date(startedAt).toISOString(),
+        ...(input.title ? { title: input.title } : {}),
+        ...(input.calendarEntry ? { calendarEntry: input.calendarEntry } : {}),
+      });
+      const id = started.recording.id;
+      this.releaseCapture = await holdLock(this.locks, captureLock(id));
+      const base: Session = {
+        id,
+        workspace: this.workspace,
+        owner: this.owner,
+        source: 'web',
+        mediaType: baseMediaType(type),
+        startedAt: new Date(startedAt).toISOString(),
+        durationMs: 0,
+        state: 'recording',
+        nextIndex: 0,
+        sent: [],
+        ...(input.title ? { title: input.title } : {}),
+      };
+      await this.store.saveSession(base);
+      const recorder = new MediaRecorder(this.stream, {
+        mimeType: type,
+        audioBitsPerSecond: 64_000,
+      });
+      let seq = 0;
+      let bytes = 0;
+      let savedMs = 0;
+      // Each second is saved in its own short step, never behind a send.
+      const pending = new Set<Promise<void>>();
+      // A save that fails, even after Stop, keeps the recording on this
+      // device unsealed: the member is told, and chooses Finish or Discard.
+      let saveFailed = false;
+      const fail = (e: unknown) => {
+        if (saveFailed) return;
+        saveFailed = true;
+        this.notice = `Saving the audio on this device failed (${(e as Error).message ?? e}). The first ${clock(savedMs)} was saved; finish or discard it below.`;
+        this.stop();
+      };
+      recorder.ondataavailable = (event) => {
+        if (!event.data.size) return;
+        const elapsedMs = Date.now() - startedAt;
+        const mine = seq++;
+        const step = (async () => {
+          const data = await event.data.arrayBuffer();
+          await this.store.addChunk({ recordingId: id, seq: mine, data, size: data.byteLength });
+          bytes += data.byteLength;
+          savedMs = Math.max(savedMs, elapsedMs);
+          await this.store.saveSession({ ...base, durationMs: elapsedMs });
+          const limit = captureLimit({ elapsedMs, bytes, chunks: seq }, this.limits);
+          if (limit && this.state.phase === 'recording') {
+            this.notice = `The recording stopped at ${limit}.`;
+            this.stop();
+          }
+        })().catch(fail);
+        pending.add(step);
+        void step.finally(() => pending.delete(step));
+      };
+      recorder.onstop = () => {
+        const durationMs = Math.min(Date.now() - startedAt, this.limits.durationMs);
+        void Promise.allSettled([...pending]).then(() =>
+          this.finishLive(id, durationMs, { seal: !saveFailed }),
+        );
+      };
+      recorder.onerror = () => fail(new Error('the browser stopped recording'));
+      this.recorder = recorder;
+      recorder.start(CHUNK_MS);
+      this.set({ phase: 'recording', id, startedAt, alsoRecording: started.alsoRecording });
+    } catch (e) {
+      this.release();
+      this.set({ phase: 'idle' });
+      throw e;
+    }
+  }
+
+  stop() {
+    if (this.state.phase !== 'recording' || !this.recorder) return;
+    this.set({ phase: 'stopping', id: this.state.id });
+    if (this.recorder.state === 'inactive') {
+      // Already stopped by the browser: its stop handler has run or will run.
+      this.release();
+      return;
+    }
+    this.recorder.stop();
+  }
+
+  /** Runs once capture ends, however it ends: frees the microphone, then seals. */
+  private async finishLive(id: string, durationMs: number, { seal }: { seal: boolean }) {
+    this.release();
+    try {
+      await this.queue.update(id, { durationMs, state: 'stopped' });
+    } catch (e) {
+      this.error = (e as Error).message;
+    } finally {
+      this.releaseCapture?.();
+      this.releaseCapture = undefined;
+      this.set({ phase: 'idle' });
+    }
+    if (!seal) return this.refresh();
+    try {
+      await withLock(this.locks, sendLock(id), () => this.queue.finish(id));
+    } catch (e) {
+      // It waits on this device; the panel offers Finish again.
+      this.error = (e as Error).message;
+    }
+    await this.refresh();
+  }
+
+  private release() {
+    for (const track of this.stream?.getTracks() ?? []) track.stop();
+    this.stream = undefined;
+    this.recorder = undefined;
+  }
+
+  /** Uploads an audio file through the same parts (§5.1). */
+  async upload(file: File, mediaType: string, input: { calendarEntry?: string } = {}) {
+    const durationMs = await fileDuration(file);
+    const started = await api.startRecording({
+      clientRecordingId: crypto.randomUUID(),
+      source: 'upload',
+      mediaType,
+      startedAt: new Date(file.lastModified || Date.now()).toISOString(),
+      title: file.name.replace(/\.[^.]+$/, '') || file.name,
+      ...(input.calendarEntry ? { calendarEntry: input.calendarEntry } : {}),
+    });
+    const id = started.recording.id;
+    await this.store.saveSession({
+      id,
+      workspace: this.workspace,
+      owner: this.owner,
+      source: 'upload',
+      mediaType,
+      startedAt: new Date().toISOString(),
+      durationMs,
+      state: 'stopped',
+      nextIndex: 0,
+      sent: [],
+      file,
+    });
+    await this.refresh();
+    try {
+      await withLock(this.locks, sendLock(id), () => this.queue.finish(id));
+    } finally {
+      await this.refresh();
+    }
+  }
+
+  /** Finish for a recording interrupted on this device: send the rest, then seal. */
+  async finishWaiting(id: string) {
+    try {
+      const done = await withLock(
+        this.locks,
+        captureLock(id),
+        () =>
+          withLock(this.locks, sendLock(id), async () => {
+            await this.queue.update(id, { state: 'stopped' });
+            return this.queue.finish(id);
+          }),
+        { ifAvailable: true },
+      );
+      if (!done.held) throw new Error('This recording is still going in another tab.');
+      return done.value.held ? done.value.value : undefined;
+    } finally {
+      await this.refresh();
+    }
+  }
+
+  /**
+   * Discards a recording on the server, then forgets it here. The local copy
+   * is kept, and nothing more sent, until the server confirms (§4.1): a
+   * recording left open on the server would be sealed and shared later.
+   */
+  async discardWaiting(id: string): Promise<RecordingView | null> {
+    const session = await this.store.session(id);
+    if (session) await this.store.saveSession({ ...session, discard: true });
+    try {
+      return await this.settleDiscard(id);
+    } finally {
+      await this.refresh();
+    }
+  }
+
+  private async settleDiscard(id: string): Promise<RecordingView | null> {
+    try {
+      const discarded = await this.client.discardRecording(id);
+      await this.store.removeSession(id);
+      return discarded;
+    } catch (e) {
+      const settled = discardSettled(e);
+      if (!settled)
+        throw new Error(
+          `It could not be discarded yet (${(e as Error).message}). Retainer keeps trying, and sends nothing more of it.`,
+        );
+      await this.store.removeSession(id);
+      if (settled === 'moved_on')
+        throw new Error('It was already finished on the server, so it was not discarded.');
+      return null;
+    }
+  }
+}
+
+/** The length of an audio file, read by the browser; 0 when it cannot tell. */
+function fileDuration(file: Blob): Promise<number> {
+  return new Promise((resolve) => {
+    const audio = document.createElement('audio');
+    const url = URL.createObjectURL(file);
+    const done = (ms: number) => {
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(ms) ? Math.round(ms) : 0);
+    };
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => done(audio.duration * 1000);
+    audio.onerror = () => done(0);
+    setTimeout(() => done(0), 5000);
+    audio.src = url;
+  });
+}
+
+const recorders = new Map<string, Recorder>();
+const recorderKey = (workspace: string, owner: string) => `${workspace}\n${owner}`;
+/** One recorder per member and workspace, for the life of the page. */
+export function recorderFor(workspace: string, owner: string, limits: RecorderLimits) {
+  const key = recorderKey(workspace, owner);
+  let recorder = recorders.get(key);
+  if (!recorder) {
+    recorder = new Recorder(workspace, owner, limits);
+    recorders.set(key, recorder);
+  }
+  return recorder;
+}
+/** The recorder already made for this member and workspace, if any. */
+export const existingRecorder = (workspace: string, owner: string) =>
+  recorders.get(recorderKey(workspace, owner));

@@ -359,6 +359,7 @@ type EventColumnsRow = {
   external_id: string | null;
   source: EventDetails['source'] | null;
   content: boolean;
+  recording: EventDetails['recording'] | null;
 };
 
 /**
@@ -377,6 +378,9 @@ export async function eventDetails(
     tx<EventColumnsRow[]>`
       select e.record_id,${eventActivityTime(tx)} as occurred_at,e.channel,e.external_id,
         exists(select 1 from event_bodies b where b.workspace_id=e.workspace_id and b.event_id=e.record_id) as content,
+        (select json_build_object('id',rec.id,'durationMs',rec.duration_ms,'transcript',rec.transcript,
+          'partial',rec.partial,'calendarEntry',rec.calendar_entry,'audio',rec.audio_key is not null)
+          from recordings rec where rec.workspace_id=e.workspace_id and rec.event_id=e.record_id limit 1) as recording,
         case when v.id is null then null else json_build_object('sourceItemId',v.item_id,'revisionId',v.id,'current',v.is_current,'previousEventId',v.previous_event_id) end as source
       from event_records e left join source_revisions v on v.workspace_id=e.workspace_id and v.event_id=e.record_id
       where e.workspace_id = ${workspaceId} and e.record_id = any(${ids}::uuid[])`,
@@ -397,6 +401,7 @@ export async function eventDetails(
       about: eventLinks?.about ?? [],
       ...(row.source ? { source: row.source } : {}),
       ...(row.content ? { content: true as const } : {}),
+      ...(row.recording ? { recording: row.recording } : {}),
     });
   }
   return details;

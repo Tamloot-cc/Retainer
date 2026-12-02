@@ -9,6 +9,16 @@ services:
       RETAINER_FILE_EXECUTION_ORIGIN: http://file-bytes:8790
       RETAINER_FILE_SIGNING_KEY: "${RETAINER_FILE_SIGNING_KEY:?set an external base64 file signing key}"
       RETAINER_FILE_QUOTA_BYTES: "${RETAINER_FILE_QUOTA_BYTES:-1073741824}"
+      # Recordings (docs/self-hosting.md#recording-meetings). The API serves
+      # the speech route; it needs the run public key to check its tokens.
+      RETAINER_SPEECH_API_KEY: "${RETAINER_SPEECH_API_KEY:-}"
+      RETAINER_SPEECH_WEBHOOK_SECRET: "${RETAINER_SPEECH_WEBHOOK_SECRET:-}"
+      RETAINER_SPEECH_WEBHOOK_ID: "${RETAINER_SPEECH_WEBHOOK_ID:-}"
+      RETAINER_SPEECH_SEND: "${RETAINER_SPEECH_SEND:-address}"
+      RETAINER_RECORDING_MAX_BYTES: "${RETAINER_RECORDING_MAX_BYTES:-314572800}"
+      RETAINER_RECORDING_QUOTA_BYTES: "${RETAINER_RECORDING_QUOTA_BYTES:-10737418240}"
+      RETAINER_EXTENSION_RUN_PUBLIC_KEY: "${RETAINER_EXTENSION_RUN_PUBLIC_KEY:-}"
+      RETAINER_EXTENSION_RUN_KEY_ID: "${RETAINER_EXTENSION_RUN_KEY_ID:-v1}"
     networks: [default, files-control]
     depends_on:
       file-bytes:
@@ -67,6 +77,15 @@ services:
       RETAINER_FILE_STORAGE: local
       RETAINER_FILE_PUBLIC_ORIGIN: "${RETAINER_FILE_PUBLIC_ORIGIN:-http://127.0.0.1:8788}"
       RETAINER_FILE_CONTROL_ORIGIN: http://file-bytes:8790
+      RETAINER_FILE_EXECUTION_ORIGIN: http://file-bytes:8790
+      # The recording jobs call the API's speech route with a token they sign,
+      # only when a speech key is set.
+      RETAINER_SPEECH_ORIGIN: "${RETAINER_SPEECH_API_KEY:+http://retainer:8787/v1/extensions/runtime/model}"
+      RETAINER_SPEECH_SEND: "${RETAINER_SPEECH_SEND:-address}"
+      RETAINER_PUBLIC_ORIGIN: "${RETAINER_PUBLIC_ORIGIN:-}"
+      RETAINER_EXTENSION_RUN_PUBLIC_KEY: "${RETAINER_EXTENSION_RUN_PUBLIC_KEY:-}"
+      RETAINER_EXTENSION_RUN_PRIVATE_KEY: "${RETAINER_EXTENSION_RUN_PRIVATE_KEY:-}"
+      RETAINER_EXTENSION_RUN_KEY_ID: "${RETAINER_EXTENSION_RUN_KEY_ID:-v1}"
       RETAINER_FILE_SIGNING_KEY: "${RETAINER_FILE_SIGNING_KEY:?set an external base64 file signing key}"
     networks: [default, files-control]
     read_only: true

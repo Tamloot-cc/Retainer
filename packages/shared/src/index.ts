@@ -12,6 +12,7 @@ export * from './gmail.js';
 export * from './hosted-onboarding.js';
 export * from './input-schema.js';
 export * from './mcp-address.js';
+export * from './recordings.js';
 export * from './roles.js';
 export * from './routine-flow.js';
 export * from './routines.js';

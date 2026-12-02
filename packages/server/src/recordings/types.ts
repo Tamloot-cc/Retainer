@@ -1,0 +1,57 @@
+import type {
+  Actor,
+  RecordingError,
+  RecordingParticipant,
+  RecordingSource,
+  RecordingSpeaker,
+  RecordingStatus,
+  RecordingTranscriptState,
+  RecordingTurn,
+} from '@retainer/shared';
+
+/** A `recordings` row as postgres.js returns it. */
+export type RecordingRow = {
+  id: string;
+  workspace_id: string;
+  owner: string;
+  actor: Actor;
+  client_recording_id: string;
+  source: RecordingSource;
+  intake: 'parts' | 'recall';
+  provider_ref: unknown;
+  status: RecordingStatus;
+  error: RecordingError | null;
+  due_at: Date;
+  lease_until: Date | null;
+  fence: string | number;
+  transcript: RecordingTranscriptState;
+  started_at: Date;
+  duration_ms: number | null;
+  title: string | null;
+  participants: RecordingParticipant[];
+  attendee_names: string[];
+  about: string[];
+  meeting: { url?: string; platform?: string } | null;
+  calendar_entry: string | null;
+  media_type: string;
+  storage_id: string;
+  audio_key: string | null;
+  audio_bytes: string | number | null;
+  audio_sha256: string | null;
+  audio_erased_at: Date | null;
+  partial: boolean;
+  part_count: number | null;
+  seal_hash: string | null;
+  sealed_at: Date | null;
+  activity_at: Date;
+  speakers: Record<string, RecordingSpeaker>;
+  provider_speaker_names: Record<string, string> | null;
+  turns: RecordingTurn[] | null;
+  language: string | null;
+  attempt_id: string | null;
+  event_id: string | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+export type PartRow = { index: number; bytes: number; sha256: string; object_key: string };

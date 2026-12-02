@@ -102,7 +102,10 @@ const tools = new Proxy({}, {
 });
 const fixed = {
   files: Object.freeze({ text: (id) => read('files.text', { id }) }),
-  events: Object.freeze({ log: (input) => effect('events.log', input) }),
+  events: Object.freeze({
+    log: (input) => effect('events.log', input),
+    content: (id, after) => read('events.content', after ? { id, after } : { id }),
+  }),
   remember: (input) => effect('remember', input),
   tools,
   ai: Object.freeze({

@@ -173,6 +173,43 @@ try {
   );
   // The referenced file is untouched.
   assert.equal(await (await fetch((await sdk.downloadFile(kept.id)).url)).text(), bytes.toString());
+  // Recording (recording spec §5): parts straight to the byte service, the
+  // join by the storage worker, the event, and playback with byte ranges.
+  await sdk.updateRecordingSettings({ enabled: true, eventType: 'conversation' });
+  const started = await sdk.startRecording({
+    clientRecordingId: randomUUID(),
+    source: 'web',
+    mediaType: 'audio/webm',
+    startedAt: new Date(Date.now() - 60_000).toISOString(),
+    title: 'Compose recording',
+  });
+  const audio = [randomBytes(1000), randomBytes(700)];
+  const parts = [];
+  for (const [index, chunk] of audio.entries()) {
+    const part = {
+      index,
+      bytes: chunk.length,
+      sha256: createHash('sha256').update(chunk).digest('hex'),
+    };
+    const address = await sdk.recordingPart(started.recording.id, part);
+    assert.equal(
+      (await fetch(address.url, { method: 'PUT', headers: address.headers, body: chunk })).status,
+      201,
+    );
+    parts.push(part);
+  }
+  await sdk.sealRecording(started.recording.id, { parts, durationMs: 2000 });
+  let recording;
+  for (let n = 0; n < 120; n++) {
+    recording = await sdk.recording(started.recording.id);
+    if (recording.status === 'done' || recording.status === 'failed') break;
+    await delay(500);
+  }
+  assert.equal(recording?.status, 'done', 'the storage worker must join and log the recording');
+  const playback = await sdk.recordingPlayback(started.recording.id);
+  const ranged = await fetch(playback.url, { headers: { range: 'bytes=1000-1699' } });
+  assert.equal(ranged.status, 206);
+  assert.deepEqual(Buffer.from(await ranged.arrayBuffer()), audio[1]);
   console.log(
     JSON.stringify({
       status: 'passed',
@@ -183,6 +220,7 @@ try {
       authorizedDownload: true,
       expiredUploadDeleted: true,
       lateUploadBlocked: true,
+      recordingJoinedAndPlayed: true,
     }),
   );
 } finally {

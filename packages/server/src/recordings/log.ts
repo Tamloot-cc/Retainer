@@ -1,0 +1,182 @@
+import { EVENT_CONTENT_MAX, type RecordingParticipant, type RecordingTurn } from '@retainer/shared';
+import type { Caller } from '../caller.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { storeEventBody } from '../memory/event-bodies.js';
+import { logEvent } from '../memory/events.js';
+import { withWrite } from '../records/service.js';
+import { move } from './moves.js';
+import { eventTypeProblem, readSettings } from './service.js';
+import { speakerLabel } from './speakers.js';
+import type { RecordingRow } from './types.js';
+
+/**
+ * A recording becomes an event once, when it reaches `done` (§7): logged
+ * through the same service as `log_event`, as the recording's owner, with
+ * the transcript as the event's full text in the same transaction. The
+ * identity is the recording's ID on the `recording` channel, so a job that
+ * crashes after logging and runs again finds the same event.
+ */
+
+export const RECORDING_CHANNEL = 'recording';
+
+function clock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(Math.floor(total / 3600))}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
+}
+
+/**
+ * The event's full text (§7): one line per turn, `[00:12:05] Speaker 1: …`.
+ * A body holds at most EVENT_CONTENT_MAX characters, so a longer transcript
+ * is cut at the end of a turn, and its last line says where the rest is.
+ */
+export function transcriptBody(turns: readonly RecordingTurn[], recordingId: string): string {
+  const lines: string[] = [];
+  let length = 0;
+  for (const [index, turn] of turns.entries()) {
+    const line = `[${clock(turn.startMs)}] ${speakerLabel(turn.speaker)}: ${turn.text}`;
+    const note = `[The transcript continues: ${turns.length - index} more turns. Read all of it from recording ${recordingId}, GET /v1/recordings/${recordingId}/transcript.]`;
+    if (length + line.length + 1 + note.length > EVENT_CONTENT_MAX) {
+      lines.push(note);
+      return lines.join('\n');
+    }
+    lines.push(line);
+    length += line.length + 1;
+  }
+  return lines.join('\n');
+}
+
+function defaultTitle(startedAt: Date): string {
+  return `Recording ${startedAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+/** What the calendar entry gives a recording that sent none of its own (§7.1). */
+async function entryDefaults(tx: Tx, entry: string | null) {
+  if (!entry) return null;
+  const [record] = await tx<{ label: string | null }[]>`
+    select r.label from records r join calendar_entries c on c.record_id=r.id
+    where r.id=${entry} and r.deleted_at is null`;
+  if (!record) return null;
+  const links = await tx<{ link: string; handle: string | null; record_id: string | null }[]>`
+    select link,handle,record_id from event_links where event_id=${entry} order by position`;
+  return {
+    title: record.label,
+    participants: links
+      .filter((l) => l.link === 'participant' && (l.handle || l.record_id))
+      .map(
+        (l): RecordingParticipant => ({
+          ...(l.handle ? { handle: l.handle } : {}),
+          ...(l.record_id ? { recordId: l.record_id } : {}),
+        }),
+      ),
+    about: links.filter((l) => l.link === 'about' && l.record_id).map((l) => l.record_id as string),
+  };
+}
+
+export type LogOutcome = 'logged' | 'cannot_log' | 'owner_left' | 'moved';
+
+/**
+ * Logs a joined recording as its event and moves it to `done`, or to
+ * `failed` with `owner_left` or `cannot_log`. `fence` is the worker's
+ * lease; a recording that moved on or changed hands is left alone.
+ */
+export async function logRecording(
+  sql: Sql,
+  workspaceId: string,
+  id: string,
+  fence: string,
+): Promise<LogOutcome> {
+  const fail = (error: 'owner_left' | 'cannot_log') =>
+    inWorkspace(sql, workspaceId, async (tx) => {
+      const moved = await move(tx, id, 'joined', 'failed', { error });
+      return moved ? error : ('moved' as const);
+    });
+  const row = await inWorkspace(sql, workspaceId, async (tx) => {
+    const [row] = await tx<(Pick<RecordingRow, 'actor'> & { writer: boolean })[]>`
+      select r.actor,retainer_recording_writer(r.workspace_id,r.owner) as writer
+      from recordings r where r.id=${id} and r.status='joined' and r.fence=${fence}`;
+    return row ?? null;
+  });
+  if (!row) return 'moved';
+  // The event is logged later, by a job: the owner must still be able to write (§7).
+  if (!row.writer) return fail('owner_left');
+  const caller: Caller = { workspaceId, actor: row.actor, scopes: ['read', 'write'] };
+  const outcome = await withWrite(
+    sql,
+    caller,
+    async (tx, context): Promise<LogOutcome> => {
+      const [locked] = await tx<(RecordingRow & { writer: boolean })[]>`
+        select r.*,retainer_recording_writer(r.workspace_id,r.owner) as writer
+        from recordings r where r.id=${id} for update`;
+      if (!locked || locked.status !== 'joined' || String(locked.fence) !== fence) return 'moved';
+      // Checked again in the transaction that writes, so access removed
+      // since the first check is seen.
+      if (!locked.writer) return 'owner_left';
+      const settings = await readSettings(tx);
+      const object = settings.event_type_id
+        ? context.schema.objectsById.get(settings.event_type_id)
+        : undefined;
+      if (!object || eventTypeProblem(object)) return 'cannot_log';
+      const entry = await entryDefaults(tx, locked.calendar_entry);
+      const participants = locked.participants.length
+        ? locked.participants
+        : (entry?.participants ?? []);
+      const about = locked.about.length ? locked.about : (entry?.about ?? []);
+      // An event may not be in the future (§7).
+      const [now] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
+      const occurredAt = now && locked.started_at > now.now ? now.now : locked.started_at;
+      let eventId: string;
+      try {
+        eventId = await tx.savepoint(async (sp) => {
+          const result = await logEvent(sp as unknown as Tx, context, {
+            type: object.name,
+            channel: RECORDING_CHANNEL,
+            externalId: locked.id,
+            occurredAt: occurredAt.toISOString(),
+            title: locked.title ?? entry?.title ?? defaultTitle(locked.started_at),
+            fields: {},
+            participants,
+            about,
+          });
+          return result.id;
+        });
+      } catch (error) {
+        // The type changed under it (a required field, a deleted participant
+        // record): Settings shows it and Try again logs it once fixed.
+        if (error instanceof AppError && error.status < 500) return 'cannot_log';
+        throw error;
+      }
+      if (locked.turns?.length)
+        await storeEventBody(tx, workspaceId, {
+          eventId,
+          threadId: null,
+          occurredAt,
+          body: transcriptBody(locked.turns, locked.id),
+        });
+      const moved = await move(tx, id, 'joined', 'done', { event_id: eventId });
+      return moved ? 'logged' : 'moved';
+    },
+    { asPerson: false },
+  );
+  if (outcome === 'cannot_log' || outcome === 'owner_left') return fail(outcome);
+  return outcome;
+}
+
+/**
+ * Stores the transcript of a recording logged without text, as its event's
+ * first body (§7). Nothing is replaced, and nothing announces it.
+ */
+export async function storeLateTranscript(tx: Tx, workspaceId: string, row: RecordingRow) {
+  if (!row.event_id || !row.turns?.length) return;
+  const [event] = await tx<{ occurred_at: Date }[]>`
+    select occurred_at from event_records where record_id=${row.event_id}`;
+  if (!event) return;
+  await storeEventBody(tx, workspaceId, {
+    eventId: row.event_id,
+    threadId: null,
+    occurredAt: event.occurred_at,
+    body: transcriptBody(row.turns, row.id),
+  });
+}

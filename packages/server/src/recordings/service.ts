@@ -1,0 +1,889 @@
+import { randomBytes } from 'node:crypto';
+import {
+  LIVE_MEDIA_TYPES,
+  type NameSpeakersInput,
+  RECORDING_LIMITS,
+  type RecordingConfig,
+  type RecordingElsewhere,
+  type RecordingPartInput,
+  type RecordingPartTransfer,
+  type RecordingPlayback,
+  type RecordingSettings,
+  type RecordingSettingsInput,
+  type RecordingTranscriptPage,
+  type RecordingView,
+  type SealRecordingInput,
+  type StartRecordingInput,
+  type StartRecordingResult,
+  sealRecordingSchema,
+  startRecordingSchema,
+  UPLOAD_MEDIA_TYPES,
+  writeRules,
+} from '@retainer/shared';
+import type { Caller } from '../caller.js';
+import type { Sql } from '../db/client.js';
+import type { Tx } from '../db/tx.js';
+import { AppError, forbidden, notFound } from '../errors.js';
+import type { FileStorage } from '../file-storage/contract.js';
+import { requestHash } from '../idempotency.js';
+import { normalizeParticipants } from '../memory/event-links.js';
+import { withRead, withWrite } from '../records/service.js';
+import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
+import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
+import { canAddWithoutText, hasAudio, move, NOW, retryTarget } from './moves.js';
+import { presentRecording } from './rows.js';
+import { eventSpeakers, type SpeakerEntry } from './speakers.js';
+import type { PartRow, RecordingRow } from './types.js';
+
+/**
+ * Recordings for one caller (docs/specs/recording.md §5, §9, §10): the
+ * rows, their status moves and their reads. Each call is one short
+ * transaction; storage is signed after it commits. The worker jobs that
+ * join, transcribe and log are in `worker/recordings.ts`.
+ */
+
+/** Signed part, playback and provider addresses last an hour (§5.6). */
+export const ADDRESS_SECONDS = 3600;
+/** A live recording with no new part and no seal for this long is sealed by the server (§5.3). */
+export const SILENT_HOURS = 24;
+/** Other recordings of the same meeting count for this long after they started (§5.4). */
+const SAME_MEETING_HOURS = 8;
+/** Turns per page of `GET /recordings/:id/transcript`. */
+const TURNS_PAGE = 500;
+/** Advisory-lock class for a workspace's recording storage budget. */
+const BUDGET_LOCK = 21066;
+
+export type RecordingOptions = {
+  /** One recording's limit (`RETAINER_RECORDING_MAX_BYTES`). */
+  maxBytes: number;
+  /** Stored audio per workspace (`RETAINER_RECORDING_QUOTA_BYTES`). */
+  quotaBytes: number;
+  /** Whether a speech key is configured (§6.1). */
+  transcription: boolean;
+  /** Who the audio goes to, in plain words, for the notice (§6.3). */
+  provider?: string;
+};
+
+export const unavailable = () =>
+  new AppError(
+    503,
+    'recording_unavailable',
+    'recording needs file storage, which this server does not have (RETAINER_FILE_STORAGE)',
+  );
+
+/**
+ * Who records, as `recordings.owner` stores it (§7): the signed-in person,
+ * the person who connected an app, or `key:<actor id>` for a person's own
+ * key. Agents, extensions and routines cannot record.
+ */
+export function ownerOf(caller: Caller): string | null {
+  if (caller.run || caller.installation || caller.routine || caller.agent) return null;
+  if (caller.userId) return caller.userId;
+  if (caller.connectedBy) return caller.connectedBy;
+  if (caller.actor.type === 'user') return `key:${caller.actor.id}`;
+  return null;
+}
+
+/** A workspace admin who is a person: they see and manage every recording (§10.1). */
+export function isAdmin(caller: Caller): boolean {
+  return (
+    !caller.run &&
+    !caller.installation &&
+    !caller.routine &&
+    caller.scopes.includes('admin') &&
+    ownerOf(caller) !== null
+  );
+}
+
+const notOpen = (status: string) =>
+  new AppError(409, 'recording_not_open', `the recording is ${status}, not open`, { status });
+
+/** An event type a recording may become: an event type that can be logged with a title alone (§7). */
+export function eventTypeProblem(object: CompiledObject | undefined) {
+  // A deleted (deprecated) or hidden type is as good as missing.
+  if (!object?.isEvent || object.state.status !== 'active' || object.hidden)
+    return 'missing' as const;
+  const title = object.core?.title.id;
+  const required = object.activeFields.filter(
+    (f) => f.id !== title && !f.settings.isInverse && writeRules(f).required,
+  );
+  return required.length ? ('required_fields' as const) : null;
+}
+
+type SettingsRow = {
+  enabled: boolean;
+  event_type_id: string | null;
+  keep_audio_days: 30 | 90 | null;
+};
+
+export async function readSettings(tx: Tx): Promise<SettingsRow> {
+  const [row] = await tx<
+    SettingsRow[]
+  >`select enabled,event_type_id,keep_audio_days from recording_settings`;
+  return row ?? { enabled: false, event_type_id: null, keep_audio_days: null };
+}
+
+export class Recordings {
+  constructor(
+    private readonly sql: Sql,
+    private readonly storage: FileStorage | undefined,
+    private readonly options: RecordingOptions,
+  ) {}
+
+  private adapter(): FileStorage {
+    if (!this.storage) throw unavailable();
+    return this.storage;
+  }
+
+  private async parts(tx: Tx, id: string): Promise<PartRow[]> {
+    return tx<
+      PartRow[]
+    >`select index,bytes,sha256,object_key from recording_parts where recording_id=${id} order by index`;
+  }
+
+  private async view(tx: Tx, row: RecordingRow, caller: Caller): Promise<RecordingView> {
+    const owner = ownerOf(caller);
+    return presentRecording(row, row.status === 'open' ? await this.parts(tx, row.id) : [], {
+      owner,
+      manage: owner === row.owner || isAdmin(caller),
+    });
+  }
+
+  /** The row, locked, if the caller is its owner (or, with `admin`, a workspace admin). */
+  private async managed(
+    tx: Tx,
+    caller: Caller,
+    id: string,
+    who: 'owner' | 'admin',
+  ): Promise<RecordingRow> {
+    const [row] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;
+    const owner = ownerOf(caller);
+    if (!row || !owner) throw notFound('recording', { id });
+    if (row.owner === owner) return row;
+    if (who === 'admin' && isAdmin(caller)) return row;
+    throw notFound('recording', { id });
+  }
+
+  /** Can the caller see this recording: its owner, an admin, or anyone who sees its event (§10.1). */
+  private async visible(
+    tx: Tx,
+    caller: Caller,
+    schema: CompiledSchema,
+    id: string,
+  ): Promise<RecordingRow> {
+    const [row] = await tx<RecordingRow[]>`select * from recordings where id=${id}`;
+    if (!row) throw notFound('recording', { id });
+    // Once the event exists it decides, for everyone: a deleted event hides
+    // its transcript from its recorder and admins too (§10.1, §11).
+    if (row.event_id) {
+      const [event] = await tx`select 1 from records where id=${row.event_id} and deleted_at is null
+        and object_type_id=any(${schema.visibleObjectIds}::uuid[])`;
+      if (event) return row;
+      throw notFound('recording', { id });
+    }
+    if (ownerOf(caller) === row.owner || isAdmin(caller)) return row;
+    throw notFound('recording', { id });
+  }
+
+  private async usage(tx: Tx): Promise<number> {
+    const [row] = await tx<{ bytes: string }[]>`
+      select (coalesce((select sum(bytes) from recording_parts),0)
+        + coalesce((select sum(audio_bytes) from recordings where audio_key is not null),0))::text as bytes`;
+    return Number(row?.bytes ?? 0);
+  }
+
+  private quotaExceeded() {
+    return new AppError(429, 'storage_quota_exceeded', 'the workspace has no room for more audio', {
+      retryAfterSeconds: 60,
+    });
+  }
+
+  private async checkLinks(
+    tx: Tx,
+    input: {
+      participants?: StartRecordingInput['participants'];
+      about?: string[];
+      calendarEntry?: string;
+    },
+  ) {
+    // Participants are what `log_event` matches; one that is none of them
+    // would fail the whole log later, so it is refused now (§7).
+    if (input.participants) normalizeParticipants(input.participants);
+    if (input.calendarEntry) {
+      const [entry] = await tx`select 1 from calendar_entries c join records r on r.id=c.record_id
+        where c.record_id=${input.calendarEntry} and r.deleted_at is null`;
+      if (!entry)
+        throw new AppError(422, 'invalid_calendar_entry', 'no such calendar entry', {
+          calendarEntry: input.calendarEntry,
+        });
+    }
+  }
+
+  /** Other open recordings of the same meeting (§5.4): the same calendar entry or meeting address. */
+  private async elsewhere(
+    tx: Tx,
+    caller: Caller,
+    meeting: { calendarEntry?: string | null; url?: string | null },
+    except: string | null,
+  ): Promise<RecordingElsewhere[]> {
+    if (!meeting.calendarEntry && !meeting.url) return [];
+    const rows = await tx<
+      Pick<RecordingRow, 'id' | 'owner' | 'actor' | 'source' | 'started_at'>[]
+    >`select id,owner,actor,source,started_at from recordings
+      where status='open' and (${except}::uuid is null or id<>${except})
+        and started_at>clock_timestamp()-${SAME_MEETING_HOURS}*interval '1 hour'
+        and ((${meeting.calendarEntry ?? null}::uuid is not null and calendar_entry=${meeting.calendarEntry ?? null})
+          or (${meeting.url ?? null}::text is not null and meeting->>'url'=${meeting.url ?? null}))
+      order by started_at`;
+    const owner = ownerOf(caller);
+    return rows.map((row) => ({
+      id: row.id,
+      owner: { id: row.owner, name: row.actor.name ?? null },
+      mine: row.owner === owner,
+      source: row.source,
+      startedAt: row.started_at.toISOString(),
+    }));
+  }
+
+  async start(caller: Caller, raw: StartRecordingInput): Promise<StartRecordingResult> {
+    const input = startRecordingSchema.parse(raw);
+    const storage = this.adapter();
+    const owner = ownerOf(caller);
+    if (!owner) throw forbidden('only a person can record');
+    if (input.intake === 'recall')
+      throw new AppError(
+        503,
+        'recall_unavailable',
+        'this server does not take recordings from Recall',
+      );
+    if (
+      input.source !== 'upload' &&
+      !(LIVE_MEDIA_TYPES as readonly string[]).includes(input.mediaType)
+    )
+      throw new AppError(
+        422,
+        'unsupported_media_type',
+        `a live recording is ${LIVE_MEDIA_TYPES.join(' or ')}`,
+        { mediaType: input.mediaType },
+      );
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${caller.workspaceId}))`;
+        // The same client ID returns the same recording, whatever changed
+        // since: a start whose answer was lost must find its recording.
+        const [existing] = await tx<RecordingRow[]>`select * from recordings
+          where owner=${owner} and client_recording_id=${input.clientRecordingId}`;
+        if (existing)
+          return {
+            recording: await this.view(tx, existing, caller),
+            created: false,
+            alsoRecording: await this.elsewhere(
+              tx,
+              caller,
+              { calendarEntry: existing.calendar_entry, url: existing.meeting?.url ?? null },
+              existing.id,
+            ),
+          };
+        const settings = await readSettings(tx);
+        if (!settings.enabled)
+          throw new AppError(
+            409,
+            'recording_off',
+            'recording is off in this workspace; an admin turns it on in Settings',
+          );
+        await this.checkLinks(tx, input);
+        const meeting = {
+          calendarEntry: input.calendarEntry ?? null,
+          url: input.meeting?.url ?? null,
+        };
+        if ((await this.usage(tx)) >= this.options.quotaBytes) throw this.quotaExceeded();
+        const [row] = await tx<RecordingRow[]>`insert into recordings(workspace_id,owner,actor,
+            client_recording_id,source,intake,media_type,storage_id,started_at,title,participants,
+            attendee_names,about,meeting,calendar_entry,due_at)
+          values(${caller.workspaceId},${owner},${tx.json(caller.actor)},${input.clientRecordingId},
+            ${input.source},${input.intake},${input.mediaType},${storage.id},${new Date(input.startedAt)},
+            ${input.title ?? null},${tx.json(input.participants ?? [])},
+            ${tx.json(input.attendeeNames ?? [])},${tx.json(input.about ?? [])},
+            ${input.meeting ? tx.json(input.meeting) : null},${input.calendarEntry ?? null},
+            clock_timestamp()+${SILENT_HOURS}*interval '1 hour')
+          returning *`;
+        if (!row) throw new Error('recording insert returned no row');
+        return {
+          recording: await this.view(tx, row, caller),
+          created: true,
+          alsoRecording: await this.elsewhere(tx, caller, meeting, row.id),
+        };
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** A signed upload address for one part (§5.1). The same index and hash again is a retry. */
+  async part(caller: Caller, id: string, part: RecordingPartInput): Promise<RecordingPartTransfer> {
+    const storage = this.adapter();
+    const { row, key } = await withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'owner');
+        if (row.status !== 'open' || row.intake !== 'parts') throw notOpen(row.status);
+        const [existing] = await tx<
+          PartRow[]
+        >`select index,bytes,sha256,object_key from recording_parts
+          where recording_id=${id} and index=${part.index}`;
+        if (existing) {
+          if (existing.sha256 !== part.sha256 || existing.bytes !== part.bytes)
+            throw new AppError(
+              409,
+              'part_conflict',
+              `part ${part.index} was already issued for different bytes`,
+              { index: part.index },
+            );
+          return { row, key: existing.object_key };
+        }
+        const [sum] = await tx<{ bytes: string; count: number }[]>`
+          select coalesce(sum(bytes),0)::text as bytes,count(*)::int as count
+          from recording_parts where recording_id=${id}`;
+        if (
+          Number(sum?.bytes ?? 0) + part.bytes > this.options.maxBytes ||
+          (sum?.count ?? 0) >= RECORDING_LIMITS.parts
+        )
+          throw new AppError(
+            413,
+            'recording_too_large',
+            'the recording has reached its limit; seal what was sent',
+            { maxBytes: this.options.maxBytes },
+          );
+        await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${caller.workspaceId}))`;
+        if ((await this.usage(tx)) + part.bytes > this.options.quotaBytes)
+          throw this.quotaExceeded();
+        const key = randomBytes(32).toString('hex');
+        await tx`insert into recording_parts(workspace_id,recording_id,index,bytes,sha256,storage_id,object_key)
+          values(${caller.workspaceId},${id},${part.index},${part.bytes},${part.sha256},${row.storage_id},${key})`;
+        await tx`update recordings set activity_at=clock_timestamp(),
+            due_at=clock_timestamp()+${SILENT_HOURS}*interval '1 hour',updated_at=clock_timestamp()
+          where id=${id}`;
+        return { row, key };
+      },
+      { asPerson: false },
+    );
+    if (row.storage_id !== storage.id) throw unavailable();
+    const transfer = await storage.uploadLong(
+      key,
+      { mediaType: row.media_type, bytes: part.bytes, sha256: part.sha256 },
+      ADDRESS_SECONDS,
+    );
+    return { index: part.index, ...transfer };
+  }
+
+  /**
+   * Fixes the list of parts and the duration (§5.1). It checks the list
+   * against the parts issued, not against storage: the join job checks the
+   * stored bytes. The same list again returns the same answer; a different
+   * one is `already_sealed`.
+   */
+  async seal(caller: Caller, id: string, raw: SealRecordingInput): Promise<RecordingView> {
+    const input = sealRecordingSchema.parse(raw);
+    const hash = requestHash({
+      parts: input.parts.map(({ index, bytes, sha256 }) => ({ index, bytes, sha256 })),
+      durationMs: input.durationMs,
+    });
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'owner');
+        if (row.status !== 'open') {
+          if (row.seal_hash === hash) return this.view(tx, row, caller);
+          throw new AppError(409, 'already_sealed', 'the recording was already sealed', {
+            status: row.status,
+          });
+        }
+        if (row.intake !== 'parts') throw notOpen(row.status);
+        const issued = new Map((await this.parts(tx, id)).map((p) => [p.index, p]));
+        const errors: { index: number; message: string }[] = [];
+        input.parts.forEach((part, position) => {
+          const stored = issued.get(part.index);
+          if (part.index !== position)
+            errors.push({ index: part.index, message: 'parts are listed in order from index 0' });
+          else if (!stored) errors.push({ index: part.index, message: 'no address was issued' });
+          else if (stored.bytes !== part.bytes || stored.sha256 !== part.sha256)
+            errors.push({ index: part.index, message: 'size or hash differs from the one issued' });
+        });
+        if (errors.length)
+          throw new AppError(422, 'invalid_parts', 'the list of parts does not match', {
+            errors: errors.slice(0, 50),
+          });
+        await this.checkLinks(tx, input);
+        const details: Record<string, unknown> = {};
+        if (input.title !== undefined) details.title = input.title;
+        if (input.participants !== undefined) details.participants = tx.json(input.participants);
+        if (input.attendeeNames !== undefined)
+          details.attendee_names = tx.json(input.attendeeNames);
+        if (input.about !== undefined) details.about = tx.json(input.about);
+        if (input.calendarEntry !== undefined) details.calendar_entry = input.calendarEntry;
+        if (Object.keys(details).length)
+          await tx`update recordings set ${tx(details as Record<string, never>, Object.keys(details) as never[])} where id=${id}`;
+        const moved = await move(tx, id, 'open', 'sealed', {
+          part_count: input.parts.length,
+          seal_hash: hash,
+          sealed_at: NOW,
+          duration_ms: input.durationMs,
+          due_at: NOW,
+        });
+        if (!moved) throw new Error('sealing a locked open recording failed');
+        return this.view(tx, moved, caller);
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** Finish now (§5.3): seals a live recording with what arrived. Never an uploaded file. */
+  async finish(caller: Caller, id: string): Promise<RecordingView> {
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'admin');
+        if (row.source === 'upload')
+          throw new AppError(
+            409,
+            'finish_unavailable',
+            'an uploaded file is never sealed without its client: send the rest, or discard it',
+          );
+        if (row.status !== 'open') throw notOpen(row.status);
+        const moved = await sealByServer(tx, row);
+        return this.view(tx, moved, caller);
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** Discard (§4.1): erases everything the recording has; there is no event. */
+  async discard(caller: Caller, id: string): Promise<RecordingView> {
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'admin');
+        if (row.status === 'discarded') return this.view(tx, row, caller);
+        if (row.status === 'done')
+          throw new AppError(
+            409,
+            'recording_logged',
+            'the recording is an event now: delete the event, or erase only its audio',
+            { eventId: row.event_id },
+          );
+        const moved = await discardRow(tx, row);
+        return this.view(tx, moved, caller);
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** Try again (§4.1): returns a failed recording to the step that failed. */
+  async retry(caller: Caller, id: string): Promise<RecordingView> {
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'admin');
+        if (row.status !== 'failed' || !row.error)
+          throw new AppError(409, 'not_failed', 'only a failed recording can be tried again', {
+            status: row.status,
+          });
+        const target = retryTarget(row.error);
+        if (target === 'joined' && !row.audio_key && row.error === 'transcription_failed')
+          throw new AppError(409, 'audio_erased', 'the audio is gone, so it cannot be written out');
+        // An owner who left is replaced by the admin who tries again (§7).
+        if (row.error === 'owner_left') {
+          const owner = ownerOf(caller);
+          if (!owner || !isAdmin(caller)) throw forbidden('only a workspace admin can log it now');
+          await tx`update recordings set owner=${owner},actor=${tx.json(caller.actor)} where id=${id}`;
+        }
+        if (row.error === 'transcription_failed') {
+          await forgetTranscriptsOf(tx, id);
+        }
+        const moved = await move(tx, id, 'failed', target, {
+          ...(row.error === 'transcription_failed'
+            ? { attempt_id: null, transcript: 'pending' as const }
+            : {}),
+          due_at: NOW,
+          ...(target === 'sealed' ? { sealed_at: NOW } : {}),
+        });
+        if (!moved) throw new Error('retrying a locked failed recording failed');
+        return this.view(tx, moved, caller);
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** Add without text (§4.1): logs the event with no transcript, after transcription failed. */
+  async addWithoutText(caller: Caller, id: string): Promise<RecordingView> {
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'admin');
+        if (!canAddWithoutText(row))
+          throw new AppError(
+            409,
+            'cannot_add_without_text',
+            'Add without text is for a recording whose audio is stored and whose transcription failed',
+            { status: row.status, error: row.error },
+          );
+        await forgetTranscriptsOf(tx, id);
+        const moved = await move(tx, id, 'failed', 'joined', {
+          transcript: 'failed',
+          attempt_id: null,
+          due_at: NOW,
+        });
+        if (!moved) throw new Error('adding a locked failed recording failed');
+        return this.view(tx, moved, caller);
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** The caller's own recordings, and for an admin everyone's, newest first. */
+  async list(
+    caller: Caller,
+    options: { all?: boolean; limit?: number; before?: string } = {},
+  ): Promise<{ recordings: RecordingView[]; nextBefore: string | null }> {
+    const owner = ownerOf(caller);
+    const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
+    return withRead(this.sql, caller, async (tx) => {
+      if (!owner) return { recordings: [], nextBefore: null };
+      const everyone = !!options.all && isAdmin(caller);
+      const rows = await tx<RecordingRow[]>`select * from recordings
+        where (${everyone} or owner=${owner}) and status<>'discarded'
+          and (event_id is null or exists(select 1 from records e
+            where e.id=recordings.event_id and e.deleted_at is null))
+          and (${options.before ?? null}::uuid is null or id<${options.before ?? null})
+        order by id desc limit ${limit + 1}`;
+      const page = rows.slice(0, limit);
+      return {
+        recordings: await Promise.all(page.map((row) => this.view(tx, row, caller))),
+        nextBefore: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
+      };
+    });
+  }
+
+  async get(caller: Caller, id: string): Promise<RecordingView> {
+    return withRead(this.sql, caller, async (tx, schema) =>
+      this.view(tx, await this.visible(tx, caller, schema, id), caller),
+    );
+  }
+
+  /** Who is recording a meeting now (§5.4): visible to every member, before anyone starts. */
+  async active(
+    caller: Caller,
+    meeting: { calendarEntry?: string; url?: string },
+  ): Promise<RecordingElsewhere[]> {
+    return withRead(this.sql, caller, (tx) => this.elsewhere(tx, caller, meeting, null));
+  }
+
+  /** The whole transcript, in pages of turns (§7), with the speakers map. */
+  async transcript(
+    caller: Caller,
+    id: string,
+    after: number | null,
+  ): Promise<RecordingTranscriptPage> {
+    return withRead(this.sql, caller, async (tx, schema) => {
+      const row = await this.visible(tx, caller, schema, id);
+      if (!row.turns)
+        throw new AppError(404, 'not_found', 'the recording has no transcript', { id });
+      const start = after === null ? 0 : after + 1;
+      const turns = row.turns.slice(start, start + TURNS_PAGE);
+      return {
+        turns,
+        speakers: row.speakers,
+        nextAfter: start + TURNS_PAGE < row.turns.length ? start + TURNS_PAGE - 1 : null,
+      };
+    });
+  }
+
+  /** A signed address to play the audio (§5.6), with the length saved with the recording. */
+  async playback(caller: Caller, id: string): Promise<RecordingPlayback> {
+    const storage = this.adapter();
+    const row = await withRead(this.sql, caller, (tx, schema) =>
+      this.visible(tx, caller, schema, id),
+    );
+    if (!hasAudio(row) || !row.audio_key)
+      throw new AppError(404, 'not_found', 'the recording has no stored audio', { id });
+    if (row.storage_id !== storage.id) throw unavailable();
+    const signed = await storage.downloadLong(
+      row.audio_key,
+      { mediaType: row.media_type, bytes: Number(row.audio_bytes) },
+      ADDRESS_SECONDS,
+    );
+    return {
+      url: signed.url,
+      expiresAt: signed.expiresAt,
+      mediaType: row.media_type,
+      durationMs: row.duration_ms,
+    };
+  }
+
+  /**
+   * Names the speakers (§8.2): a label maps to a record or a plain name;
+   * null removes it. The owner, an admin, or anyone who can write and sees
+   * the event (a person on the event page, an agent that read it).
+   */
+  async nameSpeakers(caller: Caller, id: string, input: NameSpeakersInput): Promise<RecordingView> {
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx, context) => {
+        await this.visible(tx, caller, context.schema, id);
+        return this.view(tx, await applySpeakerNames(tx, context.schema, id, input), caller);
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** Erases the audio only (§11): the event and its transcript stay. */
+  async eraseAudio(caller: Caller, id: string): Promise<RecordingView> {
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'admin');
+        if (row.status !== 'done')
+          throw new AppError(
+            409,
+            'recording_not_logged',
+            'erase the audio of a logged recording; discard one that is not logged yet',
+            { status: row.status },
+          );
+        await eraseAudioOf(tx, id);
+        const [fresh] = await tx<RecordingRow[]>`select * from recordings where id=${id}`;
+        if (!fresh) throw notFound('recording', { id });
+        return this.view(tx, fresh, caller);
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** Transcribes a logged recording that has no text (§7, §9); the body is stored later. */
+  async transcribe(caller: Caller, id: string): Promise<RecordingView> {
+    if (!this.options.transcription)
+      throw new AppError(503, 'transcription_unavailable', 'this server does not transcribe');
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'admin');
+        if (row.status !== 'done' || row.turns || !['failed', 'off'].includes(row.transcript))
+          throw new AppError(
+            409,
+            'cannot_transcribe',
+            'only a logged recording with no transcript can be written out later',
+            { status: row.status, transcript: row.transcript },
+          );
+        if (!row.audio_key)
+          throw new AppError(409, 'audio_erased', 'the audio is gone, so it cannot be written out');
+        await forgetTranscriptsOf(tx, id);
+        const [updated] = await tx<RecordingRow[]>`update recordings set transcript='pending',
+          attempt_id=null,due_at=clock_timestamp(),updated_at=clock_timestamp() where id=${id} returning *`;
+        if (!updated) throw notFound('recording', { id });
+        return this.view(tx, updated, caller);
+      },
+      { asPerson: false },
+    );
+  }
+
+  async settings(caller: Caller): Promise<RecordingSettings> {
+    return withRead(this.sql, caller, async (tx, schema) =>
+      this.presentSettings(await readSettings(tx), schema),
+    );
+  }
+
+  private presentSettings(row: SettingsRow, schema: CompiledSchema): RecordingSettings {
+    const object = row.event_type_id ? schema.objectsById.get(row.event_type_id) : undefined;
+    return {
+      enabled: row.enabled,
+      eventType: object
+        ? { id: object.id, name: object.name, label: object.state.labelSingular }
+        : null,
+      eventTypeProblem: row.event_type_id ? eventTypeProblem(object) : null,
+      keepAudioDays: row.keep_audio_days,
+      transcription: this.options.transcription,
+      provider: this.options.transcription ? (this.options.provider ?? null) : null,
+    };
+  }
+
+  /** Turning Recording on, its event type and how long audio is kept (§6.3, §7, §11). Admins only. */
+  async updateSettings(caller: Caller, input: RecordingSettingsInput): Promise<RecordingSettings> {
+    if (!isAdmin(caller)) throw forbidden('only a workspace admin changes Recording settings');
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx, context) => {
+        const current = await readSettings(tx);
+        let eventTypeId = current.event_type_id;
+        if (input.eventType !== undefined) {
+          if (input.eventType === null) eventTypeId = null;
+          else {
+            const object =
+              context.schema.objectsById.get(input.eventType) ??
+              context.schema.objectsByName.get(input.eventType);
+            const problem = eventTypeProblem(object);
+            if (!object || problem)
+              throw new AppError(
+                422,
+                'invalid_event_type',
+                problem === 'required_fields'
+                  ? `${object?.name} has required fields other than its title; choose a type that can be logged with a title alone`
+                  : `${input.eventType} is not an event type`,
+                { eventType: input.eventType },
+              );
+            eventTypeId = object.id;
+          }
+        }
+        if (input.enabled && !eventTypeId)
+          throw new AppError(
+            422,
+            'event_type_required',
+            'choose the event type recordings become before turning Recording on',
+          );
+        const keep =
+          input.keepAudioDays === undefined ? current.keep_audio_days : input.keepAudioDays;
+        const [row] = await tx<
+          SettingsRow[]
+        >`insert into recording_settings(workspace_id,enabled,event_type_id,keep_audio_days,updated_by)
+          values(${caller.workspaceId},${input.enabled},${eventTypeId},${keep},${tx.json(caller.actor)})
+          on conflict(workspace_id) do update set enabled=excluded.enabled,event_type_id=excluded.event_type_id,
+            keep_audio_days=excluded.keep_audio_days,updated_by=excluded.updated_by,updated_at=clock_timestamp()
+          returning enabled,event_type_id,keep_audio_days`;
+        if (!row) throw new Error('settings upsert returned no row');
+        return this.presentSettings(row, context.schema);
+      },
+      { asPerson: false },
+    );
+  }
+
+  /** What this server supports, for clients that update more slowly than it (§9). */
+  async config(caller: Caller): Promise<RecordingConfig> {
+    const settings = await withRead(this.sql, caller, (tx) => readSettings(tx));
+    return {
+      available: !!this.storage,
+      enabled: !!this.storage && settings.enabled,
+      transcription: this.options.transcription,
+      limits: {
+        partBytes: RECORDING_LIMITS.partBytes,
+        parts: RECORDING_LIMITS.parts,
+        bytes: this.options.maxBytes,
+        durationMs: RECORDING_LIMITS.durationMs,
+      },
+      liveMediaTypes: LIVE_MEDIA_TYPES,
+      uploadMediaTypes: UPLOAD_MEDIA_TYPES,
+      intakes: ['parts'],
+      liveText: false,
+      minimumClientVersion: '0.0.0',
+    };
+  }
+}
+
+/**
+ * Seals a live recording without its client (§5.3): Finish now, or the
+ * worker after 24 silent hours. It names no list: the join takes the
+ * unbroken run of stored parts from index 0, and the recording is partial.
+ */
+export async function sealByServer(tx: Tx, row: RecordingRow): Promise<RecordingRow> {
+  const moved = await move(tx, row.id, 'open', 'sealed', {
+    partial: true,
+    sealed_at: NOW,
+    due_at: NOW,
+  });
+  if (!moved) throw new AppError(409, 'recording_not_open', 'the recording is no longer open');
+  return moved;
+}
+
+/** Discards a recording: everything it has is erased (§4.1). */
+export async function discardRow(tx: Tx, row: RecordingRow): Promise<RecordingRow> {
+  await erasePartsOf(tx, row.id);
+  await eraseAudioOf(tx, row.id);
+  await forgetTranscriptsOf(tx, row.id);
+  const moved = await move(tx, row.id, ['open', 'sealed', 'joined', 'failed'], 'discarded', {
+    turns: null,
+    provider_speaker_names: null,
+    attempt_id: null,
+  });
+  if (!moved) throw new AppError(409, 'recording_moved', 'the recording moved on; look again');
+  return moved;
+}
+
+/**
+ * Applies speaker names to a recording the caller may see (§8.2): each label
+ * must appear in the turns, and a named record must be a live entity.
+ */
+async function applySpeakerNames(
+  tx: Tx,
+  schema: CompiledSchema,
+  id: string,
+  input: NameSpeakersInput,
+): Promise<RecordingRow> {
+  const [fresh] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;
+  if (!fresh) throw notFound('recording', { id });
+  const labels = new Set((fresh.turns ?? []).map((t) => t.speaker));
+  const speakers = { ...fresh.speakers };
+  for (const [label, speaker] of Object.entries(input.speakers)) {
+    if (!labels.has(label))
+      throw new AppError(422, 'unknown_speaker', `no turn is labeled ${label}`, { label });
+    if (speaker === null) {
+      delete speakers[label];
+      continue;
+    }
+    if ('recordId' in speaker) {
+      const [record] = await tx`select 1 from records where id=${speaker.recordId}
+        and deleted_at is null and object_type_id=any(${schema.entityTypeIds}::uuid[])`;
+      if (!record)
+        throw new AppError(422, 'invalid_speaker', 'a speaker is a person or other entity', {
+          label,
+          recordId: speaker.recordId,
+        });
+    }
+    speakers[label] = speaker;
+  }
+  const [updated] = await tx<RecordingRow[]>`update recordings set speakers=${tx.json(speakers)},
+      updated_at=clock_timestamp() where id=${id} returning *`;
+  if (!updated) throw notFound('recording', { id });
+  return updated;
+}
+
+/**
+ * Names the speakers of the recording that became an event (§8.2), for the
+ * `name_speakers` tool: agents know events, not recordings. Returns every
+ * speaker as `get_event_content` shows them.
+ */
+export async function nameEventSpeakers(
+  sql: Sql,
+  caller: Caller,
+  eventId: string,
+  input: NameSpeakersInput,
+): Promise<{ event: string; speakers: SpeakerEntry[] }> {
+  return withWrite(
+    sql,
+    caller,
+    async (tx, context) => {
+      // Visible through its event, which must be live and visible to the caller.
+      const [found] = await tx<{ id: string }[]>`select r.id from recordings r
+        join records e on e.id=r.event_id and e.deleted_at is null
+          and e.object_type_id=any(${context.schema.visibleObjectIds}::uuid[])
+        where r.event_id=${eventId}`;
+      if (!found)
+        throw new AppError(404, 'not_found', `event ${eventId} is not a recorded meeting`, {
+          eventId,
+        });
+      await applySpeakerNames(tx, context.schema, found.id, input);
+      return {
+        event: eventId,
+        speakers: (await eventSpeakers(tx, caller.workspaceId, eventId)) ?? [],
+      };
+    },
+    { asPerson: false },
+  );
+}

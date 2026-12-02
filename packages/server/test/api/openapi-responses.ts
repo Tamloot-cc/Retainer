@@ -38,6 +38,14 @@ import {
   type PresentedFact,
   type PresentedRecord,
   type ProfileContextPack,
+  RECORDING_SOURCES,
+  type RecordingConfig,
+  type RecordingPartTransfer,
+  type RecordingPlayback,
+  type RecordingSettings,
+  type RecordingTranscriptPage,
+  type RecordingTurn,
+  type RecordingView,
   type RecordPage,
   type RecordReference,
   type RetractEventResult,
@@ -54,6 +62,7 @@ import {
   type SchemaDiffOperation,
   type SearchResult,
   type Session,
+  type StartRecordingResult,
   type TemplateView,
   type TimelineItem,
   type TimelinePage,
@@ -169,6 +178,70 @@ const eventDetails = response<EventDetails>()(
         previousEventId: id.nullable(),
       })
       .optional(),
+    recording: z
+      .object({
+        id,
+        durationMs: z.number().int().nullable(),
+        transcript: z.enum(['pending', 'ready', 'failed', 'off']),
+        partial: z.boolean(),
+        calendarEntry: id.nullable(),
+        audio: z.boolean().describe('Whether the audio is still stored and can be played.'),
+      })
+      .optional()
+      .describe('Present when the event is a recorded meeting.'),
+  }),
+);
+const recordingOwner = z.object({ id: text, name: text.nullable() });
+const recordingTurn = response<RecordingTurn>()(
+  z.object({ speaker: text, startMs: z.number().int(), text }),
+);
+const recordingSpeakers = z
+  .record(text, z.union([z.object({ recordId: id }), z.object({ name: text })]))
+  .describe('speaker_N to a record or a plain name.');
+const recordingPart = z.object({ index: z.number().int(), bytes: z.number().int(), sha256: text });
+const recording = response<RecordingView>()(
+  z.object({
+    id,
+    status: z.enum(['open', 'sealed', 'joined', 'failed', 'done', 'discarded']),
+    error: z
+      .enum([
+        'missing_parts',
+        'join_failed',
+        'provider_failed',
+        'transcription_failed',
+        'cannot_log',
+        'owner_left',
+      ])
+      .nullable(),
+    source: z.enum(RECORDING_SOURCES),
+    intake: z.enum(['parts', 'recall']),
+    transcript: z.enum(['pending', 'ready', 'failed', 'off']),
+    startedAt: timestamp,
+    durationMs: z.number().int().nullable(),
+    title: text.nullable(),
+    mediaType: text,
+    owner: recordingOwner,
+    mine: z.boolean(),
+    partial: z.boolean(),
+    participants: z.array(
+      z.object({ handle: text.optional(), recordId: id.optional(), role: text.optional() }),
+    ),
+    attendeeNames: z.array(text),
+    about: z.array(id),
+    meeting: z.object({ url: text.optional(), platform: text.optional() }).nullable(),
+    calendarEntry: id.nullable(),
+    eventId: id.nullable(),
+    audio: z.object({ bytes: z.number().int(), erased: z.boolean() }).nullable(),
+    parts: z.array(recordingPart),
+    speakers: recordingSpeakers,
+    language: text.nullable(),
+    createdAt: timestamp,
+    actions: z.object({
+      finishNow: z.boolean(),
+      retry: z.boolean(),
+      addWithoutText: z.boolean(),
+      discard: z.boolean(),
+    }),
   }),
 );
 const calendarEntry = response<CalendarEntryReference>()(
@@ -738,6 +811,17 @@ const responses = {
     z.object({
       parts: z.array(z.object({ id, occurredAt: timestamp, originalDate: text.nullable(), text })),
       nextAfter: text.nullable(),
+      speakers: z
+        .array(
+          z.object({
+            speaker: text,
+            label: text,
+            name: text.nullable(),
+            recordId: id.nullable(),
+          }),
+        )
+        .optional()
+        .describe("For a recorded meeting: who each speaker label is, when it's known."),
     }),
   ),
   TimelineItem: timelineItem,
@@ -877,6 +961,76 @@ const responses = {
   FileMetadata: z.object(fileMetadataSchema.shape),
   FileTransfer: response<SignedTransfer>()(
     z.object({ url: text, headers: z.record(text, text), expiresAt: timestamp }),
+  ),
+  Recording: recording,
+  RecordingPage: z.object({ recordings: z.array(recording), nextBefore: id.nullable() }),
+  StartRecordingResult: response<StartRecordingResult>()(
+    z.object({
+      recording,
+      created: z.boolean(),
+      alsoRecording: z
+        .array(
+          z.object({
+            id,
+            owner: recordingOwner,
+            mine: z.boolean(),
+            source: z.enum(RECORDING_SOURCES),
+            startedAt: timestamp,
+          }),
+        )
+        .describe('Other recordings of the same meeting already running: say so to the person.'),
+    }),
+  ),
+  RecordingPartTransfer: response<RecordingPartTransfer>()(
+    z.object({
+      index: z.number().int(),
+      url: text,
+      headers: z.record(text, text),
+      expiresAt: timestamp,
+    }),
+  ),
+  RecordingPlayback: response<RecordingPlayback>()(
+    z.object({
+      url: text,
+      expiresAt: timestamp,
+      mediaType: text,
+      durationMs: z.number().int().nullable().describe('The length saved with the recording.'),
+    }),
+  ),
+  RecordingTranscriptPage: response<RecordingTranscriptPage>()(
+    z.object({
+      turns: z.array(recordingTurn),
+      speakers: recordingSpeakers,
+      nextAfter: z.number().int().nullable(),
+    }),
+  ),
+  RecordingConfig: response<RecordingConfig>()(
+    z.object({
+      available: z.boolean().describe('False when the server has no file storage.'),
+      enabled: z.boolean(),
+      transcription: z.boolean(),
+      limits: z.object({
+        partBytes: z.number().int(),
+        parts: z.number().int(),
+        bytes: z.number().int(),
+        durationMs: z.number().int(),
+      }),
+      liveMediaTypes: z.array(text).readonly(),
+      uploadMediaTypes: z.array(text).readonly(),
+      intakes: z.array(z.enum(['parts', 'recall'])),
+      liveText: z.boolean(),
+      minimumClientVersion: text,
+    }),
+  ),
+  RecordingSettings: response<RecordingSettings>()(
+    z.object({
+      enabled: z.boolean(),
+      eventType: z.object({ id, name: text, label: text }).nullable(),
+      eventTypeProblem: z.enum(['missing', 'required_fields']).nullable(),
+      keepAudioDays: z.union([z.literal(30), z.literal(90)]).nullable(),
+      transcription: z.boolean(),
+      provider: text.nullable(),
+    }),
   ),
 };
 

@@ -392,6 +392,9 @@ describe('authorized immutable files with real Postgres and real byte service', 
       upload: storage.upload.bind(storage),
       head: storage.head.bind(storage),
       download: storage.download.bind(storage),
+      uploadLong: storage.uploadLong.bind(storage),
+      downloadLong: storage.downloadLong.bind(storage),
+      join: storage.join.bind(storage),
       erase: async (_key, signal) =>
         new Promise((_resolve, reject) => {
           if (!signal || signal.aborted) {
@@ -437,6 +440,9 @@ describe('authorized immutable files with real Postgres and real byte service', 
       upload: storage.upload.bind(storage),
       head: storage.head.bind(storage),
       download: storage.download.bind(storage),
+      uploadLong: storage.uploadLong.bind(storage),
+      downloadLong: storage.downloadLong.bind(storage),
+      join: storage.join.bind(storage),
       erase: async (objectKey, signal) => {
         calls++;
         entered();

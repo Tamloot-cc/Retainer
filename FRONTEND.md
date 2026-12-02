@@ -180,6 +180,14 @@ person otherwise.
   workspace from Settings, Workspace, by typing its name. Connected
   apps are listed under Settings, Agents (all of them for an admin, otherwise
   the person's own) and under Your account, each with Disconnect.
+- **Settings, Recording** (admins; in key mode an admin key's Settings page
+  shows the same panel): Record meetings on or off, with where the audio goes
+  to be written out (or that this server stores it without text), the event
+  type recordings become and any problem with it, and Keep audio (forever, 30
+  or 90 days) ([recording spec](docs/specs/recording.md) §6.3, §11). Right
+  after Recording is turned on, when routines can be built in the chat, it
+  offers the notes routine (§8.1): **Set it up** opens a chat whose first,
+  visible message asks the agent to draft it; **Skip** dismisses it.
 - **Connecting an app** (accounts spec 4.7). An app such as Claude sends the
   browser to `/app/oauth/sign-in`, which signs the person in if needed and
   continues the authorization, then to `/app/oauth/consent`. That page names
@@ -400,6 +408,25 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   The main links are **Home**, **Chat**, **Calendar**, **Dashboards**, and
   **Review inbox** with its pending count. Chat and Dashboards appear when
   the workspace agent is available.
+- **Record** follows Review inbox for members who can write, once an admin
+  turns Recording on ([recording spec](docs/specs/recording.md) §12). It
+  opens a panel beside the sidebar, not a screen: record the microphone or
+  **Upload audio**, naming the workspace that receives it, offering the
+  calendar entry on now and saying when someone is already recording that
+  meeting. Every second of audio waits in IndexedDB until it is sent, so a
+  closed tab loses nothing: the panel lists it under **Not sent yet** with
+  Finish and Discard. Saved recordings belong to the member, never to
+  another person on the same browser. A recording another tab is still
+  capturing is not offered (Web Locks), and a Discard the server has not
+  confirmed keeps the recording on the device, sends nothing more of it and
+  is tried again. Capture stops at the limits the server sets (§5.1); when
+  the server takes no more, what it took is sealed and the member is told.
+  Turning Recording off blocks new starts and keeps Stop for one under way.
+  Below that, the member's recordings (an admin's lists everyone's, with
+  **Show more**) in plain words (Recording, Uploading, Writing out the text,
+  Done, Failed), with the actions the server offers for each. A dot on the
+  button marks one recording now, or one of the member's being processed or
+  failed.
 - **Browse records** expands to show entity types under **Records** and
   event types under **Activity**. Each type can be pinned to **Favorites**.
   Pins start empty and are remembered in this browser per workspace and actor.
@@ -660,6 +687,12 @@ Participants and `about` records can be added and removed (a person only).
 Delete (`DELETE /v1/events/:id`) shows the server's counts afterwards:
 retracted assertions, recomputed records and hidden facts. An event opened
 as a record (`/app/r/:id`) shows the same details and links here.
+
+A recorded meeting (`recording` in the details) shows a player with the
+length saved with the recording, the transcript (each line plays from its
+moment), and its speakers, whom a member can name; a file the browser cannot
+play is offered as a download, and erased audio or a partial recording is
+said plainly ([recording spec](docs/specs/recording.md) §12).
 
 Events are logged by agents and integrations, so event types have no "New"
 button. People write comments on them instead (5.4). An event's **About**
@@ -1164,6 +1197,14 @@ Same rules as `ARCHITECTURE.md` section 11: a real database, never a mock.
 | Unit       | Field modules: every type round-trips through its shared schema; money to micros; registry completeness; list URL state, columns, paging and footer totals; event list columns; feed filters in the URL, its query and day grouping; comment permissions, order and drafts; which tabs a record has and their counts; the developer view switch; saved views over the URL, board columns and calendar days; schema page descriptions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Vitest                                                                                                                           |
 | Component  | Displays and inputs per type, composite list editing, the inline property editor, Escape order and outside clicks in the side sheet                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Vitest and Testing Library                                                                                                       |
 | End to end | Sign in; review accept, reject, bulk and keyboard; schema approval; inline and stale record edits; list sort, filters, columns and side sheet; list selection with bulk delete and merge, column totals and editing in the grid; saving a board view with column totals, moving a card and a calendar record from the keyboard, and saving or resetting a view's unsaved filter; ⌘K search across objects, events and facts; record creation and its field errors; delete with cascade warning; suggested and manual merges; deleting an event;                    read-only keys; session replacement; the Records and Activity sidebar groups and event list explanations; activity feed filters; commenting on a company and on a conversation with a retried post, editing and deleting; an agent refused; event page tabs; an `about` link to an event refused; long text and still tabs in the sheet; developer view | Playwright against the real server and Postgres, a fresh database per test, seeded through the REST API with agent and user keys |
+
+Recording ([recording spec](docs/specs/recording.md) §16.2): unit tests for
+how audio becomes parts and for the queue that keeps them until they are
+sent (a failed send, a reload, a part already stored, a sliced file);
+component tests for Settings, Recording and its suggested routine, and for
+the player, the transcript's jump to a line and naming a speaker; and an end
+to end test that records with a fake microphone, closes the tab, finishes
+from a new one, then plays and jumps from the transcript.
 
 Add coverage for inboxes larger than one page (including decisions between
 page loads), accurate totals and off-page review links; acceptance that leaves

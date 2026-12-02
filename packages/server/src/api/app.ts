@@ -9,7 +9,7 @@ import { cliOAuthSettings, installationOAuthSettings, oauthSettings } from '../a
 import { meRoute, sessionRoutes } from '../auth/session.js';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
-import { publicOriginSchema } from '../config.js';
+import { type Config, publicOriginSchema } from '../config.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -29,6 +29,7 @@ import { hostedSetup } from '../mcp/hosted-setup.js';
 import type { InProcessMcpOptions } from '../mcp/in-process.js';
 import { mcpRoute, PINNED_MCP_ROUTE } from '../mcp/route.js';
 import { mountModelRoutes } from '../model/mount.js';
+import type { RecordingOptions } from '../recordings/service.js';
 import { RoutineRuntime } from '../routines/runtime.js';
 import { Routines } from '../routines/service.js';
 import { type KapsoProvider, localKapso } from '../sources/kapso.js';
@@ -49,6 +50,7 @@ import { featureActivityRoutes } from './routes/feature-activity.js';
 import { fileRoutes } from './routes/files.js';
 import { memoryRoutes } from './routes/memory.js';
 import { recordActionRoutes } from './routes/record-actions.js';
+import { recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
 import { recordRoutes } from './routes/records.js';
 import { retrievalRoutes } from './routes/retrieval.js';
 import { routineActionRoutes } from './routes/routine-actions.js';
@@ -60,11 +62,46 @@ import { webReadRoutes } from './routes/web-read.js';
 import { webhookIngress, webhookRuntime } from './routes/webhooks.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
 
+/** Recording's limits and transcription, from configuration (recording spec §13). */
+export function recordingOptions(
+  config: Partial<
+    Pick<
+      Config,
+      | 'RETAINER_RECORDING_MAX_BYTES'
+      | 'RETAINER_RECORDING_QUOTA_BYTES'
+      | 'RETAINER_SPEECH_API_KEY'
+      | 'RETAINER_SPEECH_ORIGIN'
+      | 'RETAINER_EXTENSION_RUN_PUBLIC_KEY'
+      | 'RETAINER_EXTENSION_API_ORIGIN'
+      | 'RETAINER_PUBLIC_ORIGIN'
+    >
+  > = {},
+): RecordingOptions {
+  return {
+    maxBytes: config.RETAINER_RECORDING_MAX_BYTES ?? 314572800,
+    quotaBytes: config.RETAINER_RECORDING_QUOTA_BYTES ?? 10737418240,
+    // What this process can check of what the transcribe job needs: a
+    // speech key or route, the run key that checks its tokens, and an
+    // address for the route. The worker logs anything else it lacks.
+    transcription:
+      !!(config.RETAINER_SPEECH_API_KEY || config.RETAINER_SPEECH_ORIGIN) &&
+      !!config.RETAINER_EXTENSION_RUN_PUBLIC_KEY &&
+      !!(
+        config.RETAINER_SPEECH_ORIGIN ||
+        config.RETAINER_EXTENSION_API_ORIGIN ||
+        config.RETAINER_PUBLIC_ORIGIN
+      ),
+    provider: 'ElevenLabs',
+  };
+}
+
 export type AppDeps = {
   webhooks?: Webhooks | undefined;
   whatsappProvider?: KapsoProvider;
   fileStorage?: FileStorage | undefined;
   fileQuota?: number | undefined;
+  /** Recording (recording spec §9, §13): limits, and whether this server transcribes. */
+  recordings?: RecordingOptions;
   /** A pool connected as the runtime role, so RLS applies to every query. */
   sql: Sql;
   extensionCatalog?: ExtensionCatalog;
@@ -96,6 +133,13 @@ export type AppDeps = {
    * The hosted service runs it as its own `model` function instead.
    */
   model?: { apiKey: string | undefined; upstream: string };
+  /**
+   * Serve the speech route in this process (self-hosted; recording spec
+   * §6.2). The hosted service serves it from its `model` function.
+   */
+  speech?: Omit<import('../model/speech.js').SpeechOptions, 'tokens'>;
+  /** Speech deliveries (recording spec §6.2): the provider's signing secret. */
+  speechWebhookSecret?: string | undefined;
   /** RETAINER_MODEL_USAGE_SECRET: mounts the hosted `model` function's usage report. */
   modelUsageSecret?: string | undefined;
   /**
@@ -221,6 +265,7 @@ export function createApp(deps: AppDeps) {
   if (!deps.agent?.origin) agentStreamForward(app, agent ? deps.agent?.upstream : undefined);
 
   webhookIngress(app, deps.webhooks, deps.clientIp);
+  speechDeliveryRoute(app, deps.sql, deps.speechWebhookSecret);
   mountModelRoutes(app, deps);
   // Chat works only with its read store and somewhere to stream to: the agent's own
   // origin (hosted) or the container this server forwards to (self-hosted).
@@ -297,6 +342,7 @@ export function createApp(deps: AppDeps) {
   if (!deps.restricted)
     whatsappRoutes(v1, deps.sql, extensions, publicOrigin, deps.routines?.wake, whatsappProvider);
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
+  recordingRoutes(v1, deps.sql, deps.fileStorage, deps.recordings ?? recordingOptions());
   if (routines && deps.runTokens) {
     routineActionRoutes(
       v1,
