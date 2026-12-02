@@ -1,7 +1,8 @@
 # Recording and transcription: spec
 
-Status: **proposed**, 2026-12-02. Nothing here is built. Section 2 lists what
-is decided and what is only proposed. Revised the same day after a comparison
+Status: **approved for build**, 2026-12-02. Nothing here is built yet.
+Section 2 lists what the product owner decided and what this spec proposed.
+Revised the same day after a comparison
 with a second, shorter draft, since removed: the calendar link (§7.1), two
 recordings of one meeting (§5.4), the sharing decision (§10.3) and the
 acceptance list (§16.1) come from it.
@@ -83,6 +84,10 @@ Decided with the product owner on 2026-12-02:
   does not change this spec.
 - **The macOS app is deferred.** The first release is the server and the web
   recorder. The private clients come after it.
+- **Pressing Record shares the finished transcript with the workspace**
+  (§10.3). It is the simpler of the two options. Sharing after a review is
+  looked at again when active users ask for it.
+- **The build may use Tamloot's production ElevenLabs account** (§16.3).
 
 Proposed here:
 
@@ -96,8 +101,6 @@ Proposed here:
 - Private clients sign in with their own OAuth resource (§10.2).
 - Audio arrives in one of two ways, parts or a hand-over from Recall, and is
   treated the same from then on (§5, §14).
-- Pressing Record shares the finished transcript with the workspace. This
-  one is the product owner's to decide before the build (§10.3).
 
 Considered and not chosen:
 
@@ -401,9 +404,11 @@ good for the speech route and nothing else.
   job writes the attempt's row (§4) before it sends anything. It then starts
   the provider job in its asynchronous mode, with the attempt's ID as
   `webhook_metadata`, which the provider returns in its delivery, and saves
-  the provider's IDs from the answer. A start the provider refuses with a
-  clear answer is tried three times. Then the job waits for the result, as
-  follows.
+  the provider's IDs from the answer. When `RETAINER_SPEECH_WEBHOOK_ID` is
+  set, the request names that webhook; without it ElevenLabs delivers to
+  every webhook the account has, which matters when the account is shared.
+  A start the provider refuses with a clear answer is tried three times.
+  Then the job waits for the result, as follows.
 - **A start with no clear answer is not sent again.** After a timeout, a
   dropped connection or a server error, the provider may have accepted the
   audio. A second request would transcribe it twice, charge twice and leave
@@ -677,21 +682,21 @@ one tool only, `name_speakers` (§8.2), and the speakers map in
   under Connected apps and can be disconnected.
 - **Key mode.** A person's own user key.
 
-### 10.3 Sharing: a decision for the product owner
+### 10.3 Sharing
 
 Does pressing Record share the finished transcript with the workspace, or
-does the member choose after reading it? This is decided before the build,
-because a logged event is searchable by every member and agent that can see
-it.
+does the member choose after reading it? It matters because a logged event
+is searchable by every member and agent that can see it.
 
-- **Proposed: Record shares.** A recorded meeting is workspace memory, like
+- **Decided: Record shares.** A recorded meeting is workspace memory, like
   a meeting on the shared calendar and like the meetings the Tamloot
   extension imports. The recorder says so before the first recording: "The
   text of this meeting will be visible to your workspace."
-- **The alternative: share after review.** The transcript is ready but only
-  its owner sees it, and the event is logged when they press Share. It fits
-  the design as one more wait before `done`. It costs a step after every
-  meeting, and recordings nobody shares never reach the workspace.
+- **Not built: share after review.** The transcript would be ready but
+  seen only by its owner, and the event logged when they press Share. It
+  fits the design as one more wait before `done`. It costs a step after
+  every meeting, and recordings nobody shares never reach the workspace. It
+  is looked at again when active users ask for it.
 
 Recordings that stay private for good are not in this spec.
 
@@ -753,6 +758,7 @@ routes answer `503 recording_unavailable` and Settings says why.
 | -------------------------------- | ------- | -------------------------------------------- |
 | `RETAINER_SPEECH_API_KEY`        | unset   | Without it, no transcripts (§6.1)            |
 | `RETAINER_SPEECH_WEBHOOK_SECRET` | unset   | Checks that a webhook is ElevenLabs' (§6.2)  |
+| `RETAINER_SPEECH_WEBHOOK_ID`     | unset   | The account's webhook to deliver to (§6.2)   |
 | `RETAINER_SPEECH_SEND`           | address | `bytes` sends the audio itself (§5.6)        |
 | `RETAINER_RECORDING_MAX_BYTES`   | 300 MiB | One recording                                |
 | `RETAINER_RECORDING_QUOTA_BYTES` | 10 GiB  | Stored audio per workspace (about 350 hours) |
@@ -924,17 +930,21 @@ Sign-in for private clients and the hand-over from Recall come later, and
 are one pull request if the desktop app is the first private client, since
 it needs both.
 
-**Before the build.** One decision: sharing (§10.3). It changes only steps
-6 and 8 below, so the work can start without it. One thing to obtain: an
-ElevenLabs key and a registered webhook that are not production's, for step
-1 and for the live run.
+**Before the build.** Nothing is waiting. Sharing is decided (§10.3). The
+checks in step 1 and the live run use Tamloot's production ElevenLabs
+account, which the product owner allowed. That account's webhooks are
+Tamloot's, so Retainer registers one of its own there and names it in every
+request (`RETAINER_SPEECH_WEBHOOK_ID`, §6.2). A delivery that names no
+attempt of Retainer's is answered and ignored.
 
 **The first pull request, in this order.** Each step ends with its tests
 from §16.2 passing.
 
-1. **Two spikes, before any product code**, because their answers change
-   the join. Seeking in a long joined recording, in Chrome and in Safari
-   (§17, item 1). One live run at ElevenLabs on a joined file that was never
+1. **Two quick checks, before any product code**, because their answers
+   change the join. They show that the direction is right and that the
+   pieces work, nothing more: no long recordings and no stress tests. A
+   short joined recording plays and seeks in Chrome and in Safari (§17,
+   item 1). One live run at ElevenLabs on a short joined file that was never
    remuxed, sent as `source_url`, which also shows what `infer_speaker_names`
    returns and whether a delivery's `request_id` fetches a transcript (§17,
    item 2). If either fails, the join gains the remux step, and the hosted
@@ -976,20 +986,20 @@ listening test (§17, item 8), and the acceptance list (§16.1).
 
 ## 17. Open questions
 
-Sharing (§10.3) is the one product decision to make before the build. The
-rest are for the build to settle:
+No product decision is waiting: sharing is decided (§10.3). These are for
+the build to settle:
 
 1. **Seeking in joined audio.** A joined fragmented MP4 or WebM has no index,
    and browsers may not seek in it well. A first test passed: six seconds
    recorded in Chrome 158, joined, served with byte ranges and sought to
    three seconds played in both formats, also with the last two parts
    dropped. The WebM reported no length, so the player takes it from the
-   recording (§12). A file that short sits whole in the browser's buffer, so
-   the test says nothing about a long one. The spike that is left: a long
-   recording served by the real storage adapter, in Chrome and in Safari,
-   where the first action is a click near the end of the transcript. The
-   right words play, and the player shows a length. Until that fails, the
-   join stays a concatenation. If it fails, the join gains the step
+   recording (§12). What is left is one quick check: a short recording
+   served by the real storage adapter plays and seeks in Chrome and in
+   Safari. Long recordings are not tested before the build; a file that
+   short sits whole in the browser's buffer, so how seeking behaves in a
+   long one is learned in use. Until something fails, the join stays a
+   concatenation. If it fails, the join gains the step
    Tamloot's worker has: it appends iOS segments the same way, then remuxes
    the result with ffmpeg (a stream copy, no re-encoding) and checks its
    duration (`backend/services/src/segment_recordings/worker.py`). The same
@@ -1005,8 +1015,8 @@ rest are for the build to settle:
    One thing the documentation does not say: whether the `request_id` a
    delivery carries is the ID that fetches and deletes a transcript, which
    decides whether a delivery can rescue a lost answer (§6.2). The live run
-   checks it. One risk is open on Tamloot's side too: whether a run of deliveries too
-   large to accept makes ElevenLabs switch the webhook off.
+   checks it. One risk is open on Tamloot's side too: whether a run of
+   deliveries too large to accept makes ElevenLabs switch the webhook off.
 3. **Reaching outside providers on the hosted service.** The hosted `api`
    and worker functions have no route to the internet. Which function runs
    the `transcribe` job and the calls to Recall, and how it reaches the
