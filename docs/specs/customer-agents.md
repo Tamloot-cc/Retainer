@@ -248,7 +248,9 @@ The rules are the routine's ([routines.md](routines.md) §5.3):
   that was active when it started.
 - **The publish screen says what a stranger gets.** "Anyone who calls or
   writes from a number on one of these records can hear: …, and can
-  change: …". The lists come from the brief and the actions.
+  change: …". The lists include the brief's recent event dates and
+  summaries, the same-number conversation history, and the actions' reads,
+  available times, returned outputs and writes.
 - An extension tool's contract is pinned: its extension, its effect and
   whose account it uses. If one changes, the agent pauses until an admin
   publishes again. The same holds when a field or type the version names is

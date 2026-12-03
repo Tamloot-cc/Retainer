@@ -49,7 +49,10 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
 
   await page.getByRole('button', { name: 'Propose', exact: true }).click();
   await page.getByRole('link', { name: 'Open customer agent' }).click();
-  await expect(page.getByText('What someone using a matching number can access')).toBeVisible();
+  await expect(page.getByText('What a caller or sender can access')).toBeVisible();
+  await expect(
+    page.getByText(/dates and summaries of recent conversations with this agent/i),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Publish proposal' }).click();
   await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
   const [previews] = await retainer.owner<{ logged: number }[]>`

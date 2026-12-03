@@ -9,19 +9,29 @@ import { browserCustomerCall } from './audio.js';
 export function CustomerDisclosurePanel({ disclosure }: { disclosure: CustomerDisclosure }) {
   return (
     <section className="space-y-2 text-sm">
-      <p className="font-medium">What someone using a matching number can access</p>
+      <p className="font-medium">What a caller or sender can access</p>
       <dl className="grid gap-2 sm:grid-cols-2">
         {(
           [
             ['Matching phone fields', disclosure.match],
-            ['Can hear', disclosure.hear],
+            ['Can read or hear', disclosure.hear],
             ['Can change or call', disclosure.change],
             ['Account owners', disclosure.accounts],
           ] as const
         ).map(([label, entries]) => (
           <div key={label}>
             <dt className="font-medium">{label}</dt>
-            <dd className="text-muted-foreground">{entries.join(', ') || 'None'}</dd>
+            <dd className="text-muted-foreground">
+              {entries.length > 1 ? (
+                <ul className="list-disc ps-4">
+                  {[...new Set(entries)].map((entry) => (
+                    <li key={entry}>{entry}</li>
+                  ))}
+                </ul>
+              ) : (
+                (entries[0] ?? 'None')
+              )}
+            </dd>
           </div>
         ))}
       </dl>

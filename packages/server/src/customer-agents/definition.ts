@@ -293,19 +293,31 @@ function disclosure(schema: CompiledSchema, definition: CustomerAgentDefinition)
     const info = activeField(schema, id);
     return info ? `${info.object.state.labelSingular} · ${info.field.label}` : id;
   };
+  const history = [
+    ...(definition.records.match.length
+      ? [
+          definition.records.links.length
+            ? 'Dates and summaries of recent events on matching and linked records'
+            : 'Dates and summaries of recent events on matching records',
+        ]
+      : []),
+    'Dates and summaries of recent conversations with this agent from the same number',
+    'Up to 12 turns of a previous text conversation from the same number within 48 hours',
+  ];
   return {
     match: definition.records.match.map(fieldLabel),
     hear: [
       ...new Set([
         ...definition.records.brief.map(fieldLabel),
+        ...history,
         ...definition.actions.flatMap((action) =>
           action.kind === 'read' ? action.fields.map(fieldLabel) : [],
         ),
-        ...definition.actions.flatMap((action) =>
-          action.kind === 'tool'
-            ? action.outputs.map((output) => `${action.tool} · ${output}`)
-            : [],
-        ),
+        ...definition.actions.flatMap((action) => {
+          if (action.kind === 'tool')
+            return action.outputs.map((output) => `${action.tool} · ${output}`);
+          return action.kind === 'find_times' ? ['Available calendar times'] : [];
+        }),
       ]),
     ],
     change: definition.actions.flatMap((action) => {

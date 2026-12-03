@@ -166,6 +166,48 @@ it('prepares the fourth build kind, keeps it in a browser, and requires a person
   ).toBe(200);
 });
 
+it('discloses the record and same-number history included in published sessions', async () => {
+  const f = await fixture();
+  const number = '+12025550120';
+  const person = await f.addPerson('Alex', number);
+  const at = new Date().toISOString();
+  const seeded = await f.request('/v1/events', {
+    key: f.keys.admin,
+    body: {
+      type: 'conversation',
+      channel: 'zoom',
+      occurredAt: at,
+      summary: 'The meeting ended with a callback request.',
+      participants: [],
+      about: [person],
+    },
+  });
+  expect(seeded.status, JSON.stringify(seeded.body)).toBe(201);
+  const proposal = await f.propose(f.draft);
+  const { proposals } = await f.agents.read(f.admin, proposal.id);
+  expect(proposals[0]?.check.disclosure.hear).toEqual(
+    expect.arrayContaining([
+      'Dates and summaries of recent events on matching records',
+      'Dates and summaries of recent conversations with this agent from the same number',
+      'Up to 12 turns of a previous text conversation from the same number within 48 hours',
+    ]),
+  );
+  await f.agents.publish(f.admin, proposal.id, proposal.updatedAt);
+  const prior = await f.conversations.admitPublished(f.workspace.id, proposal.id, 'text', number);
+  const first = await f.conversations.claim(prior.id, prior.admission, text.secret);
+  const transcript = [{ role: 'customer' as const, text: 'May I schedule a callback?', at }];
+  await f.conversations.finish(prior.id, first.token, {
+    outcome: 'answered',
+    summary: 'The previous message asked for a callback.',
+    transcript,
+  });
+  const next = await f.conversations.admitPublished(f.workspace.id, proposal.id, 'text', number);
+  const second = await f.conversations.claim(next.id, next.admission, text.secret);
+  expect(second.session.instructions).toContain('The meeting ended with a callback request.');
+  expect(second.session.instructions).toContain('The previous message asked for a callback.');
+  expect(second.session.opening).toEqual({ history: transcript });
+});
+
 it('serializes claim and finish, and pins a conversation during publication', async () => {
   const f = await fixture();
   const { id, versionId } = await f.publish();
