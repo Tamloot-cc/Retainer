@@ -647,6 +647,12 @@ function Sidebar({
                 />
               ) : null}
               <NavLink
+                to="/customer-agents"
+                icon={workflowAnimation}
+                label="Customer agents"
+                onNavigate={navigate}
+              />
+              <NavLink
                 to="/extensions"
                 icon={packageAnimation}
                 label="Extensions"
@@ -1089,6 +1095,7 @@ function NavLink({
     | '/activity'
     | '/extensions'
     | '/routines'
+    | '/customer-agents'
     | '/chat'
     | '/dashboards'
     | '/settings';

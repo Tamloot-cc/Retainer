@@ -54,6 +54,9 @@ export const CHAT_BUILD_TOOLS = [
   'get_build_status',
   'list_dashboards',
   'get_dashboard',
+  'get_customer_agent_capabilities',
+  'get_customer_agent',
+  'check_customer_agent',
 ] as const;
 
 export async function pinnedTools(

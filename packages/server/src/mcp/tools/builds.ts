@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
+import { customerAgentDefinition } from '@retainer/shared';
 import { z } from 'zod';
 import {
   type BuildSurface,
@@ -8,6 +9,7 @@ import {
   prepareDashboardOrViewSchema,
 } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
+import type { CustomerAgents } from '../../customer-agents/service.js';
 import { listDashboards, readDashboard } from '../../dashboards/service.js';
 import type { Sql } from '../../db/client.js';
 import type { Routines } from '../../routines/service.js';
@@ -21,6 +23,7 @@ export function registerBuildTools(
   accounts: boolean,
   publicOrigin?: string,
   routines?: Routines,
+  customerAgents?: CustomerAgents,
 ) {
   server.registerTool(
     'list_dashboards',
@@ -43,11 +46,46 @@ export function registerBuildTools(
     ({ id }) => run(caller, 'read', () => readDashboard(sql, caller, id, true)),
   );
   if (!canBuild(caller, surface, accounts)) return;
-  const builds = new FeatureBuilds(sql, accounts, publicOrigin, routines);
+  const builds = new FeatureBuilds(sql, accounts, publicOrigin, routines, customerAgents);
+  if (customerAgents) {
+    server.registerTool(
+      'get_customer_agent_capabilities',
+      {
+        description:
+          'List stable object and field IDs and installed tools for a customer agent definition.',
+        inputSchema: z.strictObject({}),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      () => run(caller, 'read', () => customerAgents.capabilities(caller)),
+    );
+    server.registerTool(
+      'check_customer_agent',
+      {
+        description:
+          'Check the definition, actions, and workspace schema of a customer agent draft.',
+        inputSchema: z.strictObject({ draft: customerAgentDefinition }),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      ({ draft }) =>
+        run(caller, 'read', async () => {
+          const { problems, warnings, disclosure } = await customerAgents.check(caller, draft);
+          return { valid: problems.length === 0, problems, warnings, disclosure };
+        }),
+    );
+    server.registerTool(
+      'get_customer_agent',
+      {
+        description: 'Read a customer agent and its active version before preparing an edit.',
+        inputSchema: z.strictObject({ id: z.uuid() }),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      ({ id }) => run(caller, 'read', () => customerAgents.read(caller, id)),
+    );
+  }
   server.registerTool(
     'prepare_build',
     {
-      description: `Check and store a review draft for a dashboard, view${routines ? ', or routine' : ''}. First read the feature guide. For edits read the exact saved revision, and for refinements call get_build_status first. A person reviews and keeps the result in Retainer.`,
+      description: `Check and store a review draft for a dashboard, view, customer agent${routines ? ', or routine' : ''}. First read the feature guide. For edits read the exact saved revision, and for refinements call get_build_status first. A person reviews and keeps the result in Retainer.`,
       inputSchema: routines ? prepareBuildSchema : prepareDashboardOrViewSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },

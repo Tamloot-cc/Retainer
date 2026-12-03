@@ -200,7 +200,42 @@ const isFailedChange = (body: unknown) =>
 /** Correlates a successful keep with a draft rendered in this chat. */
 export type BuildContext = { chatId: string; draftKey: string };
 
-export type FeatureBuildKind = 'dashboard' | 'view' | 'routine';
+export type FeatureBuildKind = 'dashboard' | 'view' | 'routine' | 'customer_agent';
+export type CustomerDisclosure = {
+  match: string[];
+  hear: string[];
+  change: string[];
+  accounts: string[];
+};
+export type CustomerAgentItem = {
+  id: string;
+  name: string;
+  active_version_id: string | null;
+  pause_reason: string | null;
+};
+export type CustomerAgentList = {
+  agents: CustomerAgentItem[];
+  availability: { voice: boolean; text: boolean };
+};
+export type CustomerAgentDetail = {
+  agent: CustomerAgentItem;
+  versions: Array<{ id: string; definition: import('@retainer/shared').CustomerAgentDefinition }>;
+  proposals: Array<{
+    id: string;
+    definition: import('@retainer/shared').CustomerAgentDefinition;
+    check: {
+      problems: FeatureBuildProblem[];
+      warnings: FeatureBuildProblem[];
+      disclosure: CustomerDisclosure;
+    };
+  }>;
+};
+export type CustomerTestAdmission = { id: string; admission: string; origin: string };
+export type CustomerPreviewReply = {
+  status: 'reply_ready' | 'failed' | 'uncertain';
+  text?: string;
+  actions: Array<{ name: string; result: import('@retainer/shared').CustomerActionResult }>;
+};
 export type FeatureBuildAction = 'pin' | 'save_view' | 'update' | 'save_as_new' | 'propose';
 export type FeatureBuildReceipt = {
   draftId: string;
@@ -229,6 +264,11 @@ export type PrepareBuildInput = { revisesDraftId?: string } & (
       | { definition: ViewBuildDefinition; target?: FeatureBuildEdit }
       | { definition: ViewBuildChanges; target: FeatureBuildEdit }
     ))
+  | {
+      feature: 'customer_agent';
+      definition: import('@retainer/shared').CustomerAgentDefinition;
+      target?: { id: string; expectedVersionId: string | null };
+    }
   | {
       feature: 'routine';
       definition: {
@@ -313,6 +353,8 @@ export type FeatureBuildReview = {
   problems?: FeatureBuildProblem[];
   warnings?: FeatureBuildProblem[];
   program?: string;
+  customerAgent?: import('@retainer/shared').CustomerAgentDefinition;
+  disclosure?: CustomerDisclosure;
   routine?: {
     sourceId: string;
     name: string;
@@ -632,6 +674,47 @@ export class RetainerClient {
   }
   view(id: string, signal?: AbortSignal) {
     return this.get<SavedView>(`/v1/views/${encodeURIComponent(id)}`, {}, signal);
+  }
+  customerAgents(signal?: AbortSignal) {
+    return this.get<CustomerAgentList>('/v1/customer-agents', {}, signal);
+  }
+  customerAgent(id: string, signal?: AbortSignal) {
+    return this.get<CustomerAgentDetail>(
+      `/v1/customer-agents/${encodeURIComponent(id)}`,
+      {},
+      signal,
+    );
+  }
+  publishCustomerAgent(id: string, proposalId: string) {
+    return this.post<{ versionId: string }>(
+      `/v1/customer-agents/${encodeURIComponent(id)}/publish`,
+      { proposalId },
+    );
+  }
+  pauseCustomerAgent(id: string, paused: boolean) {
+    return this.post<{ paused: boolean }>(`/v1/customer-agents/${encodeURIComponent(id)}/pause`, {
+      paused,
+    });
+  }
+  testCustomerCall(id: string, input: { number?: string; proposalId?: string }) {
+    return this.post<CustomerTestAdmission>(`/v1/customer-agents/${encodeURIComponent(id)}/test`, {
+      channel: 'voice',
+      ...input,
+    });
+  }
+  testCustomerReply(
+    id: string,
+    input: {
+      number?: string;
+      proposalId?: string;
+      text: string;
+      history: import('@retainer/shared').CustomerTranscript;
+    },
+  ) {
+    return this.post<CustomerPreviewReply>(`/v1/customer-agents/${encodeURIComponent(id)}/test`, {
+      channel: 'text',
+      ...input,
+    });
   }
   prepareBuild(input: PrepareBuildInput) {
     return this.post<PrepareBuildResult>('/v1/builds', input);

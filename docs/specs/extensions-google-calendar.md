@@ -542,3 +542,11 @@ meeting guests.
 - [Events: insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
 - [Create events, including Meet](https://developers.google.com/workspace/calendar/api/guides/create-events)
 - [OAuth 2.0 for web server apps](https://developers.google.com/identity/protocols/oauth2/web-server)
+
+### Customer agent account owner
+
+A customer agent's Calendar action pins a consenting member and their
+connected Calendar account, as a routine does. The member proposes the
+grant with their own account. An admin can publish that proposal. The
+server checks the account and connection again before an action runs and
+pauses the active version if the account is unavailable.

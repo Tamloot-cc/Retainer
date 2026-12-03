@@ -314,3 +314,14 @@ new cards and their keep actions come from prepared drafts.
   the link and inline card. Refine a kept dashboard in both surfaces and
   check that the edit points at the existing instance. Run the existing
   routine Docker tests before pushing runtime changes.
+
+## Customer agents
+
+The fourth feature is `customer_agent`. Read `get_guide("customer_agents")`
+and `get_customer_agent_capabilities` for the stable schema IDs and
+installed tools. Check the definition with `check_customer_agent`, then
+pass the complete definition to `prepare_build`. For an edit, use
+`get_customer_agent` to read the ID and active version ID for
+`target: { id, expectedVersionId }`. The review offers voice and typed
+previews. Keeping it proposes a version. An admin publishes it on the
+Customer agents page.

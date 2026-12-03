@@ -256,7 +256,11 @@ export class Transcription implements RecordingTranscriber {
             attemptId: attempt,
             target: speechTarget(audio.url),
           },
-          { audioUrl: audio.url, mediaType: row.media_type },
+          {
+            audioUrl: audio.url,
+            mediaType: row.media_type,
+            ...(row.source === 'call' && { channels: 2 }),
+          },
         ),
       );
     } catch {

@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { type BuildSurface, canBuild } from '../builds/service.js';
 import type { Caller } from '../caller.js';
+import { CustomerAgents } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import { ExtensionCatalog } from '../extensions/catalog.js';
 import { Extensions } from '../extensions/service.js';
@@ -59,11 +60,8 @@ export function createMcpServer(
     },
   );
 
-  registerExtensionTools(
-    server,
-    new Extensions(sql, catalog, undefined, options.extensionActivation),
-    caller,
-  );
+  const extensions = new Extensions(sql, catalog, undefined, options.extensionActivation);
+  registerExtensionTools(server, extensions, caller);
   registerFileTools(server, new Files(sql, options.fileStorage, options.fileQuota), caller);
   registerSetupTools(server, sql, caller, options.publicOrigin);
   registerReadTools(server, sql, caller);
@@ -79,6 +77,10 @@ export function createMcpServer(
       !!options.accounts,
       options.publicOrigin,
       routines,
+      new CustomerAgents(sql, {
+        accounts: !!options.accounts,
+        catalog: extensions.catalog.runtime,
+      }),
     );
   registerChangeTools(server, sql, caller, catalog);
   registerWriteTools(server, sql, caller);

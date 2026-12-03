@@ -15,6 +15,7 @@ COPY packages/sdk/package.json ./packages/sdk/
 COPY packages/mcp/package.json ./packages/mcp/
 COPY packages/runner/package.json ./packages/runner/
 COPY packages/agent/package.json ./packages/agent/
+COPY packages/voice/package.json ./packages/voice/
 COPY packages/server/package.json ./packages/server/
 COPY packages/web/package.json ./packages/web/
 RUN pnpm install --frozen-lockfile

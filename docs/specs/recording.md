@@ -632,6 +632,16 @@ the answer in `provider_speaker_names`. Nothing reads it: it does not fill
 is kept so its accuracy can be judged later against the names people and
 agents set, before deciding whether to use it.
 
+### 8.3 Customer calls
+
+A published customer voice conversation can upload a `call` recording
+through its runtime credential. The recording belongs to the agent and
+admins can see it before the event exists. Channel 0 holds the caller and
+channel 1 holds the agent. The speech job requests multichannel transcription
+and keeps those speaker identities. The conversation supplies the event's
+identity, summary and details. After the event exists, its normal access
+rules also control playback and transcript reads.
+
 ## 9. API
 
 All under `/v1`, with the caller's own access.

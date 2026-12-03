@@ -1,0 +1,253 @@
+import type { CustomerDisclosure, CustomerPreviewReply } from '@retainer/sdk';
+import type { CustomerAgentDefinition, CustomerTranscript } from '@retainer/shared';
+import { useMutation } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
+import { api } from '../../api/client.js';
+import { Button, Muted, Notice, Radio } from '../../ui/index.js';
+import { browserCustomerCall } from './audio.js';
+
+export function CustomerDisclosurePanel({ disclosure }: { disclosure: CustomerDisclosure }) {
+  return (
+    <section className="space-y-2 text-sm">
+      <p className="font-medium">What someone using a matching number can access</p>
+      <dl className="grid gap-2 sm:grid-cols-2">
+        {(
+          [
+            ['Matching phone fields', disclosure.match],
+            ['Can hear', disclosure.hear],
+            ['Can change or call', disclosure.change],
+            ['Account owners', disclosure.accounts],
+          ] as const
+        ).map(([label, entries]) => (
+          <div key={label}>
+            <dt className="font-medium">{label}</dt>
+            <dd className="text-muted-foreground">{entries.join(', ') || 'None'}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+export function CustomerPreview({
+  id,
+  definition,
+  proposalId,
+}: {
+  id: string;
+  definition: CustomerAgentDefinition;
+  proposalId?: string;
+}) {
+  const heading = useId();
+  const phoneId = useId();
+  const messageId = useId();
+  const [identify, setIdentify] = useState(false);
+  const [number, setNumber] = useState('');
+  const [text, setText] = useState('');
+  const [history, setHistory] = useState<Array<CustomerTranscript[number] & { key: string }>>([]);
+  const [trace, setTrace] = useState<
+    Array<CustomerPreviewReply['actions'][number] & { key: string }>
+  >([]);
+  const [mode, setMode] = useState<'voice' | 'text' | null>(null);
+  const [connected, setConnected] = useState<string | null>(null);
+  const [callOpen, setCallOpen] = useState(false);
+  const endCall = useRef<(() => void) | undefined>(undefined);
+  const mounted = useRef(false);
+  const inputs = { number: identify ? number : undefined, proposalId };
+  const identityReady = !identify || /^\+[1-9]\d{7,14}$/.test(number);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      endCall.current?.();
+    };
+  }, []);
+  const call = useMutation({
+    mutationFn: () =>
+      browserCustomerCall(
+        () => api.testCustomerCall(id, inputs),
+        (message) => {
+          if (!mounted.current) return;
+          setConnected(message);
+          if (message !== 'Call connected') setCallOpen(false);
+        },
+      ),
+    onSuccess: (close) => {
+      if (!mounted.current) {
+        close();
+        return;
+      }
+      endCall.current = close;
+      setCallOpen(true);
+    },
+  });
+  const reply = useMutation({
+    mutationFn: async (message: string) => {
+      const answer = await api.testCustomerReply(id, {
+        ...inputs,
+        text: message,
+        history: history.slice(-24).map(({ key: _key, ...turn }) => turn),
+      });
+      if (answer.status !== 'reply_ready' || !answer.text)
+        throw new Error('The agent could not complete the reply.');
+      return { answer, text: answer.text, message };
+    },
+    onSuccess: ({ answer, text, message }) => {
+      const at = new Date().toISOString();
+      setHistory((previous) => [
+        ...previous,
+        { key: crypto.randomUUID(), role: 'customer', text: message, at },
+        { key: crypto.randomUUID(), role: 'agent', text, at },
+      ]);
+      setTrace((previous) => [
+        ...previous,
+        ...answer.actions.map((action) => ({ ...action, key: crypto.randomUUID() })),
+      ]);
+      setText('');
+    },
+  });
+  const choose = (value: boolean) => {
+    setIdentify(value);
+    setHistory([]);
+    setTrace([]);
+  };
+  const error = mode === 'voice' ? call.error : reply.error;
+
+  return (
+    <section aria-labelledby={heading} className="space-y-3 border-t border-border pt-3">
+      <h3 id={heading} className="font-medium">
+        Try {definition.name}
+      </h3>
+      <Muted small>
+        Record reads use your access. Writes and extension tools return examples. Preview audio goes
+        to the voice model and is excluded from recordings.
+      </Muted>
+      <fieldset
+        disabled={callOpen || call.isPending || reply.isPending}
+        className="flex flex-wrap gap-3 text-sm"
+      >
+        <legend className="font-medium">Test customer</legend>
+        <Radio
+          name={phoneId}
+          checked={!identify}
+          onChange={() => choose(false)}
+          label="Unknown number"
+        />
+        <Radio
+          name={phoneId}
+          checked={identify}
+          onChange={() => choose(true)}
+          label="Number on a record"
+        />
+        {identify && (
+          <label htmlFor={phoneId} className="flex flex-wrap items-center gap-2">
+            International phone number
+            <input
+              id={phoneId}
+              name="number"
+              className="rounded border border-border bg-background px-2 py-1"
+              type="tel"
+              value={number}
+              onChange={(event) => {
+                setNumber(event.target.value);
+                setHistory([]);
+                setTrace([]);
+              }}
+            />
+          </label>
+        )}
+      </fieldset>
+      <div className="flex flex-wrap gap-2">
+        <Button size="small" type="button" variant="outline" onClick={() => setMode('voice')}>
+          Talk to it
+        </Button>
+        <Button size="small" type="button" variant="outline" onClick={() => setMode('text')}>
+          Chat with it
+        </Button>
+      </div>
+      {mode === 'voice' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="small"
+            type="button"
+            disabled={!identityReady || call.isPending}
+            onClick={() => {
+              if (callOpen) {
+                endCall.current?.();
+                setCallOpen(false);
+                setConnected(null);
+              } else {
+                setConnected(null);
+                call.mutate();
+              }
+            }}
+          >
+            {callOpen ? 'End test call' : call.isPending ? 'Connecting…' : 'Start test call'}
+          </Button>
+          <span role="status" className="text-sm">
+            {connected}
+          </span>
+        </div>
+      )}
+      {mode === 'text' && (
+        <div className="space-y-2">
+          <ol aria-live="polite" className="space-y-2 text-sm">
+            {history.map((turn) => (
+              <li key={turn.key} className="whitespace-pre-wrap rounded bg-muted/50 p-2">
+                <strong>{turn.role === 'agent' ? definition.name : 'You'}</strong> {turn.text}
+              </li>
+            ))}
+          </ol>
+          {trace.length > 0 && (
+            <details className="text-sm">
+              <summary>Actions ({trace.length})</summary>
+              <ul className="space-y-2 pt-2">
+                {trace.map(({ name, result, key }) => (
+                  <li key={key}>
+                    {name} · {result.example ? 'Example · ' : ''}
+                    {result.outcome.replaceAll('_', ' ')}
+                    {result.reason && <div>{result.reason}</div>}
+                    {result.output && (
+                      <pre className="whitespace-pre-wrap break-all">
+                        {JSON.stringify(result.output, null, 2)}
+                      </pre>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <form
+            className="space-y-2"
+            aria-labelledby={heading}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (text.trim() && identityReady && !reply.isPending) reply.mutate(text.trim());
+            }}
+          >
+            <label htmlFor={messageId} className="block text-sm font-medium">
+              Message
+            </label>
+            <textarea
+              id={messageId}
+              name="message"
+              required
+              maxLength={8000}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              className="block min-h-16 w-full rounded border border-border bg-background p-2 text-sm"
+            />
+            <Button
+              size="small"
+              type="submit"
+              disabled={!identityReady || reply.isPending || !text.trim()}
+            >
+              {reply.isPending ? 'Awaiting reply…' : 'Send'}
+            </Button>
+          </form>
+        </div>
+      )}
+      {error && <Notice error>{error.message}</Notice>}
+    </section>
+  );
+}

@@ -1,4 +1,4 @@
-# Building in the chat: dashboards, views and Routines
+# Building in the chat: dashboards, views, routines and customer agents
 
 [Building with agents](feature-builds.md) defines the prepared-build flow
 for new Retainer web chats and MCP. The earlier chat flow below applies to
@@ -80,7 +80,14 @@ routine model cap (`routines.md` §6.3). So the agent runs it once, while
 drafting, and the card shows that stored result. Opening the card never
 starts a dry run.
 
-## 4. Rules for all three
+**Customer agents.** Read `get_guide("customer_agents")` and use
+`check_customer_agent` on the draft. `prepare_build` shows a card with
+**Talk to it**, **Chat with it** and **Propose**. The saved proposal waits
+for admin publication. The Customer agents page starts a new chat from
+**New customer agent** and opens an existing agent with **Edit with the
+agent**. See [the customer agent spec](customer-agents.md#43-building-one-in-the-chat).
+
+## 4. Shared rules
 
 1. **The person keeps; the agent drafts.** In the chat, keeping is a
    button. No chat tool saves, pins or proposes.

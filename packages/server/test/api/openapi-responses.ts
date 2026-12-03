@@ -178,6 +178,25 @@ const eventDetails = response<EventDetails>()(
         previousEventId: id.nullable(),
       })
       .optional(),
+    conversation: z
+      .object({
+        id,
+        agent: id,
+        version: id,
+        line: id.nullable(),
+        channel: z.enum(['voice', 'text']),
+        direction: z.enum(['inbound', 'outbound']),
+        durationMs: z.number(),
+        messages: z.number(),
+        outcome: z.enum(['answered', 'abandoned', 'missed', 'failed']),
+        actions: z.array(
+          z.object({
+            name: text,
+            outcome: z.enum(['done', 'refused', 'pending_review', 'unknown']),
+          }),
+        ),
+      })
+      .optional(),
     recording: z
       .object({
         id,
@@ -213,7 +232,7 @@ const recording = response<RecordingView>()(
         'owner_left',
       ])
       .nullable(),
-    source: z.enum(RECORDING_SOURCES),
+    source: z.enum([...RECORDING_SOURCES, 'call']),
     intake: z.enum(['parts', 'recall']),
     transcript: z.enum(['pending', 'ready', 'failed', 'off']),
     startedAt: timestamp,
@@ -974,7 +993,7 @@ const responses = {
             id,
             owner: recordingOwner,
             mine: z.boolean(),
-            source: z.enum(RECORDING_SOURCES),
+            source: z.enum([...RECORDING_SOURCES, 'call']),
             startedAt: timestamp,
           }),
         )

@@ -419,6 +419,21 @@ export type Participant = MatchedParticipant | UnmatchedParticipant;
 export type Participants = { matched: MatchedParticipant[]; unmatched: UnmatchedParticipant[] };
 /** An event record's built-in columns and links (1.3), beside its fields. */
 export type EventDetails = {
+  conversation?: {
+    id: string;
+    agent: string;
+    version: string;
+    line: string | null;
+    channel: 'voice' | 'text';
+    direction: 'inbound' | 'outbound';
+    durationMs: number;
+    messages: number;
+    outcome: import('./customer-agents.js').CustomerFinish['outcome'];
+    actions: Array<{
+      name: string;
+      outcome: import('./customer-agents.js').CustomerActionResult['outcome'];
+    }>;
+  };
   /**
    * The event has full text beyond its summary (an email's body, a
    * transcript): read it with `GET /v1/events/:id/content` or get_event_content.

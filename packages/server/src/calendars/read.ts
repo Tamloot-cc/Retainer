@@ -8,8 +8,10 @@ import {
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { withRead } from '../records/service.js';
+import type { CompiledSchema } from '../schema/compiled.js';
 import { entryColumns } from './attachments.js';
 
 type CalendarRow = {
@@ -44,6 +46,17 @@ export async function queryCalendar(
   caller: Caller,
   input: CalendarQuery,
 ): Promise<CalendarResult> {
+  return withRead(sql, caller, (tx, schema) =>
+    queryCalendarInTransaction(tx, schema, caller, input),
+  );
+}
+
+export async function queryCalendarInTransaction(
+  tx: Tx,
+  schema: CompiledSchema,
+  caller: Caller,
+  input: CalendarQuery,
+): Promise<CalendarResult> {
   const from = new Date(input.from);
   const to = new Date(input.to);
   if (to <= from || +to - +from > 62 * 86400_000) {
@@ -59,9 +72,8 @@ export async function queryCalendar(
       ? caller.actor.id
       : undefined);
   if (members.length === 0 && ids.length === 0 && self) members.push(self);
-  return withRead(sql, caller, async (tx, schema) => {
-    const workspace = caller.workspaceId;
-    const rows = await tx<CalendarRow[]>`
+  const workspace = caller.workspaceId;
+  const rows = await tx<CalendarRow[]>`
       select c.*, c.state<>'disconnected' and i.state='active' and conn.state is distinct from 'disconnected' as available,
         coalesce(conn.state in ('setup_failed','needs_reconnect') or conn.health='needs_reconnect',false) as needs_reconnect, case
         when c.state<>'active' or i.state<>'active' or
@@ -81,50 +93,47 @@ export async function queryCalendar(
         )))
       )
       order by c.name,c.id`;
-    const coverage = (
-      kind: 'member' | 'calendar',
-      id: string,
-      matches: CalendarRow[],
-    ): CalendarAvailability => {
-      if (!matches.length) return { kind, id, coverage: 'unknown', reason: 'missing' };
-      if (matches.some((row) => row.freshness === 'not_ready'))
-        return { kind, id, coverage: 'unknown', reason: 'not_ready' };
-      if (matches.some((row) => row.freshness === 'stale'))
-        return { kind, id, coverage: 'unknown', reason: 'stale' };
-      if (
-        matches.some(
-          (row) =>
-            row.sync_interval !== null &&
-            (!row.covered_from ||
-              !row.covered_to ||
-              from < row.covered_from ||
-              to > row.covered_to),
-        )
-      ) {
-        return { kind, id, coverage: 'unknown', reason: 'outside_window' };
-      }
-      return { kind, id, coverage: 'complete' };
-    };
-    const availability = [
-      ...members.map((id) =>
-        coverage(
-          'member',
-          id,
-          rows.filter((row) => row.owner_id === id),
-        ),
+  const coverage = (
+    kind: 'member' | 'calendar',
+    id: string,
+    matches: CalendarRow[],
+  ): CalendarAvailability => {
+    if (!matches.length) return { kind, id, coverage: 'unknown', reason: 'missing' };
+    if (matches.some((row) => row.freshness === 'not_ready'))
+      return { kind, id, coverage: 'unknown', reason: 'not_ready' };
+    if (matches.some((row) => row.freshness === 'stale'))
+      return { kind, id, coverage: 'unknown', reason: 'stale' };
+    if (
+      matches.some(
+        (row) =>
+          row.sync_interval !== null &&
+          (!row.covered_from || !row.covered_to || from < row.covered_from || to > row.covered_to),
+      )
+    ) {
+      return { kind, id, coverage: 'unknown', reason: 'outside_window' };
+    }
+    return { kind, id, coverage: 'complete' };
+  };
+  const availability = [
+    ...members.map((id) =>
+      coverage(
+        'member',
+        id,
+        rows.filter((row) => row.owner_id === id),
       ),
-      ...ids.map((id) =>
-        coverage(
-          'calendar',
-          id,
-          rows.filter((row) => row.id === id),
-        ),
+    ),
+    ...ids.map((id) =>
+      coverage(
+        'calendar',
+        id,
+        rows.filter((row) => row.id === id),
       ),
-    ];
-    const liveIds = rows.filter((row) => row.available).map((row) => row.id);
-    const intervals = await tx<
-      { calendar_id: string; starts_at: Date; ends_at: Date; record_id: string | null }[]
-    >`
+    ),
+  ];
+  const liveIds = rows.filter((row) => row.available).map((row) => row.id);
+  const intervals = await tx<
+    { calendar_id: string; starts_at: Date; ends_at: Date; record_id: string | null }[]
+  >`
       select b.calendar_id,b.starts_at,b.ends_at,null::uuid as record_id from calendar_busy b
         where b.calendar_id=any(${liveIds}::uuid[]) and b.starts_at<${to} and b.ends_at>${from}
           and not exists (
@@ -140,23 +149,23 @@ export async function queryCalendar(
         where l.calendar_id=any(${liveIds}::uuid[]) and e.starts_at<${to} and e.ends_at>${from}
           and e.ends_at>e.starts_at and e.status<>'cancelled' and e.show_as='busy'
           and l.response is distinct from 'declined'`;
-    const typeId = schema.objectsByUniversalId.get(CALENDAR_ENTRY_TYPE_ID)?.id;
-    const entries =
-      input.busyOnly || !typeId
-        ? []
-        : await tx<
-            {
-              calendar_id: string;
-              id: string;
-              title: string;
-              starts_at: Date;
-              ends_at: Date;
-              all_day: boolean;
-              time_zone: string | null;
-              status: string;
-              response: CalendarResponse | null;
-            }[]
-          >`
+  const typeId = schema.objectsByUniversalId.get(CALENDAR_ENTRY_TYPE_ID)?.id;
+  const entries =
+    input.busyOnly || !typeId
+      ? []
+      : await tx<
+          {
+            calendar_id: string;
+            id: string;
+            title: string;
+            starts_at: Date;
+            ends_at: Date;
+            all_day: boolean;
+            time_zone: string | null;
+            status: string;
+            response: CalendarResponse | null;
+          }[]
+        >`
       select l.calendar_id,r.id,${entryColumns(tx)},e.starts_at,e.ends_at,e.status,l.response
       from calendar_entry_calendars l
       join calendar_entries e on e.record_id=l.record_id
@@ -164,54 +173,53 @@ export async function queryCalendar(
       where l.calendar_id=any(${liveIds}::uuid[]) and e.starts_at<${to} and
         (e.ends_at>${from} or e.starts_at=e.ends_at and e.starts_at=${from}) and e.status<>'cancelled'
       order by e.starts_at,r.id`;
-    const intervalOf = (interval: (typeof intervals)[number]) => ({
-      start: new Date(Math.max(+interval.starts_at, +from)).toISOString(),
-      end: new Date(Math.min(+interval.ends_at, +to)).toISOString(),
-    });
-    const readable = new Set(entries.map((entry) => entry.id));
-    return {
-      availability,
-      calendars: rows.map((row) => ({
-        id: row.id,
-        kind: row.kind,
-        ...(row.owner_id ? { owner: row.owner_id } : {}),
-        name: row.name,
-        connected: row.available,
-        ...(row.needs_reconnect ? { needsReconnect: true } : {}),
-        timeZone: row.time_zone,
-        freshness: row.freshness,
-        syncedAt: row.synced_at?.toISOString() ?? null,
-        coveredFrom: row.covered_from?.toISOString() ?? null,
-        coveredTo: row.covered_to?.toISOString() ?? null,
-        busy: mergeCalendarBusy(
-          intervals.filter((interval) => interval.calendar_id === row.id).map(intervalOf),
-        ),
-        ...(!input.busyOnly && {
-          busyBlocks: mergeCalendarBusy(
-            intervals
-              .filter(
-                (interval) =>
-                  interval.calendar_id === row.id &&
-                  (!interval.record_id || !readable.has(interval.record_id)),
-              )
-              .map(intervalOf),
-          ),
-        }),
-        ...(!input.busyOnly && {
-          entries: entries
-            .filter((entry) => entry.calendar_id === row.id)
-            .map((entry) => ({
-              id: entry.id,
-              title: entry.title,
-              startsAt: entry.starts_at.toISOString(),
-              endsAt: entry.ends_at.toISOString(),
-              allDay: entry.all_day,
-              timeZone: entry.time_zone,
-              status: entry.status,
-              ...(entry.response ? { response: entry.response } : {}),
-            })),
-        }),
-      })),
-    };
+  const intervalOf = (interval: (typeof intervals)[number]) => ({
+    start: new Date(Math.max(+interval.starts_at, +from)).toISOString(),
+    end: new Date(Math.min(+interval.ends_at, +to)).toISOString(),
   });
+  const readable = new Set(entries.map((entry) => entry.id));
+  return {
+    availability,
+    calendars: rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      ...(row.owner_id ? { owner: row.owner_id } : {}),
+      name: row.name,
+      connected: row.available,
+      ...(row.needs_reconnect ? { needsReconnect: true } : {}),
+      timeZone: row.time_zone,
+      freshness: row.freshness,
+      syncedAt: row.synced_at?.toISOString() ?? null,
+      coveredFrom: row.covered_from?.toISOString() ?? null,
+      coveredTo: row.covered_to?.toISOString() ?? null,
+      busy: mergeCalendarBusy(
+        intervals.filter((interval) => interval.calendar_id === row.id).map(intervalOf),
+      ),
+      ...(!input.busyOnly && {
+        busyBlocks: mergeCalendarBusy(
+          intervals
+            .filter(
+              (interval) =>
+                interval.calendar_id === row.id &&
+                (!interval.record_id || !readable.has(interval.record_id)),
+            )
+            .map(intervalOf),
+        ),
+      }),
+      ...(!input.busyOnly && {
+        entries: entries
+          .filter((entry) => entry.calendar_id === row.id)
+          .map((entry) => ({
+            id: entry.id,
+            title: entry.title,
+            startsAt: entry.starts_at.toISOString(),
+            endsAt: entry.ends_at.toISOString(),
+            allDay: entry.all_day,
+            timeZone: entry.time_zone,
+            status: entry.status,
+            ...(entry.response ? { response: entry.response } : {}),
+          })),
+      }),
+    })),
+  };
 }

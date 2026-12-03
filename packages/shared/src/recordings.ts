@@ -36,7 +36,7 @@ export const UPLOAD_MEDIA_TYPES = [
 ] as const;
 
 export const RECORDING_SOURCES = ['web', 'upload', 'desktop', 'extension', 'ios'] as const;
-export type RecordingSource = (typeof RECORDING_SOURCES)[number];
+export type RecordingSource = (typeof RECORDING_SOURCES)[number] | 'call';
 export type RecordingStatus = 'open' | 'sealed' | 'joined' | 'failed' | 'done' | 'discarded';
 
 /**

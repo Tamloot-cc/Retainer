@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { type Actor, sameActor } from '@retainer/shared';
+import { type Actor, customerAgentDefinition, sameActor } from '@retainer/shared';
 import { z } from 'zod';
 import { agentAccessOf } from '../agent-runtime/access.js';
 import { turnCancelled } from '../agent-runtime/turns.js';
 import type { Caller } from '../caller.js';
+import { requireDefinition } from '../customer-agents/definition.js';
+import { type CustomerAgents, requireCustomerWrite } from '../customer-agents/service.js';
 import {
   checkDashboard,
   checkDashboardForBuild,
@@ -64,14 +66,23 @@ const routineBuild = z.strictObject({
   ...draftLink,
 });
 
+const customerAgentBuild = z.strictObject({
+  feature: z.literal('customer_agent'),
+  definition: customerAgentDefinition,
+  target: routineTarget.optional(),
+  ...draftLink,
+});
+
 export const prepareDashboardOrViewSchema = z.discriminatedUnion('feature', [
   dashboardBuild,
   viewBuild,
+  customerAgentBuild,
 ]);
 export const prepareBuildSchema = z.discriminatedUnion('feature', [
   dashboardBuild,
   viewBuild,
   routineBuild,
+  customerAgentBuild,
 ]);
 
 type Prepare = z.infer<typeof prepareBuildSchema>;
@@ -79,7 +90,8 @@ type Target = z.infer<typeof revision> | z.infer<typeof routineTarget>;
 type Definition =
   | z.infer<typeof dashboardDefinition>
   | StoredViewBuild
-  | z.infer<typeof routineDefinition>;
+  | z.infer<typeof routineDefinition>
+  | z.infer<typeof customerAgentDefinition>;
 type Feature = Prepare['feature'];
 
 export const buildAction = z.enum(['pin', 'save_view', 'update', 'save_as_new', 'propose']);
@@ -264,7 +276,14 @@ export class FeatureBuilds {
     private accounts: boolean,
     private publicOrigin?: string,
     private routines?: Routines,
+    private customerAgents?: CustomerAgents,
   ) {}
+
+  private customerService() {
+    if (!this.customerAgents)
+      throw new AppError(503, 'customer_agents_unavailable', 'Customer agents are unavailable');
+    return this.customerAgents;
+  }
 
   private routineService() {
     if (!this.routines) throw new AppError(503, 'routines_unavailable', 'Routines are unavailable');
@@ -278,6 +297,7 @@ export class FeatureBuilds {
     id: string,
     delegated: boolean,
   ): Promise<TargetDetails> {
+    if (feature === 'customer_agent') return this.customerService().target(tx, id);
     if (feature === 'routine') return this.routineService().buildTarget(tx, id);
     if (feature === 'dashboard') {
       const dashboard = await readDashboardInTransaction(tx, caller, id, delegated);
@@ -387,6 +407,13 @@ export class FeatureBuilds {
             program: storedDashboardProgram(tx, input.definition.program, schema),
           };
           summary = dashboard ? { queries: dashboard.queries, warnings: dashboard.problems } : {};
+        } else if (input.feature === 'customer_agent') {
+          requireCustomerWrite(caller);
+          definition = input.definition;
+          const checked = requireDefinition(
+            await this.customerService().checkInTransaction(tx, caller, definition),
+          );
+          summary = { warnings: checked.warnings, disclosure: checked.disclosure };
         } else if (input.feature === 'routine') {
           definition = input.definition;
           const checked = await this.routinePreview(
@@ -531,7 +558,7 @@ export class FeatureBuilds {
           (saved.createdBy && sameActor(saved.createdBy, caller.actor)));
       const actions: Action[] = [];
       if (canWrite(caller) && !draft.expired) {
-        if (draft.feature === 'routine') {
+        if (draft.feature === 'routine' || draft.feature === 'customer_agent') {
           if (!target?.stale) actions.push('propose');
         } else if (target) {
           if (!target.stale && editable) actions.push('update');
@@ -543,6 +570,21 @@ export class FeatureBuilds {
         status: draft.expired ? ('expired' as const) : ('pending' as const),
         target,
       };
+      if ('voice' in draft.definition) {
+        const checked = await this.customerService().checkInTransaction(
+          tx,
+          caller,
+          draft.definition,
+        );
+        return {
+          ...previewBase,
+          customerAgent: draft.definition,
+          disclosure: checked.disclosure,
+          warnings: checked.warnings,
+          problems: checked.problems,
+          actions: checked.problems.length ? [] : actions,
+        };
+      }
       if ('sourceId' in draft.definition) {
         if (!this.routines)
           return {
@@ -618,6 +660,18 @@ export class FeatureBuilds {
     return result;
   }
 
+  customerPreview(caller: Caller, id: string, browser: boolean) {
+    const scope = reviewScope(caller, this.accounts, browser);
+    requireCustomerWrite(caller);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      if (this.accounts) await lockPerson(tx, caller);
+      const draft = await visibleDraft(tx, id, scope, caller);
+      if (draft.expired || draft.receipt || !draft.definition || !('voice' in draft.definition))
+        throw notFound('customer agent draft');
+      return draft.definition;
+    });
+  }
+
   keep(caller: Caller, id: string, action: Action, browser: boolean) {
     const scope = reviewScope(caller, this.accounts, browser);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
@@ -643,7 +697,7 @@ export class FeatureBuilds {
           ? draft.target
           : null;
       const allowed =
-        draft.feature === 'routine'
+        draft.feature === 'routine' || draft.feature === 'customer_agent'
           ? action === 'propose'
           : draft.target
             ? action === 'save_as_new' || !!target
@@ -653,7 +707,14 @@ export class FeatureBuilds {
       const schema = await getSchema(tx, caller.workspaceId);
       let saved: { id: string; updatedAt: string };
       const build = draft.chat_id ? { chatId: draft.chat_id, draftKey: `${id}:0:0` } : undefined;
-      if ('sourceId' in draft.definition) {
+      if ('voice' in draft.definition) {
+        saved = await this.customerService().propose(
+          tx,
+          caller,
+          draft.definition,
+          draft.target && 'expectedVersionId' in draft.target ? draft.target : undefined,
+        );
+      } else if ('sourceId' in draft.definition) {
         const { previewId: _previewId, ...input } = draft.definition;
         const routineTarget =
           draft.target && 'expectedVersionId' in draft.target ? draft.target : null;

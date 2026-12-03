@@ -24,6 +24,7 @@ import {
   index,
   integer,
   jsonb,
+  type PgTableExtraConfigValue,
   pgPolicy,
   pgTable,
   primaryKey,
@@ -3070,15 +3071,16 @@ export const aiUsage = pgTable(
     providerRequestId: text('provider_request_id'),
     /** The stream ended before its final event, so the output count is too low. */
     partial: boolean('partial').notNull(),
+    customerConversationId: uuid('customer_conversation_id'),
     createdAt: createdAt(),
   },
   (t) => [
     index('ai_usage_installation_idx').on(t.workspaceId, t.installationId, t.createdAt),
     index('ai_usage_created_idx').on(t.createdAt),
-    check('ai_usage_kind', sql`${t.kind} in ('model', 'agent', 'routine')`),
+    check('ai_usage_kind', sql`${t.kind} in ('model', 'agent', 'routine', 'customer_agent')`),
     check(
       'ai_usage_caller',
-      sql`(${t.kind} = 'routine' and ${t.routineRunId} is not null) or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null) or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null and ${t.releaseDigest} is not null and ${t.functionId} is not null and ${t.jobId} is not null)`,
+      sql`(${t.kind} = 'customer_agent' and ${t.customerConversationId} is not null) or (${t.kind} = 'routine' and ${t.routineRunId} is not null) or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null) or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null and ${t.releaseDigest} is not null and ${t.functionId} is not null and ${t.jobId} is not null)`,
     ),
     uniqueIndex('ai_usage_agent_step_uq')
       .on(t.agentSessionId, t.agentStepId)
@@ -4530,7 +4532,10 @@ export const recordings = pgTable(
     index('recordings_owner_idx').on(t.workspaceId, t.owner, t.createdAt),
     index('recordings_event_idx').on(t.workspaceId, t.eventId),
     index('recordings_calendar_idx').on(t.workspaceId, t.calendarEntry),
-    check('recordings_source', sql`${t.source} in ('web','upload','desktop','extension','ios')`),
+    check(
+      'recordings_source',
+      sql`${t.source} in ('web','upload','desktop','extension','ios','call')`,
+    ),
     check('recordings_intake', sql`${t.intake} in ('parts','recall')`),
     check(
       'recordings_status',
@@ -4662,5 +4667,164 @@ export const recordingSettings = pgTable(
       sql`${t.keepAudioDays} is null or ${t.keepAudioDays} in (30,90)`,
     ),
     tenantPolicy('recording_settings_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const customerAgents = pgTable(
+  'customer_agents',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    name: text('name').notNull(),
+    activeVersionId: uuid('active_version_id'),
+    pauseReason: text('pause_reason'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('customer_agents_ws_id_uq').on(t.workspaceId, t.id),
+    foreignKey({
+      name: 'customer_agents_active_version_fk',
+      columns: [t.workspaceId, t.id, t.activeVersionId],
+      foreignColumns: [
+        customerAgentVersions.workspaceId,
+        customerAgentVersions.agentId,
+        customerAgentVersions.id,
+      ],
+    }),
+    tenantPolicy('customer_agents_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const customerAgentVersions = pgTable(
+  'customer_agent_versions',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    agentId: uuid('agent_id').notNull(),
+    definition: jsonb('definition').notNull(),
+    contracts: jsonb('contracts').notNull().default({}),
+    publishedBy: jsonb('published_by').$type<Actor>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t): PgTableExtraConfigValue[] => [
+    unique('customer_agent_versions_ws_agent_id_uq').on(t.workspaceId, t.agentId, t.id),
+    tenantFk(
+      'customer_agent_versions_agent_fk',
+      [t.workspaceId, t.agentId],
+      [customerAgents.workspaceId, customerAgents.id],
+    ),
+    tenantPolicy('customer_agent_versions_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const customerAgentProposals = pgTable(
+  'customer_agent_proposals',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    agentId: uuid('agent_id').notNull(),
+    baseVersionId: uuid('base_version_id'),
+    definition: jsonb('definition').notNull(),
+    proposedBy: jsonb('proposed_by').$type<Actor>().notNull(),
+    publishedVersionId: uuid('published_version_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    tenantFk(
+      'customer_agent_proposals_agent_fk',
+      [t.workspaceId, t.agentId],
+      [customerAgents.workspaceId, customerAgents.id],
+    ),
+    index('customer_agent_proposals_agent_idx').on(t.workspaceId, t.agentId, t.createdAt),
+    tenantPolicy('customer_agent_proposals_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const customerConversations = pgTable(
+  'customer_conversations',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    agentId: uuid('agent_id'),
+    versionId: uuid('version_id'),
+    previewBy: jsonb('preview_by').$type<Actor>(),
+    previewDefinition: jsonb('preview_definition'),
+    testerPersonId: text('tester_person_id'),
+    channel: text('channel').notNull(),
+    direction: text('direction').notNull().default('inbound'),
+    callerNumber: text('caller_number'),
+    status: text('status').notNull(),
+    admissionHash: text('admission_hash'),
+    tokenHash: text('token_hash'),
+    admissionExpiresAt: timestamptz('admission_expires_at').notNull(),
+    deadline: timestamptz('deadline').notNull(),
+    model: jsonb('model').notNull(),
+    scope: jsonb('scope'),
+    textHistory: jsonb('text_history').notNull().default([]),
+    turns: integer('turns').notNull().default(0),
+    slots: jsonb('slots').notNull().default({}),
+    startedAt: timestamptz('started_at'),
+    endedAt: timestamptz('ended_at'),
+    finish: jsonb('finish'),
+    outcome: text('outcome'),
+    eventId: uuid('event_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_conversations_ws_id_uq').on(t.workspaceId, t.id),
+    tenantFk(
+      'customer_conversations_agent_fk',
+      [t.workspaceId, t.agentId],
+      [customerAgents.workspaceId, customerAgents.id],
+    ),
+    foreignKey({
+      name: 'customer_conversations_version_fk',
+      columns: [t.workspaceId, t.agentId, t.versionId],
+      foreignColumns: [
+        customerAgentVersions.workspaceId,
+        customerAgentVersions.agentId,
+        customerAgentVersions.id,
+      ],
+    }),
+    uniqueIndex('customer_conversations_event_uq')
+      .on(t.eventId)
+      .where(sql`${t.eventId} is not null`),
+    index('customer_conversations_usage_idx').on(t.workspaceId, t.channel, t.createdAt),
+    check(
+      'customer_conversations_status',
+      sql`${t.status} in ('ringing','open','ended','logged','missed')`,
+    ),
+    check('customer_conversations_channel', sql`${t.channel} in ('voice','text')`),
+    check(
+      'customer_conversations_version',
+      sql`(${t.previewBy} is null and ${t.agentId} is not null and ${t.versionId} is not null and ${t.previewDefinition} is null) or (${t.previewBy} is not null and ${t.versionId} is null and ${t.previewDefinition} is not null)`,
+    ),
+    tenantPolicy('customer_conversations_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const customerActionCalls = pgTable(
+  'customer_action_calls',
+  {
+    workspaceId: workspaceId(),
+    conversationId: uuid('conversation_id').notNull(),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    input: jsonb('input').notNull(),
+    effect: text('effect').notNull(),
+    result: jsonb('result'),
+    jobId: uuid('job_id'),
+    touchedRecords: jsonb('touched_records').$type<string[]>().notNull().default([]),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.conversationId, t.key] }),
+    tenantFk(
+      'customer_action_calls_conversation_fk',
+      [t.workspaceId, t.conversationId],
+      [customerConversations.workspaceId, customerConversations.id],
+    ),
+    tenantPolicy('customer_action_calls_workspace', t.workspaceId),
   ],
 ).enableRLS();

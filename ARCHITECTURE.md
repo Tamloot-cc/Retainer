@@ -256,6 +256,18 @@ Retainer stores what the agent chose to record, not the conversation itself.
 A summary or quote is stored like any other value, so an agent should not put
 in it what the workspace should not keep.
 
+#### Customer agent conversations
+
+`customer_agents` points to an active immutable definition in
+`customer_agent_versions`. A kept build creates a row in
+`customer_agent_proposals` for an admin to publish.
+`customer_conversations` pins the version and stores the channel, scope,
+limits and result. `customer_action_calls` stores each action's idempotency
+key and its outcome against that conversation. Published conversations use
+the `customer_agent` event channel and the conversation ID as the external
+identity. Previews log no event and simulate writes and extension tools.
+See [Customer agents](docs/specs/customer-agents.md).
+
 #### Events
 
 An object type has a class. `entity` is the default: people, companies,
@@ -1020,7 +1032,20 @@ expect CloudFront in front of API Gateway: they refuse requests without that
 secret in `x-retainer-edge-secret`, so none bypass the edge's per-client
 limits, and take the caller's address from `CloudFront-Viewer-Address`.
 
+The optional `voice` container holds a WebSocket for customer calls. The
+workspace `agent` runtime also runs customer text replies. Both claim a
+conversation and receive the compiled session and a conversation-scoped
+credential. The voice container has no database credential.
+
 ### 4.1 How memory gets written
+
+For a customer agent, a verified ingress supplies the caller's number.
+Retainer matches the version's phone fields and follows its declared entity
+relations one hop. A conversation keeps up to 50 scoped records and passes
+only the configured fields and bounded recent context to the runtime. Action
+routes resolve short handles against that scope. Browser previews also apply
+the tester's read access. A browser session without a selected test number
+has an empty record scope.
 
 The agent reads the conversation with its own model and decides what is
 worth keeping. Retainer only stores, validates and resolves. After a
@@ -1188,6 +1213,10 @@ A Retainer without a speech key still records, stores and plays audio, and
 logs the event without a transcript.
 
 ---
+
+Customer agents call their models from the external voice and agent
+runtimes. Core assembles instructions and tools from stored definitions and
+data and enforces actions through the normal write rules.
 
 ### 4.4 Deterministic extension projections
 
@@ -1551,6 +1580,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
 | `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |
 | `/v1/extensions/*`                                | Install, approve, configure, connect, keys, runs and source imports; `runtime/*` serves runs and the model proxy                        |
+| `/v1/customer-agents/*` | List, read, publish, pause and preview customer agents. Conversation runtime routes separately admit a claim, action, finish and recording upload |
 | `/v1/routines/*`                                  | Build, validate, preview, approve, test, pause and run routines; `runtime/*` serves routine runs (routines spec)                        |
 
 Web sign-in and sign-out use `POST` and `DELETE /auth/session`, outside
@@ -2176,6 +2206,7 @@ a pool of its own.
 | `packages/extension` | MIT      | Build-time contracts for extensions (`@retainer/extension`)              |
 | `packages/runner`    | MIT      | Runs first-party extension functions and routine code in fresh processes |
 | `packages/agent`     | MIT      | The workspace agent: Mastra's loop, its store, tools and the chat stream |
+| `packages/voice`     | MIT      | The customer voice loop and browser audio transport                       |
 | `plugins/retainer`   | MIT      | Claude Code plugin: the MCP server and a Stop hook that logs from chats  |
 | `docker/`            | AGPL-3.0 | Dockerfile and Compose file                                              |
 | `docs/`              | AGPL-3.0 | Guides, plus design records in `specs/` and `research/`                  |
@@ -2189,10 +2220,10 @@ from its own layer and the ones below it:
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Entry      | `index`, `cli`, `migrate`, `lambda`, `egress-proxy`, `extension-launcher`, `file-server`                                                                              | Starting the server, the CLI and the Lambda functions                             |
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
-| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `routines`, `agent-sessions`, `builds`                                                                                | Changing a schema, creating workspaces, extensions and routines; agent sessions and feature builds   |
+| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `routines`, `agent-sessions`, `customer-agents`, `builds`                                                                                | Changing a schema, creating workspaces, extensions and routines; agent sessions and feature builds   |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
-| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `routine-runtime`, `agent-runtime`, `file-storage` | The database and reading a schema                                                 |
+| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `routine-runtime`, `agent-runtime`, `customer-agent-runtime`, `file-storage` | The database and reading a schema                                                 |
 
 The schema engine sits above the records because a schema change rewrites
 records and views, while records only need to read a schema: `schema` holds the
@@ -2239,6 +2270,8 @@ workspace revision record from the write path and relying on unique indexes and
 per-record conflicts.
 
 ## 10. Scope
+
+Customer agents can be prepared in chat, tried by voice or text, and published by an admin. External phone and messaging lines are the next delivery.
 
 Not planned: embeddings and semantic search, and any language model in
 Retainer's core (server-side extraction, generated summaries). Extensions,

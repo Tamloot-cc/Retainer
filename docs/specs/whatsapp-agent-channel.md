@@ -63,3 +63,11 @@ Use real Postgres for integration tests, signed Meta webhook fixtures for ingres
 - Concurrent copies of a webhook produce one claimed turn. A crash after the CRM write or after provider acceptance never reruns the turn. Two DMs sent during a running turn share the next turn and get one answer. A simultaneous web turn keeps its own input and answer, and its answer is not sent to WhatsApp.
 - Race two confirmations, switch workspaces with a DM queued, revoke membership during a run, disable a member as an admin, and delete the chat with a reply pending. No queued work crosses into the new workspace and no stale reply is dispatched after revocation. A delayed event from the prior binding cannot recreate the deleted work. A second member who verifies a linked number takes it over, and the first member's link ends.
 - An outbound timeout leaves the completed answer readable in Retainer. A failed turn and a DM delivered late each produce one notice. A chat idle for eight hours is followed by a new chat with the current tools. Provider echoes never start an agent turn.
+
+## Customer agent transport
+
+Customer-facing lines will use the inbox, claim and delivery pattern here.
+Their claims are bound to one published customer agent version and the
+customer's scoped records. Their conversations become workspace events.
+The first customer-agent delivery has typed browser previews and the text
+driver. WhatsApp ingress and delivery are in the Lines delivery.

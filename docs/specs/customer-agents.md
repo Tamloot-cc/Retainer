@@ -1,6 +1,6 @@
 # Customer agents: spec
 
-Status: **proposed**, 2026-12-03. Not accepted and not built. It replaces
+Status: **browser delivery**, 2026-12-03. Lines are a separate delivery. It replaces
 the voice agents spec of the same day. The agent is now one definition that
 answers on several channels: voice first, then WhatsApp messages.
 
@@ -1054,3 +1054,42 @@ The implementation and hosted launch review should also cover:
   tokens, [Routines](routines.md) for versions, approval and authority,
   [Recording](recording.md) for the audio and the event, and
   [the WhatsApp agent channel](whatsapp-agent-channel.md) for the inbox.
+
+## As built
+
+- The build identifier is `customer_agent`. Definitions use universal
+  schema IDs from `get_customer_agent_capabilities`. The shared build card
+  previews the checked definition. A kept draft gets a proposal row and
+  publication inserts the immutable version.
+- The voice runtime uses one operator-configured OpenAI Realtime model and
+  24 kHz mono PCM between the browser and the runtime. The microphone uses
+  an AudioWorklet and the browser acknowledges the end of queued playback.
+  The operator supplies the default voice and may allow other voices for
+  that model.
+- The text driver uses the workspace agent's Anthropic model. The browser
+  supplies up to 24 previous preview turns as untrusted history and each
+  submission reserves one reply. For Lines, close text conversations
+  after one hour of quiet. The WhatsApp Business Account ownership step
+  stays with the operator.
+- The preview accepts a phone number only if it matches a record visible
+  to the tester. A call without a number has an empty scope. Call budgets
+  reserve the configured maximum and refund unused time when finish
+  commits. The daily boundary is UTC.
+- The account owner can propose use of their own Calendar account
+  before an admin publishes. A refusal or timeout leaves the action
+  ledger and applies the policy for that outcome.
+- A call's two-channel WAV uses the existing recording part and seal
+  workflow. ElevenLabs is asked to transcribe each channel independently.
+  The caller starts as an unnamed speaker and is named only with an
+  established record. The event shares the conversation's external ID.
+- Hosted work belongs in `retainer-cloud`. Hosts need an always-on voice
+  container with WebSocket ingress and graceful draining. Configure
+  `RETAINER_VOICE_RUNTIME_SECRET`, `RETAINER_VOICE_PUBLIC_ORIGIN`,
+  `RETAINER_VOICE_MODEL=openai/<model>` and the optional
+  `RETAINER_VOICE_DEFAULT_VOICE` and `RETAINER_VOICE_ALLOWED_VOICES` on the
+  API. The container needs `RETAINER_API_ORIGIN`,
+  `RETAINER_VOICE_RUNTIME_SECRET`, `RETAINER_VOICE_ALLOWED_ORIGINS` and
+  `OPENAI_API_KEY`. It needs no database credentials. The API forwards text
+  preview jobs to the configured agent host or function URL and needs a
+  route to it. The recording worker and speech route need the existing
+  storage and speech settings.

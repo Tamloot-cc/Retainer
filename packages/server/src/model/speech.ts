@@ -50,6 +50,15 @@ const transcriptSchema = z.object({
   language_code: z.string().nullable().optional(),
   speaker_names: z.record(z.string(), z.string()).nullable().optional(),
   audio_duration_secs: z.number().nullable().optional(),
+  transcripts: z
+    .array(
+      z.object({
+        channel_index: z.number().int().nonnegative(),
+        words: z.array(wordSchema),
+        language_code: z.string().nullable().optional(),
+      }),
+    )
+    .optional(),
 });
 
 /**
@@ -89,8 +98,9 @@ export function createSpeechRoute(options: SpeechOptions) {
     const input = speechStartSchema.parse(raw);
     const form = new FormData();
     form.set('model_id', 'scribe_v3');
-    form.set('diarize', 'true');
-    form.set('infer_speaker_names', 'true');
+    form.set('diarize', input.channels ? 'false' : 'true');
+    if (input.channels) form.set('use_multi_channel', 'true');
+    else form.set('infer_speaker_names', 'true');
     form.set('tag_audio_events', 'false');
     form.set('webhook', 'true');
     // The delivery brings this back; it is how a delivery finds the attempt (§4.2).
@@ -139,8 +149,16 @@ export function createSpeechRoute(options: SpeechOptions) {
     const body = transcriptSchema.parse(await response.json());
     return {
       state: 'ready',
-      turns: turnsFromWords(body.words),
-      language: body.language_code ?? null,
+      turns: body.transcripts
+        ? body.transcripts
+            .flatMap(({ channel_index, words }) =>
+              turnsFromWords(
+                words.map((word) => ({ ...word, speaker_id: `speaker_${channel_index}` })),
+              ),
+            )
+            .sort((a, b) => a.startMs - b.startMs)
+        : turnsFromWords(body.words),
+      language: body.language_code ?? body.transcripts?.[0]?.language_code ?? null,
       speakerNames: body.speaker_names ?? null,
       durationSeconds: body.audio_duration_secs ?? null,
     };

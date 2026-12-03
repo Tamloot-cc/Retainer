@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+ARG NODE_VERSION=26
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-slim AS build
+RUN npm install --global corepack@0.36.0 && corepack enable
+WORKDIR /app
+COPY pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs package.json tsconfig.base.json ./
+RUN corepack install
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/voice/package.json ./packages/voice/
+RUN pnpm install --frozen-lockfile
+COPY packages/shared ./packages/shared
+COPY packages/voice ./packages/voice
+RUN pnpm --filter @retainer/shared build && pnpm --filter @retainer/voice build
+RUN pnpm --filter @retainer/voice deploy --legacy --prod /out
+
+FROM node:${NODE_VERSION}-slim
+ENV NODE_ENV=production PORT=8789
+WORKDIR /app
+COPY --from=build /out ./
+USER node
+EXPOSE 8789
+CMD ["node", "dist/server.js"]

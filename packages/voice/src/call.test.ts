@@ -1,0 +1,122 @@
+import type { CustomerSession } from '@retainer/shared';
+import { afterEach, expect, it, vi } from 'vitest';
+import { openCustomerCall, type VoiceEvent } from './call.js';
+
+const session = (seconds: number): CustomerSession => ({
+  instructions: 'Test instructions',
+  model: { provider: 'fake', model: 'fake' },
+  recording: false,
+  opening: { greeting: 'Good morning' },
+  limits: {
+    deadline: new Date(Date.now() + seconds * 1000).toISOString(),
+    silenceSeconds: 60,
+    replyLength: 1500,
+    steps: 8,
+  },
+  tools: [
+    {
+      name: 'lookup',
+      description: '',
+      effect: 'read',
+      parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    },
+    {
+      name: 'end',
+      description: '',
+      effect: 'none',
+      end: true,
+      parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+    },
+  ],
+});
+
+async function fixture(seconds = 120) {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  let emit: (value: VoiceEvent) => void = () => undefined;
+  const model = {
+    audio: vi.fn(),
+    say: vi.fn(),
+    toolResult: vi.fn(),
+    interrupt: vi.fn(),
+    summarize: vi.fn(),
+    close: vi.fn(),
+  };
+  const transport = { play: vi.fn(), clear: vi.fn(() => 0), mark: vi.fn(), close: vi.fn() };
+  const api = {
+    claim: vi.fn().mockResolvedValue({ token: 'conv', session: session(seconds) }),
+    action: vi.fn().mockResolvedValue({ outcome: 'done' }),
+    finish: vi.fn().mockResolvedValue({ outcome: 'answered', eventId: null }),
+  };
+  const call = await openCustomerCall({
+    id: 'id',
+    admission: 'admitted',
+    api,
+    transport,
+    connect: (_, events) => {
+      emit = events;
+      return model;
+    },
+    timeout: { actionMs: 50, goodbyeMs: 100, summaryMs: 100 },
+  });
+  const event = async (value: VoiceEvent) => {
+    emit(value);
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  await event({ type: 'ready' });
+  return { call, api, transport, model, event };
+}
+
+afterEach(() => vi.useRealTimers());
+
+it('greets first, processes an action, and waits for goodbye playback before closing', async () => {
+  const { call, api, model, transport, event } = await fixture();
+  expect(model.say).toHaveBeenCalledWith(expect.stringContaining('Good morning'), false);
+  call?.audio(Buffer.alloc(16));
+  expect(model.audio).not.toHaveBeenCalled();
+  await event({ type: 'response', calls: [] });
+  call?.audio(Buffer.alloc(16));
+  expect(model.audio).toHaveBeenCalled();
+  await event({ type: 'speech' });
+  expect(transport.clear).toHaveBeenCalled();
+  await event({ type: 'response', calls: [{ id: 'tool', name: 'lookup', input: {} }] });
+  expect(model.toolResult).toHaveBeenCalledWith('tool', { outcome: 'done' });
+  await event({ type: 'response', calls: [{ id: 'end', name: 'end', input: {} }] });
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('goodbye'), false);
+  await event({ type: 'audio', pcm: Buffer.alloc(16) });
+  await event({ type: 'response', calls: [] });
+  expect(api.action).toHaveBeenCalledTimes(1);
+  expect(transport.mark).toHaveBeenCalledWith('goodbye');
+  expect(transport.close).not.toHaveBeenCalled();
+  call?.played('goodbye');
+  expect(transport.close).toHaveBeenCalledTimes(1);
+  await event({ type: 'summary', text: 'The customer asked a question. The agent helped.' });
+  expect(api.finish).toHaveBeenCalledWith(
+    'id',
+    'conv',
+    expect.objectContaining({ outcome: 'answered' }),
+  );
+});
+
+it('returns unknown from a slow action without replaying it', async () => {
+  const { api, model, event, call } = await fixture();
+  api.action.mockReturnValue(new Promise(() => {}));
+  await event({ type: 'response', calls: [] });
+  const tool = { id: 'slow', name: 'lookup', input: {} };
+  await event({ type: 'response', calls: [tool] });
+  await vi.advanceTimersByTimeAsync(60);
+  expect(model.toolResult).toHaveBeenCalledWith('slow', { outcome: 'unknown' });
+  await event({ type: 'response', calls: [tool] });
+  expect(api.action).toHaveBeenCalledTimes(1);
+  await call?.stop();
+});
+
+it('ends the call at its hard limit and handles a lost API', async () => {
+  const { api, event, model, transport } = await fixture(1);
+  api.finish.mockRejectedValue(new Error('API offline'));
+  await event({ type: 'response', calls: [] });
+  await vi.advanceTimersByTimeAsync(900);
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('time limit'), false);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(transport.close).toHaveBeenCalledTimes(1);
+  expect(api.finish).toHaveBeenCalledTimes(1);
+});

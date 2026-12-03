@@ -1,0 +1,74 @@
+import type { CustomerActionResult, CustomerFinish, CustomerSession } from './customer-agents.js';
+
+import type { RecordingPartInput, RecordingPartTransfer } from './recordings.js';
+
+export class CustomerRuntimeApi {
+  constructor(
+    private readonly origin: string,
+    private readonly credential: string,
+    private readonly fetcher: typeof fetch = fetch,
+  ) {}
+
+  private async post<T>(
+    id: string,
+    method: string,
+    token: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ) {
+    const path = `/v1/customer-agents/runtime/conversations/${encodeURIComponent(id)}/${method}`;
+    const response = await this.fetcher(new URL(path, this.origin), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      redirect: 'error',
+      body: JSON.stringify(body),
+      signal: signal ?? AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`Customer runtime API returned ${response.status}`);
+    return (await response.json()) as T;
+  }
+
+  claim(id: string, admission: string, signal?: AbortSignal) {
+    return this.post<{ token: string; session: CustomerSession }>(
+      id,
+      'claim',
+      this.credential,
+      { admission },
+      signal,
+    );
+  }
+
+  action(
+    id: string,
+    token: string,
+    name: string,
+    key: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    return this.post<CustomerActionResult>(
+      id,
+      `actions/${encodeURIComponent(name)}`,
+      token,
+      { key, input },
+      signal,
+    );
+  }
+
+  recordingPart(id: string, token: string, part: RecordingPartInput) {
+    return this.post<RecordingPartTransfer>(id, 'recording/parts', token, part);
+  }
+
+  recordingSeal(id: string, token: string, parts: RecordingPartInput[], durationMs: number) {
+    return this.post<{ id: string }>(id, 'recording/seal', token, { parts, durationMs });
+  }
+
+  finish(id: string, token: string, result: CustomerFinish) {
+    return this.post<{ outcome: CustomerFinish['outcome']; eventId: string | null }>(
+      id,
+      'finish',
+      token,
+      result,
+    );
+  }
+}

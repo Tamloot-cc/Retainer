@@ -10,6 +10,9 @@ import { meRoute, sessionRoutes } from '../auth/session.js';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
 import { type Config, publicOriginSchema } from '../config.js';
+import { CustomerActions } from '../customer-agents/actions.js';
+import { CustomerConversations } from '../customer-agents/conversation.js';
+import { type CustomerAgentOptions, CustomerAgents } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -30,6 +33,7 @@ import type { InProcessMcpOptions } from '../mcp/in-process.js';
 import { mcpRoute, PINNED_MCP_ROUTE } from '../mcp/route.js';
 import { mountModelRoutes } from '../model/mount.js';
 import type { RecordingOptions } from '../recordings/service.js';
+import { Recordings } from '../recordings/service.js';
 import { RoutineRuntime } from '../routines/runtime.js';
 import { Routines } from '../routines/service.js';
 import { type KapsoProvider, localKapso } from '../sources/kapso.js';
@@ -42,6 +46,7 @@ import { buildRoutes } from './routes/builds.js';
 import { calendarProviderRoutes, calendarReadRoutes } from './routes/calendars.js';
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
+import { customerAgentRoutes, customerRuntimeRoutes } from './routes/customer-agents.js';
 import { dashboardRoutes } from './routes/dashboards.js';
 import { extensionDataRoutes } from './routes/extension-data.js';
 import { runtimeRoutes } from './routes/extension-runtime.js';
@@ -166,6 +171,7 @@ export type AppDeps = {
     /** Whether task jobs reach a runtime (agent spec §9.3); defaults to true. */
     tasks?: boolean;
   };
+  customerAgents?: Omit<CustomerAgentOptions, 'accounts' | 'catalog'>;
   routines?: {
     available?: boolean;
     modelAvailable?: boolean;
@@ -262,6 +268,28 @@ export function createApp(deps: AppDeps) {
         )
       : undefined;
   if (agent) agentRuntimeRoutes(app, agent);
+  const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
+  const customerAgents = new CustomerAgents(deps.sql, {
+    catalog: extensions.catalog.runtime,
+    accounts: !!deps.accountsSecret,
+    ...deps.customerAgents,
+    speechAvailable: !!deps.fileStorage && !!deps.customerAgents?.speechAvailable,
+    ...(deps.agent?.runtimeSecret &&
+      customerOrigin && {
+        text: {
+          secret: deps.agent.runtimeSecret,
+          origin: customerOrigin,
+          model: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+        },
+      }),
+  });
+  const customerConversations = new CustomerConversations(customerAgents);
+  customerRuntimeRoutes(
+    app,
+    customerConversations,
+    new CustomerActions(customerConversations, deps.routines?.wake),
+    new Recordings(deps.sql, deps.fileStorage, deps.recordings ?? recordingOptions()),
+  );
   if (!deps.agent?.origin) agentStreamForward(app, agent ? deps.agent?.upstream : undefined);
 
   webhookIngress(app, deps.webhooks, deps.clientIp);
@@ -314,7 +342,15 @@ export function createApp(deps: AppDeps) {
   retrievalRoutes(v1, deps.sql);
   viewRoutes(v1, deps.sql);
   dashboardRoutes(v1, deps.sql);
-  buildRoutes(v1, new FeatureBuilds(deps.sql, !!deps.accountsSecret, publicOrigin, routines));
+  const builds = new FeatureBuilds(
+    deps.sql,
+    !!deps.accountsSecret,
+    publicOrigin,
+    routines,
+    customerAgents,
+  );
+  buildRoutes(v1, builds);
+  customerAgentRoutes(v1, customerConversations, builds);
   featureActivityRoutes(v1, deps.sql);
   agentChatRoutes(v1, agent, publicOrigin);
   extensionRoutes(v1, extensions, !deps.accountsSecret);

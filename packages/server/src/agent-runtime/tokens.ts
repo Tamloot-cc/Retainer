@@ -26,10 +26,15 @@ export const TURN_TOKEN_PREFIX = 'rt_agent_turn_';
  */
 export const JOB_TOKEN_PREFIX = 'rt_agent_job_';
 
+export const CUSTOMER_ADMISSION_PREFIX = 'rt_customer_admission_';
+export const CUSTOMER_CONVERSATION_PREFIX = 'rt_customer_conversation_';
+
 export type TokenPrefix =
   | typeof STREAM_TOKEN_PREFIX
   | typeof TURN_TOKEN_PREFIX
-  | typeof JOB_TOKEN_PREFIX;
+  | typeof JOB_TOKEN_PREFIX
+  | typeof CUSTOMER_ADMISSION_PREFIX
+  | typeof CUSTOMER_CONVERSATION_PREFIX;
 
 export type ParsedToken = { workspaceId: string; id: string; secret: string };
 

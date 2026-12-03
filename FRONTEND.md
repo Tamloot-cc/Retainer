@@ -1244,3 +1244,15 @@ editable draft. The person decides when to send it.
 
 Entity records have a Calendar tab with upcoming meetings before past meetings.
 The record header shows the next meeting when one is scheduled.
+
+## Customer agents
+
+The Workspace sidebar opens **Customer agents** at `/app/customer-agents`.
+The list shows proposals, published agents and paused agents, and points
+out unavailable preview runtimes. **New customer agent** starts a chat.
+The shared build review lets an editor select an unknown number or enter
+a matching visible customer's number, then try a test call or type a
+message. The typed preview shows its actions and marks simulated results.
+An admin reviews the disclosed fields, actions and account owners before
+publishing a proposal. **Edit with the agent** starts a new proposal.
+The Conversations list and line controls belong to the Lines delivery.

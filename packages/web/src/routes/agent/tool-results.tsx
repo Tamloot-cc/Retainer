@@ -101,7 +101,7 @@ export function toolCards(message: ChatMessage): ToolCard[] {
       output?.ok !== true ||
       typeof output.draftId !== 'string' ||
       typeof output.title !== 'string' ||
-      !['dashboard', 'view', 'routine'].includes(output.feature ?? '')
+      !['dashboard', 'view', 'routine', 'customer_agent'].includes(output.feature ?? '')
     )
       return [];
     return [
