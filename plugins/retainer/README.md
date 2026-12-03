@@ -37,6 +37,8 @@ work.
   didn't start. For the rest, it asks Claude Haiku, through your own Claude
   Code sign-in, whether the turn holds something your CRM should keep. If it
   does, Claude wakes up and follows the server's `log_from_chat` guide.
+- **An indicator under the prompt.** `● retainer` shows on the right,
+  under the prompt, so you can tell at a glance that the plugin is loaded.
 
 The rules for what to log live on the Retainer server, not in the plugin, so
 they improve without a plugin update. To log a chat yourself, pick the
