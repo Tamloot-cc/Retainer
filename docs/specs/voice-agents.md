@@ -78,7 +78,15 @@ From the product owner, 2026-12-03:
 - The agent connects to context and tools: what the workspace knows about
   the caller, and Google Calendar for booking.
 - Calls the agent places itself come later (§14).
-- This spec carries both runtime options, Pipecat and Node (§6).
+- This spec carries both runtime options, Pipecat and Node (§6). The choice
+  is not made yet.
+- **Twilio is the first telephony provider.**
+- **On the hosted service the operator pays** for numbers and minutes, and
+  supplies the telephony and voice model accounts. A workspace never enters
+  a key or a token (§13).
+- **Hosted numbers are Israeli only at first**, because each country brings
+  its own paperwork (§9).
+- **Recording is on by default, with no recording notice for now** (§10).
 
 Proposed here:
 
@@ -90,8 +98,8 @@ Proposed here:
 - A small fixed set of tools, scoped to the caller (§8).
 - The call's audio goes through the recording pipeline, which transcribes
   it and logs the event (§10).
-- The operator supplies the telephony and voice model accounts. A workspace
-  never pastes a key (§13).
+- One phone number for each workspace at first, since the operator pays for
+  every number (§12).
 
 Considered and not chosen:
 
@@ -142,7 +150,7 @@ Considered and not chosen:
 | Tools        | The tools it may call (§8)                                                                             |
 | Booking      | For `find_times` and `book`: the account owner, hours, length, step, buffer, notice, horizon and title |
 | Limits       | The longest call and the silence that ends one, within the operator's (§12)                            |
-| Recording    | Whether calls are recorded, and the sentence that says so                                              |
+| Recording    | Whether calls are recorded. On by default (§10)                                                        |
 
 - **Knowledge is given upfront, not looked up.** The spikes found that an
   agent with the whole business card in its instructions answers price and
@@ -281,6 +289,9 @@ so the choice stays inside one container and can be changed later.
 Recommended: **B**, unless one of A's two reasons is expected within the
 first releases. The decision is the product owner's (§16).
 
+Twilio is the first provider (§2) and both spikes used it, so neither
+option lacks a phone transport for the first releases.
+
 LiveKit Agents is the closest framework with a Node SDK. It is not an
 option here because it needs a media server and a SIP service beside the
 runtime, which is two more containers for a self-hosted Retainer.
@@ -376,16 +387,37 @@ handing the call to a person. When Booking ships, its tools replace
 
 An agent is published on one or more lines. A line belongs to one agent.
 
-- **A phone number.** On the hosted service the operator's telephony
-  account provides the number. The admin picks a country and gets a number
-  when publishing. On a self-hosted Retainer the numbers come from the
-  operator's own account (§13). A workspace's existing number is later.
+- **A phone number.** The number comes from the operator's Twilio
+  account. On the hosted service the admin gets an Israeli number when
+  publishing, and pays nothing for it. On a self-hosted Retainer the
+  numbers come from the operator's own Twilio account (§13). Removing a
+  line gives the number back to Twilio, and it cannot be recovered. A
+  workspace's existing number is later.
 - **A web link.** A public page with a talk button, `/call/<slug>`. It
   needs no account. Before a call starts, the page passes a challenge, and
   the API checks the origin and limits calls per address (§12). The audio
   goes from the browser to the runtime.
 - **Later:** a talk button to embed in the workspace's own site, and
   WhatsApp calls (§14).
+
+**Why one country at first.** Each country has its own rules on who may
+hold a number, and they fall on us because the hosted service holds the
+numbers for its workspaces:
+
+- Regulators want to know the business that answers a number. Twilio asks
+  for that business's name and address, and in some countries for
+  documents. When numbers are passed on to customers, it expects the
+  customer's details, not the reseller's.
+- The documents are reviewed by hand, which takes days, so a number is not
+  always ready at the moment of publishing.
+- Several European countries do not allow passing a Twilio number on to
+  another business at all.
+- The monthly price of a number differs by country.
+
+So every country is its own piece of work, and some would make a workspace
+supply documents before it can publish. Israel is first because the spikes
+already run on Israeli numbers. What Twilio needs for an Israeli number
+answered for a customer's business is still to be checked (§16).
 
 ## 10. The result
 
@@ -428,9 +460,10 @@ voice model produced and which is approximate.
 **A missed call** is logged too, with no text. So "when a call is missed,
 create a lead" is an ordinary routine.
 
-**Saying so.** When recording is on, the greeting includes the version's
-recording sentence. A caller who refuses is told the call cannot go on, and
-the agent ends it.
+**No recording notice for now.** Recording is on by default, and the agent
+does not say that the call is recorded. A sentence for the greeting is a
+later setting (§14). The rules on recording calls differ by country, so
+this is looked at again before numbers outside Israel are offered.
 
 **Deleting** follows recordings: deleting the event erases the audio
 ([recording.md](recording.md) §11). The Calls list on the Voice agents page
@@ -487,6 +520,7 @@ use.
 | Calls per caller number, per hour | 6          | At the webhook                 |
 | Web calls per address, per minute | 10         | At start                       |
 | Minutes per workspace, per day    | 120        | At the webhook and at test     |
+| Phone numbers per workspace       | 1          | When a line is added           |
 
 - **Over a limit**, the caller hears a short busy message and the call is
   logged as missed.
@@ -499,15 +533,16 @@ use.
 
 ## 13. Hosted and self-hosted
 
-| Setting                         | Means                                                |
-| ------------------------------- | ---------------------------------------------------- |
-| `RETAINER_VOICE_RUNTIME_SECRET` | The runtime credential. Without it, no voice agents  |
-| `RETAINER_VOICE_PUBLIC_ORIGIN`  | The runtime's public address, for audio streams      |
-| `RETAINER_VOICE_MODEL`          | The provider and model, with the provider's key      |
-| `RETAINER_VOICE_TELEPHONY`      | The telephony provider, with its account credentials |
+| Setting                           | Means                                                                 |
+| --------------------------------- | --------------------------------------------------------------------- |
+| `RETAINER_VOICE_RUNTIME_SECRET`   | The runtime credential. Without it, no voice agents                   |
+| `RETAINER_VOICE_PUBLIC_ORIGIN`    | The runtime's public address, for audio streams                       |
+| `RETAINER_VOICE_MODEL`            | The provider and model, with the provider's key                       |
+| `RETAINER_TWILIO_ACCOUNT_SID`     | The operator's Twilio account, with `RETAINER_TWILIO_AUTH_TOKEN`      |
+| `RETAINER_VOICE_NUMBER_COUNTRIES` | The countries a line's number may be in. The hosted service sets `IL` |
 
 - **Unavailable without them.** The Voice agents page says what is
-  missing. With a voice model but no telephony account, web links and test
+  missing. With a voice model but no Twilio account, web links and test
   calls still work.
 - **Self-hosted.** `docker/compose.voice.yml` adds the `voice` container,
   as `compose.agent.yml` adds `agent`. It joins no database network. The
@@ -538,6 +573,10 @@ use.
   to Meta is possible with Pipecat's transport (§6).
 - **A cascade pipeline**, if a language or a price needs separate
   speech-to-text and text-to-speech vendors (§6).
+- **More countries and other telephony providers.** Each country is added
+  on its own (§9). A second provider is one more webhook and stream format.
+- **A recording notice:** a sentence in the greeting, and ending the call
+  when the caller refuses, as the spikes did.
 - Handing a call to a person, keypad input, live text of a call in the web
   app, and a workspace's own number.
 
@@ -549,7 +588,7 @@ Two pull requests:
    check, publishing, the runtime, the runtime routes, the brief, the
    tools, limits, the event, the recording source, the Voice agents page
    and the test call. No telephony.
-2. **Lines.** The provider's webhook, numbers, the web link page, missed
+2. **Lines.** Twilio's webhook, numbers, the web link page, missed
    calls and the Calls list.
 
 Tests:
@@ -578,15 +617,13 @@ Calendar and on the caller's timeline with its transcript and audio.
 ## 16. Open questions
 
 1. **Pipecat or Node** (§6).
-2. **The first telephony provider.** The spikes used Twilio. Telnyx is the
-   other candidate.
-3. **Hosted numbers.** Which countries, and who pays for a number and its
-   minutes.
-4. **Recording by default?** The rules on recording calls differ by
-   country.
-5. **Is one voice model enough,** or does a version choose among those the
+2. **What Twilio needs for an Israeli number answered for a customer.**
+   Its rules for Israel, a local number and a business end user are not
+   checked yet. If it wants the customer's address, publishing asks for the
+   business's address, which is a form field and not a key.
+3. **Is one voice model enough,** or does a version choose among those the
    operator has keys for?
-6. **Does a test call read real data** (proposed), or run on samples?
+4. **Does a test call read real data** (proposed), or run on samples?
 
 ## 17. Prior art
 
