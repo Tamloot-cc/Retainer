@@ -3,6 +3,18 @@
     "cloudflare-api": {
       "type": "http",
       "url": "https://mcp.cloudflare.com/mcp"
+    },
+    "whatsapp-business-tools": {
+      "type": "http",
+      "url": "https://mcp.facebook.com/whatsapp_business_tools"
+    },
+    "telnyx": {
+      "type": "http",
+      "url": "https://api.telnyx.com/v2/mcp"
+    },
+    "telnyx-docs": {
+      "type": "http",
+      "url": "https://developers.telnyx.com/mcp"
     }
   }
 }
