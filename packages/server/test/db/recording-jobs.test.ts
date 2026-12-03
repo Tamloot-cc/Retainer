@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FileStorage } from '../../src/file-storage/contract.js';
 import { transcriptBody } from '../../src/recordings/log.js';
-import { RecordingMaintenance } from '../../src/worker/recordings.js';
+import { OVERDUE_WARNING_SECONDS, RecordingMaintenance } from '../../src/worker/recordings.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { recordingApp, startByteService } from '../helpers/recordings.js';
 
@@ -457,6 +457,30 @@ describe('storage (§5.2)', () => {
     );
     await other.tick();
     expect((await read(keys.editor, id)).status).toBe('sealed');
+  });
+
+  it('warns when a job has been due for more than 15 minutes, whoever was to run it (§13)', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, chunks());
+    const warnings: string[] = [];
+    const log = { error: () => {}, warn: (...args: unknown[]) => warnings.push(String(args[0])) };
+    // A worker on other storage cannot run the job, but still sees it waiting.
+    const elsewhere = Object.assign(Object.create(bytes.storage), { id: 'other-bucket' });
+    const other = new RecordingMaintenance(
+      t.sql,
+      db.connect({ role: 'retainer_executor' }),
+      elsewhere,
+      { log },
+    );
+    expect((await other.tick()).overdueSeconds).toBeLessThan(OVERDUE_WARNING_SECONDS);
+    expect(warnings).toEqual([]);
+    await db.owner`update recordings set due_at=now()-interval '20 minutes' where id=${id}`;
+    expect((await other.tick()).overdueSeconds).toBeGreaterThanOrEqual(20 * 60);
+    expect(warnings).toEqual([
+      expect.stringMatching(/^Recording jobs overdue: the oldest has been due for \d+ s$/),
+    ]);
+    await worker.tick();
+    expect((await read(keys.editor, id)).status).toBe('done');
   });
 });
 

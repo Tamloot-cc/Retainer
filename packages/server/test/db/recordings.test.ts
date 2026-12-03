@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Actor, RecordingStatus } from '@retainer/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { inWorkspace } from '../../src/db/tx.js';
 import { canMove, MOVES, move } from '../../src/recordings/moves.js';
 import { startTestApp } from '../helpers/app.js';
@@ -74,6 +74,25 @@ describe('status moves (§4.1)', () => {
         error: null,
       });
     });
+  });
+
+  it('logs each move to failed, for hosted alarms to count (§13)', async () => {
+    const h = await setup();
+    const id = await h.insert({ status: 'sealed' });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await inWorkspace(h.app.sql, h.workspace.id, async (tx) => {
+        // A move another one beat is not a failure.
+        expect(await move(tx, id, 'joined', 'failed', { error: 'join_failed' })).toBeNull();
+        await move(tx, id, 'sealed', 'failed', { error: 'join_failed' });
+        await move(tx, id, 'failed', 'sealed');
+      });
+      expect(spy.mock.calls.map((c) => c[0]).filter((m) => String(m).includes(id))).toEqual([
+        `Recording failed: ${id} (join_failed)`,
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('lets one of two competing moves apply, never both', async () => {
@@ -164,6 +183,26 @@ describe('functions (§4.2)', () => {
     await db.owner`update recordings set lease_until=null where id=${id}`;
     expect(await due()).toContain(h.workspace.id);
     await expect(executor`select * from recordings`).rejects.toThrow(/permission denied/);
+  });
+
+  it('says how long the oldest due job has waited, and nothing about it (§13)', async () => {
+    const h = await setup();
+    const executor = db.connect({ role: 'retainer_executor' });
+    const overdue = () =>
+      executor<{ s: number }[]>`select retainer_recordings_overdue() as s`.then(([r]) => r?.s);
+    const hours = 3 * 3600;
+    // Every other recording in this file was due minutes ago at most.
+    const id = await h.insert({
+      status: 'sealed',
+      due_at: new Date(Date.now() - hours * 1000),
+      lease_until: new Date(Date.now() + 60_000),
+    });
+    // A job a worker holds is not waiting.
+    expect(await overdue()).toBeLessThan(hours - 60);
+    await db.owner`update recordings set lease_until=now()-interval '1 second' where id=${id}`;
+    expect(await overdue()).toBeGreaterThanOrEqual(hours);
+    await db.owner`update workspaces set deletion_scheduled_at=now() where id=${h.workspace.id}`;
+    expect(await overdue()).toBeLessThan(hours - 60);
   });
 
   it('resolves a delivery’s attempt to its recording without a workspace', async () => {

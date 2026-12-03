@@ -361,6 +361,7 @@ describe('SECURITY DEFINER functions', () => {
     // delivery's attempt lookup, the owner's write check, the monthly cap, and
     // two triggers that queue audio for erasure, called by no role.
     retainer_recordings_due: 'retainer_executor',
+    retainer_recordings_overdue: 'retainer_executor',
     retainer_transcription_attempt: RUNTIME_ROLE,
     retainer_recording_writer: RUNTIME_ROLE,
     retainer_transcription_allowance: RUNTIME_ROLE,
