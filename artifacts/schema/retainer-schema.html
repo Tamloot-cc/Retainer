@@ -227,7 +227,7 @@ svg .bar-alt { fill: var(--ws-line); }
       <span>Spec <b>docs/specs/no-built-in-objects.md</b></span>
       <span>Status <b>shipped in #154 and #157</b></span>
       <span>Reviewed <b>5 rounds, Claude Code + Codex</b></span>
-      <span>Updated <b>2026-11-29, main def9d875</b></span>
+      <span>Updated <b>2026-12-03</b></span>
     </div>
     <nav class="map" aria-label="Sections">
       <a href="#picture">1. Big picture</a>
@@ -264,7 +264,7 @@ svg .bar-alt { fill: var(--ws-line); }
         <!-- today -->
         <rect x="16" y="40" width="200" height="58" rx="8" class="b-trusted"/>
         <text x="116" y="64" text-anchor="middle">Retainer core</text>
-        <text x="116" y="82" text-anchor="middle" class="small">open tasks, people, last contact</text>
+        <text x="116" y="82" text-anchor="middle" class="small">open tasks and people</text>
         <rect x="256" y="40" width="200" height="58" rx="8" class="b-ext"/>
         <text x="356" y="64" text-anchor="middle">Extensions</text>
         <text x="356" y="82" text-anchor="middle" class="small">Gmail, Tamloot, Granola…</text>
@@ -390,7 +390,6 @@ svg .bar-alt { fill: var(--ws-line); }
           <tr><th>Open-task count on the record page</th><td>Task, its status</td><td><code>reads/records.ts:151</code></td></tr>
           <tr><th>Creating people from sources</th><td>Person and its emails</td><td><code>sources/service.ts:628</code></td></tr>
           <tr><th>Gmail matching and contact additions</th><td>Person; Conversation with <code>email</code></td><td><code>sources/gmail.ts:43</code></td></tr>
-          <tr><th>Last contact</th><td>Conversation</td><td><code>memory/last-contact.ts:22</code></td></tr>
           <tr><th>Every extension we ship</th><td>Person, Company, Task or Conversation</td><td><code>runner/src/*-contract.ts</code></td></tr>
         </tbody>
       </table>
@@ -655,18 +654,17 @@ svg .bar-alt { fill: var(--ws-line); }
         <h3><code>owned</code>: structure only the extension defines</h3>
         <p class="sub">Always created by the extension, as an installation contribution, never bound to something you already have. It says nothing about who may write values.</p>
         <ul class="ticks dot">
-          <li><span>Last contact's <code>lastContact</code> fields, which a person can still correct</span></li>
           <li><span>Booking's <code>booking</code> object, once Booking is built (it is still a proposal)</span></li>
         </ul>
       </div>
       <div class="panel">
-        <h3>How the five shipped extensions declare it</h3>
+        <h3>Examples from shipped extensions</h3>
         <ul class="ticks dot">
           <li><span><b>Tamloot</b>: meeting, task (optional), person</span></li>
           <li><span><b>Granola</b>: meeting (url, medium, transcript), person</span></li>
           <li><span><b>Gmail</b>: email (medium = email), person, match only</span></li>
           <li><span><b>Exa Enrichment</b> (<code>exa-enrichment</code>): company, domain as lookup; person (optional); details as fields</span></li>
-          <li><span><b>Last contact</b>: contact (read, any number of event types), person and company</span></li>
+          <li><span><b>WhatsApp</b>: conversation (write, with Message medium); person (read, match existing contacts by phone)</span></li>
         </ul>
       </div>
     </div>
@@ -785,7 +783,6 @@ svg .bar-alt { fill: var(--ws-line); }
       <div class="two">
         <ul class="ticks dot">
           <li><span>Tasks: if any task destination changes, synced tasks are detached inside the re-plan, keeping their values. They're never moved or recreated.</span></li>
-          <li><span>A moved <code>lastContact</code> retracts the extension's old claims and keeps people's.</span></li>
         </ul>
         <ul class="ticks dot">
           <li><span>A field the plan stops using goes back to the workspace, which can delete it.</span></li>

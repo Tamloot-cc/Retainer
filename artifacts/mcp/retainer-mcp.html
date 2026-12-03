@@ -250,8 +250,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
     <h1>Retainer MCP and the Claude Code plugin</h1>
     <p class="lead">How agents reach Retainer: one MCP endpoint on the server, a small stdio bridge for clients that need one, and a Claude Code plugin that adds the connection plus a hook that logs what your chats teach Claude.</p>
     <div class="status">
-      <span>Updated <b>2026-11-29</b></span>
-      <span>Tools <b>41</b></span>
+      <span>Updated <b>2026-12-03</b></span>
       <span>Guides <b>7</b></span>
       <span>Plugin <b>0.2.1</b></span>
     </div>
@@ -277,7 +276,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
       <div class="layer t">
         <span class="where">On the Retainer server · AGPL</span>
         <h3>MCP endpoint</h3>
-        <p>Streamable HTTP at <code>/mcp</code>. Server instructions, 41 tools, 7 guides that double as prompts. Each tool calls the same service as its REST route.</p>
+        <p>Streamable HTTP at <code>/mcp</code>. Server instructions, workspace tools, and guides that double as prompts. Each tool calls the same service as its REST route.</p>
         <span class="path">packages/server/src/mcp/</span>
       </div>
       <div class="layer l">
@@ -373,7 +372,7 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
         <span><i class="sw" style="background:var(--trusted)"></i>Retainer server</span>
       </div>
     </div>
-    <p class="note">Retainer's own workspace agent (the web chat) uses the same tools without going over the network. The server builds the same MCP server for the agent's caller and calls it in process (<code>mcp/agent-tools.ts</code>, <code>mcp/in-process.ts</code>), so names, descriptions, checks and errors match what a connected agent gets.</p>
+    <p class="note">Retainer's own workspace agent (the web chat) uses the same tools without going over the network. The server invokes the shared MCP tool implementations in process (<code>mcp/agent-tools.ts</code>, <code>mcp/in-process.ts</code>). Chat pins a tool list for the session, and external workspace MCP also exposes tools specific to that surface.</p>
   </section>
 
   <!-- 2 -->
@@ -430,57 +429,59 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
 
     <div class="surface">
       <div class="sbox"><span class="big">1</span><h3>Server instructions</h3><p>Start with <code>describe_schema</code>, load memory, the write order after a conversation, when to log from chat.</p></div>
-      <div class="sbox"><span class="big">41</span><h3>Tools</h3><p>Seven families, below. 33 when routines are off.</p></div>
+      <div class="sbox"><h3>Tools</h3><p>The client surface, enabled features and caller permissions determine what is available.</p></div>
       <div class="sbox"><span class="big">7</span><h3>Guides</h3><p>Read with <code>get_guide(name)</code>: discover_schema, schema_design, memory, views, routines, dashboards, log_from_chat.</p></div>
       <div class="sbox"><span class="big">7</span><h3>Prompts</h3><p>The same guides, started by a person, e.g. <code>/mcp__retainer__discover_schema</code>.</p></div>
     </div>
 
-    <div class="figure">
-      <h3>41 tools by the scope they need</h3>
-      <div class="scopebar" role="img" aria-label="30 read tools, 7 write tools, 4 schema:write tools">
-        <div class="sb-r" style="flex:30">read · 30</div>
-        <div class="sb-w" style="flex:7">write · 7</div>
-        <div class="sb-s" style="flex:4">schema · 4</div>
-      </div>
-      <p class="caption">Most of the surface is reading. Only 11 tools change anything, and the 4 schema tools need <code>schema:write</code> on the key or token.</p>
-    </div>
+    <p class="note">Tools check the caller’s scopes. Some tools available with <code>read</code> prepare a review draft or link. Applying it uses the person’s permissions when they confirm in Retainer.</p>
 
     <div class="families">
       <div class="fam">
-        <header><h3>Setup and guidance</h3><span class="count">5</span></header>
+        <header><h3>Setup and guidance</h3></header>
         <p>Learn the workspace, list the others you can reach, start one from a template, read a guide.</p>
         <div class="tools"><span class="t r">list_workspaces</span><span class="t r">describe_schema</span><span class="t r">get_guide</span><span class="t r">list_templates</span><span class="t s">apply_template</span></div>
       </div>
       <div class="fam">
-        <header><h3>Read</h3><span class="count">11</span></header>
+        <header><h3>Read</h3></header>
         <p>Find and count records, pull one record's context, history or an event's full text, and check a view or dashboard before showing it.</p>
         <div class="tools"><span class="t r">search</span><span class="t r">query_records</span><span class="t r">get_record</span><span class="t r">get_context</span><span class="t r">get_timeline</span><span class="t r">list_comments</span><span class="t r">get_event_content</span><span class="t r">aggregate_records</span><span class="t r">list_views</span><span class="t r">check_view</span><span class="t r">check_dashboard</span></div>
       </div>
       <div class="fam">
-        <header><h3>Write</h3><span class="count">6</span></header>
+        <header><h3>Write</h3></header>
         <p>Log what happened, write what was learned (one record, or many with <code>upsert_records</code>: a result per item, an <code>idempotencyKey</code> per create), grow the schema.</p>
         <div class="tools"><span class="t w">log_event</span><span class="t w">upsert_record</span><span class="t w">upsert_records</span><span class="t w">remember</span><span class="t s">propose_schema_change</span><span class="t s">move_events</span></div>
       </div>
       <div class="fam">
-        <header><h3>Files</h3><span class="count">4</span></header>
+        <header><h3>Files</h3></header>
         <p>Upload up to 25 MiB through a signed URL, never as tool JSON.</p>
         <div class="tools"><span class="t w">create_file_upload</span><span class="t w">finalize_file</span><span class="t r">get_file</span><span class="t r">download_file</span></div>
       </div>
       <div class="fam">
-        <header><h3>Change feed</h3><span class="count">2</span></header>
+        <header><h3>Change feed</h3></header>
         <p>Commit-ordered record changes as IDs and field keys, with a cursor.</p>
         <div class="tools"><span class="t r">list_changes</span><span class="t r">get_change</span></div>
       </div>
       <div class="fam">
-        <header><h3>Extensions</h3><span class="count">5</span></header>
+        <header><h3>Extensions</h3></header>
         <p>Inspect installations and runs. Draft a mapping for an admin to approve.</p>
         <div class="tools"><span class="t r">list_extensions</span><span class="t r">get_extension</span><span class="t r">list_extension_connections</span><span class="t r">list_extension_runs</span><span class="t s">preview_extension</span></div>
       </div>
       <div class="fam">
-        <header><h3>Routines</h3><span class="count">8</span></header>
+        <header><h3>Workspace actions</h3></header>
+        <p>External workspace MCP can read a saved view or facts, preview the impact of bulk deletion, and prepare a review link for a record merge or deletion.</p>
+        <div class="tools"><span class="t r">get_view</span><span class="t r">list_facts</span><span class="t r">preview_record_action</span><span class="t r">preview_bulk_delete</span></div>
+      </div>
+      <div class="fam">
+        <header><h3>Dashboard reads and builds</h3></header>
+        <p>Read saved dashboards and their revisions. Where the caller can prepare builds, check and store a draft for a view, dashboard, or enabled routine, and check whether the person kept it.</p>
+        <div class="tools"><span class="t r">list_dashboards</span><span class="t r">get_dashboard</span><span class="t r">prepare_build</span><span class="t r">get_build_status</span></div>
+      </div>
+      <div class="fam">
+        <header><h3>Routines</h3></header>
         <p>Write, check and dry-run a routine, then propose it for review. <code>validate_routine</code> returns a <code>sourceId</code>; pass it to <code>preview_routine</code> and <code>propose_routine</code> instead of sending the code again.</p>
-        <div class="tools"><span class="t r">get_routine_capabilities</span><span class="t r">validate_routine</span><span class="t r">preview_routine</span><span class="t r">get_routine_preview</span><span class="t r">get_routine_job</span><span class="t w">propose_routine</span><span class="t r">list_routines</span><span class="t r">get_routine</span></div>
-        <span class="cond">Only registered when the server has routines on</span>
+        <div class="tools"><span class="t r">get_routine_capabilities</span><span class="t r">validate_routine</span><span class="t r">preview_routine</span><span class="t r">get_routine_preview</span><span class="t r">get_routine_job</span><span class="t w">propose_routine</span><span class="t r">list_routines</span><span class="t r">get_routine</span><span class="t r">get_routine_run</span><span class="t r">list_enrollments</span><span class="t r">get_enrollment</span><span class="t r">prepare_routine_run</span><span class="t r">prepare_enrollment</span></div>
+        <span class="cond">Routines must be enabled. Where permitted, preparation returns a review link. Nothing queues until the person confirms exact targets in Retainer.</span>
       </div>
     </div>
     <div class="legend">
@@ -887,7 +888,8 @@ svg .goodtxt { fill: var(--good); font-weight: 600; }
         <table style="min-width:0">
           <thead><tr><th style="width:8rem">Date</th><th>Change</th></tr></thead>
           <tbody>
-            <tr><td class="mono">2026-11-29</td><td>Refreshed from main at <code>def9d875</code>: 41 tools (33 without routines), 7 guides and prompts, pinned workspace addresses, the workspace agent and the agent briefing, history through #227.</td></tr>
+            <tr><td class="mono">2026-11-29</td><td>Refreshed from main at <code>def9d875</code>: guides and prompts, pinned workspace addresses, the workspace agent and the agent briefing, history through #227.</td></tr>
+            <tr><td class="mono">2026-12-03</td><td>Added workspace reads, prepared builds, record action previews and routine enrollment tools.</td></tr>
             <tr><td class="mono">2026-11-22</td><td><code>get_gmail_messages</code> became <code>get_event_content</code>: the full text of any event (an email thread, a Granola transcript), now also matched by <code>search</code>.</td></tr>
             <tr><td class="mono">2026-11-22</td><td><code>docs/agents.md</code> now lists tool groups instead of every tool, so it no longer drifts from the server.</td></tr>
             <tr><td class="mono">2026-11-22</td><td>First version, from main at <code>e831514</code>.</td></tr>

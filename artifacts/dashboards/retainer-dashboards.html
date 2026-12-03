@@ -416,18 +416,19 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <li class="z-t"><span class="n">1</span><h3>Told once</h3><p>In a web chat, one line in the first message says dashboards can be shown here.</p></li>
       <li class="z-k"><span class="n">2</span><h3>Reads the guide</h3><p><code>get_guide("dashboards")</code>, about 4,000 tokens, only when a dashboard is asked for.</p></li>
       <li class="z-k"><span class="n">3</span><h3>Learns, then tries</h3><p><code>describe_schema</code>, then the real queries with <code>aggregate_records</code>.</p></li>
-      <li class="z-t"><span class="n">4</span><h3>Checks</h3><p><code>check_dashboard</code> returns the problems, and the agent fixes them. It also flags a count over a partial page of records, and a filter that compares a stored option to its label.</p></li>
-      <li class="z-e"><span class="n">5</span><h3>Answers</h3><p>A sentence and the program. The chat draws it.</p></li>
+      <li class="z-t"><span class="n">4</span><h3>Prepares</h3><p><code>prepare_build</code> validates and stores the draft. The checks flag counts over a partial page and filters that use an option’s display label.</p></li>
+      <li class="z-e"><span class="n">5</span><h3>Answers</h3><p>The chat renders the prepared draft for the person to review and keep.</p></li>
     </ol>
     <p class="note">Asked for ideas instead of one dashboard, the agent follows the guide’s <b>Suggesting</b> section: it looks at the data and offers up to five dashboards the data can support, then asks which one to build.</p>
-    <h3>A change is a small patch, not a rewrite</h3>
+    <h3>Editing a saved dashboard</h3>
     <div class="chain">
-      <div class="node e"><b>The dashboard in the chat</b><small>9 lines</small></div>
-      <span class="arr">+</span>
-      <div class="node k"><b>“Show won revenue too”</b><small>the agent writes only the lines that change: 4 in the spike</small></div>
+      <div class="node e"><b>Read the saved dashboard</b><small><code>get_dashboard</code> returns the program and revision</small></div>
       <span class="arr">→</span>
-      <div class="node e"><b>Merged in the browser</b><small>same name replaces, new name adds, unused lines drop</small></div>
+      <div class="node k"><b>Prepare the edit</b><small>Send the complete program and <code>target.expectedUpdatedAt</code></small></div>
+      <span class="arr">→</span>
+      <div class="node e"><b>Review and update</b><small>Retainer checks the saved revision before applying the edit</small></div>
     </div>
+    <p class="note">When <code>prepare_build</code> is unavailable, validate the complete merged program with <code>check_dashboard</code>. The chat can merge a fenced edit containing only changed and new statements.</p>
   </section>
 
   <!-- 5 -->
@@ -571,7 +572,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <div class="rowx"><b>View</b><div class="btns"><span class="btn">Save view</span><span class="btn ghost">Update</span><span class="btn ghost">Save as new</span><span class="when now">now</span></div></div>
         <div class="rowx"><b>Routine</b><div class="btns"><span class="btn">Propose</span><span class="when now">now</span></div></div>
         <div class="chain">
-          <div class="node k"><b><code>```openui-lang</code> · <code>```retainer-view</code> · <code>```retainer-routine</code></b><small>a block in the agent's answer</small></div>
+          <div class="node k"><b><code>prepare_build</code></b><small>a checked draft, also available through a browser review link</small></div>
           <span class="arr">→</span>
           <div class="node e"><b>Dashboard, view or routine renderer</b><small>loaded only when needed</small></div>
         </div>
@@ -634,5 +635,5 @@ footer { font-size: 0.82rem; color: var(--muted); }
     </div>
   </section>
 
-  <footer>Source: <code>docs/specs/dashboards.md</code> (shipped) and <code>docs/specs/chat-builds.md</code> (decided), main at <code>def9d875</code>, updated 2026-11-29. Shipped in #212 (<code>8c9a270b</code>), live 2026-11-27; follow-ups in #214, #218, #222 and #225. Before the build, a spike proved the approach end to end: 6 of 6 eval turns passed.</footer>
+  <footer>Source: <code>docs/specs/dashboards.md</code> (shipped) and <code>docs/specs/chat-builds.md</code>. Updated 2026-12-03. Shipped in #212 (<code>8c9a270b</code>), live 2026-11-27; follow-ups in #214, #218, #222 and #225. Before the build, a spike proved the approach end to end: 6 of 6 eval turns passed.</footer>
 </main>

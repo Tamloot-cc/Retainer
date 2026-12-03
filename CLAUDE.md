@@ -21,9 +21,9 @@ rules.
   (`DATABASE_URL` required; fresh cloned database per test).
 - `pnpm dev` runs the server with `RETAINER_ROLE=all` from `.env`.
 - `pnpm test:docker` runs the Docker tests (extension sandbox; extensions,
-  routines and file storage in Compose). CI skips them except in a release, so
-  run them before pushing a change to `docker/`, the extension runtime,
-  routines or file storage.
+  routines, file storage and recording in Compose). CI runs them during
+  releases. Run them before pushing a change to `docker/`, the extension
+  runtime, routines, file storage or recording.
 
 ## Worktrees
 
@@ -35,7 +35,7 @@ rules.
 
 ## Testing
 
-See `ARCHITECTURE.md` section 11 for the six test layers.
+See `ARCHITECTURE.md` section 11 for the test layers and CI.
 
 - Every feature lands with unit tests and, if it touches the database,
   integration tests against real Postgres. Never mock the database.
@@ -66,7 +66,7 @@ See `ARCHITECTURE.md` section 11 for the six test layers.
 - Server folders import only from their own layer and those below it
   (`ARCHITECTURE.md` section 8); `pnpm lint` checks this.
 - `packages/server`, `docker/` and `docs/` are AGPL-3.0; every other package
-  (`shared`, `sdk`, `mcp`, `web`, `extension`, `runner`) and
+  (`shared`, `sdk`, `mcp`, `web`, `extension`, `runner`, `cli`, `agent`) and
   `plugins/retainer` are MIT. Don't import server code into the MIT packages.
 - TypeScript 7: `types: ["node"]` is set in `tsconfig.base.json` because TS no
   longer includes `@types/*` by default.

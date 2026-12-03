@@ -612,11 +612,13 @@ A recorded meeting becomes an ordinary event
 ([recording spec](docs/specs/recording.md) §4, §7). A client uploads the
 audio as numbered parts straight to file storage (`recording_parts`), seals
 the list, and the storage worker joins them into one object by
-concatenation. `recordings` is the row and its own queue entry: its status
+concatenation. It measures duration from the audio bytes when the format
+yields a valid length and stores that result for display and transcription
+quota accounting. `recordings` is the row and its own queue entry: its status
 (`open`, `sealed`, `joined`, `failed`, `done`, `discarded`) says which job
 is due, a lease and a fence keep two workers off it, and every move is a
 guarded update that §4.1 of the spec allows. `transcription_attempts`
-records every request to the speech provider before it is sent (6.2).
+records every request to the speech provider before it is sent (recording spec §6.2).
 `recording_settings` holds a workspace's switch, the event type recordings
 become and how long audio is kept.
 
@@ -820,7 +822,10 @@ the same transaction (a trigger on `records.deleted_at`, so every path,
 including an event type's deletion, is covered); the transcript is hidden
 like any event body. Discarding a recording, erasing its audio, the
 workspace's Keep audio setting and the workspace's deletion queue its
-objects for erasure through `file_deletions`
+objects for erasure through `file_deletions`. Speech-provider deletion is a
+separate obligation. Before purging a workspace, Retainer preserves the
+references for outstanding provider cleanup in `transcript_deletions`, which
+the transcription worker can drain after the workspace rows are gone
 ([recording spec](docs/specs/recording.md) §11).
 
 Deleting never hard-deletes in v1. A deleted record keeps its rows: it is
@@ -965,7 +970,8 @@ template definitions as examples for `propose_schema_change`.
                           ├─ extension executor ──► sandbox (runner)
                           ├─ routine executor ────► sandbox (runner)
                           ├─ change dispatch and retention
-                          └─ file storage maintenance
+                          ├─ file storage maintenance
+                          └─ recording maintenance
 ```
 
 One Docker image, started with a role: `api` (REST, MCP and the web app),
@@ -1000,7 +1006,9 @@ migrations and the operator CLI. What the container does on start
 through `ops`, with the API stopped, so a cold start never migrates and no
 key is printed to the logs. `executor` claims and runs extension jobs and
 routine runs (4.5, 4.7); `changes` runs change dispatch, routine matching and
-schedules; `files` runs file storage maintenance; `extensions` serves the
+schedules; `files` runs file storage maintenance; the scheduled `recordings`
+function processes recording jobs and provider cleanup. Recording maintenance
+logs failed and overdue work for hosted alarms. `extensions` serves the
 extension control API and secret broker; `model` is the model proxy, outside
 the database's VPC, the only function holding the Anthropic key; and
 `maintenance` answers "Retainer is updating" during a deploy, with no
@@ -1598,6 +1606,17 @@ without saving it (1.4); and, when routines are available, `list_routines`, `get
 `get_routine_capabilities`, `validate_routine`, `preview_routine`,
 `get_routine_preview`, `propose_routine` and `get_routine_job` build and
 inspect routines (4.7).
+
+The external workspace MCP surface also exposes `get_view`, `list_facts`,
+`preview_record_action`, and `preview_bulk_delete`. Build-capable surfaces
+offer `list_dashboards`, `get_dashboard`, `prepare_build`, and
+`get_build_status` for validated drafts and saved revisions. Available tools
+and actions depend on the surface, feature configuration, and caller
+permissions. With routines enabled, callers can read runs and enrollments
+with `get_routine_run`, `list_enrollments`, and `get_enrollment`. Where
+permitted, `prepare_routine_run` and `prepare_enrollment` return browser
+review links for exact targets. Nothing queues until the person confirms in
+Retainer. See [workspace capabilities](docs/specs/workspace-capabilities.md).
 
 `remember`, `get_context` and `get_timeline` also take `workspace` and `me`
 for workspace and personal memory (1.3). `describe_schema` lists them as the
@@ -2225,8 +2244,9 @@ Not planned: embeddings and semantic search, and any language model in
 Retainer's core (server-side extraction, generated summaries). Extensions,
 routines (including a routine's dry run) and the transcription of
 recordings may call a model through the model proxy
-(docs/specs/routines.md §4.5, docs/specs/recording.md §6), and a workspace agent that
-extensions hand tasks to is planned (docs/specs/extensions-model-calls.md §11).
+(docs/specs/routines.md §4.5, docs/specs/recording.md §6). Extensions can also
+hand tasks to the workspace agent, which runs in its own process
+([workspace agent spec](docs/specs/agent.md)).
 Search is Postgres full-text only. A BM25 backend may come later as an
 option (5.1).
 
@@ -2259,10 +2279,10 @@ model inside it, so every layer except 5 is deterministic.
 
 | Layer                   | What it proves                                                                                                                                                               | How                                                                                                 | Runs                   |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------- |
-| 1. Unit                 | Pure logic: the field-winner rules (2), schema validate/diff/classify (3), identifier normalization (emails, E.164 phones), value validation                                 | Vitest, no database                                                                                 | Every PR               |
-| 2. Database integration | Rules only Postgres can prove: concurrent creates with one email make one record, per-record locking, unique claims, row-level security between workspaces, merges           | Vitest against real Postgres; each test file gets a fresh database                                  | Every PR               |
-| 3. API                  | Every REST route: auth, scopes, validation errors, response shapes                                                                                                           | The Hono app called in-process against a real database                                              | Every PR               |
-| 4. Agent scenarios      | End-to-end flows as an agent sees them: apply a template, create a person, update by `match`, log an event and cite it, review a conflict, search, get context               | The MCP client, directly and through the stdio bridge, and REST, against the app and real Postgres  | Every PR               |
+| 1. Unit                 | Pure logic: the field-winner rules (2), schema validate/diff/classify (3), identifier normalization (emails, E.164 phones), value validation                                 | Vitest, no database                                                                                 | With CI enabled        |
+| 2. Database integration | Rules only Postgres can prove: concurrent creates with one email make one record, per-record locking, unique claims, row-level security between workspaces, merges           | Vitest against real Postgres; each test file gets a fresh database                                  | With CI enabled        |
+| 3. API                  | Every REST route: auth, scopes, validation errors, response shapes                                                                                                           | The Hono app called in-process against a real database                                              | With CI enabled        |
+| 4. Agent scenarios      | End-to-end flows as an agent sees them: apply a template, create a person, update by `match`, log an event and cite it, review a conflict, search, get context               | The MCP client, directly and through the stdio bridge, and REST, against the app and real Postgres  | With CI enabled        |
 | 5. Live agent           | Whether a real agent understands the tools and follows the workflow in 4.1: names, descriptions, error messages, what it chooses to write from a sample conversation         | A separate Claude Code or Codex session connected to Retainer's MCP endpoint, given realistic tasks | By hand, per milestone |
 
 Browser tests use Playwright against the built app and real Postgres, with a
@@ -2288,9 +2308,11 @@ Compose) run locally with `pnpm test:docker` and in a release, not on every push
 
 ### CI
 
-A GitHub Actions workflow runs on every PR and push to `main` that changes
-more than Markdown: lint and typecheck, layers 1–4 and the browser tests run
-as parallel jobs, with Postgres as a service container. Pushing a `v*` tag
+The CI workflow runs for changes beyond Markdown. On a PR, its jobs wait
+for the `ci:go` label. Review bots can run before that label, and the separate
+CI Gate blocks the PR until it is present. On a push to `main`, the jobs run
+without the label. Lint and typecheck, layers 1–4, and browser tests run as
+parallel jobs, with Postgres as a service container. Pushing a `v*` tag
 runs the release workflow, which reruns CI with the Docker tests before
 publishing (docs/releasing.md). CI needs no API keys: tests fake the
 model provider at the HTTP boundary.

@@ -430,7 +430,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <h3>Extension</h3>
         <p>A sandboxed function. Brings data in from other services, or uses a model to work on it.</p>
         <p class="ask">Pick it when the feature talks to the outside world or needs AI.</p>
-        <p class="eg">Gmail, Granola, enrichment, transcription.</p>
+        <p class="eg">Gmail, Granola, WhatsApp, enrichment.</p>
       </div>
       <div class="rung mod">
         <span class="n">3</span>
@@ -549,7 +549,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <span class="n">2</span>
         <div class="q"><b>It doesn't call other services or models.</b><small>Why: the core never calls a model, and a module runs as part of the core.</small></div>
         <span class="arr">no<br>→</span>
-        <div class="out"><b>An extension</b><small>Gmail, WhatsApp, transcription, AI notes</small></div>
+        <div class="out"><b>An extension</b><small>Gmail, WhatsApp, enrichment</small></div>
       </div>
       <div class="test">
         <span class="n">3</span>
@@ -583,7 +583,7 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
         <h3>Feature state goes in module tables <span class="tag mod">module</span></h3>
         <p class="sub">A module's own tables hold display settings, job state and pointers. Nothing else.</p>
         <div class="chiplist mod"><span>display settings</span><span>job state</span><span>pointers</span></div>
-        <p class="sub">Example, Recording: audio goes with the core's files, the transcript becomes the event's full text, and the module's table only says which upload belongs to which event.</p>
+        <p class="sub">Example, Recording: audio goes with the core's files, the transcript becomes the event's full text, and recording tables track upload parts, job state and their link to the event.</p>
       </div>
     </div>
   </section>
@@ -637,53 +637,28 @@ footer { font-size: 0.84rem; color: var(--muted); display: flex; flex-direction:
 
   <section id="recording">
     <span class="eyebrow">6 · Example: Recording</span>
-    <h2>Does "record a meeting and save it as an event with notes" fit?</h2>
-    <p class="prose">Partly. Recording does three different jobs, and each one belongs in a different place.</p>
+    <h2>Native recording turns audio into an event</h2>
+    <p class="prose">Recording shipped as a built-in feature. The web app and the recording worker share the file, event and permission rules already used by Retainer.</p>
     <div class="flow">
-      <div class="step mod">
-        <span class="who">Module</span>
-        <h3>1. Record</h3>
-        <ul>
-          <li>A record button and recorder screen in the web app</li>
-          <li>Upload the audio to Retainer's file storage</li>
-          <li>Create the meeting event and attach the audio</li>
-        </ul>
-        <p class="why">New screens inside Retainer, so only a module can do it.</p>
-      </div>
-      <div class="arr" aria-hidden="true">→</div>
-      <div class="step ext">
-        <span class="who">Extension</span>
-        <h3>2. Transcribe and write notes</h3>
-        <ul>
-          <li>The new event starts it</li>
-          <li>Sends the audio to a speech-to-text service</li>
-          <li>Asks a model for notes, through the model proxy</li>
-        </ul>
-        <p class="why">Outside services and a model, so a module may not do it.</p>
+      <div class="step core">
+        <span class="who">Browser</span>
+        <h3>1. Record or upload</h3>
+        <p class="why">With recording enabled, a member captures audio or selects a file. The browser uploads numbered parts to file storage.</p>
       </div>
       <div class="arr" aria-hidden="true">→</div>
       <div class="step core">
-        <span class="who">Core</span>
-        <h3>3. Keep it</h3>
-        <ul>
-          <li>The transcript is the event's full text</li>
-          <li>Notes and facts are written on the event and the people</li>
-          <li>Search, the agent and merge work on it as usual</li>
-        </ul>
-        <p class="why">Knowledge goes in records, so nothing new is needed here.</p>
+        <span class="who">Recording worker</span>
+        <h3>2. Join and transcribe</h3>
+        <p class="why">The worker joins the audio, measures its length where possible, and calls the speech route on the model proxy when configured.</p>
+      </div>
+      <div class="arr" aria-hidden="true">→</div>
+      <div class="step core">
+        <span class="who">Event</span>
+        <h3>3. Save and read</h3>
+        <p class="why">The worker logs an event as the recording owner. Its full text holds the transcript for search and agents. Audio playback follows workspace retention.</p>
       </div>
     </div>
-    <div class="verdict">
-      <div class="panel mod">
-        <span class="tag mod">If Retainer records the call itself</span>
-        <p>You need a small module (the recorder screen and the link between upload and event) plus a transcription extension. The module is thin: it holds almost no data, because everything it learns is on the event.</p>
-      </div>
-      <div class="panel ext">
-        <span class="tag ext">If something else records the call</span>
-        <p>A meeting bot, Tamloot or Granola already records it. Then you need no module at all. One extension brings in the meeting as an event with its transcript and notes, the way Granola does today.</p>
-      </div>
-    </div>
-    <p class="note">So the simplest test is the cheapest one first: try Recording as an extension on top of an existing recorder. Build the module only if people need to press record inside Retainer.</p>
+    <p class="note">An external recorder can still supply its own transcript through a source extension. Granola is an example. See <code>docs/specs/recording.md</code> for the native pipeline.</p>
   </section>
 
   <section id="anatomy">
@@ -728,10 +703,10 @@ data-tools.ts  tool descriptions</code></pre>
 
   <section id="plug">
     <span class="eyebrow">8 · How it plugs in</span>
-    <h2>The core asks the registry; the registry calls modules that are on</h2>
+    <h2>How the proposed registry would call enabled modules</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 430" role="img" aria-label="The interfaces, which are the API, the MCP server, the worker and the web app, ask the registry at each extension point. The registry, built from modules/index.ts, checks which modules are on for the workspace and calls them. Dashboards is the one module planned; Goals and CSV import are dashed examples that may come. A module uses the core below it and writes records the normal way. The core never imports a module.">
+      <svg viewBox="0 0 960 430" role="img" aria-label="In the parked proposal, the API, MCP server, worker and web app would ask the registry which modules are enabled. Dashboards illustrates the proposal and ships in core. Goals and CSV import are hypothetical examples. A module uses the core below it and writes records the normal way. The core never imports a module.">
         <defs>
           <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
           <marker id="a1m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-mod"/></marker>
@@ -1030,7 +1005,7 @@ data-tools.ts  tool descriptions</code></pre>
     <h2>Dashboards, if it had been a module</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 300" role="img" aria-label="Dashboards brings the module system with it. In the core, staying if Dashboards is removed: aggregate_records as an MCP tool and in the agent's fixed read tools, grouping by date and relation, and a client field on chat creation. In the server module folder: the dashboards table, routes, save and read checks, name-and-key translation, the dashboards guide, check_dashboard and the chat context line. In the web module folder: rendering in the chat, pin and update, the Dashboards screens and charts. In the shared module folder: the component list and data tool descriptions. The dashboards table's chat_id points at the agent's sessions with on delete set null.">
+      <svg viewBox="0 0 960 300" role="img" aria-label="This hypothetical layout shows where Dashboards code would live under the parked proposal. In the core, staying if Dashboards is removed: aggregate_records as an MCP tool and in the agent's fixed read tools, grouping by date and relation, and a client field on chat creation. In the server module folder: the dashboards table, routes, save and read checks, name-and-key translation, the dashboards guide, check_dashboard and the chat context line. In the web module folder: rendering in the chat, pin and update, the Dashboards screens and charts. In the shared module folder: the component list and data tool descriptions. The dashboards table's chat_id points at the agent's sessions with on delete set null.">
         <defs>
           <marker id="a9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head-mod"/></marker>
         </defs>
@@ -1092,7 +1067,7 @@ data-tools.ts  tool descriptions</code></pre>
       </div>
       <div class="panel">
         <h3>Built later, by the module that needs it</h3>
-        <div class="chiplist"><span style="border-style:dashed">Record page panel <small>· Reminders, Recording</small></span><span style="border-style:dashed">Background jobs <small>· CSV import</small></span><span style="border-style:dashed">On merge <small>· Reminders</small></span><span style="border-style:dashed">Member left <small>· Reminders</small></span><span style="border-style:dashed">Record summary</span><span style="border-style:dashed">Settings section</span><span style="border-style:dashed">Tools for Routines</span><span style="border-style:dashed">Sidebar count <small>· Notifications</small></span><span style="border-style:dashed">Agent task <small>· a module that needs AI</small></span></div>
+        <div class="chiplist"><span style="border-style:dashed">Record page panel <small>· Reminders</small></span><span style="border-style:dashed">Background jobs <small>· CSV import</small></span><span style="border-style:dashed">On merge <small>· Reminders</small></span><span style="border-style:dashed">Member left <small>· Reminders</small></span><span style="border-style:dashed">Record summary</span><span style="border-style:dashed">Settings section</span><span style="border-style:dashed">Tools for Routines</span><span style="border-style:dashed">Sidebar count <small>· Notifications</small></span><span style="border-style:dashed">Agent task <small>· a module that needs AI</small></span></div>
         <p class="sub">Each one is added in its own reviewed PR, and goes away again with the last module that uses it.</p>
       </div>
     </div>

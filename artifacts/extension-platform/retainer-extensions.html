@@ -228,7 +228,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
         <rect x="264" y="150" width="178" height="110" rx="8" class="b-ext"/>
         <text x="353" y="178" text-anchor="middle">Extension functions</text>
         <text x="353" y="198" text-anchor="middle" class="small">Gmail, Granola, Tamloot,</text>
-        <text x="353" y="214" text-anchor="middle" class="small">enrichment, last contact</text>
+        <text x="353" y="214" text-anchor="middle" class="small">enrichment, WhatsApp</text>
         <text x="353" y="240" text-anchor="middle" class="small">Lambda or a container</text>
 
         <line x1="208" y1="266" x2="262" y2="236" class="arrow" marker-end="url(#ah7)"/>
@@ -281,7 +281,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
           <tr><th>Mapping: the admin picks which existing field gets each output</th><td class="y">Yes</td><td>Not yet: no standalone app needs it</td></tr>
           <tr><th>Per-person accounts (<code>member</code>)</th><td class="y">Yes</td><td>No</td></tr>
           <tr><th>Publish tools</th><td class="y">Yes, though none does yet</td><td class="y">Yes, through hosted <code>tool</code> functions in its release (decided 2026-11-21, not built)</td></tr>
-          <tr><th>First-party examples</th><td>Gmail, Granola, Tamloot, enrichment, last contact</td><td>Booking, the first one (planned)</td></tr>
+          <tr><th>First-party examples</th><td>Gmail, Google Calendar, Granola, Tamloot, enrichment, WhatsApp</td><td>Booking, the first one (planned)</td></tr>
         </tbody>
       </table>
     </div>
@@ -291,12 +291,12 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <div class="dcard">
         <span class="q">workspace</span>
         <p>An admin connects one account for everyone. Every run acts for the workspace.</p>
-        <p><strong>Granola, enrichment, last contact</strong></p>
+        <p><strong>Granola, enrichment, WhatsApp</strong></p>
       </div>
       <div class="dcard">
         <span class="q">member</span>
         <p>Each person connects their own account, and runs act for that person. Hosted only.</p>
-        <p><strong>Gmail, Tamloot</strong></p>
+        <p><strong>Gmail, Google Calendar, Tamloot</strong></p>
       </div>
     </div>
 
@@ -304,7 +304,7 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
     <div class="rules">
       <div class="rule"><span class="mono">LIFECYCLE</span><h3>Setting it up</h3><p><code>configure</code>, <code>install</code>, <code>uninstall</code>, and for member accounts <code>connect</code>, <code>disconnect</code>. Section 3.</p></div>
       <div class="rule"><span class="mono">WORK</span><h3>Doing its job</h3><p><code>schedule</code> on a timer, <code>change</code> when a record changes, <code>job</code> queued by the extension, <code>route</code> for a provider's webhook, <code>recordButton</code> when a person presses a button on a record.</p></div>
-      <div class="rule"><span class="mono">CALLED BY OTHERS</span><h3>Tools</h3><p><code>tool</code>: a routine, or the workspace agent (read tools only), calls it and gets data back. Section 5.</p></div>
+      <div class="rule"><span class="mono">CALLED BY OTHERS</span><h3>Tools</h3><p><code>tool</code>: a routine or workspace chat calls a tool and gets data back, subject to the tool’s effect and the caller’s permissions. Section 5.</p></div>
     </div>
     <p class="note">Any function can also declare <code>uses: ['model']</code> to call a model through Retainer's proxy (section 4), or <code>uses: ['agent']</code> to hand a task to the workspace agent (section 6). Routines and agents are not extensions: a routine is the workspace's own code, and an agent connects through MCP or an API key.</p>
 
@@ -312,11 +312,12 @@ svg .keytxt { fill: var(--key); font-weight: 600; }
       <table>
         <thead><tr><th>Extension</th><th>Type</th><th>Account</th><th>Triggers</th></tr></thead>
         <tbody>
-          <tr><th>Gmail</th><td>hosted</td><td>member</td><td><code>connect</code> <code>disconnect</code> <code>schedule</code> (every 5 min) <code>job</code> (one per email)</td></tr>
+          <tr><th>Gmail (Composio)</th><td>hosted</td><td>member</td><td><code>connect</code> <code>disconnect</code> <code>schedule</code> <code>job</code> <code>tool</code> (draft or send with granted compose access)</td></tr>
+          <tr><th>Google Calendar</th><td>hosted</td><td>member</td><td><code>connect</code> <code>schedule</code> <code>job</code> <code>tool</code> (calendar event actions)</td></tr>
           <tr><th>Tamloot</th><td>hosted</td><td>member</td><td><code>connect</code> <code>disconnect</code> <code>schedule</code> <code>job</code></td></tr>
           <tr><th>Granola</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>uninstall</code> <code>schedule</code> <code>job</code> <code>route</code> (webhook)</td></tr>
           <tr><th>Exa enrichment (companies and people)</th><td>hosted</td><td>workspace</td><td><code>configure</code> <code>install</code> <code>change</code> <code>job</code>, and two <code>recordButton</code> functions labelled "Enrich now", one for companies and one for people. All but <code>install</code> use the model</td></tr>
-          <tr><th>Last contact</th><td>hosted</td><td>workspace</td><td><code>install</code> <code>schedule</code> <code>change</code> <code>job</code></td></tr>
+          <tr><th>WhatsApp Business (Kapso)</th><td>hosted</td><td>workspace</td><td><code>route</code> (verified webhook), <code>schedule</code> (live recovery), <code>job</code> (import), <code>uninstall</code> (release the number). Setup syncs new messages only.</td></tr>
           <tr><th>Booking (planned)</th><td>standalone + functions</td><td>workspace</td><td><code>tool</code>: <code>booking_find_slots</code> <code>booking_get</code> <code>booking_create</code> <code>booking_move</code> <code>booking_cancel</code></td></tr>
         </tbody>
       </table>
@@ -796,7 +797,7 @@ const pick = await anthropic.messages.create({
   <section id="tools">
     <span class="eyebrow">5 · Tools</span>
     <h2>A tool is a function others call, and it returns data</h2>
-    <p class="prose">A tool is extension code with the <code>tool</code> trigger, such as "is this address deliverable" or "send a WhatsApp message". A routine (or a routine's button), or the workspace agent for <code>read</code> tools, calls it with typed input and gets typed output back. It runs in its own job with its extension's credentials, so the caller never holds them. Like any function, it can declare <code>uses: ['model']</code>.</p>
+    <p class="prose">A tool is extension code with the <code>tool</code> trigger, such as <code>gmail_create_draft</code> or <code>gmail_send_email</code>. Callers pass typed input and get typed output back. It runs in its own job with its extension's credentials, so the caller never holds them. Like any function, it can declare <code>uses: ['model']</code>.</p>
 
     <ol class="track five">
       <li class="z-e">
@@ -887,9 +888,11 @@ export const checkAddress = defineTool({
     </div>
     <p class="note">A routine dry run blocks every tool. Retainer trusts the declared effect: tool code keeps its extension's credentials and network access.</p>
 
+    <p class="note">Workspace chat can use read tools and eligible member send tools. Gmail drafting and sending require write access and the member’s own active connection with compose access. Agent tasks started by an extension use read tools only.</p>
+
     <h3>Calling a tool</h3>
     <div class="chain" aria-label="Tool call flow">
-      <div class="node o">Caller<small>routine code; the workspace agent, <code>read</code> tools only</small></div>
+      <div class="node o">Caller<small>routine code or workspace chat</small></div>
       <span class="arr">→</span>
       <div class="node t">Invoke<small>checks input and approval, returns a call ID</small></div>
       <span class="arr">→</span>
@@ -973,7 +976,7 @@ export const checkAddress = defineTool({
 
     <div class="rules">
       <div class="rule"><span class="mono">RULE 1</span><h3>Authority from the run</h3><p>A task from an extension writes as that installation's actor. Its tools are a subset of the function's, and its writes keep the run's cause chain, so the usual loop guards apply.</p></div>
-      <div class="rule"><span class="mono">RULE 2</span><h3>The workspace agent only</h3><p>A task gets no personal memory and no person's accounts. A member's own agent, with their Gmail, is not built.</p></div>
+      <div class="rule"><span class="mono">RULE 2</span><h3>The workspace agent only</h3><p>An extension-started task uses the installation's authority. Personal memory and member connections are outside that authority.</p></div>
       <div class="rule"><span class="mono">RULE 3</span><h3>Tasks are asynchronous</h3><p>The function starts a task and ends. The task is one job of at most 14 minutes, not bound by the run's 300 s. The answer arrives as a new call.</p></div>
     </div>
 
@@ -1052,10 +1055,10 @@ export default (invocation) =>
         <tbody>
           <tr><th><code>uses: ['model', 'agent']</code> with <code>agent.tools</code>, <code>granted_uses</code> (#193)</th><td>A member's own agent, with their accounts</td><td>Only those that want the agent: a new release, reviewed as an access change</td></tr>
           <tr><th>300 s per run; agent tasks run as their own job, ≤ 14 min, and come back as a new call (#193)</th><td>Tasks longer than one job</td><td class="y">No change</td></tr>
-          <tr><th><code>defineTool</code>, result <code>output</code> (#126); invoke and poll, value checks (#128); hosted accepts <code>tool</code></th><td>The first published tools (Booking, planned); <code>write</code> and <code>send</code> tools for the agent</td><td class="y">No change: <code>output</code> is optional</td></tr>
+          <tr><th><code>defineTool</code>, typed output and job polling. Member Gmail and Google Calendar tools ship.</th><td>Booking remains planned.</td><td class="y">No change: <code>output</code> is optional</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="note">Specs: <code>docs/specs/extensions.md</code> (record buttons §5), <code>docs/extensions-execution.md</code> (upgrades), <code>docs/specs/extensions-model-calls.md</code> (proxy §3, hosted §3.6, enrichment §6.7), <code>docs/specs/agent.md</code> (tasks §9) and <code>docs/specs/extensions-tools.md</code> (tools). Updated 2026-11-29, checked against main at <code>def9d875</code>.</p>
+    <p class="note">Specs: <code>docs/specs/extensions.md</code> (record buttons §5), <code>docs/extensions-execution.md</code> (upgrades), <code>docs/specs/extensions-model-calls.md</code> (proxy §3, hosted §3.6, enrichment §6.7), <code>docs/specs/agent.md</code> (tasks §9) and <code>docs/specs/extensions-tools.md</code> (tools). Updated 2026-12-03.</p>
   </section>
 </main>
