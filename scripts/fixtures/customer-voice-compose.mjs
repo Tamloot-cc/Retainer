@@ -33,9 +33,8 @@ const voice = createBrowserVoiceServer({
   },
 });
 voice.server.listen(8789);
-process.on('SIGTERM', () => voice.drain());
 
-createServer((request, response) => {
+const text = createServer((request, response) => {
   request.resume();
   request.on('end', () => {
     response.writeHead(200, { 'content-type': 'application/json' });
@@ -52,4 +51,9 @@ createServer((request, response) => {
       }),
     );
   });
-}).listen(8790);
+});
+text.listen(8790);
+process.on('SIGTERM', () => {
+  text.close();
+  voice.drain();
+});
