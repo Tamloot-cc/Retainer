@@ -1,14 +1,16 @@
 import { expect, test } from 'claude-code/testing';
 
-test('a new session pins the retainer indicator', async ($, on) => {
-  const shown: (string | undefined)[] = [];
-  on('ui.status', (_, e) => {
-    shown.push(e.text);
-    return { value: undefined };
-  });
-  on('session.start', (_, e) => ({ cwd: e.cwd }));
+const FOOTER = {
+  plugin: 'retainer',
+  component: 'SessionMode',
+  props: { modes: [] },
+} as const;
 
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true });
-
-  expect(shown).toEqual(['● retainer']);
+test('the footer shows the retainer indicator', async ($) => {
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...FOOTER, surface });
+    const dot = await ui.find({ type: 'Text', text: /retainer/ });
+    expect(dot?.text).toBe('● retainer');
+    await ui.unmount();
+  }
 });
