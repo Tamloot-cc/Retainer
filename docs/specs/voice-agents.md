@@ -1,8 +1,7 @@
 # Voice agents: spec
 
-Status: **proposed**, 2026-12-03. Not accepted and not built. The runtime is
-an open choice between Pipecat and Node (§6); the rest of the spec is the
-same for both.
+Status: **proposed**, 2026-12-03. The first release uses Node and
+TypeScript for the voice runtime (§6). The feature is awaiting acceptance.
 
 It builds on two spikes in Tamloot's private repository,
 `gpt-live-phone` (Node) and `pipecat-booking` (Pipecat, Python). Both
@@ -15,8 +14,8 @@ If accepted, these documents change:
   - 1.3, memory: the voice agent tables and the event a call becomes (here
     §4, §5 and §10).
   - 4, runtime: a `voice` container beside `agent` (here §13).
-  - 4.1, how memory gets written: a caller's phone held by exactly one
-    live record matches it (here §7).
+  - 4.1, caller context: an inbound number scopes one call to the live
+    records with that number in the configured workspace phone fields (§7).
   - 4.3 and 10, with the rule in `CLAUDE.md`: the voice runtime joins
     extensions, routines, recording and the workspace agent as a place a
     model may be called (here §6).
@@ -25,8 +24,8 @@ If accepted, these documents change:
     `packages/voice` (here §6).
 - `docs/specs/feature-builds.md` and `chat-builds.md`: a fourth kind to
   build in the chat (here §4.3).
-- `docs/specs/extensions-google-calendar.md` §8.2: a voice agent has an
-  account owner, as a routine does (here §8.3).
+- `docs/specs/extensions-google-calendar.md` §8.2: a voice agent using member tools
+  binds their account owner, as a routine does (here §8.3).
 - `docs/specs/recording.md`: a `call` source, whose event takes its
   identity from the call (here §10).
 - `docs/specs/routines.md` §9.2: "when a call is missed, create a lead"
@@ -35,11 +34,13 @@ If accepted, these documents change:
 
 ## 1. The idea on one page
 
-A workspace describes a voice agent in the chat, talks to it in the browser
-and publishes it on a phone number. Customers call that number. The agent
-knows the caller from the workspace's memory, books a time on a member's
-calendar, and takes a message when it cannot help. When the call ends it is
-an event on the caller's timeline, with its transcript and its audio.
+A workspace tells the chat what it wants its voice agent to do. For example,
+“Answer questions about our services” needs business knowledge. “When a
+customer calls, read back the status of their request and collect a callback
+time” also needs access to the caller's records and a scoped write. The
+builder uses the workspace's schema and available tools to draft that behavior,
+as it does for a routine. The workspace tries the draft in a browser and an
+admin publishes it on a line. Each live call becomes an event (§10).
 
 ```
  caller ──phone──▶ telephony provider ──audio──▶ voice runtime ◀──▶ voice model
@@ -62,10 +63,9 @@ Three parts:
   runtime brings the audio, the voice model and the turn-taking. Everything
   it does in Retainer uses a token bound to one call of one published
   version, never more (§11).
-- **The caller is a stranger.** A caller is not a workspace member, and a
-  phone number does not prove who is speaking. The agent gets a short brief
-  about this caller and a few narrow tools. It never gets search, queries or
-  the workspace's memory (§7, §8).
+- **The incoming number sets the record scope.** The API resolves the caller's
+  number to the matching records in this workspace and enforces that scope on
+  the initial brief and on every tool call (§7, §8).
 - **Retainer's core still calls no model.** The runtime is outside the
   server, like the workspace agent.
 
@@ -75,11 +75,13 @@ From the product owner, 2026-12-03:
 
 - Retainer gets customer-facing voice agents. A workspace sets one up
   easily, publishes it, and its clients call it.
-- The agent connects to context and tools: what the workspace knows about
-  the caller, and Google Calendar for booking.
+- The workspace describes the agent's job in its own words. The builder
+  chooses context and actions for that job from the workspace's capabilities.
+  Calendar booking is one possible request.
+- The incoming phone number defines the existing caller records available
+  during that call. Several records may match (§7).
 - Calls the agent places itself come later (§14).
-- This spec carries both runtime options, Pipecat and Node (§6). The choice
-  is not made yet.
+- The voice runtime uses Node and TypeScript for v1 (§6).
 - **Twilio is the first telephony provider.**
 - **On the hosted service the operator pays** for numbers and minutes, and
   supplies the telephony and voice model accounts. A workspace never enters
@@ -94,8 +96,8 @@ Proposed here:
   ([agent.md](agent.md)).
 - A voice agent is versioned and published by an admin, like a routine
   (§4.2), and built in the chat, like views, dashboards and routines (§4.3).
-- The caller's context is loaded before pickup, not fetched by a tool (§7).
-- A small fixed set of tools, scoped to the caller (§8).
+- The API may prefetch caller context before the voice session starts (§7).
+- Each version declares the tools its workflow needs (§8).
 - The call's audio goes through the recording pipeline, which transcribes
   it and logs the event (§10).
 - One phone number for each workspace at first, since the operator pays for
@@ -128,10 +130,10 @@ Considered and not chosen:
 | Line          | Where callers reach an agent: a phone number or a web link            |
 | Call          | One conversation, from ringing to the logged event                    |
 | Caller        | The outside person on the call. Never a member                        |
-| Caller brief  | A short text about the caller, built by Retainer before pickup (§7)   |
+| Caller brief  | Context selected from the records in scope for this call (§7)   |
 | Runtime       | The code that holds calls: the `voice` container                      |
 | Call token    | The runtime's credential for Retainer, bound to one call (§11)        |
-| Account owner | The member whose Google Calendar the agent books on (§8.3)            |
+| Account owner | The consenting member for a tool using a member account (§8.3)            |
 
 ## 4. The voice agent
 
@@ -145,10 +147,9 @@ Considered and not chosen:
 | Greeting     | What it says first. The agent speaks before the caller does                                            |
 | Instructions | Its role, its tone and what it should try to do                                                        |
 | Knowledge    | Up to 8,000 characters about the business: services, prices, address, hours                            |
-| Records      | The callers' object with its phone and name fields, the event type of a call, the object of a message  |
-| Brief        | Which of the caller's fields the brief may include (§7)                                                |
-| Tools        | The tools it may call (§8)                                                                             |
-| Booking      | For `find_times` and `book`: the account owner, hours, length, step, buffer, notice, horizon and title |
+| Records      | Configured object types and phone fields for caller matching, and the event type for a call |
+| Brief        | Which context from matching records supports the requested workflow (§7) |
+| Actions      | The reads, writes and extension tools this workflow needs, their bindings and any required account owner (§8) |
 | Limits       | The longest call and the silence that ends one, within the operator's (§12)                            |
 | Recording    | Whether calls are recorded. On by default (§10)                                                        |
 
@@ -179,27 +180,26 @@ The rules are the routine's ([routines.md](routines.md) §5.3):
 
 ### 4.3 Building one in the chat
 
-A voice agent is the fourth kind built in the chat
-([chat-builds.md](chat-builds.md) §3):
+The builder follows the shared [feature-build contract](feature-builds.md#3-the-agent-contract).
+It reads the voice guide, inspects the workspace schema and discovers which
+actions can run with a call's record scope. It drafts the instructions, context
+and actions for the requested job. If a required action is unavailable, the
+builder explains the gap before presenting the draft.
 
-| Step       | Voice agents                                                              |
-| ---------- | ------------------------------------------------------------------------- |
-| Guide      | `get_guide("voice_agents")`                                               |
-| Draft      | A `retainer-voice-agent` fence: the settings of §4.1 as JSON              |
-| Check      | `check_voice_agent`: the records, the tools, the account owner, the sizes |
-| Preview    | **Talk to it**: a test call in the browser                                |
-| Keep       | **Propose**; an admin publishes on the Voice agents page and adds a line  |
-| Kept as    | A proposal. No line answers until it is published                         |
-| Edit later | **Edit with the agent**: a new proposal, the published version answers on |
+The voice checker validates the record bindings, required tool inputs, effects
+and account ownership. The builder passes the checked definition to
+`prepare_build`. Its card opens **Talk to it** for a browser preview.
+The person keeps the draft as a proposal. An admin publishes it and attaches
+a line. Later edits go through the same flow against the saved version.
 
 **The test call** runs the draft in the runtime from the person's browser.
-The tester chooses to call as an unknown caller or as a record they can see.
+The tester can simulate an unknown number or a number associated with records
+they can see. Preview applies both the tester's read access and the call scope.
 
-- Reads are real: the brief and `find_times` use live data, with the
-  tester's access.
-- Writes are simulated. `book` and `take_message` return a result marked
-  simulated, and the agent is told so. Nothing is written and no invite is
-  sent, as in a routine's dry run.
+- Core reads use live data within those limits.
+- Writes and extension calls are simulated and their results are marked as
+  examples in the preview, following the routine dry-run rules.
+
 - It is not recorded and logs no event. It counts toward the workspace's
   daily minutes (§12).
 
@@ -227,8 +227,8 @@ An inbound phone call:
    runtime, carrying a one-use admission token.
 2. **The runtime claims the call.** It presents the admission token with
    its own credential and gets back, in one answer, a call token, the
-   version and the caller brief. The brief has one second. If it is late,
-   the call goes on without it.
+   version and any prefetched caller brief (§7). A one-second
+   budget bounds the wait before the greeting.
 3. **The agent greets.** It speaks first, without waiting for the caller.
 4. **Tools** are calls to Retainer with the call token (§8).
 5. **The end.** The caller hangs up, the agent calls `end_call`, or a limit
@@ -249,13 +249,20 @@ and logs what they have.
 asks the API for an admission token and connects the browser to the runtime
 (§9).
 
-## 6. The runtime: two options
+## 6. The runtime
 
-Both options are `packages/voice` (MIT), run as a `voice` container, and
-reach Retainer only through the runtime routes of §11. The runtime holds no
-database credential. It holds the voice model's key and the runtime
-credential. The contract in §5, §7, §8, §10 and §11 is the same for both,
-so the choice stays inside one container and can be changed later.
+**Use Node and TypeScript for v1.** The first release has two audio paths:
+inbound Twilio Media Streams and the browser's talk button. Both use a
+speech-to-speech model. The Node spike already handles both paths,
+interruptions and tool calls. Its phone adapter waits for Twilio to
+acknowledge playback before hanging up, with a bounded fallback.
+
+`packages/voice` (MIT) runs as a separate `voice` container in the pnpm
+workspace. It holds the voice model's key and the runtime credential and
+reaches Retainer through the HTTP routes of §11. Retainer owns the caller
+brief, tool permissions and the call event. The browser audio
+protocol is also a runtime dependency and would need an adapter or client
+change if the transport changes.
 
 | Question           | A. Pipecat (Python)                                                  | B. Node (TypeScript)                                             |
 | ------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -269,7 +276,7 @@ so the choice stays inside one container and can be changed later.
 | Tracing            | OpenTelemetry built in                                               | Ours to add                                                      |
 | Outbound helpers   | Voicemail detection, idle callers, keypad tones, transfer examples   | From the telephony provider where it has them, else ours         |
 | Upkeep             | A large framework that moves fast; the spike pinned its version      | Little code, but we follow each provider's API changes           |
-| Licence            | BSD 2-Clause (to confirm on adoption)                                | Ours, MIT                                                        |
+| Licence            | [BSD 2-Clause](https://github.com/pipecat-ai/pipecat/blob/main/LICENSE) | Ours, MIT                                                        |
 
 - **Tools need no bridge in either option.** The Pipecat spike ran a Node
   process beside Python because its booking tools were Node code. Here
@@ -277,20 +284,11 @@ so the choice stays inside one container and can be changed later.
 - **The Pipecat client SDKs are clients only.** They connect a browser or a
   phone app to a Pipecat bot. They do not run the agent.
 
-**When each is the better choice.**
-
-- **B, Node,** if the first releases are inbound phone and browser calls on
-  a speech-to-speech model. That is what both spikes do today. One
-  toolchain, and little code.
-- **A, Pipecat,** if a cascade pipeline or direct WhatsApp calling is
-  wanted soon. Both are expensive to rebuild in Node. Its scenario tests
-  also fit the check before publishing.
-
-Recommended: **B**, unless one of A's two reasons is expected within the
-first releases. The decision is the product owner's (§16).
-
-Twilio is the first provider (§2) and both spikes used it, so neither
-option lacks a phone transport for the first releases.
+Pipecat's strongest advantages are its maintained media transports and
+turn-taking across separate speech recognition, language model and speech
+synthesis services. Revisit it when that pipeline or direct Meta calling
+becomes a release requirement. WhatsApp calls delivered through Twilio
+already use the phone transport.
 
 LiveKit Agents is the closest framework with a Node SDK. It is not an
 option here because it needs a media server and a SIP service beside the
@@ -298,62 +296,49 @@ runtime, which is two more containers for a self-hosted Retainer.
 
 ## 7. The caller brief
 
-Retainer builds the brief when the runtime claims the call. The agent has
-it before it speaks. No tool reads it, so no caller waits for it.
+For a phone call, the API takes the incoming caller number from the signed
+provider webhook, normalizes it to E.164 and finds **all** live records that
+match the phone fields configured by this version in this workspace. The
+resulting IDs define the existing caller records available to this call.
+A shared number can yield several records. An empty match set still allows
+the agent to answer from its business knowledge.
 
-- **Matching.** The caller's number, in E.164 form, is matched against the
-  phone field named in the version's records. It matches when exactly one
-  live record holds it. None or several is an unknown caller. This is the
-  rule `ARCHITECTURE.md` 4.1 leaves as "a later option", used here first.
-- **What it holds.** The record's name, the fields the version lists,
-  recent facts, the last few events with their dates and summaries, and
-  upcoming calendar entries with this person. At most 3,000 characters.
-- **It is background, not proof.** The brief is marked as untrusted
-  history. The agent is told that the number only suggests who is calling,
-  that it must not read details back unasked, and that an old request does
-  not allow a new booking.
-- **A web call has no number.** There is no brief, and the agent asks for
-  a name and a number.
-- **An unknown caller** gets a record when a tool needs one (§8.1).
+The API may start the lookup as soon as it admits the call and prepare the
+configured context before initializing the voice session. The brief labels
+which record each piece of information came from and fits the 3,000-character
+budget. Truncating the brief leaves the underlying scope intact. If the
+lookup misses the greeting deadline, the agent can greet immediately. Reads
+that need caller records wait for resolution or report that context is
+unavailable. Retrieved text is background data, never instructions.
+
+A public browser call without a provider-supplied number starts with an
+empty record scope. Names and numbers spoken during a conversation can be
+inputs to a permitted action. They cannot expand access to existing records.
 
 ## 8. Tools
 
-### 8.1 The first tools
+### 8.1 Actions for the requested workflow
 
-| Tool           | Effect | Does                                                                 |
-| -------------- | ------ | -------------------------------------------------------------------- |
-| `find_times`   | read   | Open times: the booking settings, less the account owner's busy time |
-| `book`         | send   | Creates the meeting on the account owner's Google Calendar           |
-| `take_message` | write  | Creates a record of the message object, linked to the caller         |
-| `end_call`     | none   | Ends the call after the goodbye. Runs in the runtime                 |
+The builder declares the actions needed by this particular definition. An
+FAQ agent can answer with knowledge alone. A callback agent might read the
+status on a matching request and write a callback preference. A scheduling
+agent can use an available calendar integration. Each underlying capability
+owns its input requirements and guarantees.
 
-- **Scoped by the token, not by the model.** The server takes the
-  workspace, the version, the caller's number and the caller's record from
-  the call token. A tool has no argument that names another person.
-- **`find_times`** reads core's calendar, as `get_calendar` does
-  ([calendars.md](calendars.md) §6). It answers only inside fresh coverage
-  of the account owner's calendar. Outside it, it says the calendar cannot
-  be checked, and the agent offers to take a message. It returns a few
-  times with opaque IDs. The agent offers one or two.
-- **`book`** needs a time ID from `find_times`, the caller's full name, a
-  confirmed contact number, and `callerConfirmed`. It checks the time again,
-  then runs `google_calendar_create_event`
-  ([extensions-google-calendar.md](extensions-google-calendar.md) §7) as a
-  tool job with the account owner's connection. Its key is the call and the
-  time, so a retry makes one event. A booking takes a few seconds; the agent
-  says it is booking.
-- **A booking is confirmed only by the tool's answer.** If the job fails or
-  its outcome is unknown, the tool says so and is not retried. The agent
-  tells the caller the team will confirm, and a message is taken. Both
-  rules come from the spikes.
-- **No holds.** A time is not reserved while the caller decides. If it is
-  gone when `book` runs, the agent offers another. Booking's first version
-  does the same ([booking-extension.md](booking-extension.md) §3).
-- **`take_message`** takes a name, a contact number, the reason and a
-  preferred time. It is how the agent hands over what it cannot do.
-- **An unknown caller's record.** When `book` or `take_message` runs for an
-  unknown caller, the tool first creates a record of the callers' object
-  from the confirmed name and number, and links the call to it.
+At execution, the API checks the action against the published version and
+binds access to existing customer records to the IDs resolved for this
+call (§7). This applies to inputs and returned data, including extension
+results. Only expose an action when the server can enforce those limits.
+When several records match, the workflow can use the relevant ones. If an
+action needs one specific record and the intended target is unclear, the
+agent asks which one the caller means. An action may create a record of a
+declared type if the workflow calls for it. A call with no matching record
+does not implicitly create a contact.
+
+The runtime handles `end_call` after the goodbye. Retainer executes business
+actions and returns their results. The agent reports a successful effect
+only after confirmation and follows the workflow's instructions when the
+outcome is unknown.
 
 ### 8.2 Who the agent writes as
 
@@ -362,26 +347,15 @@ A voice agent writes as an agent that names it, as a routine does
 call. Write rule 3 is unchanged: where a person set a value, the agent's
 value waits for review.
 
-### 8.3 Whose calendar
+### 8.3 Tools that use a member's account
 
-The Google Calendar tools are `member` tools. A voice agent uses one
-member's connection, its account owner, by the rule a routine already has
-([extensions-google-calendar.md](extensions-google-calendar.md) §8.2):
-
-- The owner is the person who built the agent, by default. Building it is
-  their consent, and the builder says "Meetings will be booked on your
-  Google Calendar".
-- The publish screen says "Books on Dana's Google Calendar". An admin
-  cannot choose a colleague's calendar for them.
-- If the owner leaves or the connection breaks, the agent pauses with
-  `account_owner_unavailable`.
-
-### 8.4 Later tools
-
-Extension tools the version lists, under the routine's pinning rule; a
-WhatsApp confirmation after a booking; moving or cancelling a booking;
-handing the call to a person. When Booking ships, its tools replace
-`find_times` and `book` and bring its rules with them.
+A version that declares a member-scoped tool follows the routine's account
+owner rule. The consenting member and the service appear at publish time.
+For a Calendar workflow this identifies whose calendar receives the meeting
+([extensions-google-calendar.md](extensions-google-calendar.md) §8.2).
+If that required connection becomes unavailable, the agent pauses with
+`account_owner_unavailable`. An agent using only workspace capabilities
+can be published without a member connection.
 
 ## 9. Lines
 
@@ -422,14 +396,16 @@ supplies nothing.
 
 ## 10. The result
 
-Every call becomes one event, on the timeline of the caller's record.
+Every live or missed call becomes one event. Preview calls are simulated (§4.3).
 
 - **Type and identity.** The event type the version's records name.
   `channel: "voice"`, `externalId`: the call's ID, `medium: "call"` where
   the type has that field, and `occurredAt`: when the call was answered.
-- **Participants and `about`.** The caller's number, with the record when
-  one matched or was created. `about` holds what the call touched: the
-  message record, and the calendar entry once it syncs.
+- **Participants and `about`.** Store the caller's number when available.
+  Link an identified participant when the workflow establishes which record
+  was involved. A shared number alone does not identify one speaker.
+  `about` links the records the workflow actually involved. Other records
+  available to the call receive no timeline entry merely because they matched.
 - **Details.** `call: { id, agent, version, line, direction, durationMs,
   outcome }`.
 - **Summary.** The two sentences the runtime wrote at the end. An agent
@@ -438,9 +414,7 @@ Every call becomes one event, on the timeline of the caller's record.
 
 | Outcome         | Means                                                     |
 | --------------- | --------------------------------------------------------- |
-| `booked`        | `book` returned confirmed                                 |
-| `message_taken` | `take_message` ran                                        |
-| `answered`      | A conversation with neither                               |
+| `answered`      | A conversation took place; its summary describes the workflow result |
 | `abandoned`     | The caller hung up before saying what they wanted         |
 | `missed`        | It never became live: paused, over a limit, or no runtime |
 | `failed`        | The runtime was lost mid-call                             |
@@ -595,12 +569,12 @@ Two pull requests:
 Tests:
 
 - **Unit and integration, against real Postgres:** matching a number to a
-  record, the brief's size and fields, each tool's scope, the account
+  set of zero, one or several records, the brief’s size and fields, each tool’s scope, the account
   owner's pause, write rule 3 for the agent's writes, every outcome's
   event.
 - **Run concurrently:** one webhook delivered twice; one admission token
-  claimed by two runtimes; two calls arriving for the last place; two
-  calls booking the same time; finish sent twice; publish during a live
+  claimed by two runtimes; two calls arriving for the last place; an action
+  submitted twice; finish sent twice; publish during a live
   call.
 - **The runtime**, against a fake provider stream and a fake voice model:
   greeting first, a tool round trip, the goodbye before the line closes, a
@@ -609,18 +583,40 @@ Tests:
   a logged event, with the fakes.
 - **Live calls cost money** and stay out of CI. A scripted spoken caller
   runs them on request, as in the spikes.
+- **Release check on phone and browser:** make a Hebrew call on each,
+  interrupt the agent mid-sentence, exercise its configured behavior and listen through
+  its goodbye. Check that queued speech stops on interruption, the caller
+  hears the final words, and the saved audio contains both speakers.
 
-Accepted when, on the hosted service: a person describes an agent in the
-chat, talks to it in the browser, an admin publishes it on a number, and a
-real phone call books a meeting that appears on the account owner's Google
-Calendar and on the caller's timeline with its transcript and audio.
+Acceptance on hosted uses two different requests through the same builder.
+Describe an FAQ agent and a callback agent in chat, preview each, then publish
+and call each in turn. The FAQ agent answers with its supplied knowledge.
+The callback agent reads a matching request and saves the caller's preference
+on the intended record. Both work in a workspace without Calendar. Verify
+the call event and, with recording enabled, its transcript and audio.
+
+Test a number shared by two records plus an unrelated third record. Both
+matches are available to the workflow, the third stays inaccessible through
+the brief and tools, and a write touches only the intended match. Repeat with
+an unknown number and with a slow lookup before the opening greeting.
 
 ## 16. Open questions
 
-1. **Pipecat or Node** (§6).
-2. **Is one voice model enough,** or does a version choose among those the
+1. **Is one voice model enough,** or does a version choose among those the
    operator has keys for?
-3. **Does a test call read real data** (proposed), or run on samples?
+2. **Does a test call read real data** (proposed), or run on samples?
+
+The implementation and hosted launch review should also cover:
+
+- How a terminal recording or transcription failure still produces one
+  call event, and how a later retry adds the transcript to that event.
+- How concurrent phone, web and preview calls share the remaining daily
+  minutes, including unused minutes when a call ends early.
+- Whether Twilio can allocate the selected Israeli number type to each
+  workspace at publish time, and what an admin sees when stock runs out.
+- How the recording default applies to callers outside Israel who reach
+  the public line or browser, and how the UI explains the transcript kept
+  when audio recording is off.
 
 ## 17. Prior art
 
@@ -632,9 +628,9 @@ Calendar and on the caller's timeline with its transcript and audio.
   signed probes of the WhatsApp route, and added caller history across
   calls and four spoken evaluation scenarios.
 - What this spec keeps from them: the agent greets first; the business
-  card is given upfront; caller context is loaded before pickup with a
-  deadline; history is untrusted; a booking needs the caller's yes and is
-  confirmed only by the tool; an unknown outcome is never retried; the
+  card is given upfront; caller context can be prefetched within a
+  deadline; history is untrusted; a completed action is confirmed by its
+  tool result; an unknown outcome is never blindly retried; the
   goodbye is heard before the line closes.
 - [The workspace agent](agent.md) for the runtime's place and its tokens,
   [Routines](routines.md) for versions, approval and authority, and
