@@ -174,3 +174,27 @@ it('ends the call at its hard limit and handles a lost API', async () => {
   expect(transport.close).toHaveBeenCalledTimes(1);
   expect(api.finish).toHaveBeenCalledTimes(1);
 });
+
+it('ends a call promptly and tells the caller when the greeting is rejected', async () => {
+  const { api, event, transport } = await fixture();
+  await event({ type: 'response_failed' });
+  expect(transport.close).toHaveBeenCalledWith(
+    'The agent could not start speaking. Please try again.',
+  );
+  expect(api.finish).toHaveBeenCalledWith(
+    'id',
+    'conv',
+    expect.objectContaining({ outcome: 'failed' }),
+  );
+});
+
+it('does not hold a call open when the model returns no greeting', async () => {
+  const { api, transport } = await fixture();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(transport.close).toHaveBeenCalledTimes(1);
+  expect(api.finish).toHaveBeenCalledWith(
+    'id',
+    'conv',
+    expect.objectContaining({ outcome: 'failed' }),
+  );
+});

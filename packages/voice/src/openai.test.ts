@@ -152,6 +152,19 @@ it('reports a failure when the session cannot start', () => {
   expect(emit).toHaveBeenCalledWith({ type: 'lost' });
 });
 
+it('reports a rejected speech request when no response is waiting to replace it', () => {
+  const { model, sent, receive, emit } = fixture();
+  model.say('Greet the customer.');
+  const eventId = sent[0]?.event_id;
+  if (!eventId) throw new Error('Missing greeting request');
+  receive({
+    type: 'error',
+    error: { type: 'invalid_request_error', code: 'invalid_value', event_id: eventId },
+  });
+  expect(emit).toHaveBeenCalledWith({ type: 'response_failed' });
+  expect(emit).not.toHaveBeenCalledWith({ type: 'lost' });
+});
+
 it('receives an out-of-band summary while a default conversation reply is active', () => {
   const { model, sent, receive, emit } = fixture();
   receive({ type: 'response.created', response: { id: 'ordinary' } });

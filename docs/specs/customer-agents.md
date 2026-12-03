@@ -1069,6 +1069,8 @@ The implementation and hosted launch review should also cover:
   an AudioWorklet and the browser acknowledges the end of queued playback.
   Tool follow-ups wait for the active response. At the call limit the
   runtime interrupts that response and waits for the goodbye's playback.
+  The runtime closes a call if the greeting is rejected or the model
+  delivers no greeting within ten seconds of opening the connection.
   The operator supplies the default voice and may allow other voices for
   that model.
 - The text driver uses the workspace agent's Anthropic model. Retainer

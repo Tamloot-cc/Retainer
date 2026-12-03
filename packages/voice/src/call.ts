@@ -11,6 +11,7 @@ export type VoiceEvent =
   | { type: 'speech' }
   | { type: 'speech_end' }
   | { type: 'response_start'; goodbye?: boolean }
+  | { type: 'response_failed' }
   | { type: 'transcript'; role: 'customer' | 'agent'; text: string }
   | { type: 'response'; calls: { id: string; name: string; input: Record<string, unknown> }[] }
   | { type: 'goodbye' }
@@ -88,6 +89,7 @@ export async function openCustomerCall({
   let completeSummary: (() => void) | undefined;
   let limit: NodeJS.Timeout;
   let hardLimit: NodeJS.Timeout;
+  let greetingTimeout: NodeJS.Timeout | undefined;
   let silence: NodeJS.Timeout | undefined;
   let goodbye: NodeJS.Timeout | undefined;
   let playbackMark = false;
@@ -102,6 +104,7 @@ export async function openCustomerCall({
     closed = true;
     clearTimeout(limit);
     clearTimeout(hardLimit);
+    clearTimeout(greetingTimeout);
     clearTimeout(silence);
     clearTimeout(goodbye);
     const outcome = forced ?? (speech ? 'answered' : 'abandoned');
@@ -122,6 +125,11 @@ export async function openCustomerCall({
       await api.finish(id, token, { outcome, summary, transcript, usage }).catch(() => undefined);
     })();
     return finishPromise;
+  };
+  const failGreeting = () => {
+    if (closed || greeted) return;
+    void finish('failed', false);
+    transport.close('The agent could not start speaking. Please try again.');
   };
   const requestGoodbye = (instructions: string, atLimit = false) => {
     if (ending || closed) return;
@@ -218,6 +226,7 @@ export async function openCustomerCall({
         break;
       case 'audio':
         if (clearingAudio) break;
+        clearTimeout(greetingTimeout);
         item = event.item;
         transport.play(event.pcm, event.item);
         recording?.output(event.pcm);
@@ -226,6 +235,11 @@ export async function openCustomerCall({
         if (ending && !event.goodbye) break;
         clearingAudio = false;
         stopSilence();
+        break;
+      case 'response_failed':
+        if (!greeted) failGreeting();
+        else if (ending) void finish();
+        else waitForPlayback();
         break;
       case 'speech':
         speech = true;
@@ -254,6 +268,7 @@ export async function openCustomerCall({
         clearingAudio = false;
         if (!greeted) {
           greeted = true;
+          clearTimeout(greetingTimeout);
           waitForPlayback();
           break;
         }
@@ -289,6 +304,7 @@ export async function openCustomerCall({
   );
   try {
     live = connect(session, (value) => queueMicrotask(() => event(value)));
+    greetingTimeout = setTimeout(failGreeting, 10_000);
   } catch {
     await finish('failed');
     return;

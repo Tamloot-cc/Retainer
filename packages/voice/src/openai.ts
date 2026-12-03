@@ -218,6 +218,7 @@ export function connectOpenAI(
             const responseAlreadyEnded = responsesFinished !== starting.afterResponses;
             if (overlap && (!queued || starting.request.goodbye)) queued = starting.request;
             starting = undefined;
+            if (!overlap && !queued) emit({ type: 'response_failed' });
             if (!overlap || responseActive || responseAlreadyEnded) sendQueued();
           }
           break;
