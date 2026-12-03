@@ -1,5 +1,5 @@
 import type { RecordingError, RecordingStatus } from '@retainer/shared';
-import type { Tx } from '../db/tx.js';
+import { afterCommit, type Tx } from '../db/tx.js';
 import { log } from '../log.js';
 import type { RecordingRow } from './types.js';
 
@@ -97,8 +97,10 @@ export async function move(
       ${sealedNow ? tx`sealed_at=clock_timestamp(),` : tx``}
       updated_at=clock_timestamp()
     where id=${id} and status=any(${sources}::text[]) returning *`;
-  // Hosted alarms count these lines (§13); people see it in Recordings.
-  if (row && to === 'failed') log.error(`Recording failed: ${id} (${patch.error})`);
+  // Hosted alarms count these lines (§13), so only a failure that commits
+  // logs one; people see it in Recordings.
+  if (row && to === 'failed')
+    afterCommit(tx, () => log.error(`Recording failed: ${id} (${patch.error})`));
   return row ?? null;
 }
 

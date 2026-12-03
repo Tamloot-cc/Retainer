@@ -2,7 +2,12 @@ import type { TransactionSql } from 'postgres';
 import type { Sql } from './client.js';
 
 export type Tx = TransactionSql<Record<string, never>>;
-type CommitStage = { publish?: () => Promise<void>; validate?: () => Promise<void> };
+type CommitStage = {
+  publish?: () => Promise<void>;
+  validate?: () => Promise<void>;
+  /** Run once the transaction commits; absent when the caller owns the commit. */
+  committed?: (() => void)[];
+};
 const publications = new WeakMap<Tx, CommitStage>();
 /** One terminal publication stage, after all workspace work and before COMMIT. No network I/O. */
 export function publishAtCommit(tx: Tx, publish: () => Promise<void>) {
@@ -17,6 +22,18 @@ export function validateAtCommit(tx: Tx, validate: () => Promise<void>) {
   const stage = publications.get(tx);
   if (!stage || stage.validate) throw new Error('invalid workspace commit validation');
   stage.validate = validate;
+}
+
+/**
+ * Runs `fn` once the workspace transaction commits, and never if it rolls
+ * back: for side effects such as a log line an alarm counts. In a
+ * transaction whose commit the caller owns (`inWorkspaceTransaction`), it
+ * runs at once.
+ */
+export function afterCommit(tx: Tx, fn: () => void) {
+  const stage = publications.get(tx);
+  if (stage?.committed) stage.committed.push(fn);
+  else fn();
 }
 
 /** What `sql.json` accepts. */
@@ -35,9 +52,11 @@ export async function inWorkspace<T>(
   fn: (tx: Tx) => Promise<T>,
   userId?: string,
 ): Promise<T> {
+  const committed: (() => void)[] = [];
   const result = await sql.begin((tx) =>
-    inWorkspaceTransaction(tx as unknown as Tx, workspaceId, fn, userId),
+    inWorkspaceTransaction(tx as unknown as Tx, workspaceId, fn, userId, committed),
   );
+  for (const run of committed) run();
   return result as T;
 }
 
@@ -47,9 +66,10 @@ export async function inWorkspaceTransaction<T>(
   workspaceId: string,
   fn: (tx: Tx) => Promise<T>,
   userId?: string,
+  committed?: (() => void)[],
 ): Promise<T> {
   if (publications.has(tx)) throw new Error('workspace transaction is already scoped');
-  const stage: CommitStage = {};
+  const stage: CommitStage = committed ? { committed } : {};
   publications.set(tx, stage);
   try {
     await setScope(tx, workspaceId, userId);

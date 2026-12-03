@@ -87,9 +87,19 @@ describe('status moves (§4.1)', () => {
         await move(tx, id, 'sealed', 'failed', { error: 'join_failed' });
         await move(tx, id, 'failed', 'sealed');
       });
-      expect(spy.mock.calls.map((c) => c[0]).filter((m) => String(m).includes(id))).toEqual([
-        `Recording failed: ${id} (join_failed)`,
-      ]);
+      const logged = () => spy.mock.calls.map((c) => c[0]).filter((m) => String(m).includes(id));
+      expect(logged()).toEqual([`Recording failed: ${id} (join_failed)`]);
+      // A failure that rolls back never happened, so it logs nothing.
+      await expect(
+        inWorkspace(h.app.sql, h.workspace.id, async (tx) => {
+          await move(tx, id, 'sealed', 'failed', { error: 'missing_parts' });
+          expect(logged()).toHaveLength(1);
+          throw new Error('rolled back');
+        }),
+      ).rejects.toThrow('rolled back');
+      expect(logged()).toHaveLength(1);
+      const [row] = await db.owner`select status from recordings where id=${id}`;
+      expect(row?.status).toBe('sealed');
     } finally {
       spy.mockRestore();
     }
