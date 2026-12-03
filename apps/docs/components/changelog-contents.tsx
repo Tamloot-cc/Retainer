@@ -38,7 +38,11 @@ export function ChangelogContents({
     <TOCProvider toc={toc} single>
       <div className="mx-auto w-full max-w-[900px] px-4 py-12 sm:px-6 xl:grid xl:max-w-[1180px] xl:grid-cols-[minmax(0,1fr)_15rem] xl:gap-12">
         <div className="min-w-0">
-          <h1 className="mb-6 text-3xl font-semibold tracking-tight">Changelog</h1>
+          <h1 className="mb-2 text-3xl font-semibold tracking-tight">Changelog</h1>
+          <p className="mb-6 max-w-[60ch] text-fd-muted-foreground">
+            What’s new in Retainer. Each day leads with the changes worth knowing about; smaller
+            fixes and polish are folded underneath.
+          </p>
           <details
             ref={mobile}
             className="sticky top-14 z-10 mb-6 rounded-lg border bg-fd-card xl:hidden"

@@ -16,3 +16,21 @@
   --color-fd-primary-foreground: #111b21;
   --color-fd-ring: #d4fa38;
 }
+
+/* A changelog day with nothing to highlight steps back, so the days that matter stand out. */
+.changelog-entry:not(:has([data-changelog="highlight"], [data-changelog="heads-up"]))
+  .changelog-title {
+  margin-bottom: 0;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--color-fd-muted-foreground);
+}
+.changelog-entry:not(:has([data-changelog="highlight"], [data-changelog="heads-up"]))
+  [data-changelog="more"] {
+  margin-top: 0.25rem;
+}
+.changelog-entry:not(:has([data-changelog="highlight"], [data-changelog="heads-up"])):not(
+  :last-child
+) {
+  padding-bottom: 1.75rem;
+}
