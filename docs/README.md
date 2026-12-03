@@ -39,6 +39,7 @@ hold the design, the data model, the write rules and the web app's design.
 | [Duplicate record classification](specs/duplicate-record-classifier.md) | Proposed: API spike, OpenAI Decisions classifier and sourced merge explanations          |
 | [Dashboards](specs/dashboards.md)                                   | Proposed: live dashboards the agent writes in OpenUI Lang, pinned by people               |
 | [Modules](specs/modules.md)                                         | Parked: experimental features as switchable core modules; no module is planned            |
+| [Voice agents](specs/voice-agents.md)                               | Proposed: agents that answer customers' phone and web calls, with a Pipecat or Node runtime |
 
 ## Research
 
