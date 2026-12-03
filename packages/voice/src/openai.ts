@@ -94,6 +94,9 @@ export function connectOpenAI(
           expectedCancel = true;
           emit({ type: 'speech' });
           break;
+        case 'input_audio_buffer.speech_stopped':
+          emit({ type: 'speech_end' });
+          break;
         case 'conversation.item.input_audio_transcription.completed':
         case 'response.output_audio_transcript.done':
           if (event.transcript)

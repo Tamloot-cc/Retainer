@@ -9,6 +9,7 @@ export type VoiceEvent =
   | { type: 'ready' }
   | { type: 'audio'; pcm: Buffer; item?: string }
   | { type: 'speech' }
+  | { type: 'speech_end' }
   | { type: 'response_start' }
   | { type: 'transcript'; role: 'customer' | 'agent'; text: string }
   | { type: 'response'; calls: { id: string; name: string; input: Record<string, unknown> }[] }
@@ -89,6 +90,10 @@ export async function openCustomerCall({
   let silence: NodeJS.Timeout | undefined;
   let goodbye: NodeJS.Timeout | undefined;
   let playbackMark = false;
+  let idleMark: string | undefined;
+  let playbackSequence = 0;
+  let speaking = false;
+  let actionBatches = 0;
   let clearingAudio = false;
 
   const finish = (forced?: CustomerFinish['outcome'], disconnect = true) => {
@@ -132,13 +137,23 @@ export async function openCustomerCall({
     live.say(instructions, false);
     goodbye = setTimeout(() => void finish(), timeout.goodbyeMs ?? 6000);
   };
-  const setSilence = () => {
+  const stopSilence = () => {
     clearTimeout(silence);
-    if (!ending)
-      silence = setTimeout(
-        () => requestGoodbye('Say a short goodbye because the line has been quiet.'),
-        session.limits.silenceSeconds * 1000,
-      );
+    idleMark = undefined;
+  };
+  const startSilence = () => {
+    stopSilence();
+    if (ending || closed || speaking || actionBatches) return;
+    silence = setTimeout(
+      () => requestGoodbye('Say a short goodbye because the line has been quiet.'),
+      session.limits.silenceSeconds * 1000,
+    );
+  };
+  const waitForPlayback = () => {
+    if (speaking || actionBatches) return;
+    stopSilence();
+    idleMark = `idle-${++playbackSequence}`;
+    transport.mark(idleMark);
   };
 
   async function runAction(call: Extract<VoiceEvent, { type: 'response' }>['calls'][number]) {
@@ -192,7 +207,6 @@ export async function openCustomerCall({
         if (ready) break;
         ready = true;
         live.say(`Greet the customer now with this greeting: ${JSON.stringify(greeting)}`, false);
-        setSilence();
         break;
       case 'audio':
         if (clearingAudio) break;
@@ -202,15 +216,21 @@ export async function openCustomerCall({
         break;
       case 'response_start':
         clearingAudio = false;
+        stopSilence();
         break;
       case 'speech':
         speech = true;
+        speaking = true;
+        stopSilence();
         if (!ending) {
           clearingAudio = true;
           live.interrupt(item, transport.clear());
           recording?.clear();
-          setSilence();
         }
+        break;
+      case 'speech_end':
+        speaking = false;
+        startSilence();
         break;
       case 'transcript':
         if (event.text.trim() && transcript.length < 250)
@@ -224,17 +244,24 @@ export async function openCustomerCall({
         clearingAudio = false;
         if (!greeted) {
           greeted = true;
+          waitForPlayback();
           break;
         }
         if (ending && !playbackMark) {
           playbackMark = true;
           transport.mark('goodbye');
         } else if (!ending && event.calls.length) {
+          stopSilence();
+          actionBatches++;
           void (async () => {
-            for (const call of event.calls) await runAction(call);
-            if (!ending && !closed) live.say();
+            try {
+              for (const call of event.calls) await runAction(call);
+            } finally {
+              actionBatches--;
+            }
+            if (!actionBatches && !ending && !closed) live.say();
           })().catch(() => void finish('failed'));
-        }
+        } else if (!ending) waitForPlayback();
         break;
     }
   };
@@ -262,6 +289,7 @@ export async function openCustomerCall({
     },
     played(name: string) {
       if (ending && playbackMark && name === 'goodbye') void finish();
+      else if (name === idleMark) startSilence();
     },
     stop() {
       return finish(wasLost ? 'failed' : undefined, false);

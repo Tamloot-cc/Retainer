@@ -284,7 +284,34 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
   const customerProposal = await inWorkspace(sql, workspace.id, (tx) =>
     customerAgents.propose(tx, creator, customerDefinition),
   );
-  await customerAgents.publish(admin, customerProposal.id, customerProposal.updatedAt);
+  const { versionId } = await customerAgents.publish(
+    admin,
+    customerProposal.id,
+    customerProposal.updatedAt,
+  );
+  const target = { id: customerProposal.id, expectedVersionId: versionId };
+  const book = customerDefinition.actions.find((action) => action.kind === 'tool');
+  if (!book) throw new Error('Missing Calendar booking tool');
+  await expect(
+    inWorkspace(sql, workspace.id, (tx) =>
+      customerAgents.propose(
+        tx,
+        admin,
+        { ...customerDefinition, actions: [{ ...book, name: 'availability' }] },
+        target,
+      ),
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(
+    inWorkspace(sql, workspace.id, (tx) =>
+      customerAgents.propose(
+        tx,
+        admin,
+        { ...customerDefinition, instructions: 'Ask when the caller is available.' },
+        target,
+      ),
+    ),
+  ).resolves.toMatchObject({ id: customerProposal.id });
   const customerConversations = new CustomerConversations(customerAgents);
   const customerActions = new CustomerActions(customerConversations, undefined, 25);
   const admitted = await customerConversations.admitPublished(

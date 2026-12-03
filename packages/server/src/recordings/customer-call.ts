@@ -43,7 +43,10 @@ export async function logCallRecording(
         body,
         !!row.audio_key && row.transcript !== 'ready',
       ));
-    if (!eventId) return 'cannot_log' as const;
+    if (!eventId) {
+      if (ready) await move(tx, id, 'joined', 'failed', { error: 'cannot_log' });
+      return 'cannot_log' as const;
+    }
     // A terminal transcription failure still leaves playable audio.
     if (ready || (failed && row.status === 'failed' && row.audio_key)) {
       const [participant] = await tx<{ record_id: string }[]>`select record_id from event_links

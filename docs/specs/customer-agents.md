@@ -340,13 +340,14 @@ in writing.
 
 ### 5.2 Statuses
 
-| Status    | Means                                                 | Leaves when                             |
-| --------- | ----------------------------------------------------- | --------------------------------------- |
-| `ringing` | A call: the provider asked, no runtime has claimed it | It is claimed, or 60 seconds pass       |
-| `open`    | A call is live, or messages are being answered        | The call ends, or the messages go quiet |
-| `ended`   | The conversation is over; the event is not logged     | The event is logged (§10)               |
-| `logged`  | The event exists                                      | Never                                   |
-| `missed`  | Nobody answered (§10)                                 | The event is logged                     |
+| Status       | Means                                                  | Leaves when                             |
+| ------------ | ------------------------------------------------------ | --------------------------------------- |
+| `ringing`    | A call: the provider asked, no runtime has claimed it  | It is claimed, or 60 seconds pass       |
+| `open`       | A call is live, or messages are being answered         | The call ends, or the messages go quiet |
+| `ended`      | The conversation is over; the event is not logged      | The event is logged (§10)              |
+| `logged`     | The event exists                                       | Never                                   |
+| `log_failed` | The published version's event type was removed         | Never                                   |
+| `missed`     | Nobody answered (§10)                                 | The event is logged                     |
 
 Each move is one guarded update in a transaction, as a recording's is.
 
@@ -1078,15 +1079,19 @@ The implementation and hosted launch review should also cover:
   to the tester. A call without a number has an empty scope. Call budgets
   reserve the configured maximum and refund unused time when finish
   commits. The daily boundary is UTC. A voice claim can return before a
-  slow brief lookup finishes. Scope-dependent actions resolve the records
-  before reading or writing.
+  slow brief lookup finishes. The claim and session assembly share a
+  transaction. Scope-dependent actions resolve the records before reading
+  or writing. The silence timer waits for speech, actions and playback.
 - The account owner can propose use of their own Calendar account
-  before an admin publishes. A refusal or timeout leaves the action
+  before an admin publishes. Consent carries forward for the same action
+  kind and Calendar tool contract. A refusal or timeout leaves the action
   ledger and applies the policy for that outcome.
 - A call's two-channel WAV uses the existing recording part and seal
   workflow. ElevenLabs is asked to transcribe each channel independently.
   The caller starts as an unnamed speaker and is named only with an
   established record. The event shares the conversation's external ID.
+  If the workspace removes the selected event type during a call, the
+  conversation ends in `log_failed` and the affected active version pauses.
 - Hosted work belongs in `retainer-cloud`. Hosts need an always-on voice
   container with WebSocket ingress and graceful draining. Configure
   `RETAINER_VOICE_RUNTIME_SECRET`, `RETAINER_VOICE_PUBLIC_ORIGIN`,

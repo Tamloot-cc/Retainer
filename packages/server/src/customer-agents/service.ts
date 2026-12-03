@@ -142,7 +142,7 @@ export class CustomerAgents {
       const version = agent?.active_version_id
         ? await loadCustomerVersion(tx, agent.active_version_id)
         : null;
-      await this.authority(tx, caller.workspaceId, definition, caller, version?.contracts?.owners);
+      await this.authority(tx, caller.workspaceId, definition, caller, version);
     }
     const [created] = agent
       ? [agent]
@@ -232,7 +232,7 @@ export class CustomerAgents {
         caller.workspaceId,
         proposal.definition,
         { actor: proposal.proposed_by },
-        previous?.contracts?.owners,
+        previous,
       );
       const [version] = await tx<{ id: string }[]>`
         insert into customer_agent_versions(workspace_id,agent_id,definition,contracts,published_by)
@@ -262,7 +262,7 @@ export class CustomerAgents {
     workspaceId: string,
     definition: CustomerAgentDefinition,
     consent: Pick<Caller, 'actor'>,
-    previous?: CustomerAuthority['owners'],
+    previous: VersionRow | null,
   ): Promise<CustomerAuthority> {
     const checked = requireDefinition(
       await checkDefinition(tx, await getSchema(tx, workspaceId), definition, this.options.catalog),
@@ -284,8 +284,16 @@ export class CustomerAgents {
           'account_owner_unavailable',
           'Connect Google Calendar for this action',
         );
-      const prior = previous?.[action.name];
-      const existingConsent = prior?.id === member && prior.installationId === tool.installationId;
+      const prior = previous?.contracts.owners[action.name];
+      const priorAction = previous?.definition.actions.find((entry) => entry.name === action.name);
+      const existingConsent =
+        prior?.id === member &&
+        prior.installationId === tool.installationId &&
+        priorAction?.kind === action.kind &&
+        (action.kind !== 'tool' ||
+          (priorAction.kind === 'tool' &&
+            priorAction.tool === action.tool &&
+            sameContract(previous?.contracts.tools[action.name], checked.contracts[action.name])));
       const renewedConsent = consent.actor.type === 'user' && consent.actor.id === member;
       if (!existingConsent && !renewedConsent)
         throw forbidden('The calendar account owner must propose using their own calendar');

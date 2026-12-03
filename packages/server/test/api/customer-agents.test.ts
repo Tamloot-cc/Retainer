@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { type CustomerAgentDefinition, customerAgentDefinition } from '@retainer/shared';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { CustomerActions } from '../../src/customer-agents/actions.js';
 import { CustomerConversations } from '../../src/customer-agents/conversation.js';
 import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { startTestApp } from '../helpers/app.js';
@@ -368,6 +369,46 @@ it('recovers an expired open conversation once across maintenance passes', async
   expect(rows).toEqual([{ outcome: 'failed', event_id: expect.any(String) }]);
 });
 
+it('stops retrying and pauses the active version when its event type is removed', async () => {
+  const f = await fixture();
+  const event = randomUUID();
+  const change = (operations: Parameters<typeof runSchemaChange>[1]['operations']) =>
+    inWorkspace(f.sql, f.workspace.id, (tx) => runSchemaChange(tx, { ...f.admin, operations }));
+  await change([
+    {
+      op: 'create_object',
+      object: {
+        universalId: event,
+        class: 'event',
+        nameSingular: 'customerContact',
+        namePlural: 'customerContacts',
+        labelSingular: 'Customer contact',
+        labelPlural: 'Customer contacts',
+        fields: [],
+      },
+    },
+  ]);
+  const { id } = await f.publish({ ...f.draft, event });
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice');
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  await change([{ op: 'delete_object', object: event }]);
+  const finish = () =>
+    f.conversations.finish(open.id, claim.token, {
+      outcome: 'answered',
+      summary: 'Shared opening hours.',
+      transcript: [],
+    });
+  expect(await Promise.all([finish(), finish()])).toEqual([
+    { outcome: 'answered', eventId: null },
+    { outcome: 'answered', eventId: null },
+  ]);
+  await sweepCustomerAgents(f.sql);
+  const rows =
+    await db.owner`select status, event_id from customer_conversations where id=${open.id}`;
+  expect(rows).toEqual([{ status: 'log_failed', event_id: null }]);
+  expect((await f.agents.read(f.admin, id)).agent.pause_reason).toBe('schema_changed');
+});
+
 it('streams a call recording through the existing upload path and logs only the conversation event', async () => {
   const bytes = await startByteService();
   try {
@@ -470,6 +511,30 @@ it('claims a call promptly while a slow record lookup defers the brief', async (
   expect(
     await f.actions.run(open.id, claim.token, 'lookup', 'read-late', { record: 'r1' }),
   ).toMatchObject({ outcome: 'done', output: { name: { first: 'Alex' } } });
+});
+
+it('leaves the admission claimable when the session fails to compile or the request is cancelled', async () => {
+  const f = await fixture();
+  const open = await f.conversations.preview(f.admin, f.draft, 'voice', {});
+  const check = vi.spyOn(f.agents, 'checkInTransaction');
+  try {
+    check.mockRejectedValueOnce(new Error('Could not assemble the session'));
+    await expect(f.conversations.claim(open.id, open.admission, secret)).rejects.toThrow(
+      'Could not assemble the session',
+    );
+    const cancelled = AbortSignal.abort();
+    await expect(
+      f.conversations.claim(open.id, open.admission, secret, cancelled),
+    ).rejects.toMatchObject({ code: 'customer_claim_timeout' });
+  } finally {
+    check.mockRestore();
+  }
+  const [row] = await db.owner`select status, started_at, token_hash
+    from customer_conversations where id=${open.id}`;
+  expect(row).toEqual({ status: 'ringing', started_at: null, token_hash: null });
+  await expect(f.conversations.claim(open.id, open.admission, secret)).resolves.toMatchObject({
+    token: expect.any(String),
+  });
 });
 
 it('keeps a typed preview on one scope and grants one fresh action token per turn', async () => {

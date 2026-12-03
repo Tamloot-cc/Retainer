@@ -42,7 +42,7 @@ export function customerRuntimeRoutes(
       z.strictObject({ admission: z.string().max(200) }),
       1024,
     );
-    return c.json(await conversations.claim(idParam(c), admission, credential));
+    return c.json(await conversations.claim(idParam(c), admission, credential, c.req.raw.signal));
   });
   app.post(`${runtime}/actions/:name`, async (c) => {
     const token = auth(c.req.header('authorization'));

@@ -4856,7 +4856,7 @@ export const customerConversations = pgTable(
     index('customer_conversations_version_idx').on(t.workspaceId, t.agentId, t.versionId),
     check(
       'customer_conversations_status',
-      sql`${t.status} in ('ringing','open','ended','logged','missed')`,
+      sql`${t.status} in ('ringing','open','ended','logged','log_failed','missed')`,
     ),
     check('customer_conversations_channel', sql`${t.channel} in ('voice','text')`),
     check(

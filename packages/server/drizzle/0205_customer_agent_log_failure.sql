@@ -1,0 +1,2 @@
+ALTER TABLE "customer_conversations" DROP CONSTRAINT "customer_conversations_status";--> statement-breakpoint
+ALTER TABLE "customer_conversations" ADD CONSTRAINT "customer_conversations_status" CHECK ("customer_conversations"."status" in ('ringing','open','ended','logged','log_failed','missed'));

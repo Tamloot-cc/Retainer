@@ -15,7 +15,7 @@ import {
 } from '../../src/records/service.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { consolidateWorkspace } from '../../src/worker/consolidate.js';
-import { startWorker } from '../../src/worker/index.js';
+import { consolidateDue, startWorker } from '../../src/worker/index.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 
@@ -562,5 +562,24 @@ describe('scheduling (4.2)', () => {
       select stats from consolidator_runs where workspace_id = ${ws}`;
     expect(run?.stats).toEqual({ supersededFacts: 1, mergeSuggestions: 0 });
     expect(lines.some((l) => l.includes(ws))).toBe(true);
+  });
+
+  it('consolidates due workspaces when customer conversation discovery fails', async () => {
+    const ws = await newWorkspace();
+    const errors: string[] = [];
+    await db.owner`revoke execute on function retainer_customer_agents_due(integer) from retainer_app`;
+    try {
+      await consolidateDue({
+        sql: app,
+        intervalMinutes: 60,
+        log: { info: () => {}, error: (line) => errors.push(String(line)) },
+      });
+    } finally {
+      await db.owner`grant execute on function retainer_customer_agents_due(integer) to retainer_app`;
+    }
+    const [run] =
+      await db.owner`select workspace_id from consolidator_runs where workspace_id = ${ws}`;
+    expect(run?.workspace_id).toBe(ws);
+    expect(errors[0]).toContain('Customer conversation maintenance failed');
   });
 });

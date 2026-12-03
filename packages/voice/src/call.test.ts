@@ -2,14 +2,14 @@ import type { CustomerSession } from '@retainer/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { openCustomerCall, type VoiceEvent } from './call.js';
 
-const session = (seconds: number): CustomerSession => ({
+const session = (seconds: number, silenceSeconds: number): CustomerSession => ({
   instructions: 'Test instructions',
   model: { provider: 'fake', model: 'fake' },
   recording: false,
   opening: { greeting: 'Good morning' },
   limits: {
     deadline: new Date(Date.now() + seconds * 1000).toISOString(),
-    silenceSeconds: 60,
+    silenceSeconds,
     replyLength: 1500,
     steps: 8,
   },
@@ -30,7 +30,7 @@ const session = (seconds: number): CustomerSession => ({
   ],
 });
 
-async function fixture(seconds = 120) {
+async function fixture(seconds = 120, silenceSeconds = 60, actionMs = 50) {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   let emit: (value: VoiceEvent) => void = () => undefined;
   const model = {
@@ -43,7 +43,7 @@ async function fixture(seconds = 120) {
   };
   const transport = { play: vi.fn(), clear: vi.fn(() => 0), mark: vi.fn(), close: vi.fn() };
   const api = {
-    claim: vi.fn().mockResolvedValue({ token: 'conv', session: session(seconds) }),
+    claim: vi.fn().mockResolvedValue({ token: 'conv', session: session(seconds, silenceSeconds) }),
     action: vi.fn().mockResolvedValue({ outcome: 'done' }),
     finish: vi.fn().mockResolvedValue({ outcome: 'answered', eventId: null }),
   };
@@ -56,7 +56,7 @@ async function fixture(seconds = 120) {
       emit = events;
       return model;
     },
-    timeout: { actionMs: 50, goodbyeMs: 100, summaryMs: 100 },
+    timeout: { actionMs, goodbyeMs: 100, summaryMs: 100 },
   });
   const event = async (value: VoiceEvent) => {
     emit(value);
@@ -108,6 +108,43 @@ it('returns unknown from a slow action without replaying it', async () => {
   await event({ type: 'response', calls: [tool] });
   expect(api.action).toHaveBeenCalledTimes(1);
   await call?.stop();
+});
+
+it('counts silence after speech, pending actions and playback have ended', async () => {
+  const { api, call, event, model, transport } = await fixture(20, 1, 2500);
+  await event({ type: 'response', calls: [] });
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(model.say).toHaveBeenCalledTimes(1);
+  const idle = transport.mark.mock.lastCall?.[0];
+  if (!idle) throw new Error('Missing greeting playback marker');
+  call?.played(idle);
+  await event({ type: 'speech' });
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(model.say).toHaveBeenCalledTimes(1);
+  await event({ type: 'speech_end' });
+  await event({ type: 'response_start' });
+  api.action.mockImplementationOnce(
+    () => new Promise((resolve) => setTimeout(() => resolve({ outcome: 'done' }), 2000)),
+  );
+  await event({ type: 'response', calls: [{ id: 'slow', name: 'lookup', input: {} }] });
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(model.say).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(900);
+  expect(model.say).toHaveBeenCalledTimes(2);
+  await event({ type: 'response_start' });
+  await event({ type: 'audio', pcm: Buffer.alloc(16) });
+  await event({ type: 'response', calls: [] });
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(model.say).toHaveBeenCalledTimes(2);
+  const last = transport.mark.mock.lastCall?.[0];
+  if (!last) throw new Error('Missing reply playback marker');
+  call?.played(last);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('line has been quiet'), false);
+  await event({ type: 'summary', text: '' });
+  const stopped = call?.stop();
+  await vi.advanceTimersByTimeAsync(100);
+  await stopped;
 });
 
 it('ends the call at its hard limit and handles a lost API', async () => {

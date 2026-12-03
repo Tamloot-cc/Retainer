@@ -53,7 +53,7 @@ export type ConversationRow = {
   tester_person_id: string | null;
   channel: CustomerChannel;
   caller_number: string | null;
-  status: 'ringing' | 'open' | 'ended' | 'logged' | 'missed';
+  status: 'ringing' | 'open' | 'ended' | 'logged' | 'log_failed' | 'missed';
   admission_hash: string | null;
   token_hash: string | null;
   admission_expires_at: Date;
@@ -111,7 +111,8 @@ async function cutoffs(
           when status = 'ringing' and admission_expires_at <= now() then created_at
           else deadline end - greatest(created_at, date_trunc('day', now(), 'UTC')))))),0)::int as seconds,
       coalesce(sum(turns) filter (where created_at >= date_trunc('day', now(), 'UTC')),0)::int as replies
-    from customer_conversations where channel = ${channel}
+    from customer_conversations where workspace_id = ${workspace} and channel = ${channel}
+      and created_at >= date_trunc('day', now(), 'UTC') - interval '1 day'
       and greatest(created_at, deadline, ended_at) >= date_trunc('day', now(), 'UTC')`;
   if (
     channel === 'voice' &&
@@ -281,12 +282,21 @@ export class CustomerConversations {
     return result;
   }
 
-  async claim(id: string, admission: string, runtimeCredential: string | undefined) {
+  async claim(
+    id: string,
+    admission: string,
+    runtimeCredential: string | undefined,
+    signal?: AbortSignal,
+  ) {
     const voice = isRuntimeCredential(this.agents.options.voice?.secret, runtimeCredential);
     const text = isRuntimeCredential(this.agents.options.text?.secret, runtimeCredential);
     if (!voice && !text) throw customerUnauthorized();
     const credential = readAdmission(admission, id);
-    const row = await inWorkspace(this.agents.sql, credential.workspaceId, async (tx) => {
+    // Leave time for the response on the voice runtime's one-second budget.
+    const voiceDeadline = Date.now() + 800;
+    return inWorkspace(this.agents.sql, credential.workspaceId, async (tx) => {
+      if (voice && !text) await tx`set local statement_timeout = '800ms'`;
+      await lockSchemaShared(tx, credential.workspaceId);
       const row = await lockConversation(tx, id);
       verifyCustomerSecret(row.admission_hash, credential.secret);
       if (
@@ -297,29 +307,17 @@ export class CustomerConversations {
       )
         throw customerUnauthorized();
       await this.admitTester(tx, row);
-      const token = mintConversation(credential.workspaceId, id);
-      const [claimed] = await tx<ConversationRow[]>`update customer_conversations
-        set status = 'open', started_at = now(), admission_hash = null, token_hash = ${token.hash}
-        where id = ${id} and status = 'ringing' returning *`;
-      if (!claimed) throw customerUnauthorized();
-      return { ...claimed, token: token.token };
-    });
-    const session = await inWorkspace(this.agents.sql, row.workspace_id, async (tx) => {
-      await lockSchemaShared(tx, row.workspace_id);
       const { definition, contracts } = await conversationVersion(tx, row);
       const schema = await getSchema(tx, row.workspace_id);
       if (row.tester_person_id)
         await tx`select set_config('app.user_id', ${row.tester_person_id}, true)`;
-      const brief = await tx
+      const prepared = await tx
         .savepoint(async (savepoint) => {
           const bounded = savepoint as unknown as Tx;
           if (row.channel === 'voice') await bounded`set local statement_timeout = '250ms'`;
           const scope =
             row.scope ??
             (await resolveScope(bounded, row.workspace_id, schema, definition, row.caller_number));
-          if (!row.scope)
-            await bounded`update customer_conversations set scope = ${bounded.json(jsonValue(scope))}
-            where id = ${id} and scope is null`;
           const brief = await prepareBrief(
             bounded,
             schema,
@@ -328,12 +326,15 @@ export class CustomerConversations {
             row.caller_number,
             row.agent_id,
           );
-          if (row.channel === 'voice') await bounded`set local statement_timeout = default`;
-          return brief;
+          if (row.channel === 'voice') {
+            if (text) await bounded`set local statement_timeout = default`;
+            else await bounded`set local statement_timeout = '800ms'`;
+          }
+          return { scope, brief };
         })
         .catch((error: unknown) => {
           if (row.channel !== 'voice' || (error as { code?: string }).code !== '57014') throw error;
-          return '[]';
+          return { scope: row.scope, brief: '[]' };
         });
       const history =
         row.channel === 'text'
@@ -348,11 +349,11 @@ export class CustomerConversations {
             )
           ).contracts
         : contracts.tools;
-      return compileCustomerSession(
+      const session = compileCustomerSession(
         definition,
         tools,
         row.channel,
-        brief,
+        prepared.brief,
         history,
         row.deadline,
         row.model,
@@ -362,8 +363,21 @@ export class CustomerConversations {
           !!this.agents.options.speechAvailable,
         !!row.preview_by,
       );
+      const ensureTime = () => {
+        if (signal?.aborted || (row.channel === 'voice' && Date.now() >= voiceDeadline))
+          throw new AppError(503, 'customer_claim_timeout', 'The runtime could not start in time');
+      };
+      ensureTime();
+      const token = mintConversation(credential.workspaceId, id);
+      const [claimed] = await tx<{ id: string }[]>`update customer_conversations
+        set status = 'open', started_at = clock_timestamp(), admission_hash = null,
+          token_hash = ${token.hash}, scope = ${prepared.scope && tx.json(jsonValue(prepared.scope))}
+        where id = ${id} and status = 'ringing' and least(deadline,admission_expires_at) > clock_timestamp()
+        returning id`;
+      if (!claimed) throw customerUnauthorized();
+      ensureTime();
+      return { token: token.token, turn: row.turns, session };
     });
-    return { token: row.token, turn: row.turns, session };
   }
 
   async admitTester(tx: Tx, row: ConversationRow) {

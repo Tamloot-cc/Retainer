@@ -14,6 +14,8 @@ import { CUSTOMER_AGENT_CHANNEL, logEvent } from './events.js';
 export type CustomerEventRow = {
   id: string;
   workspace_id: string;
+  agent_id: string | null;
+  version_id: string | null;
   caller_number: string | null;
   preview_by: Actor | null;
   channel: 'voice' | 'text';
@@ -41,7 +43,13 @@ export async function logCustomerEvent(
   const schema = await getSchema(tx, workspace);
   const object =
     schema.objectsByUniversalId.get(definition.event) ?? schema.objectsById.get(definition.event);
-  if (!object?.isEvent || object.state.status !== 'active') return null;
+  if (!object?.isEvent || object.state.status !== 'active') {
+    await tx`update customer_conversations set status = 'log_failed'
+      where id = ${row.id} and status = 'ended'`;
+    await tx`update customer_agents set pause_reason = 'schema_changed', updated_at = now()
+      where id = ${row.agent_id} and active_version_id = ${row.version_id} and pause_reason is null`;
+    return null;
+  }
   const changes = await ChangeCollector.forCaller(
     tx,
     { workspaceId: workspace, actor, scopes: ['write'] },
