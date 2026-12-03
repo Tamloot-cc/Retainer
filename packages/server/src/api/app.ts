@@ -268,6 +268,7 @@ export function createApp(deps: AppDeps) {
         )
       : undefined;
   if (agent) agentRuntimeRoutes(app, agent);
+  const recordings = deps.recordings ?? recordingOptions();
   const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
   const customerAgents = new CustomerAgents(deps.sql, {
     catalog: extensions.catalog.runtime,
@@ -288,7 +289,7 @@ export function createApp(deps: AppDeps) {
     app,
     customerConversations,
     new CustomerActions(customerConversations, deps.routines?.wake),
-    new Recordings(deps.sql, deps.fileStorage, deps.recordings ?? recordingOptions()),
+    new Recordings(deps.sql, deps.fileStorage, recordings),
   );
   if (!deps.agent?.origin) agentStreamForward(app, agent ? deps.agent?.upstream : undefined);
 
@@ -378,7 +379,7 @@ export function createApp(deps: AppDeps) {
   if (!deps.restricted)
     whatsappRoutes(v1, deps.sql, extensions, publicOrigin, deps.routines?.wake, whatsappProvider);
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
-  recordingRoutes(v1, deps.sql, deps.fileStorage, deps.recordings ?? recordingOptions());
+  recordingRoutes(v1, deps.sql, deps.fileStorage, recordings);
   if (routines && deps.runTokens) {
     routineActionRoutes(
       v1,

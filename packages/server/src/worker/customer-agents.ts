@@ -1,6 +1,7 @@
 import type { CustomerFinish } from '@retainer/shared';
 import {
   type ConversationRow,
+  callRecordingLogsEvent,
   conversationVersion,
   customerActor,
 } from '../customer-agents/conversation.js';
@@ -62,16 +63,7 @@ async function endExpired(sql: Sql, workspace: string, id: string) {
         ended_at = case when started_at is null then created_at else deadline end
       where id = ${id} and status = ${expired.status} returning *`;
     if (!ended || ended.preview_by) return;
-    const [recording] = await tx<
-      { status: string }[]
-    >`select status from recordings where id=${id} and source='call'`;
-    if (
-      recording?.status === 'sealed' ||
-      recording?.status === 'joined' ||
-      recording?.status === 'failed' ||
-      recording?.status === 'discarded'
-    )
-      return;
+    if (await callRecordingLogsEvent(tx, id)) return;
     const { definition } = await conversationVersion(tx, ended);
     await logCustomerEvent(tx, ended, definition, customerActor(ended, definition.name));
   });

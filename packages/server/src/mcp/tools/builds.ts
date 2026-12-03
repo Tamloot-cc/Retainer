@@ -6,7 +6,7 @@ import {
   canBuild,
   FeatureBuilds,
   prepareBuildSchema,
-  prepareDashboardOrViewSchema,
+  prepareBuildWithoutRoutineSchema,
 } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
 import type { CustomerAgents } from '../../customer-agents/service.js';
@@ -86,7 +86,7 @@ export function registerBuildTools(
     'prepare_build',
     {
       description: `Check and store a review draft for a dashboard, view, customer agent${routines ? ', or routine' : ''}. First read the feature guide. For edits read the exact saved revision, and for refinements call get_build_status first. A person reviews and keeps the result in Retainer.`,
-      inputSchema: routines ? prepareBuildSchema : prepareDashboardOrViewSchema,
+      inputSchema: routines ? prepareBuildSchema : prepareBuildWithoutRoutineSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     (input: z.infer<typeof prepareBuildSchema>) =>

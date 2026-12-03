@@ -79,7 +79,8 @@ export async function browserCustomerCall(
       const input = new Int16Array(data);
       const buffer = context.createBuffer(1, input.length, 24_000);
       const samples = buffer.getChannelData(0);
-      for (const [index, sample] of input.entries()) samples[index] = sample / 32768;
+      for (let index = 0; index < input.length; index++)
+        samples[index] = (input[index] ?? 0) / 32768;
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);

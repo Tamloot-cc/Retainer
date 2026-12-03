@@ -20,6 +20,20 @@ export type CustomerAuthority = {
   tools: CustomerContracts;
   owners: Record<string, CalendarOwner & { installationId: string }>;
 };
+
+type CustomerOwner = CustomerAuthority['owners'][string];
+
+/** The pinned calendar account owner's live connection, still the same Google account. */
+export function customerOwnerConnection(
+  tx: Tx,
+  workspace: string,
+  owner: CustomerOwner | undefined,
+) {
+  return owner
+    ? calendarOwnerConnection(tx, workspace, owner.installationId, owner.id, owner.sourceAccountId)
+    : Promise.resolve(undefined);
+}
+
 export type VersionRow = {
   id: string;
   definition: CustomerAgentDefinition;
@@ -108,17 +122,12 @@ export class CustomerAgents {
 
   check(caller: Caller, definition: CustomerAgentDefinition) {
     return inWorkspace(this.sql, caller.workspaceId, (tx) =>
-      this.checkInTransaction(tx, caller, definition),
+      this.checkInTransaction(tx, caller.workspaceId, definition),
     );
   }
 
-  async checkInTransaction(tx: Tx, caller: Caller, definition: CustomerAgentDefinition) {
-    return checkDefinition(
-      tx,
-      await getSchema(tx, caller.workspaceId),
-      definition,
-      this.options.catalog,
-    );
+  async checkInTransaction(tx: Tx, workspaceId: string, definition: CustomerAgentDefinition) {
+    return checkDefinition(tx, await getSchema(tx, workspaceId), definition, this.options.catalog);
   }
 
   async target(tx: Tx, id: string) {
@@ -133,7 +142,7 @@ export class CustomerAgents {
     target?: { id: string; expectedVersionId: string | null },
   ) {
     requireCustomerWrite(caller);
-    requireDefinition(await this.checkInTransaction(tx, caller, definition));
+    requireDefinition(await this.checkInTransaction(tx, caller.workspaceId, definition));
     const agent = target ? await loadAgent(tx, target.id, true) : undefined;
     if (target && agent?.active_version_id !== target.expectedVersionId)
       throw new AppError(409, 'build_target_changed', 'Read the latest version before proposing');
@@ -181,7 +190,7 @@ export class CustomerAgents {
         proposals: await Promise.all(
           proposals.map(async (proposal) => ({
             ...proposal,
-            check: await this.checkInTransaction(tx, caller, proposal.definition),
+            check: await this.checkInTransaction(tx, caller.workspaceId, proposal.definition),
           })),
         ),
       };
@@ -264,9 +273,7 @@ export class CustomerAgents {
     consent: Pick<Caller, 'actor'>,
     previous: VersionRow | null,
   ): Promise<CustomerAuthority> {
-    const checked = requireDefinition(
-      await checkDefinition(tx, await getSchema(tx, workspaceId), definition, this.options.catalog),
-    );
+    const checked = requireDefinition(await this.checkInTransaction(tx, workspaceId, definition));
     const owners: CustomerAuthority['owners'] = Object.create(null);
     const memberActions = definition.actions.filter(
       (action) => 'accountOwner' in action && action.accountOwner,
@@ -322,23 +329,10 @@ export class CustomerAgents {
 
   async invalidVersion(tx: Tx, workspace: string, version: VersionRow) {
     for (const owner of Object.values(version.contracts.owners)) {
-      if (
-        !(await calendarOwnerConnection(
-          tx,
-          workspace,
-          owner.installationId,
-          owner.id,
-          owner.sourceAccountId,
-        ))
-      )
+      if (!(await customerOwnerConnection(tx, workspace, owner)))
         return 'account_owner_unavailable';
     }
-    const checked = await checkDefinition(
-      tx,
-      await getSchema(tx, workspace),
-      version.definition,
-      this.options.catalog,
-    );
+    const checked = await this.checkInTransaction(tx, workspace, version.definition);
     if (
       Object.entries(version.contracts.tools).some(
         ([name, pinned]) => !sameContract(pinned, checked.contracts[name]),

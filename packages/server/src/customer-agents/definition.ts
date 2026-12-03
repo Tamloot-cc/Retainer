@@ -13,6 +13,7 @@ import { validateInput } from '../extension-runtime/queue.js';
 import { calendarOwnerTool, installedTools, toolContract } from '../extensions/tools.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { relationTargets } from '../records/write.js';
+import { validTimeZone } from '../routines/cron.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 
@@ -125,7 +126,6 @@ function checkValues(
     if (
       !field ||
       !object.fieldsById.has(field.id ?? '') ||
-      field.status !== 'active' ||
       field.settings.isInverse ||
       field.isProtected ||
       field.type === 'files'
@@ -237,13 +237,8 @@ export async function checkDefinition(
       if (action.kind === 'update')
         warnings.push({ path, message: 'Values set by people or integrations require review.' });
     }
-    if (action.kind === 'find_times') {
-      try {
-        new Intl.DateTimeFormat('en', { timeZone: action.timeZone });
-      } catch {
-        at('timeZone', 'Choose an IANA time zone');
-      }
-    }
+    if (action.kind === 'find_times' && !validTimeZone(action.timeZone))
+      at('timeZone', 'Choose an IANA time zone');
     if (action.kind !== 'tool') continue;
     const tool = tools.find(({ name }) => name === action.tool);
     if (!tool || (tool.status !== 'ready' && !calendarOwnerTool(tool))) {

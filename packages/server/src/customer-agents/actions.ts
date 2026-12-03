@@ -8,8 +8,7 @@ import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
 import { prepareValues } from '../records/values.js';
-import { insertRecord, lockRecord, writeFields } from '../records/write.js';
-import { calendarOwnerConnection } from '../routines/calendar-owner.js';
+import { insertRecord, type LockedRecord, lockRecord, writeFields } from '../records/write.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import {
@@ -20,7 +19,7 @@ import {
 } from './conversation.js';
 import { actionBindings, activeField, customerTool, definitionObject } from './definition.js';
 import { resolveScope, type ScopedRecord } from './scope.js';
-import type { CustomerAuthority } from './service.js';
+import { type CustomerAuthority, customerOwnerConnection } from './service.js';
 import { findCustomerTimes, slotStillFree } from './slots.js';
 
 type Args = Record<string, unknown>;
@@ -215,8 +214,9 @@ export class CustomerActions {
         row.preview_by && action.kind === 'tool'
           ? {
               ...contracts,
-              tools: (await this.conversations.agents.checkInTransaction(tx, caller, definition))
-                .contracts,
+              tools: (
+                await this.conversations.agents.checkInTransaction(tx, row.workspace_id, definition)
+              ).contracts,
             }
           : contracts;
       const tool = customerTool(action, authority.tools);
@@ -330,17 +330,7 @@ export class CustomerActions {
     }
     if (action.kind === 'find_times') {
       const owner = context.authority.owners[action.name];
-      if (
-        !row.preview_by &&
-        (!owner ||
-          !(await calendarOwnerConnection(
-            tx,
-            row.workspace_id,
-            owner.installationId,
-            owner.id,
-            owner.sourceAccountId,
-          )))
-      ) {
+      if (!row.preview_by && !(await customerOwnerConnection(tx, row.workspace_id, owner))) {
         await this.pause(context, 'account_owner_unavailable');
         return refused('The calendar connection is unavailable');
       }
@@ -358,11 +348,12 @@ export class CustomerActions {
         },
       };
     }
+    let locked: LockedRecord | undefined;
     if (action.kind === 'update') {
       // Lock the write target before reading bindings that may refer to it.
       const target = requireHandle(scope, input.record, object?.id);
       if (!row.preview_by) {
-        const locked = await lockRecord(tx, row.workspace_id, target.id);
+        locked = await lockRecord(tx, row.workspace_id, target.id);
         if (locked.id !== target.id) return refused('This record is no longer available');
       } else if (!(await scopedData(tx, [target.id])).has(target.id))
         return refused('This record is no longer available');
@@ -395,10 +386,8 @@ export class CustomerActions {
       changes,
       confidenceThreshold: 0.5,
     };
-    const record =
-      action.kind === 'create'
-        ? await insertRecord(tx, write, object)
-        : await lockRecord(tx, row.workspace_id, requireHandle(scope, input.record, object?.id).id);
+    // An update locked its target above, before resolving the bindings.
+    const record = locked ?? (await insertRecord(tx, write, object));
     if (record.object_type_id !== object.id) return refused('This record is unavailable');
     const result = await writeFields(tx, write, object, record, writes);
     const statuses = Object.values(result);
@@ -431,15 +420,7 @@ export class CustomerActions {
       return refused('This tool has changed');
     }
     const member = authority.owners[action.name];
-    const connection = member
-      ? await calendarOwnerConnection(
-          tx,
-          row.workspace_id,
-          member.installationId,
-          member.id,
-          member.sourceAccountId,
-        )
-      : undefined;
+    const connection = await customerOwnerConnection(tx, row.workspace_id, member);
     if (member && !connection) {
       await this.pause(context, 'account_owner_unavailable');
       return refused('The member connection is unavailable');

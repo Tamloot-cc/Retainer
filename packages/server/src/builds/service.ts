@@ -73,7 +73,7 @@ const customerAgentBuild = z.strictObject({
   ...draftLink,
 });
 
-export const prepareDashboardOrViewSchema = z.discriminatedUnion('feature', [
+export const prepareBuildWithoutRoutineSchema = z.discriminatedUnion('feature', [
   dashboardBuild,
   viewBuild,
   customerAgentBuild,
@@ -411,7 +411,7 @@ export class FeatureBuilds {
           requireCustomerWrite(caller);
           definition = input.definition;
           const checked = requireDefinition(
-            await this.customerService().checkInTransaction(tx, caller, definition),
+            await this.customerService().checkInTransaction(tx, caller.workspaceId, definition),
           );
           summary = { warnings: checked.warnings, disclosure: checked.disclosure };
         } else if (input.feature === 'routine') {
@@ -573,7 +573,7 @@ export class FeatureBuilds {
       if ('voice' in draft.definition) {
         const checked = await this.customerService().checkInTransaction(
           tx,
-          caller,
+          caller.workspaceId,
           draft.definition,
         );
         return {

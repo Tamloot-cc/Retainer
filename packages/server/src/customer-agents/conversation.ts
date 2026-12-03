@@ -88,6 +88,14 @@ export function conversationVersion(tx: Tx, row: ConversationRow) {
   return loadCustomerVersion(tx, row.version_id);
 }
 
+/** Whether recording maintenance owns the call's event logging. */
+export async function callRecordingLogsEvent(tx: Tx, id: string) {
+  const [recording] = await tx<
+    { status: string }[]
+  >`select status from recordings where id = ${id} and source = 'call'`;
+  return !!recording && ['sealed', 'joined', 'failed', 'discarded'].includes(recording.status);
+}
+
 export const customerActor = (row: ConversationRow, name: string): Actor => ({
   type: 'agent',
   id: row.agent_id ?? row.id,
@@ -183,7 +191,7 @@ export class CustomerConversations {
       async (tx) => {
         await lockSchemaShared(tx, caller.workspaceId);
         if (this.agents.options.accounts) await lockPerson(tx, caller);
-        requireDefinition(await this.agents.checkInTransaction(tx, caller, definition));
+        requireDefinition(await this.agents.checkInTransaction(tx, caller.workspaceId, definition));
         const number = customerNumber(input.number);
         if (input.number && !number)
           throw new AppError(422, 'invalid_phone', 'Enter an international phone number');
@@ -341,13 +349,7 @@ export class CustomerConversations {
           ? [...(await previousTurns(tx, row.agent_id, row.caller_number)), ...row.text_history]
           : [];
       const tools = row.preview_by
-        ? (
-            await this.agents.checkInTransaction(
-              tx,
-              { workspaceId: row.workspace_id } as Caller,
-              definition,
-            )
-          ).contracts
+        ? (await this.agents.checkInTransaction(tx, row.workspace_id, definition)).contracts
         : contracts.tools;
       const session = compileCustomerSession(
         definition,
@@ -454,13 +456,8 @@ export class CustomerConversations {
              : { replies: 1 }),
          })},${result.outcome === 'failed'})`;
         const { definition } = await conversationVersion(tx, ended);
-        const [recording] = await tx<
-          { status: string }[]
-        >`select status from recordings where id = ${id} and source = 'call'`;
-        const waitsForRecording =
-          recording && ['sealed', 'joined', 'failed', 'discarded'].includes(recording.status);
         const eventId =
-          ended.preview_by || waitsForRecording
+          ended.preview_by || (await callRecordingLogsEvent(tx, id))
             ? null
             : await logCustomerEvent(tx, ended, definition, customerActor(ended, definition.name));
         return { outcome: result.outcome, eventId };

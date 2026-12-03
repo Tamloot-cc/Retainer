@@ -1,6 +1,6 @@
 import type { CustomerAgentItem } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { AudioLines, MessageSquarePlus } from 'lucide-react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import {
@@ -15,8 +15,8 @@ import {
   Page,
   Stack,
 } from '../../ui/index.js';
-import { newChat } from '../agent/first-message.js';
 import { BuildProblems } from '../builds/preview.js';
+import { useRoutineChat } from '../routines/agent-chat.js';
 import { CustomerDisclosurePanel, CustomerPreview } from './preview.js';
 
 const key = (workspace: string) => [workspace, 'customer-agents'];
@@ -103,7 +103,6 @@ const reasonText: Readonly<Record<string, string>> = {
 export function CustomerAgentPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const { session } = useWorkspace();
-  const navigate = useNavigate();
   const client = useQueryClient();
   const agentKey = key(session.workspace.id);
   const query = useQuery({
@@ -119,13 +118,7 @@ export function CustomerAgentPage() {
     mutationFn: (paused: boolean) => api.pauseCustomerAgent(id, paused),
     onSuccess: refresh,
   });
-  const edit = useMutation({
-    mutationFn: () =>
-      newChat(
-        `I want to edit customer agent ${id}. Read it with get_customer_agent, then ask me what to change.`,
-      ),
-    onSuccess: (chat) => void navigate({ to: '/chat/$id', params: { id: chat.id } }),
-  });
+  const edit = useRoutineChat();
   if (query.error)
     return (
       <Page title="Customer agent" {...eyebrow}>
@@ -148,7 +141,15 @@ export function CustomerAgentPage() {
       actions={
         <div className="flex flex-wrap gap-2">
           {session.agentAvailable && canMutate(session) && (
-            <Button variant="outline" disabled={edit.isPending} onClick={() => edit.mutate()}>
+            <Button
+              variant="outline"
+              disabled={edit.isPending}
+              onClick={() =>
+                edit.mutate(
+                  `I want to edit customer agent ${id}. Read it with get_customer_agent, then ask me what to change.`,
+                )
+              }
+            >
               Edit with the agent
             </Button>
           )}
