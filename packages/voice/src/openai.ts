@@ -21,7 +21,7 @@ type ServerEvent = {
   item_id?: string;
   transcript?: string;
   response?: Response;
-  error?: { code?: string; event_id?: string };
+  error?: { type?: string; code?: string | null; event_id?: string | null };
 };
 
 type SpeechRequest = { instructions?: string; tools: boolean; goodbye: boolean };
@@ -38,12 +38,13 @@ export function connectOpenAI(
     headers: { authorization: `Bearer ${key}` },
     handshakeTimeout: 5000,
   });
-  let expectedCancel = false;
+  let ready = false;
   let closed = false;
   let responseActive: Response | undefined;
   let queued: SpeechRequest | undefined;
-  let starting: { id: string; request: SpeechRequest } | undefined;
-  let cancelling: string | undefined;
+  let starting: { id: string; request: SpeechRequest; afterResponses: number } | undefined;
+  let cancelling = false;
+  let responsesFinished = 0;
   let sequence = 0;
   const send = (event: object) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
@@ -52,10 +53,10 @@ export function connectOpenAI(
     if (closed || !queued || starting) return;
     if (responseActive) {
       if (queued.goodbye && !cancelling) {
-        cancelling = `retainer_cancel_${++sequence}`;
+        cancelling = true;
         send({
           type: 'response.cancel',
-          event_id: cancelling,
+          event_id: `retainer_cancel_${++sequence}`,
           response_id: responseActive.id,
         });
       }
@@ -64,7 +65,7 @@ export function connectOpenAI(
     const request = queued;
     queued = undefined;
     const id = `retainer_response_${++sequence}`;
-    starting = { id, request };
+    starting = { id, request, afterResponses: responsesFinished };
     send({
       type: 'response.create',
       event_id: id,
@@ -118,12 +119,12 @@ export function connectOpenAI(
       const event = JSON.parse(raw.toString()) as ServerEvent;
       switch (event.type) {
         case 'session.updated':
+          ready = true;
           emit({ type: 'ready' });
           break;
         case 'response.created': {
           const response = event.response;
           if (!response || response.metadata?.purpose === 'summary') break;
-          expectedCancel = false;
           responseActive = response;
           if (starting && response.metadata?.request === starting.id) starting = undefined;
           emit({ type: 'response_start', goodbye: response.metadata?.purpose === 'goodbye' });
@@ -135,7 +136,6 @@ export function connectOpenAI(
             emit({ type: 'audio', pcm: Buffer.from(event.delta, 'base64'), item: event.item_id });
           break;
         case 'input_audio_buffer.speech_started':
-          expectedCancel = true;
           emit({ type: 'speech' });
           break;
         case 'input_audio_buffer.speech_stopped':
@@ -169,9 +169,10 @@ export function connectOpenAI(
             });
             break;
           }
+          responsesFinished++;
           if (response?.id === responseActive?.id) {
             responseActive = undefined;
-            cancelling = undefined;
+            cancelling = false;
           }
           if (response?.status === 'failed') {
             lost();
@@ -198,20 +199,29 @@ export function connectOpenAI(
           sendQueued();
           break;
         }
-        case 'error':
-          if (cancelling && event.error?.event_id === cancelling) break;
-          if (event.error?.code === 'conversation_already_has_active_response') {
-            // Server VAD can start a response before its event reaches this socket.
-            if (starting && (!event.error.event_id || event.error.event_id === starting.id)) {
-              if (!queued?.goodbye) queued = starting.request;
-              starting = undefined;
-              if (responseActive) sendQueued();
-            }
+        case 'error': {
+          const error = event.error;
+          if (!ready || error?.type === 'server_error') {
+            lost();
             break;
           }
-          if (!expectedCancel) lost();
-          expectedCancel = false;
+          // Rejected requests usually leave the Realtime session open. The provider's
+          // error text can include customer data, so log only a structured code.
+          const code = error?.code;
+          console.warn(
+            'Realtime rejected a request',
+            typeof code === 'string' && /^[a-z0-9_]{1,80}$/.test(code) ? code : 'unknown',
+          );
+          const overlap = code === 'conversation_already_has_active_response';
+          if (starting && (error?.event_id === starting.id || (overlap && !error?.event_id))) {
+            // Server VAD can start a response before its event reaches this socket.
+            const responseAlreadyEnded = responsesFinished !== starting.afterResponses;
+            if (overlap && (!queued || starting.request.goodbye)) queued = starting.request;
+            starting = undefined;
+            if (!overlap || responseActive || responseAlreadyEnded) sendQueued();
+          }
           break;
+        }
       }
     } catch {
       lost();
