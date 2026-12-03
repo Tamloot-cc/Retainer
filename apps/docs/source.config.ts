@@ -6,6 +6,7 @@ import { createGenerator, remarkAutoTypeTable } from 'fumadocs-typescript';
 import type { Root } from 'mdast';
 import { visit } from 'unist-util-visit';
 import { z } from 'zod';
+import { remarkChangelog } from './lib/changelog';
 import { remarkCliReference } from './lib/cli-reference';
 import { resolveGuideLink } from './lib/guide-links';
 import { guideSlugs, guideUrl } from './lib/guides';
@@ -18,6 +19,11 @@ export const changelog = defineCollections({
   type: 'doc',
   dir: 'content/changelog',
   schema: pageSchema.extend({ date: z.iso.date() }),
+  mdxOptions: applyMdxPreset({
+    // Before the defaults: their last step exports `quiet`.
+    remarkPlugins: (defaults) => [remarkChangelog, ...defaults],
+    valueToExport: ['quiet'],
+  }),
 });
 
 export const docs = defineDocs({

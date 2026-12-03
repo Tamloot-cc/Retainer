@@ -1,7 +1,14 @@
 // Adapted from the Fumadocs changelog registry component. See changelog.LICENSE.
 import type { ReactNode } from 'react';
 
-export type ChangelogTimelineEntry = { id: string; title: string; date: Date; body: ReactNode };
+export type ChangelogTimelineEntry = {
+  id: string;
+  title: string;
+  date: Date;
+  // A day with nothing to highlight steps back, so the days that matter stand out.
+  quiet: boolean;
+  body: ReactNode;
+};
 
 // Entry dates are calendar days, stored as UTC midnight for the timeline.
 const monthFormat = new Intl.DateTimeFormat('en-US', {
@@ -27,7 +34,11 @@ export function ChangelogTimeline({ entries }: { entries: ChangelogTimelineEntry
           </h2>
           <ol className="ms-3 border-s ps-6">
             {items.map((entry) => (
-              <li key={entry.id} className="changelog-entry pb-10 last:pb-0">
+              <li
+                key={entry.id}
+                data-quiet={entry.quiet || undefined}
+                className="group/entry pb-10 last:pb-0 data-quiet:pb-7"
+              >
                 <time
                   dateTime={entry.date.toISOString().slice(0, 10)}
                   className="relative mb-2 inline-block text-xs font-medium text-fd-primary tabular-nums"
@@ -38,7 +49,7 @@ export function ChangelogTimeline({ entries }: { entries: ChangelogTimelineEntry
                 <h3
                   id={entry.id}
                   tabIndex={-1}
-                  className="changelog-title mb-3 scroll-mt-48 text-xl font-semibold xl:scroll-mt-36"
+                  className="mb-3 scroll-mt-48 text-xl font-semibold group-data-quiet/entry:mb-0 group-data-quiet/entry:text-base group-data-quiet/entry:font-medium group-data-quiet/entry:text-fd-muted-foreground xl:scroll-mt-36"
                 >
                   {entry.title}
                 </h3>

@@ -14,10 +14,11 @@ export const metadata: Metadata = {
 export default function ChangelogPage() {
   const components = getMDXComponents();
   const entries = changelog
-    .map(({ info, title, date, body: MDX }) => ({
+    .map(({ info, title, date, _exports, body: MDX }) => ({
       id: info.path.replace(/\.mdx?$/, ''),
       title,
       date: new Date(date),
+      quiet: _exports.quiet === true,
       body: <MDX components={components} />,
     }))
     .sort((a, b) => b.date.getTime() - a.date.getTime());

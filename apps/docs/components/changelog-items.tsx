@@ -1,9 +1,13 @@
-import { Children, isValidElement, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 // Changelog entries sort their items by how much a reader needs them:
 // <HeadsUp> for a change people must act on or will notice missing,
 // <Highlight> for the few features worth knowing about, and <More> for the
 // rest, folded so a day can be scanned from its highlights alone.
+
+// Shared by both cards; the first bold phrase of a card reads as its title.
+const card =
+  'not-prose my-3 rounded-lg border px-4 py-3 leading-relaxed [&_a]:font-medium [&_a]:underline [&_strong]:font-semibold [&>p>strong:first-child]:block [&>p]:m-0';
 
 export function HeadsUp({
   label = 'Heads up',
@@ -14,8 +18,7 @@ export function HeadsUp({
 }) {
   return (
     <div
-      data-changelog="heads-up"
-      className="not-prose my-3 rounded-lg border border-amber-500/40 bg-amber-500/8 px-4 py-3 text-sm leading-relaxed dark:border-amber-400/30 dark:bg-amber-400/8 [&_a]:font-medium [&_a]:underline [&_strong]:font-semibold [&>p>strong:first-child]:block [&>p]:m-0"
+      className={`${card} border-amber-500/40 bg-amber-500/8 text-sm dark:border-amber-400/30 dark:bg-amber-400/8`}
     >
       <p className="mb-1! flex items-center gap-1.5 text-xs font-semibold tracking-wide text-amber-800 uppercase dark:text-amber-300">
         <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5 fill-current">
@@ -31,27 +34,18 @@ export function HeadsUp({
 export function Highlight({ children }: { children: ReactNode }) {
   return (
     <div
-      data-changelog="highlight"
-      className="not-prose my-3 rounded-lg border bg-fd-card px-4 py-3 text-[0.9375rem] leading-relaxed shadow-xs [&_a]:font-medium [&_a]:text-fd-primary [&_a]:underline [&_code]:rounded [&_code]:bg-fd-muted [&_code]:px-1 [&_code]:text-[0.8125rem] [&_strong]:font-semibold [&_strong]:text-fd-foreground [&>p>strong:first-child]:mb-0.5 [&>p>strong:first-child]:block [&>p]:m-0 [&>p]:text-fd-muted-foreground"
+      className={`${card} bg-fd-card text-[0.9375rem] shadow-xs [&_a]:text-fd-primary [&_code]:rounded [&_code]:bg-fd-muted [&_code]:px-1 [&_code]:text-[0.8125rem] [&_strong]:text-fd-foreground [&>p>strong:first-child]:mb-0.5 [&>p]:text-fd-muted-foreground`}
     >
       {children}
     </div>
   );
 }
 
-function countItems(children: ReactNode) {
-  let count = 0;
-  Children.forEach(children, (list) => {
-    if (!isValidElement<{ children?: ReactNode }>(list)) return;
-    count += Children.toArray(list.props.children).filter(isValidElement).length;
-  });
-  return count;
-}
-
-export function More({ children }: { children: ReactNode }) {
-  const count = countItems(children);
+// `count` is filled in by remarkChangelog (lib/changelog.ts) from the folded list.
+export function More({ count: counted, children }: { count?: string; children: ReactNode }) {
+  const count = Number(counted);
   return (
-    <details data-changelog="more" className="group/more mt-3">
+    <details className="group/more mt-3 group-data-quiet/entry:mt-1">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-fd-muted-foreground select-none hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring [&::-webkit-details-marker]:hidden">
         <svg
           viewBox="0 0 16 16"
