@@ -195,6 +195,21 @@ export class CustomerAgents {
       if (this.options.accounts) await lockPerson(tx, caller);
       const result = await run(tx);
       if (this.options.accounts) await recheckBrowserWrite(tx, caller);
+      const session = caller.person?.check;
+      if (session?.kind === 'session') {
+        const [member] = await tx<{ role: string | null }[]>`select role from
+          retainer_session_access(${session.token}, ${caller.workspaceId})`;
+        if (member?.role !== 'admin')
+          throw forbidden('A workspace admin must confirm this decision');
+      } else if (caller.apiKey) {
+        const [key] = await tx<{ workspace_id: string; actor: Actor; scopes: Caller['scopes'] }[]>`
+          select workspace_id,actor,scopes from retainer_lookup_api_key(${caller.apiKey.hash})`;
+        if (
+          key?.workspace_id !== caller.workspaceId ||
+          !canApproveDestructive(key.actor, key.scopes)
+        )
+          throw forbidden('This key no longer has admin access');
+      }
       return result;
     });
   }

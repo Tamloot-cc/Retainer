@@ -323,5 +323,7 @@ installed tools. Check the definition with `check_customer_agent`, then
 pass the complete definition to `prepare_build`. For an edit, use
 `get_customer_agent` to read the ID and active version ID for
 `target: { id, expectedVersionId }`. The review offers voice and typed
-previews. Keeping it proposes a version. An admin publishes it on the
+previews. A `retainer-customer-agent` fence containing a complete definition
+can also prepare a preview. Keeping it proposes a version. An admin
+publishes it on the
 Customer agents page.

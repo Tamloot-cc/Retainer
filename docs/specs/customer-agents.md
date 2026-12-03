@@ -1059,7 +1059,8 @@ The implementation and hosted launch review should also cover:
 
 - The build identifier is `customer_agent`. Definitions use universal
   schema IDs from `get_customer_agent_capabilities`. The shared build card
-  previews the checked definition. A kept draft gets a proposal row and
+  previews the checked definition. A `retainer-customer-agent` fence can
+  prepare that same preview. A kept draft gets a proposal row and
   publication inserts the immutable version.
 - The voice runtime uses one operator-configured OpenAI Realtime model and
   24 kHz mono PCM between the browser and the runtime. The microphone uses
@@ -1075,7 +1076,9 @@ The implementation and hosted launch review should also cover:
 - The preview accepts a phone number only if it matches a record visible
   to the tester. A call without a number has an empty scope. Call budgets
   reserve the configured maximum and refund unused time when finish
-  commits. The daily boundary is UTC.
+  commits. The daily boundary is UTC. A voice claim can return before a
+  slow brief lookup finishes. Scope-dependent actions resolve the records
+  before reading or writing.
 - The account owner can propose use of their own Calendar account
   before an admin publishes. A refusal or timeout leaves the action
   ledger and applies the policy for that outcome.

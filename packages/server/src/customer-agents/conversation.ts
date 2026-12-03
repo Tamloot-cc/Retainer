@@ -104,7 +104,8 @@ async function cutoffs(
 ) {
   await tx`select pg_advisory_xact_lock(17235, hashtext(${workspace}))`;
   const [usage] = await tx<{ active: number; seconds: number; replies: number }[]>`
-    select count(*) filter (where status in ('ringing','open') and deadline > now())::int as active,
+    select count(*) filter (where (status = 'open' and deadline > now())
+        or (status = 'ringing' and least(deadline, admission_expires_at) > now()))::int as active,
       coalesce(sum(greatest(0, extract(epoch from (
         case when ended_at is not null then ended_at
           when status = 'ringing' and admission_expires_at <= now() then created_at
@@ -396,7 +397,9 @@ export class CustomerConversations {
       await this.admitTester(tx, row);
       if (row.tester_person_id)
         await tx`select set_config('app.user_id', ${row.tester_person_id}, true)`;
-      return operation(tx, row);
+      const result = await operation(tx, row);
+      if (!finish && row.deadline.getTime() <= Date.now()) throw customerUnauthorized();
+      return result;
     });
   }
 
@@ -421,7 +424,21 @@ export class CustomerConversations {
         (workspace_id,kind,customer_conversation_id,attempt,model,input_tokens,output_tokens,
          cache_read_tokens,cache_write_tokens,usage,partial)
         values (${row.workspace_id},'customer_agent',${id},greatest(1,${row.turns}),${row.model.model},${result.usage.inputTokens},
-         ${result.usage.outputTokens},0,0,${tx.json(result.usage)},${result.outcome === 'failed'})`;
+         ${result.usage.outputTokens},0,0,${tx.json({
+           ...result.usage,
+           channel: row.channel,
+           ...(row.channel === 'voice'
+             ? {
+                 seconds: Math.max(
+                   0,
+                   Math.round(
+                     (+(ended.ended_at ?? ended.deadline) - +(row.started_at ?? row.created_at)) /
+                       1000,
+                   ),
+                 ),
+               }
+             : { replies: 1 }),
+         })},${result.outcome === 'failed'})`;
         const { definition } = await conversationVersion(tx, ended);
         const [recording] = await tx<
           { status: string }[]
