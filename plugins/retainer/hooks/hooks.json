@@ -1,5 +1,6 @@
 {
   "description": "After each turn, checks in the background whether it holds something to log in Retainer, and wakes Claude if it does. Turn off with RETAINER_CRM_HOOK=off.",
+  "modules": ["./register.ts"],
   "hooks": {
     "Stop": [
       {
