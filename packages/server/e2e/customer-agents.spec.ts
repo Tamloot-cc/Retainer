@@ -43,7 +43,9 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await page.getByRole('button', { name: 'Talk to it' }).click();
   await page.getByRole('button', { name: 'Start test call' }).click();
   await expect(page.getByText('Call connected')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Chat with it' })).toBeDisabled();
   await page.getByRole('button', { name: 'End test call' }).click();
+  await expect(page.getByRole('button', { name: 'Chat with it' })).toBeEnabled();
 
   await page.getByRole('button', { name: 'Propose', exact: true }).click();
   await page.getByRole('link', { name: 'Open customer agent' }).click();

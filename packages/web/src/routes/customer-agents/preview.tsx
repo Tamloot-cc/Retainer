@@ -144,7 +144,7 @@ export function CustomerPreview({
         />
         {identify && (
           <label htmlFor={phoneId} className="flex flex-wrap items-center gap-2">
-            International phone number
+            International phone number (include + and country code)
             <input
               id={phoneId}
               name="number"
@@ -162,10 +162,23 @@ export function CustomerPreview({
         )}
       </fieldset>
       <div className="flex flex-wrap gap-2">
-        <Button size="small" type="button" variant="outline" onClick={() => setMode('voice')}>
+        <Button
+          size="small"
+          type="button"
+          variant="outline"
+          aria-pressed={mode === 'voice'}
+          onClick={() => setMode('voice')}
+        >
           Talk to it
         </Button>
-        <Button size="small" type="button" variant="outline" onClick={() => setMode('text')}>
+        <Button
+          size="small"
+          type="button"
+          variant="outline"
+          aria-pressed={mode === 'text'}
+          disabled={callOpen || call.isPending}
+          onClick={() => setMode('text')}
+        >
           Chat with it
         </Button>
       </div>
@@ -224,6 +237,7 @@ export function CustomerPreview({
           <form
             className="space-y-2"
             aria-labelledby={heading}
+            method="post"
             onSubmit={(event) => {
               event.preventDefault();
               if (text.trim() && identityReady && !reply.isPending) reply.mutate(text.trim());
