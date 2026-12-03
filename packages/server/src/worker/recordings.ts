@@ -42,6 +42,9 @@ export interface RecordingTranscriber {
   ): Promise<{ deleted: number; failed: number }>;
 }
 
+/** A job due for longer than this is logged as overdue, for an alarm (§13). */
+export const OVERDUE_WARNING_SECONDS = 15 * 60;
+
 /** How long one pass spends on deletes owed by removed workspaces. */
 const ORPHAN_DELETE_BUDGET_MS = 30_000;
 
@@ -53,6 +56,8 @@ export type RecordingPass = {
   discarded: number;
   erased: number;
   errors: number;
+  /** How long the oldest due job has been waiting, at the end of the pass. */
+  overdueSeconds: number;
 };
 
 export class RecordingMaintenance {
@@ -64,7 +69,7 @@ export class RecordingMaintenance {
     private readonly storage: FileStorage,
     private readonly options: {
       transcriber?: RecordingTranscriber | undefined;
-      log?: Pick<typeof serverLog, 'error'>;
+      log?: Pick<typeof serverLog, 'error' | 'warn'>;
     } = {},
   ) {}
 
@@ -83,6 +88,7 @@ export class RecordingMaintenance {
       discarded: 0,
       erased: 0,
       errors: 0,
+      overdueSeconds: 0,
     };
     if (this.options.transcriber)
       try {
@@ -127,7 +133,24 @@ export class RecordingMaintenance {
         );
       }
     }
+    await this.measureOverdue(pass);
     return pass;
+  }
+
+  /** Logs a warning when a job has waited too long, whoever was to run it (§13). */
+  private async measureOverdue(pass: RecordingPass) {
+    const log = this.options.log ?? serverLog;
+    try {
+      const [row] = await this.discovery<{ seconds: number }[]>`
+        select retainer_recordings_overdue() as seconds`;
+      pass.overdueSeconds = row?.seconds ?? 0;
+    } catch (error) {
+      pass.errors++;
+      log.error(`Measuring overdue recording jobs failed: ${(error as Error).message}`);
+      return;
+    }
+    if (pass.overdueSeconds > OVERDUE_WARNING_SECONDS)
+      log.warn(`Recording jobs overdue: the oldest has been due for ${pass.overdueSeconds} s`);
   }
 
   /** Claims one due recording with a fresh lease. */

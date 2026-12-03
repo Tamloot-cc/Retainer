@@ -786,8 +786,16 @@ routes answer `503 recording_unavailable` and Settings says why.
 The hosted wiring (the speech and Recall keys, the storage worker's
 permission to join, schedules) lives in `retainer-cloud`. So do its alarms:
 on a recording that is `failed`, and on a job that has been due for more
-than 15 minutes. A failed recording is also where people see it, in the
-Recordings list, with Try again (§4.1).
+than 15 minutes. The server logs a line for each, for those alarms to
+count:
+
+- `Recording failed: <id> (<error>)`, an error, whenever a recording fails.
+- `Recording jobs overdue: the oldest has been due for <n> s`, a warning,
+  on each pass of the jobs that finds one waiting longer than that
+  (`retainer_recordings_overdue()`).
+
+A failed recording is also where people see it, in the Recordings list,
+with Try again (§4.1).
 
 ## 14. Desktop: a hand-over from Recall
 
