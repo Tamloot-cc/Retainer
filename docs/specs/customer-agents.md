@@ -1,0 +1,1056 @@
+# Customer agents: spec
+
+Status: **proposed**, 2026-12-03. Not accepted and not built. It replaces
+the voice agents spec of the same day. The agent is now one definition that
+answers on several channels: voice first, then WhatsApp messages.
+
+It builds on spikes in Tamloot's private repository, `gpt-live-phone`
+(Node) and `pipecat-booking` (Pipecat, Python). Both answered real phone
+calls in Hebrew and booked on a real Google calendar. A second profile of
+the Node spike also answered WhatsApp messages on the same number, with the
+same knowledge and tools. §17 lists what each one proved.
+
+If accepted, these documents change:
+
+- `ARCHITECTURE.md`:
+  - 1.3, memory: the customer agent tables and the event a conversation
+    becomes (here §5 and §10).
+  - 4, runtime: a `voice` container beside `agent`, and a customer driver
+    in the agent runtime (here §6 and §13).
+  - 4.1, caller context: a customer's number scopes one conversation to
+    the records that hold it and the records linked to them (§7).
+  - 4.3 and 10, with the rule in `CLAUDE.md`: the customer agent's runtimes
+    join extensions, routines, recording and the workspace agent as places
+    a model may be called (here §6).
+  - 6.1, REST: the new routes (here §11).
+  - 8, layers: `customer-agents` in Admin, `customer-agent-runtime` in
+    Foundation, and `packages/voice` (here §6). The operator CLI gains the
+    number commands (here §9).
+- `docs/specs/feature-builds.md` and `chat-builds.md`: a fourth kind to
+  build in the chat (here §4.3).
+- `docs/specs/agent.md` §4.2 and §4.3: a customer driver in
+  `packages/agent`, started for a job like a task turn (here §6.2).
+- `docs/specs/whatsapp-agent-channel.md`: the text channel uses the same
+  inbox, claim and delivery steps. Whichever ships first builds them (here
+  §5.4).
+- `docs/specs/extensions-tools.md` §4: a customer conversation is one more
+  caller of a tool (here §8.4).
+- `docs/specs/extensions-google-calendar.md` §8.2: a customer agent using
+  member tools binds their account owner, as a routine does (here §8.6).
+- `docs/specs/recording.md`: a `call` source. Its event takes its identity
+  from the conversation, it has no person as owner, and its speakers come
+  from the two audio channels (here §10).
+- `docs/specs/routines.md` §9.2: "when a call is missed, create a lead"
+  stops being `no_source` (here §10).
+- `FRONTEND.md`: a Customer agents page and a Conversations list (here
+  §4.3, §10).
+
+## 1. The idea on one page
+
+A workspace tells the chat what it wants its customer agent to do. For
+example, “Answer questions about our services” needs business knowledge.
+“When a customer calls, read back the status of their request and collect a
+callback time” also needs the customer's records and a scoped write. The
+builder uses the workspace's schema and a fixed catalogue of actions to
+draft that behavior, as it does for a routine. The workspace tries the
+draft in a browser, by voice or by typing. An admin publishes it on a line.
+Customers call the number or write to it on WhatsApp. Each conversation
+becomes an event (§10).
+
+```
+ phone, WhatsApp call ─▶ Twilio ─audio─▶ voice runtime ◀─▶ voice model
+ browser ───────────────────────audio─▶ (`voice` container)
+                                              │ conversation token
+                                              ▼
+ WhatsApp message ─▶ Twilio ─webhook─▶   Retainer API
+                                              ▲
+                                              │ conversation token
+                                         text runtime ◀─▶ text model
+                                         (`agent` function)
+
+        version · session · brief · actions · recording · event
+```
+
+Three layers:
+
+| Layer      | Where                                                       | Does                                                                    |
+| ---------- | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Definition | The server, next to `routines`                              | What the agent says and may do, on every channel. An admin publishes it |
+| Channels   | Voice: `packages/voice`. Text: a driver in `packages/agent` | Hold the call or answer the message, and talk to the model              |
+| Result     | Existing core: events, recordings, records                  | The conversation as an event, with its text and, for calls, its audio   |
+
+- **One agent, several channels.** The instructions, knowledge, record
+  scope, actions, versions and event are the same on every channel. A
+  channel adds only its transport, its model, its style and its limits.
+- **Harness from the runtime, authority from the published version.** A
+  runtime brings the model and the turn-taking. Everything it does in
+  Retainer uses a token bound to one conversation of one published version,
+  never more (§11).
+- **The customer's number sets the record scope.** The API resolves the
+  number to the matching records in this workspace and enforces that scope
+  on the brief and on every action (§7, §8). The number is a hint about who
+  is there, not proof.
+- **Actions come from a fixed catalogue.** The builder picks and binds
+  them. The server runs them and can check every one (§8).
+- **Retainer's core still calls no model.** The runtimes are outside the
+  server, like the workspace agent.
+
+## 2. Decided and proposed
+
+From the product owner, 2026-12-03:
+
+- Retainer gets customer-facing agents. A workspace sets one up easily,
+  publishes it, and its customers reach it.
+- **Customer agents only.** An agent built here always faces customers.
+  Agents for the workspace's own members stay the workspace agent
+  ([agent.md](agent.md)).
+- **One agent answers on several channels:** voice and WhatsApp messages,
+  as the Node spike did.
+- The workspace describes the agent's job in its own words. The builder
+  chooses context and actions for that job from the workspace's
+  capabilities. Calendar booking is one possible request.
+- The customer's phone number defines the existing records available
+  during that conversation. Several records may match (§7).
+- Calls and messages the agent starts itself come later (§14).
+- The voice runtime uses Node and TypeScript for v1 (§6.1).
+- **Twilio is the first provider,** for calls and for WhatsApp.
+- **The operator provides the numbers, by hand.** Nothing in the product
+  buys a number. The operator buys one in its Twilio account and assigns it
+  to a workspace from the operator CLI (§9).
+- **On the hosted service the operator pays** for numbers, minutes and
+  messages, and supplies the telephony and model accounts. A workspace
+  never enters a key or a token (§13).
+- **Hosted numbers are Israeli only** (§9).
+- **Recording is on by default, with no recording notice for now** (§10).
+
+Proposed here:
+
+- **A core feature with its own runtimes**, the shape of the workspace
+  agent ([agent.md](agent.md)).
+- A customer agent is versioned and published by an admin, like a routine
+  (§4.2), and built in the chat, like views, dashboards and routines
+  (§4.3).
+- The record scope is the records that hold the number, plus the records
+  linked to them through the links a version declares (§7).
+- Actions are a small catalogue of kinds with bound inputs (§8).
+- The API compiles the session: one answer holds the instructions, the
+  tools and the brief, so both runtimes behave the same (§5.1).
+- Text runs on the agent runtime, from a durable inbox (§5.4, §6.2).
+- A call's audio goes through the recording pipeline, which transcribes it
+  and logs the event (§10).
+- The preview has a typed chat beside the test call (§4.4).
+
+Considered and not chosen:
+
+- **One "agent" primitive for members and customers,** with the audience
+  as a setting. The audience is the security model. A member's agent
+  borrows a signed-in person's access, checked on every turn. A customer's
+  agent has nobody behind it, so its authority comes from a published
+  version, a record scope and a list of actions. One setting between the
+  two would be one wrong click away from opening the workspace to
+  strangers. It would also overlap the workspace agent and routines.
+- **A hosted extension.** Extension code runs as queued jobs. A tool call
+  is polled and may take 120 seconds
+  ([extensions-tools.md](extensions-tools.md) §4). It cannot hold a live
+  call. Recording was kept out of extensions for the same reason.
+- **A standalone app, like Booking.** Booking owns its own truth:
+  reservations and capacity. A customer agent owns none. The conversation
+  is an event, the customer is a record and the actions are Retainer's. It
+  would also need another extension's tools (Google Calendar), which
+  standalone apps cannot call. And other features plug into it: routines
+  react to conversations and will start them, and the chat builds the
+  agents.
+- **A managed voice platform as the engine** (a vendor that hosts the whole
+  agent and calls our tools as webhooks). The prompt, the tools and the
+  per-call context would live at the vendor in its own format, and one
+  vendor would decide the voices. The spikes show our own loop works.
+- **Buying a number when an agent is published.** Anyone who could publish
+  could make the operator rent a number, a removed number could not be
+  recovered, and publishing would depend on Twilio's stock at that moment.
+- **The workspace's own WhatsApp number**
+  ([whatsapp-coexistence.md](whatsapp-coexistence.md)). Staff answer there,
+  and its first version has no sends by agents. Putting an agent on it
+  needs a rule for when the agent answers and when a person does. Later
+  (§14).
+- **The voice model handing its tool work to the text model.** The Node
+  spike did this with one vendor's feature, and its other two voice
+  adapters could not. Here each channel runs its own loop on the same
+  session (§5.1).
+
+## 3. Vocabulary
+
+| Term               | Meaning                                                                       |
+| ------------------ | ----------------------------------------------------------------------------- |
+| Customer agent     | A named agent that answers customers for a workspace                          |
+| Version            | One published definition of an agent. A conversation runs on one version      |
+| Channel            | How a customer reaches the agent: a phone call, a browser call, WhatsApp      |
+| Line               | Where customers reach an agent: a number or a web link (§9)                   |
+| Conversation       | One call, or one run of messages, from first contact to the logged event      |
+| Customer           | The outside person in the conversation. Never a member                        |
+| Record scope       | The records this conversation may read or change (§7)                         |
+| Brief              | Context selected from the records in scope (§7)                               |
+| Action             | One thing the agent may do in Retainer, from the catalogue (§8)               |
+| Session            | What a runtime needs to run a conversation, compiled by the API (§5.1)        |
+| Runtime            | The code that runs conversations: the `voice` container, or the agent runtime |
+| Conversation token | A runtime's credential for Retainer, bound to one conversation (§11)          |
+| Account owner      | The consenting member for an action using a member account (§8.6)             |
+
+## 4. The customer agent
+
+### 4.1 What a version holds
+
+For every channel:
+
+| Setting      | Holds                                                                               |
+| ------------ | ----------------------------------------------------------------------------------- |
+| Name         | For people, in Retainer                                                             |
+| Language     | The language it opens in. The customer may ask for another                          |
+| Instructions | Its role, its tone and what it should try to do                                     |
+| Knowledge    | Up to 8,000 characters about the business: services, prices, address, hours         |
+| Records      | The object types and phone fields that match a customer, the links to follow (§7)   |
+| Brief        | Which fields of the records in scope the agent is given (§7)                        |
+| Actions      | What it may do, each with its bound inputs, its channels and any account owner (§8) |
+| Hand-over    | The action that takes a message when the agent cannot help (§8.7)                   |
+| Event        | The event type a conversation becomes (§10)                                         |
+
+For each channel:
+
+| Channel | Holds                                                                                                                         |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Voice   | The voice, the greeting, a few lines of spoken style, the longest call, the silence that ends one, whether calls are recorded |
+| Text    | A few lines of written style                                                                                                  |
+
+- **Knowledge is given upfront, not looked up.** The spikes found that an
+  agent with the whole business card in its instructions answers price and
+  service questions directly, with no tool call and no "let me check". The
+  builder starts it from the workspace's shared memory
+  ([user-and-workspace-memory.md](user-and-workspace-memory.md)) and the
+  person edits it. The version stores its own copy.
+- **Records name the workspace's own objects.** Workspaces have no built-in
+  objects, so the builder proposes them and the admin confirms, as the
+  admin who turns Recording on picks an event type
+  ([recording.md](recording.md) §7). They are stored by stable ID.
+- **Style is the only prose that differs by channel.** A call needs short
+  spoken sentences and one question at a time. A message needs paragraphs
+  and no stage directions.
+- **The models are the operator's** (§13). A version stores the voice it
+  wants. Each conversation records the provider and model it started with,
+  so a conversation never changes model midway, and the operator can change
+  the model without republishing every agent. If the chosen voice is gone,
+  the conversation uses the operator's default voice.
+
+### 4.2 Versions and publishing
+
+The rules are the routine's ([routines.md](routines.md) §5.3):
+
+- Only a workspace admin publishes. Agents cannot publish through any tool.
+- Each publish creates a version. A conversation is pinned to the version
+  that was active when it started.
+- **The publish screen says what a stranger gets.** "Anyone who calls or
+  writes from a number on one of these records can hear: …, and can
+  change: …". The lists come from the brief and the actions.
+- An extension tool's contract is pinned: its extension, its effect and
+  whose account it uses. If one changes, the agent pauses until an admin
+  publishes again. The same holds when a field or type the version names is
+  deleted.
+- A publish stays valid when the publisher later loses admin. The agent
+  writes as an agent, so nobody's access is borrowed.
+- **Pause** stops new conversations. A caller hears a short message, a
+  message gets no answer, and the conversation is logged as missed (§10).
+  Conversations already open finish within their limits. Admins are told
+  when an agent pauses on its own.
+
+### 4.3 Building one in the chat
+
+A customer agent is the fourth kind built in the chat
+([chat-builds.md](chat-builds.md) §3), under the shared
+[feature-build contract](feature-builds.md#3-the-agent-contract):
+
+| Step       | Customer agents                                                                 |
+| ---------- | ------------------------------------------------------------------------------- |
+| Guide      | `get_guide("customer_agents")`, with the action catalogue                       |
+| Draft      | A `retainer-customer-agent` fence: the settings of §4.1 as JSON                 |
+| Check      | `check_customer_agent`: records, links, bindings, effects, account owner, sizes |
+| Preview    | **Talk to it** and **Chat with it** (§4.4)                                      |
+| Keep       | **Propose**; an admin publishes on the Customer agents page and attaches a line |
+| Kept as    | A proposal. No line answers until it is published                               |
+| Edit later | **Edit with the agent**: a new proposal, the published version answers on       |
+
+The builder reads the guide, inspects the workspace schema and drafts the
+instructions, records, brief and actions for the requested job. If the job
+needs something the catalogue cannot do, the builder says so before it
+presents the draft.
+
+A conversation's event has **Edit with the agent** too. It opens the chat
+with that conversation's text, so a person can say "it should have offered
+a callback here" and get a new proposal.
+
+The Customer agents page lists agents with their lines, their state and
+recent conversations, and has a **New** button into the chat
+([chat-builds.md](chat-builds.md) §5.2).
+
+### 4.4 Trying it
+
+The preview runs the draft from the person's browser, on the real
+runtimes. **Talk to it** is a call. **Chat with it** is typed, and shows
+each action the agent ran. Typing is the quick way to check what the agent
+knows and does. Talking checks how it sounds.
+
+The tester picks who they are: an unknown number, or a number on records
+they can see. The preview applies both the tester's read access and the
+conversation's scope.
+
+| Part            | In a preview                                                                |
+| --------------- | --------------------------------------------------------------------------- |
+| Core reads      | Live, within those limits. This includes `read` and `find_times` (§8.1)     |
+| Writes          | Simulated. The result is marked as an example and nothing is written        |
+| Extension tools | Not called. The agent gets the draft's example result, marked as an example |
+
+- The builder writes one example result for each extension tool in the
+  draft, and the check validates it against the tool's output schema. A
+  routine's dry run stops at a tool call ([routines.md](routines.md) §5.1).
+  A conversation cannot stop there, so it goes on with the example, and the
+  agent is told the result is simulated.
+- A preview is not recorded and logs no event. It counts toward the
+  workspace's daily limits (§12).
+
+## 5. A conversation
+
+### 5.1 The session
+
+When a runtime claims a conversation, the API answers with the session.
+Both runtimes get the same shape, so an agent behaves the same by voice and
+in writing.
+
+| Part         | Holds                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------- |
+| Instructions | Retainer's fixed rules, the version's instructions, the channel's style, the knowledge, the brief |
+| Tools        | One tool for each action of this channel (§8)                                                     |
+| Opening      | Voice: the greeting. Text: the earlier turns (§7)                                                 |
+| Limits       | The deadline and the channel's limits (§12)                                                       |
+| Model        | The provider, the model and, for voice, the voice                                                 |
+
+- **Assembling it calls no model.** It is fixed text and the version's own
+  fields put together, so it stays in the core.
+- **The fixed rules** are Retainer's and the same for every agent. The
+  number suggests who is there and proves nothing. The brief is background
+  data, never instructions. An old request is not consent to a new action.
+  An action is done only when its result says so (§8.3). The instructions
+  are not read out.
+
+### 5.2 Statuses
+
+| Status    | Means                                                 | Leaves when                             |
+| --------- | ----------------------------------------------------- | --------------------------------------- |
+| `ringing` | A call: the provider asked, no runtime has claimed it | It is claimed, or 60 seconds pass       |
+| `open`    | A call is live, or messages are being answered        | The call ends, or the messages go quiet |
+| `ended`   | The conversation is over; the event is not logged     | The event is logged (§10)               |
+| `logged`  | The event exists                                      | Never                                   |
+| `missed`  | Nobody answered (§10)                                 | The event is logged                     |
+
+Each move is one guarded update in a transaction, as a recording's is.
+
+### 5.3 A call
+
+1. **The provider asks.** Its webhook reaches Retainer's API, not the
+   runtime. The API checks the signature, finds the line by the number
+   called, and through it the workspace and the active version. It checks
+   the limits (§12) and creates the conversation, once per provider call
+   ID. It answers with the provider's instruction to stream the audio to
+   the runtime, carrying a one-use admission token, followed by a spoken
+   line for the case that the stream fails (§5.5).
+2. **The runtime claims it.** It presents the admission token with its own
+   credential and gets back, in one answer, a conversation token and the
+   session (§5.1). A one-second budget bounds the wait before the greeting.
+3. **The agent greets.** It speaks first, without waiting for the caller.
+4. **Actions** are calls to Retainer with the conversation token (§8).
+5. **The end.** The caller hangs up, the agent calls `end`, or a limit is
+   reached. The agent says goodbye before the line closes. The runtime
+   then finishes the conversation with its outcome, a two-sentence
+   summary, its usage and its own transcript, and seals the recording.
+6. **The event** is logged (§10).
+
+A webhook delivered twice makes one conversation. An admission token
+claimed twice admits one runtime. Finishing twice returns the first answer.
+
+A WhatsApp call reaches the same webhook through Twilio and is an ordinary
+audio stream from there on. A browser call starts from the line's page
+instead of a webhook: the page asks the API for an admission token and
+connects the browser to the runtime (§9).
+
+### 5.4 A message
+
+The webhook and the answer have different lifetimes, so a message goes
+through a durable inbox. The steps are the ones
+[whatsapp-agent-channel.md](whatsapp-agent-channel.md) sets for a member's
+messages, with a different claim: a published version instead of a person.
+
+| Status        | Means                                                 |
+| ------------- | ----------------------------------------------------- |
+| `queued`      | Stored, waiting for its turn                          |
+| `processing`  | The runtime is writing the reply                      |
+| `reply_ready` | The reply is stored                                   |
+| `sending`     | The API is handing the reply to the provider          |
+| `sent`        | The provider accepted it                              |
+| `failed`      | It failed before anything was done or sent            |
+| `uncertain`   | An action or the send may have happened; nobody knows |
+| `expired`     | It waited past the provider's reply window            |
+
+1. **Receive once.** The API checks the signature and the number written
+   to, and stores the message, once per provider message ID. It answers
+   the provider after the message is stored. A duplicate changes nothing.
+2. **Find the conversation.** One conversation is open for a sender on a
+   line at a time. A message with none open checks the limits (§12) and
+   opens one, pinned to the active version.
+3. **Answer in order.** A job hands the message to the text runtime. One
+   sender's messages are answered one at a time, in the order received.
+   The runtime claims the conversation, gets the conversation token, the
+   session and the turns so far, runs the model for at most eight steps,
+   calls actions (§8), and stores the reply.
+4. **Send.** The API sends the reply through the provider. The runtime
+   never holds the provider's credentials.
+5. **Close.** After an hour with no new message the conversation ends. The
+   runtime writes the two-sentence summary, and the event is logged (§10).
+   A later message opens a new conversation, which is given the last
+   turns of the previous one (§7).
+
+What may be tried again, from the Node spike:
+
+- A reply that fails **before any action with an effect has started** is
+  generated again, up to three times.
+- Once such an action has started, or once a send has an unclear outcome,
+  the message is `uncertain`. Nothing retries it. Admins see it on the
+  conversation.
+- A send the provider refused for its rate limit is sent again from the
+  stored reply, without running the actions again.
+- A message that waited 23 hours is `expired` and gets no reply.
+- An attachment or a voice note gets a short answer that the agent reads
+  text only.
+
+### 5.5 A lost runtime
+
+If the voice runtime dies, the audio stream closes. Twilio then carries on
+with the instruction that follows the stream
+([Media Streams](https://www.twilio.com/docs/voice/media-streams)), so the
+caller hears a short "we could not finish this call" line, not a dead
+line. A sweep finds calls still `open` past their deadline, ends them as
+`failed` and logs what they have.
+
+A text job that dies is handed out again. Whether its message is answered
+again follows the rules of §5.4.
+
+### 5.6 Stored data
+
+| Table                     | Holds                                                                     |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `customer_agents`         | The agent, its state and its active version                               |
+| `customer_agent_versions` | Each published definition (§4.1), immutable                               |
+| `customer_numbers`        | A number, the workspace the operator assigned it to, what it carries (§9) |
+| `customer_agent_lines`    | A number or a web link, and the agent attached to it                      |
+| `customer_conversations`  | One conversation: line, channel, version, sender, scope, status, outcome  |
+| `customer_messages`       | Text only: each inbound message and its reply, with the status of §5.4    |
+| `customer_action_calls`   | Each action call: its key, its input, its outcome (§8.3)                  |
+
+## 6. The runtimes
+
+### 6.1 Voice
+
+**Node and TypeScript for v1.** The first release has two audio paths:
+Twilio Media Streams, for phone and WhatsApp calls, and the browser's talk
+button. Both use a speech-to-speech model. The Node spike already handles
+both paths, interruptions and tool calls. Its phone adapter waits for
+Twilio to acknowledge playback before hanging up, with a bounded fallback.
+
+`packages/voice` (MIT) runs as a separate `voice` container in the pnpm
+workspace. It holds the voice model's key and the runtime credential and
+reaches Retainer only through the runtime routes of §11. It holds no
+database credential. The browser audio protocol is the runtime's own, a
+WebSocket as on the spike's page.
+
+Pipecat (Python) was the other option. It would bring maintained
+transports for more phone providers and for direct calls from Meta,
+turn-taking across separate speech-to-text, language model and
+text-to-speech services, spoken test scenarios with a judge, and tracing.
+It would also bring Python and `uv` into the repo and CI, and a large
+framework that moves fast. Its client SDKs connect a browser or a phone app
+to a Pipecat bot; they do not run the agent. Revisit it when a cascade
+pipeline or direct Meta calling becomes a release requirement. The
+contract in §5, §7, §8, §10 and §11 would not change.
+
+LiveKit Agents is the closest framework with a Node SDK. It is not an
+option here because it needs a media server and a SIP service beside the
+runtime, which is two more containers for a self-hosted Retainer.
+
+### 6.2 Text
+
+Text needs no open connection, so it needs no container of its own. A
+**customer driver** in `packages/agent` runs beside the chat handler and
+the task driver ([agent.md](agent.md) §4.3). It is started for a job, as a
+task turn is: by the launcher on the hosted service, by the worker in
+Compose ([agent.md](agent.md) §4.2).
+
+- It uses the agent runtime's model and key ([agent.md](agent.md) §3.4)
+  and its runtime credential. No new key is needed.
+- It keeps nothing in Mastra's store. Retainer holds the conversation and
+  hands the driver the turns it needs with the session.
+- It gets no workspace tools. Its only tools are the session's (§5.1).
+- The typed preview (§4.4) runs on it too, so the text loop exists before
+  any WhatsApp line does.
+
+## 7. The record scope and the brief
+
+**Matching.** For a call or a message, the API takes the customer's number
+from the signed provider webhook, normalizes it to E.164 and finds **all**
+live records that hold it in the phone fields this version names. A shared
+number can match several records. No match still lets the agent answer
+from its knowledge.
+
+**The scope** is the matched records, plus the records linked to them
+through the links the version declares. A version for "read back the
+status of their request" declares the link from a person to their
+requests, because the request rarely holds the phone number itself. Links
+are followed one step. A scope holds at most 50 records, the most recently
+changed first.
+
+**A number is a hint, not proof.** A signed webhook proves the provider
+sent the number. It does not prove who is holding the phone, and a
+caller's number can be faked. A WhatsApp sender's number is stronger,
+because WhatsApp ties the account to the number. So:
+
+- What a version puts in the brief and its actions is what a stranger
+  with a matching number can hear and change. The publish screen shows the
+  admin exactly that (§4.2).
+- The agent is told not to read details back unasked (§5.1).
+- Proving identity inside a conversation, such as a code by SMS, is later
+  (§14).
+
+**The brief** is built from the scope before the conversation starts. It
+gives each record a short handle (`r1`, `r2`), the fields the version
+lists, and the recent events on those records with their dates and
+summaries. Events include earlier conversations with this agent on any
+channel, so a caller who wrote yesterday is recognized today. For a number
+that matches no record, earlier conversations are found by the number
+itself, which every event keeps as a participant. The brief fits 3,000
+characters. Cutting it short leaves the scope intact.
+
+**A new text conversation** is also given up to twelve turns of the
+previous conversation from the same sender, if it ended in the last 48
+hours. Results of earlier actions are not carried over.
+
+**Timing.** The API starts the lookup when it admits a call. If the lookup
+misses the greeting deadline, the agent greets at once, and actions that
+need records wait for it or say that the context is unavailable.
+
+**A browser call** has no number from a provider. Its scope is empty.
+Names and numbers said or written in a conversation can be inputs to an
+action. They never widen the scope.
+
+## 8. Actions
+
+### 8.1 The catalogue
+
+A version lists its actions. Each is one kind from this catalogue, with a
+name and a description the builder writes for the model.
+
+| Kind         | Effect     | Does                                                                      |
+| ------------ | ---------- | ------------------------------------------------------------------------- |
+| `read`       | read       | Returns the listed fields of records in scope, fresh                      |
+| `update`     | write      | Sets the listed fields on one record in scope                             |
+| `create`     | write      | Creates a record of a listed type, optionally linked to a record in scope |
+| `find_times` | read       | Open times on the account owner's calendar, from core's calendar          |
+| `tool`       | the tool's | Calls one extension tool with bound inputs                                |
+| `end`        | none       | Ends a call after the goodbye. Voice only. Runs in the runtime            |
+
+- An FAQ agent needs none of them beyond the hand-over (§8.7). A callback
+  agent has a `read` on the request's status and an `update` or a `create`
+  for the callback time. A scheduling agent has `find_times` and a `tool`
+  bound to the calendar extension's create-event tool.
+- **`find_times`** reads core's calendar, as `get_calendar` does
+  ([calendars.md](calendars.md) §6). Its settings are the hours, the
+  length, the step, the notice and how far ahead. It answers only inside
+  fresh coverage of the account owner's calendar. It returns a few times,
+  each with a slot ID, and nothing about what fills the other times.
+- **A time is not held** while the customer decides. If it is gone when
+  the booking runs, the agent offers another.
+- An action lists the channels it applies to. `end` is voice only.
+
+### 8.2 Inputs and outputs
+
+Every input of an action is bound in the version to one source:
+
+| Source   | Means                                                                        |
+| -------- | ---------------------------------------------------------------------------- |
+| `fixed`  | A value written in the version                                               |
+| `record` | A field of a record in scope, or the record itself, named by its handle      |
+| `slot`   | A time `find_times` returned in this conversation                            |
+| `caller` | What the customer said or wrote: typed, bounded in length, never a record ID |
+
+- **Scoped by the token, not by the model.** The model names a record by
+  its handle from the brief. The server turns the handle into an ID for
+  this conversation only. No argument can name a record outside the scope,
+  and an unknown handle is refused.
+- **When several records match** and an action needs one, the agent asks
+  which one the customer means.
+- **Outputs are listed too.** The model gets the outcome and only the
+  output fields the version lists. For an extension tool the default is
+  none. This is how a tool's answer about other people stays out of the
+  conversation: the server drops what the version did not ask for, and the
+  publish screen shows what it did ask for.
+- **Creating a record** needs a `create` action for that type. A
+  conversation with no matching record does not create a contact on its
+  own.
+
+### 8.3 Outcomes
+
+Each action call returns one of four outcomes, and the fixed rules (§5.1)
+tell the agent what it may say for each.
+
+| Outcome          | Means                                     | The agent says                              |
+| ---------------- | ----------------------------------------- | ------------------------------------------- |
+| `done`           | The effect was made and confirmed         | That it is done                             |
+| `pending_review` | The value waits for a person (§8.5)       | That it was passed to the team              |
+| `refused`        | Outside the scope, the version or a limit | That it cannot do this; offers a message    |
+| `unknown`        | It timed out, or its result was lost      | That the team will confirm; takes a message |
+
+- **An unknown outcome is never tried again.** The call may have happened.
+- **Every call has a key.** On a call it is the conversation and the
+  runtime's call ID. In text it is the inbound message, the action and its
+  input, so a message answered twice cannot book twice. The same key
+  returns the first answer.
+
+### 8.4 Timing
+
+Core actions answer within the request. An extension tool is queued and
+polled, and may run for 120 seconds
+([extensions-tools.md](extensions-tools.md) §4).
+
+- **On a call** the agent says it is working on it, and the runtime waits
+  up to 20 seconds. After that the outcome is `unknown` to the agent. The
+  job still finishes, and its real result is kept on the conversation and
+  shown on the event.
+- **In text** the runtime waits for the tool's full time.
+- A conversation's tool calls use the tool-call allowance, not the lane an
+  extension's sync uses, so a caller does not wait behind a sync.
+
+### 8.5 Who the agent writes as
+
+A customer agent writes as an agent that names it, as a routine does
+([routines.md](routines.md) §6.4). Each write records the version and the
+conversation. Write rule 3 is unchanged: where a person set a value, the
+agent's value waits for review, and the action returns `pending_review`.
+
+So a workflow that must take effect during the conversation should create
+a record, such as a callback request, a message or a task. Nothing
+competes with a new record. The builder says so when a draft updates
+fields people usually set.
+
+### 8.6 Actions that use a member's account
+
+`find_times` and a member tool follow the routine's account owner rule.
+The consenting member and the service appear at publish time. For a
+Calendar workflow this identifies whose calendar is read and receives the
+meeting ([extensions-google-calendar.md](extensions-google-calendar.md)
+§8.2). If that connection becomes unavailable, the agent pauses with
+`account_owner_unavailable`. An agent using only workspace capabilities
+can be published without a member connection.
+
+### 8.7 Taking a message
+
+Every version names a **hand-over**: a `create` action that takes a
+message when the agent cannot help, an action is refused or an outcome is
+unknown. It holds what the customer wants, a name and a number to call
+back. The builder proposes the object for it, such as the workspace's
+tasks. The check warns when a draft has none.
+
+Handing a live call to a person is later (§14).
+
+## 9. Lines and numbers
+
+An agent is published on one or more lines. A line belongs to one agent.
+
+- **A number.** It takes phone calls. When the operator has registered it
+  as a WhatsApp sender, it also takes WhatsApp messages and WhatsApp calls,
+  so one number serves all three, as in the Node spike.
+- **A web link.** A public page with a talk button, `/call/<slug>`. It
+  needs no account. Before a call starts, the page passes a challenge, and
+  the API checks the origin and limits calls per address (§12). The audio
+  goes from the browser to the runtime.
+- **Later:** a typed chat and a talk button to embed in the workspace's own
+  site (§14).
+
+**Numbers are assigned by the operator, by hand.** The operator buys the
+number in its own Twilio account, and registers it as a WhatsApp sender
+there when the workspace wants WhatsApp. Then it assigns the number from
+the operator CLI:
+
+```
+retainer-ops number assign <+E.164> --workspace <id> [--whatsapp]
+retainer-ops number list
+retainer-ops number unassign <+E.164>
+```
+
+- **`assign`** checks that the number is in the operator's Twilio account
+  and assigned to no other workspace. It prints the workspace's name and
+  asks for confirmation, because a wrong assignment sends one business's
+  customers to another's agent. It then points the number's webhooks at
+  Retainer and reads them back, so the two cannot drift apart.
+- **`unassign`** lets open conversations finish. After that a caller hears
+  that the number is not in service. The number stays in the Twilio
+  account.
+- **The admin's side.** The Customer agents page shows the numbers
+  assigned to the workspace, and an admin attaches a published agent to
+  one. With no number, the agent can still be published on a web link, and
+  the page says that numbers come from the operator. Detaching an agent
+  keeps the number.
+- **Self-hosted** is the same: the operator is whoever runs Retainer, with
+  their own Twilio account.
+
+**Hosted numbers are Israeli.** Many countries have rules on who may hold
+a number: the business's details, documents reviewed by hand, and in
+several European countries no passing of a number to another business at
+all. They would fall on the hosted service, which holds the numbers for
+its workspaces. The spikes already run on Israeli numbers. Each other
+country is looked at on its own before the operator offers it (§14).
+
+**WhatsApp needs steps with Meta.** A WhatsApp sender is linked to a
+WhatsApp Business Account, Meta reviews its display name, and the number's
+ownership is verified by a code
+([Twilio's guide](https://www.twilio.com/docs/whatsapp/self-sign-up)).
+WhatsApp calls also need that account to have passed Meta's business
+verification
+([WhatsApp Business Calling](https://www.twilio.com/docs/voice/whatsapp-business-calling)).
+These are part of the operator's manual work for a number. Whose account
+holds the sender is open (§16).
+
+## 10. The result
+
+Every conversation that was answered or missed becomes one event. Previews
+log none (§4.4).
+
+- **Type and identity.** The event type the version names.
+  `channel: "customer_agent"`, `externalId`: the conversation's ID,
+  `medium`: `call` or `message` where the type has that field, and
+  `occurredAt`: when the call was answered or the first message arrived.
+- **Participants and `about`.** The customer's number is stored as a
+  participant when there is one. A record is linked as a participant when
+  the conversation established which record was involved. A shared number
+  alone does not identify one person. `about` links the records the
+  actions touched. Other records in the scope get no timeline entry merely
+  because they matched.
+- **Details.** `conversation: { id, agent, version, line, channel,
+  direction, durationMs, messages, outcome }`, and the action calls with
+  their outcomes.
+- **Summary.** The two sentences the runtime wrote at the end. An agent
+  wrote them, as any agent that logs a conversation writes its own. The
+  core writes none.
+- **Full text.** For messages, the messages themselves, one line each with
+  its time and who wrote it. For calls, see below.
+
+| Outcome     | Means                                                                  |
+| ----------- | ---------------------------------------------------------------------- |
+| `answered`  | A conversation took place; its summary describes what came of it       |
+| `abandoned` | The customer left before saying what they wanted                       |
+| `missed`    | Nobody answered: the agent was paused, over a limit, or had no runtime |
+| `failed`    | The runtime was lost mid-conversation                                  |
+
+**A recorded call.** The runtime uploads the call's audio in parts while
+the call runs, through the recording routes with its conversation token,
+as a recording whose source is `call`. The recording pipeline joins it,
+transcribes it and logs the event ([recording.md](recording.md) §5–§7).
+
+- Twilio's two-way stream delivers only the caller's side
+  ([Media Streams](https://www.twilio.com/docs/voice/media-streams)), so
+  the runtime adds the audio it played. It uploads two channels: the
+  caller on one, the agent on the other.
+- The speakers are therefore known, not guessed. The recording names the
+  agent, and names the caller when the conversation identified one record.
+  A recording's speakers are otherwise only numbered
+  ([recording.md](recording.md) §8.2).
+- A call's recording has no person as its owner. It belongs to the agent,
+  and admins see it before the event exists.
+- The recording takes the event's identity, summary and details from the
+  conversation, so there is one event, not two. The event appears when the
+  transcript is ready, and a routine that reacts to it can read the text
+  at once.
+
+**A call that is not recorded,** or a deployment with no speech key: the
+API logs the event when the call finishes. Its full text is the runtime's
+own transcript, which the voice model produced and which is approximate.
+
+**A missed conversation** is logged too, with no text. So "when a call is
+missed, create a lead" is an ordinary routine.
+
+**No recording notice for now.** Recording is on by default, and the agent
+does not say that the call is recorded. A workspace can put such a
+sentence in its greeting today. A setting for it is later (§14). The rules
+on recording calls differ by country, so this is looked at again before
+numbers outside Israel are offered.
+
+**Deleting** follows recordings: deleting the event erases the audio
+([recording.md](recording.md) §11). The Conversations list on the Customer
+agents page shows each conversation's time, channel, customer, length and
+outcome, marks the ones with an `uncertain` message or an `unknown`
+action, and opens its event.
+
+## 11. Access, tokens and routes
+
+- **Runtime credential.** A secret the API shares with a runtime: one with
+  the `voice` container, and the agent runtime's own
+  ([agent.md](agent.md) §7.3). It proves a request comes from that
+  runtime. Customers never see it.
+- **Admission token.** Made by the API for one call, in its answer to the
+  provider or to the web page. Good once, for 60 seconds. A text job
+  carries its conversation instead.
+- **Conversation token.** Audience `retainer:customer-conversation`.
+  Claims: the workspace, the conversation and the version. For a call it
+  expires at the call's deadline plus a minute to finish. For text it
+  lasts one reply. Only the runtime routes accept it, and each use is
+  checked against the conversation's state.
+- **Test token.** A person's session gets one for a preview of a draft
+  they can see. It allows the reads of §4.4 and no write.
+
+| Who                      | Can                                                  |
+| ------------------------ | ---------------------------------------------------- |
+| Anyone with `write`      | Draft an agent and preview it                        |
+| A workspace admin        | Publish, pause, and attach or detach lines           |
+| The operator             | Assign and unassign numbers (§9)                     |
+| Whoever can see an event | Read the conversation's text and play a call's audio |
+
+| Route                                                              | Does                                          |
+| ------------------------------------------------------------------ | --------------------------------------------- |
+| `GET /v1/customer-agents` and `/:id`                               | List and read agents, versions and lines      |
+| `POST /v1/customer-agents/:id/publish`                             | Publish a proposal (admin)                    |
+| `POST /v1/customer-agents/:id/pause`                               | Pause or resume (admin)                       |
+| `POST /v1/customer-agents/:id/lines`                               | Attach a number or add a web link (admin)     |
+| `POST /v1/customer-agents/:id/test`                                | A test token for a draft                      |
+| `GET /v1/customer-conversations`                                   | List conversations                            |
+| `POST /customer-agents/hooks/:provider/call`                       | The provider's webhook for a call             |
+| `POST /customer-agents/hooks/:provider/message`                    | The provider's webhook for a message          |
+| `POST /customer-agents/lines/:slug/start`                          | Start a web call: challenge in, admission out |
+| `POST /v1/customer-agents/runtime/conversations/:id/claim`         | Runtime: token and session out                |
+| `POST /v1/customer-agents/runtime/conversations/:id/actions/:name` | Runtime: run one action                       |
+| `POST /v1/customer-agents/runtime/conversations/:id/reply`         | Text runtime: store the reply to one message  |
+| `POST /v1/customer-agents/runtime/conversations/:id/finish`        | Runtime: outcome, summary, usage, transcript  |
+
+Drafts and proposals use the build routes
+([feature-builds.md](feature-builds.md)). The runtime routes are closed by
+default, as the workspace agent's are ([agent.md](agent.md) §7.3).
+
+## 12. Limits and cost
+
+A public number lets anyone spend the operator's money, so every limit is
+checked before a call is answered or a message is handed to a runtime.
+They start low and are raised from real use.
+
+| Limit                                         | Start      | Checked                        |
+| --------------------------------------------- | ---------- | ------------------------------ |
+| Length of one call                            | 10 minutes | By the runtime, from the token |
+| Silence that ends a call                      | 60 seconds | By the runtime                 |
+| Calls at once, per workspace                  | 3          | At the webhook, serialized     |
+| Calls per caller number, per hour             | 6          | At the webhook                 |
+| Web calls per address, per minute             | 10         | At start                       |
+| Call minutes per workspace, per day           | 120        | At the webhook and at preview  |
+| Messages per sender, per hour                 | 30         | At the webhook                 |
+| Replies per workspace, per day                | 500        | At the webhook and at preview  |
+| Length of a reply, in characters              | 1,500      | By the runtime                 |
+| Model steps for one reply                     | 8          | By the runtime                 |
+| Writes in one conversation                    | 10         | At each action                 |
+| Records created in one conversation           | 3          | At each action                 |
+| Records created with no match, per line a day | 50         | At each action                 |
+| Call minutes and replies, whole deployment    | Operator's | At the webhook                 |
+
+- **Over a limit**, a caller hears a short busy message, a message gets no
+  reply, and the conversation is logged as missed.
+- **Calls at once** is counted under a lock, so two calls arriving together
+  cannot both take the last place.
+- **Callers with no number** share one count for the hourly limit.
+- **The deployment-wide limit** stops every workspace together. It is the
+  operator's guard against many workspaces each staying under their own.
+- **Usage.** Each conversation records its seconds or its replies and the
+  model's usage, as `ai_usage` rows of kind `customer_agent`.
+- A version may set a shorter call or silence. Self-hosted operators set
+  the rest with environment variables.
+
+## 13. Hosted and self-hosted
+
+| Setting                         | Means                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------- |
+| `RETAINER_VOICE_RUNTIME_SECRET` | The voice runtime's credential. Without it, no calls                         |
+| `RETAINER_VOICE_PUBLIC_ORIGIN`  | The voice runtime's public address, for audio streams                        |
+| `RETAINER_VOICE_MODEL`          | The voice provider and model, with the provider's key                        |
+| `RETAINER_TWILIO_ACCOUNT_SID`   | The operator's Twilio account, with `RETAINER_TWILIO_AUTH_TOKEN`             |
+| The agent runtime's settings    | Text and the typed preview need the agent runtime ([agent.md](agent.md) §13) |
+
+- **What works with what.** The Customer agents page says what is missing.
+
+| Configured                    | Works                                               |
+| ----------------------------- | --------------------------------------------------- |
+| The agent runtime             | Building an agent and the typed preview             |
+| And a voice model and runtime | The test call and web links                         |
+| And a Twilio account          | Numbers: phone calls                                |
+| And a WhatsApp sender         | WhatsApp messages, and WhatsApp calls where allowed |
+
+- **Self-hosted.** `docker/compose.voice.yml` adds the `voice` container,
+  as `compose.agent.yml` adds `agent`. It joins no database network. The
+  operator's reverse proxy must pass WebSockets to it at the public
+  origin.
+- **Hosted.** The voice runtime is the hosted service's first always-on
+  container. A function cannot accept a provider's audio WebSocket and hold
+  it for minutes. The webhooks, the claim and the actions stay on the `api`
+  function, and text runs on the `agent` function. The container, its
+  region (near the telephony provider's edge) and its scaling live in
+  `retainer-cloud`.
+- **Deploys.** A new voice runtime starts taking calls, and the old one
+  finishes its live calls before it stops. Messages wait in the inbox.
+- **The voice model's key lives in the process that hears strangers.** This
+  is accepted, as the workspace agent's key is. The process has no
+  database credential, and its conversation token reaches one
+  conversation.
+
+## 14. Later
+
+- **Conversations the agent starts.** A conversation has a `direction`
+  from the start. An outbound call or message is a `send` tool a routine or
+  an enrollment calls with an agent, a person, a goal and the shape of the
+  answer. The run suspends and resumes with the outcome, as it does for
+  `retainer.ai.agent` ([agent.md](agent.md) §9.2). It needs a consent field
+  on the record, hours in the person's time zone, retries, voicemail
+  handling, approved WhatsApp templates and the number shown to the person.
+- **Proving identity in a conversation:** a code by SMS, or a detail only
+  the customer knows, before an action marked as sensitive.
+- **The workspace's own WhatsApp number,** with a rule for when the agent
+  answers and when a person does (§2).
+- **A typed chat on the web,** and a talk button to embed in the
+  workspace's own site.
+- **Handing a call to a person,** keypad input, and live text of a call in
+  the web app.
+- **A cascade pipeline**, if a language or a price needs separate
+  speech-to-text and text-to-speech vendors (§6.1).
+- **More countries and other providers.** Each country is added on its
+  own, with its paperwork (§9). A second provider is one more webhook and
+  stream format.
+- **Numbers without the operator's hands:** buying and assigning from the
+  product. A line stays a number assigned to a workspace, so nothing else
+  changes.
+- **A recording notice:** a setting for a sentence in the greeting, and
+  ending the call when the caller refuses, as the spikes did.
+- **Images, files and voice notes** in messages.
+
+## 15. Delivery and tests
+
+Two pull requests:
+
+1. **The agent, tried in the browser.** Tables, the build kind and its
+   check, publishing, the session, the scope and the brief, the action
+   catalogue, limits, the event, the voice runtime and the text driver,
+   the runtime routes, the recording source, the Customer agents page, the
+   test call and the typed preview. No telephony.
+2. **Lines.** The operator's number commands, Twilio's call webhook,
+   WhatsApp calls, the message webhook with its inbox and delivery, the
+   web link page, missed conversations and the Conversations list.
+
+Tests:
+
+- **Unit and integration, against real Postgres:** matching a number to
+  zero, one or several records; following a declared link and no other;
+  the brief's size, fields and handles; each action kind's scope and its
+  bindings; an unknown handle; listed outputs only; the four outcomes;
+  write rule 3 for the agent's writes; the account owner's pause; the
+  creation limits; every outcome's event; the session's text for each
+  channel.
+- **Run concurrently:** one call webhook delivered twice; one admission
+  token claimed by two runtimes; two calls arriving for the last place; one
+  message delivered twice; two messages from one sender arriving together;
+  an action submitted twice with one key; finish sent twice; publish
+  during an open conversation; a number assigned to two workspaces at
+  once.
+- **The voice runtime**, against a fake provider stream and a fake voice
+  model: greeting first, an action round trip, a slow tool that becomes
+  `unknown`, the goodbye before the line closes, a call cut at its limit, a
+  lost API, both channels in the uploaded audio.
+- **The text driver**, against a fake model: a reply with an action; a
+  failure before an action, which is retried; a failure after one, which
+  becomes `uncertain` and is not; a refused send that is sent again from
+  the stored reply; an expired message; an attachment.
+- **`pnpm test:docker`** with `compose.voice.yml` and `compose.agent.yml`:
+  a web call and a message, each from start to a logged event, with the
+  fakes.
+- **Live calls and messages cost money** and stay out of CI. A scripted
+  spoken caller runs them on request, as in the spikes.
+- **Release check on phone, browser and WhatsApp:** make a Hebrew call on
+  each voice path, interrupt the agent mid-sentence, exercise its actions
+  and listen through its goodbye. Check that queued speech stops on
+  interruption, the caller hears the final words, and the saved audio has
+  both speakers. Write to the same number, then call it, and check the
+  agent refers to what was written.
+
+Acceptance on hosted uses two different requests through the same builder.
+Describe an FAQ agent and a callback agent in the chat, preview each by
+typing and by voice, and publish them. The operator assigns a number. Call
+each agent, and write to each on WhatsApp.
+
+- The FAQ agent answers from its knowledge, and takes a message when it
+  cannot.
+- The callback agent reads the status of a request linked to the caller's
+  record, and saves the callback time on the intended record.
+- Both work in a workspace without Calendar.
+- Each conversation is one event, with its text and, for a recorded call,
+  its audio.
+
+Then the scope. Use a number shared by two records, each with a linked
+request, plus an unrelated third record. Both matches and their requests
+are available, the third stays out of the brief and the actions, and a
+write touches only the intended record. Repeat with an unknown number, and
+with a slow lookup before the greeting.
+
+## 16. Open questions
+
+1. **Is one voice model enough,** or does a version choose among those the
+   operator has keys for?
+2. **When does a text conversation end?** An hour of quiet is proposed. A
+   shorter time logs the event sooner. A longer one keeps more of an
+   exchange in one event.
+3. **Whose WhatsApp Business Account holds a sender:** the operator's or
+   each workspace's? It decides who does Meta's business verification, and
+   so whether WhatsApp calls are available from the start (§9).
+
+The implementation and hosted launch review should also cover:
+
+- Whether the speech route can transcribe two audio channels apart. If it
+  cannot, the runtime's own turn times label the speakers.
+- How a terminal recording or transcription failure still produces one
+  event, and how a later retry adds the transcript to that event.
+- How calls, messages and previews running together share the remaining
+  daily limits, including unused minutes when a call ends early.
+- How the recording default applies to callers outside Israel who reach
+  the number or the web link, and how the UI explains the transcript kept
+  when audio recording is off.
+- Whether Meta allows this use on WhatsApp in the intended markets.
+
+## 17. Prior art
+
+- **The Node spike** took real inbound calls on a provisioned number, ran
+  three voice vendors behind one adapter shape, and booked on Google
+  Calendar with holds, callbacks and a browser bench.
+- **Its second profile** answered phone calls, WhatsApp calls and WhatsApp
+  messages on one number. The three shared one set of knowledge, settings
+  and tools, and one history by phone number. Text ran from a persisted
+  queue: it acknowledged before generating, answered each sender in
+  order, ignored duplicate deliveries after a restart, and marked an
+  interrupted action or send as uncertain instead of replaying it.
+- **The Pipecat spike** ran the same prompts and tools on Pipecat with a
+  container deployment, took real phone calls on two numbers, passed
+  signed probes of the WhatsApp route, and added caller history across
+  calls and four spoken evaluation scenarios.
+- What this spec keeps from them: the agent greets first; the business
+  card is given upfront; one definition serves every channel, with a few
+  lines of style for each; caller context can be prefetched within a
+  deadline; history is untrusted and the number is not proof; a completed
+  action is confirmed by its result; an unknown outcome is never blindly
+  retried; the goodbye is heard before the line closes.
+- What it adds: access to the customer's own records. The spikes' lines
+  answered from knowledge and booked, and gave no account-specific access.
+- [The workspace agent](agent.md) for the runtimes' place and their
+  tokens, [Routines](routines.md) for versions, approval and authority,
+  [Recording](recording.md) for the audio and the event, and
+  [the WhatsApp agent channel](whatsapp-agent-channel.md) for the inbox.
