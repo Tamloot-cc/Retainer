@@ -1422,6 +1422,20 @@
       "when": 1796327307723,
       "tag": "0202_customer_agent_version_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1796327751134,
+      "tag": "0203_customer_agent_line_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1796327752861,
+      "tag": "0204_customer_agent_line_access",
+      "breakpoints": true
     }
   ]
 }

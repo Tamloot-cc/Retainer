@@ -383,7 +383,7 @@ export async function eventDetails(
           'partial',rec.partial,'calendarEntry',rec.calendar_entry,'audio',rec.audio_key is not null)
           from recordings rec where rec.workspace_id=e.workspace_id and rec.event_id=e.record_id limit 1) as recording,
         (select json_build_object('id',c.id,'agent',c.agent_id,'version',c.version_id,
-          'line',null,'channel',c.channel,'direction',c.direction,'durationMs',
+          'line',c.line_id,'channel',c.channel,'direction',c.direction,'durationMs',
           (extract(epoch from c.ended_at - coalesce(c.started_at,c.created_at)) * 1000)::bigint,
           'messages',c.turns,'outcome',c.outcome,'actions',coalesce((
             select json_agg(json_build_object('name',a.name,'outcome',coalesce(

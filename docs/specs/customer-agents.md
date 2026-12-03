@@ -1061,7 +1061,8 @@ The implementation and hosted launch review should also cover:
   schema IDs from `get_customer_agent_capabilities`. The shared build card
   previews the checked definition. A `retainer-customer-agent` fence can
   prepare that same preview. A kept draft gets a proposal row and
-  publication inserts the immutable version.
+  publication inserts the immutable version. The database includes line,
+  number and inbox tables for the next delivery.
 - The voice runtime uses one operator-configured OpenAI Realtime model and
   24 kHz mono PCM between the browser and the runtime. The microphone uses
   an AudioWorklet and the browser acknowledges the end of queued playback.

@@ -4742,6 +4742,60 @@ export const customerAgentProposals = pgTable(
   ],
 ).enableRLS();
 
+export const customerNumbers = pgTable(
+  'customer_numbers',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    number: text('number').notNull(),
+    provider: text('provider').notNull(),
+    providerId: text('provider_id').notNull(),
+    whatsapp: boolean('whatsapp').notNull().default(false),
+    unassignedAt: timestamptz('unassigned_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_numbers_ws_id_uq').on(t.workspaceId, t.id),
+    uniqueIndex('customer_numbers_assigned_uq').on(t.number).where(sql`${t.unassignedAt} is null`),
+    check('customer_numbers_e164', sql`${t.number} ~ '^[+][1-9][0-9]{7,14}$'`),
+    tenantPolicy('customer_numbers_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const customerAgentLines = pgTable(
+  'customer_agent_lines',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    agentId: uuid('agent_id').notNull(),
+    numberId: uuid('number_id'),
+    slug: text('slug'),
+    detachedAt: timestamptz('detached_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('customer_agent_lines_ws_id_uq').on(t.workspaceId, t.id),
+    unique('customer_agent_lines_slug_uq').on(t.slug),
+    uniqueIndex('customer_agent_lines_number_uq')
+      .on(t.numberId)
+      .where(sql`${t.detachedAt} is null`),
+    index('customer_agent_lines_agent_idx').on(t.workspaceId, t.agentId),
+    index('customer_agent_lines_number_idx').on(t.workspaceId, t.numberId),
+    check('customer_agent_lines_address', sql`num_nonnulls(${t.numberId}, ${t.slug}) = 1`),
+    tenantFk(
+      'customer_agent_lines_agent_fk',
+      [t.workspaceId, t.agentId],
+      [customerAgents.workspaceId, customerAgents.id],
+    ),
+    tenantFk(
+      'customer_agent_lines_number_fk',
+      [t.workspaceId, t.numberId],
+      [customerNumbers.workspaceId, customerNumbers.id],
+    ),
+    tenantPolicy('customer_agent_lines_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 export const customerConversations = pgTable(
   'customer_conversations',
   {
@@ -4749,6 +4803,7 @@ export const customerConversations = pgTable(
     workspaceId: workspaceId(),
     agentId: uuid('agent_id'),
     versionId: uuid('version_id'),
+    lineId: uuid('line_id'),
     previewBy: jsonb('preview_by').$type<Actor>(),
     previewDefinition: jsonb('preview_definition'),
     testerPersonId: text('tester_person_id'),
@@ -4791,6 +4846,12 @@ export const customerConversations = pgTable(
     uniqueIndex('customer_conversations_event_uq')
       .on(t.eventId)
       .where(sql`${t.eventId} is not null`),
+    foreignKey({
+      name: 'customer_conversations_line_fk',
+      columns: [t.workspaceId, t.lineId],
+      foreignColumns: [customerAgentLines.workspaceId, customerAgentLines.id],
+    }),
+    index('customer_conversations_line_idx').on(t.workspaceId, t.lineId),
     index('customer_conversations_usage_idx').on(t.workspaceId, t.channel, t.createdAt),
     index('customer_conversations_version_idx').on(t.workspaceId, t.agentId, t.versionId),
     check(
@@ -4828,5 +4889,46 @@ export const customerActionCalls = pgTable(
       [customerConversations.workspaceId, customerConversations.id],
     ),
     tenantPolicy('customer_action_calls_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** The inbox states are used by the Lines delivery. Browser previews use conversation turns. */
+export const customerMessages = pgTable(
+  'customer_messages',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    conversationId: uuid('conversation_id').notNull(),
+    provider: text('provider').notNull(),
+    providerMessageId: text('provider_message_id').notNull(),
+    status: text('status').notNull().default('queued'),
+    text: text('text'),
+    reply: text('reply'),
+    attachment: boolean('attachment').notNull().default(false),
+    receivedAt: timestamptz('received_at').notNull().defaultNow(),
+    dueAt: timestamptz('due_at').notNull().defaultNow(),
+    leaseUntil: timestamptz('lease_until'),
+    generation: integer('generation').notNull().default(0),
+    responseAttempts: integer('response_attempts').notNull().default(0),
+    deliveryAttempts: integer('delivery_attempts').notNull().default(0),
+  },
+  (t) => [
+    unique('customer_messages_provider_uq').on(t.provider, t.providerMessageId),
+    index('customer_messages_conversation_idx').on(
+      t.workspaceId,
+      t.conversationId,
+      t.receivedAt,
+      t.id,
+    ),
+    tenantFk(
+      'customer_messages_conversation_fk',
+      [t.workspaceId, t.conversationId],
+      [customerConversations.workspaceId, customerConversations.id],
+    ),
+    check(
+      'customer_messages_status',
+      sql`${t.status} in ('queued','processing','reply_ready','sending','sent','failed','uncertain','expired')`,
+    ),
+    tenantPolicy('customer_messages_workspace', t.workspaceId),
   ],
 ).enableRLS();

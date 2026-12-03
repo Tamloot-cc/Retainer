@@ -500,3 +500,14 @@ it('keeps a typed preview on one scope and grants one fresh action token per tur
     f.actions.run(second.id, claim.token, 'lookup', 'old-token', { record: 'r1' }),
   ).rejects.toMatchObject({ status: 401 });
 });
+
+it('keeps one active number assignment when two operator transactions compete', async () => {
+  const f = await fixture();
+  const other = await f.setupWorkspace({ name: `Another ${randomUUID()}` }, {});
+  const number = '+12025550109';
+  const assign = (workspace: string) => db.owner`insert into customer_numbers
+    (workspace_id,number,provider,provider_id) values (${workspace},${number},'twilio','fixture')
+    on conflict (number) where unassigned_at is null do nothing returning id`;
+  const won = await Promise.all([assign(f.workspace.id), assign(other.workspace.id)]);
+  expect(won.map((rows) => rows.length).sort()).toEqual([0, 1]);
+});
