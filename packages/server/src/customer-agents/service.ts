@@ -271,14 +271,15 @@ export class CustomerAgents {
         );
       const prior = previous?.[action.name];
       const existingConsent = prior?.id === member && prior.installationId === tool.installationId;
-      if (!existingConsent && (consent.actor.type !== 'user' || consent.actor.id !== member))
+      const renewedConsent = consent.actor.type === 'user' && consent.actor.id === member;
+      if (!existingConsent && !renewedConsent)
         throw forbidden('The calendar account owner must propose using their own calendar');
       const connection = await calendarOwnerConnection(
         tx,
         workspaceId,
         tool.installationId,
         member,
-        existingConsent ? prior.sourceAccountId : undefined,
+        existingConsent && !renewedConsent ? prior.sourceAccountId : undefined,
       );
       if (!connection)
         throw new AppError(

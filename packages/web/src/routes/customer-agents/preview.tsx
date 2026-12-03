@@ -44,6 +44,7 @@ export function CustomerPreview({
   const [identify, setIdentify] = useState(false);
   const [number, setNumber] = useState('');
   const [text, setText] = useState('');
+  const [conversationId, setConversationId] = useState<string>();
   const [history, setHistory] = useState<Array<CustomerTranscript[number] & { key: string }>>([]);
   const [trace, setTrace] = useState<
     Array<CustomerPreviewReply['actions'][number] & { key: string }>
@@ -86,7 +87,7 @@ export function CustomerPreview({
       const answer = await api.testCustomerReply(id, {
         ...inputs,
         text: message,
-        history: history.slice(-24).map(({ key: _key, ...turn }) => turn),
+        conversationId,
       });
       if (answer.status !== 'reply_ready' || !answer.text)
         throw new Error('The agent could not complete the reply.');
@@ -94,6 +95,7 @@ export function CustomerPreview({
     },
     onSuccess: ({ answer, text, message }) => {
       const at = new Date().toISOString();
+      setConversationId(answer.conversationId);
       setHistory((previous) => [
         ...previous,
         { key: crypto.randomUUID(), role: 'customer', text: message, at },
@@ -109,6 +111,7 @@ export function CustomerPreview({
   const choose = (value: boolean) => {
     setIdentify(value);
     setHistory([]);
+    setConversationId(undefined);
     setTrace([]);
   };
   const error = mode === 'voice' ? call.error : reply.error;
@@ -151,6 +154,7 @@ export function CustomerPreview({
               onChange={(event) => {
                 setNumber(event.target.value);
                 setHistory([]);
+                setConversationId(undefined);
                 setTrace([]);
               }}
             />

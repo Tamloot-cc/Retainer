@@ -1,5 +1,5 @@
 import type { CustomerTestAdmission } from '@retainer/sdk';
-import microphoneUrl from './microphone.js?url';
+import microphoneUrl from './microphone.js?url&no-inline';
 
 export async function browserCustomerCall(
   admission: () => Promise<CustomerTestAdmission>,

@@ -142,17 +142,17 @@ export function createAgentApp(options: AgentAppOptions) {
     if (!input.success) return error(400, 'invalid_request');
     const { admission, text } = input.data;
     try {
-      const { token, session } = await customers.claim(id, admission);
+      const { token, turn, session } = await customers.claim(id, admission);
       if (!('history' in session.opening)) return error(409, 'wrong_customer_channel');
       const at = new Date().toISOString();
       const result = await runCustomerReply({
         text,
-        messageId: id,
+        messageId: `${id}:${turn}`,
         session,
         model: options.customerModel ?? anthropicCustomerModel(),
         action: (name, key, args, signal) => customers.action(id, token, name, key, args, signal),
       });
-      await customers.finish(id, token, {
+      await customers.reply(id, token, {
         outcome: result.status === 'reply_ready' ? 'answered' : 'failed',
         summary: '',
         transcript: [

@@ -1066,11 +1066,12 @@ The implementation and hosted launch review should also cover:
   an AudioWorklet and the browser acknowledges the end of queued playback.
   The operator supplies the default voice and may allow other voices for
   that model.
-- The text driver uses the workspace agent's Anthropic model. The browser
-  supplies up to 24 previous preview turns as untrusted history and each
-  submission reserves one reply. For Lines, close text conversations
-  after one hour of quiet. The WhatsApp Business Account ownership step
-  stays with the operator.
+- The text driver uses the workspace agent's Anthropic model. Retainer
+  keeps up to 24 turns in a typed preview. Each submission reserves one
+  reply and uses a new turn credential while retaining the scope and
+  offered slots. A preview can resume for one hour on the same UTC day.
+  For Lines, close text conversations after one hour of quiet. The
+  WhatsApp Business Account ownership step stays with the operator.
 - The preview accepts a phone number only if it matches a record visible
   to the tester. A call without a number has an empty scope. Call budgets
   reserve the configured maximum and refund unused time when finish

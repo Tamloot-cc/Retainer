@@ -4683,6 +4683,7 @@ export const customerAgents = pgTable(
   },
   (t) => [
     unique('customer_agents_ws_id_uq').on(t.workspaceId, t.id),
+    index('customer_agents_version_idx').on(t.workspaceId, t.id, t.activeVersionId),
     foreignKey({
       name: 'customer_agents_active_version_fk',
       columns: [t.workspaceId, t.id, t.activeVersionId],
@@ -4791,6 +4792,7 @@ export const customerConversations = pgTable(
       .on(t.eventId)
       .where(sql`${t.eventId} is not null`),
     index('customer_conversations_usage_idx').on(t.workspaceId, t.channel, t.createdAt),
+    index('customer_conversations_version_idx').on(t.workspaceId, t.agentId, t.versionId),
     check(
       'customer_conversations_status',
       sql`${t.status} in ('ringing','open','ended','logged','missed')`,

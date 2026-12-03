@@ -21,7 +21,7 @@ export type VoiceModel = {
   say(instructions?: string, tools?: boolean): void;
   toolResult(id: string, result: CustomerActionResult): void;
   interrupt(item: string | undefined, playedMs: number): void;
-  summarize(): void;
+  summarize(transcript: CustomerFinish['transcript']): void;
   close(): void;
 };
 
@@ -108,7 +108,7 @@ export async function openCustomerCall({
             clearTimeout(timer);
             resolve();
           };
-          live.summarize();
+          live.summarize(transcript);
         });
       }
       live?.close();

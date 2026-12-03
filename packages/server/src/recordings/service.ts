@@ -541,6 +541,14 @@ export class Recordings {
       caller,
       async (tx) => {
         const row = await this.managed(tx, caller, id, 'admin');
+        if (row.source === 'call' && row.status === 'done' && row.transcript === 'failed') {
+          if (!row.audio_key) throw new AppError(409, 'audio_erased', 'the audio is gone');
+          await forgetTranscriptsOf(tx, id);
+          const [pending] = await tx<RecordingRow[]>`update recordings set transcript='pending',
+            attempt_id=null, due_at=now(), lease_until=null, updated_at=now() where id=${id} returning *`;
+          if (!pending) throw new Error('retrying a call transcription returned no recording');
+          return this.view(tx, pending, caller);
+        }
         if (row.status !== 'failed' || !row.error)
           throw new AppError(409, 'not_failed', 'only a failed recording can be tried again', {
             status: row.status,

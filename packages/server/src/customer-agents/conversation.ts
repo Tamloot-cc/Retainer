@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  Actor,
-  CustomerAgentDefinition,
-  CustomerChannel,
-  CustomerFinish,
-  CustomerModel,
-  CustomerTranscript,
+import {
+  type Actor,
+  type CustomerAgentDefinition,
+  type CustomerChannel,
+  type CustomerFinish,
+  type CustomerModel,
+  type CustomerTranscript,
+  sameActor,
 } from '@retainer/shared';
 import { isRuntimeCredential } from '../agent-runtime/tokens.js';
 import type { Caller } from '../caller.js';
@@ -18,11 +19,12 @@ import {
   verifyCustomerSecret,
 } from '../customer-agent-runtime/credentials.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
-import { AppError, notFound } from '../errors.js';
+import { AppError, forbidden, notFound } from '../errors.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
 import { lockPerson } from '../memory/profiles.js';
 import { memberCanWrite } from '../routine-runtime/admission.js';
 import { getSchema } from '../schema/compiled.js';
+import { stableJson } from '../stable-json.js';
 import { requireDefinition } from './definition.js';
 import {
   type CustomerScope,
@@ -133,7 +135,6 @@ export class CustomerConversations {
       version?: string;
       tester?: Caller;
       number: string | null;
-      history?: CustomerTranscript;
     },
   ) {
     const runtime = this.agents.options[channel];
@@ -154,12 +155,12 @@ export class CustomerConversations {
     }
     await tx`insert into customer_conversations
       (id,workspace_id,agent_id,version_id,preview_by,preview_definition,tester_person_id,
-       channel,caller_number,status,admission_hash,admission_expires_at,deadline,model,text_history,turns)
+       channel,caller_number,status,admission_hash,admission_expires_at,deadline,model,turns)
       values (${id},${workspace},${inputs.agent ?? null},${inputs.version ?? null},
        ${inputs.tester ? tx.json(inputs.tester.actor) : null},
        ${inputs.tester ? tx.json(jsonValue(definition)) : null},${inputs.tester?.person?.id ?? null},
        ${channel},${inputs.number},'ringing',${admission.hash},now()+interval '60 seconds',
-       now()+make_interval(secs=>${seconds}),${tx.json(model)},${tx.json(jsonValue(inputs.history ?? []))},${Number(channel === 'text')})`;
+       now()+make_interval(secs=>${seconds}),${tx.json(model)},${Number(channel === 'text')})`;
     return { id, admission: admission.token, origin: runtime.origin };
   }
 
@@ -169,10 +170,11 @@ export class CustomerConversations {
     channel: CustomerChannel,
     input: {
       number?: string;
-      history?: CustomerTranscript;
+      conversationId?: string;
     },
   ) {
     requireCustomerWrite(caller);
+    if (caller.actor.type !== 'user') throw forbidden('A person must start the preview');
     return inWorkspace(
       this.agents.sql,
       caller.workspaceId,
@@ -183,6 +185,16 @@ export class CustomerConversations {
         const number = customerNumber(input.number);
         if (input.number && !number)
           throw new AppError(422, 'invalid_phone', 'Enter an international phone number');
+        if (channel === 'text' && input.conversationId) {
+          const resumed = await this.continuePreview(
+            tx,
+            caller,
+            definition,
+            input.conversationId,
+            number,
+          );
+          if (resumed) return resumed;
+        }
         const schema = await getSchema(tx, caller.workspaceId);
         const scope = await resolveScope(tx, caller.workspaceId, schema, definition, number);
         if (number && !scope.some((record) => record.matched))
@@ -190,13 +202,50 @@ export class CustomerConversations {
         const admission = await this.admit(tx, caller.workspaceId, channel, definition, {
           tester: caller,
           number,
-          history: input.history,
         });
         await tx`update customer_conversations set scope = ${tx.json(jsonValue(scope))} where id = ${admission.id}`;
         return admission;
       },
       caller.person?.id,
     );
+  }
+
+  private async continuePreview(
+    tx: Tx,
+    caller: Caller,
+    definition: CustomerAgentDefinition,
+    id: string,
+    number: string | null,
+  ) {
+    const runtime = this.agents.options.text;
+    if (!runtime)
+      throw new AppError(503, 'customer_runtime_unavailable', 'The text runtime is unavailable');
+    await cutoffs(tx, caller.workspaceId, 'text', 0, this.agents.options);
+    const [prior] = await tx<
+      ConversationRow[]
+    >`select * from customer_conversations where id = ${id}
+      and preview_by is not null and channel = 'text' for no key update`;
+    if (
+      !prior?.preview_by ||
+      !sameActor(prior.preview_by, caller.actor) ||
+      prior.caller_number !== number ||
+      stableJson(prior.preview_definition) !== stableJson(definition)
+    )
+      throw notFound('customer preview');
+    if (prior.status !== 'ended')
+      throw new AppError(409, 'customer_reply_pending', 'A preview reply is still running');
+    if (
+      !prior.ended_at ||
+      Date.now() - +prior.ended_at > 3_600_000 ||
+      prior.created_at.toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)
+    )
+      return;
+    const admission = mintAdmission(caller.workspaceId, id);
+    await tx`update customer_conversations set status = 'ringing', admission_hash = ${admission.hash},
+      admission_expires_at = now() + interval '60 seconds', deadline = now() + interval '180 seconds',
+      token_hash = null, finish = null, ended_at = null, outcome = null, turns = turns + 1
+      where id = ${id} and status = 'ended'`;
+    return { id, admission: admission.token, origin: runtime.origin };
   }
 
   /** Called by trusted ingress. Publication and admission serialize on the agent row. */
@@ -313,7 +362,7 @@ export class CustomerConversations {
         !!row.preview_by,
       );
     });
-    return { token: row.token, session };
+    return { token: row.token, turn: row.turns, session };
   }
 
   async admitTester(tx: Tx, row: ConversationRow) {
@@ -351,28 +400,34 @@ export class CustomerConversations {
     });
   }
 
-  finish(id: string, token: string, result: CustomerFinish) {
+  finish(id: string, token: string, result: CustomerFinish, channel?: CustomerChannel) {
     return this.withToken(
       id,
       token,
       async (tx, row) => {
+        if (channel && row.channel !== channel) throw customerUnauthorized();
         if (row.finish) return { outcome: row.finish.outcome, eventId: row.event_id };
         if (row.status !== 'open') throw customerUnauthorized();
+        const textHistory =
+          row.preview_by && row.channel === 'text'
+            ? [...row.text_history, ...result.transcript].slice(-24)
+            : row.text_history;
         const [ended] = await tx<ConversationRow[]>`update customer_conversations
-        set status = 'ended', ended_at = now(), finish = ${tx.json(jsonValue(result))}, outcome = ${result.outcome}
+        set status = 'ended', ended_at = now(), text_history = ${tx.json(jsonValue(textHistory))}, finish = ${tx.json(jsonValue(result))}, outcome = ${result.outcome}
         where id = ${id} and status = 'open' returning *`;
         if (!ended) throw customerUnauthorized();
         if (result.usage)
           await tx`insert into ai_usage
         (workspace_id,kind,customer_conversation_id,attempt,model,input_tokens,output_tokens,
          cache_read_tokens,cache_write_tokens,usage,partial)
-        values (${row.workspace_id},'customer_agent',${id},1,${row.model.model},${result.usage.inputTokens},
+        values (${row.workspace_id},'customer_agent',${id},greatest(1,${row.turns}),${row.model.model},${result.usage.inputTokens},
          ${result.usage.outputTokens},0,0,${tx.json(result.usage)},${result.outcome === 'failed'})`;
         const { definition } = await conversationVersion(tx, ended);
         const [recording] = await tx<
           { status: string }[]
         >`select status from recordings where id = ${id} and source = 'call'`;
-        const waitsForRecording = recording?.status === 'sealed' || recording?.status === 'joined';
+        const waitsForRecording =
+          recording && ['sealed', 'joined', 'failed', 'discarded'].includes(recording.status);
         const eventId =
           ended.preview_by || waitsForRecording
             ? null

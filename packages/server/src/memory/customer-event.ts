@@ -9,7 +9,7 @@ import type { Tx } from '../db/tx.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { getSchema } from '../schema/compiled.js';
 import { storeEventBody } from './event-bodies.js';
-import { logEvent } from './events.js';
+import { CUSTOMER_AGENT_CHANNEL, logEvent } from './events.js';
 
 export type CustomerEventRow = {
   id: string;
@@ -78,7 +78,7 @@ export async function logCustomerEvent(
     },
     {
       type: object.name,
-      channel: 'customer_agent',
+      channel: CUSTOMER_AGENT_CHANNEL,
       externalId: row.id,
       title: definition.name,
       summary: finish.summary,

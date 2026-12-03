@@ -2,7 +2,6 @@ import {
   customerActionRequest,
   customerChannel,
   customerFinish,
-  customerTranscript,
   recordingPartSchema,
   sealRecordingSchema,
 } from '@retainer/shared';
@@ -103,6 +102,17 @@ export function customerRuntimeRoutes(
       ),
     );
   });
+  app.post(`${runtime}/reply`, async (c) => {
+    const token = auth(c.req.header('authorization'));
+    return c.json(
+      await conversations.finish(
+        idParam(c),
+        token,
+        await readBody(c, customerFinish, bodyLimit),
+        'text',
+      ),
+    );
+  });
   app.post(`${runtime}/finish`, async (c) => {
     const token = auth(c.req.header('authorization'));
     return c.json(
@@ -141,7 +151,7 @@ export function customerAgentRoutes(
         proposalId: z.uuid().optional(),
         channel: customerChannel,
         number: z.string().max(48).optional(),
-        history: customerTranscript.max(24).optional(),
+        conversationId: z.uuid().optional(),
         text: z.string().trim().min(1).max(8000).optional(),
       }),
       bodyLimit,
@@ -179,6 +189,6 @@ export function customerAgentRoutes(
         'customer_preview_failed',
         'The agent could not complete the preview',
       );
-    return c.json(await reply.json());
+    return c.json({ ...((await reply.json()) as object), conversationId: admission.id });
   });
 }

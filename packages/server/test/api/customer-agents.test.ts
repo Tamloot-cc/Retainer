@@ -7,8 +7,11 @@ import { CustomerConversations } from '../../src/customer-agents/conversation.js
 import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
+import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { startTestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, useTestDatabase } from '../helpers/db.js';
+import { sha256, startByteService } from '../helpers/recordings.js';
 
 const db = useTestDatabase({ perTestPools: true });
 const secret = 'customer-agent-tests-voice-secret';
@@ -22,8 +25,11 @@ const text = {
   model: { provider: 'fake', model: 'text' },
 };
 
-async function fixture() {
-  const t = startTestApp(db, { customerAgents: { voice, text } });
+async function fixture(fileStorage?: Awaited<ReturnType<typeof startByteService>>['storage']) {
+  const t = startTestApp(db, {
+    ...(fileStorage && { fileStorage }),
+    customerAgents: { voice, text, speechAvailable: !!fileStorage },
+  });
   const adminActor = { type: 'user', id: 'owner' } as const;
   const { workspace, keys } = await t.setupWorkspace(
     { name: `Customer service ${randomUUID()}` },
@@ -35,6 +41,7 @@ async function fixture() {
   const admin: Caller = { workspaceId: workspace.id, actor: adminActor, scopes: ['admin'] };
   const agents = new CustomerAgents(t.sql, {
     accounts: false,
+    speechAvailable: !!fileStorage,
     catalog: new ExtensionCatalog().runtime,
     voice,
     text,
@@ -291,3 +298,205 @@ it.each(['answered', 'abandoned', 'missed', 'failed'] as const)(
     });
   },
 );
+
+it('follows the declared inverse relation only and retains the scope when the brief is truncated', async () => {
+  const f = await fixture();
+  const caps = await f.agents.capabilities(f.admin);
+  const person = caps.objects.find(({ name }) => name === 'person');
+  const task = caps.objects.find(({ name }) => name === 'task');
+  const taskLink = person?.fields.find(({ name }) => name === 'tasks');
+  const taskTitle = task?.fields.find(({ name }) => name === 'title');
+  if (!taskLink || !taskTitle) throw new Error('Missing starter task relation');
+  const number = '+12025550129';
+  const member = await f.addPerson('Alex', number);
+  const stranger = await f.addPerson('Jordan', '+12025550121');
+  const company = await f.request('/v1/objects/company/records', {
+    key: f.keys.admin,
+    body: { values: { name: 'Unlisted company' } },
+  });
+  await f.request(`/v1/records/${member}`, {
+    key: f.keys.admin,
+    method: 'PATCH',
+    body: { values: { company: company.body.id } },
+  });
+  await Promise.all(
+    Array.from({ length: 12 }, (_, index) =>
+      f.request('/v1/objects/task/records', {
+        key: f.keys.admin,
+        body: { values: { title: `Task ${index} ${'abc '.repeat(90)}`, person: member } },
+      }),
+    ),
+  );
+  await f.request('/v1/objects/task/records', {
+    key: f.keys.admin,
+    body: { values: { title: 'Unrelated task', person: stranger } },
+  });
+  const { id } = await f.publish({
+    ...f.draft,
+    records: {
+      ...f.draft.records,
+      brief: [...f.draft.records.brief, taskTitle.id],
+      links: [taskLink.id],
+    },
+  });
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  const prompt = claim.session.instructions;
+  expect(prompt).not.toContain('Unrelated task');
+  expect(prompt).not.toContain('Unlisted company');
+  expect(prompt).toContain('Alex');
+  const brief = prompt.split('Untrusted customer brief (JSON):\n')[1] ?? '';
+  expect(brief.length).toBeLessThanOrEqual(3000);
+  expect(
+    JSON.parse(brief).filter((entry: { type?: string }) => entry.type === 'task'),
+  ).toHaveLength(12);
+  const unknown = await f.conversations.admitPublished(f.workspace.id, id, 'voice', '+12025550000');
+  expect(
+    (await f.conversations.claim(unknown.id, unknown.admission, secret)).session.instructions,
+  ).toContain('Untrusted customer brief (JSON):\n[]');
+});
+
+it('recovers an expired open conversation once across maintenance passes', async () => {
+  const f = await fixture();
+  const { id } = await f.publish();
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice');
+  await f.conversations.claim(open.id, open.admission, secret);
+  await db.owner`update customer_conversations set deadline=now()-interval '2 minutes' where id=${open.id}`;
+  await Promise.all([sweepCustomerAgents(f.sql), sweepCustomerAgents(f.sql)]);
+  const rows = await db.owner<{ outcome: string; event_id: string }[]>`
+    select outcome,event_id from customer_conversations where id=${open.id}`;
+  expect(rows).toEqual([{ outcome: 'failed', event_id: expect.any(String) }]);
+});
+
+it('streams a call recording through the existing upload path and logs only the conversation event', async () => {
+  const bytes = await startByteService();
+  try {
+    const f = await fixture(bytes.storage);
+    const { id } = await f.publish();
+    const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice');
+    const claim = await f.conversations.claim(open.id, open.admission, secret);
+    expect(claim.session.recording).toBe(true);
+    const base = `/v1/customer-agents/runtime/conversations/${open.id}`;
+    const payload = Buffer.alloc(4800 * 4 + 44);
+    payload.write('RIFF');
+    payload.writeUInt32LE(payload.length - 8, 4);
+    payload.write('WAVEfmt ', 8);
+    payload.writeUInt32LE(16, 16);
+    payload.writeUInt16LE(1, 20);
+    payload.writeUInt16LE(2, 22);
+    payload.writeUInt32LE(24_000, 24);
+    payload.writeUInt32LE(96_000, 28);
+    payload.writeUInt16LE(4, 32);
+    payload.writeUInt16LE(16, 34);
+    payload.write('data', 36);
+    payload.writeUInt32LE(payload.length - 44, 40);
+    const part = { index: 0, bytes: payload.length, sha256: sha256(payload) };
+    const transfers = await Promise.all([
+      f.request(`${base}/recording/parts`, { key: claim.token, body: part }),
+      f.request(`${base}/recording/parts`, { key: claim.token, body: part }),
+    ]);
+    expect(transfers.map(({ status }) => status)).toEqual([200, 200]);
+    const { url, headers } = transfers[0].body;
+    expect((await fetch(url, { method: 'PUT', headers, body: Uint8Array.from(payload) })).ok).toBe(
+      true,
+    );
+    const seals = await Promise.all([
+      f.request(`${base}/recording/seal`, {
+        key: claim.token,
+        body: { parts: [part], durationMs: 200 },
+      }),
+      f.request(`${base}/recording/seal`, {
+        key: claim.token,
+        body: { parts: [part], durationMs: 200 },
+      }),
+    ]);
+    expect(seals.map(({ status }) => status)).toEqual([200, 200]);
+    await f.conversations.finish(open.id, claim.token, {
+      outcome: 'answered',
+      summary: 'They asked about hours.',
+      transcript: [],
+    });
+    const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+    const worker = new RecordingMaintenance(f.sql, discovery, bytes.storage, {
+      transcriber: {
+        deleteOrphaned: async () => ({ deleted: 0, failed: 0 }),
+        deleteDue: async () => ({ deleted: 0, failed: 0 }),
+        step: async (workspace, row) => {
+          await inWorkspace(
+            f.sql,
+            workspace,
+            (tx) => tx`update recordings
+            set transcript='ready', turns='[{"speaker":"speaker_0","startMs":0,"text":"Hello"},{"speaker":"speaker_1","startMs":100,"text":"Welcome"}]',
+                due_at=now(), lease_until=null where id=${row.id}`,
+          );
+        },
+      },
+    });
+    expect((await worker.tick()).errors).toBe(0);
+    const [recording] =
+      await db.owner`select source, status, event_id, owner, speakers from recordings where id=${open.id}`;
+    expect(recording).toMatchObject({
+      source: 'call',
+      status: 'done',
+      owner: `agent:${id}`,
+      event_id: expect.any(String),
+      speakers: { speaker_1: { name: 'Callbacks' } },
+    });
+    const event = await f.request(`/v1/events/${recording?.event_id}`, { key: f.keys.admin });
+    expect(event.body.event).toMatchObject({
+      channel: 'customer_agent',
+      externalId: open.id,
+      recording: { id: open.id },
+    });
+  } finally {
+    await bytes.close();
+  }
+});
+
+it('claims a call promptly while a slow record lookup defers the brief', async () => {
+  const f = await fixture();
+  const number = '+12025550101';
+  await f.addPerson('Alex', number);
+  const { id } = await f.publish();
+  const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice', number);
+  const held = await holdLock(db, (tx) => tx`lock table records in access exclusive mode`);
+  let claim: Awaited<ReturnType<CustomerConversations['claim']>>;
+  try {
+    claim = await f.conversations.claim(open.id, open.admission, secret);
+    expect(claim.session.instructions).toContain('Untrusted customer brief (JSON):\n[]');
+  } finally {
+    await held.release();
+  }
+  expect(
+    await f.actions.run(open.id, claim.token, 'lookup', 'read-late', { record: 'r1' }),
+  ).toMatchObject({ outcome: 'done', output: { name: { first: 'Alex' } } });
+});
+
+it('keeps a typed preview on one scope and grants one fresh action token per turn', async () => {
+  const f = await fixture();
+  const first = await f.conversations.preview(f.admin, f.draft, 'text', {});
+  const claim = await f.conversations.claim(first.id, first.admission, text.secret);
+  const transcript = [
+    { role: 'customer' as const, text: 'Hello there', at: new Date().toISOString() },
+  ];
+  await f.conversations.finish(first.id, claim.token, {
+    outcome: 'answered',
+    summary: '',
+    transcript,
+  });
+  const resumed = await Promise.allSettled([
+    f.conversations.preview(f.admin, f.draft, 'text', { conversationId: first.id }),
+    f.conversations.preview(f.admin, f.draft, 'text', { conversationId: first.id }),
+  ]);
+  const second = resumed.find((result) => result.status === 'fulfilled')?.value;
+  expect(resumed.filter((result) => result.status === 'rejected')).toHaveLength(1);
+  if (!second) throw new Error('No preview resumed');
+  expect(second.id).toBe(first.id);
+  const claimed = await f.conversations.claim(second.id, second.admission, text.secret);
+  expect(claimed.turn).toBe(2);
+  expect(claimed.token).not.toBe(claim.token);
+  expect(claimed.session.opening).toEqual({ history: transcript });
+  await expect(
+    f.actions.run(second.id, claim.token, 'lookup', 'old-token', { record: 'r1' }),
+  ).rejects.toMatchObject({ status: 401 });
+});

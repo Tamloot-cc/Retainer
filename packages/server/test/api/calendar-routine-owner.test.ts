@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
+import { customerAgentDefinition, GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { generateKeyPair } from 'jose';
 import { expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
+import { CustomerActions } from '../../src/customer-agents/actions.js';
+import { CustomerConversations } from '../../src/customer-agents/conversation.js';
+import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
@@ -234,6 +237,82 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
     approvedBy: { id: approver.userId },
   });
 
+  const customerAgents = new CustomerAgents(sql, {
+    catalog: catalog.runtime,
+    accounts: false,
+    voice: { secret: RUNTIME_SECRET, origin: ORIGIN, model: { provider: 'fake', model: 'fake' } },
+  });
+  const eventType = (await customerAgents.capabilities(admin)).objects.find(
+    ({ name }) => name === 'conversation',
+  );
+  if (!eventType) throw new Error('Missing starter conversation event');
+  const customerDefinition = customerAgentDefinition.parse({
+    name: 'Calendar help',
+    language: 'English',
+    instructions: 'Offer open times.',
+    voice: { greeting: 'Hello' },
+    event: eventType.id,
+    actions: [
+      {
+        kind: 'find_times',
+        name: 'availability',
+        description: 'Offer available times',
+        channels: ['voice'],
+        accountOwner: author.userId,
+        timeZone: 'UTC',
+        hours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: 0, end: 1440 }],
+        stepMinutes: 30,
+        durationMinutes: 30,
+        daysAhead: 1,
+        noticeMinutes: 0,
+      },
+      {
+        kind: 'tool',
+        name: 'book',
+        description: 'Book a meeting',
+        channels: ['voice'],
+        accountOwner: author.userId,
+        tool: 'google_calendar_create_event',
+        inputs: {},
+        example: {},
+      },
+    ],
+  });
+  await expect(
+    inWorkspace(sql, workspace.id, (tx) => customerAgents.propose(tx, admin, customerDefinition)),
+  ).rejects.toMatchObject({ status: 403 });
+  const customerProposal = await inWorkspace(sql, workspace.id, (tx) =>
+    customerAgents.propose(tx, creator, customerDefinition),
+  );
+  await customerAgents.publish(admin, customerProposal.id, customerProposal.updatedAt);
+  const customerConversations = new CustomerConversations(customerAgents);
+  const customerActions = new CustomerActions(customerConversations, undefined, 25);
+  const admitted = await customerConversations.admitPublished(
+    workspace.id,
+    customerProposal.id,
+    'voice',
+  );
+  const call = await customerConversations.claim(admitted.id, admitted.admission, RUNTIME_SECRET);
+  await db.owner`insert into calendars(workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,
+    connection_id,source_account_id,state,sync_interval,synced_at,covered_from,covered_to)
+    values (${workspace.id},'member',${author.userId},'builder@example.test','Fixture','UTC',${installation},
+      ${connection},${account},'active',3600,now(),now()-interval '1 day',now()+interval '2 days')`;
+  const availability = await customerActions.run(
+    admitted.id,
+    call.token,
+    'availability',
+    'slot-search',
+    {},
+  );
+  expect(availability).toMatchObject({
+    outcome: 'done',
+    output: {
+      slots: expect.arrayContaining([
+        { id: expect.any(String), start: expect.any(String), end: expect.any(String) },
+      ]),
+    },
+  });
+
   const run = await inWorkspace(sql, workspace.id, (tx) =>
     queueRun(tx, workspace.id, {
       mode: 'run',
@@ -243,7 +322,35 @@ it('keeps the creator’s calendar through another admin’s approval and pauses
       sourceId: checked.sourceId,
     }),
   );
+  const duplicate = await Promise.all([
+    customerActions.run(admitted.id, call.token, 'book', 'slow', {}),
+    customerActions.run(admitted.id, call.token, 'book', 'slow', {}),
+  ]);
+  expect(duplicate).toEqual([{ outcome: 'unknown' }, { outcome: 'unknown' }]);
+  const [queuedCustomerJob] = await db.owner<{ id: string }[]>`
+    select id from extension_jobs where dedupe_key=${`customer:${admitted.id}:slow`}`;
+  if (!queuedCustomerJob) throw new Error('Customer tool job was not queued');
+  const customerJob = await queue.claim(
+    workspace.id,
+    queuedCustomerJob.id,
+    'calendar-customer-fixture',
+  );
+  if (!customerJob) throw new Error('Could not claim customer tool job');
+  await queue.complete(customerJob, { status: 'succeeded', output: {} });
+  expect(await customerActions.run(admitted.id, call.token, 'book', 'slow', {})).toEqual({
+    outcome: 'unknown',
+  });
   await db.owner`update extension_connections set state='disconnected' where id=${connection}`;
+  expect(
+    await customerActions.run(admitted.id, call.token, 'book', 'disconnected', {}),
+  ).toMatchObject({ outcome: 'refused' });
+  expect((await customerAgents.read(admin, customerProposal.id)).agent.pause_reason).toBe(
+    'account_owner_unavailable',
+  );
+  await expect(
+    customerConversations.admitPublished(workspace.id, customerProposal.id, 'voice'),
+  ).rejects.toMatchObject({ code: 'customer_agent_paused' });
+
   const keys = await generateKeyPair('EdDSA');
   const executor = new RoutineExecutor({
     sql,

@@ -1,0 +1,55 @@
+import { createServer } from 'node:http';
+import { CustomerRuntimeApi } from '@retainer/shared';
+import { createBrowserVoiceServer } from './dist/browser-server.js';
+
+const { RETAINER_API_ORIGIN, RETAINER_VOICE_RUNTIME_SECRET, RETAINER_VOICE_ALLOWED_ORIGINS } =
+  process.env;
+const api = new CustomerRuntimeApi(RETAINER_API_ORIGIN, RETAINER_VOICE_RUNTIME_SECRET);
+const voice = createBrowserVoiceServer({
+  origins: new Set([RETAINER_VOICE_ALLOWED_ORIGINS]),
+  api,
+  connect(_session, emit) {
+    let spoken = false;
+    queueMicrotask(() => emit({ type: 'ready' }));
+    return {
+      say() {
+        emit({ type: 'response_start' });
+        emit({ type: 'audio', pcm: Buffer.alloc(4800), item: 'voice' });
+        emit({ type: 'response', calls: [] });
+      },
+      audio() {
+        if (spoken) return;
+        spoken = true;
+        emit({ type: 'transcript', role: 'customer', text: 'Goodbye' });
+        emit({ type: 'response', calls: [{ id: 'end-call', name: 'end', input: {} }] });
+      },
+      toolResult() {},
+      interrupt() {},
+      close() {},
+      summarize() {
+        emit({ type: 'summary', text: 'The customer said goodbye. The call ended.' });
+      },
+    };
+  },
+});
+voice.server.listen(8789);
+process.on('SIGTERM', () => voice.drain());
+
+createServer((request, response) => {
+  request.resume();
+  request.on('end', () => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(
+      JSON.stringify({
+        id: 'msg_fixture',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-sonnet-5-5',
+        content: [{ type: 'text', text: 'The help desk is open today.' }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 10, output_tokens: 8 },
+      }),
+    );
+  });
+}).listen(8790);

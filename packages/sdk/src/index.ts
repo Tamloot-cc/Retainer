@@ -232,6 +232,7 @@ export type CustomerAgentDetail = {
 };
 export type CustomerTestAdmission = { id: string; admission: string; origin: string };
 export type CustomerPreviewReply = {
+  conversationId: string;
   status: 'reply_ready' | 'failed' | 'uncertain';
   text?: string;
   actions: Array<{ name: string; result: import('@retainer/shared').CustomerActionResult }>;
@@ -708,7 +709,7 @@ export class RetainerClient {
       number?: string;
       proposalId?: string;
       text: string;
-      history: import('@retainer/shared').CustomerTranscript;
+      conversationId?: string;
     },
   ) {
     return this.post<CustomerPreviewReply>(`/v1/customer-agents/${encodeURIComponent(id)}/test`, {

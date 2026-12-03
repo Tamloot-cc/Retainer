@@ -29,7 +29,7 @@ export class CustomerRuntimeApi {
   }
 
   claim(id: string, admission: string, signal?: AbortSignal) {
-    return this.post<{ token: string; session: CustomerSession }>(
+    return this.post<{ token: string; turn: number; session: CustomerSession }>(
       id,
       'claim',
       this.credential,
@@ -61,6 +61,15 @@ export class CustomerRuntimeApi {
 
   recordingSeal(id: string, token: string, parts: RecordingPartInput[], durationMs: number) {
     return this.post<{ id: string }>(id, 'recording/seal', token, { parts, durationMs });
+  }
+
+  reply(id: string, token: string, result: CustomerFinish) {
+    return this.post<{ outcome: CustomerFinish['outcome']; eventId: string | null }>(
+      id,
+      'reply',
+      token,
+      result,
+    );
   }
 
   finish(id: string, token: string, result: CustomerFinish) {

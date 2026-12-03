@@ -1408,6 +1408,20 @@
       "when": 1796326360689,
       "tag": "0200_call_recordings",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1796326866331,
+      "tag": "0201_customer_agent_maintenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1796327307723,
+      "tag": "0202_customer_agent_version_indexes",
+      "breakpoints": true
     }
   ]
 }

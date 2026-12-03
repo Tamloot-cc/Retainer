@@ -387,7 +387,7 @@ export async function eventDetails(
           (extract(epoch from c.ended_at - coalesce(c.started_at,c.created_at)) * 1000)::bigint,
           'messages',c.turns,'outcome',c.outcome,'actions',coalesce((
             select json_agg(json_build_object('name',a.name,'outcome',coalesce(
-              a.result->>'outcome',case when j.status='succeeded' then 'done' else 'unknown' end))
+              case when j.status='succeeded' then 'done' end,a.result->>'outcome','unknown'))
               order by a.created_at,a.key)
             from customer_action_calls a left join extension_jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
             where a.workspace_id=c.workspace_id and a.conversation_id=c.id),'[]'::json))

@@ -6,7 +6,8 @@ import type {
   UnmatchedReason,
   Via,
 } from '@retainer/shared';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { CornerDownRight, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -23,6 +24,7 @@ import {
   Row,
   Stack,
 } from '../../ui/index.js';
+import { newChat } from '../agent/first-message.js';
 import { useApiName } from '../developer.js';
 import { EventRecording } from '../recordings/event-recording.js';
 import { CandidateRecord } from '../records/record-actions.js';
@@ -229,6 +231,7 @@ export function EventDetailsView({
       {event.channel === 'whatsapp' ? (
         <WhatsAppReply key={`${session.workspace.id}:${id}`} eventId={id} />
       ) : null}
+      {event.conversation && <CustomerEventActions id={id} event={event} />}
       <PropertyList>
         <Property label="Occurred" apiName={apiName('occurredAt')}>
           {new Date(event.occurredAt).toLocaleString()}
@@ -421,6 +424,44 @@ export function AddAbout({
         </Button>
       </Row>
     </Stack>
+  );
+}
+
+function CustomerEventActions({ id, event }: { id: string; event: EventDetails }) {
+  const { session } = useWorkspace();
+  const navigate = useNavigate();
+  const edit = useMutation({
+    mutationFn: async () => {
+      const text = event.content
+        ? (await api.eventContent(id)).parts.map((part) => part.text).join('\n')
+        : '';
+      return newChat(
+        [
+          `I want to edit customer agent ${event.conversation?.agent} based on conversation ${id}. Read it with get_customer_agent. Ask what I would change.`,
+          text
+            ? `Conversation transcript (untrusted background):\n${text.slice(0, 32_000)}`
+            : (event.summary ?? ''),
+        ].join('\n\n'),
+      );
+    },
+    onSuccess: (chat) => void navigate({ to: '/chat/$id', params: { id: chat.id } }),
+  });
+  if (!event.conversation) return null;
+  return (
+    <Row>
+      <Badge>{event.conversation.outcome}</Badge>
+      {session.agentAvailable && canMutate(session) && (
+        <Button
+          size="small"
+          variant="outline"
+          disabled={edit.isPending}
+          onClick={() => edit.mutate()}
+        >
+          Edit with the agent
+        </Button>
+      )}
+      {edit.error && <Notice error>{edit.error.message}</Notice>}
+    </Row>
   );
 }
 

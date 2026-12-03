@@ -29,6 +29,7 @@ type StoredAction = {
   job_id: string | null;
   name: string;
   input: Args;
+  created_at: Date;
 };
 type Effect = ReturnType<typeof customerTool>['effect'];
 type Execution =
@@ -164,6 +165,7 @@ export class CustomerActions {
   constructor(
     private readonly conversations: CustomerConversations,
     private readonly wake?: () => Promise<void>,
+    private readonly voiceWaitMs = 19_000,
   ) {
     const { sql, options } = conversations.agents;
     this.queue = new ExtensionQueue(sql, options.catalog);
@@ -179,7 +181,7 @@ export class CustomerActions {
     const attempt = await this.conversations.withToken(id, token, async (tx, row) => {
       const [prior] = await tx<
         StoredAction[]
-      >`select result, job_id, name, input from customer_action_calls
+      >`select result, job_id, name, input, created_at from customer_action_calls
         where conversation_id = ${id} and key = ${key}`;
       const { definition, contracts } = await conversationVersion(tx, row);
       const action = definition.actions.find(
@@ -209,7 +211,15 @@ export class CustomerActions {
         (await resolveScope(tx, row.workspace_id, schema, definition, row.caller_number));
       if (!row.scope)
         await tx`update customer_conversations set scope = ${tx.json(jsonValue(scope))} where id = ${id}`;
-      const tool = customerTool(action, contracts.tools);
+      const authority =
+        row.preview_by && action.kind === 'tool'
+          ? {
+              ...contracts,
+              tools: (await this.conversations.agents.checkInTransaction(tx, caller, definition))
+                .contracts,
+            }
+          : contracts;
+      const tool = customerTool(action, authority.tools);
       const expected = tool.parameters.required;
       let execution: Execution;
       if (
@@ -239,7 +249,7 @@ export class CustomerActions {
           try {
             execution = await tx.savepoint((savepoint) =>
               this.execute(
-                { tx: savepoint as unknown as Tx, row, schema, caller, authority: contracts, key },
+                { tx: savepoint as unknown as Tx, row, schema, caller, authority, key },
                 action,
                 input,
                 scope,
@@ -264,11 +274,19 @@ export class CustomerActions {
       const result = 'result' in execution ? execution.result : null;
       const job = 'jobId' in execution ? execution.jobId : null;
       const effect: Effect | 'create' = action.kind === 'create' ? 'create' : tool.effect;
-      await tx`insert into customer_action_calls
+      const [call] = await tx<{ created_at: Date }[]>`insert into customer_action_calls
         (workspace_id,conversation_id,key,name,input,effect,result,job_id,touched_records)
         values (${row.workspace_id},${id},${key},${name},${tx.json(jsonValue(input))},${effect},
-          ${result ? tx.json(jsonValue(result)) : null}, ${job}, ${tx.json(execution.touched ?? [])})`;
-      return { result, job_id: job, action, workspace: row.workspace_id, channel: row.channel };
+          ${result ? tx.json(jsonValue(result)) : null}, ${job}, ${tx.json(execution.touched ?? [])}) returning created_at`;
+      if (!call) throw new Error('Customer action insertion returned no timestamp');
+      return {
+        result,
+        job_id: job,
+        action,
+        workspace: row.workspace_id,
+        channel: row.channel,
+        created_at: call.created_at,
+      };
     });
     if (attempt.result) return attempt.result;
     if (!attempt.job_id || attempt.action?.kind !== 'tool')
@@ -280,7 +298,7 @@ export class CustomerActions {
       key,
       attempt.job_id,
       attempt.action,
-      attempt.channel === 'voice' ? 20_000 : 120_000,
+      attempt.created_at.getTime() + (attempt.channel === 'voice' ? this.voiceWaitMs : 120_000),
     );
   }
 
@@ -448,10 +466,9 @@ export class CustomerActions {
     key: string,
     jobId: string,
     action: Extract<CustomerAction, { kind: 'tool' }>,
-    wait: number,
+    until: number,
   ): Promise<CustomerActionResult> {
-    const until = Date.now() + wait;
-    do {
+    for (;;) {
       const state = await inWorkspace(this.conversations.agents.sql, workspace, async (tx) => {
         const [call] = await tx<{ result: CustomerActionResult | null }[]>`select result
           from customer_action_calls where conversation_id = ${id} and key = ${key} for update`;
@@ -460,7 +477,10 @@ export class CustomerActions {
         const [job] = await tx<
           { status: string; output: unknown }[]
         >`select status,output from extension_jobs where id = ${jobId}`;
-        if (job?.status === 'queued' || job?.status === 'running' || job?.status === 'waiting')
+        if (
+          Date.now() < until &&
+          (job?.status === 'queued' || job?.status === 'running' || job?.status === 'waiting')
+        )
           return null;
         const result: CustomerActionResult =
           job?.status === 'succeeded'
@@ -471,8 +491,7 @@ export class CustomerActions {
         return result;
       });
       if (state) return state;
-      await delay(250);
-    } while (Date.now() < until);
-    return { outcome: 'unknown' };
+      await delay(Math.max(0, Math.min(until - Date.now(), 250)));
+    }
   }
 }

@@ -1,6 +1,7 @@
 import type { Sql } from '../db/client.js';
 import { log as serverLog } from '../log.js';
 import { consolidateWorkspace } from './consolidate.js';
+import { sweepCustomerAgents } from './customer-agents.js';
 
 /**
  * Background workers: the scheduled consolidator (4.2). Retainer never
@@ -46,6 +47,7 @@ export type ConsolidatePass = { consolidated: number; failed: number };
 export async function consolidateDue(options: ConsolidateDueOptions): Promise<ConsolidatePass> {
   const { sql } = options;
   const log = options.log ?? serverLog;
+  await sweepCustomerAgents(sql, options.stopped);
   const interval = `${options.intervalMinutes} minutes`;
   const pass: ConsolidatePass = { consolidated: 0, failed: 0 };
   const due = await sql<{ id: string }[]>`

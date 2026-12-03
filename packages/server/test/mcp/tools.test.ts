@@ -42,6 +42,7 @@ const ROUTINE_TOOLS = [
 const TOOLS = [
   'aggregate_records',
   'apply_template',
+  'check_customer_agent',
   'check_dashboard',
   'check_view',
   'create_file_upload',
@@ -52,6 +53,8 @@ const TOOLS = [
   'get_calendar',
   'get_change',
   'get_context',
+  'get_customer_agent',
+  'get_customer_agent_capabilities',
   'get_dashboard',
   'get_event_content',
   'get_extension',
@@ -395,12 +398,15 @@ describe('the discover_schema guide', () => {
         'limit_reached',
         'too_soon',
         'not_possible',
+        'customer_agent',
+        'find_times',
       ]);
       const named = new Set(res.body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));
       const entry = {
         dashboards: 'check_dashboard',
         views: 'check_view',
         routines: 'validate_routine',
+        customer_agents: 'check_customer_agent',
       };
       expect(named).toContain(name in entry ? entry[name as keyof typeof entry] : 'log_event');
       expect([...named].filter((word) => !known.has(word))).toEqual([]);
