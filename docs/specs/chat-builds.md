@@ -18,8 +18,8 @@ carry forward. The sections below describe the earlier handoff.
 
 ## 1. The pattern
 
-People make three kinds of thing by describing them to the workspace agent.
-Each goes through the same five steps:
+People describe dashboards, views, routines and customer agents to the
+workspace agent. Each goes through the same five steps:
 
 1. **Describe.** The person says what they want, in the chat, in plain
    words.
@@ -31,7 +31,8 @@ Each goes through the same five steps:
    with the viewer's access.
 5. **Keep.** The person keeps it with a button on the card. What keeping
    means grows with the risk: a dashboard is pinned, a view is saved, a
-   routine is proposed and then approved by an admin.
+   routine is proposed and approved, and a customer agent is proposed and
+   published by an admin.
 
 The agent never keeps anything itself. A change after keeping goes back
 through the same steps: **Edit with the agent** opens a chat with the kept

@@ -21,11 +21,11 @@ At rollout, update [FRONTEND.md](../../FRONTEND.md) and the
 ## 1. The experience
 
 A person can ask Retainer chat or a connected MCP agent to build a pipeline
-dashboard, a view of stalled deals, or a routine that flags stale records. The
-agent learns the feature, drafts from the workspace's schema and data, and
+dashboard, a view of stalled deals, a routine that flags stale records, or a
+customer agent that answers service questions. The agent learns the feature, drafts from the workspace's schema and data, and
 prepares a checked draft in Retainer. The person reviews the same draft in
-Retainer and clicks **Pin**, **Save view**, or **Propose**. A routine still needs
-an admin's approval before it runs.
+Retainer and clicks **Pin**, **Save view**, or **Propose**. An admin approves
+a routine or publishes a customer agent before it runs live.
 
 ```mermaid
 flowchart LR
@@ -97,8 +97,8 @@ an edit against the saved instance. That edit starts a new series of revisions.
 
 The feature selects the schema for `definition` and `target`. For dashboard
 and view edits the target contains the saved ID and `expectedUpdatedAt`.
-For routines it contains the routine ID and the active version ID the agent
-read, or `null` if no version is active. Multiple pending proposals remain
+For routines and customer agents it contains the saved ID and the active
+version ID the agent read, or `null` if no version is active. Multiple pending proposals remain
 possible. A missing target means create. The tool resolves and verifies the
 target using the agent's read access. A target that has moved since the read
 must be read again before preparing an update. An unresolvable target never
@@ -149,7 +149,7 @@ Store one immutable draft with an opaque ID, workspace, review scope,
 preparing actor, feature, validated definition, optional target and revision,
 the first draft's ID, creation time, and expiry. Record the
 originating chat from the current interactive turn. Store a complete definition
-for a dashboard or view and a source reference for a routine. Store no query
+for a dashboard, view or customer agent and a source reference for a routine. Store no query
 results or dry-run output in the draft.
 Use existing feature limits and stable object and field identifiers where the
 feature supports them. A rename resolves to the new name. A removed field or
@@ -325,5 +325,4 @@ pass the complete definition to `prepare_build`. For an edit, use
 `target: { id, expectedVersionId }`. The review offers voice and typed
 previews. A `retainer-customer-agent` fence containing a complete definition
 can also prepare a preview. Keeping it proposes a version. An admin
-publishes it on the
-Customer agents page.
+publishes it on the Customer agents page.
