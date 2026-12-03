@@ -84,8 +84,8 @@ From the product owner, 2026-12-03:
 - **On the hosted service the operator pays** for numbers and minutes, and
   supplies the telephony and voice model accounts. A workspace never enters
   a key or a token (§13).
-- **Hosted numbers are Israeli only at first**, because each country brings
-  its own paperwork (§9).
+- **Hosted numbers are Israeli only.** Israel has none of the paperwork
+  other countries bring (§9).
 - **Recording is on by default, with no recording notice for now** (§10).
 
 Proposed here:
@@ -400,9 +400,9 @@ An agent is published on one or more lines. A line belongs to one agent.
 - **Later:** a talk button to embed in the workspace's own site, and
   WhatsApp calls (§14).
 
-**Why one country at first.** Each country has its own rules on who may
-hold a number, and they fall on us because the hosted service holds the
-numbers for its workspaces:
+**Why Israel only.** Many countries have rules on who may hold a number,
+and they fall on us because the hosted service holds the numbers for its
+workspaces:
 
 - Regulators want to know the business that answers a number. Twilio asks
   for that business's name and address, and in some countries for
@@ -414,10 +414,11 @@ numbers for its workspaces:
   another business at all.
 - The monthly price of a number differs by country.
 
-So every country is its own piece of work, and some would make a workspace
-supply documents before it can publish. Israel is first because the spikes
-already run on Israeli numbers. What Twilio needs for an Israeli number
-answered for a customer's business is still to be checked (§16).
+So every other country is its own piece of work, and some would make a
+workspace supply documents before it can publish. Israel has no such
+limits (the product owner, 2026-12-03), and the spikes already run on
+Israeli numbers. A workspace gets its number when it publishes and
+supplies nothing.
 
 ## 10. The result
 
@@ -574,7 +575,7 @@ use.
 - **A cascade pipeline**, if a language or a price needs separate
   speech-to-text and text-to-speech vendors (§6).
 - **More countries and other telephony providers.** Each country is added
-  on its own (§9). A second provider is one more webhook and stream format.
+  on its own, with its paperwork (§9). A second provider is one more webhook and stream format.
 - **A recording notice:** a sentence in the greeting, and ending the call
   when the caller refuses, as the spikes did.
 - Handing a call to a person, keypad input, live text of a call in the web
@@ -617,13 +618,9 @@ Calendar and on the caller's timeline with its transcript and audio.
 ## 16. Open questions
 
 1. **Pipecat or Node** (§6).
-2. **What Twilio needs for an Israeli number answered for a customer.**
-   Its rules for Israel, a local number and a business end user are not
-   checked yet. If it wants the customer's address, publishing asks for the
-   business's address, which is a form field and not a key.
-3. **Is one voice model enough,** or does a version choose among those the
+2. **Is one voice model enough,** or does a version choose among those the
    operator has keys for?
-4. **Does a test call read real data** (proposed), or run on samples?
+3. **Does a test call read real data** (proposed), or run on samples?
 
 ## 17. Prior art
 
