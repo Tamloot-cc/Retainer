@@ -12,10 +12,10 @@ const voice = createBrowserVoiceServer({
     let spoken = false;
     queueMicrotask(() => emit({ type: 'ready' }));
     return {
-      say() {
-        emit({ type: 'response_start' });
+      say(_instructions, options) {
+        emit({ type: 'response_start', goodbye: options?.goodbye });
         emit({ type: 'audio', pcm: Buffer.alloc(4800), item: 'voice' });
-        emit({ type: 'response', calls: [] });
+        emit(options?.goodbye ? { type: 'goodbye' } : { type: 'response', calls: [] });
       },
       audio() {
         if (spoken) return;

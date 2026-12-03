@@ -70,7 +70,7 @@ afterEach(() => vi.useRealTimers());
 
 it('greets first, processes an action, and waits for goodbye playback before closing', async () => {
   const { call, api, model, transport, event } = await fixture();
-  expect(model.say).toHaveBeenCalledWith(expect.stringContaining('Good morning'), false);
+  expect(model.say).toHaveBeenCalledWith(expect.stringContaining('Good morning'), { tools: false });
   call?.audio(Buffer.alloc(16));
   expect(model.audio).not.toHaveBeenCalled();
   await event({ type: 'response', calls: [] });
@@ -81,9 +81,19 @@ it('greets first, processes an action, and waits for goodbye playback before clo
   await event({ type: 'response', calls: [{ id: 'tool', name: 'lookup', input: {} }] });
   expect(model.toolResult).toHaveBeenCalledWith('tool', { outcome: 'done' });
   await event({ type: 'response', calls: [{ id: 'end', name: 'end', input: {} }] });
-  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('goodbye'), false);
-  await event({ type: 'audio', pcm: Buffer.alloc(16) });
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('goodbye'), {
+    tools: false,
+    goodbye: true,
+  });
+  await event({ type: 'response_start' });
+  await event({ type: 'audio', pcm: Buffer.alloc(16), item: 'old-output' });
   await event({ type: 'response', calls: [] });
+  expect(transport.mark).not.toHaveBeenCalledWith('goodbye');
+  expect(transport.play).not.toHaveBeenCalled();
+  await event({ type: 'response_start', goodbye: true });
+  await event({ type: 'audio', pcm: Buffer.alloc(16), item: 'goodbye-output' });
+  expect(transport.play).toHaveBeenCalledWith(Buffer.alloc(16), 'goodbye-output');
+  await event({ type: 'goodbye' });
   expect(api.action).toHaveBeenCalledTimes(1);
   expect(transport.mark).toHaveBeenCalledWith('goodbye');
   expect(transport.close).not.toHaveBeenCalled();
@@ -140,7 +150,10 @@ it('counts silence after speech, pending actions and playback have ended', async
   if (!last) throw new Error('Missing reply playback marker');
   call?.played(last);
   await vi.advanceTimersByTimeAsync(1000);
-  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('line has been quiet'), false);
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('line has been quiet'), {
+    tools: false,
+    goodbye: true,
+  });
   await event({ type: 'summary', text: '' });
   const stopped = call?.stop();
   await vi.advanceTimersByTimeAsync(100);
@@ -152,7 +165,11 @@ it('ends the call at its hard limit and handles a lost API', async () => {
   api.finish.mockRejectedValue(new Error('API offline'));
   await event({ type: 'response', calls: [] });
   await vi.advanceTimersByTimeAsync(900);
-  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('time limit'), false);
+  expect(model.say).toHaveBeenLastCalledWith(expect.stringContaining('time limit'), {
+    tools: false,
+    goodbye: true,
+  });
+  expect(transport.clear).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(100);
   expect(transport.close).toHaveBeenCalledTimes(1);
   expect(api.finish).toHaveBeenCalledTimes(1);

@@ -3,6 +3,7 @@ import { WebSocket } from 'ws';
 import type { VoiceEvent, VoiceModel } from './call.js';
 
 type Response = {
+  id?: string;
   status?: string;
   metadata?: Record<string, string>;
   usage?: { input_tokens?: number; output_tokens?: number };
@@ -20,7 +21,10 @@ type ServerEvent = {
   item_id?: string;
   transcript?: string;
   response?: Response;
+  error?: { code?: string; event_id?: string };
 };
+
+type SpeechRequest = { instructions?: string; tools: boolean; goodbye: boolean };
 
 export function connectOpenAI(
   key: string,
@@ -36,8 +40,42 @@ export function connectOpenAI(
   });
   let expectedCancel = false;
   let closed = false;
+  let responseActive: Response | undefined;
+  let queued: SpeechRequest | undefined;
+  let starting: { id: string; request: SpeechRequest } | undefined;
+  let cancelling: string | undefined;
+  let sequence = 0;
   const send = (event: object) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
+  };
+  const sendQueued = () => {
+    if (closed || !queued || starting) return;
+    if (responseActive) {
+      if (queued.goodbye && !cancelling) {
+        cancelling = `retainer_cancel_${++sequence}`;
+        send({
+          type: 'response.cancel',
+          event_id: cancelling,
+          response_id: responseActive.id,
+        });
+      }
+      return;
+    }
+    const request = queued;
+    queued = undefined;
+    const id = `retainer_response_${++sequence}`;
+    starting = { id, request };
+    send({
+      type: 'response.create',
+      event_id: id,
+      response: {
+        ...(request.instructions
+          ? { instructions: `${session.instructions}\n\n${request.instructions}` }
+          : {}),
+        ...(!request.tools ? { tool_choice: 'none' } : {}),
+        metadata: { request: id, ...(request.goodbye ? { purpose: 'goodbye' } : {}) },
+      },
+    });
   };
   const lost = () => {
     if (!closed) {
@@ -82,10 +120,16 @@ export function connectOpenAI(
         case 'session.updated':
           emit({ type: 'ready' });
           break;
-        case 'response.created':
+        case 'response.created': {
+          const response = event.response;
+          if (!response || response.metadata?.purpose === 'summary') break;
           expectedCancel = false;
-          emit({ type: 'response_start' });
+          responseActive = response;
+          if (starting && response.metadata?.request === starting.id) starting = undefined;
+          emit({ type: 'response_start', goodbye: response.metadata?.purpose === 'goodbye' });
+          sendQueued();
           break;
+        }
         case 'response.output_audio.delta':
           if (event.delta)
             emit({ type: 'audio', pcm: Buffer.from(event.delta, 'base64'), item: event.item_id });
@@ -125,8 +169,16 @@ export function connectOpenAI(
             });
             break;
           }
+          if (response?.id === responseActive?.id) {
+            responseActive = undefined;
+            cancelling = undefined;
+          }
           if (response?.status === 'failed') {
             lost();
+            break;
+          }
+          if (response?.metadata?.purpose === 'goodbye') {
+            if (response.status === 'completed') emit({ type: 'goodbye' });
             break;
           }
           const calls =
@@ -143,9 +195,20 @@ export function connectOpenAI(
                 })
               : [];
           emit({ type: 'response', calls });
+          sendQueued();
           break;
         }
         case 'error':
+          if (cancelling && event.error?.event_id === cancelling) break;
+          if (event.error?.code === 'conversation_already_has_active_response') {
+            // Server VAD can start a response before its event reaches this socket.
+            if (starting && (!event.error.event_id || event.error.event_id === starting.id)) {
+              if (!queued?.goodbye) queued = starting.request;
+              starting = undefined;
+              if (responseActive) sendQueued();
+            }
+            break;
+          }
           if (!expectedCancel) lost();
           expectedCancel = false;
           break;
@@ -158,14 +221,9 @@ export function connectOpenAI(
     audio(pcm) {
       send({ type: 'input_audio_buffer.append', audio: pcm.toString('base64') });
     },
-    say(instructions, tools = true) {
-      send({
-        type: 'response.create',
-        response: {
-          ...(instructions ? { instructions: `${session.instructions}\n\n${instructions}` } : {}),
-          ...(!tools ? { tool_choice: 'none' } : {}),
-        },
-      });
+    say(instructions, { tools = true, goodbye = false } = {}) {
+      if (!queued?.goodbye) queued = { instructions, tools, goodbye };
+      sendQueued();
     },
     toolResult(id, result) {
       send({
@@ -183,6 +241,7 @@ export function connectOpenAI(
         });
     },
     summarize(transcript) {
+      queued = undefined;
       send({
         type: 'response.create',
         response: {
