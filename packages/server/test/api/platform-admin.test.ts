@@ -543,7 +543,7 @@ function extensionRequests(operator: Awaited<ReturnType<typeof staff>>, workspac
     extensionCatalog: catalog,
     extensionActivation: new Set(catalog.list().map((release) => release.digest)),
   });
-  return (path: string, method: string, data: unknown = {}) =>
+  return async (path: string, method: string, data: unknown = {}) =>
     control.request(`${ORIGIN}${path}`, {
       method,
       headers: {
