@@ -39,10 +39,12 @@ export type Account = {
   /** The providers this server signs people in with. */
   providers: SignInProvider[];
   hostedOnboarding?: boolean;
+  platformAdmin?: boolean;
   elevations?: CliBrowserApproval[];
 };
 
 export type Workspace = { id: string; slug: string; name: string; organizationId: string };
+export type StaffWorkspace = Workspace & { organizationName: string };
 
 export type InvitedWorkspace = { workspaceId: string; role: WorkspaceRole };
 export type PendingInvitation = {
@@ -155,6 +157,19 @@ const org = (id: string) => `/account/organizations/${encodeURIComponent(id)}`;
 export const account = {
   /** The person; 401 when signed out, 404 in key mode. */
   me: () => call<Account>('/account'),
+  staffDirectory: (q: string, page: number) =>
+    call<{ workspaces: StaffWorkspace[]; hasNext: boolean }>(
+      `/account/platform-admin/workspaces?${new URLSearchParams({ q, page: String(page) })}`,
+    ),
+  staffWorkspace: (id: string) =>
+    call<{ workspace: StaffWorkspace }>(
+      `/account/platform-admin/workspaces/${encodeURIComponent(id)}`,
+    ),
+  enterStaffWorkspace: (slug: string) =>
+    call<{ workspace: StaffWorkspace; grantId: string }>('/account/platform-admin/enter', {
+      method: 'POST',
+      body: { slug },
+    }),
   /** The providers this server signs people in with; needs no session. */
   providers: () => call<{ providers: SignInProvider[] }>('/account/providers'),
   templates: () => call<{ templates: { name: string; label: string }[] }>('/account/templates'),
@@ -308,3 +323,5 @@ export async function signOutOfAccount(then = '/app/'): Promise<void> {
 
 /** Where the app opens a workspace: a full page load, so nothing cached crosses over. */
 export const workspaceHref = (slug: string, path = '/') => `/app/w/${slug}${path}`;
+export const staffDirectoryHref = '/app/staff/workspaces';
+export const staffWorkspaceHref = (slug: string, path = '/') => `/app/staff/w/${slug}${path}`;

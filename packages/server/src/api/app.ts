@@ -125,6 +125,7 @@ export type AppDeps = {
    * reach /v1, and the key-mode sign-in at /auth/session is gone (4.1).
    */
   accountsSecret?: string;
+  platformAdmin?: boolean;
   /** The per-workspace rate limit on /v1 and /mcp (accounts spec 4.8); none if unset. */
   rateLimit?: RateLimit;
   /** Use read-only pools and an independently admitted limiter during a write pause. */
@@ -266,6 +267,7 @@ export function createApp(deps: AppDeps) {
             personDailySteps: deps.agent.personDailySteps ?? 2000,
             workspaceDailySteps: deps.agent.workspaceDailySteps ?? 20000,
             keys: !deps.accountsSecret,
+            platformAdmin: !!deps.accountsSecret && deps.platformAdmin === true && !deps.restricted,
             extensionWaitMs: deps.agent.extensionWaitMs,
             routines: routinesAvailable,
           },
@@ -333,6 +335,7 @@ export function createApp(deps: AppDeps) {
     authenticate(deps.sql, {
       publicOrigin,
       accountsSecret: deps.accountsSecret,
+      platformAdmin: deps.platformAdmin === true && !deps.restricted,
       runTokens: deps.runTokens,
       installationKeys: !deps.accountsSecret,
       oauth:
@@ -342,6 +345,14 @@ export function createApp(deps: AppDeps) {
     }),
   );
   v1.use('*', admitCliRoutes());
+  v1.use('*', async (c, next) => {
+    if (
+      c.get('caller').staff &&
+      /^\/v1\/(?:agent\/whatsapp|calendar\/sources)(?:\/|$)/.test(c.req.path)
+    )
+      throw new AppError(404, 'not_found', 'This resource is unavailable in staff context.');
+    await next();
+  });
   v1.use('*', limit);
   meRoute(v1, deps.sql, {
     routinesAvailable,

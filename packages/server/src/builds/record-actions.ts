@@ -46,7 +46,7 @@ export async function previewRecordAction(
         'The record was merged. Review the current record first.',
       );
     const current = { id: record.id, label: record.label, updatedAt: record.updated_at };
-    const basePath = `/app/record-actions/${caller.workspaceId}/${record.id}`;
+    const basePath = `/app${caller.staff ? '/staff' : ''}/record-actions/${caller.workspaceId}/${record.id}`;
     const link = (previewPath: string) => ({
       previewPath,
       ...(publicOrigin ? { previewUrl: new URL(previewPath, publicOrigin).href } : {}),

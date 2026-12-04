@@ -76,6 +76,23 @@ describe('roles', () => {
       select tablename from pg_tables where schemaname = 'public' and tableowner = ${RUNTIME_ROLE}`;
     expect(owned).toHaveLength(0);
   });
+
+  it('reserves grant changes and their audit history for the operator', async () => {
+    const control = db.connect({ role: 'retainer_control' });
+    await expect(app`select id from platform_admin_grants`).rejects.toMatchObject({
+      code: '42501',
+    });
+    await expect(control`select id from platform_admin_audit`).rejects.toMatchObject({
+      code: '42501',
+    });
+    await expect(
+      control`update platform_admin_grants set revoked_at = now()`,
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(control`insert into platform_admin_audit (action, user_id, grant_id, operator)
+      values ('revoke', uuidv7(), uuidv7(), session_user)`).rejects.toMatchObject({
+      code: '42501',
+    });
+  });
 });
 
 describe('row-level security', () => {
@@ -338,6 +355,9 @@ describe('SECURITY DEFINER functions', () => {
     retainer_routine_runs_due: 'retainer_executor',
     retainer_routine_schedules_due: 'retainer_executor',
     retainer_session_access: RUNTIME_ROLE,
+    // Validate a signed browser session's internal reference, and lock an active grant for a write.
+    retainer_platform_admin_session: RUNTIME_ROLE,
+    retainer_platform_admin_access: [RUNTIME_ROLE, 'retainer_control', 'retainer_secret_broker'],
     retainer_set_workspace_time_zone: RUNTIME_ROLE,
     retainer_token_access: RUNTIME_ROLE,
     retainer_cli_access: RUNTIME_ROLE,

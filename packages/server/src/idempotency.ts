@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { StaffBinding } from './db/platform-admin.js';
 import { jsonValue, type Tx } from './db/tx.js';
 import { AppError } from './errors.js';
 import { stableJson } from './stable-json.js';
@@ -23,6 +24,7 @@ export type Claimant = {
   workspaceId: string;
   person?: { id: string } | undefined;
   run?: { installationId: string; generation: number };
+  staff?: StaffBinding;
 };
 
 /**
@@ -99,7 +101,8 @@ export async function hasIdempotentResult(
   return row?.stored === true;
 }
 
-function claimOperation({ run }: Claimant, operation: string) {
+function claimOperation({ run, staff }: Claimant, operation: string) {
+  if (staff) return `${operation}:staff:${staff.grantId}`;
   return run ? `${operation}:extension:${run.installationId}:${run.generation}` : operation;
 }
 

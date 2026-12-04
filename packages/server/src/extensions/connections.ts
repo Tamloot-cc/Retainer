@@ -103,7 +103,9 @@ export function validateConnectionSettings(
       throw new AppError(422, 'invalid_settings', 'required connection setting missing', { key });
 }
 export const ownerId = (caller: Caller) =>
-  caller.person?.id ?? (caller.actor.type === 'user' ? caller.actor.id : null);
+  caller.staff
+    ? null
+    : (caller.person?.id ?? (caller.actor.type === 'user' ? caller.actor.id : null));
 /** One connection per member and installation; a second is a reconnect. */
 async function assertNoConnection(tx: Tx, installationId: string, caller: Caller) {
   const [row] =
@@ -132,7 +134,7 @@ function gmailError(error: unknown) {
   );
 }
 function human(caller: Caller) {
-  if (caller.actor.type !== 'user' || caller.run || caller.installation)
+  if (caller.staff || caller.actor.type !== 'user' || caller.run || caller.installation)
     throw forbidden('only a person can manage a member connection');
 }
 async function membership(tx: Tx, caller: Caller) {
@@ -692,6 +694,7 @@ export class MemberConnections {
     });
   }
   async list(caller: Caller, id: string) {
+    if (caller.staff) throw notFound('member connections');
     if (caller.run || caller.installation)
       throw forbidden('runtime credentials cannot list member connections');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {

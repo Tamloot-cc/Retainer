@@ -83,7 +83,7 @@ export async function pinnedTools(
   tools.push({ kind: 'web_search', name: 'web_search', maxUses: WEB_MAX_USES });
   const extensionTools: Record<string, ExtensionToolRef> = {};
   if (catalog) {
-    const member = caller.userId ?? caller.cli?.userId;
+    const member = caller.staff ? undefined : (caller.userId ?? caller.cli?.userId);
     const writable = caller.scopes.includes('admin') || caller.scopes.includes('write');
     const connections = member
       ? await tx<{ installation_id: string }[]>`
@@ -94,6 +94,7 @@ export async function pinnedTools(
       .filter(
         (tool) =>
           tool.status !== 'conflict' &&
+          (!caller.staff || tool.connection !== 'member') &&
           (tool.effect === 'read' ||
             (writable && memberSendTool(tool) && connected.has(tool.installationId))),
       )

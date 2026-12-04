@@ -1,5 +1,6 @@
 import type { Actor } from '@retainer/shared';
 import { CALENDAR_ENTRY_TYPE_ID } from '@retainer/shared';
+import type { StaffBinding } from '../db/platform-admin.js';
 import type { ApiKeyScope } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -42,6 +43,7 @@ export async function applyTemplate(
     scopes: readonly ApiKeyScope[];
     name: string;
     trusted?: boolean;
+    staff?: StaffBinding;
   },
 ): Promise<SchemaChangeResult> {
   const template = getTemplate(input.name);
@@ -51,6 +53,7 @@ export async function applyTemplate(
   return runSchemaChange(tx, {
     workspaceId: input.workspaceId,
     actor: input.actor,
+    ...(input.staff ? { staff: input.staff } : {}),
     scopes: input.scopes,
     operations: templateOperations(template),
     reason: `Template ${template.name} v${template.version}`,

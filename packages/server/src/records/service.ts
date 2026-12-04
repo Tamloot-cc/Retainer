@@ -142,6 +142,7 @@ export async function withWrite<T>(
             actor: caller.actor,
             ...(caller.run ? { run: caller.run } : {}),
             ...(caller.installation ? { installation: caller.installation } : {}),
+            ...(caller.staff ? { staff: caller.staff } : {}),
             schema,
             confidenceThreshold:
               workspace?.settings.confidenceThreshold ?? DEFAULT_CONFIDENCE_THRESHOLD,
@@ -189,6 +190,7 @@ export async function withRead<T>(
         await lockSchemaShared(tx, workspaceId);
         await admitCaller(tx, caller);
       }
+      if (caller.staff) await admitCaller(tx, caller);
       if (person) await lockPerson(tx, { workspaceId, person });
       return fn(tx, await getSchema(tx, workspaceId));
     },

@@ -5,6 +5,7 @@ import type { Caller } from '../caller.js';
 import { changePosition } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
+import { staffAccessLost } from '../db/platform-admin.js';
 import type { ApiKeyScope } from '../db/schema.js';
 import { AppError } from '../errors.js';
 import { isInstallationKey, lookupInstallationKey } from '../extension-runtime/credentials.js';
@@ -13,7 +14,9 @@ import { type AppEnv, errorResponse } from '../http/response.js';
 import {
   accountSessionCookie,
   lookupAccountSession,
+  lookupStaffSession,
   requestedWorkspace,
+  STAFF_HEADER,
   WORKSPACE_HEADER,
 } from './account-session.js';
 import {
@@ -42,6 +45,7 @@ export type AuthOptions = {
   publicOrigin?: string | undefined;
   /** RETAINER_AUTH_SECRET: accounts mode, where people sign in (4.1). */
   accountsSecret?: string | undefined;
+  platformAdmin?: boolean;
   /**
    * Accepts MCP OAuth access tokens for this resource (accounts spec 4.7),
    * and points a 401 at its metadata so clients can start signing in.
@@ -87,6 +91,7 @@ export function authenticate(sql: Sql, options: AuthOptions = {}): MiddlewareHan
     const authorization = c.req.header('authorization');
     const accountCookie = accountsSecret ? accountSessionCookie(c) : undefined;
     const keyCookie = getCookie(c, SESSION_COOKIE);
+    const staffGrant = c.req.header(STAFF_HEADER);
     if (authorization === undefined && !accountCookie && !keyCookie) {
       c.header('www-authenticate', challenge());
       return errorResponse(
@@ -100,7 +105,22 @@ export function authenticate(sql: Sql, options: AuthOptions = {}): MiddlewareHan
     }
     try {
       let caller: Caller;
-      if (authorization !== undefined) {
+      if (staffGrant !== undefined) {
+        if (
+          !options.platformAdmin ||
+          !accountsSecret ||
+          !accountCookie ||
+          authorization !== undefined
+        )
+          throw staffAccessLost();
+        requireWebHeader(c, publicOrigin);
+        caller = await lookupStaffSession(sql, {
+          cookie: accountCookie,
+          secret: accountsSecret,
+          workspace: requestedWorkspace(c),
+          grantId: staffGrant,
+        });
+      } else if (authorization !== undefined) {
         const key = BEARER.exec(authorization)?.[1];
         if (!key) throw new AppError(401, 'unauthorized', 'send "Authorization: Bearer <key>"');
         if (isInstallationKey(key) && !options.installationKeys)

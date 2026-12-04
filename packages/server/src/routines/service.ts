@@ -25,8 +25,10 @@ import type { Caller } from '../caller.js';
 import { cancelRunTasks } from '../db/agent-cancellation.js';
 import { recheckCliDataWrite, recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
+import { staffReviewScope } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
+import { admitCaller } from '../extension-runtime/admission.js';
 import { calendarOwnerTool, toolContract } from '../extensions/tools.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { matchingRecords } from '../records/query.js';
@@ -86,16 +88,25 @@ export const proposeInputSchema = sourceRefSchema.extend({
 export type ProposeInput = z.infer<typeof proposeInputSchema>;
 type SourceRef = z.infer<typeof sourceRefSchema>;
 
+function sourceScope(caller: Caller) {
+  return caller.staff ? staffReviewScope(caller.staff) : null;
+}
+
+function visibleSource(tx: Tx, caller: Caller) {
+  return tx`(authoring_scope is null or authoring_scope = ${sourceScope(caller)})`;
+}
+
 /** A source by its ID, or as written; one or the other, never both. */
 async function resolveSource(
   tx: Tx,
+  caller: Caller,
   input: SourceRef,
 ): Promise<{ manifest: unknown; code: string }> {
   if (input.sourceId) {
     if (input.manifest !== undefined || input.code !== undefined)
       throw new AppError(422, 'invalid_request', 'send sourceId, or manifest and code, not both');
     const [row] = await tx<{ manifest: unknown; code: string }[]>`
-      select manifest,code from routine_sources where id=${input.sourceId}`;
+      select manifest,code from routine_sources where id=${input.sourceId} and ${visibleSource(tx, caller)}`;
     if (!row) throw notFound('routine draft');
     return row;
   }
@@ -132,8 +143,10 @@ export function checkAnswer(job: {
   };
 }
 
-const sourceHash = (manifest: RoutineManifest, code: string) =>
-  createHash('sha256').update(stableJson({ manifest, code })).digest('hex');
+const sourceHash = (manifest: RoutineManifest, code: string, authoringScope: string | null) =>
+  createHash('sha256')
+    .update(stableJson({ manifest, code, ...(authoringScope ? { authoringScope } : {}) }))
+    .digest('hex');
 
 /** The head of the workspace's change feed: a routine starts from here (§6.1). */
 export async function feedHead(tx: Tx, workspace: string): Promise<string> {
@@ -147,11 +160,12 @@ export async function saveSource(
   workspace: string,
   manifest: RoutineManifest,
   code: string,
+  authoringScope: string | null = null,
 ) {
-  const hash = sourceHash(manifest, code);
+  const hash = sourceHash(manifest, code, authoringScope);
   const [row] = await tx<{ id: string }[]>`
-    insert into routine_sources(workspace_id,hash,manifest,code)
-    values(${workspace},${hash},${tx.json(jsonValue(manifest))},${code})
+    insert into routine_sources(workspace_id,hash,manifest,code,authoring_scope)
+    values(${workspace},${hash},${tx.json(jsonValue(manifest))},${code},${authoringScope})
     on conflict(workspace_id,hash) do update set created_at=clock_timestamp() returning id`;
   if (!row) throw new Error('source insert returned no row');
   return row.id;
@@ -214,6 +228,8 @@ export class Routines {
   private tx<T>(caller: Caller, fn: (tx: Tx) => Promise<T>) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      // Validation and preview enqueue work too, despite requiring read scope.
+      if (caller.staff) await admitCaller(tx, caller, true);
       return fn(tx);
     });
   }
@@ -245,7 +261,13 @@ export class Routines {
     const validated = this.tx(caller, async (tx) => {
       const { manifest, problems, caps } = await this.staticCheck(tx, caller, input);
       if (problems.length) return { valid: false as const, problems };
-      const sourceId = await saveSource(tx, caller.workspaceId, manifest, input.code);
+      const sourceId = await saveSource(
+        tx,
+        caller.workspaceId,
+        manifest,
+        input.code,
+        sourceScope(caller),
+      );
       const passed = await this.checkPassed(tx, sourceId, caps.typesFingerprint);
       if (passed) return { valid: true as const, problems: [], jobId: passed, sourceId };
       const jobId = await queueRun(tx, caller.workspaceId, {
@@ -282,13 +304,19 @@ export class Routines {
   async preview(caller: Caller, input: z.infer<typeof previewInputSchema>) {
     readScope(caller);
     const previewed = this.tx(caller, async (tx) => {
-      const source = await resolveSource(tx, input);
+      const source = await resolveSource(tx, caller, input);
       const { manifest, problems, schema } = await this.staticCheck(tx, caller, source);
       if (problems.length) return { valid: false as const, problems };
       const now = new Date().toISOString();
       const sampleInput = input.sampleInput ?? {};
       if (manifest.when.kind === 'enrollment') checkEnrollmentInput(manifest.when, sampleInput);
-      const sourceId = await saveSource(tx, caller.workspaceId, manifest, source.code);
+      const sourceId = await saveSource(
+        tx,
+        caller.workspaceId,
+        manifest,
+        source.code,
+        sourceScope(caller),
+      );
       const { matched, records } = await previewTargets(tx, caller.workspaceId, schema, manifest);
       const previewId = crypto.randomUUID();
       const runs: string[] = [];
@@ -360,7 +388,7 @@ export class Routines {
     buildOwner?: { actor: Actor; personId: string | null },
   ) {
     const [source] = await tx<{ id: string; manifest: unknown; code: string }[]>`
-      select id,manifest,code from routine_sources where id=${sourceId}`;
+      select id,manifest,code from routine_sources where id=${sourceId} and ${visibleSource(tx, caller)}`;
     if (!source) throw notFound('routine draft');
     const { manifest, problems, schema, caps } = await this.staticCheck(tx, caller, source);
     if (options.routineId) {
@@ -383,7 +411,7 @@ export class Routines {
       : await draftCount(tx, caller.workspaceId, schema, manifest);
     let preview: { available: false } | ({ available: true } & PreviewRuns) | null = null;
     if (options.previewId) {
-      const found = await previewRuns(tx, options.previewId);
+      const found = await previewRuns(tx, caller, options.previewId);
       if (
         found.rows.some(
           (run) =>
@@ -454,7 +482,7 @@ export class Routines {
   async getPreview(caller: Caller, previewId: string) {
     readScope(caller);
     return this.tx(caller, async (tx) => {
-      const { rows, done, runs } = await previewRuns(tx, previewId);
+      const { rows, done, runs } = await previewRuns(tx, caller, previewId);
       if (!rows.length) throw notFound('routine preview');
       return { previewId, done, runs };
     });
@@ -464,7 +492,9 @@ export class Routines {
   async getJob(caller: Caller, id: string) {
     readScope(caller);
     return this.tx(caller, async (tx) => {
-      const [run] = await tx<RunRow[]>`select * from routine_runs where id=${id}`;
+      const [run] = await tx<RunRow[]>`select r.* from routine_runs r where r.id=${id}
+        and (r.mode not in ('dry','check') or r.version_id is not null or r.source_id is null
+          or exists(select 1 from routine_sources s where s.id=r.source_id and ${visibleSource(tx, caller)}))`;
       if (!run) throw notFound('routine job');
       return presentRun(tx, run, true);
     });
@@ -488,14 +518,21 @@ export class Routines {
     input: ProposeInput,
     build?: z.infer<typeof buildContextSchema>,
     expectedVersionId?: string | null,
+    builtBy?: Actor,
   ) {
-    const source = await resolveSource(tx, input);
+    const source = await resolveSource(tx, caller, input);
     const { manifest, problems, caps } = await this.staticCheck(tx, caller, source);
     if (problems.length)
       throw new AppError(422, 'invalid_routine', 'the routine does not pass its checks', {
         problems,
       });
-    const sourceId = await saveSource(tx, caller.workspaceId, manifest, source.code);
+    const sourceId = await saveSource(
+      tx,
+      caller.workspaceId,
+      manifest,
+      source.code,
+      sourceScope(caller),
+    );
     if (!(await this.checkPassed(tx, sourceId, caps.typesFingerprint)))
       throw new AppError(
         409,
@@ -513,6 +550,7 @@ export class Routines {
       caps,
       expectedVersionId,
       accountOwner,
+      builtBy,
     );
     await recordBuild(tx, caller, 'routine', build, 'keep', proposal.versionId);
     await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
@@ -625,8 +663,8 @@ export class Routines {
       if (!routine) throw notFound('routine');
       if (routine.status === 'archived')
         throw new AppError(409, 'routine_archived', 'this routine is archived');
-      const [version] = await tx<VersionRow[]>`
-        select v.*,s.manifest,s.code from routine_versions v join routine_sources s on s.id=v.source_id
+      const [version] = await tx<(VersionRow & { authoring_scope: string | null })[]>`
+        select v.*,s.manifest,s.code,s.authoring_scope from routine_versions v join routine_sources s on s.id=v.source_id
         where v.id=${versionId} and v.routine_id=${routineId} for update of v`;
       if (!version) throw notFound('routine version');
       if (version.state !== 'proposed' && version.id !== routine.active_version_id)
@@ -645,6 +683,8 @@ export class Routines {
           const [pending] = await tx<{ id: string }[]>`
             select id from routine_runs where source_id=${version.source_id} and mode='check'
               and status in ('queued','running') and input->>'typesFingerprint'=${caps.typesFingerprint}
+              and (version_id is not null or ${version.authoring_scope}::text is null
+                or ${version.authoring_scope}::text is not distinct from ${sourceScope(caller)}::text)
             limit 1`;
           return {
             checkRequired:
@@ -653,6 +693,7 @@ export class Routines {
                 mode: 'check',
                 triggerKind: 'check',
                 sourceId: version.source_id,
+                versionId: version.id,
                 initiatedBy: caller.actor,
                 input: { typesFingerprint: caps.typesFingerprint },
               })),
@@ -678,7 +719,13 @@ export class Routines {
         const tool = caps.installed.find((t) => t.name === name);
         if (tool) contracts[name] = toolContract(tool);
       }
-      const sourceId = await saveSource(tx, caller.workspaceId, manifest, version.code);
+      const sourceId = await saveSource(
+        tx,
+        caller.workspaceId,
+        manifest,
+        version.code,
+        version.authoring_scope,
+      );
       const approvedId =
         version.state === 'proposed'
           ? version.id
@@ -880,6 +927,20 @@ export class Routines {
             'routine_not_active',
             'resume the routine before running its held runs',
           );
+        if (caller.staff) {
+          const versions = await tx<Pick<VersionRow, 'tool_contracts' | 'account_owner'>[]>`
+            select v.tool_contracts, v.account_owner from routine_versions v
+            where exists (select 1 from routine_runs r where r.version_id=v.id
+              and r.routine_id=${routineId} and r.status='held')`;
+          for (const version of versions)
+            await checkActionConnections(
+              tx,
+              caller,
+              this.config,
+              version.tool_contracts,
+              version.account_owner,
+            );
+        }
       }
       const rows = await tx<{ id: string }[]>`
         update routine_runs set status=${action === 'run' ? 'queued' : 'discarded'},
@@ -922,6 +983,14 @@ export class Routines {
           'preview the first run or start an enrollment on a test record',
         );
       await requireRecordFor(tx, schema, manifest, recordId);
+      if (caller.staff)
+        await checkActionConnections(
+          tx,
+          caller,
+          this.config,
+          version.tool_contracts,
+          version.account_owner,
+        );
       const id = await queueRun(tx, caller.workspaceId, {
         mode: 'test',
         triggerKind: 'test',
@@ -930,7 +999,7 @@ export class Routines {
         sourceId: version.source_id,
         recordId,
         initiatedBy: caller.actor,
-        initiatorUserId: who,
+        initiatorUserId: caller.staff ? null : who,
       });
       return { runId: id };
     });
@@ -1005,7 +1074,7 @@ export class Routines {
         routineId,
         ids,
         expectedVersionId,
-        !!caller.cli,
+        !!(caller.cli || caller.staff),
       );
       if (claim) await storeIdempotentResult(tx, claim.id, result);
       return result;
@@ -1050,9 +1119,10 @@ export class Routines {
           sourceId: version.source_id,
           recordId,
           initiatedBy: caller.actor,
-          initiatorUserId: caller.cli
-            ? null
-            : (caller.userId ?? caller.person?.id ?? caller.actor.id),
+          initiatorUserId:
+            caller.cli || caller.staff
+              ? null
+              : (caller.userId ?? caller.person?.id ?? caller.actor.id),
         }),
       );
     }
@@ -1084,6 +1154,14 @@ export class Routines {
         where v.id=${routine.active_version_id}`;
       if (version?.manifest.when.kind !== 'schedule')
         throw new AppError(409, 'not_schedule', 'only a schedule routine runs now');
+      if (caller.staff)
+        await checkActionConnections(
+          tx,
+          caller,
+          this.config,
+          version.tool_contracts,
+          version.account_owner,
+        );
       const [now] = await tx<{ at: Date }[]>`select clock_timestamp() as at`;
       // A schedule that no longer fits the workspace pauses in the tick, as a
       // due tick does, rather than being refused here.
@@ -1192,7 +1270,10 @@ async function consentCalendarOwner(
       );
     }
   }
-  const member = caller.actor.type === 'user' ? (caller.userId ?? caller.cli?.userId) : undefined;
+  const member =
+    caller.actor.type === 'user' && !caller.staff
+      ? (caller.userId ?? caller.cli?.userId)
+      : undefined;
   if (!member || (input.accountOwner && input.accountOwner !== member))
     throw new AppError(
       403,
@@ -1224,6 +1305,7 @@ export async function insertProposal(
   caps: Capabilities,
   expectedVersionId?: string | null,
   accountOwner: VersionRow['account_owner'] = null,
+  builtBy: Actor = actor,
 ) {
   let routineId = input.routineId;
   if (routineId) {
@@ -1256,7 +1338,7 @@ export async function insertProposal(
       coalesce((select max(number) from routine_versions where routine_id=${routineId}),0)+1,
       ${input.name},${input.description},${input.summary},${tx.json(jsonValue(input.report))},
       ${input.flow ? tx.json(jsonValue(input.flow)) : null},${caps.typesFingerprint},
-      ${tx.json(jsonValue(contracts))},${tx.json(jsonValue(actor))},${accountOwner ? tx.json(accountOwner) : null})
+      ${tx.json(jsonValue(contracts))},${tx.json(jsonValue(builtBy))},${accountOwner ? tx.json(accountOwner) : null})
     returning id,number`;
   return { routineId, versionId: version?.id as string, number: version?.number as number };
 }
@@ -1468,9 +1550,14 @@ function safeFacts(manifest: RoutineManifest, names: FactsNames): string[] {
 type PreviewRuns = { done: boolean; runs: ReturnType<typeof runView>[] };
 
 /** A preview's dry runs in order, whether they are all done, and as history shows them. */
-async function previewRuns(tx: Tx, previewId: string): Promise<PreviewRuns & { rows: RunRow[] }> {
+async function previewRuns(
+  tx: Tx,
+  caller: Caller,
+  previewId: string,
+): Promise<PreviewRuns & { rows: RunRow[] }> {
   const rows = await tx<RunRow[]>`
-    select * from routine_runs where preview_id=${previewId} order by created_at,id`;
+    select r.* from routine_runs r join routine_sources s on s.id=r.source_id
+    where r.preview_id=${previewId} and ${visibleSource(tx, caller)} order by r.created_at,r.id`;
   return {
     rows,
     done: rows.every((run) => !['queued', 'running', 'waiting'].includes(run.status)),

@@ -2,6 +2,7 @@ import { enrollmentStartSchema } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { lockPerson } from '../memory/profiles.js';
@@ -77,7 +78,7 @@ export class RoutineActions {
         }
         returning id`;
       if (!created) throw new AppError(409, 'turn_cancelled', 'The chat turn has ended');
-      const previewPath = `/app/routine-actions/${caller.workspaceId}/${preview.actionId}`;
+      const previewPath = `/app${caller.staff ? '/staff' : ''}/routine-actions/${caller.workspaceId}/${preview.actionId}`;
       return {
         ...preview,
         previewPath,
@@ -124,7 +125,8 @@ export class RoutineActions {
   }
 
   private async recheckReviewer(tx: Tx, caller: Caller) {
-    if (this.accounts) await lockPerson(tx, caller);
+    if (caller.staff) await admitStaff(tx, caller, false);
+    else if (this.accounts) await lockPerson(tx, caller);
     else await requireKeyRead(tx, caller);
   }
 
@@ -151,6 +153,7 @@ export class RoutineActions {
     const scope = this.reviewerScope(caller, browser);
     const result = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       const action = await this.load(tx, scope, id, true);
       if (action.receipt) {
         await this.recheckReviewer(tx, caller);

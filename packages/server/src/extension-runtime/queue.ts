@@ -22,6 +22,7 @@ import {
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { overtaken, retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -642,9 +643,11 @@ export class ExtensionQueue {
     installationId: string,
     functionId: string,
     recordId: string,
+    staff?: StaffBinding,
   ) {
     return inWorkspace(this.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
+      if (staff) await admitStaff(tx, { workspaceId: workspace, staff });
       const installation = await this.installation(tx, workspace, installationId);
       const manifest = this.runnableRelease(installation);
       if (

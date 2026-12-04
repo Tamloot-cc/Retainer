@@ -35,6 +35,7 @@ export function createExtensionControlApp(deps: AppDeps) {
     authenticate(deps.sql, {
       publicOrigin: deps.publicOrigin,
       accountsSecret: deps.accountsSecret,
+      platformAdmin: deps.platformAdmin === true && !deps.restricted,
       runTokens: deps.runTokens,
       installationKeys: !deps.accountsSecret,
       oauth:

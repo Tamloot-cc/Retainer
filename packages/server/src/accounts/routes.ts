@@ -19,6 +19,7 @@ import { requireWebHeader } from '../auth/session.js';
 import { CLI_CLIENT_ID } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
+import { staffAccessLost } from '../db/platform-admin.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { ExtensionCatalog } from '../extensions/catalog.js';
 import { maintenanceResponse, readOnlyViolation } from '../http/maintenance.js';
@@ -57,6 +58,13 @@ import {
 import type { Person } from './people.js';
 import * as people from './people.js';
 import { linkPinnedResource, pinnedRequest } from './pinned.js';
+import {
+  currentStaffGrant,
+  platformDirectoryQuery,
+  platformWorkspaceTarget,
+  resolveStaffWorkspace,
+  staffDirectory,
+} from './platform-admin.js';
 
 /**
  * /account (accounts spec 4.5): Better Auth's routes, and the routes people
@@ -77,6 +85,7 @@ export type AccountsEnv = {
 
 export type AccountsDeps = {
   auth: Auth;
+  platformAdmin?: boolean;
   hostedOnboarding?: boolean;
   restricted?: boolean;
   extensionCatalog?: ExtensionCatalog;
@@ -367,17 +376,70 @@ export function createAccountsApp(deps: AccountsDeps) {
   });
   account.get('/', async (c) => {
     const person = c.get('person');
-    const [account, elevations] = await Promise.all([
+    const session = c.get('session');
+    const [account, elevations, staffGrant] = await Promise.all([
       describeAccount(sql, person),
       openElevations(sql, person.id, person.cli?.loginId),
+      deps.platformAdmin && !deps.restricted && session
+        ? currentStaffGrant(sql, { userId: person.id, sessionId: session.session.id })
+        : undefined,
     ]);
     return c.json({
       ...account,
       providers: deps.auth.providers,
       ...(person.cli || elevations.length ? { elevations } : {}),
       ...(deps.hostedOnboarding ? { hostedOnboarding: true } : {}),
+      ...(staffGrant ? { platformAdmin: true } : {}),
     });
   });
+
+  if (deps.platformAdmin && !deps.restricted) {
+    account.get('/platform-admin/workspaces', async (c) => {
+      const session = c.get('session');
+      if (!session) throw staffAccessLost();
+      const query = platformDirectoryQuery.safeParse(c.req.query());
+      if (!query.success) throw zodError(query.error);
+      return c.json(
+        await staffDirectory(
+          sql,
+          {
+            userId: session.user.id,
+            sessionId: session.session.id,
+          },
+          query.data,
+        ),
+      );
+    });
+    account.get('/platform-admin/workspaces/:id', async (c) => {
+      const session = c.get('session');
+      if (!session) throw staffAccessLost();
+      const { workspace } = await resolveStaffWorkspace(
+        sql,
+        {
+          userId: session.user.id,
+          sessionId: session.session.id,
+        },
+        { workspaceId: idParam(c) },
+        false,
+      );
+      return c.json({ workspace });
+    });
+    account.post('/platform-admin/enter', async (c) => {
+      const session = c.get('session');
+      if (!session) throw staffAccessLost();
+      return c.json(
+        await resolveStaffWorkspace(
+          sql,
+          {
+            userId: session.user.id,
+            sessionId: session.session.id,
+          },
+          await readBody(c, platformWorkspaceTarget),
+          true,
+        ),
+      );
+    });
+  }
 
   // Workspaces
   account.get('/templates', (c) => c.json({ templates: listTemplates([]) }));

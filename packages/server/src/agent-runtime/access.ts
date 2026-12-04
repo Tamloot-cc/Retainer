@@ -2,6 +2,7 @@ import { type Actor, WORKSPACE_ROLE_SCOPES, type WorkspaceRole } from '@retainer
 import { z } from 'zod';
 import type { AgentBinding, Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { staffIdentity, staffOwner } from '../db/platform-admin.js';
 import type { ApiKeyScope } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -20,6 +21,12 @@ import { WHATSAPP_IDLE } from './whatsapp.js';
  *   scopes, while it is not revoked.
  */
 export const agentAccessSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('staff'),
+    userId: z.uuid(),
+    sessionId: z.uuid(),
+    grantId: z.uuid(),
+  }),
   z.strictObject({ kind: z.literal('member'), userId: z.uuid() }),
   z.strictObject({ kind: z.literal('cli'), userId: z.uuid(), loginId: z.uuid() }),
   z.strictObject({ kind: z.literal('key'), hash: z.string().regex(/^[a-f0-9]{64}$/) }),
@@ -57,6 +64,14 @@ export function agentAccessOf(
     };
   }
   if (caller.connectedBy) return undefined;
+  if (caller.staff && caller.actor.type === 'user') {
+    return {
+      access: { kind: 'staff', ...caller.staff },
+      owner: staffOwner(caller.staff.userId),
+      personId: null,
+      name: caller.actor.name ?? '',
+    };
+  }
   if (caller.userId && caller.actor.type === 'user') {
     return {
       access: { kind: 'member', userId: caller.userId },
@@ -109,6 +124,18 @@ export async function agentCaller(
   binding?: AgentBinding,
 ): Promise<Caller> {
   if (access.kind === 'task') return taskCaller(sql, workspaceId, access.sessionId, binding);
+  if (access.kind === 'staff') {
+    const { userId, sessionId, grantId } = access;
+    const staff = { userId, sessionId, grantId };
+    const name = await staffIdentity(sql, staff, workspaceId);
+    return {
+      workspaceId,
+      actor: agentActor(staffOwner(userId), name),
+      scopes: AGENT_SCOPES,
+      staff,
+      ...(binding ? { agent: binding } : {}),
+    };
+  }
   if (access.kind === 'key') {
     const [key] = await sql<
       {

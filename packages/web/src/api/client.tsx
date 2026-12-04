@@ -150,13 +150,18 @@ class WebClient extends RetainerClient {
   }
 }
 
-const makeClient = (workspace?: string) =>
+const makeClient = (workspace?: string, staffGrant?: string) =>
   new WebClient({
     baseUrl: window.location.origin,
     credentials: 'include',
     ...(workspace ? { workspace } : {}),
     fetch: async (input, init) => {
       const epoch = sessionEpoch;
+      if (staffGrant) {
+        const headers = new Headers(init?.headers);
+        headers.set('X-Retainer-Platform-Admin', staffGrant);
+        init = { ...init, headers };
+      }
       init = {
         ...init,
         signal: init?.signal
@@ -164,6 +169,14 @@ const makeClient = (workspace?: string) =>
           : sessionRequests.signal,
       };
       let response = await updatingFetch(input, init);
+      if (
+        staffGrant &&
+        response.status === 404 &&
+        (await errorCode(response)) === 'platform_access_lost'
+      ) {
+        window.dispatchEvent(new Event('retainer:platform-access-lost'));
+        return response;
+      }
       const url = new URL(
         typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
       );
@@ -196,8 +209,8 @@ const makeClient = (workspace?: string) =>
 /** The API client; in accounts mode, `openWorkspace` names the workspace it talks to. */
 export let api = makeClient();
 /** Accounts mode: send every request to this workspace (`X-Retainer-Workspace`). */
-export function openWorkspace(id: string) {
-  api = makeClient(id);
+export function openWorkspace(id: string, staffGrant?: string) {
+  api = makeClient(id, staffGrant);
 }
 export const WorkspaceContext = createContext<{
   session: Session;

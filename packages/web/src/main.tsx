@@ -43,6 +43,8 @@ import {
   account as accountApi,
   refreshSession,
   signOutOfAccount,
+  staffDirectoryHref,
+  staffWorkspaceHref,
   workspaceHref,
 } from './api/account.js';
 import {
@@ -151,7 +153,7 @@ function Layout() {
   // Standalone apps members open signed in (extensions spec 8); accounts mode only.
   const apps = useQuery({
     queryKey: appLinksKey(session.workspace.id),
-    enabled: !settingUp && !!accountState,
+    enabled: !settingUp && !!accountState && !accountState.staff,
     queryFn: ({ signal }) => api.extensionLinks(signal),
     retry: false,
     staleTime: 5 * 60_000,
@@ -216,6 +218,12 @@ function Layout() {
   if (accountState && settingUp) {
     return (
       <Suspense fallback={<Splash label="Loading workspace setup…" />}>
+        {accountState.staff ? (
+          <StaffWorkspaceBanner
+            organization={accountState.organization.name}
+            workspace={accountState.workspace.name}
+          />
+        ) : null}
         <LazyWorkspaceSetup state={accountState} onApplied={() => void schema.refetch()} />
       </Suspense>
     );
@@ -225,6 +233,7 @@ function Layout() {
     session.workspace.id,
     session.actor.type,
     session.actor.id,
+    ...(accountState?.staff ? ['staff'] : []),
   ]);
   return (
     <WorkspaceContext.Provider value={{ session, schema: schema.data }}>
@@ -238,14 +247,16 @@ function Layout() {
             agentAvailable={session.agentAvailable === true}
             user={{
               name: session.actor.name || session.actor.id,
-              detail: accountState
-                ? capital(accountState.workspace.role)
-                : capital(session.actor.type),
+              detail: accountState?.staff
+                ? 'Platform admin'
+                : accountState
+                  ? capital(accountState.workspace.role)
+                  : capital(session.actor.type),
             }}
             {...(accountState
               ? {
                   accounts: {
-                    workspaces: allWorkspaces(accountState.account).map(
+                    workspaces: (accountState.staff ? [] : allWorkspaces(accountState.account)).map(
                       ({ workspace: w, organization: o }) => ({
                         id: w.id,
                         name:
@@ -256,8 +267,12 @@ function Layout() {
                         current: w.id === accountState.workspace.id,
                       }),
                     ),
-                    ...(isOrganizationManager(accountState.organization.role)
+                    ...(accountState.organization.role &&
+                    isOrganizationManager(accountState.organization.role)
                       ? { onNewWorkspace: () => setCreating(true) }
+                      : {}),
+                    ...(accountState.account.platformAdmin
+                      ? { manageHref: staffDirectoryHref }
                       : {}),
                     email: accountState.account.user.email,
                   },
@@ -280,8 +295,14 @@ function Layout() {
             onViewLevelChange={developerView.set}
             onSignOut={signOut}
             onSearch={() => setCommand(true)}
-            recorder={settingUp ? undefined : recorder}
+            recorder={settingUp || accountState?.staff ? undefined : recorder}
           >
+            {accountState?.staff ? (
+              <StaffWorkspaceBanner
+                organization={accountState.organization.name}
+                workspace={accountState.workspace.name}
+              />
+            ) : null}
             {session.actor.type !== 'user' ? (
               <Notice>
                 This key represents a {session.actor.type}. Sign in with a personal user key to make
@@ -628,22 +649,24 @@ const routeTree = rootRoute.addChildren([
  * In accounts mode a workspace's pages live under `/app/w/<slug>/`; in key
  * mode under `/app/`. Read once: switching workspaces is a full page load.
  */
-const workspaceSlug = /^\/app\/w\/([^/]+)/.exec(window.location.pathname)?.[1];
+const workspacePath = /^\/app(\/(?:staff\/)?w\/([^/]+))/.exec(window.location.pathname);
+const workspaceSlug = workspacePath?.[2];
+const workspacePrefix = workspacePath?.[1];
 const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
   basepath: '/app',
   // Account settings have one public URL across workspaces. All other
   // workspace routes keep their /w/<slug> prefix in the address bar.
-  ...(workspaceSlug && {
+  ...(workspacePrefix && {
     rewrite: {
       input: ({ url }) => {
-        const prefix = `/w/${workspaceSlug}`;
+        const prefix = workspacePrefix;
         if (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))
           url.pathname = url.pathname.slice(prefix.length) || '/';
       },
       output: ({ url }) => {
-        if (url.pathname !== '/account') url.pathname = `/w/${workspaceSlug}${url.pathname}`;
+        if (url.pathname !== '/account') url.pathname = `${workspacePrefix}${url.pathname}`;
       },
     },
   }),
@@ -779,13 +802,21 @@ function AccountWorkspaceApp({ state }: { state: AccountState }) {
       });
     // A session that ended starts the app again, at the sign-in screen.
     const expired = () => window.location.reload();
+    const staffLost = () => {
+      void client.cancelQueries();
+      client.clear();
+      setLost(true);
+    };
     window.addEventListener('retainer:unauthorized', expired);
+    if (state.staff) window.addEventListener('retainer:platform-access-lost', staffLost);
     return () => {
       controller.abort();
       void client.cancelQueries({ queryKey: schema.queryKey, exact: true });
       window.removeEventListener('retainer:unauthorized', expired);
+      window.removeEventListener('retainer:platform-access-lost', staffLost);
     };
-  }, [client, state.workspace.id]);
+  }, [client, state.workspace.id, state.staff]);
+  if (lost && state.staff) return <StaffAccessUnavailable />;
   if (lost) return <LazyNoAccess account={state.account} />;
   if (!session && !error) return <Splash label={`Opening ${state.workspace.name}…`} />;
   if (!session)
@@ -832,13 +863,89 @@ const LazyCliApproval = lazy(() =>
   })),
 );
 const WORKSPACE_REVIEW_PATH =
-  /^\/app(\/(?:builds|routine-actions|record-actions)\/([0-9a-f-]{36})\/[0-9a-f-]{36}(?:\/delete|\/merge\/[0-9a-f-]{36})?)\/?$/i;
+  /^\/app(?:\/staff)?(\/(?:builds|routine-actions|record-actions)\/([0-9a-f-]{36})\/[0-9a-f-]{36}(?:\/delete|\/merge\/[0-9a-f-]{36})?)\/?$/i;
 const CLI_APPROVAL_PATH = /^\/app\/cli\/approve\/([0-9a-f-]{36})$/i;
 const LazyYourAccount = lazy(() =>
   loadModule('WorkspaceAccountPage', () => import('./accounts/your-account.js')).then((m) => ({
     default: m.YourAccount,
   })),
 );
+
+const LazyStaffDirectory = lazy(() =>
+  loadModule('staff-directory', () => import('./accounts/platform-admin.js')).then((m) => ({
+    default: m.StaffDirectory,
+  })),
+);
+
+function StaffWorkspaceBanner({
+  organization,
+  workspace,
+}: {
+  organization: string;
+  workspace: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-muted px-4 py-2 text-sm">
+      <strong>
+        Managing {organization} / {workspace}
+      </strong>
+      <a className="underline" href={staffDirectoryHref}>
+        Back to workspaces
+      </a>
+    </div>
+  );
+}
+
+function StaffAccessUnavailable() {
+  return (
+    <Page title="Staff workspace access is unavailable">
+      <a className="underline" href={staffDirectoryHref}>
+        Back to workspaces
+      </a>
+    </Page>
+  );
+}
+
+function ResolveStaffReview({ id, path }: { id: string; path: string }) {
+  const result = useQuery({
+    queryKey: ['staff-review', id],
+    queryFn: () => accountApi.staffWorkspace(id),
+    retry: false,
+  });
+  useEffect(() => {
+    if (result.data)
+      window.location.replace(
+        staffWorkspaceHref(result.data.workspace.slug, path) + window.location.search,
+      );
+  }, [result.data, path]);
+  if (result.error) return <StaffAccessUnavailable />;
+  return <Splash label="Opening workspace…" />;
+}
+
+function StaffWorkspaceApp({ account, slug }: { account: Account; slug: string }) {
+  const result = useQuery({
+    queryKey: ['staff-entry', slug],
+    queryFn: () => accountApi.enterStaffWorkspace(slug),
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  if (result.error) return <StaffAccessUnavailable />;
+  if (!result.data) return <Splash label="Opening workspace…" />;
+  const { workspace, grantId } = result.data;
+  openWorkspace(workspace.id, grantId);
+  return (
+    <AccountWorkspaceApp
+      state={{
+        account,
+        workspace: { id: workspace.id, slug: workspace.slug, name: workspace.name, role: 'admin' },
+        organization: { id: workspace.organizationId, name: workspace.organizationName },
+        staff: true,
+      }}
+    />
+  );
+}
 
 /** Which screen a signed-in person sees at this address (accounts spec 5). */
 function AccountsApp({ account }: { account: Account }) {
@@ -855,6 +962,19 @@ function AccountsApp({ account }: { account: Account }) {
     return <LazyYourAccount account={account} />;
   const reachable = allWorkspaces(account);
   const review = WORKSPACE_REVIEW_PATH.exec(path);
+  if (path.startsWith('/app/staff/')) {
+    if (!account.platformAdmin)
+      return path === staffDirectoryHref ? (
+        <LazyNoAccess account={account} />
+      ) : (
+        <StaffAccessUnavailable />
+      );
+    if (review?.[1] && review[2]) return <ResolveStaffReview id={review[2]} path={review[1]} />;
+    if (workspaceSlug) return <StaffWorkspaceApp account={account} slug={workspaceSlug} />;
+    if (path === staffDirectoryHref || path === `${staffDirectoryHref}/`)
+      return <LazyStaffDirectory account={account} />;
+    return <StaffAccessUnavailable />;
+  }
   if (review) {
     const destination = reachable.find(({ workspace }) => workspace.id === review[2]);
     if (!destination) return <LazyNoAccess account={account} />;
@@ -872,6 +992,10 @@ function AccountsApp({ account }: { account: Account }) {
   const next = reachable.find(({ workspace }) => workspace.slug === last) ?? reachable[0];
   if (next) {
     window.location.replace(workspaceHref(next.workspace.slug));
+    return null;
+  }
+  if (account.platformAdmin) {
+    window.location.replace(staffDirectoryHref);
     return null;
   }
   return account.hostedOnboarding ? (
@@ -916,7 +1040,12 @@ function App() {
   }, []);
   const loading = <Splash label="Checking session…" />;
   if (boot.mode === 'loading') return loading;
-  if (boot.mode === 'key') return <KeyApp />;
+  if (boot.mode === 'key')
+    return window.location.pathname.startsWith('/app/staff/') ? (
+      <StaffAccessUnavailable />
+    ) : (
+      <KeyApp />
+    );
   if (boot.mode === 'error')
     return (
       <Page title="Retainer">
@@ -934,6 +1063,7 @@ function App() {
           // all, but not the error of a sign-in that failed.
           <LazySignIn
             {...(window.location.pathname.startsWith('/app/oauth/') ||
+            window.location.pathname.startsWith('/app/staff/') ||
             CLI_APPROVAL_PATH.test(window.location.pathname) ||
             WORKSPACE_REVIEW_PATH.test(window.location.pathname)
               ? { returnTo: window.location.pathname + withoutSignInError(window.location.search) }

@@ -59,6 +59,7 @@ type Row = {
 const ownerOf = (caller: Caller) => agentAccessOf(caller, { keys: true })?.owner ?? null;
 
 function visible(tx: Tx, caller: Caller, delegated = false) {
+  if (caller.staff) return tx`d.visibility = 'workspace'`;
   const { actor } = caller;
   const reader = delegated ? viewReader(caller) : undefined;
   return tx`(d.visibility = 'workspace'
@@ -186,6 +187,8 @@ export async function createDashboardInTransaction(
   caller: Caller,
   input: z.infer<typeof createDashboardSchema>,
 ) {
+  if (caller.staff && (input.visibility !== 'workspace' || input.chatId))
+    throw forbidden('Staff can save workspace dashboards without a linked chat');
   await validateChat(tx, caller, input.chatId);
   const schema = await getSchema(tx, caller.workspaceId);
   const program = storedDashboardProgram(tx, input.program, schema);
@@ -217,6 +220,8 @@ export async function updateDashboardInTransaction(
   id: string,
   input: z.infer<typeof updateDashboardSchema>,
 ) {
+  if (caller.staff && (input.visibility === 'private' || input.chatId))
+    throw forbidden('Staff can save workspace dashboards without a linked chat');
   // Chat deletion locks the chat, then clears the dashboard's foreign key.
   await validateChat(tx, caller, input.chatId);
   const before = await load(tx, caller, id, true);

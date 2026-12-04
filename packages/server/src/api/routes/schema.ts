@@ -98,6 +98,7 @@ export function schemaRoutes(app: Hono<AppEnv>, sql: Sql) {
           actor: caller.actor,
           scopes: caller.scopes,
           decision,
+          ...(caller.staff ? { staff: caller.staff } : {}),
           ...(caller.cli ? { cli: caller.cli } : {}),
         }),
       );

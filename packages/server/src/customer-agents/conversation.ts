@@ -20,6 +20,7 @@ import {
   verifyCustomerSecret,
 } from '../customer-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
+import { admitStaff } from '../db/platform-admin.js';
 import {
   inWorkspace,
   inWorkspaceTransaction,
@@ -202,7 +203,8 @@ export class CustomerConversations {
       caller.workspaceId,
       async (tx) => {
         await lockSchemaShared(tx, caller.workspaceId);
-        if (this.agents.options.accounts) await lockPerson(tx, caller);
+        if (caller.staff) await admitStaff(tx, caller);
+        else if (this.agents.options.accounts) await lockPerson(tx, caller);
         requireDefinition(await this.agents.checkInTransaction(tx, caller.workspaceId, definition));
         const number = customerNumber(input.number);
         if (input.number && !number)

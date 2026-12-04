@@ -1,6 +1,7 @@
 import { admitAgentTurn } from '../agent-runtime/turns.js';
 import type { Caller, InstallationBinding, RunBinding } from '../caller.js';
 import { recheckElevation } from '../db/cli.js';
+import { admitStaff } from '../db/platform-admin.js';
 import type { Tx } from '../db/tx.js';
 import { lockExtension } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -211,6 +212,7 @@ export async function admitCaller(
   write = false,
   purpose: 'crm' | 'runtime' = 'crm',
 ) {
+  await admitStaff(tx, caller, write);
   if (caller.run) await admitRun(tx, caller.workspaceId, caller.run, write, purpose);
   if (caller.routine) await admitRoutine(tx, caller.workspaceId, caller.routine, { write });
   if (caller.installation)

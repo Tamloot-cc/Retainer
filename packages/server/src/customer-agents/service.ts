@@ -1,6 +1,7 @@
 import type { Actor, CustomerAgentDefinition, CustomerModel } from '@retainer/shared';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -210,7 +211,8 @@ export class CustomerAgents {
     requireAdmin(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
-      if (this.options.accounts) await lockPerson(tx, caller);
+      if (caller.staff) await admitStaff(tx, caller);
+      else if (this.options.accounts) await lockPerson(tx, caller);
       const result = await run(tx);
       if (this.options.accounts) await recheckBrowserWrite(tx, caller);
       const session = caller.person?.check;

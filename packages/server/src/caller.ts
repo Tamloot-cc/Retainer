@@ -1,5 +1,6 @@
 import type { Actor, WorkspaceRole } from '@retainer/shared';
 import type { CliIdentity } from './db/cli.js';
+import type { StaffBinding } from './db/platform-admin.js';
 import type { ApiKeyScope } from './db/schema.js';
 
 /**
@@ -20,6 +21,8 @@ export type Caller = {
   routine?: RoutineCaller;
   /** A workspace agent turn's credential (agent spec §7.3): writes re-check the turn. */
   agent?: AgentBinding;
+  /** Browser authority, or the internal reference carried by a staff chat turn. */
+  staff?: StaffBinding;
   /** The API key the request came with, by its hash: a chat minted from it re-checks it (agent spec §7.3). */
   apiKey?: { hash: string };
   scopes: readonly ApiKeyScope[];

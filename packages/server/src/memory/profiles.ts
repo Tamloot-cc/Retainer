@@ -1,6 +1,7 @@
 import { type Actor, type FactPlace, isProfileAlias, type ProfileAlias } from '@retainer/shared';
 import type { Caller, CallerPerson } from '../caller.js';
 import { isUuid } from '../db/ids.js';
+import { admitStaff } from '../db/platform-admin.js';
 import { lockMemberShared, lockProfileCreation, type Tx } from '../db/tx.js';
 import { AppError, forbidden, noPerson, notFound } from '../errors.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
@@ -101,6 +102,7 @@ export async function lockPerson(
 
 /** Authorize a browser confirmation using the credential’s current workspace access. */
 export async function recheckBrowserWrite(tx: Tx, caller: Caller) {
+  if (caller.staff && caller.actor.type === 'user') return admitStaff(tx, caller);
   const check = caller.person?.check;
   if (caller.userId && check?.kind === 'session') {
     await lockMemberShared(tx, caller.workspaceId, caller.userId);

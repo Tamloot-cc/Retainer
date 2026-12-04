@@ -6,6 +6,7 @@ import {
 } from '@retainer/shared';
 import { canApproveDestructive } from '../caller.js';
 import { type CliDecision, recheckElevation } from '../db/cli.js';
+import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import type { ApiKeyScope, AppliedTemplate, SchemaChangeStatus } from '../db/schema.js';
 import { jsonValue, lockSchemaExclusive, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -31,6 +32,7 @@ export const SYSTEM_ACTOR: Actor = { type: 'system', id: 'retainer' };
 
 export type SchemaChangeRequest = {
   workspaceId: string;
+  staff?: StaffBinding;
   actor: Actor;
   scopes: readonly ApiKeyScope[];
   operations: SchemaOperation[];
@@ -222,6 +224,7 @@ export async function runSchemaChange(
 ): Promise<SchemaChangeResult> {
   const { workspaceId, actor } = request;
   await lockSchemaExclusive(tx, workspaceId);
+  await admitStaff(tx, request);
   const current = await loadSchemaState(tx, workspaceId);
   if (request.template)
     await requireTemplateDestination(tx, current, workspaceId, request.operations);
@@ -303,6 +306,7 @@ export async function decideSchemaChange(
     scopes: readonly ApiKeyScope[];
     decision: 'approve' | 'reject';
     cli?: CliDecision;
+    staff?: StaffBinding;
   },
 ): Promise<SchemaChangeResult> {
   const { workspaceId, changeId, actor } = input;
@@ -310,6 +314,7 @@ export async function decideSchemaChange(
     throw forbidden('only a user key with admin scope can decide schema changes');
   }
   await lockSchemaExclusive(tx, workspaceId);
+  await admitStaff(tx, input);
   const [row] = await tx<ChangeRow[]>`
     select * from schema_changes where id = ${changeId} and workspace_id = ${workspaceId}
     for update`;
