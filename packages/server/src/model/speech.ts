@@ -50,6 +50,15 @@ const transcriptSchema = z.object({
   language_code: z.string().nullable().optional(),
   speaker_names: z.record(z.string(), z.string()).nullable().optional(),
   audio_duration_secs: z.number().nullable().optional(),
+  transcripts: z
+    .array(
+      z.object({
+        channel_index: z.number().int().nonnegative(),
+        words: z.array(wordSchema),
+        language_code: z.string().nullable().optional(),
+      }),
+    )
+    .optional(),
 });
 
 /**
@@ -80,6 +89,23 @@ export function turnsFromWords(words: z.infer<typeof wordSchema>[]): RecordingTu
   return turns.filter((turn) => turn.text.length > 0);
 }
 
+function turnsFromChannels(channels: NonNullable<z.infer<typeof transcriptSchema>['transcripts']>) {
+  // Each provider transcript has one speaker. Attach its original spacing
+  // to each word before sorting by time across channels.
+  const words = channels.flatMap(({ channel_index, words }) => {
+    const channel: z.infer<typeof wordSchema>[] = [];
+    for (const word of words) {
+      if (word.type === 'audio_event') continue;
+      const previous = channel.at(-1);
+      if (word.type === 'spacing') {
+        if (previous) previous.text += word.text;
+      } else channel.push({ ...word, speaker_id: `speaker_${channel_index}` });
+    }
+    return channel;
+  });
+  return turnsFromWords(words.sort((a, b) => (a.start ?? 0) - (b.start ?? 0)));
+}
+
 export function createSpeechRoute(options: SpeechOptions) {
   const transport = options.fetch ?? fetch;
   const upstream = (path: string) => new URL(path, options.upstream);
@@ -89,8 +115,9 @@ export function createSpeechRoute(options: SpeechOptions) {
     const input = speechStartSchema.parse(raw);
     const form = new FormData();
     form.set('model_id', 'scribe_v3');
-    form.set('diarize', 'true');
-    form.set('infer_speaker_names', 'true');
+    form.set('diarize', input.channels ? 'false' : 'true');
+    if (input.channels) form.set('use_multi_channel', 'true');
+    else form.set('infer_speaker_names', 'true');
     form.set('tag_audio_events', 'false');
     form.set('webhook', 'true');
     // The delivery brings this back; it is how a delivery finds the attempt (§4.2).
@@ -139,8 +166,8 @@ export function createSpeechRoute(options: SpeechOptions) {
     const body = transcriptSchema.parse(await response.json());
     return {
       state: 'ready',
-      turns: turnsFromWords(body.words),
-      language: body.language_code ?? null,
+      turns: body.transcripts ? turnsFromChannels(body.transcripts) : turnsFromWords(body.words),
+      language: body.language_code ?? body.transcripts?.[0]?.language_code ?? null,
       speakerNames: body.speaker_names ?? null,
       durationSeconds: body.audio_duration_secs ?? null,
     };

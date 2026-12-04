@@ -598,6 +598,24 @@ export const GUIDES = {
       'Draft, check and dry-run a routine (a standing automation) from a description, suggest routines worth building, and how to build one from a view. Read before writing or suggesting any routine.',
     text: ROUTINES,
   },
+  customer_agents: {
+    title: 'Build customer agents',
+    promptIntro: 'Help me draft a customer agent for this workspace.',
+    description: 'Draft a customer-facing agent that answers by voice and text.',
+    text: [
+      'Use get_customer_agent_capabilities for stable object and field IDs and installed tools. Inspect their meaning with describe_schema, and use get_context for shared workspace memory. Quote only approved business knowledge to customers.',
+      'Draft name, language, instructions, knowledge, event (event type ID), voice (greeting, optional style and voice), text (style), records and actions.',
+      'records.match lists phone field IDs. records.links lists relation field IDs to follow one hop. records.brief lists field IDs the agent may read aloud.',
+      'Each action has a unique name, description, and channels (voice and/or text). read names an object ID and field IDs. update and create name an object ID and values keyed by field ID.',
+      'Bind values to fixed (value), record (argument and optional field ID), slot (argument and start/end part), or caller (typed argument). For a relation use a record handle. Caller types are string, number, integer, boolean, datetime, date, and phone.',
+      'find_times uses a Calendar account owner, IANA timeZone, hours with days and start/end minutes, durationMinutes, stepMinutes, noticeMinutes and daysAhead. It returns slots, not meeting details.',
+      'tool names an installed tool and binds its inputs and lists outputs. Supply a schema-valid example result for preview and an accountOwner for a member tool. end is voice only.',
+      'Use handOver to name a create action that captures a message and callback details. A person-set value remains until reviewed, so use create for a request the team must see.',
+      'Only listed actions can run. A number suggests identity. Ask which record the customer means if several match. Tell the workspace early when it requests something the catalogue cannot support.',
+      'Call check_customer_agent with {draft}, then prepare_build with feature customer_agent. An edit includes target with id and expectedVersionId. A reviewer can try the draft by voice and text, then propose it. A workspace admin publishes it.',
+      'For a client without prepare_build, present the checked JSON in a retainer-customer-agent fence.',
+    ].join('\n'),
+  },
   dashboards: {
     title: 'Build live dashboards',
     description:
@@ -625,7 +643,10 @@ const BUILD_WORKFLOW = [
 ].join('\n');
 
 export function guideText(name: keyof typeof GUIDES) {
-  return name === 'dashboards' || name === 'views' || name === 'routines'
+  return name === 'dashboards' ||
+    name === 'views' ||
+    name === 'routines' ||
+    name === 'customer_agents'
     ? `${BUILD_WORKFLOW}\n\n${GUIDES[name].text}`
     : GUIDES[name].text;
 }

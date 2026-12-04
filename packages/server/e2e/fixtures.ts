@@ -10,9 +10,11 @@ import { recordButtonInputSchema } from '@retainer/extension';
 import { ENRICHMENT, ENRICHMENT_BINDINGS } from '@retainer/runner/enrichment-contract';
 import { executeRoutine } from '@retainer/runner/routine';
 import { tamlootManifest } from '@retainer/runner/tamloot-contract';
+import { CustomerRuntimeApi } from '@retainer/shared';
 import { generateKeyPair } from 'jose';
 import postgres from 'postgres';
 import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
+import { createBrowserVoiceServer } from '../../voice/src/browser-server.js';
 import { createApp } from '../src/api/app.js';
 import { createApiKey } from '../src/auth/keys.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
@@ -334,6 +336,7 @@ export const test = base.extend<
     routineFixture: boolean;
     /** Runs the agent runtime beside the server, answering from a fake Anthropic API. */
     agentFixture: boolean;
+    customerAgentFixture: boolean;
     workspaceTemplate: 'starter' | 'sales';
     retainer: {
       url: string;
@@ -397,6 +400,7 @@ export const test = base.extend<
 >({
   routineFixture: [false, { option: true }],
   agentFixture: [false, { option: true }],
+  customerAgentFixture: [false, { option: true }],
   workspaceTemplate: ['starter', { option: true }],
   extensionFixture: [false, { option: true, scope: 'worker' }],
   standaloneFixture: [false, { option: true, scope: 'worker' }],
@@ -424,6 +428,7 @@ export const test = base.extend<
       extensionFixture,
       routineFixture,
       agentFixture,
+      customerAgentFixture,
       fakeAnthropic,
       workspaceTemplate,
       standaloneFixture,
@@ -604,6 +609,13 @@ export const test = base.extend<
         runtimeSecret: AGENT_RUNTIME_SECRET,
         mastraUrl: dbUrl.toString(),
         pollIntervalMs: 500,
+        ...(customerAgentFixture && {
+          customerModel: async () => ({
+            text: 'We are open on weekdays.',
+            calls: [],
+            usage: { inputTokens: 4, outputTokens: 6 },
+          }),
+        }),
       });
       agentServer = serve({ fetch: agentApp.fetch, port: 0, hostname: '127.0.0.1' });
       await new Promise<void>((r) => agentServer?.once('listening', () => r()));
@@ -611,8 +623,45 @@ export const test = base.extend<
       if (!agentAddress || typeof agentAddress === 'string') throw new Error('No agent address');
       agentUrl = `http://127.0.0.1:${agentAddress.port}`;
     }
+    const voiceSecret = 'fake-voice-runtime-secret-for-browser-tests';
+    const voice = customerAgentFixture
+      ? createBrowserVoiceServer({
+          origins: new Set([url]),
+          api: new CustomerRuntimeApi(url, voiceSecret),
+          connect(_session, emit) {
+            queueMicrotask(() => emit({ type: 'ready' }));
+            return {
+              say(_instructions, options) {
+                emit({ type: 'response_start', goodbye: options?.goodbye });
+                emit({ type: 'audio', pcm: Buffer.alloc(4800), item: 'greeting' });
+                emit(options?.goodbye ? { type: 'goodbye' } : { type: 'response', calls: [] });
+              },
+              audio() {},
+              toolResult() {},
+              interrupt() {},
+              close() {},
+              summarize() {},
+            };
+          },
+        })
+      : undefined;
+    let voiceOrigin: string | undefined;
+    if (voice) {
+      await new Promise<void>((done) => voice.server.listen(0, '127.0.0.1', done));
+      const address = voice.server.address();
+      if (address && typeof address !== 'string') voiceOrigin = `http://127.0.0.1:${address.port}`;
+    }
     const app = createApp({
       sql,
+      ...(voiceOrigin && {
+        customerAgents: {
+          voice: {
+            origin: voiceOrigin,
+            secret: voiceSecret,
+            model: { provider: 'fake', model: 'fake-voice' },
+          },
+        },
+      }),
       ...(agentUrl
         ? {
             agent: {
@@ -1093,6 +1142,7 @@ export const test = base.extend<
         },
       });
     } finally {
+      voice?.drain();
       if (agentServer) {
         const closing = agentServer;
         await new Promise<void>((r) => {

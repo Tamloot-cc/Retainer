@@ -1,0 +1,151 @@
+import type { CustomerAgentDefinition, CustomerTranscript } from '@retainer/shared';
+import type { Tx } from '../db/tx.js';
+import { normalizePhone } from '../records/derive.js';
+import type { CompiledSchema } from '../schema/compiled.js';
+import { activeField, relationEdge } from './definition.js';
+
+export type ScopedRecord = { handle: string; id: string; object: string; matched: boolean };
+export type CustomerScope = ScopedRecord[];
+export const scopeLimit = 50;
+export const briefLimit = 3000;
+
+export function customerNumber(raw: string | undefined | null) {
+  const number = normalizePhone(raw ?? '');
+  return /^\+[1-9]\d{7,14}$/.test(number) ? number : null;
+}
+
+export async function resolveScope(
+  tx: Tx,
+  workspace: string,
+  schema: CompiledSchema,
+  definition: CustomerAgentDefinition,
+  number: string | null,
+): Promise<CustomerScope> {
+  if (!number || definition.records.match.length === 0) return [];
+  const phoneFields = definition.records.match.flatMap(
+    (id) => activeField(schema, id)?.field.id ?? [],
+  );
+  const edges = definition.records.links.flatMap((id) => relationEdge(schema, id) ?? []);
+  const forward = edges.filter((edge) => !edge.inverse).map((edge) => edge.id);
+  const inverse = edges.filter((edge) => edge.inverse).map((edge) => edge.id);
+  const rows = await tx<{ id: string; object_type_id: string; matched: boolean }[]>`
+    with matched as materialized (
+      select distinct i.record_id as id from record_identifiers i
+      join records r on r.workspace_id = i.workspace_id and r.id = i.record_id
+      where i.workspace_id = ${workspace} and i.kind = 'phone' and i.value = ${number}
+        and i.field_id = any(${phoneFields}::uuid[]) and r.deleted_at is null
+    ), scoped as (
+      select id from matched
+      union
+      select l.target_record_id from record_links l join matched m on m.id = l.source_record_id
+        where l.workspace_id = ${workspace} and l.field_id = any(${forward}::uuid[])
+      union
+      select l.source_record_id from record_links l join matched m on m.id = l.target_record_id
+        where l.workspace_id = ${workspace} and l.field_id = any(${inverse}::uuid[])
+    )
+    select r.id, r.object_type_id, (m.id is not null) as matched
+    from scoped s join records r on r.id = s.id left join matched m on m.id = s.id
+    where r.workspace_id = ${workspace} and r.deleted_at is null
+      and r.object_type_id = any(${schema.entityTypeIds}::uuid[])
+    order by r.updated_at desc, r.id limit ${scopeLimit}`;
+  return rows.map((row, index) => ({
+    handle: `r${index + 1}`,
+    id: row.id,
+    object: row.object_type_id,
+    matched: row.matched,
+  }));
+}
+
+export function boundedBrief(entries: unknown[]) {
+  const result: string[] = [];
+  let size = 2;
+  for (const entry of entries) {
+    const json = JSON.stringify(entry);
+    const extra = json.length + Number(result.length > 0);
+    if (size + extra > briefLimit) continue;
+    result.push(json);
+    size += extra;
+  }
+  return `[${result.join(',')}]`;
+}
+
+const boundedValue = (value: unknown) =>
+  typeof value === 'string'
+    ? value.slice(0, 300)
+    : JSON.stringify(value ?? null).length <= 500
+      ? value
+      : undefined;
+
+export async function prepareBrief(
+  tx: Tx,
+  schema: CompiledSchema,
+  definition: CustomerAgentDefinition,
+  scope: CustomerScope,
+  number: string | null,
+  agent: string | null,
+) {
+  const recordIds = scope.map(({ id }) => id);
+  const [records, events] = await Promise.all([
+    recordIds.length
+      ? tx<{ id: string; data: Record<string, unknown> }[]>`
+          select id, data from records where id = any(${recordIds}::uuid[]) and deleted_at is null`
+      : [],
+    recordIds.length || (number && agent)
+      ? tx<{ object_type_id: string; occurred_at: Date; data: Record<string, unknown> }[]>`
+          select r.object_type_id, e.occurred_at, r.data
+          from event_records e join records r on r.id = e.record_id and r.deleted_at is null
+          where r.object_type_id = any(${schema.eventTypeIds}::uuid[]) and (
+            exists (select 1 from event_links l where l.event_id = e.record_id and l.record_id = any(${recordIds}::uuid[]))
+            or (${agent}::uuid is not null and ${number}::text is not null and e.channel = 'customer_agent'
+              and exists (select 1 from customer_conversations c where c.event_id = e.record_id
+                and c.agent_id = ${agent} and c.caller_number = ${number})))
+          order by e.occurred_at desc, e.record_id limit 8`
+      : [],
+  ]);
+  const data = new Map(records.map((row) => [row.id, row.data]));
+  const entries = scope.flatMap(({ id, handle, object }) => {
+    const values = data.get(id);
+    if (!values) return [];
+    return [
+      {
+        record: handle,
+        type: schema.objectsById.get(object)?.name,
+        fields: Object.fromEntries(
+          definition.records.brief.flatMap((id) => {
+            const info = activeField(schema, id);
+            if (!info || info.object.id !== object || !Object.hasOwn(values, info.field.key))
+              return [];
+            return [[info.field.name, boundedValue(values[info.field.key])]];
+          }),
+        ),
+      },
+    ];
+  });
+  const history = events.flatMap((row) => {
+    const summary = schema.objectsById.get(row.object_type_id)?.core?.summary;
+    const value = summary && row.data[summary.key];
+    return typeof value === 'string'
+      ? [{ date: row.occurred_at.toISOString(), summary: value.slice(0, 300) }]
+      : [];
+  });
+  // Handles take precedence over field values and history when the brief is full.
+  const handles = entries.map(({ record, type }) => ({ record, type: type?.slice(0, 40) }));
+  const fields = entries
+    .filter(({ fields }) => Object.keys(fields).length)
+    .map(({ record, fields }) => ({ record, fields }));
+  return boundedBrief([...handles, ...fields, ...history]);
+}
+
+export async function previousTurns(
+  tx: Tx,
+  agent: string | null,
+  number: string | null,
+): Promise<CustomerTranscript> {
+  if (!number || !agent) return [];
+  const [prior] = await tx<{ transcript: CustomerTranscript }[]>`
+    select finish->'transcript' as transcript from customer_conversations
+    where agent_id = ${agent} and caller_number = ${number} and channel = 'text'
+      and status = 'logged' and ended_at > now() - interval '48 hours'
+    order by ended_at desc limit 1`;
+  return prior?.transcript?.slice(-12) ?? [];
+}

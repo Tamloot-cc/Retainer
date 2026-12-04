@@ -111,6 +111,24 @@ const configSchema = z
       z.string().min(32, 'use at least 32 characters').optional(),
     ),
     /** Hosted: the agent function URL's origin, which clients stream from (agent spec §13). */
+    RETAINER_VOICE_RUNTIME_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+    RETAINER_VOICE_PUBLIC_ORIGIN: z.preprocess(emptyToUndefined, publicOriginSchema.optional()),
+    RETAINER_VOICE_MODEL: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^openai\/[a-zA-Z0-9_.-]+$/)
+        .optional(),
+    ),
+    RETAINER_VOICE_DEFAULT_VOICE: z.string().default('marin'),
+    RETAINER_VOICE_ALLOWED_VOICES: z
+      .string()
+      .default('alloy,ash,ballad,coral,echo,sage,shimmer,verse,marin,cedar'),
+    RETAINER_CUSTOMER_CALL_MINUTES: z.coerce.number().int().positive().default(120),
+    RETAINER_CUSTOMER_SIMULTANEOUS_CALLS: z.coerce.number().int().positive().default(3),
+    RETAINER_CUSTOMER_REPLIES: z.coerce.number().int().positive().default(500),
+    RETAINER_CUSTOMER_WRITES: z.coerce.number().int().positive().default(10),
+    RETAINER_CUSTOMER_CREATES: z.coerce.number().int().positive().default(3),
     RETAINER_AGENT_ORIGIN: z.preprocess(emptyToUndefined, publicOriginSchema.optional()),
     /** Self-hosted: the agent container the server forwards a chat's stream to (agent spec §13). */
     RETAINER_AGENT_UPSTREAM: z.preprocess(emptyToUndefined, z.url().optional()),
@@ -527,5 +545,37 @@ export function agentApiConfig(config: Config) {
     personDailySteps: config.RETAINER_AGENT_PERSON_DAILY_STEPS,
     workspaceDailySteps: config.RETAINER_AGENT_WORKSPACE_DAILY_STEPS,
     tasks: !!(config.RETAINER_AGENT_FUNCTION || config.RETAINER_AGENT_UPSTREAM),
+  };
+}
+
+/** Customer runtimes share the agent's configured text host and its credential. */
+export function customerApiConfig(config: Config) {
+  const voice =
+    config.RETAINER_VOICE_RUNTIME_SECRET &&
+    config.RETAINER_VOICE_PUBLIC_ORIGIN &&
+    config.RETAINER_VOICE_MODEL;
+  return {
+    ...(voice && {
+      voice: {
+        secret: config.RETAINER_VOICE_RUNTIME_SECRET as string,
+        origin: config.RETAINER_VOICE_PUBLIC_ORIGIN as string,
+        model: {
+          provider: 'openai',
+          model: voice.slice('openai/'.length),
+          voice: config.RETAINER_VOICE_DEFAULT_VOICE,
+        },
+        voices: config.RETAINER_VOICE_ALLOWED_VOICES.split(',')
+          .map((voice) => voice.trim())
+          .filter(Boolean),
+      },
+    }),
+    limits: {
+      callMinutes: config.RETAINER_CUSTOMER_CALL_MINUTES,
+      simultaneousCalls: config.RETAINER_CUSTOMER_SIMULTANEOUS_CALLS,
+      replies: config.RETAINER_CUSTOMER_REPLIES,
+      writes: config.RETAINER_CUSTOMER_WRITES,
+      creates: config.RETAINER_CUSTOMER_CREATES,
+    },
+    speechAvailable: !!(config.RETAINER_SPEECH_API_KEY || config.RETAINER_SPEECH_ORIGIN),
   };
 }

@@ -11,6 +11,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { useDraftPreview } from '../../api/feature-activity.js';
 import { Button, Muted, Notice, Page } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { CustomerDisclosurePanel, CustomerPreview } from '../customer-agents/preview.js';
 import { DashboardView } from '../dashboards/dashboard-view.js';
 import { dashboardKey } from '../dashboards/keys.js';
 import { ProposalApprovalNote, RoutineDraftContent } from '../routines/chat-block.js';
@@ -93,6 +94,11 @@ function KeptBuild({
           Open dashboard
         </Link>
       )}
+      {savedId && feature === 'customer_agent' && (
+        <Link to="/customer-agents/$id" params={{ id: savedId }}>
+          Open customer agent
+        </Link>
+      )}
       {savedId && feature === 'routine' && (
         <Link to="/routines/$id" params={{ id: savedId }}>
           {canMutate(session, 'admin') && (!proposal || proposal.state === 'proposed')
@@ -152,6 +158,7 @@ export function BuildPreview({
         client.invalidateQueries({ queryKey: dashboardKey(session.workspace.id) }),
         client.invalidateQueries({ queryKey: [session.workspace.id, 'views'] }),
         client.invalidateQueries({ queryKey: routinesKey(session.workspace.id) }),
+        client.invalidateQueries({ queryKey: [session.workspace.id, 'customer-agents'] }),
       ]);
     },
     onError: () => void query.refetch(),
@@ -163,9 +170,9 @@ export function BuildPreview({
       ? query.error.message
       : undefined;
   useDraftPreview(
-    data?.feature ?? 'dashboard',
+    data?.feature === 'customer_agent' ? 'routine' : (data?.feature ?? 'dashboard'),
     chatId ? { chatId, draftKey: `${draftId}:0:0` } : undefined,
-    enabled && data?.status === 'pending',
+    enabled && data?.status === 'pending' && data.feature !== 'customer_agent',
     !!data?.problems?.length || !!data?.warnings?.length,
   );
   const view = data?.view;
@@ -188,7 +195,7 @@ export function BuildPreview({
                 Open
               </Link>
             )}
-            {actions.includes('propose') && <ProposalApprovalNote />}
+            {actions.includes('propose') && data?.feature === 'routine' && <ProposalApprovalNote />}
             {actions.map((action) => (
               <Button
                 key={action}
@@ -253,6 +260,15 @@ export function BuildPreview({
           {data.program && <DashboardView program={data.program} />}
           <BuildProblems warning problems={data.warnings ?? []} />
           {view && openable && <ViewBuildPreview {...view} />}
+          {data.customerAgent && (
+            <>
+              <p className="whitespace-pre-wrap text-sm">{data.customerAgent.instructions}</p>
+              {data.disclosure && <CustomerDisclosurePanel disclosure={data.disclosure} />}
+              {data.status === 'pending' && !data.problems?.length && canMutate(session) && (
+                <CustomerPreview id={draftId} definition={data.customerAgent} />
+              )}
+            </>
+          )}
           {data.routine && (
             <>
               {data.target?.name && data.target.name !== data.title && (

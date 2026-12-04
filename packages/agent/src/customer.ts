@@ -1,0 +1,183 @@
+import { createHash } from 'node:crypto';
+import { createAnthropic } from '@ai-sdk/anthropic';
+import type { CustomerActionResult, CustomerSession } from '@retainer/shared';
+
+type Args = Record<string, unknown>;
+type Call = { id: string; name: string; input: Args };
+type ModelMessage =
+  | { role: 'user' | 'assistant'; text: string }
+  | { calls: Call[]; text: string }
+  | { results: Array<Call & { result: CustomerActionResult }> };
+type Usage = { inputTokens: number; outputTokens: number };
+export type CustomerTextModel = (
+  session: CustomerSession,
+  messages: ModelMessage[],
+  signal: AbortSignal,
+) => Promise<{ text: string; calls: Call[]; usage: Usage }>;
+type Action = (
+  name: string,
+  key: string,
+  input: Args,
+  signal: AbortSignal,
+) => Promise<CustomerActionResult>;
+
+export function anthropicCustomerModel(): CustomerTextModel {
+  const anthropic = createAnthropic();
+  return async (session, messages, abortSignal) => {
+    const model = anthropic(session.model.model);
+    type Prompt = Parameters<typeof model.doGenerate>[0]['prompt'];
+    const prompt: Prompt = [{ role: 'system', content: session.instructions }];
+    for (const message of messages) {
+      if ('calls' in message) {
+        prompt.push({
+          role: 'assistant',
+          content: [
+            ...(message.text ? [{ type: 'text' as const, text: message.text }] : []),
+            ...message.calls.map((call) => ({
+              type: 'tool-call' as const,
+              toolCallId: call.id,
+              toolName: call.name,
+              input: call.input,
+            })),
+          ],
+        });
+      } else if ('results' in message) {
+        prompt.push({
+          role: 'tool',
+          content: message.results.map(({ id, name, result }) => ({
+            type: 'tool-result',
+            toolCallId: id,
+            toolName: name,
+            output: { type: 'text', value: JSON.stringify(result) },
+          })),
+        });
+      } else {
+        prompt.push({ role: message.role, content: [{ type: 'text', text: message.text }] });
+      }
+    }
+    const response = await model.doGenerate({
+      prompt,
+      abortSignal,
+      maxOutputTokens: 1200,
+      tools: session.tools.map((tool) => ({
+        type: 'function',
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.parameters,
+      })),
+    });
+    return {
+      text: response.content
+        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+        .join('\n'),
+      calls: response.content.flatMap((part) =>
+        part.type === 'tool-call'
+          ? [{ id: part.toolCallId, name: part.toolName, input: parseArgs(part.input) }]
+          : [],
+      ),
+      usage: {
+        inputTokens: response.usage.inputTokens.total ?? 0,
+        outputTokens: response.usage.outputTokens.total ?? 0,
+      },
+    };
+  };
+}
+
+function parseArgs(raw: string): Args {
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    throw new Error('Invalid tool arguments');
+  return parsed as Args;
+}
+
+function actionKey(messageId: string, name: string, input: Args) {
+  const canonical = JSON.stringify(input, (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+      : value,
+  );
+  return createHash('sha256')
+    .update(JSON.stringify([messageId, name, canonical]))
+    .digest('hex');
+}
+
+export async function runCustomerReply({
+  session,
+  model,
+  action,
+  messageId,
+  text,
+  attached,
+  receivedAt = Date.now(),
+}: {
+  session: CustomerSession;
+  model: CustomerTextModel;
+  action: Action;
+  messageId: string;
+  text: string;
+  attached?: boolean;
+  receivedAt?: number;
+}) {
+  const actions: Array<{ name: string; result: CustomerActionResult }> = [];
+  const usage: Usage = { inputTokens: 0, outputTokens: 0 };
+  if (Date.now() - receivedAt >= 23 * 60 * 60 * 1000)
+    return { status: 'expired' as const, actions, usage };
+  if (attached)
+    return {
+      status: 'reply_ready' as const,
+      text: 'I can read text here. Please send your question in a message.',
+      actions,
+      usage,
+    };
+  const history: ModelMessage[] =
+    'history' in session.opening
+      ? session.opening.history.map(({ role, text }) => ({
+          role: role === 'customer' ? 'user' : 'assistant',
+          text,
+        }))
+      : [];
+  const deadline = Date.parse(session.limits.deadline);
+  let effectStarted = false;
+  let steps = 0;
+  for (let attempt = 0; attempt < 3 && Date.now() < deadline; attempt++) {
+    const messages: ModelMessage[] = [...history, { role: 'user', text }];
+    try {
+      while (steps < session.limits.steps && Date.now() < deadline) {
+        steps++;
+        const signal = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+        const response = await model(session, messages, signal);
+        usage.inputTokens += response.usage.inputTokens;
+        usage.outputTokens += response.usage.outputTokens;
+        if (!response.calls.length && response.text.trim())
+          return {
+            status: 'reply_ready' as const,
+            text: response.text.trim().slice(0, session.limits.replyLength),
+            actions,
+            usage,
+          };
+        if (!response.calls.length) throw new Error('The model did not reply');
+        messages.push({ calls: response.calls, text: response.text });
+        const results: Array<Call & { result: CustomerActionResult }> = [];
+        for (const call of response.calls) {
+          const tool = session.tools.find(({ name }) => name === call.name);
+          if (tool?.effect === 'write' || tool?.effect === 'send') effectStarted = true;
+          const result =
+            tool && !tool.end
+              ? await action(
+                  call.name,
+                  actionKey(messageId, call.name, call.input),
+                  call.input,
+                  signal,
+                )
+              : { outcome: 'refused' as const };
+          actions.push({ name: call.name, result });
+          results.push({ ...call, result });
+        }
+        messages.push({ results });
+      }
+    } catch {
+      if (effectStarted) return { status: 'uncertain' as const, actions, usage };
+    }
+  }
+  return { status: effectStarted ? ('uncertain' as const) : ('failed' as const), actions, usage };
+}

@@ -1,0 +1,62 @@
+import { expect, test } from './fixtures.js';
+import { signIn } from './helpers.js';
+
+test.use({
+  agentFixture: true,
+  customerAgentFixture: true,
+  permissions: ['microphone'],
+  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+});
+
+test('tries the draft by typing and talking, then proposes and publishes it', async ({
+  page,
+  retainer,
+}) => {
+  const [type] = await retainer.owner<{ universal_id: string }[]>`
+    select universal_id from object_types where name_singular = 'conversation'`;
+  const draft = await retainer.request(
+    '/builds',
+    {
+      feature: 'customer_agent',
+      definition: {
+        name: 'Help desk',
+        language: 'English',
+        instructions: 'Answer customer questions.',
+        event: type?.universal_id,
+        voice: { greeting: 'Hello, welcome to the help desk.' },
+      },
+    },
+    retainer.keys.user,
+  );
+  expect(draft.ok).toBe(true);
+  await signIn(page, retainer.url, retainer.keys.user);
+  await page.goto(`${retainer.url}${draft.previewPath}`);
+  await page.getByRole('button', { name: 'Chat with it' }).click();
+  await page.getByRole('textbox', { name: 'Message' }).fill('When are you open?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('We are open on weekdays.', { exact: false })).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Message' }).fill('And tomorrow?');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('We are open on weekdays.', { exact: false })).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Talk to it' }).click();
+  await page.getByRole('button', { name: 'Start test call' }).click();
+  await expect(page.getByText('Call connected')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Chat with it' })).toBeDisabled();
+  await page.getByRole('button', { name: 'End test call' }).click();
+  await expect(page.getByRole('button', { name: 'Chat with it' })).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Propose', exact: true }).click();
+  await page.getByRole('link', { name: 'Open customer agent' }).click();
+  await expect(page.getByText('What a caller or sender can access')).toBeVisible();
+  await expect(
+    page.getByText(/dates and summaries of recent conversations with this agent/i),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Publish proposal' }).click();
+  await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
+  const [previews] = await retainer.owner<{ logged: number }[]>`
+    select count(*) filter (where event_id is not null)::int as logged from customer_conversations
+    where preview_by is not null`;
+  expect(previews?.logged).toBe(0);
+});

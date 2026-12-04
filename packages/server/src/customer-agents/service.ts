@@ -1,0 +1,344 @@
+import type { Actor, CustomerAgentDefinition, CustomerModel } from '@retainer/shared';
+import { type Caller, canApproveDestructive } from '../caller.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError, forbidden, notFound } from '../errors.js';
+import type { RuntimeCatalog } from '../extension-runtime/availability.js';
+import { calendarOwnerTool, installedTools, sameContract } from '../extensions/tools.js';
+import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
+import { type CalendarOwner, calendarOwnerConnection } from '../routines/calendar-owner.js';
+import { getSchema } from '../schema/compiled.js';
+import { type CustomerContracts, checkDefinition, requireDefinition } from './definition.js';
+
+export type AgentRow = {
+  id: string;
+  name: string;
+  active_version_id: string | null;
+  pause_reason: string | null;
+};
+export type CustomerAuthority = {
+  tools: CustomerContracts;
+  owners: Record<string, CalendarOwner & { installationId: string }>;
+};
+
+type CustomerOwner = CustomerAuthority['owners'][string];
+
+/** The pinned calendar account owner's live connection, still the same Google account. */
+export function customerOwnerConnection(
+  tx: Tx,
+  workspace: string,
+  owner: CustomerOwner | undefined,
+) {
+  return owner
+    ? calendarOwnerConnection(tx, workspace, owner.installationId, owner.id, owner.sourceAccountId)
+    : Promise.resolve(undefined);
+}
+
+export type VersionRow = {
+  id: string;
+  definition: CustomerAgentDefinition;
+  contracts: CustomerAuthority;
+  published_by: Actor;
+};
+type ProposalRow = {
+  id: string;
+  proposed_by: Actor;
+  definition: CustomerAgentDefinition;
+  base_version_id: string | null;
+  published_version_id: string | null;
+};
+export type CustomerAgentOptions = {
+  catalog: RuntimeCatalog;
+  accounts: boolean;
+  voice?: { secret: string; origin: string; model: CustomerModel; voices?: readonly string[] };
+  text?: { secret: string; origin?: string; model: CustomerModel };
+  limits?: {
+    callMinutes?: number;
+    simultaneousCalls?: number;
+    replies?: number;
+    writes?: number;
+    creates?: number;
+  };
+  speechAvailable?: boolean;
+};
+
+export function requireCustomerWrite(caller: Caller) {
+  if (
+    caller.run ||
+    caller.installation ||
+    caller.routine ||
+    caller.agent?.task ||
+    !caller.scopes.some((scope) => scope === 'write' || scope === 'admin')
+  )
+    throw forbidden('Customer agents require workspace write access');
+}
+
+function requireAdmin(caller: Caller) {
+  if (!canApproveDestructive(caller.actor, caller.scopes) || caller.agent)
+    throw forbidden('A workspace admin must publish or pause a customer agent');
+}
+
+export async function loadAgent(tx: Tx, id: string, lock = false) {
+  const [agent] = await tx<AgentRow[]>`select id,name,active_version_id,pause_reason
+    from customer_agents where id = ${id} ${lock ? tx`for no key update` : tx``}`;
+  if (!agent) throw notFound('customer agent', { id });
+  return agent;
+}
+
+export async function loadCustomerVersion(tx: Tx, id: string) {
+  const [version] = await tx<VersionRow[]>`select id, definition, contracts, published_by
+    from customer_agent_versions where id = ${id}`;
+  if (!version) throw notFound('customer agent version', { id });
+  return version;
+}
+
+export class CustomerAgents {
+  constructor(
+    readonly sql: Sql,
+    readonly options: CustomerAgentOptions,
+  ) {}
+
+  capabilities(caller: Caller) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const schema = await getSchema(tx, caller.workspaceId);
+      return {
+        objects: [...schema.objectsByName.values()]
+          .filter((object) => object.state.class === 'entity' || object.isEvent)
+          .map((object) => ({
+            name: object.name,
+            id: object.state.universalId,
+            class: object.state.class,
+            fields: object.activeFields.map((field) => ({
+              id: field.universalId,
+              name: field.name,
+              type: field.type,
+            })),
+          })),
+        tools: await installedTools(tx, this.options.catalog),
+        accountOwner: caller.person?.id ?? null,
+      };
+    });
+  }
+
+  check(caller: Caller, definition: CustomerAgentDefinition) {
+    return inWorkspace(this.sql, caller.workspaceId, (tx) =>
+      this.checkInTransaction(tx, caller.workspaceId, definition),
+    );
+  }
+
+  async checkInTransaction(tx: Tx, workspaceId: string, definition: CustomerAgentDefinition) {
+    return checkDefinition(tx, await getSchema(tx, workspaceId), definition, this.options.catalog);
+  }
+
+  async target(tx: Tx, id: string) {
+    const agent = await loadAgent(tx, id);
+    return { name: agent.name, revision: agent.active_version_id };
+  }
+
+  async propose(
+    tx: Tx,
+    caller: Caller,
+    definition: CustomerAgentDefinition,
+    target?: { id: string; expectedVersionId: string | null },
+  ) {
+    requireCustomerWrite(caller);
+    requireDefinition(await this.checkInTransaction(tx, caller.workspaceId, definition));
+    const agent = target ? await loadAgent(tx, target.id, true) : undefined;
+    if (target && agent?.active_version_id !== target.expectedVersionId)
+      throw new AppError(409, 'build_target_changed', 'Read the latest version before proposing');
+    // The consenting account owner can propose independently of the publishing admin.
+    if (definition.actions.some((action) => 'accountOwner' in action && action.accountOwner)) {
+      const version = agent?.active_version_id
+        ? await loadCustomerVersion(tx, agent.active_version_id)
+        : null;
+      await this.authority(tx, caller.workspaceId, definition, caller, version);
+    }
+    const [created] = agent
+      ? [agent]
+      : await tx<{ id: string }[]>`
+      insert into customer_agents(workspace_id, name) values (${caller.workspaceId}, ${definition.name}) returning id`;
+    if (!created) throw new Error('Customer agent insertion returned no id');
+    const [proposal] = await tx<{ id: string }[]>`insert into customer_agent_proposals
+      (workspace_id,agent_id,base_version_id,definition,proposed_by) values
+      (${caller.workspaceId},${created.id},${agent?.active_version_id ?? null},
+       ${tx.json(jsonValue(definition))},${tx.json(caller.actor)}) returning id`;
+    if (!proposal) throw new Error('Customer agent proposal insertion returned no id');
+    return { id: created.id, updatedAt: proposal.id };
+  }
+
+  list(caller: Caller) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => ({
+      agents: await tx<AgentRow[]>`select id,name,active_version_id,pause_reason
+        from customer_agents order by name, id`,
+      availability: { voice: !!this.options.voice, text: !!this.options.text },
+    }));
+  }
+
+  read(caller: Caller, id: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const agent = await loadAgent(tx, id);
+      const versions = await tx<VersionRow[]>`select id,definition,contracts,published_by,created_at
+        from customer_agent_versions where agent_id = ${id} order by created_at desc,id desc`;
+      const proposals = await tx<
+        ProposalRow[]
+      >`select id,definition,proposed_by,base_version_id,published_version_id
+        from customer_agent_proposals where agent_id = ${id} and published_version_id is null
+        order by created_at desc,id desc`;
+      return {
+        agent,
+        versions,
+        proposals: await Promise.all(
+          proposals.map(async (proposal) => ({
+            ...proposal,
+            check: await this.checkInTransaction(tx, caller.workspaceId, proposal.definition),
+          })),
+        ),
+      };
+    });
+  }
+
+  private decision<T>(caller: Caller, run: (tx: Tx) => Promise<T>) {
+    requireAdmin(caller);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, caller.workspaceId);
+      if (this.options.accounts) await lockPerson(tx, caller);
+      const result = await run(tx);
+      if (this.options.accounts) await recheckBrowserWrite(tx, caller);
+      const session = caller.person?.check;
+      if (session?.kind === 'session') {
+        const [member] = await tx<{ role: string | null }[]>`select role from
+          retainer_session_access(${session.token}, ${caller.workspaceId})`;
+        if (member?.role !== 'admin')
+          throw forbidden('A workspace admin must confirm this decision');
+      } else if (caller.apiKey) {
+        const [key] = await tx<{ workspace_id: string; actor: Actor; scopes: Caller['scopes'] }[]>`
+          select workspace_id,actor,scopes from retainer_lookup_api_key(${caller.apiKey.hash})`;
+        if (
+          key?.workspace_id !== caller.workspaceId ||
+          !canApproveDestructive(key.actor, key.scopes)
+        )
+          throw forbidden('This key no longer has admin access');
+      }
+      return result;
+    });
+  }
+
+  publish(caller: Caller, id: string, proposalId: string) {
+    return this.decision(caller, async (tx) => {
+      const agent = await loadAgent(tx, id, true);
+      const [proposal] = await tx<ProposalRow[]>`
+        select id, definition, proposed_by, base_version_id, published_version_id
+        from customer_agent_proposals where id = ${proposalId} and agent_id = ${id}`;
+      if (!proposal) throw notFound('customer agent proposal');
+      if (proposal.published_version_id) return { versionId: proposal.published_version_id };
+      if (proposal.base_version_id !== agent.active_version_id)
+        throw new AppError(409, 'build_target_changed', 'Propose again against the active version');
+      const previous = agent.active_version_id
+        ? await loadCustomerVersion(tx, agent.active_version_id)
+        : null;
+      const contracts = await this.authority(
+        tx,
+        caller.workspaceId,
+        proposal.definition,
+        { actor: proposal.proposed_by },
+        previous,
+      );
+      const [version] = await tx<{ id: string }[]>`
+        insert into customer_agent_versions(workspace_id,agent_id,definition,contracts,published_by)
+        values (${caller.workspaceId},${id},${tx.json(jsonValue(proposal.definition))},
+         ${tx.json(jsonValue(contracts))},${tx.json(caller.actor)}) returning id`;
+      if (!version) throw new Error('Customer agent version insertion returned no id');
+      await tx`update customer_agents set active_version_id = ${version.id},
+        name = ${proposal.definition.name}, pause_reason = null, updated_at = now() where id = ${id}`;
+      await tx`update customer_agent_proposals set published_version_id = ${version.id} where id = ${proposalId}`;
+      return { versionId: version.id };
+    });
+  }
+
+  pause(caller: Caller, id: string, paused: boolean) {
+    return this.decision(caller, async (tx) => {
+      const agent = await loadAgent(tx, id, true);
+      if (!paused && agent.pause_reason && agent.pause_reason !== 'admin')
+        throw new AppError(409, 'republish_required', 'Publish a new version to resume this agent');
+      await tx`update customer_agents set pause_reason = ${paused ? (agent.pause_reason ?? 'admin') : null},
+        updated_at = now() where id = ${id}`;
+      return { paused };
+    });
+  }
+
+  private async authority(
+    tx: Tx,
+    workspaceId: string,
+    definition: CustomerAgentDefinition,
+    consent: Pick<Caller, 'actor'>,
+    previous: VersionRow | null,
+  ): Promise<CustomerAuthority> {
+    const checked = requireDefinition(await this.checkInTransaction(tx, workspaceId, definition));
+    const owners: CustomerAuthority['owners'] = Object.create(null);
+    const memberActions = definition.actions.filter(
+      (action) => 'accountOwner' in action && action.accountOwner,
+    );
+    const tools = memberActions.length ? await installedTools(tx, this.options.catalog) : [];
+    for (const action of memberActions) {
+      if (!('accountOwner' in action) || !action.accountOwner) continue;
+      const member = action.accountOwner;
+      const tool = tools.find(
+        (tool) => calendarOwnerTool(tool) && (action.kind !== 'tool' || tool.name === action.tool),
+      );
+      if (!tool)
+        throw new AppError(
+          422,
+          'account_owner_unavailable',
+          'Connect Google Calendar for this action',
+        );
+      const prior = previous?.contracts.owners[action.name];
+      const priorAction = previous?.definition.actions.find((entry) => entry.name === action.name);
+      const existingConsent =
+        prior?.id === member &&
+        prior.installationId === tool.installationId &&
+        priorAction?.kind === action.kind &&
+        (action.kind !== 'tool' ||
+          (priorAction.kind === 'tool' &&
+            priorAction.tool === action.tool &&
+            sameContract(previous?.contracts.tools[action.name], checked.contracts[action.name])));
+      const renewedConsent = consent.actor.type === 'user' && consent.actor.id === member;
+      if (!existingConsent && !renewedConsent)
+        throw forbidden('The calendar account owner must propose using their own calendar');
+      const connection = await calendarOwnerConnection(
+        tx,
+        workspaceId,
+        tool.installationId,
+        member,
+        existingConsent && !renewedConsent ? prior.sourceAccountId : undefined,
+      );
+      if (!connection)
+        throw new AppError(
+          422,
+          'account_owner_unavailable',
+          'The calendar account owner must reconnect',
+        );
+      owners[action.name] = {
+        id: member,
+        name: connection.owner.name ?? member,
+        sourceAccountId: connection.source_account_id,
+        installationId: tool.installationId,
+      };
+    }
+    return { tools: checked.contracts, owners };
+  }
+
+  async invalidVersion(tx: Tx, workspace: string, version: VersionRow) {
+    for (const owner of Object.values(version.contracts.owners)) {
+      if (!(await customerOwnerConnection(tx, workspace, owner)))
+        return 'account_owner_unavailable';
+    }
+    const checked = await this.checkInTransaction(tx, workspace, version.definition);
+    if (
+      Object.entries(version.contracts.tools).some(
+        ([name, pinned]) => !sameContract(pinned, checked.contracts[name]),
+      )
+    )
+      return 'tool_changed';
+    return checked.problems.length ? 'schema_changed' : null;
+  }
+}

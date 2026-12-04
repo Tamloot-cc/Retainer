@@ -1068,6 +1068,10 @@ The builder reports these as `partial` or `not_possible`, with the reason:
 | "Summarise the transcript…" on a self-hosted server with no model key | The server's operator setting a model key                                       | `model_unavailable` |
 | "Set the status to Booked even if someone set it by hand."            | A routine rank equal to a person's, left for later                              | `needs_person_rank` |
 
+Customer conversations use ordinary events. A routine can react to the
+configured event type once a customer conversation logs it. The Lines
+delivery adds missed-call events from telephony and public web ingress.
+
 ### 9.3 Not possible, by design
 
 | Description                                                     | Why not                                                                                      |

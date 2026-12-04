@@ -39,6 +39,14 @@ export function chatStarter(
         placeholder: `Describe a view of ${plural}…`,
       };
     }
+    case 'customer_agent':
+      return {
+        about:
+          'Describe what the agent should do for your customers. Try the draft in a test call or by typing, then propose it for an admin to publish.',
+        prompt:
+          'Help me design an agent that answers customer questions and takes a callback message.',
+        placeholder: 'Describe a customer agent…',
+      };
     case 'routine':
       return {
         about:

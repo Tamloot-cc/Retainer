@@ -562,12 +562,19 @@ The `agent` function and container hold one database credential, the
 beyond Postgres, Retainer's API and Anthropic, because web search runs at
 Anthropic.
 
+A customer text reply also runs in the agent function or container, with
+the same Anthropic model and runtime credential. The browser preview sends
+one job through the internal customer runtime endpoint. The driver gets
+its session and tools from the API and keeps its turn in memory for the
+duration of that job. Retainer owns the conversation and outcomes.
+
 ### 4.3 Code layout
 
 - **`packages/agent`** (MIT, like `packages/runner`): the harness. The
   Mastra agent, the base system prompt, Retainer's tools built on
   `@retainer/sdk`, the Mastra store (`@mastra/pg`), the chat handler and
-  the task driver. It imports no server code: the host passes it the
+  the task driver and the customer text driver. The customer driver does not
+  use the Mastra store or the workspace chat toolset. It imports no server code: the host passes it the
   `mastra` role's connection (D8).
 - **The `agent` entry** (`packages/server/src/lambda/agent.ts` hosted,
   `RETAINER_ROLE=agent` self-hosted) serves the chat stream and task jobs

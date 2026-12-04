@@ -25,3 +25,5 @@ docker build -f docker/Dockerfile.extension-runner --build-arg RELEASE_DIGEST="$
 pnpm test:routines:compose
 pnpm test:files:compose
 pnpm test:agent:compose
+docker build -f docker/Dockerfile.voice -t retainer:voice-review .
+node scripts/test-customer-agents-compose.mjs

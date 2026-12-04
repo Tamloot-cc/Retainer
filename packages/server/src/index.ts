@@ -5,6 +5,7 @@ import {
   accountsMode,
   accountsOrigin,
   agentApiConfig,
+  customerApiConfig,
   loadConfig,
   ownerDatabaseUrl,
   rateLimitPerMinute,
@@ -147,6 +148,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             : {}),
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
+          customerAgents: customerApiConfig(config),
           routines: {
             available: extensions.routinesAvailable,
             modelAvailable: !!(config.RETAINER_MODEL_API_KEY || config.RETAINER_MODEL_ORIGIN),

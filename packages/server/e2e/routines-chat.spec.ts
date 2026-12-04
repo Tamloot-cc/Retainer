@@ -423,6 +423,10 @@ test.describe('routines built in chat', () => {
     page,
     retainer,
   }) => {
+    retainer.anthropic?.enqueue({
+      blocks: [{ type: 'text', text: 'A weekly review could save time.' }],
+      stopReason: 'end_turn',
+    });
     await signIn(page, retainer.url, retainer.keys.user);
     await openWorkspacePage(page, 'Routines');
     await expect(page.getByRole('textbox', { name: 'Describe the routine' })).toHaveCount(0);
@@ -439,6 +443,14 @@ test.describe('routines built in chat', () => {
     await expect(
       page.getByText('Suggest a few routines that would save time in this workspace.'),
     ).toBeVisible();
+    await expect(page.getByText('A weekly review could save time.')).toBeVisible();
+    const id = new URL(page.url()).pathname.split('/').at(-1);
+    await expect
+      .poll(
+        async () =>
+          (await retainer.request(`/agent/chats/${id}`, undefined, retainer.keys.user)).running,
+      )
+      .toBe(false);
   });
 });
 

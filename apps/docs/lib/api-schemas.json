@@ -4286,6 +4286,84 @@
           },
           "required": ["sourceItemId", "revisionId", "current", "previousEventId"]
         },
+        "conversation": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "agent": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "version": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "line": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "channel": {
+              "type": "string",
+              "enum": ["voice", "text"]
+            },
+            "direction": {
+              "type": "string",
+              "enum": ["inbound", "outbound"]
+            },
+            "durationMs": {
+              "type": "number"
+            },
+            "messages": {
+              "type": "number"
+            },
+            "outcome": {
+              "type": "string",
+              "enum": ["answered", "abandoned", "missed", "failed"]
+            },
+            "actions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": ["done", "refused", "pending_review", "unknown"]
+                  }
+                },
+                "required": ["name", "outcome"]
+              }
+            }
+          },
+          "required": [
+            "id",
+            "agent",
+            "version",
+            "line",
+            "channel",
+            "direction",
+            "durationMs",
+            "messages",
+            "outcome",
+            "actions"
+          ]
+        },
         "recording": {
           "description": "Present when the event is a recorded meeting.",
           "type": "object",
@@ -10072,7 +10150,7 @@
         },
         "source": {
           "type": "string",
-          "enum": ["web", "upload", "desktop", "extension", "ios"]
+          "enum": ["web", "upload", "desktop", "extension", "ios", "call"]
         },
         "intake": {
           "type": "string",
@@ -10385,7 +10463,7 @@
               },
               "source": {
                 "type": "string",
-                "enum": ["web", "upload", "desktop", "extension", "ios"]
+                "enum": ["web", "upload", "desktop", "extension", "ios", "call"]
               },
               "startedAt": {
                 "type": "string",

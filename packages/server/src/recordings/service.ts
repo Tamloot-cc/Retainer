@@ -328,47 +328,58 @@ export class Recordings {
       caller,
       async (tx) => {
         const row = await this.managed(tx, caller, id, 'owner');
-        if (row.status !== 'open' || row.intake !== 'parts') throw notOpen(row.status);
-        const [existing] = await tx<
-          PartRow[]
-        >`select index,bytes,sha256,object_key from recording_parts
-          where recording_id=${id} and index=${part.index}`;
-        if (existing) {
-          if (existing.sha256 !== part.sha256 || existing.bytes !== part.bytes)
-            throw new AppError(
-              409,
-              'part_conflict',
-              `part ${part.index} was already issued for different bytes`,
-              { index: part.index },
-            );
-          return { row, key: existing.object_key };
-        }
-        const [sum] = await tx<{ bytes: string; count: number }[]>`
-          select coalesce(sum(bytes),0)::text as bytes,count(*)::int as count
-          from recording_parts where recording_id=${id}`;
-        if (
-          Number(sum?.bytes ?? 0) + part.bytes > this.options.maxBytes ||
-          (sum?.count ?? 0) >= RECORDING_LIMITS.parts
-        )
-          throw new AppError(
-            413,
-            'recording_too_large',
-            'the recording has reached its limit; seal what was sent',
-            { maxBytes: this.options.maxBytes },
-          );
-        await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${caller.workspaceId}))`;
-        if ((await this.usage(tx)) + part.bytes > this.options.quotaBytes)
-          throw this.quotaExceeded();
-        const key = randomBytes(32).toString('hex');
-        await tx`insert into recording_parts(workspace_id,recording_id,index,bytes,sha256,storage_id,object_key)
-          values(${caller.workspaceId},${id},${part.index},${part.bytes},${part.sha256},${row.storage_id},${key})`;
-        await tx`update recordings set activity_at=clock_timestamp(),
-            due_at=clock_timestamp()+${SILENT_HOURS}*interval '1 hour',updated_at=clock_timestamp()
-          where id=${id}`;
-        return { row, key };
+        return this.recordPart(tx, row, part);
       },
       { asPerson: false },
     );
+    return this.signPart(row, key, part, storage);
+  }
+
+  private async recordPart(tx: Tx, row: RecordingRow, part: RecordingPartInput) {
+    const { id } = row;
+    if (row.status !== 'open' || row.intake !== 'parts') throw notOpen(row.status);
+    const [existing] = await tx<PartRow[]>`select index,bytes,sha256,object_key from recording_parts
+          where recording_id=${id} and index=${part.index}`;
+    if (existing) {
+      if (existing.sha256 !== part.sha256 || existing.bytes !== part.bytes)
+        throw new AppError(
+          409,
+          'part_conflict',
+          `part ${part.index} was already issued for different bytes`,
+          { index: part.index },
+        );
+      return { row, key: existing.object_key };
+    }
+    const [sum] = await tx<{ bytes: string; count: number }[]>`
+          select coalesce(sum(bytes),0)::text as bytes,count(*)::int as count
+          from recording_parts where recording_id=${id}`;
+    if (
+      Number(sum?.bytes ?? 0) + part.bytes > this.options.maxBytes ||
+      (sum?.count ?? 0) >= RECORDING_LIMITS.parts
+    )
+      throw new AppError(
+        413,
+        'recording_too_large',
+        'the recording has reached its limit; seal what was sent',
+        { maxBytes: this.options.maxBytes },
+      );
+    await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${row.workspace_id}))`;
+    if ((await this.usage(tx)) + part.bytes > this.options.quotaBytes) throw this.quotaExceeded();
+    const key = randomBytes(32).toString('hex');
+    await tx`insert into recording_parts(workspace_id,recording_id,index,bytes,sha256,storage_id,object_key)
+          values(${row.workspace_id},${id},${part.index},${part.bytes},${part.sha256},${row.storage_id},${key})`;
+    await tx`update recordings set activity_at=clock_timestamp(),
+            due_at=clock_timestamp()+${SILENT_HOURS}*interval '1 hour',updated_at=clock_timestamp()
+          where id=${id}`;
+    return { row, key };
+  }
+
+  private async signPart(
+    row: RecordingRow,
+    key: string,
+    part: RecordingPartInput,
+    storage = this.adapter(),
+  ) {
     if (row.storage_id !== storage.id) throw unavailable();
     const transfer = await storage.uploadLong(
       key,
@@ -376,6 +387,38 @@ export class Recordings {
       ADDRESS_SECONDS,
     );
     return { index: part.index, ...transfer };
+  }
+
+  async callPart(
+    tx: Tx,
+    call: { id: string; workspace: string; actor: Caller['actor']; startedAt: Date },
+    part: RecordingPartInput,
+  ) {
+    const storage = this.adapter();
+    // The conversation route holds its row lock before entering Recording.
+    // One conversation creates at most one call recording.
+    const [row] = await tx<
+      RecordingRow[]
+    >`select * from recordings where id=${call.id} and source='call' for update`;
+    let recording = row;
+    if (!recording) {
+      [recording] = await tx<RecordingRow[]>`insert into recordings (
+        id,workspace_id,owner,actor,client_recording_id,source,media_type,storage_id,started_at,due_at
+      ) values (${call.id},${call.workspace},${`agent:${call.actor.id}`},${tx.json(call.actor)},
+        ${call.id},'call','audio/wav',${storage.id},${call.startedAt},now()+interval '24 hours') returning *`;
+    }
+    if (!recording) throw new Error('Call recording insertion returned no row');
+    const { key } = await this.recordPart(tx, recording, part);
+    return this.signPart(recording, key, part, storage);
+  }
+
+  async sealCall(tx: Tx, id: string, input: SealRecordingInput) {
+    const [row] = await tx<
+      RecordingRow[]
+    >`select * from recordings where id=${id} and source='call' for update`;
+    if (!row) throw notFound('call recording');
+    await this.sealRow(tx, row, sealRecordingSchema.parse(input));
+    return { id };
   }
 
   /**
@@ -386,58 +429,66 @@ export class Recordings {
    */
   async seal(caller: Caller, id: string, raw: SealRecordingInput): Promise<RecordingView> {
     const input = sealRecordingSchema.parse(raw);
-    const hash = requestHash({
-      parts: input.parts.map(({ index, bytes, sha256 }) => ({ index, bytes, sha256 })),
-      durationMs: input.durationMs,
-    });
     return withWrite(
       this.sql,
       caller,
       async (tx) => {
         const row = await this.managed(tx, caller, id, 'owner');
-        if (row.status !== 'open') {
-          if (row.seal_hash === hash) return this.view(tx, row, caller);
-          throw new AppError(409, 'already_sealed', 'the recording was already sealed', {
-            status: row.status,
-          });
-        }
-        if (row.intake !== 'parts') throw notOpen(row.status);
-        const issued = new Map((await this.parts(tx, id)).map((p) => [p.index, p]));
-        const errors: { index: number; message: string }[] = [];
-        input.parts.forEach((part, position) => {
-          const stored = issued.get(part.index);
-          if (part.index !== position)
-            errors.push({ index: part.index, message: 'parts are listed in order from index 0' });
-          else if (!stored) errors.push({ index: part.index, message: 'no address was issued' });
-          else if (stored.bytes !== part.bytes || stored.sha256 !== part.sha256)
-            errors.push({ index: part.index, message: 'size or hash differs from the one issued' });
-        });
-        if (errors.length)
-          throw new AppError(422, 'invalid_parts', 'the list of parts does not match', {
-            errors: errors.slice(0, 50),
-          });
-        await this.checkLinks(tx, input);
-        const details: Record<string, unknown> = {};
-        if (input.title !== undefined) details.title = input.title;
-        if (input.participants !== undefined) details.participants = tx.json(input.participants);
-        if (input.attendeeNames !== undefined)
-          details.attendee_names = tx.json(input.attendeeNames);
-        if (input.about !== undefined) details.about = tx.json(input.about);
-        if (input.calendarEntry !== undefined) details.calendar_entry = input.calendarEntry;
-        if (Object.keys(details).length)
-          await tx`update recordings set ${tx(details as Record<string, never>, Object.keys(details) as never[])} where id=${id}`;
-        const moved = await move(tx, id, 'open', 'sealed', {
-          part_count: input.parts.length,
-          seal_hash: hash,
-          sealed_at: NOW,
-          duration_ms: input.durationMs,
-          due_at: NOW,
-        });
-        if (!moved) throw new Error('sealing a locked open recording failed');
-        return this.view(tx, moved, caller);
+        return this.view(tx, await this.sealRow(tx, row, input), caller);
       },
       { asPerson: false },
     );
+  }
+
+  private async sealRow(
+    tx: Tx,
+    row: RecordingRow,
+    input: ReturnType<typeof sealRecordingSchema.parse>,
+  ) {
+    const { id } = row;
+    const hash = requestHash({
+      parts: input.parts.map(({ index, bytes, sha256 }) => ({ index, bytes, sha256 })),
+      durationMs: input.durationMs,
+    });
+    if (row.status !== 'open') {
+      if (row.seal_hash === hash) return row;
+      throw new AppError(409, 'already_sealed', 'the recording was already sealed', {
+        status: row.status,
+      });
+    }
+    if (row.intake !== 'parts') throw notOpen(row.status);
+    const issued = new Map((await this.parts(tx, id)).map((p) => [p.index, p]));
+    const errors: { index: number; message: string }[] = [];
+    input.parts.forEach((part, position) => {
+      const stored = issued.get(part.index);
+      if (part.index !== position)
+        errors.push({ index: part.index, message: 'parts are listed in order from index 0' });
+      else if (!stored) errors.push({ index: part.index, message: 'no address was issued' });
+      else if (stored.bytes !== part.bytes || stored.sha256 !== part.sha256)
+        errors.push({ index: part.index, message: 'size or hash differs from the one issued' });
+    });
+    if (errors.length)
+      throw new AppError(422, 'invalid_parts', 'the list of parts does not match', {
+        errors: errors.slice(0, 50),
+      });
+    await this.checkLinks(tx, input);
+    const details: Record<string, unknown> = {};
+    if (input.title !== undefined) details.title = input.title;
+    if (input.participants !== undefined) details.participants = tx.json(input.participants);
+    if (input.attendeeNames !== undefined) details.attendee_names = tx.json(input.attendeeNames);
+    if (input.about !== undefined) details.about = tx.json(input.about);
+    if (input.calendarEntry !== undefined) details.calendar_entry = input.calendarEntry;
+    if (Object.keys(details).length)
+      await tx`update recordings set ${tx(details as Record<string, never>, Object.keys(details) as never[])} where id=${id}`;
+    const moved = await move(tx, id, 'open', 'sealed', {
+      part_count: input.parts.length,
+      seal_hash: hash,
+      sealed_at: NOW,
+      duration_ms: input.durationMs,
+      due_at: NOW,
+    });
+    if (!moved) throw new Error('sealing a locked open recording failed');
+    return moved;
   }
 
   /** Finish now (§5.3): seals a live recording with what arrived. Never an uploaded file. */
@@ -490,6 +541,14 @@ export class Recordings {
       caller,
       async (tx) => {
         const row = await this.managed(tx, caller, id, 'admin');
+        if (row.source === 'call' && row.status === 'done' && row.transcript === 'failed') {
+          if (!row.audio_key) throw new AppError(409, 'audio_erased', 'the audio is gone');
+          await forgetTranscriptsOf(tx, id);
+          const [pending] = await tx<RecordingRow[]>`update recordings set transcript='pending',
+            attempt_id=null, due_at=now(), lease_until=null, updated_at=now() where id=${id} returning *`;
+          if (!pending) throw new Error('retrying a call transcription returned no recording');
+          return this.view(tx, pending, caller);
+        }
         if (row.status !== 'failed' || !row.error)
           throw new AppError(409, 'not_failed', 'only a failed recording can be tried again', {
             status: row.status,

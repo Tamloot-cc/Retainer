@@ -1,0 +1,29 @@
+# Add to compose.yml alongside compose.agent.yml when offering both previews.
+# The public HTTPS origin must proxy WebSockets to the voice service.
+services:
+  retainer:
+    environment:
+      RETAINER_VOICE_RUNTIME_SECRET: ${RETAINER_VOICE_RUNTIME_SECRET:?set RETAINER_VOICE_RUNTIME_SECRET}
+      RETAINER_VOICE_PUBLIC_ORIGIN: ${RETAINER_VOICE_PUBLIC_ORIGIN:?set RETAINER_VOICE_PUBLIC_ORIGIN}
+      RETAINER_VOICE_MODEL: ${RETAINER_VOICE_MODEL:?set RETAINER_VOICE_MODEL}
+    networks:
+      default: {}
+      voice-api: {}
+
+  voice:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.voice
+    environment:
+      RETAINER_API_ORIGIN: http://retainer:8787
+      RETAINER_VOICE_RUNTIME_SECRET: ${RETAINER_VOICE_RUNTIME_SECRET:?set RETAINER_VOICE_RUNTIME_SECRET}
+      RETAINER_VOICE_ALLOWED_ORIGINS: ${RETAINER_VOICE_ALLOWED_ORIGINS:?set RETAINER_VOICE_ALLOWED_ORIGINS}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?set OPENAI_API_KEY}
+    ports:
+      - "${RETAINER_VOICE_PORT:-8789}:8789"
+    stop_grace_period: 11m
+    networks:
+      voice-api: {}
+
+networks:
+  voice-api: {}

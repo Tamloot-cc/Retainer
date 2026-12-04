@@ -554,6 +554,22 @@ const routeTree = rootRoute.addChildren([
       'ExtensionBindingsPage',
     ),
   }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/customer-agents',
+    component: lazyRouteComponent(
+      () => import('./routes/customer-agents/page.js'),
+      'CustomerAgentsPage',
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/customer-agents/$id',
+    component: lazyRouteComponent(
+      () => import('./routes/customer-agents/page.js'),
+      'CustomerAgentPage',
+    ),
+  }),
   routinesRoute.addChildren([
     createRoute({
       getParentRoute: () => routinesRoute,

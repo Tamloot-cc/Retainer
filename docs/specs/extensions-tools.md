@@ -147,6 +147,13 @@ that run keep their extension's credentials and network access
 (`extensions.md` §9.1), so the test-run policy depends on the declaration
 accurately describing the code.
 
+Customer conversations are another caller. A published version binds the
+tool, its inputs, output fields and account owner when applicable. The API
+queues the call with the conversation's action key. Voice gives the caller
+an unknown outcome if the wait exceeds 20 seconds. The effect can still
+finish, and the event includes the job's outcome. A preview returns the
+validated example result for the tool.
+
 ## 5. What the routine builder needs from extensions
 
 - **A tool list with status.** `get_routine_capabilities` reports each tool,

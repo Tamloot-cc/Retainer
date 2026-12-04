@@ -3,8 +3,9 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import type { FileStorage, JoinPart } from '../file-storage/contract.js';
 import { log as serverLog } from '../log.js';
+import { logCallRecording } from '../recordings/customer-call.js';
 import { eraseAudioOf, erasePartsOf, queueObjectErasure } from '../recordings/erasure.js';
-import { logRecording } from '../recordings/log.js';
+import { logRecording, transcriptBody } from '../recordings/log.js';
 import { held, move, NOW } from '../recordings/moves.js';
 import { discardRow, SILENT_HOURS, sealByServer } from '../recordings/service.js';
 import type { PartRow, RecordingRow } from '../recordings/types.js';
@@ -118,6 +119,14 @@ export class RecordingMaintenance {
           if (!row) break;
           try {
             await this.step(workspace, row, pass);
+            if (row.source === 'call')
+              await logCallRecording(
+                this.sql,
+                workspace,
+                row.id,
+                transcriptBody,
+                String(row.fence),
+              );
           } catch (error) {
             pass.errors++;
             (this.options.log ?? serverLog).error(
@@ -194,6 +203,7 @@ export class RecordingMaintenance {
       const outcome = await logRecording(this.sql, workspace, row.id, String(row.fence));
       if (outcome === 'logged') pass.logged++;
       else if (outcome !== 'moved') pass.failed++;
+      else if (row.source === 'call') await this.release(workspace, row, 5);
       return;
     }
     if (row.status === 'done' && row.transcript === 'pending') {

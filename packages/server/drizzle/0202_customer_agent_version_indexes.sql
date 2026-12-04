@@ -1,0 +1,2 @@
+CREATE INDEX "customer_agents_version_idx" ON "customer_agents" USING btree ("workspace_id","id","active_version_id");--> statement-breakpoint
+CREATE INDEX "customer_conversations_version_idx" ON "customer_conversations" USING btree ("workspace_id","agent_id","version_id");

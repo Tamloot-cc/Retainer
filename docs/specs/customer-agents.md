@@ -1,6 +1,6 @@
 # Customer agents: spec
 
-Status: **proposed**, 2026-12-03. Not accepted and not built. It replaces
+Status: **browser delivery**, 2026-12-03. Lines are a separate delivery. It replaces
 the voice agents spec of the same day. The agent is now one definition that
 answers on several channels: voice first, then WhatsApp messages.
 
@@ -248,7 +248,9 @@ The rules are the routine's ([routines.md](routines.md) §5.3):
   that was active when it started.
 - **The publish screen says what a stranger gets.** "Anyone who calls or
   writes from a number on one of these records can hear: …, and can
-  change: …". The lists come from the brief and the actions.
+  change: …". The lists include the brief's recent event dates and
+  summaries, the same-number conversation history, and the actions' reads,
+  available times, returned outputs and writes.
 - An extension tool's contract is pinned: its extension, its effect and
   whose account it uses. If one changes, the agent pauses until an admin
   publishes again. The same holds when a field or type the version names is
@@ -340,13 +342,14 @@ in writing.
 
 ### 5.2 Statuses
 
-| Status    | Means                                                 | Leaves when                             |
-| --------- | ----------------------------------------------------- | --------------------------------------- |
-| `ringing` | A call: the provider asked, no runtime has claimed it | It is claimed, or 60 seconds pass       |
-| `open`    | A call is live, or messages are being answered        | The call ends, or the messages go quiet |
-| `ended`   | The conversation is over; the event is not logged     | The event is logged (§10)               |
-| `logged`  | The event exists                                      | Never                                   |
-| `missed`  | Nobody answered (§10)                                 | The event is logged                     |
+| Status       | Means                                                  | Leaves when                             |
+| ------------ | ------------------------------------------------------ | --------------------------------------- |
+| `ringing`    | A call: the provider asked, no runtime has claimed it  | It is claimed, or 60 seconds pass       |
+| `open`       | A call is live, or messages are being answered         | The call ends, or the messages go quiet |
+| `ended`      | The conversation is over; the event is not logged      | The event is logged (§10)              |
+| `logged`     | The event exists                                       | Never                                   |
+| `log_failed` | The published version's event type was removed         | Never                                   |
+| `missed`     | Nobody answered (§10)                                 | The event is logged                     |
 
 Each move is one guarded update in a transaction, as a recording's is.
 
@@ -1054,3 +1057,55 @@ The implementation and hosted launch review should also cover:
   tokens, [Routines](routines.md) for versions, approval and authority,
   [Recording](recording.md) for the audio and the event, and
   [the WhatsApp agent channel](whatsapp-agent-channel.md) for the inbox.
+
+## As built
+
+- The build identifier is `customer_agent`. Definitions use universal
+  schema IDs from `get_customer_agent_capabilities`. The shared build card
+  previews the checked definition. A `retainer-customer-agent` fence can
+  prepare that same preview. A kept draft gets a proposal row and
+  publication inserts the immutable version. The database includes line,
+  number and inbox tables for the next delivery.
+- The voice runtime uses one operator-configured OpenAI Realtime model and
+  24 kHz mono PCM between the browser and the runtime. The microphone uses
+  an AudioWorklet and the browser acknowledges the end of queued playback.
+  Tool follow-ups wait for the active response. At the call limit the
+  runtime interrupts that response and waits for the goodbye's playback.
+  The runtime closes a call if the greeting is rejected or the model
+  delivers no greeting within ten seconds of opening the connection.
+  The operator supplies the default voice and may allow other voices for
+  that model.
+- The text driver uses the workspace agent's Anthropic model. Retainer
+  keeps up to 24 turns in a typed preview. Each submission reserves one
+  reply and uses a new turn credential while retaining the scope and
+  offered slots. A preview can resume for one hour on the same UTC day.
+  For Lines, close text conversations after one hour of quiet. The
+  WhatsApp Business Account ownership step stays with the operator.
+- The preview accepts a phone number only if it matches a record visible
+  to the tester. A call without a number has an empty scope. Call budgets
+  reserve the configured maximum and refund unused time when finish
+  commits. The daily boundary is UTC. A voice claim can return before a
+  slow brief lookup finishes. The claim and session assembly share a
+  transaction. Scope-dependent actions resolve the records before reading
+  or writing. The silence timer waits for speech, actions and playback.
+- The account owner can propose use of their own Calendar account
+  before an admin publishes. Consent carries forward for the same action
+  kind and Calendar tool contract. A refusal or timeout leaves the action
+  ledger and applies the policy for that outcome.
+- A call's two-channel WAV uses the existing recording part and seal
+  workflow. ElevenLabs is asked to transcribe each channel independently.
+  The caller starts as an unnamed speaker and is named only with an
+  established record. The event shares the conversation's external ID.
+  If the workspace removes the selected event type during a call, the
+  conversation ends in `log_failed` and the affected active version pauses.
+- Hosted work belongs in `retainer-cloud`. Hosts need an always-on voice
+  container with WebSocket ingress and graceful draining. Configure
+  `RETAINER_VOICE_RUNTIME_SECRET`, `RETAINER_VOICE_PUBLIC_ORIGIN`,
+  `RETAINER_VOICE_MODEL=openai/<model>` and the optional
+  `RETAINER_VOICE_DEFAULT_VOICE` and `RETAINER_VOICE_ALLOWED_VOICES` on the
+  API. The container needs `RETAINER_API_ORIGIN`,
+  `RETAINER_VOICE_RUNTIME_SECRET`, `RETAINER_VOICE_ALLOWED_ORIGINS` and
+  `OPENAI_API_KEY`. It needs no database credentials. The API forwards text
+  preview jobs to the configured agent host or function URL and needs a
+  route to it. The recording worker and speech route need the existing
+  storage and speech settings.

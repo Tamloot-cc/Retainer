@@ -1,7 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { CustomerRuntimeApi } from '@retainer/shared';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { z } from 'zod';
 import { RuntimeApi, RuntimeApiError } from './api-client.js';
+import { anthropicCustomerModel, type CustomerTextModel, runCustomerReply } from './customer.js';
 import { MAX_MESSAGE_CHARS, streamBodyLimit } from './limits.js';
 import { errorFields, logEvent } from './logger.js';
 import { runTask } from './task.js';
@@ -21,6 +24,7 @@ export type AgentAppOptions = {
   build?: string;
   fetch?: typeof fetch;
   pollIntervalMs?: number;
+  customerModel?: CustomerTextModel;
 };
 
 type Body = { message: { parts: [{ type: 'text'; text: string }] } };
@@ -118,6 +122,51 @@ export function createAgentApp(options: AgentAppOptions) {
       { sessionId, job, build: options.build },
     ).catch((e) => logEvent('error', 'task_failed', { sessionId, ...errorFields(e) }));
     return new Response(null, { status: 202 });
+  });
+
+  const customers = new CustomerRuntimeApi(options.apiOrigin, options.runtimeSecret, options.fetch);
+  const customerInput = z.strictObject({
+    admission: z.string().max(200),
+    text: z.string().trim().min(1).max(8000),
+  });
+  app.post('/customers/:id/run', async (c) => {
+    const id = c.req.param('id');
+    const header = c.req.header('authorization') ?? '';
+    if (!SESSION_ID.test(id)) return error(404, 'not_found');
+    if (
+      !sameSecret(header.slice('Bearer '.length), options.runtimeSecret) ||
+      !header.startsWith('Bearer ')
+    )
+      return error(401, 'unauthorized');
+    const input = customerInput.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return error(400, 'invalid_request');
+    const { admission, text } = input.data;
+    try {
+      const { token, turn, session } = await customers.claim(id, admission);
+      if (!('history' in session.opening)) return error(409, 'wrong_customer_channel');
+      const at = new Date().toISOString();
+      const result = await runCustomerReply({
+        text,
+        messageId: `${id}:${turn}`,
+        session,
+        model: options.customerModel ?? anthropicCustomerModel(),
+        action: (name, key, args, signal) => customers.action(id, token, name, key, args, signal),
+      });
+      await customers.reply(id, token, {
+        outcome: result.status === 'reply_ready' ? 'answered' : 'failed',
+        summary: '',
+        transcript: [
+          { role: 'customer', text, at },
+          ...(result.status === 'reply_ready'
+            ? [{ role: 'agent' as const, text: result.text, at: new Date().toISOString() }]
+            : []),
+        ],
+        usage: result.usage,
+      });
+      return c.json(result);
+    } catch {
+      return error(503, 'customer_runtime_unavailable');
+    }
   });
 
   app.post('/chats/:id/stream', streamBodyLimit(), async (c) => {

@@ -16,6 +16,7 @@ export const speechStartSchema = z.strictObject({
   /** A signed address the provider (or, in bytes mode, the route) reads the audio from. */
   audioUrl: z.url().max(8000),
   mediaType: z.string().min(1).max(150),
+  channels: z.literal(2).optional(),
 });
 
 /**

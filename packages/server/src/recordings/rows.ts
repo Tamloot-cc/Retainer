@@ -49,7 +49,13 @@ export function presentRecording(
     actions: {
       // An uploaded file is never sealed without its client (§5.3).
       finishNow: viewer.manage && open && row.source !== 'upload',
-      retry: viewer.manage && row.status === 'failed',
+      retry:
+        viewer.manage &&
+        (row.status === 'failed' ||
+          (row.source === 'call' &&
+            row.status === 'done' &&
+            row.transcript === 'failed' &&
+            hasAudio(row))),
       addWithoutText: viewer.manage && canAddWithoutText(row),
       discard: viewer.manage && ['open', 'sealed', 'joined', 'failed'].includes(row.status),
     },

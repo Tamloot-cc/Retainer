@@ -1,0 +1,345 @@
+import {
+  type CustomerAction,
+  type CustomerAgentDefinition,
+  type CustomerBinding,
+  type CustomerTool,
+  customerHandlePattern,
+  type ToolContract,
+} from '@retainer/shared';
+import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import type { RuntimeCatalog } from '../extension-runtime/availability.js';
+import { validateInput } from '../extension-runtime/queue.js';
+import { calendarOwnerTool, installedTools, toolContract } from '../extensions/tools.js';
+import { normalizeFieldValue } from '../records/values.js';
+import { relationTargets } from '../records/write.js';
+import { validTimeZone } from '../routines/cron.js';
+import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
+import type { FieldState } from '../schema/types.js';
+
+export type DefinitionProblem = { path: string; message: string };
+export type CustomerContracts = Record<string, ToolContract>;
+
+export function activeField(schema: CompiledSchema, id: string) {
+  const object =
+    schema.fieldOwners.get(id) ??
+    [...schema.objectsByName.values()].find((object) =>
+      object.activeFields.some((field) => field.universalId === id),
+    );
+  if (!object || object.hidden || object.state.status !== 'active') return;
+  const field =
+    object.fieldsById.get(id) ?? object.activeFields.find((field) => field.universalId === id);
+  if (field?.status === 'active') return { object, field };
+}
+
+export function definitionObject(schema: CompiledSchema, id: string) {
+  return schema.objectsByUniversalId.get(id) ?? schema.objectsById.get(id);
+}
+
+function entity(schema: CompiledSchema, id: string): CompiledObject | undefined {
+  const object = definitionObject(schema, id);
+  if (object && schema.entityTypeIds.includes(object.id)) return object;
+}
+
+function displayable(field: FieldState) {
+  return !['relation', 'files'].includes(field.type);
+}
+
+export function relationEdge(schema: CompiledSchema, id: string) {
+  const info = activeField(schema, id);
+  if (!info || info.field.type !== 'relation' || !entity(schema, info.object.id)) return;
+  if (!relationTargets(schema, info.field).every(({ id }) => entity(schema, id))) return;
+  if (!info.field.settings.isInverse && info.field.id) return { id: info.field.id, inverse: false };
+  const inverse = info.field.settings.inverseFieldId;
+  for (const object of schema.objectsById.values()) {
+    const field = object.activeFields.find((field) => field.universalId === inverse);
+    if (field?.id && field.type === 'relation') return { id: field.id, inverse: true };
+  }
+}
+
+export function actionBindings(action: CustomerAction) {
+  switch (action.kind) {
+    case 'create':
+    case 'update':
+      return action.values;
+    case 'tool':
+      return action.inputs;
+    default:
+      return {};
+  }
+}
+
+export function customerTool(action: CustomerAction, contracts: CustomerContracts): CustomerTool {
+  const properties: CustomerTool['parameters']['properties'] = Object.create(null);
+  const record = { type: 'string' as const, pattern: customerHandlePattern };
+  if (action.kind === 'read' || action.kind === 'update') properties.record = record;
+  for (const binding of Object.values(actionBindings(action))) {
+    if (binding.source === 'record') properties[binding.argument] = record;
+    if (binding.source === 'slot') properties[binding.argument] = { type: 'string', maxLength: 64 };
+    if (binding.source === 'caller') {
+      properties[binding.argument] = {
+        type:
+          binding.type === 'integer' || binding.type === 'number' || binding.type === 'boolean'
+            ? binding.type
+            : 'string',
+        ...(binding.type === 'string' ? { maxLength: 1500 } : {}),
+      };
+    }
+  }
+  const effect =
+    action.kind === 'tool'
+      ? (contracts[action.name]?.effect ?? 'write')
+      : action.kind === 'read' || action.kind === 'find_times'
+        ? 'read'
+        : action.kind === 'end'
+          ? 'none'
+          : 'write';
+  return {
+    name: action.name,
+    description: action.description,
+    parameters: {
+      type: 'object',
+      properties,
+      required: Object.keys(properties),
+      additionalProperties: false,
+    },
+    effect,
+    ...(action.kind === 'end' && { end: true }),
+  };
+}
+
+function bindingKind(binding: CustomerBinding, schema: CompiledSchema) {
+  if (binding.source === 'record')
+    return binding.field ? activeField(schema, binding.field)?.field.type : 'relation';
+  if (binding.source === 'slot') return 'datetime';
+  if (binding.source === 'caller') return binding.type;
+}
+
+function checkValues(
+  schema: CompiledSchema,
+  object: CompiledObject,
+  action: Extract<CustomerAction, { kind: 'create' | 'update' }>,
+  problem: (path: string, message: string) => void,
+) {
+  for (const [id, binding] of Object.entries(action.values)) {
+    const field = activeField(schema, id)?.field;
+    if (
+      !field ||
+      !object.fieldsById.has(field.id ?? '') ||
+      field.settings.isInverse ||
+      field.isProtected ||
+      field.type === 'files'
+    ) {
+      problem(id, 'Choose an active writable field on this object');
+      continue;
+    }
+    if (field.type === 'relation') {
+      if (binding.source !== 'record' || binding.field)
+        problem(id, 'A relation must be bound to a record handle');
+      continue;
+    }
+    if (binding.source === 'fixed') {
+      try {
+        normalizeFieldValue(field, binding.value);
+      } catch {
+        problem(id, 'The fixed value does not match this field');
+      }
+      continue;
+    }
+    const kind = bindingKind(binding, schema);
+    if (kind === field.type || (field.type === 'number' && kind === 'integer')) continue;
+    if (kind === 'string' && ['text', 'select'].includes(field.type)) continue;
+    if (kind === 'phone' && field.type === 'phones') continue;
+    if (kind === 'datetime' && field.type === 'date_time') continue;
+    problem(id, 'The binding type does not match this field');
+  }
+  if (!Object.keys(action.values).length) problem('values', 'Bind at least one field');
+  if (action.kind === 'create')
+    for (const field of object.activeFields)
+      if (
+        !field.isNullable &&
+        !field.settings.isInverse &&
+        field.id &&
+        !Object.hasOwn(action.values, field.id) &&
+        !Object.hasOwn(action.values, field.universalId)
+      )
+        problem(field.id, 'Bind this required field');
+}
+
+export async function checkDefinition(
+  tx: Tx,
+  schema: CompiledSchema,
+  definition: CustomerAgentDefinition,
+  catalog: RuntimeCatalog,
+) {
+  const problems: DefinitionProblem[] = [];
+  const warnings: DefinitionProblem[] = [];
+  const problem = (path: string, message: string) => problems.push({ path, message });
+  const contracts: CustomerContracts = Object.create(null);
+  if (JSON.stringify(definition).length > 64_000)
+    problem('definition', 'Use at most 64,000 characters');
+  if (!schema.eventTypeIds.includes(definitionObject(schema, definition.event)?.id ?? ''))
+    problem('event', 'Choose an active event type');
+  for (const id of definition.records.match) {
+    const info = activeField(schema, id);
+    if (!info || info.field.type !== 'phones' || !entity(schema, info.object.id))
+      problem('records.match', 'Choose active phone fields on entity objects');
+  }
+  for (const id of definition.records.links)
+    if (!relationEdge(schema, id)) problem('records.links', 'Choose active entity relations');
+  for (const id of definition.records.brief) {
+    const info = activeField(schema, id);
+    if (!info || !entity(schema, info.object.id) || !displayable(info.field))
+      problem('records.brief', 'Choose active entity fields that contain values');
+  }
+  const toolActions = definition.actions.some((action) => action.kind === 'tool');
+  const tools = toolActions ? await installedTools(tx, catalog) : [];
+  const names = new Set<string>();
+  const slotChannels = new Set(
+    definition.actions.flatMap((action) => (action.kind === 'find_times' ? action.channels : [])),
+  );
+  for (const [index, action] of definition.actions.entries()) {
+    const path = `actions.${index}`;
+    const at = (field: string, message: string) => problem(`${path}.${field}`, message);
+    if (names.has(action.name)) at('name', 'Action names must be unique');
+    names.add(action.name);
+    if (new Set(action.channels).size !== action.channels.length)
+      at('channels', 'List each channel once');
+    const argumentsUsed = new Map<string, string>();
+    if (action.kind === 'update') argumentsUsed.set('record', 'record');
+    for (const [key, binding] of Object.entries(actionBindings(action))) {
+      if (binding.source === 'fixed') continue;
+      const use = binding.source === 'caller' ? binding.type : binding.source;
+      const prior = argumentsUsed.get(binding.argument);
+      if (prior && prior !== use) at(key, 'An argument must have one type');
+      argumentsUsed.set(binding.argument, use);
+      if (binding.source === 'record' && binding.field) {
+        const info = activeField(schema, binding.field);
+        if (!info || !entity(schema, info.object.id) || !displayable(info.field))
+          at(key, 'Bind an active entity field that contains a value');
+      }
+      if (
+        binding.source === 'slot' &&
+        action.channels.some((channel) => !slotChannels.has(channel))
+      )
+        at(key, 'Add find_times on every channel that uses a slot');
+    }
+    if ('object' in action) {
+      const object = entity(schema, action.object);
+      if (!object) at('object', 'Choose an active entity object');
+      else if (action.kind === 'read') {
+        for (const id of action.fields) {
+          const info = activeField(schema, id);
+          if (!info || info.object.id !== object.id || !displayable(info.field))
+            at('fields', 'Choose active value fields of this object');
+        }
+      } else checkValues(schema, object, action, at);
+      if (action.kind === 'update')
+        warnings.push({ path, message: 'Values set by people or integrations require review.' });
+    }
+    if (action.kind === 'find_times' && !validTimeZone(action.timeZone))
+      at('timeZone', 'Choose an IANA time zone');
+    if (action.kind !== 'tool') continue;
+    const tool = tools.find(({ name }) => name === action.tool);
+    if (!tool || (tool.status !== 'ready' && !calendarOwnerTool(tool))) {
+      at('tool', 'Choose an installed and available extension tool');
+      continue;
+    }
+    if ((tool.connection === 'member') !== !!action.accountOwner)
+      at(
+        'accountOwner',
+        'Member tools require an account owner. Workspace tools use their workspace connection.',
+      );
+    contracts[action.name] = toolContract(tool);
+    const inputFields = tool.inputSchema.properties ?? {};
+    for (const key of tool.inputSchema.required ?? [])
+      if (!Object.hasOwn(action.inputs, key)) at(key, 'Bind this required tool input');
+    for (const [key, binding] of Object.entries(action.inputs)) {
+      const expected = Object.hasOwn(inputFields, key) ? inputFields[key] : undefined;
+      if (!expected) {
+        at(key, 'Bind an input declared by the tool');
+        continue;
+      }
+      if (binding.source === 'fixed') {
+        try {
+          validateInput(expected, binding.value);
+        } catch {
+          at(key, 'The fixed value does not match this input');
+        }
+      }
+    }
+    const outputFields = tool.outputSchema.properties ?? {};
+    for (const key of action.outputs)
+      if (!Object.hasOwn(outputFields, key)) at('outputs', 'Choose outputs declared by the tool');
+    try {
+      validateInput(tool.outputSchema, action.example);
+    } catch {
+      at('example', 'The example must satisfy the tool output schema');
+    }
+  }
+  if (!definition.handOver)
+    warnings.push({ path: 'handOver', message: 'Add a create action to take a message.' });
+  else if (
+    !definition.actions.some(
+      (action) => action.kind === 'create' && action.name === definition.handOver,
+    )
+  )
+    problem('handOver', 'Choose a create action');
+  return { problems, warnings, contracts, disclosure: disclosure(schema, definition) };
+}
+
+function disclosure(schema: CompiledSchema, definition: CustomerAgentDefinition) {
+  const fieldLabel = (id: string) => {
+    const info = activeField(schema, id);
+    return info ? `${info.object.state.labelSingular} · ${info.field.label}` : id;
+  };
+  const history = [
+    ...(definition.records.match.length
+      ? [
+          definition.records.links.length
+            ? 'Dates and summaries of recent events on matching and linked records'
+            : 'Dates and summaries of recent events on matching records',
+        ]
+      : []),
+    'Dates and summaries of recent conversations with this agent from the same number',
+    'Up to 12 turns of a previous text conversation from the same number within 48 hours',
+  ];
+  return {
+    match: definition.records.match.map(fieldLabel),
+    hear: [
+      ...new Set([
+        ...definition.records.brief.map(fieldLabel),
+        ...history,
+        ...definition.actions.flatMap((action) =>
+          action.kind === 'read' ? action.fields.map(fieldLabel) : [],
+        ),
+        ...definition.actions.flatMap((action) => {
+          if (action.kind === 'tool')
+            return action.outputs.map((output) => `${action.tool} · ${output}`);
+          return action.kind === 'find_times' ? ['Available calendar times'] : [];
+        }),
+      ]),
+    ],
+    change: definition.actions.flatMap((action) => {
+      if (action.kind === 'create' || action.kind === 'update')
+        return [`${action.kind}: ${Object.keys(action.values).map(fieldLabel).join(', ')}`];
+      if (action.kind === 'tool') return [action.tool];
+      return [];
+    }),
+    accounts: [
+      ...new Set(
+        definition.actions.flatMap((action) =>
+          'accountOwner' in action && action.accountOwner ? [action.accountOwner] : [],
+        ),
+      ),
+    ],
+  };
+}
+
+export function requireDefinition(checked: Awaited<ReturnType<typeof checkDefinition>>) {
+  if (checked.problems.length)
+    throw new AppError(422, 'invalid_customer_agent', 'The customer agent has blocking problems', {
+      problems: checked.problems,
+    });
+  return checked;
+}

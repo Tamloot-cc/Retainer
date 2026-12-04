@@ -360,6 +360,7 @@ type EventColumnsRow = {
   source: EventDetails['source'] | null;
   content: boolean;
   recording: EventDetails['recording'] | null;
+  conversation: EventDetails['conversation'] | null;
 };
 
 /**
@@ -381,6 +382,16 @@ export async function eventDetails(
         (select json_build_object('id',rec.id,'durationMs',rec.duration_ms,'transcript',rec.transcript,
           'partial',rec.partial,'calendarEntry',rec.calendar_entry,'audio',rec.audio_key is not null)
           from recordings rec where rec.workspace_id=e.workspace_id and rec.event_id=e.record_id limit 1) as recording,
+        (select json_build_object('id',c.id,'agent',c.agent_id,'version',c.version_id,
+          'line',c.line_id,'channel',c.channel,'direction',c.direction,'durationMs',
+          (extract(epoch from c.ended_at - coalesce(c.started_at,c.created_at)) * 1000)::bigint,
+          'messages',c.turns,'outcome',c.outcome,'actions',coalesce((
+            select json_agg(json_build_object('name',a.name,'outcome',coalesce(
+              case when j.status='succeeded' then 'done' end,a.result->>'outcome','unknown'))
+              order by a.created_at,a.key)
+            from customer_action_calls a left join extension_jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+            where a.workspace_id=c.workspace_id and a.conversation_id=c.id),'[]'::json))
+          from customer_conversations c where c.workspace_id=e.workspace_id and c.event_id=e.record_id) as conversation,
         case when v.id is null then null else json_build_object('sourceItemId',v.item_id,'revisionId',v.id,'current',v.is_current,'previousEventId',v.previous_event_id) end as source
       from event_records e left join source_revisions v on v.workspace_id=e.workspace_id and v.event_id=e.record_id
       where e.workspace_id = ${workspaceId} and e.record_id = any(${ids}::uuid[])`,
@@ -402,6 +413,7 @@ export async function eventDetails(
       ...(row.source ? { source: row.source } : {}),
       ...(row.content ? { content: true as const } : {}),
       ...(row.recording ? { recording: row.recording } : {}),
+      ...(row.conversation ? { conversation: row.conversation } : {}),
     });
   }
   return details;

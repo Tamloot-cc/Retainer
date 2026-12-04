@@ -1,0 +1,3 @@
+ALTER TABLE "recordings" DROP CONSTRAINT "recordings_source";--> statement-breakpoint
+CREATE UNIQUE INDEX "customer_conversations_event_uq" ON "customer_conversations" USING btree ("event_id") WHERE "customer_conversations"."event_id" is not null;--> statement-breakpoint
+ALTER TABLE "recordings" ADD CONSTRAINT "recordings_source" CHECK ("recordings"."source" in ('web','upload','desktop','extension','ios','call'));

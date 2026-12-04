@@ -6,6 +6,7 @@ import { AppError } from '../errors.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent } from '../memory/events.js';
 import { withWrite } from '../records/service.js';
+import { logCallRecording } from './customer-call.js';
 import { move } from './moves.js';
 import { eventTypeProblem, readSettings } from './service.js';
 import { speakerLabel } from './speakers.js';
@@ -94,12 +95,13 @@ export async function logRecording(
       return moved ? error : ('moved' as const);
     });
   const row = await inWorkspace(sql, workspaceId, async (tx) => {
-    const [row] = await tx<(Pick<RecordingRow, 'actor'> & { writer: boolean })[]>`
-      select r.actor,retainer_recording_writer(r.workspace_id,r.owner) as writer
+    const [row] = await tx<(Pick<RecordingRow, 'actor' | 'source'> & { writer: boolean })[]>`
+      select r.actor,r.source,retainer_recording_writer(r.workspace_id,r.owner) as writer
       from recordings r where r.id=${id} and r.status='joined' and r.fence=${fence}`;
     return row ?? null;
   });
   if (!row) return 'moved';
+  if (row.source === 'call') return logCallRecording(sql, workspaceId, id, transcriptBody, fence);
   // The event is logged later, by a job: the owner must still be able to write (§7).
   if (!row.writer) return fail('owner_left');
   const caller: Caller = { workspaceId, actor: row.actor, scopes: ['read', 'write'] };

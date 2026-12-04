@@ -65,6 +65,7 @@ const FUTURE_SKEW = '10 minutes';
  * (6.4). Public logging rejects it, so no logged event can pass for one.
  */
 export const NOTE_CHANNEL = 'retainer';
+export const CUSTOMER_AGENT_CHANNEL = 'customer_agent';
 
 export const logEventInputSchema = z
   .strictObject({
@@ -76,6 +77,9 @@ export const logEventInputSchema = z
       .max(100)
       .refine((channel) => channel !== NOTE_CHANNEL, {
         message: `channel "${NOTE_CHANNEL}" is reserved for the notes remember creates`,
+      })
+      .refine((channel) => channel !== CUSTOMER_AGENT_CHANNEL, {
+        message: 'customer_agent is reserved for customer conversations',
       }),
     externalId: z.string().min(1).max(500).optional(),
     occurredAt: isoDateTimeSchema,
