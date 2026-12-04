@@ -215,15 +215,16 @@ function Layout() {
         <Button onClick={signOut}>Sign out</Button>
       </Page>
     );
+  const staffBanner = accountState?.staff ? (
+    <StaffWorkspaceBanner
+      organization={accountState.organization.name}
+      workspace={accountState.workspace.name}
+    />
+  ) : null;
   if (accountState && settingUp) {
     return (
       <Suspense fallback={<Splash label="Loading workspace setup…" />}>
-        {accountState.staff ? (
-          <StaffWorkspaceBanner
-            organization={accountState.organization.name}
-            workspace={accountState.workspace.name}
-          />
-        ) : null}
+        {staffBanner}
         <LazyWorkspaceSetup state={accountState} onApplied={() => void schema.refetch()} />
       </Suspense>
     );
@@ -251,9 +252,7 @@ function Layout() {
               name: session.actor.name || session.actor.id,
               detail: accountState?.staff
                 ? 'Platform admin'
-                : accountState
-                  ? capital(accountState.workspace.role)
-                  : capital(session.actor.type),
+                : capital(accountState?.workspace.role ?? session.actor.type),
             }}
             {...(accountState
               ? {
@@ -299,12 +298,7 @@ function Layout() {
             onSearch={() => setCommand(true)}
             recorder={settingUp || accountState?.staff ? undefined : recorder}
           >
-            {accountState?.staff ? (
-              <StaffWorkspaceBanner
-                organization={accountState.organization.name}
-                workspace={accountState.workspace.name}
-              />
-            ) : null}
+            {staffBanner}
             {session.actor.type !== 'user' ? (
               <Notice>
                 This key represents a {session.actor.type}. Sign in with a personal user key to make

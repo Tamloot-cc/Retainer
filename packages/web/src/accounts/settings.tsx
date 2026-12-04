@@ -71,10 +71,12 @@ export function SettingsPage() {
   const state = useAccount();
   const { session } = useWorkspace();
   const { search, setSearch } = useView();
+  const managesOrganization =
+    !!state?.organization.role && isOrganizationManager(state.organization.role);
   const organization = useQuery({
     queryKey: ['account', 'organization', state?.organization.id],
     queryFn: () => accountApi.organization(state?.organization.id ?? ''),
-    enabled: !!state?.organization.role && isOrganizationManager(state.organization.role),
+    enabled: managesOrganization,
   });
   const whatsapp = useQuery({
     queryKey: ['agent-whatsapp', state?.workspace.id],
@@ -147,10 +149,9 @@ export function SettingsPage() {
           {
             value: 'workspace',
             label: 'Workspace',
-            hint:
-              state.organization.role && isOrganizationManager(state.organization.role)
-                ? "This workspace's name and time zone, and deleting it"
-                : "This workspace's name and time zone",
+            hint: managesOrganization
+              ? "This workspace's name and time zone, and deleting it"
+              : "This workspace's name and time zone",
           },
         ] as const)
       : []),

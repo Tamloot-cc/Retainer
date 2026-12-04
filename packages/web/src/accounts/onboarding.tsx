@@ -155,6 +155,7 @@ function StaffTemplateSetup({
     },
     onSuccess: onApplied,
   });
+  const error = templates.error ?? apply.error;
   return (
     <Stack>
       <form
@@ -183,9 +184,7 @@ function StaffTemplateSetup({
           </div>
         </Stack>
       </form>
-      {templates.error || apply.error ? (
-        <Notice error>{(templates.error ?? apply.error)?.message}</Notice>
-      ) : null}
+      {error ? <Notice error>{error.message}</Notice> : null}
     </Stack>
   );
 }
