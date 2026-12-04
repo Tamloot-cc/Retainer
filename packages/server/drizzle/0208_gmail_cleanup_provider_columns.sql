@@ -1,0 +1,2 @@
+ALTER TABLE "gmail_authorization_cleanups" RENAME COLUMN "member_tag" TO "provider_user_id";--> statement-breakpoint
+ALTER TABLE "gmail_authorization_cleanups" RENAME COLUMN "integration_id" TO "auth_config_id";

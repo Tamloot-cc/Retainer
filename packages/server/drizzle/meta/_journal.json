@@ -1457,6 +1457,13 @@
       "when": 1796344633571,
       "tag": "0207_agent_whatsapp_access",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1796386009181,
+      "tag": "0208_gmail_cleanup_provider_columns",
+      "breakpoints": true
     }
   ]
 }
