@@ -8,6 +8,7 @@ import {
 import twilioSdk from 'twilio';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
+import { forwardedClient } from '../../src/config.js';
 import { CustomerLines, CustomerSendRefused } from '../../src/customer-agents/lines.js';
 import { CustomerAgents } from '../../src/customer-agents/service.js';
 import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
@@ -501,4 +502,22 @@ it('logs a conversation nobody was answered in as failed, and retries a failed s
   await f.drain();
   const [closed] = await conversations();
   expect(closed).toMatchObject({ status: 'logged', outcome: 'failed' });
+});
+
+it('reads the client address behind trusted proxies only', () => {
+  expect(forwardedClient('203.0.113.9, 10.0.0.2', 1)).toBe('10.0.0.2');
+  expect(forwardedClient('198.51.100.7, 203.0.113.9', 1)).toBe('203.0.113.9');
+  expect(forwardedClient('203.0.113.9', 2)).toBeUndefined();
+  expect(forwardedClient('spoofed, 203.0.113.9, 10.0.0.2', 2)).toBe('203.0.113.9');
+  expect(forwardedClient('203.0.113.9', 0)).toBeUndefined();
+});
+
+it('clears expired web-link start counts in maintenance', async () => {
+  const f = await fixture();
+  await db.owner`insert into agent_whatsapp_rates (key, count, resets_at)
+    values ('customer-web:old', 3, now() - interval '1 minute'), ('customer-web:new', 1, now() + interval '1 minute')`;
+  await f.sweep();
+  expect(
+    await db.owner`select key from agent_whatsapp_rates where key like 'customer-web:%'`,
+  ).toEqual([{ key: 'customer-web:new' }]);
 });

@@ -172,6 +172,12 @@ const configSchema = z
     ),
     RETAINER_TWILIO_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
     /** Cloudflare Turnstile keys for customer agents' public web links. */
+    /**
+     * Reverse proxies in front of a self-hosted server that append to
+     * X-Forwarded-For. With N, the client address is the Nth entry from the
+     * right; 0 (the default) uses the connection's address.
+     */
+    RETAINER_TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
     RETAINER_TURNSTILE_SITE_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_TURNSTILE_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES: z.coerce.number().int().positive().default(1200),
@@ -644,4 +650,14 @@ export function customerApiConfig(config: Config) {
     },
     speechAvailable: !!(config.RETAINER_SPEECH_API_KEY || config.RETAINER_SPEECH_ORIGIN),
   };
+}
+
+/** The client address behind `hops` trusted proxies that append to X-Forwarded-For. */
+export function forwardedClient(header: string | undefined, hops: number) {
+  if (!hops || !header) return undefined;
+  const entries = header
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return entries.length >= hops ? entries[entries.length - hops] : undefined;
 }

@@ -204,6 +204,10 @@ Turnstile check first, and each address can start 10 calls a minute.
 | `RETAINER_TURNSTILE_SITE_KEY` | The Turnstile widget's site key           |
 | `RETAINER_TURNSTILE_SECRET`   | Its secret key, checked by the API        |
 
+Behind a reverse proxy, set `RETAINER_TRUSTED_PROXY_HOPS` to the number of
+proxies that append to `X-Forwarded-For` (usually `1`), so each visitor is
+counted on their own address rather than the proxy's.
+
 Add your web origin to `RETAINER_VOICE_ALLOWED_ORIGINS`. If your proxy sets
 a Content Security Policy, allow `https://challenges.cloudflare.com`.
 Without both Turnstile settings, web links are unavailable.

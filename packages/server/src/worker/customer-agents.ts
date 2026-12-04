@@ -38,6 +38,8 @@ export async function sweepCustomerAgents(
 ) {
   const workspaces = await sql<{ workspace_id: string }[]>`
     select workspace_id from retainer_customer_agents_due(100)`;
+  // Expired web-link start counts (links.ts), whether or not member WhatsApp runs.
+  await sql`delete from agent_whatsapp_rates where key like 'customer-web:%' and resets_at <= now()`;
   for (const { workspace_id: workspace } of workspaces) {
     if (stopped?.()) return;
     const due = await inWorkspace(

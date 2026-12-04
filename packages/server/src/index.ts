@@ -8,6 +8,7 @@ import {
   accountsOrigin,
   agentApiConfig,
   customerApiConfig,
+  forwardedClient,
   loadConfig,
   ownerDatabaseUrl,
   rateLimitPerMinute,
@@ -133,7 +134,9 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             : config.RETAINER_PUBLIC_ORIGIN,
           accountsSecret: config.RETAINER_AUTH_SECRET,
           rateLimit: { limit: rateLimitPerMinute(config) },
-          clientIp: (c) => getConnInfo(c).remote.address,
+          clientIp: (c) =>
+            forwardedClient(c.req.header('x-forwarded-for'), config.RETAINER_TRUSTED_PROXY_HOPS) ??
+            getConnInfo(c).remote.address,
           // Self-hosted serves the model proxy in this process (model calls spec 3.6).
           model: {
             apiKey: config.RETAINER_MODEL_API_KEY,
