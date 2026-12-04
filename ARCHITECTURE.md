@@ -266,6 +266,10 @@ limits and result. `customer_action_calls` stores each action's idempotency
 key and its outcome against that conversation. Published conversations use
 the `customer_agent` event channel and the conversation ID as the external
 identity. Previews log no event and simulate writes and extension tools.
+`customer_numbers` and `customer_agent_lines` bind an operator's Twilio
+number to a published agent. Assignment is serialized with admission.
+Each inbound call binds the line and provider Call SID to one conversation,
+including calls the API could not admit and logged as missed.
 See [Customer agents](docs/specs/customer-agents.md).
 
 #### Events
@@ -1035,7 +1039,11 @@ limits, and take the caller's address from `CloudFront-Viewer-Address`.
 The optional `voice` container holds a WebSocket for customer calls. The
 workspace `agent` runtime also runs customer text replies. Both claim a
 conversation and receive the compiled session and a conversation-scoped
-credential. The voice container has no database credential.
+credential. The voice container has no database credential. Twilio's
+signed webhook reaches the API for admission, then Media Streams connects
+to the voice container through a signed WebSocket upgrade. The voice
+container converts Twilio's audio for the same loop that serves browser
+previews.
 
 ### 4.1 How memory gets written
 
@@ -1580,6 +1588,7 @@ composes `search`, `query_records` and `get_context` with its own model.
 | `/v1/files/*`                                     | Upload intents, finalize, metadata, short-lived downloads (docs/files.md)                                                               |
 | `/v1/recordings/*`                                | Start, upload parts, seal, finish, discard, retry, transcript, playback, speakers, settings ([recording spec](docs/specs/recording.md) §9) |
 | `/v1/extensions/*`                                | Install, approve, configure, connect, keys, runs and source imports; `runtime/*` serves runs and the model proxy                        |
+| `POST /customer-agents/hooks/twilio/call` | Verify Twilio, admit an inbound call for a manually assigned line, and return its TwiML |
 | `/v1/customer-agents/*` | List, read, publish, pause and preview customer agents. Conversation runtime routes separately admit a claim, action, finish and recording upload |
 | `/v1/routines/*`                                  | Build, validate, preview, approve, test, pause and run routines; `runtime/*` serves routine runs (routines spec)                        |
 
@@ -2016,7 +2025,11 @@ manages organizations and members (`org create`, `org list`, `member add`,
 `workspace move`, and `--org` on `workspace create`), quotas (`org limit`) and
 deleted workspaces (`workspace restore`, `workspace purge`). `model usage`
 reports daily model calls and `extension connections` reports member
-connection health. There is no instance-wide admin HTTP API.
+connection health. Operators also use `number assign`, `number list` and
+`number unassign` for customer agent phone lines. Assignment requires
+confirmation of the workspace UUID and an existing published agent. The
+operator sets the provider's incoming call webhook in Twilio Console.
+There is no instance-wide admin HTTP API.
 
 ### 7.2 Per-record access
 
@@ -2206,7 +2219,7 @@ a pool of its own.
 | `packages/extension` | MIT      | Build-time contracts for extensions (`@retainer/extension`)              |
 | `packages/runner`    | MIT      | Runs first-party extension functions and routine code in fresh processes |
 | `packages/agent`     | MIT      | The workspace agent: Mastra's loop, its store, tools and the chat stream |
-| `packages/voice`     | MIT      | The customer voice loop and browser audio transport                       |
+| `packages/voice`     | MIT      | The customer voice loop, browser audio and Twilio Media Streams transport                       |
 | `plugins/retainer`   | MIT      | Claude Code plugin: the MCP server and a Stop hook that logs from chats  |
 | `docker/`            | AGPL-3.0 | Dockerfile and Compose file                                              |
 | `docs/`              | AGPL-3.0 | Guides, plus design records in `specs/` and `research/`                  |
@@ -2271,7 +2284,9 @@ per-record conflicts.
 
 ## 10. Scope
 
-Customer agents can be prepared in chat, tried by voice or text, and published by an admin. External phone and messaging lines are the next delivery.
+Customer agents can be prepared in chat, tried by voice or text, and
+published by an admin. Inbound phone calls use manually assigned Twilio
+numbers. WhatsApp and public browser lines follow.
 
 Not planned: embeddings and semantic search, and any language model in
 Retainer's core (server-side extraction, generated summaries). Extensions,

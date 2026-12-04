@@ -432,6 +432,7 @@ export function createOpsHandler(
     const stderr: string[] = [];
     try {
       const exitCode = await runCli(command.args, {
+        hosted: true,
         sql,
         out: (line) => stdout.push(line),
         err: (line) => stderr.push(line),

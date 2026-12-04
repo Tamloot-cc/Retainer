@@ -219,6 +219,7 @@ export type CustomerAgentList = {
 };
 export type CustomerAgentDetail = {
   agent: CustomerAgentItem;
+  phoneNumbers: string[];
   versions: Array<{ id: string; definition: import('@retainer/shared').CustomerAgentDefinition }>;
   proposals: Array<{
     id: string;

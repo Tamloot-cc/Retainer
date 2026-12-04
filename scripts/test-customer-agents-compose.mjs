@@ -10,9 +10,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
-const { WebSocket } = createRequire(new URL('../packages/voice/package.json', import.meta.url))(
-  'ws',
-);
+const require = createRequire(new URL('../packages/voice/package.json', import.meta.url));
+const { WebSocket } = require('ws');
+const twilio = require('twilio');
 async function freePort() {
   const server = createServer();
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -36,7 +36,9 @@ const env = {
   RETAINER_AGENT_RUNTIME_SECRET: randomBytes(32).toString('hex'),
   RETAINER_MASTRA_PASSWORD: randomBytes(16).toString('hex'),
   RETAINER_VOICE_RUNTIME_SECRET: randomBytes(32).toString('hex'),
-  RETAINER_VOICE_PUBLIC_ORIGIN: voiceOrigin,
+  RETAINER_VOICE_PUBLIC_ORIGIN: 'https://voice.example.test',
+  RETAINER_TWILIO_ACCOUNT_SID: `AC${'a'.repeat(32)}`,
+  RETAINER_TWILIO_AUTH_TOKEN: randomBytes(32).toString('hex'),
   RETAINER_VOICE_ALLOWED_ORIGINS: origin,
   RETAINER_VOICE_MODEL: 'openai/fixture',
   OPENAI_API_KEY: 'unused-compose-fixture',
@@ -103,7 +105,7 @@ try {
   await compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '180');
   await until(async () => (await fetch(`${origin}/health`)).ok);
   await until(async () => (await fetch(`${voiceOrigin}/health`)).ok);
-  const { key, voice, text } = JSON.parse(
+  const { key, voice, text, number } = JSON.parse(
     (await compose('exec', '-T', 'retainer', 'node', 'customer-smoke.mjs'))
       .trim()
       .split('\n')
@@ -140,6 +142,84 @@ try {
     console.log(r.status); if (!r.ok) process.exit(1);`;
   const status = await compose('exec', '-T', 'agent', 'node', '--input-type=module', '-e', request);
   assert.equal(status.trim(), '200');
+  const webhook = `${origin}/customer-agents/hooks/twilio/call`;
+  const callSid = `CA${'c'.repeat(32)}`;
+  const streamSid = `MZ${'d'.repeat(32)}`;
+  const accountSid = env.RETAINER_TWILIO_ACCOUNT_SID;
+  const form = {
+    AccountSid: accountSid,
+    CallSid: callSid,
+    Direction: 'inbound',
+    From: '+12025550123',
+    To: number,
+  };
+  const inbound = await fetch(webhook, {
+    method: 'POST',
+    headers: {
+      'x-twilio-signature': twilio.getExpectedTwilioSignature(
+        env.RETAINER_TWILIO_AUTH_TOKEN,
+        webhook,
+        form,
+      ),
+    },
+    body: new URLSearchParams(form),
+  });
+  assert.equal(inbound.status, 200);
+  const twiml = await inbound.text();
+  assert.match(twiml, /<Connect><Stream url="wss:\/\/voice\.example\.test\/twilio">/);
+  const callId = twiml.match(/name="id" value="([^"]+)"/)?.[1];
+  const admission = twiml.match(/name="admission" value="([^"]+)"/)?.[1];
+  assert(callId && admission);
+
+  const mediaUrl = new URL('/twilio', voiceOrigin);
+  mediaUrl.protocol = 'ws:';
+  await new Promise((done, reject) => {
+    const ws = new WebSocket(mediaUrl, {
+      handshakeTimeout: 5000,
+      headers: {
+        'x-twilio-signature': twilio.getExpectedTwilioSignature(
+          env.RETAINER_TWILIO_AUTH_TOKEN,
+          'wss://voice.example.test/twilio',
+          {},
+        ),
+      },
+    });
+    const timer = setTimeout(() => {
+      ws.terminate();
+      reject(new Error('Phone stream did not close'));
+    }, 10_000);
+    let goodbye = false;
+    let spoke = false;
+    const send = (event, fields) => ws.send(JSON.stringify({ event, streamSid, ...fields }));
+    ws.on('error', reject);
+    ws.on('open', () =>
+      send('start', {
+        start: {
+          callSid,
+          streamSid,
+          accountSid,
+          mediaFormat: { encoding: 'audio/x-mulaw', sampleRate: 8000, channels: 1 },
+          customParameters: { id: callId, admission, callSid },
+        },
+      }),
+    );
+    ws.on('message', (raw) => {
+      const { event, mark } = JSON.parse(raw.toString());
+      if (event !== 'mark') return;
+      send('mark', { mark });
+      if (mark.name === 'goodbye') goodbye = true;
+      if (spoke) return;
+      spoke = true;
+      send('media', {
+        media: { track: 'inbound', payload: Buffer.alloc(160, 0xff).toString('base64') },
+      });
+    });
+    ws.on('close', () => {
+      clearTimeout(timer);
+      if (goodbye) done();
+      else reject(new Error('The phone stream closed before goodbye playback'));
+    });
+  });
   const events = await until(async () => {
     const response = await fetch(`${origin}/v1/events/query`, {
       method: 'POST',
@@ -147,10 +227,13 @@ try {
       body: JSON.stringify({ filter: { channel: 'customer_agent' } }),
     });
     const page = await response.json();
-    return page.records?.length === 2 ? page.records : undefined;
+    return page.records?.length === 3 ? page.records : undefined;
   });
-  assert.deepEqual(events.map(({ event }) => event.externalId).sort(), [text.id, voice.id].sort());
-  console.log('Customer voice and text Compose test passed.');
+  assert.deepEqual(
+    events.map(({ event }) => event.externalId).sort(),
+    [text.id, voice.id, callId].sort(),
+  );
+  console.log('Customer phone, browser voice and text Compose test passed.');
 } finally {
   await compose('down', '-v', '--remove-orphans').catch(() => {});
   rmSync(temporary, { recursive: true, force: true });

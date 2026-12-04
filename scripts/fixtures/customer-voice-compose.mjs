@@ -2,11 +2,23 @@ import { createServer } from 'node:http';
 import { CustomerRuntimeApi } from '@retainer/shared';
 import { createBrowserVoiceServer } from './dist/browser-server.js';
 
-const { RETAINER_API_ORIGIN, RETAINER_VOICE_RUNTIME_SECRET, RETAINER_VOICE_ALLOWED_ORIGINS } =
-  process.env;
+const {
+  RETAINER_API_ORIGIN,
+  RETAINER_VOICE_RUNTIME_SECRET,
+  RETAINER_VOICE_ALLOWED_ORIGINS,
+  RETAINER_VOICE_PUBLIC_ORIGIN,
+  RETAINER_TWILIO_ACCOUNT_SID,
+  RETAINER_TWILIO_AUTH_TOKEN,
+} = process.env;
 const api = new CustomerRuntimeApi(RETAINER_API_ORIGIN, RETAINER_VOICE_RUNTIME_SECRET);
 const voice = createBrowserVoiceServer({
   origins: new Set([RETAINER_VOICE_ALLOWED_ORIGINS]),
+  twilio: {
+    origin: RETAINER_VOICE_PUBLIC_ORIGIN,
+    accountSid: RETAINER_TWILIO_ACCOUNT_SID,
+    authToken: RETAINER_TWILIO_AUTH_TOKEN,
+    endCall: async () => {},
+  },
   api,
   connect(_session, emit) {
     let spoken = false;

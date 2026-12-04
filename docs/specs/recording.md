@@ -141,9 +141,9 @@ the three below and `recording_settings` (§18).
 | Column                      | Holds                                                        |
 | --------------------------- | ------------------------------------------------------------ |
 | `id`, `workspace_id`        |                                                              |
-| `owner`, `actor`            | The person who recorded and their credential's actor (§7)    |
+| `owner`, `actor`            | The recorder and actor. Customer calls have no person owner.  |
 | `client_recording_id`       | The client's own ID; makes starting idempotent               |
-| `source`                    | `web`, `upload`, `desktop`, `extension`, `ios`               |
+| `source`                    | `web`, `upload`, `desktop`, `extension`, `ios`, `call`        |
 | `intake`                    | How the audio arrives: `parts` (§5) or `recall` (§14)        |
 | `provider_ref`              | Recall's IDs for the upload, when the intake is `recall`     |
 | `status`, `error`           | §4.1; `error` says why a recording is `failed`               |
@@ -163,6 +163,13 @@ the three below and `recording_settings` (§18).
 | `turns`, `language`         | The transcript as timed turns, and the detected language     |
 | `attempt_id`                | The current request to the speech provider (§6.2)            |
 | `event_id`                  | The event it became                                          |
+
+A [customer agent](customer-agents.md#10-the-result) records a call as a
+two-channel WAV using the same upload and seal workflow. For Twilio,
+the runtime captures the inbound Media Stream for one channel and the
+audio it plays to the caller for the other. The conversation supplies the
+event identity, and the workspace's recording settings govern whether
+audio is saved.
 
 **`recording_parts`**: `(recording_id, index)`, `bytes`, `sha256` and the
 object key, one row for every part address issued.

@@ -17,6 +17,12 @@ import {
 } from '../workspaces/organizations.js';
 import { createWorkspace } from '../workspaces/workspaces.js';
 
+import {
+  assignCustomerNumber,
+  listCustomerNumbers,
+  unassignCustomerNumber,
+} from './customer-numbers.js';
+
 export const USAGE = `Usage: retainer-ops <command>
 
 Workspaces
@@ -40,6 +46,11 @@ API keys
   retainer-ops key list --workspace <slug|id>
   retainer-ops key revoke <key-id>
 
+Customer phone numbers (set up the number and webhook in Twilio first)
+  retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --agent <id> --confirm-workspace <id>
+  retainer-ops number list
+  retainer-ops number unassign <+E.164>
+
 Model calls
   retainer-ops model usage [--days <n>]        Tokens per day across workspaces (default 30 days)
 
@@ -61,6 +72,7 @@ export type CliIo = {
   sql: Sql;
   out: (line: string) => void;
   err: (line: string) => void;
+  hosted?: boolean;
 };
 
 function required(value: string | undefined, flag: string): string {
@@ -295,6 +307,41 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         print(`Revoked key ${revoked.id}`, revoked);
         return 0;
       }
+      case 'number assign': {
+        const assigned = await assignCustomerNumber(io.sql, {
+          number: required(rest[0], 'number'),
+          workspace: required(values.workspace, 'workspace'),
+          agent: required(values.agent, 'agent'),
+          providerId: required(values['provider-id'], 'provider-id'),
+          confirmWorkspace: values['confirm-workspace'],
+          hosted: io.hosted,
+        });
+        print(
+          `Assigned ${assigned.number} to "${assigned.agent.name}" in "${assigned.workspace.name}".`,
+          assigned,
+        );
+        return 0;
+      }
+      case 'number list': {
+        const numbers = await listCustomerNumbers(io.sql);
+        print(
+          numbers
+            .map((row) => `${row.number}\t${row.workspace}\t${row.workspace_id}\t${row.agent_id}`)
+            .join('\n') || 'No assigned phone numbers.',
+          numbers,
+        );
+        return 0;
+      }
+      case 'number unassign': {
+        const result = await unassignCustomerNumber(io.sql, required(rest[0], 'number'));
+        print(
+          result.unassigned
+            ? `Unassigned ${result.number}.`
+            : `${result.number} has no assignment.`,
+          result,
+        );
+        return 0;
+      }
       case 'model usage': {
         const days = parseDays(values.days);
         const rows = await dailyUsage(io.sql, days);
@@ -376,6 +423,9 @@ function parse(argv: string[]) {
       slug: { type: 'string' },
       template: { type: 'string' },
       workspace: { type: 'string' },
+      agent: { type: 'string' },
+      'provider-id': { type: 'string' },
+      'confirm-workspace': { type: 'string' },
       org: { type: 'string' },
       email: { type: 'string' },
       role: { type: 'string' },

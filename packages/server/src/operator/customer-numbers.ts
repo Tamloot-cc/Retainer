@@ -1,0 +1,115 @@
+import type { Actor } from '@retainer/shared';
+import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
+import type { Sql } from '../db/client.js';
+import { isUuid } from '../db/ids.js';
+import type { Tx } from '../db/tx.js';
+import { AppError, notFound } from '../errors.js';
+
+const operator: Actor = { type: 'system', id: 'operator', name: 'Retainer operator' };
+
+function phoneNumber(value: string) {
+  if (!/^\+[1-9][0-9]{7,14}$/.test(value))
+    throw new AppError(400, 'invalid_phone', 'Use an international phone number in E.164 format');
+  return value;
+}
+
+export function listCustomerNumbers(sql: Sql) {
+  return sql<{ number: string; workspace_id: string; workspace: string; agent_id: string }[]>`
+    select n.number, n.workspace_id, w.name as workspace, l.agent_id
+    from customer_numbers n
+    join workspaces w on w.id = n.workspace_id
+    join customer_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
+    where n.provider = 'twilio' and n.unassigned_at is null and l.detached_at is null
+    order by n.number`;
+}
+
+export async function assignCustomerNumber(
+  sql: Sql,
+  input: {
+    number: string;
+    workspace: string;
+    agent: string;
+    providerId: string;
+    confirmWorkspace?: string;
+    hosted?: boolean;
+  },
+) {
+  const number = phoneNumber(input.number);
+  if (input.hosted && !number.startsWith('+972'))
+    throw new AppError(400, 'invalid_phone', 'Hosted customer agents require an Israeli number');
+  if (!/^PN[a-fA-F0-9]{32}$/.test(input.providerId))
+    throw new AppError(400, 'invalid_request', 'Use the incoming phone number SID from Twilio');
+  const providerId = `PN${input.providerId.slice(2).toLowerCase()}`;
+  if (!isUuid(input.agent)) throw new AppError(400, 'invalid_request', 'Use the agent UUID');
+
+  return sql.begin(async (transaction) => {
+    const tx = transaction as unknown as Tx;
+    await lockPhoneIngress(tx);
+    const [workspace] = await tx<{ id: string; name: string }[]>`
+      select id, name from workspaces
+      where ${isUuid(input.workspace) ? tx`id = ${input.workspace}` : tx`slug = ${input.workspace}`}
+        and deletion_scheduled_at is null for share`;
+    if (!workspace) throw notFound('workspace');
+    const [agent] = await tx<{ id: string; name: string }[]>`
+      select id, name from customer_agents
+      where workspace_id = ${workspace.id} and id = ${input.agent} and active_version_id is not null
+      for share`;
+    if (!agent) throw notFound('published customer agent in that workspace');
+    if (input.confirmWorkspace !== workspace.id) {
+      throw new AppError(
+        400,
+        'customer_number_confirmation_required',
+        `Confirm that ${number} should reach "${agent.name}" in "${workspace.name}". Re-run with --confirm-workspace ${workspace.id}.`,
+      );
+    }
+
+    const [assigned] = await tx<
+      { number: string; workspace_id: string; provider_id: string; agent_id: string | null }[]
+    >`
+      select n.number, n.workspace_id, n.provider_id, l.agent_id
+      from customer_numbers n
+      left join customer_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
+        and l.detached_at is null
+      where n.unassigned_at is null
+        and (n.number = ${number} or (n.provider = 'twilio' and n.provider_id = ${providerId}))
+      limit 1`;
+    if (assigned) {
+      if (
+        assigned.number !== number ||
+        assigned.workspace_id !== workspace.id ||
+        assigned.provider_id !== providerId ||
+        assigned.agent_id !== agent.id
+      )
+        throw new AppError(
+          409,
+          'customer_number_assigned',
+          'This number or Twilio SID is already assigned',
+        );
+      return { number, workspace, agent };
+    }
+
+    const [row] = await tx<{ id: string }[]>`insert into customer_numbers
+      (workspace_id, number, provider, provider_id, assigned_by)
+      values (${workspace.id}, ${number}, 'twilio', ${providerId}, ${tx.json(operator)}) returning id`;
+    if (!row) throw new Error('Number insertion returned no id');
+    await tx`insert into customer_agent_lines (workspace_id, agent_id, number_id)
+      values (${workspace.id}, ${agent.id}, ${row.id})`;
+    return { number, workspace, agent };
+  });
+}
+
+export async function unassignCustomerNumber(sql: Sql, raw: string) {
+  const number = phoneNumber(raw);
+  return sql.begin(async (transaction) => {
+    const tx = transaction as unknown as Tx;
+    await lockPhoneIngress(tx);
+    const [removed] = await tx<{ id: string; workspace_id: string }[]>`
+      update customer_numbers set unassigned_at = now(), unassigned_by = ${tx.json(operator)}
+      where number = ${number} and provider = 'twilio' and unassigned_at is null
+      returning id, workspace_id`;
+    if (removed)
+      await tx`update customer_agent_lines set detached_at = now()
+      where workspace_id = ${removed.workspace_id} and number_id = ${removed.id} and detached_at is null`;
+    return { number, unassigned: !!removed };
+  });
+}

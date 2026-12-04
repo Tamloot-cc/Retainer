@@ -1,8 +1,8 @@
 # Customer agents: spec
 
-Status: **browser delivery**, 2026-12-03. Lines are a separate delivery. It replaces
-the voice agents spec of the same day. The agent is now one definition that
-answers on several channels: voice first, then WhatsApp messages.
+Status: **browser previews and inbound phone lines**. WhatsApp and public
+web links are pending. This replaces the voice agents spec from 2026-12-03.
+The agent is one definition designed to serve several channels.
 
 It builds on spikes in Tamloot's private repository, `gpt-live-phone`
 (Node) and `pipecat-booking` (Pipecat, Python). Both answered real phone
@@ -681,30 +681,27 @@ An agent is published on one or more lines. A line belongs to one agent.
 - **Later:** a typed chat and a talk button to embed in the workspace's own
   site (§14).
 
-**Numbers are assigned by the operator, by hand.** The operator buys the
-number in its own Twilio account, and registers it as a WhatsApp sender
-there when the workspace wants WhatsApp. Then it assigns the number from
-the operator CLI:
+**The operator sets up each number by hand.** In the Twilio Console, the
+operator acquires or selects a number, verifies it belongs to their account
+and sets its incoming call webhook to `POST /customer-agents/hooks/twilio/call`
+at the Retainer API's public HTTPS origin. Then the operator assigns it to
+the workspace's published agent.
 
 ```
-retainer-ops number assign <+E.164> --workspace <id> [--whatsapp]
+retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --agent <id> --confirm-workspace <id>
 retainer-ops number list
 retainer-ops number unassign <+E.164>
 ```
 
-- **`assign`** checks that the number is in the operator's Twilio account
-  and assigned to no other workspace. It prints the workspace's name and
-  asks for confirmation, because a wrong assignment sends one business's
-  customers to another's agent. It then points the number's webhooks at
-  Retainer and reads them back, so the two cannot drift apart.
-- **`unassign`** lets open conversations finish. After that a caller hears
-  that the number is not in service. The number stays in the Twilio
-  account.
-- **The admin's side.** The Customer agents page shows the numbers
-  assigned to the workspace, and an admin attaches a published agent to
-  one. With no number, the agent can still be published on a web link, and
-  the page says that numbers come from the operator. Detaching an agent
-  keeps the number.
+- **`assign`** checks the local number and Twilio SID for conflicts and
+  requires an exact workspace UUID. Run without `--confirm-workspace` to
+  see the destination workspace and agent before confirming. The operator
+  verifies the number and webhook in Twilio Console.
+- **`unassign`** frees the Retainer assignment for reuse and lets started
+  calls finish. Later calls hear that the line is unavailable. The operator
+  keeps control of the number and its webhook in Twilio Console.
+- **The workspace's side.** The published agent page shows its assigned
+  numbers as dial links. The operator handles assignment and reassignment.
 - **Self-hosted** is the same: the operator is whoever runs Retainer, with
   their own Twilio account.
 
@@ -815,8 +812,8 @@ action, and opens its event.
 | Who                      | Can                                                  |
 | ------------------------ | ---------------------------------------------------- |
 | Anyone with `write`      | Draft an agent and preview it                        |
-| A workspace admin        | Publish, pause, and attach or detach lines           |
-| The operator             | Assign and unassign numbers (§9)                     |
+| A workspace admin        | Publish and pause                                    |
+| The operator             | Set up, assign and unassign numbers (§9)              |
 | Whoever can see an event | Read the conversation's text and play a call's audio |
 
 | Route                                                              | Does                                          |
@@ -824,10 +821,10 @@ action, and opens its event.
 | `GET /v1/customer-agents` and `/:id`                               | List and read agents, versions and lines      |
 | `POST /v1/customer-agents/:id/publish`                             | Publish a proposal (admin)                    |
 | `POST /v1/customer-agents/:id/pause`                               | Pause or resume (admin)                       |
-| `POST /v1/customer-agents/:id/lines`                               | Attach a number or add a web link (admin)     |
+| `POST /v1/customer-agents/:id/lines`                               | Add a web link (planned)                      |
 | `POST /v1/customer-agents/:id/test`                                | A test token for a draft                      |
 | `GET /v1/customer-conversations`                                   | List conversations                            |
-| `POST /customer-agents/hooks/:provider/call`                       | The provider's webhook for a call             |
+| `POST /customer-agents/hooks/twilio/call`                          | Twilio's signed webhook for an inbound call   |
 | `POST /customer-agents/hooks/:provider/message`                    | The provider's webhook for a message          |
 | `POST /customer-agents/lines/:slug/start`                          | Start a web call: challenge in, admission out |
 | `POST /v1/customer-agents/runtime/conversations/:id/claim`         | Runtime: token and session out                |
@@ -948,9 +945,10 @@ Two pull requests:
    catalogue, limits, the event, the voice runtime and the text driver,
    the runtime routes, the recording source, the Customer agents page, the
    test call and the typed preview. No telephony.
-2. **Lines.** The operator's number commands, Twilio's call webhook,
-   WhatsApp calls, the message webhook with its inbox and delivery, the
-   web link page, missed conversations and the Conversations list.
+2. **Lines.** Inbound phone calls ship first with operator-managed
+   assignment, Twilio's call webhook and missed call events. WhatsApp
+   calls, the message webhook with its inbox and delivery, the public web
+   link and the Conversations list follow.
 
 Tests:
 
@@ -1064,8 +1062,8 @@ The implementation and hosted launch review should also cover:
   schema IDs from `get_customer_agent_capabilities`. The shared build card
   previews the checked definition. A `retainer-customer-agent` fence can
   prepare that same preview. A kept draft gets a proposal row and
-  publication inserts the immutable version. The database includes line,
-  number and inbox tables for the next delivery.
+  publication inserts the immutable version. Phone lines use the number
+  and line tables. The inbox table is reserved for messaging.
 - The voice runtime uses one operator-configured OpenAI Realtime model and
   24 kHz mono PCM between the browser and the runtime. The microphone uses
   an AudioWorklet and the browser acknowledges the end of queued playback.
@@ -1109,3 +1107,33 @@ The implementation and hosted launch review should also cover:
   preview jobs to the configured agent host or function URL and needs a
   route to it. The recording worker and speech route need the existing
   storage and speech settings.
+
+- Inbound PSTN uses one Twilio account per deployment. The call webhook
+  authenticates the inbound form before routing. The voice service
+  validates the WebSocket signature and the Twilio start frame. It
+  converts Twilio's 8 kHz μ-law to the shared 24 kHz PCM voice loop. On
+  completion it waits for the goodbye playback mark with a bounded
+  fallback, then asks Twilio to end the call. If the voice stream fails,
+  TwiML plays a short English fallback and hangs up.
+- Duplicate Call SIDs retain the original workspace, and an unclaimed
+  request can return the same one-use admission until it expires. A
+  deployment lock serializes phone admission and number assignment. A
+  workspace schema lock is acquired first. Each lock wait is capped at
+  one second. If it expires, Twilio plays
+  the unavailable message and the admission leaves no partial write.
+  The hourly limit counts distinct inbound calls per caller per workspace.
+  Calls with withheld numbers share one bucket per workspace. The
+  deployment-wide PSTN budget defaults to 1,200 minutes per UTC day,
+  configurable with `RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES`.
+  Calls to a configured line that is paused, over a limit or has no
+  runtime log an event with the missed outcome on the conversation.
+  Calls to an unknown or unassigned number have no workspace event.
+- For hosted phone lines, `retainer-cloud` must pass
+  `RETAINER_TWILIO_ACCOUNT_SID` and `RETAINER_TWILIO_AUTH_TOKEN` to both the
+  API and the always-on voice container. Pass `RETAINER_VOICE_PUBLIC_ORIGIN`
+  to the container as well. Route `/twilio` to the voice container through
+  the public HTTPS edge, forwarding the WebSocket upgrade and
+  `X-Twilio-Signature`. Twilio's stream URL uses the public voice origin,
+  and the incoming call webhook uses `RETAINER_PUBLIC_ORIGIN`. Workspace
+  assignment and each number's Twilio Console configuration are operator
+  steps. See [Self-hosting](../self-hosting.md#customer-agent-phone-lines).

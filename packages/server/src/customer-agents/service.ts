@@ -50,10 +50,12 @@ type ProposalRow = {
 export type CustomerAgentOptions = {
   catalog: RuntimeCatalog;
   accounts: boolean;
+  twilio?: { accountSid: string; authToken: string };
   voice?: { secret: string; origin: string; model: CustomerModel; voices?: readonly string[] };
   text?: { secret: string; origin?: string; model: CustomerModel };
   limits?: {
     callMinutes?: number;
+    deploymentCallMinutes?: number;
     simultaneousCalls?: number;
     replies?: number;
     writes?: number;
@@ -186,6 +188,13 @@ export class CustomerAgents {
         order by created_at desc,id desc`;
       return {
         agent,
+        phoneNumbers: (
+          await tx<{ number: string }[]>`select n.number
+          from customer_agent_lines l join customer_numbers n
+          on n.workspace_id = l.workspace_id and n.id = l.number_id
+          where l.agent_id = ${id} and l.detached_at is null and n.unassigned_at is null
+          order by n.number`
+        ).map(({ number }) => number),
         versions,
         proposals: await Promise.all(
           proposals.map(async (proposal) => ({

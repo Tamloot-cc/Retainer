@@ -4,14 +4,17 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import { openCustomerCall } from './call.js';
 import { uploadCallRecording } from './recording.js';
+import { createTwilioVoiceSockets, isTwilioUpgrade, type TwilioVoice } from './twilio-server.js';
 
 export function createBrowserVoiceServer({
   origins,
   api,
   connect,
+  twilio,
 }: {
   origins: ReadonlySet<string>;
   api: CustomerRuntimeApi;
+  twilio?: TwilioVoice;
   connect: Parameters<typeof openCustomerCall>[0]['connect'];
 }) {
   const server = createServer((request, response) => {
@@ -19,6 +22,7 @@ export function createBrowserVoiceServer({
     else response.writeHead(404).end();
   });
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 32_000 });
+  const phone = twilio && createTwilioVoiceSockets({ config: twilio, api, connect });
   const startup = z.strictObject({
     type: z.literal('start'),
     id: z.uuid(),
@@ -26,6 +30,10 @@ export function createBrowserVoiceServer({
   });
   let draining = false;
   server.on('upgrade', (request, socket, head) => {
+    if (!draining && phone && twilio && isTwilioUpgrade(request, twilio)) {
+      phone.handleUpgrade(request, socket, head, (ws) => phone.emit('connection', ws));
+      return;
+    }
     if (draining || request.url !== '/browser' || !origins.has(request.headers.origin ?? '')) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
@@ -126,6 +134,7 @@ export function createBrowserVoiceServer({
       draining = true;
       server.close();
       sockets.close();
+      phone?.close();
     },
   };
 }

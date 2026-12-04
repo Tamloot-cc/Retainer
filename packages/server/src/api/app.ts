@@ -49,6 +49,7 @@ import { calendarProviderRoutes, calendarReadRoutes } from './routes/calendars.j
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
 import { customerAgentRoutes, customerRuntimeRoutes } from './routes/customer-agents.js';
+import { customerPhoneWebhook } from './routes/customer-phone.js';
 import { dashboardRoutes } from './routes/dashboards.js';
 import { extensionDataRoutes } from './routes/extension-data.js';
 import { runtimeRoutes } from './routes/extension-runtime.js';
@@ -297,6 +298,8 @@ export function createApp(deps: AppDeps) {
       }),
   });
   const customerConversations = new CustomerConversations(customerAgents);
+  if (publicOrigin && !deps.restricted)
+    customerPhoneWebhook(app, customerConversations, publicOrigin);
   customerRuntimeRoutes(
     app,
     customerConversations,

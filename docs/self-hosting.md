@@ -124,6 +124,48 @@ Retainer's data through the API, with the person's access. The server
 forwards each chat's stream to it, so the web app keeps one origin. The agent
 calls Anthropic with your key; web search and fetch run at Anthropic.
 
+## Customer agent phone lines
+
+Add `docker/compose.voice.yml` alongside `docker/compose.yml` and
+`docker/compose.agent.yml`. Set the API's public HTTPS origin in
+`RETAINER_PUBLIC_ORIGIN`. Configure the voice overlay with these values:
+
+| Setting                          | Value                                           |
+| -------------------------------- | ----------------------------------------------- |
+| `RETAINER_VOICE_RUNTIME_SECRET`  | A shared secret of at least 32 characters        |
+| `RETAINER_VOICE_PUBLIC_ORIGIN`   | Public HTTPS origin for the voice service       |
+| `RETAINER_VOICE_ALLOWED_ORIGINS` | Comma-separated API/web origins for previews    |
+| `RETAINER_VOICE_MODEL`           | `openai/<realtime-model>`                        |
+| `OPENAI_API_KEY`                 | Key used by the voice container                 |
+| `RETAINER_TWILIO_ACCOUNT_SID`     | SID of the Twilio account that holds the number |
+| `RETAINER_TWILIO_AUTH_TOKEN`      | Auth Token for that account                    |
+
+On the public voice origin, proxy `/browser` and `/twilio` to the voice
+container. Preserve the WebSocket upgrade and forward `X-Twilio-Signature`
+on `/twilio`. The incoming call webhook goes to the API origin.
+
+Once a workspace admin publishes a customer agent, use Twilio Console to
+select a voice-capable number in your account and set **A call comes in**
+to **Webhook**, **HTTP POST**, and
+`https://retainer.example/customer-agents/hooks/twilio/call`. Substitute
+your API's exact public origin. Copy that number's `PN…` SID and its E.164
+phone number. Then register the assignment:
+
+```sh
+retainer-ops number assign <+E.164> --provider-id <PN-SID> \
+  --workspace <workspace-slug> --agent <agent-id>
+# Verify the destination workspace and published agent shown by the command.
+retainer-ops number assign <+E.164> --provider-id <PN-SID> \
+  --workspace <workspace-slug> --agent <agent-id> --confirm-workspace <workspace-id>
+retainer-ops number list
+```
+
+The assigned number appears on the published agent's page. To retire or
+move it, use `retainer-ops number unassign <+E.164>` and update the webhook
+in Twilio Console as needed. Existing calls can finish. To limit total
+inbound phone usage per UTC day, set
+`RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES` (default `1200`).
+
 ## Recording meetings
 
 Members can record a meeting in the web app, or upload an audio file, and

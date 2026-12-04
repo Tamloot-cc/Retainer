@@ -1,17 +1,30 @@
 import { randomUUID } from 'node:crypto';
 import { type CustomerAgentDefinition, customerAgentDefinition } from '@retainer/shared';
-import { expect, it, vi } from 'vitest';
+import twilioSdk from 'twilio';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { CustomerActions } from '../../src/customer-agents/actions.js';
 import { CustomerConversations } from '../../src/customer-agents/conversation.js';
 import { CustomerAgents } from '../../src/customer-agents/service.js';
-import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
+import { inWorkspace, lockSchemaExclusive, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { runCli } from '../../src/operator/commands.js';
+import {
+  assignCustomerNumber,
+  listCustomerNumbers,
+  unassignCustomerNumber,
+} from '../../src/operator/customer-numbers.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { startTestApp } from '../helpers/app.js';
-import { holdLock, useTestDatabase } from '../helpers/db.js';
+import {
+  createTestDatabase,
+  holdLock,
+  lockWaiters,
+  type TestDatabase,
+  useTestDatabase,
+} from '../helpers/db.js';
 import { sha256, startByteService } from '../helpers/recordings.js';
 
 const db = useTestDatabase({ perTestPools: true });
@@ -26,10 +39,19 @@ const text = {
   model: { provider: 'fake', model: 'text' },
 };
 
-async function fixture(fileStorage?: Awaited<ReturnType<typeof startByteService>>['storage']) {
-  const t = startTestApp(db, {
+const apiOrigin = 'https://retainer.example.test';
+const twilio = { accountSid: `AC${'a'.repeat(32)}`, authToken: 'synthetic-twilio-auth-token' };
+const inboundPath = '/customer-agents/hooks/twilio/call';
+
+async function fixture(
+  fileStorage?: Awaited<ReturnType<typeof startByteService>>['storage'],
+  options: Partial<Pick<ConstructorParameters<typeof CustomerAgents>[1], 'voice' | 'limits'>> = {},
+  database = db,
+) {
+  const t = startTestApp(database, {
     ...(fileStorage && { fileStorage }),
-    customerAgents: { voice, text, speechAvailable: !!fileStorage },
+    publicOrigin: apiOrigin,
+    customerAgents: { voice, text, twilio, speechAvailable: !!fileStorage, ...options },
   });
   const adminActor = { type: 'user', id: 'owner' } as const;
   const { workspace, keys } = await t.setupWorkspace(
@@ -46,6 +68,8 @@ async function fixture(fileStorage?: Awaited<ReturnType<typeof startByteService>
     catalog: new ExtensionCatalog().runtime,
     voice,
     text,
+    twilio,
+    ...options,
   });
   const conversations = new CustomerConversations(agents);
   const actions = new CustomerActions(conversations);
@@ -613,8 +637,340 @@ it('keeps one active number assignment when two operator transactions compete', 
   const other = await f.setupWorkspace({ name: `Another ${randomUUID()}` }, {});
   const number = '+12025550109';
   const assign = (workspace: string) => db.owner`insert into customer_numbers
-    (workspace_id,number,provider,provider_id) values (${workspace},${number},'twilio','fixture')
+    (workspace_id,number,provider,provider_id,assigned_by)
+    values (${workspace},${number},'twilio',${workspace},${db.owner.json(f.admin.actor)})
     on conflict (number) where unassigned_at is null do nothing returning id`;
   const won = await Promise.all([assign(f.workspace.id), assign(other.workspace.id)]);
   expect(won.map((rows) => rows.length).sort()).toEqual([0, 1]);
+});
+
+const phone = '+12025550137';
+const phoneSid = `PN${'c'.repeat(32)}`;
+
+async function dial(
+  f: Awaited<ReturnType<typeof fixture>>,
+  fields: Partial<Record<'AccountSid' | 'CallSid' | 'From' | 'To', string>> = {},
+  sign = true,
+) {
+  const params = {
+    AccountSid: twilio.accountSid,
+    CallSid: `CA${randomUUID().replaceAll('-', '')}`,
+    To: phone,
+    From: '+12025550123',
+    Direction: 'inbound',
+    ...fields,
+  };
+  const signature = twilioSdk.getExpectedTwilioSignature(
+    twilio.authToken,
+    apiOrigin + inboundPath,
+    params,
+  );
+  return f.app.request(inboundPath, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      ...(sign && { 'x-twilio-signature': signature }),
+    },
+    body: new URLSearchParams(params),
+  });
+}
+
+function assign(f: Awaited<ReturnType<typeof fixture>>, agent: string) {
+  return {
+    number: phone,
+    providerId: phoneSid,
+    workspace: f.workspace.slug,
+    agent,
+    confirmWorkspace: f.workspace.id,
+  };
+}
+
+function callParameter(twiml: string, name: string) {
+  const value = twiml.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
+  if (!value) throw new Error(`Missing TwiML parameter ${name}`);
+  return value;
+}
+
+describe('inbound phone calls', () => {
+  let phoneDb: TestDatabase;
+  beforeEach(async () => {
+    phoneDb = await createTestDatabase();
+    onTestFinished(() => phoneDb.drop());
+  });
+  const phoneFixture = (options?: Parameters<typeof fixture>[1]) =>
+    fixture(undefined, options, phoneDb);
+  it('serializes manual assignment, confirms its workspace, and unassigns idempotently', async () => {
+    const first = await phoneFixture();
+    const second = await phoneFixture();
+    const { id: firstId } = await first.publish();
+    const { id: secondId } = await second.publish();
+    const input = assign(first, firstId);
+    const io = { sql: phoneDb.owner, out: vi.fn(), err: vi.fn() };
+    await expect(
+      runCli(
+        [
+          'number',
+          'assign',
+          phone,
+          '--provider-id',
+          phoneSid,
+          '--workspace',
+          input.workspace,
+          '--agent',
+          firstId,
+        ],
+        io,
+      ),
+    ).resolves.toBe(1);
+    expect(io.err).toHaveBeenCalledWith(
+      expect.stringContaining(`--confirm-workspace ${first.workspace.id}`),
+    );
+    await expect(
+      assignCustomerNumber(phoneDb.owner, { ...input, agent: secondId }),
+    ).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      assignCustomerNumber(phoneDb.owner, { ...input, hosted: true }),
+    ).rejects.toMatchObject({
+      code: 'invalid_phone',
+    });
+    expect(await listCustomerNumbers(phoneDb.owner)).toEqual([]);
+
+    const competing = await Promise.allSettled([
+      assignCustomerNumber(phoneDb.owner, input),
+      assignCustomerNumber(phoneDb.owner, input),
+      assignCustomerNumber(phoneDb.owner, assign(second, secondId)),
+    ]);
+    const listed = await listCustomerNumbers(phoneDb.owner);
+    expect(listed).toHaveLength(1);
+    await expect(runCli(['number', 'list', '--json'], io)).resolves.toBe(0);
+    expect(io.out).toHaveBeenCalledWith(expect.stringContaining(phone));
+    const line = listed[0];
+    expect(competing.map(({ status }) => status)).toEqual(
+      line?.workspace_id === first.workspace.id
+        ? ['fulfilled', 'fulfilled', 'rejected']
+        : ['rejected', 'rejected', 'fulfilled'],
+    );
+    const winner = line?.workspace_id === first.workspace.id ? first : second;
+    const loser = winner === first ? second : first;
+    const winnerId = winner === first ? firstId : secondId;
+    const loserId = winner === first ? secondId : firstId;
+    expect((await winner.agents.read(winner.admin, winnerId)).phoneNumbers).toEqual([phone]);
+    expect((await loser.agents.read(loser.admin, loserId)).phoneNumbers).toEqual([]);
+    await expect(
+      assignCustomerNumber(phoneDb.owner, { ...assign(winner, winnerId), number: '+12025550136' }),
+    ).rejects.toMatchObject({ code: 'customer_number_assigned' });
+    const removed = await Promise.all([
+      unassignCustomerNumber(phoneDb.owner, phone),
+      unassignCustomerNumber(phoneDb.owner, phone),
+    ]);
+    expect(removed.filter(({ unassigned }) => unassigned)).toHaveLength(1);
+    expect(await listCustomerNumbers(phoneDb.owner)).toEqual([]);
+  });
+
+  it('verifies the signed inbound form, pins the caller brief and deduplicates concurrent retries', async () => {
+    const f = await phoneFixture();
+    const { id: agent, versionId } = await f.publish();
+    await assignCustomerNumber(phoneDb.owner, assign(f, agent));
+    const matching = await f.addPerson('Matching customer', '+12025550123');
+    const outside = await f.addPerson('Other person', '+12025550124');
+    expect((await dial(f, {}, false)).status).toBe(403);
+    expect((await dial(f, { AccountSid: 'wrong account' })).status).toBe(400);
+    expect(await phoneDb.owner`select id from customer_conversations`).toEqual([]);
+
+    const fields = { CallSid: `CA${'b'.repeat(32)}` };
+    const responses = await Promise.all([dial(f, fields), dial(f, fields)]);
+    expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    const [twiml, duplicate] = await Promise.all([responses[0]?.text(), responses[1]?.text()]);
+    if (!twiml) throw new Error('Missing TwiML response');
+    expect(twiml).toBe(duplicate);
+    expect(twiml).toContain('<Connect><Stream url="wss://voice.example.test/twilio">');
+    expect(twiml).toContain(
+      '</Connect><Say>We could not finish this call. Please try again later.</Say><Hangup/>',
+    );
+    const id = callParameter(twiml, 'id');
+    const admission = callParameter(twiml, 'admission');
+    expect(callParameter(twiml, 'callSid')).toBe(fields.CallSid);
+    expect(
+      await phoneDb.owner`select id, version_id, caller_number from customer_conversations`,
+    ).toEqual([{ id, version_id: versionId, caller_number: '+12025550123' }]);
+
+    const claims = await Promise.allSettled([
+      f.conversations.claim(id, admission, voice.secret),
+      f.conversations.claim(id, admission, voice.secret),
+    ]);
+    const sessions = claims.flatMap((result) =>
+      result.status === 'fulfilled' ? [result.value] : [],
+    );
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.session.opening).toEqual({ greeting: 'Hello, how can I help?' });
+    expect(sessions[0]?.session.instructions).toContain('Matching customer');
+    expect(sessions[0]?.session.instructions).not.toContain('Other person');
+    expect(await phoneDb.owner`select scope from customer_conversations where id = ${id}`).toEqual([
+      { scope: [expect.objectContaining({ id: matching, matched: true })] },
+    ]);
+    expect(sessions[0]?.session.instructions).not.toContain(outside);
+    expect(await (await dial(f, fields)).text()).not.toContain('<Stream');
+  });
+
+  it('keeps a redelivery in the original workspace after the number is reassigned', async () => {
+    const first = await phoneFixture();
+    const second = await phoneFixture();
+    const { id: firstId } = await first.publish();
+    const { id: secondId } = await second.publish();
+    await assignCustomerNumber(phoneDb.owner, assign(first, firstId));
+    const fields = { CallSid: `CA${'a'.repeat(32)}` };
+    const opened = await (await dial(first, fields)).text();
+    expect(opened).toContain('<Stream');
+    const id = callParameter(opened, 'id');
+    const claim = await first.conversations.claim(
+      id,
+      callParameter(opened, 'admission'),
+      voice.secret,
+    );
+    const [{ unassigned }, racing] = await Promise.all([
+      unassignCustomerNumber(phoneDb.owner, phone),
+      dial(first, { CallSid: `CA${'9'.repeat(32)}` }),
+    ]);
+    expect(unassigned).toBe(true);
+    const racingTwiML = await racing.text();
+    if (racingTwiML.includes('<Stream')) {
+      expect(await (await dial(first, { CallSid: `CA${'9'.repeat(32)}` })).text()).not.toContain(
+        '<Stream',
+      );
+    }
+    expect(await (await dial(first)).text()).not.toContain('<Stream');
+    await assignCustomerNumber(phoneDb.owner, assign(second, secondId));
+    expect(await (await dial(second, fields)).text()).not.toContain('<Stream');
+    expect(await (await dial(second)).text()).toContain('<Stream');
+    expect(
+      await phoneDb.owner`select workspace_id from customer_conversations
+      where provider_call_sid <> ${`CA${'9'.repeat(32)}`} order by created_at`,
+    ).toEqual([{ workspace_id: first.workspace.id }, { workspace_id: second.workspace.id }]);
+    await expect(
+      first.conversations.finish(id, claim.token, {
+        outcome: 'answered',
+        summary: 'Finished after unassignment.',
+        transcript: [],
+      }),
+    ).resolves.toMatchObject({ outcome: 'answered' });
+  });
+
+  it('serializes the last workspace slot and logs the refused call once', async () => {
+    const f = await phoneFixture({ limits: { simultaneousCalls: 1 } });
+    const { id } = await f.publish();
+    await assignCustomerNumber(phoneDb.owner, assign(f, id));
+    const one = { CallSid: `CA${'d'.repeat(32)}` };
+    const two = { CallSid: `CA${'e'.repeat(32)}` };
+    const responses = await Promise.all([dial(f, one), dial(f, two), dial(f, two)]);
+    const twiml = await Promise.all(responses.map((response) => response.text()));
+    expect(twiml[1]).toBe(twiml[2]);
+    expect(twiml.slice(0, 2).filter((response) => response.includes('<Stream'))).toHaveLength(1);
+    expect(
+      await phoneDb.owner`select status, outcome, event_id from customer_conversations order by status`,
+    ).toEqual([
+      { status: 'logged', outcome: 'missed', event_id: expect.any(String) },
+      { status: 'ringing', outcome: null, event_id: null },
+    ]);
+  });
+
+  it('serializes the deployment budget across workspaces and keeps withheld callers unscoped', async () => {
+    const options = { limits: { deploymentCallMinutes: 1 } };
+    const first = await phoneFixture(options);
+    const second = await phoneFixture(options);
+    const { id: firstId } = await first.publish({
+      ...first.draft,
+      voice: { ...first.draft.voice, maxSeconds: 45 },
+    });
+    const { id: secondId } = await second.publish({
+      ...second.draft,
+      voice: { ...second.draft.voice, maxSeconds: 45 },
+    });
+    const secondNumber = '+12025550138';
+    await assignCustomerNumber(phoneDb.owner, assign(first, firstId));
+    await assignCustomerNumber(phoneDb.owner, {
+      ...assign(second, secondId),
+      number: secondNumber,
+      providerId: `PN${'d'.repeat(32)}`,
+    });
+    const responses = await Promise.all([
+      dial(first, { From: 'anonymous' }),
+      dial(second, { To: secondNumber, From: 'anonymous' }),
+    ]);
+    const twiml = await Promise.all(responses.map((response) => response.text()));
+    expect(twiml.filter((response) => response.includes('<Stream'))).toHaveLength(1);
+    expect(
+      await phoneDb.owner`select outcome, caller_number from customer_conversations order by status`,
+    ).toEqual([
+      { outcome: 'missed', caller_number: null },
+      { outcome: null, caller_number: null },
+    ]);
+  });
+
+  it('bounds a blocked workspace admission so another workspace can answer', async () => {
+    const first = await phoneFixture();
+    const second = await phoneFixture();
+    const { id: firstId } = await first.publish();
+    const { id: secondId } = await second.publish();
+    const secondNumber = '+12025550138';
+    await assignCustomerNumber(phoneDb.owner, assign(first, firstId));
+    await assignCustomerNumber(phoneDb.owner, {
+      ...assign(second, secondId),
+      number: secondNumber,
+      providerId: `PN${'d'.repeat(32)}`,
+    });
+    const schema = await holdLock(phoneDb, (tx) => lockSchemaExclusive(tx, first.workspace.id));
+    const blocked = dial(first);
+    let other: Promise<void> | undefined;
+    try {
+      await lockWaiters(phoneDb, 1);
+      let twiml: string | undefined;
+      other = dial(second, { To: secondNumber }).then(async (response) => {
+        twiml = await response.text();
+      });
+      await vi.waitFor(() => expect(twiml).toContain('<Stream'), { timeout: 5_000 });
+      expect(await (await blocked).text()).toContain('<Say>This line is unavailable');
+      expect(await phoneDb.owner`select workspace_id from customer_conversations`).toEqual([
+        { workspace_id: second.workspace.id },
+      ]);
+    } finally {
+      await schema.release();
+      await Promise.allSettled([blocked, other]);
+    }
+  });
+
+  it('logs a paused or unavailable line as missed without reserving runtime capacity', async () => {
+    const f = await phoneFixture();
+    const { id } = await f.publish();
+    await assignCustomerNumber(phoneDb.owner, assign(f, id));
+    await f.agents.pause(f.admin, id, true);
+    expect(await (await dial(f)).text()).not.toContain('<Stream');
+    await f.agents.pause(f.admin, id, false);
+    const offline = startTestApp(phoneDb, { publicOrigin: apiOrigin, customerAgents: { twilio } });
+    expect(await (await dial({ ...f, app: offline.app })).text()).not.toContain('<Stream');
+    const missed = await phoneDb.owner`select outcome, event_id from customer_conversations`;
+    expect(missed).toHaveLength(2);
+    expect(missed).toEqual(Array(2).fill({ outcome: 'missed', event_id: expect.any(String) }));
+    expect(await phoneDb.owner`select retainer_customer_phone_seconds()::int as seconds`).toEqual([
+      { seconds: 0 },
+    ]);
+  });
+
+  it('shares one hourly allowance for withheld callers and serializes its last place', async () => {
+    const f = await phoneFixture({ limits: { simultaneousCalls: 10 } });
+    const { id } = await f.publish({
+      ...f.draft,
+      voice: { ...f.draft.voice, maxSeconds: 30 },
+    });
+    await assignCustomerNumber(phoneDb.owner, assign(f, id));
+    const calls = await Promise.all(
+      Array.from({ length: 7 }, (_, index) =>
+        dial(f, { From: index % 2 ? 'anonymous' : 'unknown' }),
+      ),
+    );
+    const twiml = await Promise.all(calls.map((response) => response.text()));
+    expect(twiml.filter((response) => response.includes('<Stream'))).toHaveLength(6);
+    expect(await (await dial(f)).text()).toContain('<Stream');
+  });
 });

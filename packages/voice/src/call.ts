@@ -109,7 +109,8 @@ export async function openCustomerCall({
     clearTimeout(goodbye);
     const outcome = forced ?? (speech ? 'answered' : 'abandoned');
     finishPromise = (async () => {
-      if (disconnect) transport.close();
+      if (disconnect)
+        transport.close(outcome === 'failed' ? 'The call could not finish.' : undefined);
       if (speech && ready && outcome !== 'failed') {
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, timeout.summaryMs ?? 3000);
