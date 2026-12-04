@@ -15,7 +15,7 @@ import {
   type WorkspaceKey,
   workspaceHref,
 } from '../api/account.js';
-import { useWorkspace } from '../api/client.js';
+import { api, useWorkspace } from '../api/client.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
 import { TimeZoneSetting } from '../routes/routines/time-zone.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
@@ -53,11 +53,19 @@ import {
   WORKSPACE_ROLE_OPTIONS,
 } from './format.js';
 import { MemoryTab } from './memory.js';
+import { AgentWhatsAppSettings } from './whatsapp.js';
 import { WorkspaceTemplateField } from './workspace-template.js';
 
 /** `/app/w/<slug>/settings`: people, agents and the workspace (accounts spec 5.1). */
 
-type Tab = 'members' | 'memory' | 'agents' | 'recording' | 'workspace' | 'organization';
+type Tab =
+  | 'members'
+  | 'memory'
+  | 'agents'
+  | 'whatsapp'
+  | 'recording'
+  | 'workspace'
+  | 'organization';
 
 export function SettingsPage() {
   const state = useAccount();
@@ -67,6 +75,11 @@ export function SettingsPage() {
     queryKey: ['account', 'organization', state?.organization.id],
     queryFn: () => accountApi.organization(state?.organization.id ?? ''),
     enabled: !!state && isOrganizationManager(state.organization.role),
+  });
+  const whatsapp = useQuery({
+    queryKey: ['agent-whatsapp', state?.workspace.id],
+    queryFn: ({ signal }) => api.agentWhatsApp(signal),
+    enabled: !!state,
   });
   if (!state)
     return (
@@ -96,6 +109,15 @@ export function SettingsPage() {
       label: 'Memory',
       hint: 'What agents remember about this workspace and about you',
     },
+    ...(whatsapp.data?.available
+      ? [
+          {
+            value: 'whatsapp' as const,
+            label: 'WhatsApp',
+            hint: 'Chat privately with your workspace agent',
+          },
+        ]
+      : []),
     ...(admin
       ? ([
           {
@@ -137,6 +159,8 @@ export function SettingsPage() {
         <MemoryTab />
       ) : tab === 'agents' ? (
         <AgentsTab state={state} />
+      ) : tab === 'whatsapp' && whatsapp.data?.available ? (
+        <AgentWhatsAppSettings key={state.workspace.id} state={state} status={whatsapp.data} />
       ) : tab === 'recording' ? (
         <RecordingSettingsPanel canEdit={admin} />
       ) : tab === 'workspace' ? (

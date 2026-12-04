@@ -22,6 +22,12 @@ export const agentAccessSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('member'), userId: z.uuid() }),
   z.strictObject({ kind: z.literal('cli'), userId: z.uuid(), loginId: z.uuid() }),
   z.strictObject({ kind: z.literal('key'), hash: z.string().regex(/^[a-f0-9]{64}$/) }),
+  z.strictObject({
+    kind: z.literal('whatsapp'),
+    userId: z.uuid(),
+    linkId: z.uuid(),
+    generation: z.number().int(),
+  }),
   /** A task's turn (spec §7.2, §7.3): its grant, bound to the caller that waits for it. */
   z.strictObject({ kind: z.literal('task'), sessionId: z.uuid() }),
 ]);
@@ -131,6 +137,12 @@ export async function agentCaller(
         : {}),
       ...(binding ? { agent: binding } : {}),
     };
+  }
+  if (access.kind === 'whatsapp') {
+    const [active] = await sql`select 1 from agent_whatsapp_links where id = ${access.linkId}
+      and workspace_id = ${workspaceId} and user_id = ${access.userId}
+      and generation = ${access.generation} and last_used_at > clock_timestamp() - interval '90 days'`;
+    if (!active) throw accessLost();
   }
   const [row] = await sql<{ user_name: string; role: WorkspaceRole | null }[]>`
     select user_name, role from retainer_agent_access(${access.userId}::uuid, ${workspaceId}::uuid,

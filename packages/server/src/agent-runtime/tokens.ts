@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isUuid } from '../db/ids.js';
+import type { WHATSAPP_JOB_PREFIX } from './whatsapp.js';
 
 /**
  * The workspace agent's credentials for Retainer's API (agent spec §7.3).
@@ -34,7 +35,8 @@ export type TokenPrefix =
   | typeof TURN_TOKEN_PREFIX
   | typeof JOB_TOKEN_PREFIX
   | typeof CUSTOMER_ADMISSION_PREFIX
-  | typeof CUSTOMER_CONVERSATION_PREFIX;
+  | typeof CUSTOMER_CONVERSATION_PREFIX
+  | typeof WHATSAPP_JOB_PREFIX;
 
 export type ParsedToken = { workspaceId: string; id: string; secret: string };
 

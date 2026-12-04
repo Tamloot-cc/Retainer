@@ -1443,6 +1443,20 @@
       "when": 1796333577565,
       "tag": "0205_customer_agent_log_failure",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1796344631771,
+      "tag": "0206_agent_whatsapp",
+      "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1796344633571,
+      "tag": "0207_agent_whatsapp_access",
+      "breakpoints": true
     }
   ]
 }

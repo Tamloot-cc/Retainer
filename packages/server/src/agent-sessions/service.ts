@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   BASE_SYSTEM_PROMPT,
   createMastraStore,
+  MAX_MESSAGE_CHARS,
   type MastraStoreHandle,
   RETAINER_WRITE_TOOL_NAMES,
   readChatMessages,
@@ -50,12 +51,13 @@ import {
   turnTokenWorkspace,
   verifyTurnToken,
 } from '../agent-runtime/turns.js';
+import { lockWhatsAppLink, WHATSAPP_JOB_PREFIX } from '../agent-runtime/whatsapp.js';
 import type { AgentBinding, Caller } from '../caller.js';
 import { cancelTurn } from '../db/agent-cancellation.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import type { WorkspaceSettings } from '../db/schema.js';
-import { inWorkspace, jsonValue, type Tx } from '../db/tx.js';
+import { inWorkspace, jsonValue, lockMemberShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -118,7 +120,7 @@ type SessionRow = {
   id: string;
   workspace_id: string;
   kind: 'chat' | 'task';
-  client: 'web' | 'cli' | 'task' | null;
+  client: 'web' | 'cli' | 'task' | 'whatsapp' | null;
   status: 'open' | 'deleted';
   owner: string;
   person_id: string | null;
@@ -247,33 +249,50 @@ export class AgentSessions {
   async createChat(caller: Caller, client: 'web' | 'cli' | undefined = undefined) {
     const owned = this.owner(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const { tools, extensionTools } = await pinnedTools(
-        tx,
-        caller,
-        this.host,
-        this.extensions.catalog,
-        this.config.routines,
-        client === 'web',
-        client === 'cli' && !!caller.cli,
-      );
-      const [row] = await tx<SessionRow[]>`
-        insert into agent_sessions (workspace_id, kind, client, owner, person_id, tools, extension_tools, system_blocks, limits)
-        values (${caller.workspaceId}, 'chat', ${client ?? null}, ${owned.owner}, ${owned.personId},
-          ${tx.json(jsonValue(tools))}, ${tx.json(jsonValue(extensionTools))},
-          ${tx.json([BASE_SYSTEM_PROMPT])}, ${tx.json(jsonValue(CHAT_LIMITS))})
-        returning *`;
-      if (!row) throw new Error('chat insert returned no row');
+      const row = await this.insertChat(tx, caller, owned, client);
       return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
     });
+  }
+
+  private async insertChat(
+    tx: Tx,
+    caller: Caller,
+    owned: { owner: string; personId: string | null },
+    client: 'web' | 'cli' | 'whatsapp' | undefined,
+  ) {
+    const { tools, extensionTools } = await pinnedTools(
+      tx,
+      caller,
+      this.host,
+      this.extensions.catalog,
+      this.config.routines,
+      client === 'web' || client === 'whatsapp',
+      client === 'cli' && !!caller.cli,
+    );
+    const [row] = await tx<SessionRow[]>`
+      insert into agent_sessions (workspace_id, kind, client, owner, person_id, tools, extension_tools, system_blocks, limits)
+      values (${caller.workspaceId}, 'chat', ${client ?? null}, ${owned.owner}, ${owned.personId},
+        ${tx.json(jsonValue(tools))}, ${tx.json(jsonValue(extensionTools))},
+        ${tx.json([BASE_SYSTEM_PROMPT])}, ${tx.json(jsonValue(CHAT_LIMITS))})
+      returning *`;
+    if (!row) throw new Error('chat insert returned no row');
+    return row;
   }
 
   async listChats(caller: Caller) {
     const owned = this.owner(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const rows = await tx<
-        { id: string; title: string; created_at: Date; last_active_at: Date; running: boolean }[]
+        {
+          id: string;
+          title: string;
+          client: SessionRow['client'];
+          created_at: Date;
+          last_active_at: Date;
+          running: boolean;
+        }[]
       >`
-        select s.id, s.title, s.created_at, s.last_active_at,
+        select s.id, s.title, s.client, s.created_at, s.last_active_at,
           exists(select 1 from agent_turns t where t.session_id = s.id and t.status = 'running') as running
         from agent_sessions s where s.owner = ${owned.owner} and s.kind = 'chat' and s.status = 'open'
         order by s.last_active_at desc, s.id desc limit 200`;
@@ -284,6 +303,7 @@ export class AgentSessions {
           createdAt: row.created_at.toISOString(),
           lastActiveAt: row.last_active_at.toISOString(),
           status: row.running ? 'running' : 'idle',
+          ...(row.client === 'whatsapp' ? { client: 'whatsapp' as const } : {}),
         })),
       };
     });
@@ -430,9 +450,22 @@ export class AgentSessions {
   async deleteChat(caller: Caller, id: string) {
     const owned = this.owner(caller);
     await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      if (!z.uuid().safeParse(id).success) throw notFound('chat');
+      const [linked] = await tx<
+        { id: string; generation: number }[]
+      >`select id, generation from agent_whatsapp_links where
+        workspace_id = ${caller.workspaceId} and user_id = ${owned.personId} and session_id = ${id} for update`;
       await this.session(tx, owned.owner, id, true);
+      if (linked)
+        await tx`update agent_whatsapp_links set session_id = null,
+        generation = generation + 1, activated_at = clock_timestamp(), dispatch_hash = null,
+        dispatch_until = null where id = ${linked.id}`;
       await cancelTurn(tx, id);
       await eraseAgentContent(tx, caller.workspaceId, [id]);
+      await tx`update agent_whatsapp_inbox set body = null, provider_message_id = null,
+        recipient = null, notice = null, state = 'done'
+        where session_id = ${id} or (link_id = ${linked?.id ?? null}
+          and generation = ${linked?.generation ?? null})`;
       // Whether a runtime may still be at work, cancelled just now or by an
       // earlier Stop: it hasn't closed, and its deadline plus the grace hasn't
       // passed. Maintenance deletes the row by the same test.
@@ -456,7 +489,11 @@ export class AgentSessions {
   async claim(credential: string | undefined, sessionId: string, body: unknown) {
     if (!isRuntimeCredential(this.config.runtimeSecret, credential))
       throw new AppError(401, 'unauthorized', 'the agent runtime credential is missing or wrong');
-    if (body && typeof body === 'object' && 'job' in body) return this.claimTask(sessionId, body);
+    if (body && typeof body === 'object' && 'job' in body) {
+      if (typeof body.job === 'string' && body.job.startsWith(WHATSAPP_JOB_PREFIX))
+        return this.claimWhatsApp(sessionId, body);
+      return this.claimTask(sessionId, body);
+    }
     const input = parse(claimBody, body);
     const parsed = parseToken(STREAM_TOKEN_PREFIX, input.streamToken);
     if (!parsed || !z.uuid().safeParse(sessionId).success)
@@ -504,9 +541,151 @@ export class AgentSessions {
           tools: session.tools,
         },
         addedParts,
+        channel: undefined,
         limits: { maxSteps, maxOutputTokens, maxToolCalls, webMaxUses },
       };
     });
+  }
+
+  /** Only the dispatcher can mint a token for inbox work. The job's ID names
+   * the link, while the returned session is the member's private chat. */
+  private async claimWhatsApp(linkId: string, body: unknown) {
+    const input = parse(jobClaimBody, body);
+    const parsed = parseToken(WHATSAPP_JOB_PREFIX, input.job);
+    const invalid = () =>
+      new AppError(401, 'unauthorized', 'the WhatsApp job is no longer available');
+    if (!parsed || parsed.id !== linkId) throw invalid();
+    const workspaceId = parsed.workspaceId;
+    const result = await inWorkspace(this.sql, workspaceId, async (tx) => {
+      // Membership locks precede the link/session locks. Read the subject
+      // first, then recheck the binding after taking both.
+      const [subject] = await tx<{ user_id: string }[]>`
+        select user_id from agent_whatsapp_links where id = ${linkId} and workspace_id = ${workspaceId}`;
+      if (!subject) throw invalid();
+      await lockMemberShared(tx, workspaceId, subject.user_id);
+      const link = await lockWhatsAppLink(tx, linkId);
+      if (
+        !link ||
+        link.workspace_id !== workspaceId ||
+        link.user_id !== subject.user_id ||
+        !link.dispatch_hash ||
+        !secretMatches(link.dispatch_hash, parsed.secret)
+      )
+        throw invalid();
+      const [lease] = await tx`select 1 from agent_whatsapp_links
+        where id = ${linkId} and dispatch_until > clock_timestamp()`;
+      if (!lease) throw invalid();
+      const access = {
+        kind: 'whatsapp' as const,
+        userId: link.user_id,
+        linkId,
+        generation: link.generation,
+      };
+      const caller = await agentCaller(tx, workspaceId, access);
+      const owner = `user:${link.user_id}`;
+      let session = link.session_id
+        ? await lockSession<SessionRow>(tx, link.session_id)
+        : undefined;
+      if (
+        session &&
+        (session.status !== 'open' || session.owner !== owner || session.client !== 'whatsapp')
+      )
+        throw invalid();
+      const [last] = session
+        ? await tx<{ status: string; busy: boolean; ended: Date }[]>`
+        select status, stopped_at is null and deadline + make_interval(secs => ${GRACE_MS / 1000})
+          > clock_timestamp() as busy, coalesce(finished_at, claimed_at) as ended
+        from agent_turns where session_id = ${session.id} order by generation desc limit 1`
+        : [];
+      if (last?.busy)
+        throw new AppError(
+          409,
+          'turn_running',
+          'a turn is already running or stopping in this chat',
+        );
+      const items = await tx<{ id: string; body: string; provider_message_id: string }[]>`
+        select i.id, i.body, i.provider_message_id from agent_whatsapp_inbox i
+        join (
+          select id, sum(length(body) + 2) over (order by created_at, id) as chars
+          from agent_whatsapp_inbox where link_id = ${linkId}
+            and workspace_id = ${workspaceId} and generation = ${link.generation} and state = 'waiting'
+        ) ordered on ordered.id = i.id
+        where ordered.chars <= ${MAX_MESSAGE_CHARS + 2}
+        order by i.created_at, i.id for update of i`;
+      const selected: string[] = [];
+      let text = '';
+      for (const item of items) {
+        const next = text ? `${text}\n\n${item.body}` : item.body;
+        if (next.length > MAX_MESSAGE_CHARS) break;
+        selected.push(item.id);
+        text = next;
+      }
+      const head = selected[0];
+      if (!head) throw invalid();
+      if (await this.dayUse(tx, { kind: 'chat', owner })) {
+        await tx`update agent_whatsapp_inbox set body = null,
+          state = case when id = ${head} then 'reply' else 'done' end,
+          notice = case when id = ${head} then 'limit' else null end
+          where id = any(${selected}::uuid[])`;
+        await tx`update agent_whatsapp_links set dispatch_hash = null, dispatch_until = null where id = ${linkId}`;
+        return new AppError(429, 'limit_reached', 'the daily agent limit was reached');
+      }
+      if (
+        !session ||
+        (last &&
+          (['context_limit_reached', 'history_rejected'].includes(last.status) ||
+            Date.now() - last.ended.getTime() >= 8 * 60 * 60_000))
+      ) {
+        session = await this.insertChat(
+          tx,
+          { ...caller, userId: link.user_id },
+          { owner, personId: link.user_id },
+          'whatsapp',
+        );
+      }
+      const claimed = await claimTurn(tx, workspaceId, {
+        sessionId: session.id,
+        access,
+        ...(input.notAfter ? { notAfter: new Date(input.notAfter) } : {}),
+        ...(input.build ? { build: input.build } : {}),
+      });
+      await tx`update agent_whatsapp_links set session_id = ${session.id}, dispatch_hash = null,
+        dispatch_until = null where id = ${linkId}`;
+      await tx`update agent_whatsapp_inbox set session_id = ${session.id}, turn_id = ${claimed.turn.id},
+        state = case when id = ${head} then 'claimed' else 'done' end where id = any(${selected}::uuid[])`;
+      await tx`update agent_whatsapp_inbox set session_id = ${session.id} where link_id = ${linkId}
+        and generation = ${link.generation} and state = 'waiting'`;
+      const first = (await sessionTotals(tx, session.id)).steps === 0;
+      const addedParts = await this.addedParts(tx, session, caller, first);
+      if (!session.title) {
+        const title = text.replace(/\s+/g, ' ').trim().slice(0, TITLE_LENGTH);
+        await tx`update agent_sessions set title = ${title} where id = ${session.id}`;
+      }
+      return {
+        turnToken: claimed.token,
+        turnId: claimed.turn.id,
+        generation: claimed.turn.generation,
+        runId: claimed.turn.run_id,
+        messageId: claimed.turn.message_id,
+        deadline: claimed.turn.deadline.toISOString(),
+        session: {
+          id: session.id,
+          kind: session.kind,
+          firstTurn: first,
+          systemBlocks: session.system_blocks,
+          tools: session.tools,
+        },
+        limits: sessionLimits(session),
+        addedParts,
+        channel: {
+          kind: 'whatsapp' as const,
+          text,
+          typingMessageId: items.at(selected.length - 1)?.provider_message_id,
+        },
+      };
+    });
+    if (result instanceof AppError) throw result;
+    return result;
   }
 
   /**
@@ -587,6 +766,7 @@ export class AgentSessions {
           tools: session.tools,
         },
         addedParts: [],
+        channel: undefined,
         task: {
           firstMessage: taskFirstMessage(task.input ?? undefined, day),
           outputSchema: task.output_schema,
@@ -832,6 +1012,8 @@ export class AgentSessions {
     return inWorkspace(this.sql, workspaceId, async (tx) => {
       const verified = await verifyTurnToken(tx, token, sessionId, { lock: true });
       const { turn } = verified;
+      if (verified.access.kind === 'whatsapp')
+        await tx`update agent_whatsapp_inbox set body = null where turn_id = ${turn.id} and body is not null`;
       const [session] = await tx<
         SessionRow[]
       >`select * from agent_sessions where id = ${sessionId}`;
@@ -920,6 +1102,16 @@ export class AgentSessions {
     });
   }
 
+  async inputSaved(token: string, sessionId: string) {
+    const workspaceId = turnTokenWorkspace(token);
+    await inWorkspace(this.sql, workspaceId, async (tx) => {
+      const verified = await verifyTurnToken(tx, token, sessionId);
+      if (verified.access.kind !== 'whatsapp') return;
+      await tx`update agent_whatsapp_inbox set body = null
+        where turn_id = ${verified.turn.id} and body is not null`;
+    });
+  }
+
   turn(token: string, sessionId: string) {
     return turnState(this.sql, token, sessionId);
   }
@@ -949,10 +1141,14 @@ export class AgentSessions {
         errorCode: input.errorCode ?? null,
         durationMs: input.durationMs,
       },
-      async (tx, closed) => {
-        const [session] = await tx<{ kind: string }[]>`
-          select kind from agent_sessions where id = ${sessionId}`;
-        if (session?.kind !== 'task' || !closed) return;
+      async (tx, closed, verified) => {
+        if (!closed) return;
+        if (verified.access.kind === 'whatsapp') {
+          await tx`update agent_whatsapp_inbox set body = null, provider_message_id = null
+            where turn_id = ${verified.turn.id}`;
+          return;
+        }
+        if (verified.access.kind !== 'task') return;
         if (input.repaired)
           await tx`update agent_tasks set repaired = true where session_id = ${sessionId}`;
         await completeTask(

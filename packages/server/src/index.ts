@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import { whatsAppChannelConfig, whatsAppWorker } from './agent-sessions/whatsapp-configuration.js';
 import { createApp, recordingOptions } from './api/app.js';
 import {
   accountsMode,
@@ -149,6 +150,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
           customerAgents: customerApiConfig(config),
+          agentWhatsApp: whatsAppChannelConfig(config),
           routines: {
             available: extensions.routinesAvailable,
             modelAvailable: !!(config.RETAINER_MODEL_API_KEY || config.RETAINER_MODEL_ORIGIN),
@@ -203,6 +205,26 @@ if (
       await running;
     });
   }
+}
+
+const whatsapp = extensionWorkerSql ? whatsAppWorker(config, extensionWorkerSql) : undefined;
+if (whatsapp) {
+  let running: Promise<void> | undefined;
+  const tick = () => {
+    running ??= whatsapp
+      .tick(Date.now() + 20_000)
+      .catch(() => log.warn('WhatsApp agent maintenance failed'))
+      .finally(() => {
+        running = undefined;
+      });
+  };
+  const timer = setInterval(tick, 2000);
+  tick();
+  stops.push(async () => {
+    clearInterval(timer);
+    await running;
+    await whatsapp.dispose();
+  });
 }
 
 if (extensions.recordingMaintenance) {

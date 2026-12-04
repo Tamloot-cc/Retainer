@@ -388,6 +388,11 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
       },
     };
     if (input.text !== null) await memory.saveMessages({ messages: [message] });
+    if (claim.channel) {
+      // The workspace API can now erase the inbox copy of this input.
+      // Reporting and closing also clear it if this acknowledgement is lost.
+      await api.inputSaved(sessionId, credential.reveal()).catch(() => {});
+    }
   } catch (error) {
     logEvent('error', 'turn_setup_failed', {
       sessionId,

@@ -1,13 +1,16 @@
+import { whatsAppWorker } from '../agent-sessions/whatsapp-configuration.js';
 import { type Config, EXECUTOR_ROLE, loadConfig, ownerDatabaseUrl } from '../config.js';
 import { createRuntimeSql, createSql } from '../db/client.js';
 import { agentTasks, extensionServices } from '../extension-control/configuration.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
+import { log } from '../log.js';
 import { ChangeMaintenance } from '../worker/changes.js';
 import { RoutineMaintenance } from '../worker/routines.js';
+import { hostedWhatsApp } from './agent-whatsapp.js';
 import { withPassLock } from './deploy-lock.js';
 import { withWriterInvocation } from './writer-admission.js';
 
-/** Hosted IAM/scheduling live in retainer-cloud; no provider code runs in this task. */
+/** Hosted IAM and scheduling live in retainer-cloud. */
 export async function createChangeMaintenanceHandler(config: Config) {
   const services = await extensionServices(config),
     sql = createRuntimeSql(config, { max: 2 });
@@ -38,8 +41,22 @@ export async function createChangeMaintenanceHandler(config: Config) {
       ),
     ),
     deployLock = createRuntimeSql(config, { max: 1, keepConnections: true });
+  const whatsapp = whatsAppWorker(
+    config,
+    sql,
+    hostedWhatsApp(config.RETAINER_AGENT_WHATSAPP_FUNCTION),
+  );
   return async () => {
-    const result = await withPassLock(deployLock, () => worker.tick());
+    const result = await withPassLock(deployLock, async () => {
+      const deadline = Date.now() + 20_000;
+      const [changes, channel] = await Promise.allSettled([
+        worker.tick(),
+        whatsapp?.tick(deadline),
+      ]);
+      if (channel.status === 'rejected') log.warn('WhatsApp maintenance pass failed');
+      if (changes.status === 'rejected') throw changes.reason;
+      return changes.value;
+    });
     if (result.failed) throw new Error('change dispatch or retention remains pending');
     return result;
   };

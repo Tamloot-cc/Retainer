@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { stream as honoStream } from 'hono/streaming';
 import { z } from 'zod';
 import { type AgentSessions, MAX_STREAM_BODY_BYTES } from '../../agent-sessions/service.js';
+import type { WhatsAppTransport } from '../../agent-sessions/whatsapp-provider.js';
 import { bearerToken } from '../../auth/middleware.js';
 import { AppError } from '../../errors.js';
 import { readBody } from '../../http/request.js';
@@ -44,7 +45,11 @@ async function jsonBody(c: Context): Promise<unknown> {
  * client's stream token, everything else a turn token. These are the only
  * routes a turn token reaches; every other route refuses it.
  */
-export function agentRuntimeRoutes(app: Hono<AppEnv>, agent: AgentSessions) {
+export function agentRuntimeRoutes(
+  app: Hono<AppEnv>,
+  agent: AgentSessions,
+  whatsapp?: WhatsAppTransport,
+) {
   const base = '/v1/agent/runtime/sessions/:id';
   const run =
     (fn: (c: Context, token: string | undefined) => Promise<Response>) => async (c: Context) => {
@@ -62,7 +67,15 @@ export function agentRuntimeRoutes(app: Hono<AppEnv>, agent: AgentSessions) {
   app.post(
     `${base}/claim`,
     small,
-    run(async (c, token) => c.json(await agent.claim(token, param(c, 'id'), await jsonBody(c)))),
+    run(async (c, token) => {
+      const claim = await agent.claim(token, param(c, 'id'), await jsonBody(c));
+      if (claim.channel) {
+        const { typingMessageId, ...channel } = claim.channel;
+        if (typingMessageId) await whatsapp?.typing(typingMessageId).catch(() => {});
+        return c.json({ ...claim, channel });
+      }
+      return c.json(claim);
+    }),
   );
   app.post(
     `${base}/tools/:name`,
@@ -79,6 +92,14 @@ export function agentRuntimeRoutes(app: Hono<AppEnv>, agent: AgentSessions) {
     run(async (c, token) =>
       c.json(await agent.report(turnToken(token), param(c, 'id'), await jsonBody(c))),
     ),
+  );
+  app.post(
+    `${base}/input-saved`,
+    small,
+    run(async (c, token) => {
+      await agent.inputSaved(turnToken(token), param(c, 'id'));
+      return c.body(null, 204);
+    }),
   );
   app.get(
     `${base}/turn`,

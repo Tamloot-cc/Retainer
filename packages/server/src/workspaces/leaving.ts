@@ -1,3 +1,4 @@
+import { revokeMemberWhatsApp } from '../agent-runtime/whatsapp.js';
 import { disconnectMemberConnections } from '../calendars/lifecycle.js';
 import { RUNTIME_ROLE } from '../db/client.js';
 import {
@@ -75,6 +76,7 @@ export async function endLostMemberships(
   for (const { workspaceId, userId } of lost) {
     await setScope(tx, workspaceId, userId);
     await disconnectMemberConnections(tx, workspaceId, userId);
+    await revokeMemberWhatsApp(tx, workspaceId, userId);
   }
   return lost.length;
 }

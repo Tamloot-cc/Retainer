@@ -3,6 +3,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { OAUTH_SCOPES, pinnedMcpAddress, ROUTINE_LIMITS } from '@retainer/shared';
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { AgentSessions } from '../agent-sessions/service.js';
+import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
 import { admitCliRoutes } from '../auth/cli-routes.js';
 import { authenticate } from '../auth/middleware.js';
 import { cliOAuthSettings, installationOAuthSettings, oauthSettings } from '../auth/oauth-token.js';
@@ -42,6 +43,7 @@ import type { Webhooks } from '../webhooks/service.js';
 import { admitRestrictedApi, admitRestrictedCredential } from './restricted.js';
 import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './routes/agent.js';
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
+import { agentWhatsAppIngress, agentWhatsAppRoutes } from './routes/agent-whatsapp.js';
 import { buildRoutes } from './routes/builds.js';
 import { calendarProviderRoutes, calendarReadRoutes } from './routes/calendars.js';
 import { changeRoutes } from './routes/changes.js';
@@ -156,6 +158,7 @@ export type AppDeps = {
    * The workspace agent (agent spec §6.1, §13): chats and the runtime routes.
    * Off without the runtime credential.
    */
+  agentWhatsApp?: WhatsAppChannelConfig | undefined;
   agent?: {
     runtimeSecret?: string | undefined;
     /** Hosted: the agent function URL's origin, where clients stream. */
@@ -267,7 +270,15 @@ export function createApp(deps: AppDeps) {
           agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
         )
       : undefined;
-  if (agent) agentRuntimeRoutes(app, agent);
+  const whatsapp =
+    agent &&
+    deps.accountsSecret &&
+    !deps.restricted &&
+    deps.agent?.readStoreUrl &&
+    deps.agentWhatsApp
+      ? agentWhatsAppIngress(app, deps.sql, deps.agentWhatsApp, deps.agent.readStoreUrl)
+      : undefined;
+  if (agent) agentRuntimeRoutes(app, agent, whatsapp?.provider);
   const recordings = deps.recordings ?? recordingOptions();
   const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
   const customerAgents = new CustomerAgents(deps.sql, {
@@ -354,6 +365,7 @@ export function createApp(deps: AppDeps) {
   customerAgentRoutes(v1, customerConversations, builds);
   featureActivityRoutes(v1, deps.sql);
   agentChatRoutes(v1, agent, publicOrigin);
+  agentWhatsAppRoutes(v1, whatsapp?.links);
   extensionRoutes(v1, extensions, !deps.accountsSecret);
   changeRoutes(v1, deps.sql, extensions.catalog);
   runtimeRoutes(
