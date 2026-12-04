@@ -190,9 +190,9 @@ function Composer({
  * steps and one suggestion prompt. Nothing is created until the person sends.
  */
 export function ChatsPage() {
-  const { session, schema } = useWorkspace();
+  const { session, schema, staff } = useWorkspace();
   const search = useSearch({ strict: false }) as ChatsSearch;
-  const starter = chatStarter(search, session, schema);
+  const starter = chatStarter(search, session, schema, staff);
   const navigate = useNavigate();
   const chats = useQuery({
     queryKey: [...agentKey(session.workspace.id), 'chats'],

@@ -61,6 +61,7 @@ export async function resolveStaffWorkspace(
   return sql.begin(async (tx) => {
     const grantId = await currentStaffGrant(tx, session);
     if (!grantId) throw staffAccessLost();
+    await staffIdentity(tx, { ...session, grantId }, null, enter);
     const where =
       'workspaceId' in target ? tx`w.id = ${target.workspaceId}` : tx`w.slug = ${target.slug}`;
     const [workspace] = await tx<Workspace[]>`
@@ -68,10 +69,9 @@ export async function resolveStaffWorkspace(
       from workspaces w join organizations o on o.id = w.organization_id
       where ${where} and w.deletion_scheduled_at is null`;
     if (!workspace) throw staffAccessLost();
-    await staffIdentity(tx, { ...session, grantId }, workspace.id, enter);
     if (enter)
-      await tx`insert into platform_admin_audit (action, user_id, grant_id, workspace_id)
-      values ('enter', ${session.userId}, ${grantId}, ${workspace.id})`;
+      await tx`insert into platform_admin_audit (action, user_id, grant_id, workspace_id, session_id)
+      values ('enter', ${session.userId}, ${grantId}, ${workspace.id}, ${session.sessionId})`;
     return { workspace, grantId };
   });
 }

@@ -1,6 +1,6 @@
 {
-  "id": "50d62575-5f1c-4f52-b589-0660baab2aa2",
-  "prevId": "f4716d9b-df42-4368-a2bb-a0d9c3981897",
+  "id": "e3eb53c5-9dc4-4eba-9b65-f98023551992",
+  "prevId": "488e953a-983f-49bc-881b-da38670f1ca6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5040,6 +5040,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "proposed_by_staff": {
+          "name": "proposed_by_staff",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "published_version_id": {
           "name": "published_version_id",
           "type": "uuid",
@@ -5431,6 +5438,12 @@
         "tester_person_id": {
           "name": "tester_person_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tester_staff": {
+          "name": "tester_staff",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -15298,6 +15311,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "operator": {
           "name": "operator",
           "type": "text",
@@ -15333,6 +15352,34 @@
           "with": {},
           "method": "btree",
           "concurrently": false
+        },
+        "platform_admin_audit_entry_idx": {
+          "name": "platform_admin_audit_entry_idx",
+          "columns": [
+            {
+              "expression": "grant_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"platform_admin_audit\".\"action\" = 'enter'",
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -15342,7 +15389,7 @@
       "checkConstraints": {
         "platform_admin_audit_action": {
           "name": "platform_admin_audit_action",
-          "value": "(\"platform_admin_audit\".\"action\" in ('grant', 'revoke') and \"platform_admin_audit\".\"operator\" is not null and \"platform_admin_audit\".\"workspace_id\" is null) or (\"platform_admin_audit\".\"action\" = 'enter' and \"platform_admin_audit\".\"operator\" is null and \"platform_admin_audit\".\"workspace_id\" is not null)"
+          "value": "(\"platform_admin_audit\".\"action\" in ('grant', 'revoke') and \"platform_admin_audit\".\"operator\" is not null and \"platform_admin_audit\".\"workspace_id\" is null and \"platform_admin_audit\".\"session_id\" is null) or (\"platform_admin_audit\".\"action\" = 'enter' and \"platform_admin_audit\".\"operator\" is null and \"platform_admin_audit\".\"workspace_id\" is not null and \"platform_admin_audit\".\"session_id\" is not null)"
         }
       },
       "isRLSEnabled": true

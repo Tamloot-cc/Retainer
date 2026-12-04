@@ -135,6 +135,61 @@ Verify the workspace ID with describe_schema before reporting success or making 
 Once verified, if initialized is false, read get_guide("discover_schema") and follow it. Explore the context and sources you can already access, ask only for what is missing, and show me the complete proposed schema. Wait for my approval before applying it. Call describe_schema again to verify the result.`;
 }
 
+function StaffTemplateSetup({
+  workspaceId,
+  onApplied,
+}: {
+  workspaceId: string;
+  onApplied: () => void;
+}) {
+  const templates = useQuery({
+    queryKey: [workspaceId, 'templates'],
+    queryFn: ({ signal }) => api.templates(signal),
+  });
+  const apply = useMutation({
+    mutationFn: async (name: string) => {
+      const result = await api.applyTemplate(name);
+      if (result.status === 'failed')
+        throw new Error(result.change?.error ?? 'The template could not be applied.');
+      return result;
+    },
+    onSuccess: onApplied,
+  });
+  return (
+    <Stack>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const template = new FormData(event.currentTarget).get('template');
+          if (typeof template === 'string' && template) apply.mutate(template);
+        }}
+      >
+        <Stack>
+          <Label>
+            Template
+            <select className="h-9 rounded-md border bg-background px-2" name="template" required>
+              <option value="">Choose a template</option>
+              {templates.data?.templates.map((template) => (
+                <option key={template.name} value={template.name}>
+                  {template.label}
+                </option>
+              ))}
+            </select>
+          </Label>
+          <div>
+            <Button type="submit" variant="primary" disabled={!templates.data || apply.isPending}>
+              Apply template
+            </Button>
+          </div>
+        </Stack>
+      </form>
+      {templates.error || apply.error ? (
+        <Notice error>{(templates.error ?? apply.error)?.message}</Notice>
+      ) : null}
+    </Stack>
+  );
+}
+
 export function WorkspaceSetup({
   state,
   onApplied,
@@ -201,9 +256,13 @@ export function WorkspaceSetup({
   return (
     <AccountFrame
       title={name}
-      description="Set up your workspace with your agent."
+      description={
+        state.staff
+          ? 'Apply a template or review a proposed schema.'
+          : 'Set up your workspace with your agent.'
+      }
       account={account}
-      currentWorkspace={workspace.id}
+      {...(state.staff ? {} : { currentWorkspace: workspace.id })}
     >
       {renaming ? (
         <form onSubmit={(event) => void rename(event)}>
@@ -228,40 +287,44 @@ export function WorkspaceSetup({
             </div>
           </Stack>
         </form>
-      ) : workspace.role === 'admin' ? (
+      ) : workspace.role === 'admin' && !state.staff ? (
         <div>
           <Button size="small" onClick={() => setRenaming(true)}>
             Rename workspace
           </Button>
         </div>
       ) : null}
-      <section className="rounded-lg border border-border bg-card p-5">
-        <Stack>
-          <h2 className="font-semibold">Connect Codex or Claude Code</h2>
-          <p className="text-sm">
-            Copy the prompt and paste it into your agent. It will help you connect and design a
-            workspace around the records you already use. Review its proposal before it applies
-            anything.
-          </p>
-          <div>
-            <Button variant="primary" onClick={() => void copy()}>
-              Copy setup prompt
-            </Button>
-          </div>
-          <div className="contents" aria-live="polite">
-            {status ? <Muted>{status}</Muted> : null}
-          </div>
-          {showPrompt ? (
-            <textarea
-              className="w-full rounded-md border p-2"
-              aria-label="Setup prompt"
-              readOnly
-              value={prompt}
-              rows={8}
-            />
-          ) : null}
-        </Stack>
-      </section>
+      {state.staff ? (
+        <StaffTemplateSetup workspaceId={workspace.id} onApplied={onApplied} />
+      ) : (
+        <section className="rounded-lg border border-border bg-card p-5">
+          <Stack>
+            <h2 className="font-semibold">Connect Codex or Claude Code</h2>
+            <p className="text-sm">
+              Copy the prompt and paste it into your agent. It will help you connect and design a
+              workspace around the records you already use. Review its proposal before it applies
+              anything.
+            </p>
+            <div>
+              <Button variant="primary" onClick={() => void copy()}>
+                Copy setup prompt
+              </Button>
+            </div>
+            <div className="contents" aria-live="polite">
+              {status ? <Muted>{status}</Muted> : null}
+            </div>
+            {showPrompt ? (
+              <textarea
+                className="w-full rounded-md border p-2"
+                aria-label="Setup prompt"
+                readOnly
+                value={prompt}
+                rows={8}
+              />
+            ) : null}
+          </Stack>
+        </section>
+      )}
       {proposals.data?.changes.map((change) => (
         <section key={change.id} className="rounded-lg border border-border bg-card p-5">
           <Stack>

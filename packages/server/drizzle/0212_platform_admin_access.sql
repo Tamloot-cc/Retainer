@@ -36,7 +36,10 @@ BEGIN
     WHERE g.id = p_grant AND g.user_id = p_user AND g.revoked_at IS NULL
       AND s.expires_at > clock_timestamp()
       AND (p_workspace IS NULL OR EXISTS (
-        SELECT 1 FROM public.workspaces w WHERE w.id = p_workspace AND w.deletion_scheduled_at IS NULL
+        SELECT 1 FROM public.workspaces w
+        JOIN public.platform_admin_audit a ON a.workspace_id = w.id
+        WHERE w.id = p_workspace AND w.deletion_scheduled_at IS NULL
+          AND a.action = 'enter' AND a.grant_id = p_grant AND a.session_id = p_session
       ));
 END
 $$;

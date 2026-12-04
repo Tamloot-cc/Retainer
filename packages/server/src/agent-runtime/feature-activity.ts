@@ -68,7 +68,7 @@ export async function recordBrowserActivity(
     select workspace_id, ${input.feature}, 'open', ${input.visitId}, id, ${owner}, ${input.hasIssues}
       from ${tx(table)}
       where workspace_id = ${caller.workspaceId} and id = ${input.targetId}
-        and (visibility = 'workspace' or (created_by ->> 'type' = ${caller.actor.type}
+        and (visibility = 'workspace' or (${!caller.staff} and created_by ->> 'type' = ${caller.actor.type}
           and created_by ->> 'id' = ${caller.actor.id}))
     on conflict do nothing`;
 }

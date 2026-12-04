@@ -42,7 +42,7 @@ export function StaffDirectory({ account }: { account: Account }) {
           {results.data?.workspaces.map((workspace) => (
             <li key={workspace.id}>
               <a
-                className="flex flex-col gap-0.5 rounded-sm px-2 py-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+                className="flex flex-col gap-0.5 rounded-sm px-2 py-3 text-sm wrap-anywhere hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                 href={staffWorkspaceHref(workspace.slug)}
               >
                 <span className="font-medium">

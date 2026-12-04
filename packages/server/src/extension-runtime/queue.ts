@@ -1938,7 +1938,13 @@ export class ExtensionQueue {
       throw new AppError(400, 'invalid_request', 'Idempotency-Key must contain 1–200 characters');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       let installation = await this.installation(tx, caller.workspaceId, installationId, false);
+      if (caller.staff) {
+        const [sharedJob] = await tx`select 1 from extension_jobs
+          where id=${jobId} and installation_id=${installationId} and connection_id is null`;
+        if (!sharedJob) throw notFound('extension run');
+      }
       const hash = requestHash({
         operation: 'retry_run',
         jobId,

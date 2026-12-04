@@ -1,7 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { executeRoutine } from '@retainer/runner/routine';
+import { customerAgentDefinition } from '@retainer/shared';
 import { beforeAll, expect, it } from 'vitest';
 import { createApiKey } from '../../src/auth/keys.js';
+import { CustomerConversations } from '../../src/customer-agents/conversation.js';
+import { CustomerAgents } from '../../src/customer-agents/service.js';
+import { lockExtension } from '../../src/db/tx.js';
 import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -190,6 +194,9 @@ it('keeps directory and direct entry separate from membership, deletion, and ext
   expect(await enter(operator.cookie, acme.id)).toEqual({
     grantId: operator.grantId,
     workspace: expect.objectContaining({ id: acme.id }),
+  });
+  expect(await body(await operator.call(beta.id, '/v1/me'), 404)).toMatchObject({
+    error: { code: 'platform_access_lost' },
   });
   await enter(operator.cookie, beta.id);
   expect(await body(await operator.call(acme.id, '/v1/me'))).toMatchObject({
@@ -382,10 +389,61 @@ async function company(
   ).id;
 }
 
+it('uses the originating staff session for customer-agent preview claims and later turns', async () => {
+  const target = await workspace('Staff customer-agent preview');
+  const operator = await staff();
+  await enter(operator.cookie, target.id);
+  const [session] = await db.owner<
+    { id: string }[]
+  >`select id from sessions where user_id=${operator.userId}`;
+  if (!session) throw new Error('Missing staff session');
+  const caller = {
+    workspaceId: target.id,
+    actor: { type: 'user', id: operator.userId, name: 'Staff' } as const,
+    scopes: ['admin' as const],
+    staff: { userId: operator.userId, sessionId: session.id, grantId: operator.grantId },
+  };
+  const text = {
+    secret: 'staff-preview-test-secret',
+    model: { provider: 'fixture', model: 'text' },
+  };
+  const agents = new CustomerAgents(db.connect({ role: 'retainer_app' }), {
+    catalog: catalog.runtime,
+    text,
+    accounts: true,
+    speechAvailable: false,
+  });
+  const conversations = new CustomerConversations(agents);
+  const event = (await agents.capabilities(caller)).objects.find(
+    (object) => object.name === 'conversation',
+  );
+  const draft = customerAgentDefinition.parse({
+    name: 'Test support',
+    language: 'English',
+    instructions: 'Answer the question.',
+    event: event?.id,
+    voice: { greeting: 'Hello' },
+  });
+  const first = await conversations.preview(caller, draft, 'text', {});
+  const claim = await conversations.claim(first.id, first.admission, text.secret);
+  await conversations.finish(first.id, claim.token, {
+    outcome: 'answered',
+    summary: '',
+    transcript: [],
+  });
+  const next = await conversations.preview(caller, draft, 'text', { conversationId: first.id });
+  expect(next.id).toBe(first.id);
+  await grantChange('revoke', operator.userId);
+  await expect(conversations.claim(next.id, next.admission, text.secret)).rejects.toMatchObject({
+    code: 'platform_access_lost',
+  });
+});
+
 for (const order of ['writes first', 'revocation first'] as const) {
   it(`serializes real routine approvals and queued agent writes when ${order}`, async () => {
     const target = await workspace(`Race ${order}`);
     const operator = await staff();
+    await enter(operator.cookie, target.id);
     const record = await company(operator, target.id, 'Follow up with Acme');
     const { routineId, versionId } = await propose(operator, target.id);
     const agent = await chat(operator, target.id);
@@ -456,6 +514,7 @@ for (const order of ['writes first', 'revocation first'] as const) {
       error: { code: 'platform_access_lost' },
     });
     if (accepted && next.grantId) {
+      await enter(operator.cookie, target.id);
       const { runs } = await body<{ runs: string[] }>(
         await app.v1(`/v1/routines/${routineId}/run`, {
           cookie: operator.cookie,
@@ -475,9 +534,91 @@ for (const order of ['writes first', 'revocation first'] as const) {
   });
 }
 
+function extensionRequests(operator: Awaited<ReturnType<typeof staff>>, workspaceId: string) {
+  const control = createExtensionControlApp({
+    sql: db.connect({ role: 'retainer_app' }),
+    publicOrigin: ORIGIN,
+    accountsSecret: AUTH_SECRET,
+    platformAdmin: true,
+    extensionCatalog: catalog,
+    extensionActivation: new Set(catalog.list().map((release) => release.digest)),
+  });
+  return (path: string, method: string, data: unknown = {}) =>
+    control.request(`${ORIGIN}${path}`, {
+      method,
+      headers: {
+        cookie: operator.cookie,
+        'content-type': 'application/json',
+        'idempotency-key': randomUUID(),
+        'x-retainer-client': 'web',
+        'x-retainer-workspace': workspaceId,
+        'x-retainer-platform-admin': operator.grantId,
+      },
+      body: JSON.stringify(data),
+    });
+}
+
+async function installFixture(call: ReturnType<typeof extensionRequests>) {
+  const install = {
+    registrationId: memberTool.universalId,
+    version: memberTool.version,
+    turnOn: true,
+    settings: { enabled: true },
+  };
+  const { planDigest } = await body<{ planDigest: string }>(
+    await call('/v1/extensions/preview', 'POST', install),
+  );
+  return body<{ id: string }>(
+    await call('/v1/extensions', 'POST', { ...install, planDigest }),
+    201,
+  );
+}
+
+for (const first of ['retry', 'revocation'] as const) {
+  it(`serializes a shared extension retry when ${first} obtains authority first`, async () => {
+    const target = await workspace(`Extension retry ${first}`);
+    const operator = await staff();
+    await enter(operator.cookie, target.id);
+    const call = extensionRequests(operator, target.id);
+    const installed = await installFixture(call);
+    const [job] = await db.owner<{ id: string }[]>`select id from extension_jobs
+      where installation_id=${installed.id} and trigger_kind='install'`;
+    if (!job) throw new Error('Missing setup job');
+    const queue = new ExtensionQueue(db.connect({ role: 'retainer_app' }), catalog.runtime);
+    const lease = await queue.claim(target.id, job.id, 'staff-test');
+    if (!lease) throw new Error('Missing setup lease');
+    await queue.complete(lease, { status: 'failed', code: 'connection_required' });
+    const retry = () => call(`/v1/extensions/${installed.id}/runs/${job.id}/retry`, 'POST');
+    const revoke = () => grantChange('revoke', operator.userId);
+    const blocker = await holdLock(db, async (tx) => {
+      if (first === 'retry') await lockExtension(tx, target.id, memberTool.universalId);
+      else await tx`lock table platform_admin_audit in share mode`;
+    });
+    let retried: Promise<Response> | undefined;
+    let revoked: ReturnType<typeof revoke> | undefined;
+    try {
+      if (first === 'retry') retried = retry();
+      else revoked = revoke();
+      await lockWaiters(db, 1);
+      if (first === 'retry') revoked = revoke();
+      else retried = retry();
+      await lockWaiters(db, 2);
+    } finally {
+      await blocker.release();
+    }
+    if (!retried || !revoked) throw new Error('The competing operations did not start');
+    await revoked;
+    await body(await retried, first === 'retry' ? 200 : 404);
+    expect(await db.owner`select status from extension_jobs where id=${job.id}`).toEqual([
+      { status: first === 'retry' ? 'queued' : 'failed' },
+    ]);
+  });
+}
+
 it('starts a shared enrollment and refuses personal connections and resources by direct ID', async () => {
   const target = await workspace('Enrollment lab');
   const operator = await staff();
+  await enter(operator.cookie, target.id);
   const record = await company(operator, target.id, 'Enrollment company');
   const { routineId, versionId } = await propose(operator, target.id, 'enrollment');
   await body(
@@ -504,39 +645,8 @@ it('starts a shared enrollment and refuses personal connections and resources by
     },
   ]);
 
-  const install = {
-    registrationId: memberTool.universalId,
-    version: memberTool.version,
-    settings: { enabled: true },
-  };
-  const extensionControl = createExtensionControlApp({
-    sql: db.connect({ role: 'retainer_app' }),
-    publicOrigin: ORIGIN,
-    accountsSecret: AUTH_SECRET,
-    platformAdmin: true,
-    extensionCatalog: catalog,
-    extensionActivation: new Set(catalog.list().map((release) => release.digest)),
-  });
-  const extensionCall = (path: string, method: string, data: unknown) =>
-    extensionControl.request(`${ORIGIN}${path}`, {
-      method,
-      headers: {
-        cookie: operator.cookie,
-        'content-type': 'application/json',
-        'idempotency-key': randomUUID(),
-        'x-retainer-client': 'web',
-        'x-retainer-workspace': target.id,
-        'x-retainer-platform-admin': operator.grantId,
-      },
-      body: JSON.stringify(data),
-    });
-  const plan = await body<{ planDigest: string }>(
-    await extensionCall('/v1/extensions/preview', 'POST', install),
-  );
-  const installed = await body<{ id: string }>(
-    await extensionCall('/v1/extensions', 'POST', { ...install, planDigest: plan.planDigest }),
-    201,
-  );
+  const extensionCall = extensionRequests(operator, target.id);
+  const installed = await installFixture(extensionCall);
   const [job] = await db.owner<{ id: string }[]>`
     select id from extension_jobs where installation_id=${installed.id} and trigger_kind='install'`;
   const queue = new ExtensionQueue(db.connect({ role: 'retainer_app' }), catalog.runtime);
@@ -578,6 +688,7 @@ it('starts a shared enrollment and refuses personal connections and resources by
   const member = await app.signIn({ email: operatorEmail, name: 'Dual role' });
   const { grantId } = await grantChange('grant', member.userId);
   if (!grantId) throw new Error('Missing second grant');
+  await enter(member.cookie, target.id);
   await setOrganizationMember(db.owner, {
     organization: target.organizationId,
     email: operatorEmail,
@@ -673,6 +784,23 @@ it('starts a shared enrollment and refuses personal connections and resources by
   expect(
     await db.owner`select 1 from extension_connections where workspace_id=${target.id}`,
   ).toHaveLength(0);
+  const connection = await body<{ id: string }>(
+    await ordinary(`/v1/extensions/${installed.id}/connections`, 'POST', { settings: {} }),
+    201,
+  );
+  const [personalJob] = await db.owner<{ id: string }[]>`select id from extension_jobs
+    where connection_id=${connection.id} and trigger_kind='connect'`;
+  if (!personalJob) throw new Error('Missing member setup job');
+  const memberSetup = await queue.claim(target.id, personalJob.id, 'staff-test-personal');
+  if (!memberSetup) throw new Error('Missing member setup lease');
+  await queue.complete(memberSetup, { status: 'failed', code: 'provider_unavailable' });
+  await body(
+    await extensionCall(`/v1/extensions/${installed.id}/runs/${personalJob.id}/retry`, 'POST'),
+    404,
+  );
+  expect(await db.owner`select status from extension_jobs where id=${personalJob.id}`).toEqual([
+    { status: 'failed' },
+  ]);
 
   await body(
     await extensionCall(`/v1/extensions/${installed.id}/settings`, 'PATCH', {

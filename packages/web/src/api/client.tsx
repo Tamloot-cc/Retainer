@@ -69,6 +69,15 @@ export type AgentWhatsAppStatus =
     };
 
 class WebClient extends RetainerClient {
+  featureActivity(event: unknown) {
+    return this.request<void>('/v1/feature-activity', {
+      method: 'POST',
+      body: JSON.stringify(event),
+      priority: 'low',
+      keepalive: true,
+    });
+  }
+
   agentWhatsApp(signal?: AbortSignal) {
     return this.get<AgentWhatsAppStatus>('/v1/agent/whatsapp', {}, signal);
   }
@@ -215,6 +224,7 @@ export function openWorkspace(id: string, staffGrant?: string) {
 export const WorkspaceContext = createContext<{
   session: Session;
   schema: SchemaDescription;
+  staff?: boolean;
 } | null>(null);
 export function useWorkspace() {
   const value = useContext(WorkspaceContext);

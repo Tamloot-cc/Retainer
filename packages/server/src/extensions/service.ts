@@ -709,7 +709,7 @@ export class Extensions {
           and created_by->>'id'=${caller.actor.id} and expires_at>clock_timestamp()`
           )[0]?.id
         : undefined;
-    if (input.registrationId === WHATSAPP.registration && !caller.staff) {
+    if (input.registrationId === WHATSAPP.registration) {
       if ((!existing || ['uninstalled', 'configuring'].includes(existing.state)) && !whatsappSignup)
         throw conflict(
           'connection_required',
@@ -1301,16 +1301,19 @@ export class Extensions {
       await lockSchemaExclusive(tx, caller.workspaceId);
       await admitStaff(tx, caller);
       if (input.registrationId === WHATSAPP.registration) {
-        const session = caller.person?.check;
-        if (!caller.userId || session?.kind !== 'session')
-          throw forbidden('Sign in as a workspace admin to install WhatsApp.');
+        if (!caller.userId) throw forbidden('Sign in as a workspace admin to install WhatsApp.');
         await lockWhatsAppAuthorization(tx, caller.workspaceId, caller.userId);
-        await lockMemberShared(tx, caller.workspaceId, caller.userId);
-        const [access] = await tx<
-          { role: string }[]
-        >`select role from retainer_session_access(${session.token},${caller.workspaceId})`;
-        if (access?.role !== 'admin')
-          throw forbidden('Only workspace admins can install WhatsApp.');
+        if (!caller.staff) {
+          const session = caller.person?.check;
+          if (session?.kind !== 'session')
+            throw forbidden('Sign in as a workspace admin to install WhatsApp.');
+          await lockMemberShared(tx, caller.workspaceId, caller.userId);
+          const [access] = await tx<
+            { role: string }[]
+          >`select role from retainer_session_access(${session.token},${caller.workspaceId})`;
+          if (access?.role !== 'admin')
+            throw forbidden('Only workspace admins can install WhatsApp.');
+        }
       }
       await lockInstallation(tx, caller.workspaceId, input.registrationId);
       const requestHash = hash({ input, actor: caller.actor });

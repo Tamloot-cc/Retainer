@@ -128,7 +128,7 @@ export function BuildPreview({
   chatId?: string;
   historical?: boolean;
 }) {
-  const { session } = useWorkspace();
+  const { session, staff } = useWorkspace();
   const client = useQueryClient();
   const heading = useId();
   const [opened, setOpened] = useState(false);
@@ -178,6 +178,9 @@ export function BuildPreview({
   const view = data?.view;
   const openable = !!view && !data?.problems?.length;
   const actions = data?.actions ?? [];
+  const sharesWithWorkspace =
+    staff && actions.some((action) => ['pin', 'save_view', 'save_as_new'].includes(action));
+  const audience = useId();
   return (
     <DraftCard
       notice={keep.error && <Notice error>{keep.error.message}</Notice>}
@@ -196,13 +199,18 @@ export function BuildPreview({
               </Link>
             )}
             {actions.includes('propose') && data?.feature === 'routine' && <ProposalApprovalNote />}
+            {sharesWithWorkspace && (
+              <span id={audience}>
+                <Muted>New items are visible to this workspace.</Muted>
+              </span>
+            )}
             {actions.map((action) => (
               <Button
                 key={action}
                 size="small"
                 variant={action === 'save_as_new' ? 'outline' : 'primary'}
                 disabled={keep.isPending}
-                aria-describedby={heading}
+                aria-describedby={sharesWithWorkspace ? `${heading} ${audience}` : heading}
                 onClick={() => keep.mutate(action)}
               >
                 {action === 'update' && data?.target?.name

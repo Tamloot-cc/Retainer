@@ -137,15 +137,19 @@ export const platformAdminAudit = pgTable(
     userId: uuid('user_id').notNull(),
     grantId: uuid('grant_id').notNull(),
     workspaceId: uuid('workspace_id'),
+    sessionId: uuid('session_id'),
     operator: text('operator'),
     at: timestamptz('at').notNull().default(sql`clock_timestamp()`),
   },
   (t) => [
     check(
       'platform_admin_audit_action',
-      sql`(${t.action} in ('grant', 'revoke') and ${t.operator} is not null and ${t.workspaceId} is null) or (${t.action} = 'enter' and ${t.operator} is null and ${t.workspaceId} is not null)`,
+      sql`(${t.action} in ('grant', 'revoke') and ${t.operator} is not null and ${t.workspaceId} is null and ${t.sessionId} is null) or (${t.action} = 'enter' and ${t.operator} is null and ${t.workspaceId} is not null and ${t.sessionId} is not null)`,
     ),
     index('platform_admin_audit_grant_idx').on(t.grantId, t.at),
+    index('platform_admin_audit_entry_idx')
+      .on(t.grantId, t.sessionId, t.workspaceId)
+      .where(sql`${t.action} = 'enter'`),
   ],
 ).enableRLS();
 
@@ -4772,6 +4776,7 @@ export const customerAgentProposals = pgTable(
     baseVersionId: uuid('base_version_id'),
     definition: jsonb('definition').notNull(),
     proposedBy: jsonb('proposed_by').$type<Actor>().notNull(),
+    proposedByStaff: boolean('proposed_by_staff').notNull().default(false),
     publishedVersionId: uuid('published_version_id'),
     createdAt: createdAt(),
   },
@@ -4857,6 +4862,11 @@ export const customerConversations = pgTable(
     previewBy: jsonb('preview_by').$type<Actor>(),
     previewDefinition: jsonb('preview_definition'),
     testerPersonId: text('tester_person_id'),
+    testerStaff: jsonb('tester_staff').$type<{
+      userId: string;
+      sessionId: string;
+      grantId: string;
+    }>(),
     channel: text('channel').notNull(),
     direction: text('direction').notNull().default('inbound'),
     callerNumber: text('caller_number'),

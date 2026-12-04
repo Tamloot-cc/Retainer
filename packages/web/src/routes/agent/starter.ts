@@ -19,13 +19,13 @@ export function chatStarter(
   search: ChatsSearch,
   session: Session,
   schema: Pick<SchemaDescription, 'objects'>,
+  staff = false,
 ): Starter | null {
   if (!search.new || !canStart(search.new, session)) return null;
   switch (search.new) {
     case 'dashboard':
       return {
-        about:
-          'Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. Pin it to keep it; only you see it until you share it.',
+        about: `Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. ${staff ? 'Pin it to share it with the workspace.' : 'Pin it to keep it; only you see it until you share it.'}`,
         prompt: 'Suggest a few dashboards I could build from this workspace’s data.',
         placeholder: 'Describe a dashboard…',
       };
@@ -34,7 +34,7 @@ export function chatStarter(
       if (!object) return null;
       const plural = object.labelPlural;
       return {
-        about: `Describe a view of ${plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. Save it to keep it; only you see it until you share it.`,
+        about: `Describe a view of ${plural} and the agent drafts it: which records, how they are sorted and grouped. You see the first rows here and can open it on the page. ${staff ? 'Save it to share it with the workspace.' : 'Save it to keep it; only you see it until you share it.'}`,
         prompt: `Suggest a few views of ${plural} I could keep.`,
         placeholder: `Describe a view of ${plural}…`,
       };

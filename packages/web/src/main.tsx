@@ -236,7 +236,9 @@ function Layout() {
     ...(accountState?.staff ? ['staff'] : []),
   ]);
   return (
-    <WorkspaceContext.Provider value={{ session, schema: schema.data }}>
+    <WorkspaceContext.Provider
+      value={{ session, schema: schema.data, staff: !!accountState?.staff }}
+    >
       <DeveloperContext.Provider value={developerView}>
         <ReportContext.Provider value={setReport}>
           <Shell
@@ -886,7 +888,7 @@ function StaffWorkspaceBanner({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-muted px-4 py-2 text-sm">
-      <strong>
+      <strong className="min-w-0 wrap-anywhere">
         Managing {organization} / {workspace}
       </strong>
       <a className="underline" href={staffDirectoryHref}>

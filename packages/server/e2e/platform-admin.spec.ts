@@ -138,6 +138,13 @@ test('authors and approves from a staff review link while another organization s
   expect(artifact.previewPath).toBe(`/app/staff/builds/${acme.id}/${artifact.draftId}`);
   const chatPath = new URL(page.url()).pathname;
   await expect(page.getByRole('heading', { name: 'Review a company' })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [activity] = await owner`select actor_id from feature_activity
+      where workspace_id=${acme.id} and event='preview' and feature='routine'`;
+      return activity?.actor_id;
+    })
+    .toBe(`staff:${staff.id}`);
 
   const review = await context.newPage();
   await review.goto(`${url}${artifact.previewPath}`);
@@ -206,4 +213,18 @@ test('authors and approves from a staff review link while another organization s
   }
   expect(await owner`select 1 from organization_members where user_id=${staff.id}`).toHaveLength(0);
   expect(await owner`select 1 from workspace_members where user_id=${staff.id}`).toHaveLength(0);
+
+  await createWorkspace(owner, {
+    name: 'Empty setup',
+    slug: 'empty-setup',
+    organization: beta.organizationId,
+  });
+  await second.goto(`${url}/app/staff/w/empty-setup`);
+  await expect(second.getByRole('heading', { name: 'Empty setup' })).toBeVisible();
+  await expect(second.getByRole('button', { name: 'Copy setup prompt' })).toHaveCount(0);
+  const template = second.getByLabel('Template');
+  await expect(template.locator('option[value="sales"]')).toBeAttached();
+  await template.selectOption('sales');
+  await second.getByRole('button', { name: 'Apply template' }).click();
+  await expect(second.getByText('Your workspace, at a glance.')).toBeVisible();
 });
