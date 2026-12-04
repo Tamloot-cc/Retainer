@@ -166,6 +166,48 @@ in Twilio Console as needed. Existing calls can finish. To limit total
 inbound phone usage per UTC day, set
 `RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES` (default `1200`).
 
+### WhatsApp on a customer agent's number
+
+The same number can take WhatsApp messages and WhatsApp calls. Messages
+need the agent overlay (`docker/compose.agent.yml`): the agent container
+writes each answer, and the API sends it through Twilio.
+
+1. In Twilio Console, register the number as a WhatsApp sender
+   ([Twilio's guide](https://www.twilio.com/docs/whatsapp/self-sign-up)).
+   Meta reviews its display name, and you verify the number with a code.
+2. On the sender, set the incoming message webhook to **HTTP POST**
+   `https://retainer.example/customer-agents/hooks/twilio/message`.
+3. For WhatsApp calls, which need a Meta-verified business, point the
+   sender's voice configuration at a TwiML app whose request URL is
+   `https://retainer.example/customer-agents/hooks/twilio/call`
+   ([WhatsApp Business Calling](https://www.twilio.com/docs/voice/whatsapp-business-calling)).
+4. Tell Retainer the number now takes WhatsApp:
+
+```sh
+retainer-ops number whatsapp <+E.164> --on
+```
+
+Until then, WhatsApp messages and calls to the number get no answer. Each
+customer's messages are answered one at a time, in order. A conversation
+ends after an hour without a message and is logged as one event with its
+text and a short summary.
+
+### Public web links
+
+A workspace admin can add a web link to a published agent from its page.
+Anyone with the link can talk to the agent in the browser, at
+`/app/call/<slug>` on your web origin. Each call passes a Cloudflare
+Turnstile check first, and each address can start 10 calls a minute.
+
+| Setting                       | Value                                     |
+| ----------------------------- | ----------------------------------------- |
+| `RETAINER_TURNSTILE_SITE_KEY` | The Turnstile widget's site key           |
+| `RETAINER_TURNSTILE_SECRET`   | Its secret key, checked by the API        |
+
+Add your web origin to `RETAINER_VOICE_ALLOWED_ORIGINS`. If your proxy sets
+a Content Security Policy, allow `https://challenges.cloudflare.com`.
+Without both Turnstile settings, web links are unavailable.
+
 ## Recording meetings
 
 Members can record a meeting in the web app, or upload an audio file, and

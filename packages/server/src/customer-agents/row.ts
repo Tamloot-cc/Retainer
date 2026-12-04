@@ -1,0 +1,104 @@
+import type {
+  Actor,
+  CustomerAgentDefinition,
+  CustomerChannel,
+  CustomerFinish,
+  CustomerModel,
+  CustomerTranscript,
+} from '@retainer/shared';
+import { customerUnauthorized } from '../customer-agent-runtime/credentials.js';
+import type { Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import type { CustomerScope } from './scope.js';
+import { type CustomerAgents, type CustomerAuthority, loadCustomerVersion } from './service.js';
+
+export type Slot = { start: string; end: string; accountOwner: string };
+export type ConversationRow = {
+  id: string;
+  workspace_id: string;
+  agent_id: string | null;
+  version_id: string | null;
+  line_id: string | null;
+  preview_by: Actor | null;
+  preview_definition: CustomerAgentDefinition | null;
+  tester_person_id: string | null;
+  channel: CustomerChannel;
+  caller_number: string | null;
+  status: 'waiting' | 'ringing' | 'open' | 'ended' | 'logged' | 'log_failed' | 'missed';
+  admission_hash: string | null;
+  token_hash: string | null;
+  admission_expires_at: Date;
+  deadline: Date;
+  model: CustomerModel;
+  scope: CustomerScope | null;
+  slots: Record<string, Slot>;
+  text_history: CustomerTranscript;
+  turns: number;
+  started_at: Date | null;
+  ended_at: Date | null;
+  finish: CustomerFinish | null;
+  event_id: string | null;
+  created_at: Date;
+};
+
+export async function lockConversation(tx: Tx, id: string) {
+  const [row] = await tx<
+    ConversationRow[]
+  >`select * from customer_conversations where id = ${id} for no key update`;
+  if (!row) throw customerUnauthorized();
+  return row;
+}
+
+export function conversationVersion(tx: Tx, row: ConversationRow) {
+  if (row.preview_definition)
+    return Promise.resolve({
+      definition: row.preview_definition,
+      contracts: { tools: {}, owners: {} } satisfies CustomerAuthority,
+    });
+  if (!row.version_id) throw new Error('Conversation has no version');
+  return loadCustomerVersion(tx, row.version_id);
+}
+
+/** Whether recording maintenance owns the call's event logging. */
+export async function callRecordingLogsEvent(tx: Tx, id: string) {
+  const [recording] = await tx<
+    { status: string }[]
+  >`select status from recordings where id = ${id} and source = 'call'`;
+  return !!recording && ['sealed', 'joined', 'failed', 'discarded'].includes(recording.status);
+}
+
+export const customerActor = (row: ConversationRow, name: string): Actor => ({
+  type: 'agent',
+  id: row.agent_id ?? row.id,
+  name,
+  via: `customer_agent:${row.version_id ?? 'preview'}:${row.id}`,
+});
+
+export async function cutoffs(
+  tx: Tx,
+  workspace: string,
+  channel: CustomerChannel,
+  seconds: number,
+  options: Pick<CustomerAgents['options'], 'limits'>,
+) {
+  await tx`select pg_advisory_xact_lock(17235, hashtext(${workspace}))`;
+  const [usage] = await tx<{ active: number; seconds: number; replies: number }[]>`
+    select count(*) filter (where (status = 'open' and deadline > now())
+        or (status = 'ringing' and least(deadline, admission_expires_at) > now()))::int as active,
+      coalesce(sum(greatest(0, extract(epoch from (
+        case when ended_at is not null then ended_at
+          when status = 'ringing' and admission_expires_at <= now() then created_at
+          else deadline end - greatest(created_at, date_trunc('day', now(), 'UTC')))))),0)::int as seconds,
+      coalesce(sum(turns) filter (where created_at >= date_trunc('day', now(), 'UTC')),0)::int as replies
+    from customer_conversations where workspace_id = ${workspace} and channel = ${channel}
+      and created_at >= date_trunc('day', now(), 'UTC') - interval '1 day'
+      and greatest(created_at, deadline, ended_at) >= date_trunc('day', now(), 'UTC')`;
+  if (
+    channel === 'voice' &&
+    ((usage?.active ?? 0) >= (options.limits?.simultaneousCalls ?? 3) ||
+      (usage?.seconds ?? 0) + seconds > (options.limits?.callMinutes ?? 120) * 60)
+  )
+    throw new AppError(429, 'customer_call_limit', 'The workspace call limit has been reached');
+  if (channel === 'text' && (usage?.replies ?? 0) >= (options.limits?.replies ?? 500))
+    throw new AppError(429, 'customer_reply_limit', 'The workspace reply limit has been reached');
+}

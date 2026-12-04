@@ -171,6 +171,9 @@ const configSchema = z
         .optional(),
     ),
     RETAINER_TWILIO_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+    /** Cloudflare Turnstile keys for customer agents' public web links. */
+    RETAINER_TURNSTILE_SITE_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    RETAINER_TURNSTILE_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES: z.coerce.number().int().positive().default(1200),
     RETAINER_CUSTOMER_CALL_MINUTES: z.coerce.number().int().positive().default(120),
     RETAINER_CUSTOMER_SIMULTANEOUS_CALLS: z.coerce.number().int().positive().default(3),
@@ -622,6 +625,13 @@ export function customerApiConfig(config: Config) {
         twilio: {
           accountSid: config.RETAINER_TWILIO_ACCOUNT_SID,
           authToken: config.RETAINER_TWILIO_AUTH_TOKEN,
+        },
+      }),
+    ...(config.RETAINER_TURNSTILE_SITE_KEY &&
+      config.RETAINER_TURNSTILE_SECRET && {
+        turnstile: {
+          siteKey: config.RETAINER_TURNSTILE_SITE_KEY,
+          secret: config.RETAINER_TURNSTILE_SECRET,
         },
       }),
     limits: {

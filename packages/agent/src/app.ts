@@ -4,7 +4,12 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import { RuntimeApi, RuntimeApiError } from './api-client.js';
-import { anthropicCustomerModel, type CustomerTextModel, runCustomerReply } from './customer.js';
+import {
+  anthropicCustomerModel,
+  type CustomerTextModel,
+  runCustomerLine,
+  runCustomerReply,
+} from './customer.js';
 import { MAX_MESSAGE_CHARS, streamBodyLimit } from './limits.js';
 import { errorFields, logEvent } from './logger.js';
 import { runTask } from './task.js';
@@ -167,6 +172,32 @@ export function createAgentApp(options: AgentAppOptions) {
     } catch {
       return error(503, 'customer_runtime_unavailable');
     }
+  });
+
+  /**
+   * One WhatsApp message or close job, answered at once and run in the
+   * background, as a task is. Hosted, the function's native event runs it.
+   */
+  app.post('/customers/:id/line', async (c) => {
+    const id = c.req.param('id');
+    const header = c.req.header('authorization') ?? '';
+    if (!SESSION_ID.test(id)) return error(404, 'not_found');
+    if (
+      !header.startsWith('Bearer ') ||
+      !sameSecret(header.slice('Bearer '.length), options.runtimeSecret)
+    )
+      return error(401, 'unauthorized');
+    const input = z
+      .strictObject({ admission: z.string().max(200) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!input.success) return error(400, 'invalid_request');
+    void runCustomerLine({
+      api: customers,
+      id,
+      admission: input.data.admission,
+      model: options.customerModel ?? anthropicCustomerModel(),
+    }).catch((e) => logEvent('error', 'customer_line_failed', { id, ...errorFields(e) }));
+    return new Response(null, { status: 202 });
   });
 
   app.post('/chats/:id/stream', streamBodyLimit(), async (c) => {

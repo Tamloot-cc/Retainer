@@ -1,0 +1,384 @@
+import { randomUUID } from 'node:crypto';
+import { runCustomerLine } from '@retainer/agent/runtime';
+import {
+  CustomerRuntimeApi,
+  type CustomerSession,
+  customerAgentDefinition,
+} from '@retainer/shared';
+import twilioSdk from 'twilio';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import type { Caller } from '../../src/caller.js';
+import { CustomerLines, CustomerSendRefused } from '../../src/customer-agents/lines.js';
+import { CustomerAgents } from '../../src/customer-agents/service.js';
+import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { runCli } from '../../src/operator/commands.js';
+import {
+  assignCustomerNumber,
+  setCustomerNumberWhatsApp,
+} from '../../src/operator/customer-numbers.js';
+import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
+import { startTestApp } from '../helpers/app.js';
+import { createTestDatabase, type TestDatabase, useTestDatabase } from '../helpers/db.js';
+
+useTestDatabase({ perTestPools: true });
+/** Each test gets its own database: the line number is assigned once per database. */
+let db: TestDatabase;
+const apiOrigin = 'https://retainer.example.test';
+const twilio = { accountSid: `AC${'a'.repeat(32)}`, authToken: 'synthetic-twilio-auth-token' };
+const text = {
+  secret: 'customer-whatsapp-text-secret',
+  model: { provider: 'fake', model: 'text' },
+};
+const voice = {
+  secret: 'customer-whatsapp-voice-secret',
+  origin: 'https://voice.example.test',
+  model: { provider: 'fake', model: 'voice' },
+};
+const messagePath = '/customer-agents/hooks/twilio/message';
+const callPath = '/customer-agents/hooks/twilio/call';
+const line = '+12025550137';
+const customer = '+12025550123';
+
+type Job = { conversationId: string; admission: string };
+type Sent = { from: string; to: string; body: string };
+
+/** The model answers each message with its text, after reading the caller's name. */
+const fakeModel = vi.fn(async (session: CustomerSession, messages: object[]) => {
+  if (!session.tools.length) return { text: 'Summary sentence.', calls: [], usage: usage() };
+  const last = messages.at(-1);
+  if (last && 'results' in last) return { text: 'Thanks, noted.', calls: [], usage: usage() };
+  return {
+    text: '',
+    calls: [{ id: randomUUID(), name: 'lookup', input: {} }],
+    usage: usage(),
+  };
+});
+const usage = () => ({ inputTokens: 10, outputTokens: 5 });
+
+async function fixture(options: { send?: (message: Sent) => Promise<void> } = {}) {
+  const database = await createTestDatabase();
+  onTestFinished(() => database.drop());
+  db = database;
+  const jobs: Job[] = [];
+  const sent: Sent[] = [];
+  const driver = { deliverCustomer: vi.fn(async (job: Job) => void jobs.push(job)) };
+  const send = vi.fn(
+    options.send ??
+      (async (message: Sent) => {
+        sent.push(message);
+      }),
+  );
+  const t = startTestApp(db, {
+    publicOrigin: apiOrigin,
+    customerAgents: { voice, text, twilio, lineDriver: driver, lineSender: send },
+  });
+  const adminActor = { type: 'user', id: 'owner' } as const;
+  const { workspace } = await t.setupWorkspace(
+    { name: `WhatsApp ${randomUUID()}` },
+    { admin: { actor: adminActor, scopes: ['admin'] } },
+  );
+  const admin: Caller = { workspaceId: workspace.id, actor: adminActor, scopes: ['admin'] };
+  const agents = new CustomerAgents(t.sql, {
+    accounts: false,
+    catalog: new ExtensionCatalog().runtime,
+    voice,
+    text,
+    twilio,
+  });
+  const caps = await agents.capabilities(admin);
+  const person = caps.objects.find(({ name }) => name === 'person');
+  const conversation = caps.objects.find(({ name }) => name === 'conversation');
+  if (!person || !conversation) throw new Error('Test objects are absent');
+  const field = (name: string) => person.fields.find((f) => f.name === name)?.id as string;
+  const definition = customerAgentDefinition.parse({
+    name: 'Front desk',
+    instructions: 'Answer questions.',
+    language: 'English',
+    event: conversation.id,
+    voice: { greeting: 'Hello.' },
+    records: { match: [field('phones')], brief: [field('name')] },
+    actions: [
+      {
+        kind: 'read',
+        name: 'lookup',
+        description: 'Read the customer name',
+        channels: ['voice', 'text'],
+        object: person.id,
+        fields: [field('name')],
+      },
+    ],
+  });
+  const proposal = await inWorkspace(t.sql, workspace.id, async (tx) => {
+    await lockSchemaShared(tx, workspace.id);
+    return agents.propose(tx, admin, definition);
+  });
+  await agents.publish(admin, proposal.id, proposal.updatedAt);
+  const agentId = proposal.id;
+  await assignCustomerNumber(db.owner, {
+    number: line,
+    providerId: `PN${'c'.repeat(32)}`,
+    workspace: workspace.slug,
+    agent: agentId,
+    confirmWorkspace: workspace.id,
+  });
+  const runtime = new CustomerRuntimeApi(apiOrigin, text.secret, async (input, init) =>
+    t.app.request(input.toString(), init),
+  );
+  /** Runs handed-out jobs one at a time, as the agent runtime would. */
+  const drain = async () => {
+    let ran = 0;
+    for (let job = jobs.shift(); job; job = jobs.shift()) {
+      await runCustomerLine({
+        api: runtime,
+        id: job.conversationId,
+        admission: job.admission,
+        model: fakeModel,
+      });
+      ran++;
+    }
+    return ran;
+  };
+  const lines = new CustomerLines(t.sql, { text }, { driver, send });
+  const sweep = () => sweepCustomerAgents(t.sql, undefined, lines);
+  return { ...t, workspace, admin, agents, agentId, jobs, sent, send, driver, drain, sweep };
+}
+
+function signed(path: string, params: Record<string, string>, sign = true) {
+  const signature = twilioSdk.getExpectedTwilioSignature(
+    twilio.authToken,
+    apiOrigin + path,
+    params,
+  );
+  return {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      ...(sign && { 'x-twilio-signature': signature }),
+    },
+    body: new URLSearchParams(params),
+  };
+}
+
+const sid = () => `SM${randomUUID().replaceAll('-', '')}`;
+function message(
+  f: Awaited<ReturnType<typeof fixture>>,
+  body: string,
+  fields: Record<string, string> = {},
+  sign = true,
+) {
+  return f.app.request(
+    messagePath,
+    signed(
+      messagePath,
+      {
+        AccountSid: twilio.accountSid,
+        MessageSid: sid(),
+        To: `whatsapp:${line}`,
+        From: `whatsapp:${customer}`,
+        Body: body,
+        NumMedia: '0',
+        ...fields,
+      },
+      sign,
+    ),
+  );
+}
+
+const messages = () =>
+  db.owner<{ status: string; text: string | null; reply: string | null }[]>`
+    select status, text, reply from customer_messages order by received_at, id`;
+const conversations = () =>
+  db.owner<{ id: string; status: string; outcome: string | null; event_id: string | null }[]>`
+    select id, status, outcome, event_id from customer_conversations order by created_at, id`;
+
+it('answers only numbers the operator marked as WhatsApp senders, once per signed message', async () => {
+  const f = await fixture();
+  expect((await message(f, 'Hi', {}, false)).status).toBe(403);
+  expect((await message(f, 'Hi', { AccountSid: `AC${'b'.repeat(32)}` })).status).toBe(400);
+  expect((await message(f, 'Hi')).status).toBe(200);
+  expect(await messages()).toEqual([]);
+
+  const io = { sql: db.owner, out: vi.fn(), err: vi.fn() };
+  await expect(runCli(['number', 'whatsapp', line, '--on'], io)).resolves.toBe(0);
+  const params = {
+    AccountSid: twilio.accountSid,
+    MessageSid: sid(),
+    To: `whatsapp:${line}`,
+    From: `whatsapp:${customer}`,
+    Body: 'What are your hours?',
+    NumMedia: '0',
+  };
+  // Twilio retries the same message concurrently; it is stored and handed out once.
+  const responses = await Promise.all(
+    Array.from({ length: 3 }, () => f.app.request(messagePath, signed(messagePath, params))),
+  );
+  expect(responses.map(({ status }) => status)).toEqual([200, 200, 200]);
+  expect(await messages()).toEqual([
+    { status: 'processing', text: 'What are your hours?', reply: null },
+  ]);
+  expect(f.jobs).toHaveLength(1);
+  expect(await conversations()).toEqual([
+    { id: expect.any(String), status: 'ringing', outcome: null, event_id: null },
+  ]);
+});
+
+it('answers in order, sends through the provider and logs one event after an hour of quiet', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'First question');
+  await message(f, 'Second question');
+  // The second waits until the first is answered and sent.
+  expect(f.jobs).toHaveLength(1);
+  expect(await f.drain()).toBe(2);
+  expect(f.sent).toEqual([
+    { from: line, to: customer, body: 'Thanks, noted.' },
+    { from: line, to: customer, body: 'Thanks, noted.' },
+  ]);
+  expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'sent']);
+  // The second answer saw the first exchange.
+  const secondCall = fakeModel.mock.calls.findLast(([session]) => session.tools.length);
+  expect(JSON.stringify(secondCall?.[0].opening)).toContain('First question');
+
+  const [open] = await conversations();
+  expect(open?.status).toBe('waiting');
+  await f.sweep();
+  expect(f.jobs).toHaveLength(0);
+  await db.owner`update customer_messages set received_at = received_at - interval '61 minutes'`;
+  await f.sweep();
+  expect(await f.drain()).toBe(1);
+  const [closed] = await conversations();
+  expect(closed).toMatchObject({
+    status: 'logged',
+    outcome: 'answered',
+    event_id: expect.any(String),
+  });
+  const [event] = await db.owner<{ body: string }[]>`
+    select body from event_bodies where event_id = ${closed?.event_id as string}`;
+  expect(event?.body).toContain('customer: First question');
+  expect(event?.body).toContain('agent: Thanks, noted.');
+  const [finish] = await db.owner<{ summary: string }[]>`
+    select finish->>'summary' as summary from customer_conversations`;
+  expect(finish?.summary).toBe('Summary sentence.');
+
+  // A later message opens a new conversation that remembers the previous one.
+  await message(f, 'Back again');
+  await f.drain();
+  expect(await conversations()).toHaveLength(2);
+  const last = fakeModel.mock.calls.findLast(([session]) => session.tools.length);
+  expect(JSON.stringify(last?.[0].opening)).toContain('Second question');
+});
+
+it('hands out a lost job again and gives up after three attempts', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Hello?');
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    expect(f.jobs).toHaveLength(1);
+    f.jobs.length = 0;
+    await db.owner`update customer_conversations set admission_expires_at = now() - interval '1 second'`;
+    await f.sweep();
+    // A recovered message waits a few seconds before it is handed out again.
+    expect(f.jobs).toHaveLength(0);
+    await db.owner`update customer_messages set due_at = now() - interval '1 second'`;
+    await f.sweep();
+  }
+  expect(f.jobs).toHaveLength(0);
+  expect((await messages()).map(({ status }) => status)).toEqual(['failed']);
+  expect((await conversations())[0]?.status).toBe('waiting');
+});
+
+it('retries a rate-limited send from the stored reply and never resends an unclear one', async () => {
+  const outcomes = [new CustomerSendRefused('rate', true), undefined, new Error('socket hang up')];
+  const sent: Sent[] = [];
+  const f = await fixture({
+    send: async (m) => {
+      const outcome = outcomes.shift();
+      if (outcome) throw outcome;
+      sent.push(m);
+    },
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'One');
+  await f.drain();
+  expect((await messages()).map(({ status }) => status)).toEqual(['reply_ready']);
+  await db.owner`update customer_messages set due_at = now() - interval '1 second'`;
+  await f.sweep();
+  expect(sent).toHaveLength(1);
+  await message(f, 'Two');
+  await f.drain();
+  expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'uncertain']);
+  // A send whose process died is unconfirmed and is not sent again.
+  await db.owner`update customer_messages set status = 'sending', lease_until = now() - interval '1 second'
+    where status = 'sent'`;
+  await f.sweep();
+  expect((await messages()).map(({ status }) => status)).toEqual(['uncertain', 'uncertain']);
+  expect(sent).toHaveLength(1);
+});
+
+it('moves a message that arrives during the close into the next conversation', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Earlier');
+  await f.drain();
+  await db.owner`update customer_messages set received_at = received_at - interval '61 minutes'`;
+  await f.sweep();
+  expect(f.jobs).toHaveLength(1);
+  await message(f, 'During the close');
+  await f.drain();
+  const rows = await conversations();
+  expect(rows.map(({ status }) => status)).toEqual(['logged', 'waiting']);
+  const [moved] = await db.owner<{ conversation_id: string }[]>`
+    select conversation_id from customer_messages where text = 'During the close'`;
+  expect(moved?.conversation_id).toBe(rows[1]?.id);
+  await f.sweep();
+  await f.drain();
+  expect(f.sent.map(({ body }) => body)).toEqual(['Thanks, noted.', 'Thanks, noted.']);
+});
+
+it('logs one missed conversation an hour for a paused agent and leaves it unanswered', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await f.agents.pause(f.admin, f.agentId, true);
+  await Promise.all([message(f, 'One'), message(f, 'Two')]);
+  await message(f, 'Three');
+  expect(f.jobs).toHaveLength(0);
+  const rows = await conversations();
+  expect(rows).toEqual([
+    { id: expect.any(String), status: 'logged', outcome: 'missed', event_id: expect.any(String) },
+  ]);
+  expect((await messages()).map(({ status }) => status)).toEqual(['failed', 'failed', 'failed']);
+});
+
+it('takes WhatsApp calls only on a WhatsApp sender', async () => {
+  const f = await fixture();
+  const call = async () =>
+    (
+      await f.app.request(
+        callPath,
+        signed(callPath, {
+          AccountSid: twilio.accountSid,
+          CallSid: `CA${randomUUID().replaceAll('-', '')}`,
+          To: `whatsapp:${line}`,
+          From: `whatsapp:${customer}`,
+          Direction: 'inbound',
+        }),
+      )
+    ).text();
+  expect(await call()).not.toContain('<Stream');
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  expect(await call()).toContain('<Stream');
+  const [row] = await db.owner<{ caller_number: string; channel: string }[]>`
+    select caller_number, channel from customer_conversations where status = 'ringing'`;
+  expect(row).toEqual({ caller_number: customer, channel: 'voice' });
+});
+
+it('files two messages from one sender arriving together in one conversation', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await Promise.all([message(f, 'A'), message(f, 'B'), message(f, 'C')]);
+  expect(await conversations()).toHaveLength(1);
+  expect(f.jobs).toHaveLength(1);
+  expect(await f.drain()).toBe(3);
+  expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'sent', 'sent']);
+});

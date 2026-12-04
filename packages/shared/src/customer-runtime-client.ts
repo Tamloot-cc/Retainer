@@ -1,4 +1,10 @@
-import type { CustomerActionResult, CustomerFinish, CustomerSession } from './customer-agents.js';
+import type {
+  CustomerActionResult,
+  CustomerFinish,
+  CustomerLineJob,
+  CustomerLineReply,
+  CustomerSession,
+} from './customer-agents.js';
 
 import type { RecordingPartInput, RecordingPartTransfer } from './recordings.js';
 
@@ -29,13 +35,12 @@ export class CustomerRuntimeApi {
   }
 
   claim(id: string, admission: string, signal?: AbortSignal) {
-    return this.post<{ token: string; turn: number; session: CustomerSession }>(
-      id,
-      'claim',
-      this.credential,
-      { admission },
-      signal,
-    );
+    return this.post<{
+      token: string;
+      turn: number;
+      session: CustomerSession;
+      line?: CustomerLineJob;
+    }>(id, 'claim', this.credential, { admission }, signal);
   }
 
   action(
@@ -69,6 +74,15 @@ export class CustomerRuntimeApi {
       'reply',
       token,
       result,
+    );
+  }
+
+  lineReply(id: string, token: string, messageId: string, reply: CustomerLineReply) {
+    return this.post<{ status: CustomerLineReply['status'] }>(
+      id,
+      `messages/${encodeURIComponent(messageId)}/reply`,
+      token,
+      reply,
     );
   }
 

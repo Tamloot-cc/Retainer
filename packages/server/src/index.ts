@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import { agentTaskDriver } from './agent-sessions/dispatch.js';
 import { whatsAppChannelConfig, whatsAppWorker } from './agent-sessions/whatsapp-configuration.js';
 import { createApp, recordingOptions } from './api/app.js';
 import {
@@ -24,6 +25,7 @@ import { extensionServices } from './extension-control/configuration.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
+import { customerWorkerLines } from './worker/customer-agents.js';
 import { startWorker } from './worker/index.js';
 import { startPurger } from './worker/purge.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
@@ -150,7 +152,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             : {}),
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
-          customerAgents: customerApiConfig(config),
+          customerAgents: { ...customerApiConfig(config), lineDriver: agentTaskDriver(config) },
           agentWhatsApp,
           routines: {
             available: extensions.routinesAvailable,
@@ -190,9 +192,11 @@ if (
   config.RETAINER_ROLE === 'all' ||
   config.RETAINER_ROLE === 'files'
 ) {
+  const workerSql = pool(createRuntimeSql(config, { max: config.RETAINER_DB_POOL_MAX }));
   const worker = await startWorker({
-    sql: pool(createRuntimeSql(config, { max: config.RETAINER_DB_POOL_MAX })),
+    sql: workerSql,
     intervalMinutes: config.RETAINER_CONSOLIDATE_INTERVAL_MINUTES,
+    lines: customerWorkerLines(config, workerSql),
   });
   stops.push(worker.stop);
   const executor = extensions.executor;

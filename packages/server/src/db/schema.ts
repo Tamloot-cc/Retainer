@@ -4864,11 +4864,18 @@ export const customerConversations = pgTable(
       .on(t.createdAt)
       .where(sql`${t.providerCallSid} is not null`),
     index('customer_conversations_line_idx').on(t.workspaceId, t.lineId),
+    // One message conversation is live per sender on a line (spec §5.4).
+    uniqueIndex('customer_conversations_line_sender_uq')
+      .on(t.lineId, t.callerNumber)
+      .where(
+        sql`${t.channel} = 'text' and ${t.lineId} is not null and ${t.status} in ('waiting','ringing','open')`,
+      ),
+    index('customer_conversations_waiting_idx').on(t.createdAt).where(sql`${t.status} = 'waiting'`),
     index('customer_conversations_usage_idx').on(t.workspaceId, t.channel, t.createdAt),
     index('customer_conversations_version_idx').on(t.workspaceId, t.agentId, t.versionId),
     check(
       'customer_conversations_status',
-      sql`${t.status} in ('ringing','open','ended','logged','log_failed','missed')`,
+      sql`${t.status} in ('waiting','ringing','open','ended','logged','log_failed','missed')`,
     ),
     check('customer_conversations_channel', sql`${t.channel} in ('voice','text')`),
     check(
@@ -4904,7 +4911,7 @@ export const customerActionCalls = pgTable(
   ],
 ).enableRLS();
 
-/** The inbox states are used by the Lines delivery. Browser previews use conversation turns. */
+/** The WhatsApp inbox (spec §5.4). Browser previews keep their turns on the conversation. */
 export const customerMessages = pgTable(
   'customer_messages',
   {
@@ -4926,6 +4933,9 @@ export const customerMessages = pgTable(
   },
   (t) => [
     unique('customer_messages_provider_uq').on(t.provider, t.providerMessageId),
+    index('customer_messages_due_idx')
+      .on(t.dueAt)
+      .where(sql`${t.status} in ('queued','processing','reply_ready','sending')`),
     index('customer_messages_conversation_idx').on(
       t.workspaceId,
       t.conversationId,
