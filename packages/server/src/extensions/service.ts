@@ -396,12 +396,6 @@ export class Extensions {
         row.settings = { ...row.settings, ...connection.settings };
         if (row.registration_id === gmailRegistrationId) {
           delete row.settings.gmailComposioUserId;
-          // Immutable releases published before the provider switch read the old setting.
-          if (
-            typeof row.settings.gmailConnectionId === 'string' &&
-            Object.hasOwn(this.catalog.forRun(caller.run).manifest.settings, 'nangoConnectionId')
-          )
-            row.settings.nangoConnectionId = row.settings.gmailConnectionId;
         }
       }
       const contributions = await tx<{ kind: string; universalId: string; elementId: string }[]>`

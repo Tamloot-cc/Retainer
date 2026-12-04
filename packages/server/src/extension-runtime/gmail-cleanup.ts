@@ -20,7 +20,7 @@ export async function cleanGmailAuthorizations(sql: Sql) {
   >`
     with due as (
       select attempt_id from gmail_authorization_cleanups
-      where next_attempt_at<=statement_timestamp() and member_tag like 'retainer-gmail-%'
+      where next_attempt_at<=statement_timestamp()
       order by next_attempt_at,attempt_id limit 4 for update skip locked
     )
     update gmail_authorization_cleanups c

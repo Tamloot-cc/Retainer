@@ -147,7 +147,6 @@ export function MemberConnectionPanel({
     session.workspace.id,
     installation.id,
   ]);
-  const gmailReconnect = gmail && own?.settings.requiresGmailReconnect === true;
   const gmailAuthorization = gmail ? (
     <GmailAuthorization
       key={JSON.stringify([installation.id, installation.settings.historyDays])}
@@ -228,21 +227,15 @@ export function MemberConnectionPanel({
                 <p className="text-base font-semibold">{own.owner.name}</p>
               ) : null}
               <ConnectionBadges connection={own} />
-              {gmailReconnect ? (
-                <Notice>
-                  Gmail now connects through Composio. Reconnect to resume importing messages. You
-                  can remove the previous app’s grant in Google Account settings.
-                </Notice>
-              ) : gmail ? (
+              {gmail ? (
                 <Muted>
                   {own.settings.gmailCompose === true
                     ? 'Drafting and sending email is allowed.'
                     : 'Import only. To draft and send email, disconnect and connect again, allowing it.'}
                 </Muted>
               ) : null}
-              {human && gmailReconnect ? gmailAuthorization : null}
               <ConnectionScan connection={own} />
-              {own.lastError && !gmailReconnect ? (
+              {own.lastError ? (
                 <Notice>
                   {gmail && own.lastError === 'provider_unauthorized'
                     ? 'Gmail access ended. Disconnect this account and connect it again.'
