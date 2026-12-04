@@ -4874,7 +4874,25 @@ export const customerConversations = pgTable(
       .where(
         sql`${t.channel} = 'text' and ${t.lineId} is not null and ${t.status} in ('waiting','ringing','open')`,
       ),
-    index('customer_conversations_waiting_idx').on(t.createdAt).where(sql`${t.status} = 'waiting'`),
+    // Message maintenance scans each workspace's live message conversations.
+    index('customer_conversations_live_lines_idx')
+      .on(t.workspaceId, t.createdAt)
+      .where(sql`${t.lineId} is not null and ${t.status} in ('waiting','ringing','open')`),
+    // A sender's history on a line: hourly limits and missed conversations.
+    index('customer_conversations_sender_idx').on(
+      t.workspaceId,
+      t.lineId,
+      t.callerNumber,
+      t.createdAt,
+    ),
+    // The Conversations list, for the workspace and for one agent.
+    index('customer_conversations_created_idx').on(t.workspaceId, t.createdAt, t.id),
+    index('customer_conversations_agent_created_idx').on(
+      t.workspaceId,
+      t.agentId,
+      t.createdAt,
+      t.id,
+    ),
     index('customer_conversations_usage_idx').on(t.workspaceId, t.channel, t.createdAt),
     index('customer_conversations_version_idx').on(t.workspaceId, t.agentId, t.versionId),
     check(
@@ -4940,6 +4958,10 @@ export const customerMessages = pgTable(
   },
   (t) => [
     unique('customer_messages_provider_uq').on(t.provider, t.providerMessageId),
+    // Daily reply limits count messages handed out today.
+    index('customer_messages_dispatched_idx')
+      .on(t.workspaceId, t.dispatchedAt)
+      .where(sql`${t.dispatchedAt} is not null`),
     index('customer_messages_due_idx')
       .on(t.dueAt)
       .where(sql`${t.status} in ('queued','processing','reply_ready','sending')`),

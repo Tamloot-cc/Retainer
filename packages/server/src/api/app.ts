@@ -20,7 +20,6 @@ import {
   type CustomerAgentOptions,
   CustomerAgents,
 } from '../customer-agents/service.js';
-import { twilioWhatsAppSender } from '../customer-agents/twilio.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -306,16 +305,10 @@ export function createApp(deps: AppDeps) {
       }),
   });
   const customerConversations = new CustomerConversations(customerAgents);
-  const twilioAccount = customerAgents.options.twilio;
   const customerLines = new CustomerLines(
     deps.sql,
     customerAgents.options,
-    {
-      send:
-        customerAgents.options.lineSender ??
-        (twilioAccount && twilioWhatsAppSender(twilioAccount.accountSid, twilioAccount.authToken)),
-      driver: customerAgents.options.lineDriver,
-    },
+    { send: customerAgents.options.lineSender, driver: customerAgents.options.lineDriver },
     customerConversations,
   );
   if (publicOrigin && !deps.restricted) {

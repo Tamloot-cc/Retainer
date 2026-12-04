@@ -6,14 +6,14 @@ import type { CustomerConversations } from './conversation.js';
 import { loadAgent } from './service.js';
 
 /** Web calls per client address per minute (spec §12). */
-export const WEB_CALLS_PER_MINUTE = 10;
+const WEB_CALLS_PER_MINUTE = 10;
 const SLUG = /^[A-Za-z0-9]{16,64}$/;
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 const unavailable = () => notFound('web link');
 
 /** Cloudflare's server-side check of a Turnstile token. */
-export async function verifyTurnstile(secret: string, token: string, remoteIp?: string) {
+async function verifyTurnstile(secret: string, token: string, remoteIp?: string) {
   const form = new URLSearchParams({ secret, response: token });
   if (remoteIp) form.set('remoteip', remoteIp);
   try {

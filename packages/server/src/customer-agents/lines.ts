@@ -1,4 +1,9 @@
-import type { CustomerFinish, CustomerLineJob, CustomerTranscript } from '@retainer/shared';
+import type {
+  CustomerFinish,
+  CustomerLineJob,
+  CustomerLineReply,
+  CustomerTranscript,
+} from '@retainer/shared';
 import { mintAdmission } from '../customer-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
 import type { Sql } from '../db/client.js';
@@ -16,8 +21,10 @@ import {
   type ConversationRow,
   conversationVersion,
   customerActor,
-  cutoffs,
+  isLineText,
   lockConversation,
+  recordUsage,
+  replyLimitReached,
 } from './row.js';
 import { customerNumber } from './scope.js';
 import {
@@ -25,11 +32,13 @@ import {
   type CustomerAgents,
   type CustomerLineDriver,
   type CustomerMessageSender,
+  CustomerSendRefused,
   loadAgent,
   loadCustomerVersion,
 } from './service.js';
+import { twilioWhatsAppSender } from './twilio.js';
 
-export type { CustomerLineDriver, CustomerMessageSender } from './service.js';
+export { CustomerSendRefused } from './service.js';
 
 /** What the webhook and the reply route need from the API's conversations. */
 type LineApi = {
@@ -42,7 +51,7 @@ type LineApi = {
 };
 
 /** How long a message conversation stays open without a new message (spec §5.4). */
-export const QUIET_MS = 60 * 60_000;
+const QUIET_MS = 60 * 60_000;
 /** WhatsApp answers only within 24 hours of the customer's last message; 23 leaves room. */
 const REPLY_WINDOW_MS = 23 * 60 * 60_000;
 const RESPONSE_ATTEMPTS = 3;
@@ -75,25 +84,6 @@ type MessageRow = {
   delivery_attempts: number;
 };
 
-/** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
-export class CustomerSendRefused extends Error {
-  constructor(
-    message: string,
-    readonly retry: boolean,
-  ) {
-    super(message);
-  }
-}
-
-export type LineReply = {
-  status: 'reply_ready' | 'failed' | 'uncertain' | 'expired';
-  text?: string | undefined;
-  usage?: { inputTokens: number; outputTokens: number } | undefined;
-};
-
-const isLineText = (row: Pick<ConversationRow, 'line_id' | 'channel'>) =>
-  !!row.line_id && row.channel === 'text';
-
 /**
  * The conversation from its stored messages, oldest first. Messages still
  * queued are not part of it yet. With `before`, only the exchanges that came
@@ -103,6 +93,8 @@ export async function lineTranscript(
   tx: Tx,
   id: string,
   before?: { id: string; receivedAt: Date },
+  /** The most recent messages to read, for a model's context. */
+  limit?: number,
 ): Promise<CustomerTranscript> {
   const rows = await tx<
     {
@@ -115,7 +107,8 @@ export async function lineTranscript(
   >`select text, reply, status, received_at, due_at as replied_at from customer_messages
     where conversation_id = ${id} and status <> 'queued'
       ${before ? tx`and (received_at, id) < (${before.receivedAt}, ${before.id})` : tx``}
-    order by received_at, id`;
+    order by received_at desc, id desc ${limit ? tx`limit ${limit}` : tx``}`;
+  rows.reverse();
   const transcript: CustomerTranscript = [];
   for (const row of rows) {
     transcript.push({
@@ -133,16 +126,10 @@ export async function lineTranscript(
   return transcript;
 }
 
-/** The message a job is answering, if it is not a close. */
-export async function processingMessage(tx: Tx, id: string) {
-  const [message] = await tx<MessageRow[]>`select * from customer_messages
-    where conversation_id = ${id} and status = 'processing'`;
-  return message;
-}
-
 /** What the claimed runtime should do: answer the message being processed, or close. */
 export async function lineJob(tx: Tx, row: ConversationRow): Promise<CustomerLineJob> {
-  const message = await processingMessage(tx, row.id);
+  const [message] = await tx<MessageRow[]>`select * from customer_messages
+    where conversation_id = ${row.id} and status = 'processing'`;
   if (!message) return { task: 'close' };
   return {
     task: 'reply',
@@ -163,14 +150,26 @@ export async function lineJob(tx: Tx, row: ConversationRow): Promise<CustomerLin
 export class CustomerLines {
   constructor(
     private readonly sql: Sql,
-    private readonly options: Pick<CustomerAgentOptions, 'text' | 'limits'>,
-    private readonly deps: { send?: CustomerMessageSender; driver?: CustomerLineDriver },
+    private readonly options: Pick<CustomerAgentOptions, 'text' | 'limits' | 'twilio'>,
+    deps: { send?: CustomerMessageSender | undefined; driver?: CustomerLineDriver | undefined },
     /** The API's conversations, for the webhook and the runtime's reply. */
     private readonly conversations?: LineApi,
-  ) {}
+  ) {
+    const twilio = options.twilio;
+    this.send = deps.send ?? (twilio && twilioWhatsAppSender(twilio.accountSid, twilio.authToken));
+    this.driver = deps.driver;
+  }
+
+  private readonly send: CustomerMessageSender | undefined;
+  private readonly driver: CustomerLineDriver | undefined;
+
+  /** The agent runtime can take jobs. */
+  private get runtime() {
+    return !!this.driver && !!this.options.text;
+  }
 
   get available() {
-    return !!this.deps.send && !!this.deps.driver?.deliverCustomer && !!this.options.text;
+    return !!this.send && this.runtime;
   }
 
   private api() {
@@ -246,25 +245,18 @@ export class CustomerLines {
             open = false;
           }
         }
-        if (open) {
-          try {
-            await cutoffs(tx, workspace, 'text', 0, this.options);
-          } catch (error) {
-            if (!(error instanceof AppError) || error.code !== 'customer_reply_limit') throw error;
-            open = false;
-          }
-        }
+        if (open && (await replyLimitReached(tx, workspace, this.options))) open = false;
         if (open && version) {
-          const runtime = this.options.text;
-          const [created] = await tx<{ id: string }[]>`insert into customer_conversations
-            (workspace_id, agent_id, version_id, line_id, channel, caller_number, status,
-             admission_expires_at, deadline, model, turns)
-            values (${workspace}, ${agent.id}, ${version}, ${line.id}, 'text', ${from}, 'waiting',
-              now(), now(), ${tx.json(jsonValue(runtime?.model ?? {}))}, 0)
-            returning id`;
-          if (!created) throw new Error('Conversation insertion returned no row');
-          await this.file(tx, workspace, created.id, message.sid, text, attachment, 'queued');
-          return { workspace, conversation: created.id };
+          const created = await openLineConversation(tx, {
+            workspace_id: workspace,
+            agent_id: agent.id,
+            version_id: version,
+            line_id: line.id,
+            caller_number: from,
+            model: this.options.text?.model ?? ({} as ConversationRow['model']),
+          });
+          await this.file(tx, workspace, created, message.sid, text, attachment, 'queued');
+          return { workspace, conversation: created };
         }
 
         // A message nobody can answer gets no reply. One missed conversation
@@ -332,9 +324,7 @@ export class CustomerLines {
   /** Moves one conversation along: sends a stored reply, then hands out the next message. */
   async pump(workspace: string, conversation: string) {
     try {
-      while (await this.sendNext(workspace, conversation)) {
-        // Each accepted reply frees the conversation for the next one.
-      }
+      await this.sendNext(workspace, conversation);
       await this.dispatch(workspace, conversation);
     } catch (error) {
       log.warn(
@@ -344,7 +334,6 @@ export class CustomerLines {
   }
 
   private async dispatch(workspace: string, id: string) {
-    const deliverable = !!this.deps.driver?.deliverCustomer && !!this.options.text;
     const admission = await inWorkspace(this.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
       const row = await lockConversation(tx, id);
@@ -359,7 +348,7 @@ export class CustomerLines {
           await this.settle(tx, next.id, 'expired');
           continue;
         }
-        if (next.response_attempts >= RESPONSE_ATTEMPTS || !deliverable) {
+        if (next.response_attempts >= RESPONSE_ATTEMPTS || !this.runtime) {
           await this.settle(tx, next.id, 'failed');
           continue;
         }
@@ -369,10 +358,7 @@ export class CustomerLines {
           await this.settle(tx, next.id, 'failed');
           continue;
         }
-        try {
-          await cutoffs(tx, workspace, 'text', 0, this.options);
-        } catch (error) {
-          if (!(error instanceof AppError) || error.code !== 'customer_reply_limit') throw error;
+        if (await replyLimitReached(tx, workspace, this.options)) {
           await this.settle(tx, next.id, 'failed');
           continue;
         }
@@ -392,7 +378,7 @@ export class CustomerLines {
 
   private async deliver(id: string, admission: string) {
     // A delivery that never claims expires; maintenance hands the message out again.
-    await this.deps.driver?.deliverCustomer?.({ conversationId: id, admission }).catch(() => {
+    await this.driver?.deliverCustomer({ conversationId: id, admission }).catch(() => {
       log.warn(`Delivering customer conversation ${id} to the agent runtime failed`);
     });
   }
@@ -402,7 +388,7 @@ export class CustomerLines {
   }
 
   /** The runtime's answer to the message it claimed (spec §5.4, steps 3 and 4). */
-  storeReply(id: string, token: string, messageId: string, reply: LineReply) {
+  storeReply(id: string, token: string, messageId: string, reply: CustomerLineReply) {
     return this.api().withToken(id, token, async (tx, row) => {
       if (!isLineText(row))
         throw new AppError(409, 'customer_not_a_line', 'Not a message conversation');
@@ -411,25 +397,35 @@ export class CustomerLines {
       if (!message)
         throw new AppError(409, 'customer_message_settled', 'The message is already answered');
       const text = reply.status === 'reply_ready' ? reply.text?.trim().slice(0, 1500) : undefined;
-      await tx`update customer_messages set status = ${text ? 'reply_ready' : reply.status === 'reply_ready' ? 'failed' : reply.status},
+      // A ready reply with no text is a failure.
+      const status = text
+        ? 'reply_ready'
+        : reply.status === 'reply_ready'
+          ? 'failed'
+          : reply.status;
+      await tx`update customer_messages set status = ${status},
         reply = ${text ?? null}, lease_until = null, due_at = now() where id = ${messageId}`;
       await tx`update customer_conversations set status = 'waiting', token_hash = null,
         admission_hash = null where id = ${id} and status = 'open'`;
-      if (reply.usage)
-        await tx`insert into ai_usage
-          (workspace_id,kind,customer_conversation_id,attempt,model,input_tokens,output_tokens,
-           cache_read_tokens,cache_write_tokens,usage,partial)
-          values (${row.workspace_id},'customer_agent',${id},greatest(1,${row.turns}),${row.model.model},
-            ${reply.usage.inputTokens},${reply.usage.outputTokens},0,0,
-            ${tx.json({ ...reply.usage, channel: 'text', replies: 1 })},${reply.status !== 'reply_ready'})`;
-      return { workspace: row.workspace_id, status: text ? 'reply_ready' : reply.status };
+      await recordUsage(tx, row, reply.usage, { partial: status !== 'reply_ready', replies: 1 });
+      return { workspace: row.workspace_id, status };
     });
   }
 
-  /** Sends the conversation's oldest stored reply. True when another may follow. */
+  /**
+   * Sends the conversation's stored reply, if its oldest unfinished message
+   * has one due. At most one message is past `queued` at a time (dispatch).
+   */
   private async sendNext(workspace: string, id: string) {
-    const send = this.deps.send;
-    if (!send) return false;
+    const send = this.send;
+    if (!send) return;
+    const [due] = await inWorkspace(
+      this.sql,
+      workspace,
+      (tx) => tx`select 1 from customer_messages where conversation_id = ${id}
+        and status = 'reply_ready' and due_at <= now()`,
+    );
+    if (!due) return;
     const reserved = await inWorkspace(this.sql, workspace, async (tx) => {
       // Serialized with the operator's number changes, so a reply never leaves
       // from a number that moved to another workspace or stopped taking WhatsApp.
@@ -455,18 +451,17 @@ export class CustomerLines {
         return undefined;
       if (!row.active) {
         await this.settle(tx, row.id, 'failed');
-        return 'next' as const;
+        return undefined;
       }
       if (Date.now() - row.last.getTime() >= REPLY_WINDOW_MS) {
         await this.settle(tx, row.id, 'expired');
-        return 'next' as const;
+        return undefined;
       }
       await tx`update customer_messages set status = 'sending', delivery_attempts = delivery_attempts + 1,
         lease_until = now() + interval '30 seconds' where id = ${row.id}`;
       return row;
     });
-    if (!reserved) return false;
-    if (reserved === 'next') return true;
+    if (!reserved) return;
     let status: MessageStatus = 'sent';
     let retry = false;
     try {
@@ -486,7 +481,6 @@ export class CustomerLines {
         due_at = ${retry ? tx`now() + interval '15 seconds'` : tx`due_at`}
         where id = ${reserved.id} and status = 'sending'`;
     });
-    return status !== 'reply_ready';
   }
 
   /** Maintenance for one workspace: lost runtimes, stuck sends, due messages and quiet conversations. */
@@ -560,17 +554,8 @@ export class CustomerLines {
       const last = state?.last?.getTime() ?? row.created_at.getTime();
       if (Date.now() - last < QUIET_MS) return undefined;
       // Without a runtime, or after an hour of failed closes, log without a summary.
-      if (
-        !this.deps.driver?.deliverCustomer ||
-        !this.options.text ||
-        Date.now() - last >= 2 * QUIET_MS
-      ) {
-        await tx`update customer_conversations set status = 'open' where id = ${id}`;
-        await closeLineConversation(
-          tx,
-          { ...row, status: 'open' },
-          { outcome: 'answered', summary: '', transcript: [] },
-        );
+      if (!this.runtime || Date.now() - last >= 2 * QUIET_MS) {
+        await closeLineConversation(tx, row, { outcome: 'answered', summary: '', transcript: [] });
         return undefined;
       }
       const admission = mintAdmission(workspace, id);
@@ -591,20 +576,14 @@ export class CustomerLines {
 export async function closeLineConversation(tx: Tx, row: ConversationRow, result: CustomerFinish) {
   const [ending] = await tx<{ id: string }[]>`update customer_conversations
       set status = 'ended', ended_at = now(), admission_hash = null, token_hash = null
-      where id = ${row.id} and status = 'open' returning id`;
+      where id = ${row.id} and status in ('open','waiting') returning id`;
   if (!ending) return null;
-  const queued = await tx<{ id: string }[]>`select id from customer_messages
-      where conversation_id = ${row.id} and status = 'queued'`;
-  if (queued.length) {
-    const [next] = await tx<{ id: string }[]>`insert into customer_conversations
-        (workspace_id, agent_id, version_id, line_id, channel, caller_number, status,
-         admission_expires_at, deadline, model, turns)
-        values (${row.workspace_id}, ${row.agent_id}, ${row.version_id}, ${row.line_id}, 'text',
-          ${row.caller_number}, 'waiting', now(), now(), ${tx.json(jsonValue(row.model))}, 0)
-        returning id`;
-    if (next)
-      await tx`update customer_messages set conversation_id = ${next.id}
-          where id = any(${queued.map(({ id }) => id)}::uuid[])`;
+  const [queued] = await tx`select 1 from customer_messages
+      where conversation_id = ${row.id} and status = 'queued' limit 1`;
+  if (queued) {
+    const next = await openLineConversation(tx, row);
+    await tx`update customer_messages set conversation_id = ${next}
+        where conversation_id = ${row.id} and status = 'queued'`;
   }
   const transcript = await lineTranscript(tx, row.id);
   const [delivered] = await tx<{ sent: boolean }[]>`select bool_or(status in ('sent','uncertain'))
@@ -621,4 +600,22 @@ export async function closeLineConversation(tx: Tx, row: ConversationRow, result
   if (!ended) return null;
   const { definition } = await conversationVersion(tx, ended);
   return logCustomerEvent(tx, ended, definition, customerActor(ended, definition.name));
+}
+
+/** A sender's next live message conversation on a line, waiting for its first job. */
+async function openLineConversation(
+  tx: Tx,
+  row: Pick<
+    ConversationRow,
+    'workspace_id' | 'agent_id' | 'version_id' | 'line_id' | 'caller_number' | 'model'
+  >,
+) {
+  const [created] = await tx<{ id: string }[]>`insert into customer_conversations
+    (workspace_id, agent_id, version_id, line_id, channel, caller_number, status,
+     admission_expires_at, deadline, model, turns)
+    values (${row.workspace_id}, ${row.agent_id}, ${row.version_id}, ${row.line_id}, 'text',
+      ${row.caller_number}, 'waiting', now(), now(), ${tx.json(jsonValue(row.model))}, 0)
+    returning id`;
+  if (!created) throw new Error('Conversation insertion returned no row');
+  return created.id;
 }

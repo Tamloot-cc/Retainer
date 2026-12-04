@@ -9,7 +9,6 @@ import {
 } from '../customer-agents/conversation.js';
 import { CustomerLines } from '../customer-agents/lines.js';
 import { CUSTOMER_TEXT_MODEL } from '../customer-agents/service.js';
-import { twilioWhatsAppSender } from '../customer-agents/twilio.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared } from '../db/tx.js';
 import { log as serverLog } from '../log.js';
@@ -27,11 +26,8 @@ export function customerWorkerLines(config: Config, sql: Sql) {
   const secret = config.RETAINER_AGENT_RUNTIME_SECRET;
   return new CustomerLines(
     sql,
-    { ...(driver && secret && { text: { secret, model: CUSTOMER_TEXT_MODEL } }), limits },
-    {
-      ...(driver && { driver }),
-      ...(twilio && { send: twilioWhatsAppSender(twilio.accountSid, twilio.authToken) }),
-    },
+    { ...(driver && secret && { text: { secret, model: CUSTOMER_TEXT_MODEL } }), limits, twilio },
+    { driver },
   );
 }
 

@@ -1,6 +1,6 @@
 {
-  "id": "0d75f9db-31df-4287-abe7-9769cd5aeb7f",
-  "prevId": "bcadf277-ce3e-4d1e-b310-b0f697d181ea",
+  "id": "be195a6e-5dda-402d-8491-adbccf9526c6",
+  "prevId": "36cb5cb0-4038-4e80-aba9-dfbf82664ec8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5647,9 +5647,15 @@
           "where": "\"customer_conversations\".\"channel\" = 'text' and \"customer_conversations\".\"line_id\" is not null and \"customer_conversations\".\"status\" in ('waiting','ringing','open')",
           "concurrently": false
         },
-        "customer_conversations_waiting_idx": {
-          "name": "customer_conversations_waiting_idx",
+        "customer_conversations_live_lines_idx": {
+          "name": "customer_conversations_live_lines_idx",
           "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "created_at",
               "isExpression": false,
@@ -5660,7 +5666,100 @@
           "isUnique": false,
           "with": {},
           "method": "btree",
-          "where": "\"customer_conversations\".\"status\" = 'waiting'",
+          "where": "\"customer_conversations\".\"line_id\" is not null and \"customer_conversations\".\"status\" in ('waiting','ringing','open')",
+          "concurrently": false
+        },
+        "customer_conversations_sender_idx": {
+          "name": "customer_conversations_sender_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "caller_number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "customer_conversations_created_idx": {
+          "name": "customer_conversations_created_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "customer_conversations_agent_created_idx": {
+          "name": "customer_conversations_agent_created_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
           "concurrently": false
         },
         "customer_conversations_usage_idx": {
@@ -5935,6 +6034,28 @@
         }
       },
       "indexes": {
+        "customer_messages_dispatched_idx": {
+          "name": "customer_messages_dispatched_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "dispatched_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"customer_messages\".\"dispatched_at\" is not null",
+          "concurrently": false
+        },
         "customer_messages_due_idx": {
           "name": "customer_messages_due_idx",
           "columns": [

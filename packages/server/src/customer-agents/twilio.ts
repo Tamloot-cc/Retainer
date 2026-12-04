@@ -1,5 +1,5 @@
 import twilio from 'twilio';
-import { type CustomerMessageSender, CustomerSendRefused } from './lines.js';
+import { type CustomerMessageSender, CustomerSendRefused } from './service.js';
 
 /** Twilio's codes for a sender or account over its rate (sent again later). */
 const RATE_LIMITED = new Set([20429, 63018, 63038]);

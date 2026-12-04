@@ -62,6 +62,8 @@ async function fixture() {
     return Response.json({ messages: [{ id: randomUUID() }], success: true });
   });
   const driver = {
+    deliverCustomer: async () => {},
+
     deliver: async (job: (typeof jobs)[number]) => {
       jobs.push(job);
     },

@@ -104,3 +104,43 @@ export async function cutoffs(
   if (channel === 'text' && (usage?.replies ?? 0) >= (options.limits?.replies ?? 500))
     throw new AppError(429, 'customer_reply_limit', 'The workspace reply limit has been reached');
 }
+
+/** A WhatsApp message conversation, as opposed to a call or a typed preview. */
+export const isLineText = (row: Pick<ConversationRow, 'line_id' | 'channel'>) =>
+  !!row.line_id && row.channel === 'text';
+
+/** True when the workspace's daily reply limit is reached; other limits still throw. */
+export async function replyLimitReached(
+  tx: Tx,
+  workspace: string,
+  options: Pick<CustomerAgents['options'], 'limits'>,
+) {
+  try {
+    await cutoffs(tx, workspace, 'text', 0, options);
+    return false;
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'customer_reply_limit') return true;
+    throw error;
+  }
+}
+
+/** One conversation's model usage for one job, as an `ai_usage` row. */
+export async function recordUsage(
+  tx: Tx,
+  row: ConversationRow,
+  usage: NonNullable<CustomerFinish['usage']> | undefined,
+  input: { partial: boolean; replies?: number; seconds?: number },
+) {
+  if (!usage) return;
+  await tx`insert into ai_usage
+    (workspace_id,kind,customer_conversation_id,attempt,model,input_tokens,output_tokens,
+     cache_read_tokens,cache_write_tokens,usage,partial)
+    values (${row.workspace_id},'customer_agent',${row.id},greatest(1,${row.turns}),${row.model.model},
+      ${usage.inputTokens},${usage.outputTokens},0,0,${tx.json({
+        ...usage,
+        channel: row.channel,
+        ...(input.seconds === undefined
+          ? { replies: input.replies ?? 0 }
+          : { seconds: input.seconds }),
+      })},${input.partial})`;
+}

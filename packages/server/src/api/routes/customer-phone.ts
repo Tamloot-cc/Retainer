@@ -11,6 +11,7 @@ const callPath = '/customer-agents/hooks/twilio/call';
 const messagePath = '/customer-agents/hooks/twilio/message';
 /** A phone number, or a WhatsApp address (`whatsapp:+…`) for WhatsApp calls and messages. */
 const address = z.string().regex(/^(?:whatsapp:)?\+[1-9][0-9]{7,14}$/);
+const whatsappAddress = z.string().regex(/^whatsapp:\+[1-9][0-9]{7,14}$/);
 const inbound = z.object({
   AccountSid: z.string(),
   CallSid: z.string().regex(/^CA[a-fA-F0-9]{32}$/),
@@ -21,8 +22,8 @@ const inbound = z.object({
 const message = z.object({
   AccountSid: z.string(),
   MessageSid: z.string().regex(/^(?:SM|MM)[a-fA-F0-9]{32}$/),
-  To: z.string().regex(/^whatsapp:\+[1-9][0-9]{7,14}$/),
-  From: z.string().regex(/^whatsapp:\+[1-9][0-9]{7,14}$/),
+  To: whatsappAddress,
+  From: whatsappAddress,
   Body: z.string().max(16_000).default(''),
   NumMedia: z.coerce.number().int().min(0).max(100).default(0),
 });

@@ -13,7 +13,7 @@ import { log } from '../log.js';
 export type AgentTaskDriver = {
   deliver(task: { sessionId: string; jobToken: string }): Promise<void>;
   /** One customer message or close job (customer agents spec §5.4). */
-  deliverCustomer?(job: { conversationId: string; admission: string }): Promise<void>;
+  deliverCustomer(job: { conversationId: string; admission: string }): Promise<void>;
 };
 
 /** The self-hosted `agent` container: `POST /tasks/:id/run`, answered at once, run in the background. */
@@ -23,37 +23,23 @@ export class HttpTaskDriver implements AgentTaskDriver {
     private readonly runtimeSecret: string,
     private readonly transport: typeof fetch = fetch,
   ) {}
-  async deliver(task: { sessionId: string; jobToken: string }) {
-    const response = await this.transport(
-      new URL(`/tasks/${task.sessionId}/run`, this.upstream).toString(),
-      {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${this.runtimeSecret}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ job: task.jobToken }),
-        signal: AbortSignal.timeout(10_000),
-        redirect: 'error',
-      },
-    );
-    await response.body?.cancel().catch(() => {});
-    if (response.status !== 202) throw new Error(`the agent runtime answered ${response.status}`);
+  deliver(task: { sessionId: string; jobToken: string }) {
+    return this.post(`/tasks/${task.sessionId}/run`, { job: task.jobToken });
   }
-  async deliverCustomer(job: { conversationId: string; admission: string }) {
-    const response = await this.transport(
-      new URL(`/customers/${job.conversationId}/line`, this.upstream).toString(),
-      {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${this.runtimeSecret}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ admission: job.admission }),
-        signal: AbortSignal.timeout(10_000),
-        redirect: 'error',
+  deliverCustomer(job: { conversationId: string; admission: string }) {
+    return this.post(`/customers/${job.conversationId}/line`, { admission: job.admission });
+  }
+  private async post(path: string, body: unknown) {
+    const response = await this.transport(new URL(path, this.upstream).toString(), {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${this.runtimeSecret}`,
+        'content-type': 'application/json',
       },
-    );
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
+      redirect: 'error',
+    });
     await response.body?.cancel().catch(() => {});
     if (response.status !== 202) throw new Error(`the agent runtime answered ${response.status}`);
   }
@@ -86,25 +72,20 @@ export class LambdaTaskDriver implements AgentTaskDriver {
     private readonly functionName: string,
     private readonly invoke: LambdaEventInvoke = invokeEvent,
   ) {}
-  async deliver(task: { sessionId: string; jobToken: string }) {
-    const status = await this.invoke(
-      this.functionName,
-      new TextEncoder().encode(
-        JSON.stringify({ kind: 'agent-task', sessionId: task.sessionId, job: task.jobToken }),
-      ),
-    );
-    if (status !== 202) throw new Error(`the agent function answered ${status}`);
+  deliver(task: { sessionId: string; jobToken: string }) {
+    return this.send({ kind: 'agent-task', sessionId: task.sessionId, job: task.jobToken });
   }
-  async deliverCustomer(job: { conversationId: string; admission: string }) {
+  deliverCustomer(job: { conversationId: string; admission: string }) {
+    return this.send({
+      kind: 'customer-line',
+      conversationId: job.conversationId,
+      admission: job.admission,
+    });
+  }
+  private async send(payload: unknown) {
     const status = await this.invoke(
       this.functionName,
-      new TextEncoder().encode(
-        JSON.stringify({
-          kind: 'customer-line',
-          conversationId: job.conversationId,
-          admission: job.admission,
-        }),
-      ),
+      new TextEncoder().encode(JSON.stringify(payload)),
     );
     if (status !== 202) throw new Error(`the agent function answered ${status}`);
   }

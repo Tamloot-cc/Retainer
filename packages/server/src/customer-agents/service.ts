@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Actor, CustomerAgentDefinition, CustomerModel } from '@retainer/shared';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import { isUuid } from '../db/ids.js';
+import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -11,6 +11,16 @@ import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { type CalendarOwner, calendarOwnerConnection } from '../routines/calendar-owner.js';
 import { getSchema } from '../schema/compiled.js';
 import { type CustomerContracts, checkDefinition, requireDefinition } from './definition.js';
+
+/** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
+export class CustomerSendRefused extends Error {
+  constructor(
+    message: string,
+    readonly retry: boolean,
+  ) {
+    super(message);
+  }
+}
 
 /** Sends one WhatsApp text. Throws CustomerSendRefused when the provider definitely refused it. */
 export type CustomerMessageSender = (message: {
@@ -21,7 +31,7 @@ export type CustomerMessageSender = (message: {
 
 /** Hands one message or close job to the agent runtime, answered at once. */
 export type CustomerLineDriver = {
-  deliverCustomer?(job: { conversationId: string; admission: string }): Promise<void>;
+  deliverCustomer(job: { conversationId: string; admission: string }): Promise<void>;
 };
 
 /** The text runtime's model for previews and messages. */
@@ -340,7 +350,6 @@ export class CustomerAgents {
     },
   ) {
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
-    const after = input.cursor ? readCursor(input.cursor) : undefined;
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const rows = await tx<
         {
@@ -356,8 +365,9 @@ export class CustomerAgents {
           started_at: Date | null;
           ended_at: Date | null;
           event_id: string | null;
+          stamp: string;
         }[]
-      >`select c.id, c.agent_id, a.name as agent_name, c.channel,
+      >`select c.created_at::text as stamp, c.id, c.agent_id, a.name as agent_name, c.channel,
           case when l.number_id is not null then 'number' when l.slug is not null then 'web' end as line,
           c.caller_number, c.status, c.outcome, c.created_at, c.started_at, c.ended_at, c.event_id
         from customer_conversations c
@@ -365,18 +375,17 @@ export class CustomerAgents {
         left join customer_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
         where c.preview_by is null
           ${input.agentId ? tx`and c.agent_id = ${input.agentId}` : tx``}
-          ${after ? tx`and (c.created_at, c.id) < (${after.at}::timestamptz, ${after.id}::uuid)` : tx``}
+          and ${after(tx, tx`c.created_at`, tx`c.id`, input.cursor, true)}
         order by c.created_at desc, c.id desc limit ${limit + 1}`;
-      const page = rows.slice(0, limit);
-      const counts = page.length
+      const { items, nextCursor } = page(rows, limit);
+      const counts = items.length
         ? await tx<{ conversation_id: string; status: string; count: number }[]>`
           select conversation_id, status, count(*)::int as count from customer_messages
-          where conversation_id = any(${page.map(({ id }) => id)}::uuid[])
+          where conversation_id = any(${items.map(({ id }) => id)}::uuid[])
           group by conversation_id, status`
         : [];
-      const last = page.at(-1);
       return {
-        conversations: page.map((row) => {
+        conversations: items.map(({ stamp: _, ...row }) => {
           const messages = Object.fromEntries(
             counts
               .filter(({ conversation_id }) => conversation_id === row.id)
@@ -387,10 +396,7 @@ export class CustomerAgents {
             ...(row.channel === 'text' && { messages }),
           };
         }),
-        nextCursor:
-          rows.length > limit && last
-            ? Buffer.from(`${last.created_at.toISOString()}|${last.id}`).toString('base64url')
-            : null,
+        nextCursor,
       };
     });
   }
@@ -488,11 +494,4 @@ function linkSlug() {
   const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
   const bytes = randomBytes(22);
   return Array.from(bytes, (byte) => alphabet[byte % 62]).join('');
-}
-
-function readCursor(cursor: string) {
-  const [at, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
-  if (!at || !id || Number.isNaN(Date.parse(at)) || !isUuid(id))
-    throw new AppError(400, 'invalid_cursor', 'The cursor is invalid');
-  return { at, id };
 }

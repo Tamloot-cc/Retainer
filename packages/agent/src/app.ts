@@ -66,6 +66,12 @@ function sameSecret(a: string, b: string) {
   return a.length > 0 && timingSafeEqual(left, right);
 }
 
+/** Whether an Authorization header carries the runtime credential. */
+function isRuntime(header: string | undefined, secret: string) {
+  const value = header ?? '';
+  return value.startsWith('Bearer ') && sameSecret(value.slice('Bearer '.length).trim(), secret);
+}
+
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -107,9 +113,8 @@ export function createAgentApp(options: AgentAppOptions) {
   app.post('/tasks/:id/run', async (c) => {
     const sessionId = c.req.param('id');
     if (!SESSION_ID.test(sessionId)) return error(404, 'not_found');
-    const header = c.req.header('authorization') ?? '';
-    const credential = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
-    if (!sameSecret(credential, options.runtimeSecret)) return error(401, 'unauthorized');
+    if (!isRuntime(c.req.header('authorization'), options.runtimeSecret))
+      return error(401, 'unauthorized');
     let job: unknown;
     try {
       job = ((await c.req.json()) as { job?: unknown }).job;
@@ -136,12 +141,8 @@ export function createAgentApp(options: AgentAppOptions) {
   });
   app.post('/customers/:id/run', async (c) => {
     const id = c.req.param('id');
-    const header = c.req.header('authorization') ?? '';
     if (!SESSION_ID.test(id)) return error(404, 'not_found');
-    if (
-      !sameSecret(header.slice('Bearer '.length), options.runtimeSecret) ||
-      !header.startsWith('Bearer ')
-    )
+    if (!isRuntime(c.req.header('authorization'), options.runtimeSecret))
       return error(401, 'unauthorized');
     const input = customerInput.safeParse(await c.req.json().catch(() => null));
     if (!input.success) return error(400, 'invalid_request');
@@ -180,12 +181,8 @@ export function createAgentApp(options: AgentAppOptions) {
    */
   app.post('/customers/:id/line', async (c) => {
     const id = c.req.param('id');
-    const header = c.req.header('authorization') ?? '';
     if (!SESSION_ID.test(id)) return error(404, 'not_found');
-    if (
-      !header.startsWith('Bearer ') ||
-      !sameSecret(header.slice('Bearer '.length), options.runtimeSecret)
-    )
+    if (!isRuntime(c.req.header('authorization'), options.runtimeSecret))
       return error(401, 'unauthorized');
     const input = z
       .strictObject({ admission: z.string().max(200) })

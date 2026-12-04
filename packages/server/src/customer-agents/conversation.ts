@@ -41,7 +41,9 @@ import {
   conversationVersion,
   customerActor,
   cutoffs,
+  isLineText,
   lockConversation,
+  recordUsage,
 } from './row.js';
 import {
   type CustomerScope,
@@ -69,28 +71,6 @@ export {
   type Slot,
 } from './row.js';
 
-async function recordUsage(
-  tx: Tx,
-  row: ConversationRow,
-  result: CustomerFinish,
-  endedAt: Date | null,
-) {
-  if (!result.usage) return;
-  const seconds = Math.max(
-    0,
-    Math.round((+(endedAt ?? row.deadline) - +(row.started_at ?? row.created_at)) / 1000),
-  );
-  await tx`insert into ai_usage
-    (workspace_id,kind,customer_conversation_id,attempt,model,input_tokens,output_tokens,
-     cache_read_tokens,cache_write_tokens,usage,partial)
-    values (${row.workspace_id},'customer_agent',${row.id},greatest(1,${row.turns}),${row.model.model},
-      ${result.usage.inputTokens},${result.usage.outputTokens},0,0,${tx.json({
-        ...result.usage,
-        channel: row.channel,
-        ...(row.channel === 'voice' ? { seconds } : { replies: row.line_id ? 0 : 1 }),
-      })},${result.outcome === 'failed'})`;
-}
-
 export class CustomerConversations {
   constructor(readonly agents: CustomerAgents) {}
 
@@ -103,7 +83,7 @@ export class CustomerConversations {
       agent?: string;
       version?: string;
       tester?: Caller;
-      phone?: { lineId: string; callSid: string; key: string };
+      phone?: { callSid: string; key: string };
       /** A public web link's line. */
       lineId?: string;
       number: string | null;
@@ -131,7 +111,7 @@ export class CustomerConversations {
       (id,workspace_id,agent_id,version_id,line_id,provider_call_sid,preview_by,preview_definition,tester_person_id,
        channel,caller_number,status,admission_hash,admission_expires_at,deadline,model,turns)
       values (${id},${workspace},${inputs.agent ?? null},${inputs.version ?? null},
-       ${inputs.phone?.lineId ?? inputs.lineId ?? null},${inputs.phone?.callSid ?? null},
+       ${inputs.lineId ?? null},${inputs.phone?.callSid ?? null},
        ${inputs.tester ? tx.json(inputs.tester.actor) : null},
        ${inputs.tester ? tx.json(jsonValue(definition)) : null},${inputs.tester?.person?.id ?? null},
        ${channel},${inputs.number},'ringing',${admission.hash},now()+interval '60 seconds',
@@ -341,7 +321,8 @@ export class CustomerConversations {
                 agent: agent.id,
                 version: version.id,
                 number,
-                phone: { lineId: line.id, callSid: call.callSid, key: call.key },
+                lineId: line.id,
+                phone: { callSid: call.callSid, key: call.key },
               });
             } catch (error) {
               if (!(error instanceof AppError) || error.code !== 'customer_call_limit') throw error;
@@ -426,20 +407,22 @@ export class CustomerConversations {
           if (row.channel !== 'voice' || (error as { code?: string }).code !== '57014') throw error;
           return { scope: row.scope, brief: '[]' };
         });
-      const line = row.line_id && row.channel === 'text' ? await lineJob(tx, row) : undefined;
+      const line = isLineText(row) ? await lineJob(tx, row) : undefined;
       const history =
         row.channel !== 'text'
           ? []
           : line?.task === 'close'
-            ? (await lineTranscript(tx, row.id)).slice(-250)
+            ? (await lineTranscript(tx, row.id, undefined, 250)).slice(-250)
             : [
                 ...(await previousTurns(tx, row.agent_id, row.caller_number)),
                 ...(line?.task === 'reply'
                   ? (
-                      await lineTranscript(tx, row.id, {
-                        id: line.message.id,
-                        receivedAt: new Date(line.message.receivedAt),
-                      })
+                      await lineTranscript(
+                        tx,
+                        row.id,
+                        { id: line.message.id, receivedAt: new Date(line.message.receivedAt) },
+                        24,
+                      )
                     ).slice(-24)
                   : row.text_history),
               ];
@@ -527,10 +510,11 @@ export class CustomerConversations {
         if (channel && row.channel !== channel) throw customerUnauthorized();
         if (row.finish) return { outcome: row.finish.outcome, eventId: row.event_id };
         if (row.status !== 'open') throw customerUnauthorized();
-        if (row.line_id && row.channel === 'text') {
+        if (isLineText(row)) {
           // A message job answers through its reply route; only a close finishes.
           if ((await lineJob(tx, row)).task !== 'close') throw customerUnauthorized();
-          await recordUsage(tx, row, result, row.started_at);
+          // Each message's usage was recorded with its reply; this is the summary's.
+          await recordUsage(tx, row, result.usage, { partial: result.outcome === 'failed' });
           const eventId = await closeLineConversation(tx, row, result);
           return { outcome: result.outcome, eventId };
         }
@@ -542,7 +526,20 @@ export class CustomerConversations {
         set status = 'ended', ended_at = now(), text_history = ${tx.json(jsonValue(textHistory))}, finish = ${tx.json(jsonValue(result))}, outcome = ${result.outcome}
         where id = ${id} and status = 'open' returning *`;
         if (!ended) throw customerUnauthorized();
-        await recordUsage(tx, row, result, ended.ended_at ?? ended.deadline);
+        await recordUsage(tx, row, result.usage, {
+          partial: result.outcome === 'failed',
+          ...(row.channel === 'voice'
+            ? {
+                seconds: Math.max(
+                  0,
+                  Math.round(
+                    (+(ended.ended_at ?? ended.deadline) - +(row.started_at ?? row.created_at)) /
+                      1000,
+                  ),
+                ),
+              }
+            : { replies: 1 }),
+        });
         const { definition } = await conversationVersion(tx, ended);
         const eventId =
           ended.preview_by || (await callRecordingLogsEvent(tx, id))

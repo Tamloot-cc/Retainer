@@ -89,6 +89,10 @@ function customerEvent(event: unknown): { conversationId: string; admission: str
   return { conversationId, admission };
 }
 
+/** Built on the first customer job and kept for the function's lifetime. */
+let customerApi: CustomerRuntimeApi | undefined;
+let customerModel: ReturnType<typeof anthropicCustomerModel> | undefined;
+
 /** Built at initialization, so a function missing its configuration fails to start. */
 const config = inLambda ? (quietMastra(), loadAgentRuntimeConfig()) : undefined;
 const app = config ? createApp() : undefined;
@@ -106,10 +110,10 @@ export const handler =
         if (line) {
           try {
             await runCustomerLine({
-              api: new CustomerRuntimeApi(config.apiOrigin, config.runtimeSecret),
+              api: (customerApi ??= new CustomerRuntimeApi(config.apiOrigin, config.runtimeSecret)),
               id: line.conversationId,
               admission: line.admission,
-              model: anthropicCustomerModel(),
+              model: (customerModel ??= anthropicCustomerModel()),
             });
           } finally {
             responseStream.end();
