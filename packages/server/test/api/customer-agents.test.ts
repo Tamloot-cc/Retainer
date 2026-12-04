@@ -647,7 +647,7 @@ it('keeps one active number assignment when two operator transactions compete', 
 const phone = '+12025550137';
 const phoneSid = `PN${'c'.repeat(32)}`;
 
-function dial(
+async function dial(
   f: Awaited<ReturnType<typeof fixture>>,
   fields: Partial<Record<'AccountSid' | 'CallSid' | 'From' | 'To', string>> = {},
   sign = true,

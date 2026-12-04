@@ -304,7 +304,7 @@ export class CustomerConversations {
 
   /** Only the verified Twilio webhook calls this. A retry keeps the original workspace. */
   async admitPhone(call: { to: string; from?: string; callSid: string; key: string }) {
-    return this.agents.sql.begin(async (transaction) => {
+    const admitted = this.agents.sql.begin(async (transaction) => {
       const tx = transaction as unknown as Tx;
       const destination = async () => {
         const [route] = await tx<{ workspace: string | null }[]>`
@@ -396,6 +396,11 @@ export class CustomerConversations {
         );
         return null;
       });
+    });
+    return admitted.catch((error: unknown) => {
+      // A lock timeout rolls back the admission. The caller can retry.
+      if ((error as { code?: string }).code === '55P03') return null;
+      throw error;
     });
   }
 

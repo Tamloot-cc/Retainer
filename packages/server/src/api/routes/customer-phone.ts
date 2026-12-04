@@ -44,13 +44,12 @@ export function customerPhoneWebhook(
     if (!parsed.success || parsed.data.AccountSid !== credentials.accountSid)
       throw new AppError(400, 'invalid_request', 'Invalid inbound Twilio call');
     const { To, From, CallSid } = parsed.data;
-    const admission = await conversations
-      .admitPhone({ to: To, from: From, callSid: CallSid, key: credentials.authToken })
-      .catch((error: unknown) => {
-        // A lock timeout rolls back the admission. The caller can retry.
-        if ((error as { code?: string }).code === '55P03') return null;
-        throw error;
-      });
+    const admission = await conversations.admitPhone({
+      to: To,
+      from: From,
+      callSid: CallSid,
+      key: credentials.authToken,
+    });
     const response = new twilio.twiml.VoiceResponse();
     if (admission) {
       const url = new URL('/twilio', admission.origin);
