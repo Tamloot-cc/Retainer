@@ -29,7 +29,7 @@ describe('initialSettings', () => {
     expect(
       initialSettings(
         release({ days: { ...setting, type: 'number', default: 31 } }),
-        installation({ days: 2, nangoIntegrationId: 'google-mail' }),
+        installation({ days: 2, retiredSetting: 'x' }),
       ),
     ).toEqual({ days: 2 });
   });

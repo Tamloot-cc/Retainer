@@ -158,9 +158,6 @@ export async function executeGmail(
       if (invocation.functionId === GMAIL.draft || invocation.functionId === GMAIL.send)
         return await compose(sdk, id, invocation);
       const installation = await sdk.extension(id);
-      // Connections made before the provider switch must obtain a fresh Gmail grant.
-      if (typeof installation.settings.gmailConnectionId !== 'string')
-        return { status: 'failed', code: 'provider_unauthorized' };
       const parsed = settingsSchema.safeParse(installation.settings);
       if (!parsed.success) return { status: 'failed', code: 'invalid_settings' };
       const settings = parsed.data;

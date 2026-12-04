@@ -104,15 +104,11 @@ export function validateConnectionSettings(
 }
 export const ownerId = (caller: Caller) =>
   caller.person?.id ?? (caller.actor.type === 'user' ? caller.actor.id : null);
-async function liveConnection(tx: Tx, installationId: string, caller: Caller) {
-  const [row] = await tx<{ id: string; settings: Record<string, unknown> }[]>`
-    select id,settings from extension_connections
-    where installation_id=${installationId} and owner_id=${caller.actor.id} and state<>'disconnected'`;
-  return row;
-}
 /** One connection per member and installation; a second is a reconnect. */
 async function assertNoConnection(tx: Tx, installationId: string, caller: Caller) {
-  if (await liveConnection(tx, installationId, caller))
+  const [row] =
+    await tx`select 1 from extension_connections where installation_id=${installationId} and owner_id=${caller.actor.id} and state<>'disconnected'`;
+  if (row)
     throw new AppError(
       409,
       'connection_exists',
@@ -196,9 +192,7 @@ export class MemberConnections {
           'The Gmail history limit changed. Refresh and review it before connecting.',
         );
       gmailConversationSchema(await getSchema(tx, caller.workspaceId), i.bindings);
-      // A connection from before Composio stays until its replacement completes.
-      if ((await liveConnection(tx, id, caller))?.settings.gmailConnectionId)
-        await assertNoConnection(tx, id, caller);
+      await assertNoConnection(tx, id, caller);
       await tx`delete from extension_authorizations where installation_id=${id} and owner_id=${caller.actor.id}
         and verifier_ref is null and consumed_at is null`;
       await tx`delete from extension_authorizations where verifier_ref is null and expires_at<clock_timestamp()-interval '1 hour'`;
@@ -597,11 +591,6 @@ export class MemberConnections {
         (!oauth.keySetting || this.oauthClient(manifest)?.keyFallback === false)
       )
         throw new AppError(422, 'invalid_connection', 'this extension connects with OAuth only');
-      if (method.gmail) {
-        const old = await liveConnection(tx, id, caller);
-        if (old && !('gmailConnectionId' in old.settings))
-          await disconnectConnection(tx, caller.workspaceId, old.id);
-      }
       if (!reconnect) await assertNoConnection(tx, id, caller);
       for (const [name, ref] of Object.entries(input.secretRefs)) {
         const definition = manifest.settings[name];
@@ -736,8 +725,6 @@ export class MemberConnections {
               ? {
                   gmailAddress: c.settings.gmailAddress,
                   gmailCompose: c.settings.gmailCompose === true,
-                  requiresGmailReconnect:
-                    c.state !== 'disconnected' && !c.settings.gmailConnectionId,
                 }
               : c.settings,
           settingsRevision: c.settings_revision,

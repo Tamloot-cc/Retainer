@@ -75,18 +75,6 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
   });
   expect(installation.status, JSON.stringify(installation.body)).toBe(201);
   const id = installation.body.id as string;
-  const previousId = randomUUID();
-  await db.owner`insert into extension_connections
-    (id, workspace_id, installation_id, owner, owner_id, state, settings)
-    values(${previousId}, ${workspace.id}, ${id}, ${db.owner.json({ type: 'user', id: memberId })},
-      ${memberId}, 'active', ${db.owner.json({ gmailAddress: 'mailbox@example.test' })})`;
-  const legacy = await t.request(`/v1/extensions/${id}/connections`, { key: keys.member });
-  expect(legacy.body.connections).toMatchObject([
-    {
-      id: previousId,
-      settings: { requiresGmailReconnect: true },
-    },
-  ]);
 
   const base = `/v1/extensions/${id}`;
   const queue = new ExtensionQueue(t.sql, catalog.runtime);
@@ -147,6 +135,7 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
   };
   await addPerson('existing@example.test');
   let userId = '';
+  let linkRequests = 0;
   let scope = '';
   let pending = false;
   let staleHistory = false;
@@ -181,6 +170,7 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
       const request = JSON.parse(String(init.body));
       expect(request.auth_config_id).toBe(authConfigId);
       userId = request.user_id;
+      linkRequests++;
       grants.set(connectedAccountId, { userId, scope });
       return Response.json({
         connected_account_id: connectedAccountId,
@@ -399,18 +389,21 @@ it('connects with consent, imports qualifying Gmail text, backfills new People, 
   grant.userId = userId;
   const connection = await t.request(complete, { key: keys.member, body });
   expect(connection.status, JSON.stringify(connection.body)).toBe(200);
-  expect(await db.owner`select state from extension_connections where id=${previousId}`).toEqual([
-    { state: 'disconnected' },
-  ]);
   expect((await t.request(complete, { key: keys.member, body })).status).toBe(409);
+  // A member with a live connection disconnects it before authorizing again.
+  const linksBeforeSecond = linkRequests;
+  const second = await t.request(authorize, {
+    key: keys.member,
+    body: { shareGmail: true, historyDays: 2 },
+  });
+  expect(second.status).toBe(409);
+  expect(second.body.error.code).toBe('connection_exists');
+  expect(linkRequests).toBe(linksBeforeSecond);
   grants.set('ca_unused-copy-test', { userId, scope });
   await makeDue(body.attemptId, true);
   await cleanGmailAuthorizations(cleanupSql);
   expect(deleted).toContain('ca_unused-copy-test');
   expect(deleted).not.toContain('ca_dedicated-test');
-  const deletionsBeforeRelease = [...deleted];
-  while (await jobId('disconnect')) await runWorker('disconnect');
-  expect(deleted).toEqual(deletionsBeforeRelease);
   await runWorker('connect');
 
   const schedule = async () => {

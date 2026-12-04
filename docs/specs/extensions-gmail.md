@@ -219,11 +219,6 @@ Set `COMPOSIO_API_KEY` on the trusted extensions API and executor.
 Use a dedicated project key scoped to Connected Accounts read/write and
 Proxy Execute write.
 
-Existing Gmail members grant access again through Composio. A successful
-connection replaces the previous Retainer binding and leaves imported records
-available. To revoke the previous external OAuth grant, remove the previous
-app's access in the Google Account connected apps settings.
-
 ## Hosted release gate
 
 Google classifies the full Gmail scope as restricted. Before enabling real imports,
