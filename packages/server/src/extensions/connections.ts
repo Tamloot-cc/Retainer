@@ -202,7 +202,7 @@ export class MemberConnections {
           ${i.generation},${tx.json({ shareGmail: true, consentHistoryDays: config.historyDays, gmailAuthConfigId: config.authConfigId, gmailCompose: allowSending })},clock_timestamp()+interval '30 minutes')`;
       // Persist cleanup before starting the vendor session, including if its response is lost.
       await tx`insert into gmail_authorization_cleanups
-        (attempt_id,workspace_id,member_tag,integration_id,next_attempt_at,final_check_at)
+        (attempt_id,workspace_id,provider_user_id,auth_config_id,next_attempt_at,final_check_at)
         values(${attemptId},${caller.workspaceId},${userId},${config.authConfigId},
           clock_timestamp()+interval '1 hour',clock_timestamp()+interval '24 hours')`;
       return config;

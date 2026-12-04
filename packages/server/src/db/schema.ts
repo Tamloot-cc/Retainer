@@ -1787,14 +1787,14 @@ export const extensionAuthorizations = pgTable(
 ).enableRLS();
 
 /** An OAuth session may outlive its member, installation or workspace. Keep only its exact
- * Composio attempt identity and claimed connection ID until cleanup has confirmed completion. */
+ * provider attempt identity and claimed connection ID until cleanup has confirmed completion. */
 export const gmailAuthorizationCleanups = pgTable(
   'gmail_authorization_cleanups',
   {
     attemptId: uuid('attempt_id').primaryKey(),
     workspaceId: uuid('workspace_id').notNull(),
-    memberTag: text('member_tag').notNull(),
-    integrationId: text('integration_id').notNull(),
+    providerUserId: text('provider_user_id').notNull(),
+    authConfigId: text('auth_config_id').notNull(),
     boundConnectionId: text('bound_connection_id'),
     nextAttemptAt: timestamptz('next_attempt_at').notNull(),
     finalCheckAt: timestamptz('final_check_at').notNull(),

@@ -11,8 +11,8 @@ export async function cleanGmailAuthorizations(sql: Sql) {
   const due = await sql<
     {
       attempt_id: string;
-      member_tag: string;
-      integration_id: string;
+      provider_user_id: string;
+      auth_config_id: string;
       bound_connection_id: string | null;
       fence: number;
       final_check: boolean;
@@ -26,15 +26,19 @@ export async function cleanGmailAuthorizations(sql: Sql) {
     update gmail_authorization_cleanups c
     set fence=c.fence+1,next_attempt_at=clock_timestamp()+interval '5 minutes'
     from due where c.attempt_id=due.attempt_id
-    returning c.attempt_id,c.member_tag,c.integration_id,
+    returning c.attempt_id,c.provider_user_id,c.auth_config_id,
       c.bound_connection_id,c.fence,c.final_check_at<=clock_timestamp() as final_check`;
 
   await Promise.all(
     due.map(async (attempt) => {
       const signal = AbortSignal.timeout(20000);
-      const config = { apiKey, authConfigId: attempt.integration_id };
+      const config = { apiKey, authConfigId: attempt.auth_config_id };
       try {
-        const connections = await listGmailAttemptConnections(config, attempt.member_tag, signal);
+        const connections = await listGmailAttemptConnections(
+          config,
+          attempt.provider_user_id,
+          signal,
+        );
         await Promise.all(
           connections
             .filter((id) => id !== attempt.bound_connection_id)
