@@ -1154,8 +1154,10 @@ The implementation and hosted launch review should also cover:
   out the sender's next message. Only the sender's oldest unfinished
   message may move, so a recovered message is never overtaken. A reply
   job's model sees only the exchanges before its message. The webhook and the reply route move work
-  on at once; the worker's pass recovers lost jobs, unclear sends and
-  quiet conversations.
+  on at once; maintenance recovers lost jobs, unclear sends and quiet
+  conversations. It runs in a process that has the agent runtime and the
+  Twilio settings: the worker when it has them, otherwise (a split Compose
+  deployment) the API process every 30 seconds.
 - A job never claimed, or whose runtime died, goes back to `waiting`. Its
   message is queued again unless the runtime claimed it and an action that
   writes, sends or creates started after the claim, which makes it

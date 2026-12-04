@@ -17,16 +17,19 @@ import { logCallRecording } from '../recordings/customer-call.js';
 import { transcriptBody } from '../recordings/log.js';
 
 /**
- * WhatsApp maintenance for the worker. Built without the runtime or Twilio
- * too: pending messages then fail and quiet conversations are still logged.
+ * WhatsApp maintenance, for a process that can hand jobs to the agent
+ * runtime and send through Twilio. A process without them leaves WhatsApp
+ * conversations alone: in split Compose deployments the API process sweeps
+ * them instead (index.ts).
  */
 export function customerWorkerLines(config: Config, sql: Sql) {
   const driver = agentTaskDriver(config);
   const { twilio, limits } = customerApiConfig(config);
   const secret = config.RETAINER_AGENT_RUNTIME_SECRET;
+  if (!driver || !secret || !twilio) return undefined;
   return new CustomerLines(
     sql,
-    { ...(driver && secret && { text: { secret, model: CUSTOMER_TEXT_MODEL } }), limits, twilio },
+    { text: { secret, model: CUSTOMER_TEXT_MODEL }, limits, twilio },
     { driver },
   );
 }

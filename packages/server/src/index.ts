@@ -26,7 +26,7 @@ import { extensionServices } from './extension-control/configuration.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
-import { customerWorkerLines } from './worker/customer-agents.js';
+import { customerWorkerLines, sweepCustomerAgents } from './worker/customer-agents.js';
 import { startWorker } from './worker/index.js';
 import { startPurger } from './worker/purge.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
@@ -188,6 +188,29 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
         server.close((err) => (err ? reject(err) : resolve())),
       ),
   );
+}
+
+// A split API process holds the agent runtime and Twilio settings the
+// workers lack, so it moves WhatsApp conversations along itself.
+if (config.RETAINER_ROLE === 'api') {
+  const linesSql = pool(createRuntimeSql(config, { max: 2 }));
+  const lines = customerWorkerLines(config, linesSql);
+  if (lines) {
+    let stopped = false;
+    let running = Promise.resolve();
+    const timer = setInterval(() => {
+      running = running
+        .then(() => sweepCustomerAgents(linesSql, () => stopped, lines))
+        .catch((error: unknown) =>
+          log.error(`Customer conversation maintenance failed: ${(error as Error).message}`),
+        );
+    }, 30_000);
+    stops.push(async () => {
+      stopped = true;
+      clearInterval(timer);
+      await running;
+    });
+  }
 }
 
 if (
