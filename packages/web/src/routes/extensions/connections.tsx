@@ -147,14 +147,6 @@ export function MemberConnectionPanel({
     session.workspace.id,
     installation.id,
   ]);
-  const gmailAuthorization = gmail ? (
-    <GmailAuthorization
-      key={JSON.stringify([installation.id, installation.settings.historyDays])}
-      installation={installation}
-      onChanged={refresh}
-      enabled={enabled}
-    />
-  ) : null;
   const ownOAuth = oauthRelease && own?.credential === 'oauth';
   // OAuth errors and incomplete revocations can outlive an offered OAuth method.
   const showOAuthReasons =
@@ -250,7 +242,14 @@ export function MemberConnectionPanel({
                   ? 'Connect your own account to share its data with this workspace.'
                   : 'A person must connect their account. Sign in with a user key or a person’s session.'}
               </Muted>
-              {human ? gmailAuthorization : null}
+              {human && gmail ? (
+                <GmailAuthorization
+                  key={JSON.stringify([installation.id, installation.settings.historyDays])}
+                  installation={installation}
+                  onChanged={refresh}
+                  enabled={enabled}
+                />
+              ) : null}
               {human && oauth && calendar ? (
                 <Muted>
                   Meetings with people in this workspace are shared from the calendars you choose

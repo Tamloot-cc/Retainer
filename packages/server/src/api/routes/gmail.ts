@@ -69,16 +69,6 @@ function composioKey() {
   return apiKey;
 }
 
-function gmailProxy(
-  binding: { mailbox: { connectionId: string; userId: string } },
-  path: string,
-  query: URLSearchParams,
-  signal: AbortSignal,
-  body?: Record<string, unknown>,
-) {
-  return proxyGmail(composioKey(), binding.mailbox, path, query, signal, body);
-}
-
 async function gmailRun(
   tx: Tx,
   catalog: ExtensionCatalog,
@@ -266,8 +256,9 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
       return binding;
     });
     try {
-      const upstream = await gmailProxy(
-        binding,
+      const upstream = await proxyGmail(
+        composioKey(),
+        binding.mailbox,
         path,
         query,
         AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(20000)]),
@@ -524,7 +515,7 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
       body?: Record<string, unknown>,
       query = new URLSearchParams(),
     ) => {
-      const response = await gmailProxy(binding, path, query, signal, body);
+      const response = await proxyGmail(composioKey(), binding.mailbox, path, query, signal, body);
       if (!response.ok) {
         if ((await gmailFailure(response, signal, true)) === 'gmail_not_found') return null;
         throw new GmailProviderError('provider_invalid_request');
