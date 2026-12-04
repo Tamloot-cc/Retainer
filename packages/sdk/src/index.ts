@@ -217,9 +217,15 @@ export type CustomerAgentList = {
   agents: CustomerAgentItem[];
   availability: { voice: boolean; text: boolean };
 };
+export type CustomerWebLink = { id: string; slug: string; created_at: string };
 export type CustomerAgentDetail = {
   agent: CustomerAgentItem;
   phoneNumbers: string[];
+  /** The numbers among phoneNumbers that also take WhatsApp messages and calls. */
+  whatsappNumbers: string[];
+  webLinks: CustomerWebLink[];
+  /** Whether this deployment can serve web links (a voice runtime and Turnstile). */
+  webLinksAvailable: boolean;
   versions: Array<{ id: string; definition: import('@retainer/shared').CustomerAgentDefinition }>;
   proposals: Array<{
     id: string;
@@ -232,6 +238,39 @@ export type CustomerAgentDetail = {
   }>;
 };
 export type CustomerTestAdmission = { id: string; admission: string; origin: string };
+export type CustomerConversationItem = {
+  id: string;
+  agent_id: string | null;
+  agent_name: string | null;
+  channel: 'voice' | 'text';
+  /** How the customer reached the agent: an assigned number, a web link, or neither. */
+  line: 'number' | 'web' | null;
+  caller_number: string | null;
+  status: string;
+  outcome: string | null;
+  created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  event_id: string | null;
+  /** Message counts by status, for message conversations. */
+  messages?: Partial<
+    Record<
+      | 'queued'
+      | 'processing'
+      | 'reply_ready'
+      | 'sending'
+      | 'sent'
+      | 'failed'
+      | 'uncertain'
+      | 'expired',
+      number
+    >
+  >;
+};
+export type CustomerConversationList = {
+  conversations: CustomerConversationItem[];
+  nextCursor: string | null;
+};
 export type CustomerPreviewReply = {
   conversationId: string;
   status: 'reply_ready' | 'failed' | 'uncertain';
@@ -692,6 +731,21 @@ export class RetainerClient {
       `/v1/customer-agents/${encodeURIComponent(id)}/publish`,
       { proposalId },
     );
+  }
+  addCustomerWebLink(id: string) {
+    return this.post<CustomerWebLink>(`/v1/customer-agents/${encodeURIComponent(id)}/lines`);
+  }
+  removeCustomerWebLink(id: string, lineId: string) {
+    return this.send<{ removed: true }>(
+      'DELETE',
+      `/v1/customer-agents/${encodeURIComponent(id)}/lines/${encodeURIComponent(lineId)}`,
+    );
+  }
+  customerConversations(
+    input: { agentId?: string; cursor?: string; limit?: number } = {},
+    signal?: AbortSignal,
+  ) {
+    return this.get<CustomerConversationList>('/v1/customer-conversations', input, signal);
   }
   pauseCustomerAgent(id: string, paused: boolean) {
     return this.post<{ paused: boolean }>(`/v1/customer-agents/${encodeURIComponent(id)}/pause`, {

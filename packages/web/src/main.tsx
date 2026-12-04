@@ -947,13 +947,25 @@ function App() {
   );
 }
 
+/** A customer agent's public web link needs no session (customer agents spec §9). */
+const publicCall = /^\/app\/call\/([A-Za-z0-9]{16,64})\/?$/.exec(window.location.pathname)?.[1];
+const PublicCall = lazy(() =>
+  import('./routes/customer-agents/public-call.js').then((m) => ({ default: m.PublicCall })),
+);
+
 const container = document.getElementById('root');
 if (container)
   createRoot(container).render(
     <StrictMode>
       <UpdatingBanner />
       <AppErrorBoundary>
-        <App />
+        {publicCall ? (
+          <Suspense fallback={<Splash label="Loading…" />}>
+            <PublicCall slug={publicCall} />
+          </Suspense>
+        ) : (
+          <App />
+        )}
       </AppErrorBoundary>
     </StrictMode>,
   );

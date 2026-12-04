@@ -4751,6 +4751,8 @@ export const customerNumbers = pgTable(
     provider: text('provider').notNull(),
     providerId: text('provider_id').notNull(),
     whatsapp: boolean('whatsapp').notNull().default(false),
+    /** Who last turned WhatsApp on or off for the number (the operator). */
+    whatsappChangedBy: jsonb('whatsapp_changed_by').$type<Actor>(),
     assignedBy: jsonb('assigned_by').$type<Actor>().notNull(),
     unassignedBy: jsonb('unassigned_by').$type<Actor>(),
     unassignedAt: timestamptz('unassigned_at'),
@@ -4775,6 +4777,8 @@ export const customerAgentLines = pgTable(
     agentId: uuid('agent_id').notNull(),
     numberId: uuid('number_id'),
     slug: text('slug'),
+    createdBy: jsonb('created_by').$type<Actor>(),
+    detachedBy: jsonb('detached_by').$type<Actor>(),
     detachedAt: timestamptz('detached_at'),
     createdAt: createdAt(),
   },
@@ -4864,11 +4868,36 @@ export const customerConversations = pgTable(
       .on(t.createdAt)
       .where(sql`${t.providerCallSid} is not null`),
     index('customer_conversations_line_idx').on(t.workspaceId, t.lineId),
+    // One message conversation is live per sender on a line (spec §5.4).
+    uniqueIndex('customer_conversations_line_sender_uq')
+      .on(t.lineId, t.callerNumber)
+      .where(
+        sql`${t.channel} = 'text' and ${t.lineId} is not null and ${t.status} in ('waiting','ringing','open')`,
+      ),
+    // Message maintenance scans each workspace's live message conversations.
+    index('customer_conversations_live_lines_idx')
+      .on(t.workspaceId, t.createdAt)
+      .where(sql`${t.lineId} is not null and ${t.status} in ('waiting','ringing','open')`),
+    // A sender's history on a line: hourly limits and missed conversations.
+    index('customer_conversations_sender_idx').on(
+      t.workspaceId,
+      t.lineId,
+      t.callerNumber,
+      t.createdAt,
+    ),
+    // The Conversations list, for the workspace and for one agent.
+    index('customer_conversations_created_idx').on(t.workspaceId, t.createdAt, t.id),
+    index('customer_conversations_agent_created_idx').on(
+      t.workspaceId,
+      t.agentId,
+      t.createdAt,
+      t.id,
+    ),
     index('customer_conversations_usage_idx').on(t.workspaceId, t.channel, t.createdAt),
     index('customer_conversations_version_idx').on(t.workspaceId, t.agentId, t.versionId),
     check(
       'customer_conversations_status',
-      sql`${t.status} in ('ringing','open','ended','logged','log_failed','missed')`,
+      sql`${t.status} in ('waiting','ringing','open','ended','logged','log_failed','missed')`,
     ),
     check('customer_conversations_channel', sql`${t.channel} in ('voice','text')`),
     check(
@@ -4904,7 +4933,7 @@ export const customerActionCalls = pgTable(
   ],
 ).enableRLS();
 
-/** The inbox states are used by the Lines delivery. Browser previews use conversation turns. */
+/** The WhatsApp inbox (spec §5.4). Browser previews keep their turns on the conversation. */
 export const customerMessages = pgTable(
   'customer_messages',
   {
@@ -4921,11 +4950,21 @@ export const customerMessages = pgTable(
     dueAt: timestamptz('due_at').notNull().defaultNow(),
     leaseUntil: timestamptz('lease_until'),
     generation: integer('generation').notNull().default(0),
+    /** When the message was last handed to the runtime, and when the runtime claimed it. */
+    dispatchedAt: timestamptz('dispatched_at'),
+    claimedAt: timestamptz('claimed_at'),
     responseAttempts: integer('response_attempts').notNull().default(0),
     deliveryAttempts: integer('delivery_attempts').notNull().default(0),
   },
   (t) => [
     unique('customer_messages_provider_uq').on(t.provider, t.providerMessageId),
+    // Daily reply limits count messages handed out today.
+    index('customer_messages_dispatched_idx')
+      .on(t.workspaceId, t.dispatchedAt)
+      .where(sql`${t.dispatchedAt} is not null`),
+    index('customer_messages_due_idx')
+      .on(t.dueAt)
+      .where(sql`${t.status} in ('queued','processing','reply_ready','sending')`),
     index('customer_messages_conversation_idx').on(
       t.workspaceId,
       t.conversationId,

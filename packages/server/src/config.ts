@@ -171,7 +171,18 @@ const configSchema = z
         .optional(),
     ),
     RETAINER_TWILIO_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+    /** Cloudflare Turnstile keys for customer agents' public web links. */
+    /**
+     * Reverse proxies in front of a self-hosted server that append to
+     * X-Forwarded-For. With N, the client address is the Nth entry from the
+     * right; 0 (the default) uses the connection's address.
+     */
+    RETAINER_TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    RETAINER_TURNSTILE_SITE_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    RETAINER_TURNSTILE_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES: z.coerce.number().int().positive().default(1200),
+    /** WhatsApp replies a UTC day, across every workspace (spec §12). */
+    RETAINER_CUSTOMER_DEPLOYMENT_REPLIES: z.coerce.number().int().positive().default(5000),
     RETAINER_CUSTOMER_CALL_MINUTES: z.coerce.number().int().positive().default(120),
     RETAINER_CUSTOMER_SIMULTANEOUS_CALLS: z.coerce.number().int().positive().default(3),
     RETAINER_CUSTOMER_REPLIES: z.coerce.number().int().positive().default(500),
@@ -624,9 +635,17 @@ export function customerApiConfig(config: Config) {
           authToken: config.RETAINER_TWILIO_AUTH_TOKEN,
         },
       }),
+    ...(config.RETAINER_TURNSTILE_SITE_KEY &&
+      config.RETAINER_TURNSTILE_SECRET && {
+        turnstile: {
+          siteKey: config.RETAINER_TURNSTILE_SITE_KEY,
+          secret: config.RETAINER_TURNSTILE_SECRET,
+        },
+      }),
     limits: {
       callMinutes: config.RETAINER_CUSTOMER_CALL_MINUTES,
       deploymentCallMinutes: config.RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES,
+      deploymentReplies: config.RETAINER_CUSTOMER_DEPLOYMENT_REPLIES,
       simultaneousCalls: config.RETAINER_CUSTOMER_SIMULTANEOUS_CALLS,
       replies: config.RETAINER_CUSTOMER_REPLIES,
       writes: config.RETAINER_CUSTOMER_WRITES,
@@ -634,4 +653,14 @@ export function customerApiConfig(config: Config) {
     },
     speechAvailable: !!(config.RETAINER_SPEECH_API_KEY || config.RETAINER_SPEECH_ORIGIN),
   };
+}
+
+/** The client address behind `hops` trusted proxies that append to X-Forwarded-For. */
+export function forwardedClient(header: string | undefined, hops: number) {
+  if (!hops || !header) return undefined;
+  const entries = header
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return entries.length >= hops ? entries[entries.length - hops] : undefined;
 }

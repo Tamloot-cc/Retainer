@@ -20,6 +20,7 @@ import { createWorkspace } from '../workspaces/workspaces.js';
 import {
   assignCustomerNumber,
   listCustomerNumbers,
+  setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from './customer-numbers.js';
 
@@ -50,6 +51,7 @@ Customer phone numbers (set up the number and webhook in Twilio first)
   retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --agent <id> --confirm-workspace <id>
   retainer-ops number list
   retainer-ops number unassign <+E.164>
+  retainer-ops number whatsapp <+E.164> --on|--off   After Twilio and Meta approve the number as a WhatsApp sender
 
 Model calls
   retainer-ops model usage [--days <n>]        Tokens per day across workspaces (default 30 days)
@@ -326,9 +328,25 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         const numbers = await listCustomerNumbers(io.sql);
         print(
           numbers
-            .map((row) => `${row.number}\t${row.workspace}\t${row.workspace_id}\t${row.agent_id}`)
+            .map(
+              (row) =>
+                `${row.number}\t${row.workspace}\t${row.workspace_id}\t${row.agent_id}${row.whatsapp ? '\twhatsapp' : ''}`,
+            )
             .join('\n') || 'No assigned phone numbers.',
           numbers,
+        );
+        return 0;
+      }
+      case 'number whatsapp': {
+        if (!!values.on === !!values.off) throw new Error('Pass exactly one of --on or --off');
+        const result = await setCustomerNumberWhatsApp(
+          io.sql,
+          required(rest[0], 'number'),
+          !!values.on,
+        );
+        print(
+          `${result.number} ${result.whatsapp ? 'takes' : 'no longer takes'} WhatsApp messages and calls.`,
+          result,
         );
         return 0;
       }
@@ -437,6 +455,8 @@ function parse(argv: string[]) {
       'transcription-hours': { type: 'string' },
       days: { type: 'string' },
       json: { type: 'boolean' },
+      on: { type: 'boolean' },
+      off: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
   });

@@ -379,6 +379,9 @@ describe('SECURITY DEFINER functions', () => {
     retainer_claim_transcript_deletions: 'retainer_executor',
     retainer_finish_transcript_deletion: 'retainer_executor',
     retainer_note_transcription_request: RUNTIME_ROLE,
+    retainer_customer_message_workspace: RUNTIME_ROLE,
+    retainer_customer_link_workspace: RUNTIME_ROLE,
+    retainer_customer_deployment_replies: RUNTIME_ROLE,
   };
 
   it('exist only on the reviewed list, each fixing its search_path and execution role', async () => {

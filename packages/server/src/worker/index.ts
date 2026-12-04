@@ -1,3 +1,4 @@
+import type { CustomerLines } from '../customer-agents/lines.js';
 import type { Sql } from '../db/client.js';
 import { log as serverLog } from '../log.js';
 import { consolidateWorkspace } from './consolidate.js';
@@ -22,6 +23,8 @@ export type WorkerOptions = {
   tickMs?: number;
   /** Where progress and failures go; the server log by default. */
   log?: Pick<typeof serverLog, 'info' | 'error'>;
+  /** WhatsApp message maintenance for customer agents, when configured. */
+  lines?: CustomerLines | undefined;
 };
 
 export type Worker = {
@@ -30,7 +33,10 @@ export type Worker = {
   stop: () => Promise<void>;
 };
 
-export type ConsolidateDueOptions = Pick<WorkerOptions, 'sql' | 'intervalMinutes' | 'log'> & {
+export type ConsolidateDueOptions = Pick<
+  WorkerOptions,
+  'sql' | 'intervalMinutes' | 'log' | 'lines'
+> & {
   /** Checked before each workspace; returning true ends the pass early. */
   stopped?: () => boolean;
 };
@@ -47,7 +53,7 @@ export type ConsolidatePass = { consolidated: number; failed: number };
 export async function consolidateDue(options: ConsolidateDueOptions): Promise<ConsolidatePass> {
   const { sql } = options;
   const log = options.log ?? serverLog;
-  await sweepCustomerAgents(sql, options.stopped).catch((error: unknown) => {
+  await sweepCustomerAgents(sql, options.stopped, options.lines).catch((error: unknown) => {
     log.error(`Customer conversation maintenance failed: ${(error as Error).message}`);
   });
   const interval = `${options.intervalMinutes} minutes`;
@@ -82,7 +88,13 @@ export async function startWorker(options: WorkerOptions): Promise<Worker> {
   let stopped = false;
 
   async function runTick(): Promise<void> {
-    await consolidateDue({ sql, intervalMinutes, log, stopped: () => stopped });
+    await consolidateDue({
+      sql,
+      intervalMinutes,
+      log,
+      lines: options.lines,
+      stopped: () => stopped,
+    });
   }
 
   const tick = () => {

@@ -1,4 +1,7 @@
-import { assignCustomerNumber } from '../src/operator/customer-numbers.js';
+import {
+  assignCustomerNumber,
+  setCustomerNumberWhatsApp,
+} from '../src/operator/customer-numbers.js';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
 
@@ -73,6 +76,39 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   });
   await page.reload();
   await expect(page.getByRole('link', { name: number })).toHaveAttribute('href', `tel:${number}`);
+  // WhatsApp, web links and the Conversations list (seeded, synthetic data).
+  await setCustomerNumberWhatsApp(retainer.owner, number, true);
+  const [line] = await retainer.owner<{ id: string }[]>`
+    select l.id from customer_agent_lines l join customer_numbers n on n.id = l.number_id
+    where n.number = ${number}`;
+  const [conversation] = await retainer.owner<{ id: string }[]>`insert into customer_conversations
+    (workspace_id, agent_id, version_id, line_id, channel, caller_number, status, outcome,
+     admission_expires_at, deadline, started_at, ended_at, model, finish)
+    select ${agent.workspace_id}, ${agent.id}, active_version_id, ${line?.id ?? null}, 'text',
+      '+12025550123', 'ended', 'answered', now(), now(), now() - interval '70 minutes',
+      now() - interval '5 minutes', '{}', '{"outcome":"answered","summary":"","transcript":[]}'
+    from customer_agents where id = ${agent.id} returning id`;
+  for (const [index, status] of ['sent', 'sent', 'uncertain'].entries())
+    await retainer.owner`insert into customer_messages
+      (workspace_id, conversation_id, provider, provider_message_id, status, text, reply)
+      values (${agent.workspace_id}, ${conversation?.id ?? null}, 'twilio',
+        ${`SM${String(index).repeat(32)}`}, ${status}, 'When are you open?', 'Weekdays, 9 to 5.')`;
+  await page.reload();
+  await expect(page.getByText('WhatsApp', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Add web link' }).click();
+  const link = page.getByRole('link', { name: /\/call\// });
+  await expect(link).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible();
+  await expect(page.getByText(/uncertain/i).first()).toBeVisible();
+  const shots = process.env.RETAINER_SCREENSHOT_DIR;
+  if (shots) await page.screenshot({ path: `${shots}/customer-agent-page.png`, fullPage: true });
+  const href = await link.getAttribute('href');
+  if (!href) throw new Error('Web link has no address');
+  await page.goto(new URL(href, retainer.url).href);
+  await expect(page.getByRole('heading', { name: 'Help desk' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Talk' })).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/public-call-page.png` });
+
   const [previews] = await retainer.owner<{ logged: number }[]>`
     select count(*) filter (where event_id is not null)::int as logged from customer_conversations
     where preview_by is not null`;

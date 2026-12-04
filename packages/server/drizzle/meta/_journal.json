@@ -1478,6 +1478,20 @@
       "when": 1796389850141,
       "tag": "0210_customer_phone_routing",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1796415865655,
+      "tag": "0211_customer_whatsapp_lines",
+      "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1796415867423,
+      "tag": "0212_customer_line_functions",
+      "breakpoints": true
     }
   ]
 }

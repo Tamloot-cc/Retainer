@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createAnthropic } from '@ai-sdk/anthropic';
-import type { CustomerActionResult, CustomerSession } from '@retainer/shared';
+import type { CustomerActionResult, CustomerRuntimeApi, CustomerSession } from '@retainer/shared';
 
 type Args = Record<string, unknown>;
 type Call = { id: string; name: string; input: Args };
@@ -180,4 +180,66 @@ export async function runCustomerReply({
     }
   }
   return { status: effectStarted ? ('uncertain' as const) : ('failed' as const), actions, usage };
+}
+
+const SUMMARY_PROMPT =
+  'Summarize this conversation between a customer and the business in at most two sentences, for the business’s records. State what the customer wanted and what was done or promised. Write in English. Reply with the summary only.';
+
+/**
+ * One WhatsApp job (customer agents spec §5.4): answer the message the API
+ * handed out, or write the closing summary. The reply goes back through the
+ * API, which sends it; the runtime never holds the provider's credentials.
+ */
+export async function runCustomerLine({
+  api,
+  id,
+  admission,
+  model,
+}: {
+  api: CustomerRuntimeApi;
+  id: string;
+  admission: string;
+  model: CustomerTextModel;
+}) {
+  const { token, session, line } = await api.claim(id, admission);
+  if (!line || !('history' in session.opening)) throw new Error('Not a message job');
+  if (line.task === 'reply') {
+    const { message } = line;
+    const result = await runCustomerReply({
+      session,
+      model,
+      messageId: message.id,
+      text: message.text,
+      attached: message.attached,
+      receivedAt: Date.parse(message.receivedAt),
+      action: (name, key, args, signal) => api.action(id, token, name, key, args, signal),
+    });
+    await api.lineReply(id, token, message.id, {
+      status: result.status,
+      ...('text' in result && { text: result.text }),
+      usage: result.usage,
+    });
+    return result.status;
+  }
+  const history = session.opening.history;
+  let summary = '';
+  let usage: Usage | undefined;
+  if (history.length) {
+    // A failed summary throws: the job lapses and the API tries the close again.
+    const transcript = history.map(({ role, text }) => `${role}: ${text}`).join('\n');
+    const response = await model(
+      { ...session, instructions: SUMMARY_PROMPT, tools: [] },
+      [{ role: 'user', text: transcript }],
+      AbortSignal.timeout(Math.max(1, Date.parse(session.limits.deadline) - Date.now())),
+    );
+    summary = response.text.trim().slice(0, 1000);
+    usage = response.usage;
+  }
+  await api.finish(id, token, {
+    outcome: history.length ? 'answered' : 'abandoned',
+    summary,
+    transcript: [],
+    ...(usage && { usage }),
+  });
+  return 'closed';
 }

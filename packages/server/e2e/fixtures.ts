@@ -654,11 +654,18 @@ export const test = base.extend<
     const app = createApp({
       sql,
       ...(voiceOrigin && {
+        publicOrigin: url,
         customerAgents: {
           voice: {
             origin: voiceOrigin,
             secret: voiceSecret,
             model: { provider: 'fake', model: 'fake-voice' },
+          },
+          // Cloudflare's always-pass test site key; the server check is faked.
+          turnstile: {
+            siteKey: '1x00000000000000000000AA',
+            secret: 'browser-test-turnstile-secret',
+            verify: async () => true,
           },
         },
       }),
