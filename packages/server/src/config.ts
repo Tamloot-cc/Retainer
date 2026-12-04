@@ -219,6 +219,16 @@ const configSchema = z
         )
         .optional(),
     ),
+    /** Hosted Twilio and Turnstile egress for customer agents (lambda/customer-egress.ts). */
+    RETAINER_CUSTOMER_EGRESS_FUNCTION: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(
+          /^(arn:aws:lambda:[a-z0-9-]+:\d{12}:function:)?[A-Za-z0-9_-]{1,64}(:[A-Za-z0-9_$-]+)?$/,
+        )
+        .optional(),
+    ),
     /** Hosted Kapso HTTPS egress. The API has no direct route to the internet. */
     RETAINER_WHATSAPP_KAPSO_FUNCTION: z.preprocess(
       emptyToUndefined,

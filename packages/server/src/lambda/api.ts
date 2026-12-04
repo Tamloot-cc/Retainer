@@ -14,6 +14,7 @@ import { createApiSql, type Sql } from '../db/client.js';
 import { extensionServices } from '../extension-control/configuration.js';
 import { setLogLevel } from '../log.js';
 import { hostedWhatsApp } from './agent-whatsapp.js';
+import { hostedCustomerEgress } from './customer-egress.js';
 import { clientIpOf, requireEdge } from './edge.js';
 import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
@@ -58,7 +59,7 @@ export function createApiHandler(
     rateLimit: { limit: rateLimitPerMinute(config) },
     clientIp: (c) => clientIpOf((c.env as { event?: unknown }).event, config.RETAINER_EDGE_SECRET),
     agent: agentApiConfig(config),
-    customerAgents: { ...customerApiConfig(config), lineDriver: agentTaskDriver(config) },
+    customerAgents: hostedCustomerAgents(config),
     agentWhatsApp: whatsAppChannelConfig(
       config,
       hostedWhatsApp(config.RETAINER_AGENT_WHATSAPP_FUNCTION),
@@ -105,3 +106,17 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
     return (await cached)(event, context);
   });
 };
+
+/** Hosted, Twilio sends and Turnstile checks leave the VPC through the egress function. */
+function hostedCustomerAgents(config: Config) {
+  const options = customerApiConfig(config);
+  const egress = hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION);
+  return {
+    ...options,
+    lineDriver: agentTaskDriver(config),
+    ...(egress && {
+      lineSender: egress.send,
+      ...(options.turnstile && { turnstile: { ...options.turnstile, verify: egress.verify } }),
+    }),
+  };
+}

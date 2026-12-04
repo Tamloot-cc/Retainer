@@ -13,7 +13,7 @@ const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const unavailable = () => notFound('web link');
 
 /** Cloudflare's server-side check of a Turnstile token. */
-async function verifyTurnstile(secret: string, token: string, remoteIp?: string) {
+export async function verifyTurnstile(secret: string, token: string, remoteIp?: string) {
   const form = new URLSearchParams({ secret, response: token });
   if (remoteIp) form.set('remoteip', remoteIp);
   try {
