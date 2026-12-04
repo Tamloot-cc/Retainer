@@ -1,3 +1,4 @@
+import { assignCustomerNumber } from '../src/operator/customer-numbers.js';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
 
@@ -55,6 +56,23 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   ).toBeVisible();
   await page.getByRole('button', { name: 'Publish proposal' }).click();
   await expect(page.getByRole('heading', { name: 'Published version' })).toBeVisible();
+  await expect(
+    page.getByText('An operator can assign a phone number to this agent.'),
+  ).toBeVisible();
+
+  const [agent] = await retainer.owner<{ id: string; workspace_id: string }[]>`
+    select id, workspace_id from customer_agents where name = 'Help desk'`;
+  if (!agent) throw new Error('Published agent not found');
+  const number = '+12025550137';
+  await assignCustomerNumber(retainer.owner, {
+    number,
+    workspace: agent.workspace_id,
+    agent: agent.id,
+    providerId: `PN${'a'.repeat(32)}`,
+    confirmWorkspace: agent.workspace_id,
+  });
+  await page.reload();
+  await expect(page.getByRole('link', { name: number })).toHaveAttribute('href', `tel:${number}`);
   const [previews] = await retainer.owner<{ logged: number }[]>`
     select count(*) filter (where event_id is not null)::int as logged from customer_conversations
     where preview_by is not null`;
