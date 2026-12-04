@@ -1173,11 +1173,13 @@ The implementation and hosted launch review should also cover:
   (or may have), otherwise `failed`. A failed summary is retried. Without a runtime, or after an hour of failed closes, the
   event is logged without a summary. A message that arrives during the
   close moves to the sender's next conversation. A conversation keeps its
-  pinned version after a republish; a pause or unpublishing stops its
-  replies. Web link and WhatsApp sender changes record their actor.
+  pinned version after a republish and through an admin's pause;
+  unpublishing or a pause for an invalid setup stops its replies. Web link and WhatsApp sender changes record their actor.
 - A paused agent, an unavailable runtime or the daily reply limit logs one
   missed conversation per sender and hour, and the messages get no reply.
-  Over 30 messages an hour from one sender are filed as failed.
+  Over 30 messages an hour from one sender are dropped unstored, whether
+  or not the agent could answer. WhatsApp replies across every workspace
+  stop at `RETAINER_CUSTOMER_DEPLOYMENT_REPLIES` a UTC day (default 5000).
 - WhatsApp calls reach the same call webhook with `whatsapp:` addresses and
   are admitted only on a WhatsApp sender. They are voice conversations.
 - Hosted: the API and the consolidation function need

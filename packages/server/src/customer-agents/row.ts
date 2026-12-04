@@ -117,7 +117,11 @@ export async function replyLimitReached(
 ) {
   try {
     await cutoffs(tx, workspace, 'text', 0, options);
-    return false;
+    // The operator's guard across workspaces, serialized deployment-wide.
+    await tx`select pg_advisory_xact_lock(17238, 0)`;
+    const [deployment] = await tx<{ replies: string }[]>`
+      select retainer_customer_deployment_replies()::text as replies`;
+    return Number(deployment?.replies ?? 0) >= (options.limits?.deploymentReplies ?? 5000);
   } catch (error) {
     if (error instanceof AppError && error.code === 'customer_reply_limit') return true;
     throw error;

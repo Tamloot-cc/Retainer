@@ -181,6 +181,8 @@ const configSchema = z
     RETAINER_TURNSTILE_SITE_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_TURNSTILE_SECRET: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES: z.coerce.number().int().positive().default(1200),
+    /** WhatsApp replies a UTC day, across every workspace (spec §12). */
+    RETAINER_CUSTOMER_DEPLOYMENT_REPLIES: z.coerce.number().int().positive().default(5000),
     RETAINER_CUSTOMER_CALL_MINUTES: z.coerce.number().int().positive().default(120),
     RETAINER_CUSTOMER_SIMULTANEOUS_CALLS: z.coerce.number().int().positive().default(3),
     RETAINER_CUSTOMER_REPLIES: z.coerce.number().int().positive().default(500),
@@ -643,6 +645,7 @@ export function customerApiConfig(config: Config) {
     limits: {
       callMinutes: config.RETAINER_CUSTOMER_CALL_MINUTES,
       deploymentCallMinutes: config.RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES,
+      deploymentReplies: config.RETAINER_CUSTOMER_DEPLOYMENT_REPLIES,
       simultaneousCalls: config.RETAINER_CUSTOMER_SIMULTANEOUS_CALLS,
       replies: config.RETAINER_CUSTOMER_REPLIES,
       writes: config.RETAINER_CUSTOMER_WRITES,

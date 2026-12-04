@@ -218,15 +218,17 @@ export class CustomerLines {
 
         const text = message.body.trim().slice(0, 8000) || null;
         const attachment = message.media > 0;
+        // A sender over the hourly limit is dropped before anything is
+        // stored, whether or not anyone could answer, so a flood adds no rows.
+        const [recent] = await tx<{ count: number }[]>`
+          select count(*)::int as count from customer_messages m
+          join customer_conversations c on c.workspace_id = m.workspace_id and c.id = m.conversation_id
+          where c.line_id = ${line.id} and c.caller_number = ${from}
+            and m.received_at > now() - interval '1 hour'`;
+        if ((recent?.count ?? 0) >= SENDER_MESSAGES_PER_HOUR) return null;
         const live = await this.liveConversation(tx, line.id, from);
         if (live) {
-          const [recent] = await tx<{ count: number }[]>`
-            select count(*)::int as count from customer_messages m
-            join customer_conversations c on c.workspace_id = m.workspace_id and c.id = m.conversation_id
-            where c.line_id = ${line.id} and c.caller_number = ${from}
-              and m.received_at > now() - interval '1 hour'`;
-          const status = (recent?.count ?? 0) >= SENDER_MESSAGES_PER_HOUR ? 'failed' : 'queued';
-          await this.file(tx, workspace, live.id, message.sid, text, attachment, status);
+          await this.file(tx, workspace, live.id, message.sid, text, attachment, 'queued');
           return { workspace, conversation: live.id };
         }
 
@@ -352,9 +354,10 @@ export class CustomerLines {
           await this.settle(tx, next.id, 'failed');
           continue;
         }
-        // The conversation keeps its pinned version; a pause or unpublishing stops it.
+        // The conversation keeps its pinned version. An admin's pause lets it
+        // finish (spec §5); unpublishing or a pause for an invalid setup stops it.
         const agent = row.agent_id ? await loadAgent(tx, row.agent_id) : undefined;
-        if (!agent?.active_version_id || agent.pause_reason) {
+        if (!agent?.active_version_id || (agent.pause_reason && agent.pause_reason !== 'admin')) {
           await this.settle(tx, next.id, 'failed');
           continue;
         }

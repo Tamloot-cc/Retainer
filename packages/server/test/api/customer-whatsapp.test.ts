@@ -64,6 +64,7 @@ async function fixture(
     model?: typeof fakeModel;
     /** Reuse the previous fixture's database, for a second workspace. */
     shared?: boolean;
+    limits?: { deploymentReplies?: number };
   } = {},
 ) {
   if (!options.shared) {
@@ -82,7 +83,14 @@ async function fixture(
   );
   const t = startTestApp(db, {
     publicOrigin: apiOrigin,
-    customerAgents: { voice, text, twilio, lineDriver: driver, lineSender: send },
+    customerAgents: {
+      voice,
+      text,
+      twilio,
+      lineDriver: driver,
+      lineSender: send,
+      ...(options.limits && { limits: options.limits }),
+    },
   });
   const adminActor = { type: 'user', id: 'owner' } as const;
   const { workspace } = await t.setupWorkspace(
@@ -536,4 +544,46 @@ it('without the runtime, ends only conversations quiet past the reply window', a
     { id: expect.any(String), status: 'logged', outcome: 'failed', event_id: expect.any(String) },
   ]);
   expect((await messages()).map(({ status }) => status)).toEqual(['expired']);
+});
+
+it('drops a sender past the hourly limit unstored, even when nobody can answer', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await f.agents.pause(f.admin, f.agentId, true);
+  for (let i = 0; i < 32; i++) await message(f, `Flood ${i}`);
+  expect(await messages()).toHaveLength(30);
+  expect((await message(f, 'One more')).status).toBe(200);
+  expect(await messages()).toHaveLength(30);
+});
+
+it("finishes an open conversation through an admin's pause", async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Before');
+  await f.drain();
+  await f.agents.pause(f.admin, f.agentId, true);
+  await message(f, 'After');
+  await f.drain();
+  expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'sent']);
+  expect(f.sent).toHaveLength(2);
+});
+
+it('stops new replies at the deployment-wide daily budget across workspaces', async () => {
+  const a = await fixture({ limits: { deploymentReplies: 1 } });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(a, 'First');
+  await a.drain();
+  await unassignCustomerNumber(db.owner, line);
+  const b = await fixture({ shared: true, limits: { deploymentReplies: 1 } });
+  await assignCustomerNumber(db.owner, {
+    number: line,
+    providerId: `PN${'d'.repeat(32)}`,
+    workspace: b.workspace.slug,
+    agent: b.agentId,
+    confirmWorkspace: b.workspace.id,
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(b, 'Second');
+  expect(b.jobs).toHaveLength(0);
+  expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'failed']);
 });

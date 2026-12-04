@@ -75,3 +75,15 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_messages TO retainer_app
 --> statement-breakpoint
 -- Admins add and detach web links from the API.
 GRANT INSERT, UPDATE ON public.customer_agent_lines TO retainer_app;
+--> statement-breakpoint
+-- Only the aggregate of WhatsApp replies handed out today, never tenant data.
+CREATE FUNCTION public.retainer_customer_deployment_replies()
+RETURNS bigint
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+  SELECT count(*) FROM public.customer_messages
+  WHERE dispatched_at >= date_trunc('day', now(), 'UTC')
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.retainer_customer_deployment_replies() FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.retainer_customer_deployment_replies() TO retainer_app;

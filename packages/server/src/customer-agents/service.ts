@@ -90,6 +90,7 @@ export type CustomerAgentOptions = {
   limits?: {
     callMinutes?: number;
     deploymentCallMinutes?: number;
+    deploymentReplies?: number;
     simultaneousCalls?: number;
     replies?: number;
     writes?: number;
