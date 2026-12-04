@@ -108,12 +108,14 @@ export const handler =
     ? awslambda.streamifyResponse(async (event, responseStream, context) => {
         const line = customerEvent(event);
         if (line) {
+          customerApi ??= new CustomerRuntimeApi(config.apiOrigin, config.runtimeSecret);
+          customerModel ??= anthropicCustomerModel();
           try {
             await runCustomerLine({
-              api: (customerApi ??= new CustomerRuntimeApi(config.apiOrigin, config.runtimeSecret)),
+              api: customerApi,
               id: line.conversationId,
               admission: line.admission,
-              model: (customerModel ??= anthropicCustomerModel()),
+              model: customerModel,
             });
           } finally {
             responseStream.end();
