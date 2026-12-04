@@ -17,12 +17,10 @@ export type RunTaskInput = {
 };
 
 /**
- * Runs one task job (spec §9.3): claims a turn with the job token, runs it
- * with native structured output and at most one repair turn, reads the
- * whole stream (nobody watches it), and closes with the answer, which ends
- * the task. A job delivered again continues the same session from its last
- * saved step instead of sending its first message again. Returns null when
- * the claim was refused: the job is no longer this delivery's to run.
+ * Claims a background turn and drains its stream so the usual saves and
+ * close run to completion. Tasks use structured output and may repair it.
+ * Channel turns use the stored message supplied by the claim. The API
+ * refuses a repeated channel claim even if the earlier runtime stopped.
  */
 export async function runTask(deps: RunTaskDeps, input: RunTaskInput): Promise<TurnOutcome | null> {
   let claim: Awaited<ReturnType<RuntimeApi['claim']>>;
@@ -43,7 +41,7 @@ export async function runTask(deps: RunTaskDeps, input: RunTaskInput): Promise<T
     );
     return null;
   }
-  if (!claim.task) throw new Error('the claim is not a task');
+  if (!claim.task && !claim.channel) throw new Error('the claim is not a background job');
   const running = await runTurn(
     {
       api: deps.api,
@@ -52,8 +50,12 @@ export async function runTask(deps: RunTaskDeps, input: RunTaskInput): Promise<T
     },
     {
       claim,
-      text: claim.session.firstTurn ? claim.task.firstMessage : null,
-      task: { outputSchema: claim.task.outputSchema, repaired: claim.task.repaired },
+      text:
+        claim.channel?.text ??
+        (claim.session.firstTurn ? (claim.task?.firstMessage ?? null) : null),
+      ...(claim.task
+        ? { task: { outputSchema: claim.task.outputSchema, repaired: claim.task.repaired } }
+        : {}),
     },
   );
   // Read to its end: the turn's saves and its close follow the stream.

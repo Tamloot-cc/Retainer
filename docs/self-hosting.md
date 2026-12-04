@@ -389,3 +389,35 @@ For isolated functions that upload transcripts, add
 `docker/compose.extensions-files.yml` after the execution and file overlays.
 [Execution and file networking](extensions-execution.md#isolated-transcript-uploads-with-local-file-storage)
 explains the exact private byte-origin exception and its live verification command.
+
+
+## Workspace agent on WhatsApp
+
+With accounts mode and `docker/compose.agent.yml` enabled, a dedicated Meta
+WhatsApp Business number can receive private messages for the workspace agent.
+In Meta, approve a WhatsApp authentication template with a **Copy code**
+button. Point the app's webhook at
+`https://<retainer-origin>/webhooks/agent/whatsapp` and subscribe to
+`messages` and `user_id_update`.
+
+Set these optional variables in the Compose environment together with the
+agent's existing runtime and database credentials. When you use the file or
+extension overlays, the Retainer API service also runs WhatsApp maintenance.
+
+| Variable | Value |
+| --- | --- |
+| `RETAINER_PUBLIC_ORIGIN` | The HTTPS origin of this Retainer deployment |
+| `RETAINER_AGENT_WHATSAPP_PHONE_NUMBER_ID` | Meta's ID for the dedicated phone number |
+| `RETAINER_AGENT_WHATSAPP_BUSINESS_NUMBER` | The dedicated phone number with its country code, digits only |
+| `RETAINER_AGENT_WHATSAPP_ACCESS_TOKEN` | Meta system user token for the dedicated number |
+| `RETAINER_AGENT_WHATSAPP_APP_SECRET` | The Meta app's signing secret |
+| `RETAINER_AGENT_WHATSAPP_VERIFY_TOKEN` | The verification token entered in the Meta webhook setup |
+| `RETAINER_AGENT_WHATSAPP_TEMPLATE` | The approved authentication template name |
+| `RETAINER_AGENT_WHATSAPP_LANGUAGE` | Its language code, defaults to `en_US` |
+| `RETAINER_AGENT_WHATSAPP_DIGEST_KEY` | A separate random secret of at least 32 characters |
+
+Members connect through **Settings → WhatsApp**. The channel uses the
+dedicated agent number and private agent chats. The workspace's WhatsApp
+Coexistence extension uses its own number and credentials. Before enabling
+the number, confirm Meta eligibility for your use case and markets, then run
+the [live acceptance checks](specs/whatsapp-agent-channel.md#delivery-and-acceptance).

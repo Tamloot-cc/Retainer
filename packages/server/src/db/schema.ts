@@ -3689,7 +3689,7 @@ export const agentSessions = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     kind: text('kind').notNull(),
-    client: text('client').$type<'web' | 'cli' | 'task'>(),
+    client: text('client').$type<'web' | 'cli' | 'whatsapp' | 'task'>(),
     /** Who the session belongs to: `user:<id>` for a person, `key:<actor id>` in key mode. */
     owner: text('owner').notNull(),
     /** The person a chat works for, whose `me` memory it reaches. Null in key mode. */
@@ -3718,7 +3718,7 @@ export const agentSessions = pgTable(
     index('agent_sessions_owner_idx').on(t.workspaceId, t.owner, t.lastActiveAt),
     check(
       'agent_sessions_client',
-      sql`(${t.client} is null or (${t.kind} = 'chat' and ${t.client} in ('web', 'cli')) or (${t.kind} = 'task' and ${t.client} = 'task'))`,
+      sql`(${t.client} is null or (${t.kind} = 'chat' and ${t.client} in ('web', 'cli', 'whatsapp')) or (${t.kind} = 'task' and ${t.client} = 'task'))`,
     ),
     check('agent_sessions_kind', sql`${t.kind} in ('chat', 'task')`),
     check('agent_sessions_status', sql`${t.status} in ('open', 'deleted')`),
@@ -4932,3 +4932,144 @@ export const customerMessages = pgTable(
     tenantPolicy('customer_messages_workspace', t.workspaceId),
   ],
 ).enableRLS();
+
+// Ingress and maintenance resolve identities and due work before a workspace
+// is known. Ordinary workspace transactions retain the workspace policy.
+function agentWhatsAppRegistryPolicy(name: string) {
+  const active = sql`current_setting('app.agent_whatsapp_registry', true) = 'on'`;
+  return pgPolicy(name, { for: 'all', to: 'retainer_app', using: active, withCheck: active });
+}
+
+export const agentWhatsAppLinks = pgTable(
+  'agent_whatsapp_links',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    phone: text('phone').notNull().unique(),
+    senderId: text('sender_id').unique(),
+    sessionId: uuid('session_id'),
+    generation: integer('generation').notNull().default(1),
+    activatedAt: timestamptz('activated_at').notNull(),
+    lastUsedAt: timestamptz('last_used_at').notNull(),
+    announceWorkspace: boolean('announce_workspace').notNull().default(false),
+    phoneMatch: boolean('phone_match').notNull().default(true),
+    dispatchHash: text('dispatch_hash'),
+    dispatchUntil: timestamptz('dispatch_until'),
+  },
+  (t) => [
+    unique('agent_whatsapp_links_user_uq').on(t.userId),
+    index('agent_whatsapp_links_workspace_idx').on(t.workspaceId),
+    tenantPolicy('agent_whatsapp_links_workspace', t.workspaceId),
+    agentWhatsAppRegistryPolicy('agent_whatsapp_links_registry'),
+  ],
+).enableRLS();
+
+export const agentWhatsAppBlocks = pgTable(
+  'agent_whatsapp_blocks',
+  {
+    workspaceId: workspaceId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.userId] }),
+    index('agent_whatsapp_blocks_user_idx').on(t.userId),
+    tenantPolicy('agent_whatsapp_blocks_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const agentWhatsAppNotices = pgTable(
+  'agent_whatsapp_notices',
+  {
+    workspaceId: workspaceId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.userId] }),
+    index('agent_whatsapp_notices_user_idx').on(t.userId),
+    tenantPolicy('agent_whatsapp_notices_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const agentWhatsAppChallenges = pgTable(
+  'agent_whatsapp_challenges',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    workspaceId: workspaceId(),
+    phone: text('phone').notNull(),
+    sessionDigest: text('session_digest').notNull(),
+    codeDigest: text('code_digest').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: timestamptz('expires_at').notNull(),
+  },
+  (t) => [
+    index('agent_whatsapp_challenges_workspace_idx').on(t.workspaceId),
+    tenantPolicy('agent_whatsapp_challenges_workspace', t.workspaceId),
+    agentWhatsAppRegistryPolicy('agent_whatsapp_challenges_registry'),
+  ],
+).enableRLS();
+
+export const agentWhatsAppRates = pgTable('agent_whatsapp_rates', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  resetsAt: timestamptz('resets_at').notNull(),
+});
+
+export const agentWhatsAppAdapterState = pgTable('agent_whatsapp_adapter_state', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  expiresAt: timestamptz('expires_at').notNull(),
+});
+
+export const agentWhatsAppInbox = pgTable(
+  'agent_whatsapp_inbox',
+  {
+    id: id(),
+    workspaceId: uuid('workspace_id').references(() => workspaces.id, { onDelete: 'cascade' }),
+    linkId: uuid('link_id').references(() => agentWhatsAppLinks.id, { onDelete: 'set null' }),
+    generation: integer('generation'),
+    sessionId: uuid('session_id').references(() => agentSessions.id, { onDelete: 'set null' }),
+    turnId: uuid('turn_id').references(() => agentTurns.id, { onDelete: 'set null' }),
+    providerMessageId: text('provider_message_id'),
+    recipient: text('recipient'),
+    body: text('body'),
+    notice: text('notice'),
+    outcome: text('outcome'),
+    state: text('state').notNull(),
+    createdAt: createdAt(),
+    sentAt: timestamptz('sent_at').notNull(),
+    nextAttemptAt: timestamptz('next_attempt_at').notNull().defaultNow(),
+    replyStartedAt: timestamptz('reply_started_at'),
+    announceWorkspace: boolean('announce_workspace').notNull().default(false),
+    part: integer('part').notNull().default(0),
+  },
+  (t) => [
+    index('agent_whatsapp_inbox_link_idx').on(t.linkId, t.generation, t.createdAt, t.id),
+    index('agent_whatsapp_inbox_session_idx').on(t.sessionId),
+    index('agent_whatsapp_inbox_workspace_idx').on(t.workspaceId),
+    index('agent_whatsapp_inbox_turn_idx').on(t.turnId),
+    index('agent_whatsapp_inbox_due_idx').on(t.state, t.nextAttemptAt),
+    tenantPolicy('agent_whatsapp_inbox_workspace', t.workspaceId),
+    agentWhatsAppRegistryPolicy('agent_whatsapp_inbox_registry'),
+    check(
+      'agent_whatsapp_inbox_state',
+      sql`${t.state} in ('waiting', 'claimed', 'reply', 'sending', 'done')`,
+    ),
+  ],
+).enableRLS();
+
+// A content-free receipt survives workspace and chat erasure until Meta's
+// retry window ends.
+export const agentWhatsAppReceipts = pgTable('agent_whatsapp_receipts', {
+  key: text('key').primaryKey(),
+  createdAt: createdAt(),
+});

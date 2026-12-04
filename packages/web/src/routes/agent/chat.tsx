@@ -272,6 +272,9 @@ export function ChatsPage() {
                   <span className="min-w-0 flex-1 truncate" dir="auto">
                     {chat.title || 'Untitled chat'}
                   </span>
+                  {chat.client === 'whatsapp' ? (
+                    <span className="shrink-0 text-xs text-muted-foreground">WhatsApp</span>
+                  ) : null}
                   {chat.status === 'running' ? (
                     <span className="shrink-0 text-xs text-muted-foreground">Answering…</span>
                   ) : null}

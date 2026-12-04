@@ -156,7 +156,7 @@ export async function prepareAccess(
     if (accounts) await lockPerson(tx, caller);
     const [chat] = await tx<{ owner: string; person_id: string | null }[]>`
       select owner, person_id from agent_sessions where id = ${binding.sessionId}
-      and kind = 'chat' and (client = 'web' or (${accounts} and client = 'cli'))
+      and kind = 'chat' and (client = 'web' or (${accounts} and client in ('cli', 'whatsapp')))
       and status = 'open' for share`;
     await admitCaller(tx, caller);
     if (!chat) throw forbidden('Build tools need an open interactive chat');

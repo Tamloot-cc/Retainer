@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import { whatsAppChannelConfig, whatsAppWorker } from './agent-sessions/whatsapp-configuration.js';
 import { createApp, recordingOptions } from './api/app.js';
 import {
   accountsMode,
@@ -100,6 +101,7 @@ const extensionWorkerSql =
   role === 'worker' || role === 'all' || role === 'files'
     ? pool(createRuntimeSql(config, { max: config.RETAINER_DB_POOL_MAX }))
     : undefined;
+const agentWhatsApp = whatsAppChannelConfig(config);
 const extensions = await extensionServices(config, {
   broker: role === 'all' || role === 'api' || role === 'extensions',
   ...(extensionApiSql && ['all', 'api', 'extensions'].includes(role)
@@ -149,6 +151,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
           customerAgents: customerApiConfig(config),
+          agentWhatsApp,
           routines: {
             available: extensions.routinesAvailable,
             modelAvailable: !!(config.RETAINER_MODEL_API_KEY || config.RETAINER_MODEL_ORIGIN),
@@ -203,6 +206,33 @@ if (
       await running;
     });
   }
+}
+
+// The agent Compose overlay configures WhatsApp on Retainer itself. When
+// other overlays make it API-only, run this channel with a separate pool.
+const whatsAppSql =
+  extensionWorkerSql ??
+  (role === 'api' && agentWhatsApp
+    ? pool(createRuntimeSql(config, { max: config.RETAINER_DB_POOL_MAX }))
+    : undefined);
+const whatsapp = whatsAppSql ? whatsAppWorker(config, whatsAppSql) : undefined;
+if (whatsapp) {
+  let running: Promise<void> | undefined;
+  const tick = () => {
+    running ??= whatsapp
+      .tick(Date.now() + 20_000)
+      .catch(() => log.warn('WhatsApp agent maintenance failed'))
+      .finally(() => {
+        running = undefined;
+      });
+  };
+  const timer = setInterval(tick, 2000);
+  tick();
+  stops.push(async () => {
+    clearInterval(timer);
+    await running;
+    await whatsapp.dispose();
+  });
 }
 
 if (extensions.recordingMaintenance) {

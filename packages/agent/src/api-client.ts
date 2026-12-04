@@ -39,6 +39,7 @@ export type Claim = {
   addedParts: string[];
   limits: TurnLimits;
   /** A task's claim (spec §9.3): its first message, answer schema and repair state. */
+  channel?: { kind: 'whatsapp'; text: string };
   task?: { firstMessage: string; outputSchema: AgentOutputSchema; repaired: boolean };
 };
 
@@ -179,6 +180,17 @@ export class RuntimeApi {
     if (status === 409) throw new TurnFencedError(RuntimeApi.#code(json, 'turn_cancelled'));
     if (status !== 200) throw new RuntimeApiError(status, RuntimeApi.#code(json, 'tool_failed'));
     return json;
+  }
+
+  async inputSaved(sessionId: string, turnToken: string): Promise<void> {
+    const { status } = await this.#call(
+      'POST',
+      this.#url(sessionId, 'input-saved'),
+      turnToken,
+      undefined,
+      5000,
+    );
+    if (status !== 204) throw new RuntimeApiError(status, 'input_saved_failed');
   }
 
   async report(sessionId: string, turnToken: string, report: StepReport): Promise<ReportAnswer> {

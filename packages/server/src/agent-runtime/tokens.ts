@@ -25,6 +25,8 @@ export const TURN_TOKEN_PREFIX = 'rt_agent_turn_';
  * row is the task's own; a new delivery replaces it.
  */
 export const JOB_TOKEN_PREFIX = 'rt_agent_job_';
+/** A WhatsApp inbox delivery: the worker hands it to the runtime, which trades it for a turn. */
+export const WHATSAPP_JOB_PREFIX = 'rt_agent_whatsapp_';
 
 export const CUSTOMER_ADMISSION_PREFIX = 'rt_customer_admission_';
 export const CUSTOMER_CONVERSATION_PREFIX = 'rt_customer_conversation_';
@@ -34,7 +36,8 @@ export type TokenPrefix =
   | typeof TURN_TOKEN_PREFIX
   | typeof JOB_TOKEN_PREFIX
   | typeof CUSTOMER_ADMISSION_PREFIX
-  | typeof CUSTOMER_CONVERSATION_PREFIX;
+  | typeof CUSTOMER_CONVERSATION_PREFIX
+  | typeof WHATSAPP_JOB_PREFIX;
 
 export type ParsedToken = { workspaceId: string; id: string; secret: string };
 

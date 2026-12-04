@@ -102,6 +102,45 @@ const configSchema = z
      * read endpoint. The owner sets its password on boot or migration.
      */
     RETAINER_MASTRA_DATABASE_URL: loginUrl(MASTRA_ROLE),
+    RETAINER_AGENT_WHATSAPP_PHONE_NUMBER_ID: z.preprocess(
+      emptyToUndefined,
+      z.string().regex(/^\d+$/).optional(),
+    ),
+    RETAINER_AGENT_WHATSAPP_BUSINESS_NUMBER: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^\d{6,15}$/)
+        .optional(),
+    ),
+    RETAINER_AGENT_WHATSAPP_ACCESS_TOKEN: z.preprocess(
+      emptyToUndefined,
+      z.string().min(1).optional(),
+    ),
+    RETAINER_AGENT_WHATSAPP_FUNCTION: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    RETAINER_AGENT_WHATSAPP_APP_SECRET: z.preprocess(
+      emptyToUndefined,
+      z.string().min(1).optional(),
+    ),
+    RETAINER_AGENT_WHATSAPP_VERIFY_TOKEN: z.preprocess(
+      emptyToUndefined,
+      z.string().min(1).optional(),
+    ),
+    RETAINER_AGENT_WHATSAPP_TEMPLATE: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^[a-z0-9_]+$/)
+        .optional(),
+    ),
+    RETAINER_AGENT_WHATSAPP_LANGUAGE: z.preprocess(
+      emptyToUndefined,
+      z.string().min(1).default('en_US'),
+    ),
+    RETAINER_AGENT_WHATSAPP_DIGEST_KEY: z.preprocess(
+      emptyToUndefined,
+      z.string().min(32).optional(),
+    ),
     /**
      * The secret the API and the agent runtime share (agent spec §7.3). Unset
      * turns the workspace agent off: chats answer 503 agent_unavailable.

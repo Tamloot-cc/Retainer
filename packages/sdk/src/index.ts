@@ -2116,6 +2116,7 @@ export class RetainerClient {
 }
 
 export type AgentChat = {
+  client?: 'whatsapp';
   id: string;
   title: string | null;
   createdAt: string;

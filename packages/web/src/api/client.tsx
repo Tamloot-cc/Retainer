@@ -56,7 +56,52 @@ type WhatsAppReply = {
   acknowledgeableSendId?: string | null;
 };
 
+export type AgentWhatsAppStatus =
+  | { available: false }
+  | {
+      available: true;
+      connected: boolean;
+      connectedElsewhere: boolean;
+      masked: string | null;
+      blocked: boolean;
+      replaced: boolean;
+      chatUrl: string | null;
+    };
+
 class WebClient extends RetainerClient {
+  agentWhatsApp(signal?: AbortSignal) {
+    return this.get<AgentWhatsAppStatus>('/v1/agent/whatsapp', {}, signal);
+  }
+
+  sendAgentWhatsAppCode(phone: string) {
+    return this.send<void>('POST', '/v1/agent/whatsapp/code', { phone });
+  }
+
+  verifyAgentWhatsAppCode(code: string) {
+    return this.send<void>('POST', '/v1/agent/whatsapp/verify', { code });
+  }
+
+  switchAgentWhatsApp(workspaceId: string) {
+    return this.send<void>('POST', '/v1/agent/whatsapp/switch', { workspaceId });
+  }
+
+  disconnectAgentWhatsApp() {
+    return this.send<void>('DELETE', '/v1/agent/whatsapp');
+  }
+
+  agentWhatsAppMembers(signal?: AbortSignal) {
+    return this.get<{
+      links: { userId: string; masked: string; lastUsedAt: string }[];
+      blocked: string[];
+    }>('/v1/agent/whatsapp/members', {}, signal);
+  }
+
+  blockAgentWhatsApp(userId: string, blocked: boolean) {
+    return this.send<void>('PUT', `/v1/agent/whatsapp/members/${encodeURIComponent(userId)}`, {
+      blocked,
+    });
+  }
+
   whatsApp(signal?: AbortSignal) {
     return this.get<WhatsAppSettings>('/v1/whatsapp', {}, signal);
   }

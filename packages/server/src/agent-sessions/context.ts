@@ -43,7 +43,7 @@ export function chatContext(input: {
   workspaceName: string;
   objects: string[];
   eventTypes: string[];
-  client?: 'web' | 'cli' | 'task' | null;
+  client?: 'web' | 'cli' | 'whatsapp' | 'task' | null;
   /** The chat pinned the routine tools (routines-in-chat spec §3.2). */
   routines?: boolean;
   builds?: boolean;
@@ -64,10 +64,20 @@ export function chatContext(input: {
               ? '- This chat is in Retainer’s web app, which can show dashboards, views and routine drafts; read get_guide("dashboards"), get_guide("views") or get_guide("routines") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence; for checked routines, a ```retainer-routine fence with the flow from the routines guide.'
               : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
         ]
-      : input.client === 'cli' && input.builds
+      : (input.client === 'cli' || input.client === 'whatsapp') && input.builds
         ? [
             `- Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${input.routines ? ' or get_guide("routines")' : ''} before drafting or suggesting ideas. Use prepare_build to prepare a draft, present its review link or path in your reply, and use get_build_status before refining it.`,
           ]
         : []),
+    ...(input.client === 'whatsapp'
+      ? [
+          '- Reply in plain text. Summarize drafts and give the authenticated Retainer review URL from the tool result.',
+          ...(input.routines
+            ? [
+                '- For a manual routine or enrollment, prepare it and give the review URL so the person can act in Retainer.',
+              ]
+            : []),
+        ]
+      : []),
   ].join('\n');
 }

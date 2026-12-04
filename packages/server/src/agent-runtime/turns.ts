@@ -243,7 +243,7 @@ export async function closeTurn(
   sessionId: string,
   input: CloseInput,
   /** Runs in the close's transaction; `closed` is whether this close ended the running turn. */
-  after?: (tx: Tx, closed: boolean) => Promise<void>,
+  after?: (tx: Tx, closed: boolean, verified: VerifiedTurn) => Promise<void>,
   /** Runs first in the close's transaction, before the turn is locked. */
   before?: (tx: Tx) => Promise<unknown>,
 ): Promise<{ status: TurnStatus }> {
@@ -263,7 +263,7 @@ export async function closeTurn(
     }
     await releaseLease(tx, turn);
     const status = turn.status === 'running' ? input.status : turn.status;
-    await after?.(tx, turn.status === 'running');
+    await after?.(tx, turn.status === 'running', verified);
     return { status };
   });
 }

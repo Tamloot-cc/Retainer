@@ -1,4 +1,5 @@
 import { handle, type LambdaContext, type LambdaEvent } from 'hono/aws-lambda';
+import { whatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
 import type { AppDeps } from '../api/app.js';
 import { createApp, recordingOptions } from '../api/app.js';
 import {
@@ -11,6 +12,7 @@ import {
 import { createApiSql, type Sql } from '../db/client.js';
 import { extensionServices } from '../extension-control/configuration.js';
 import { setLogLevel } from '../log.js';
+import { hostedWhatsApp } from './agent-whatsapp.js';
 import { clientIpOf, requireEdge } from './edge.js';
 import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
@@ -56,6 +58,10 @@ export function createApiHandler(
     clientIp: (c) => clientIpOf((c.env as { event?: unknown }).event, config.RETAINER_EDGE_SECRET),
     agent: agentApiConfig(config),
     customerAgents: customerApiConfig(config),
+    agentWhatsApp: whatsAppChannelConfig(
+      config,
+      hostedWhatsApp(config.RETAINER_AGENT_WHATSAPP_FUNCTION),
+    ),
     // The API issues routine-only credentials for the hosted model proxy.
     routines: {
       available: routinesAvailable,

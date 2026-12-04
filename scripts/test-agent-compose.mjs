@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -114,6 +115,52 @@ try {
   ]) {
     assert.ok(!logs.includes(secret), 'a credential reached the agent logs');
   }
+
+  // The file and extension overlays set the same API-only role. Channel
+  // maintenance must still run where the agent overlay supplies its config.
+  const split = resolve(temporary, 'split.yml');
+  writeFileSync(
+    split,
+    `services:
+  retainer:
+    environment:
+      RETAINER_ROLE: api
+      RETAINER_AUTH_SECRET: "${randomBytes(32).toString('hex')}"
+      RETAINER_AGENT_WHATSAPP_PHONE_NUMBER_ID: "123456"
+      RETAINER_AGENT_WHATSAPP_BUSINESS_NUMBER: "12125550101"
+      RETAINER_AGENT_WHATSAPP_ACCESS_TOKEN: "test-access-token"
+      RETAINER_AGENT_WHATSAPP_APP_SECRET: "test-app-secret"
+      RETAINER_AGENT_WHATSAPP_VERIFY_TOKEN: "test-verify-token"
+      RETAINER_AGENT_WHATSAPP_TEMPLATE: "test_template"
+      RETAINER_AGENT_WHATSAPP_DIGEST_KEY: "${randomBytes(32).toString('hex')}"
+`,
+    { mode: 0o600 },
+  );
+  const psql = (sql) =>
+    compose(
+      'exec',
+      '-T',
+      'postgres',
+      'psql',
+      '-U',
+      'retainer',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-Atc',
+      sql,
+    );
+  await psql(`insert into agent_whatsapp_rates (key, count, resets_at)
+    values ('expired-test-rate', 1, now() - interval '1 minute')`);
+  await compose('-f', split, 'up', '-d', '--no-build', '--no-deps', '--wait', 'retainer');
+  let retained;
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    retained = (
+      await psql("select count(*) from agent_whatsapp_rates where key = 'expired-test-rate'")
+    ).trim();
+    if (retained === '0') break;
+    await setTimeout(1000);
+  }
+  assert.equal(retained, '0', 'WhatsApp maintenance ran in the API-only container');
   console.log('Agent compose test passed.');
 } finally {
   await compose('down', '-v', '--remove-orphans').catch(() => {});
