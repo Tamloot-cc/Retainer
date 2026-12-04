@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import type { Actor, CustomerAgentDefinition, CustomerModel } from '@retainer/shared';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { after, page } from '../db/pagination.js';
 import { admitStaff } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -10,6 +12,31 @@ import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { type CalendarOwner, calendarOwnerConnection } from '../routines/calendar-owner.js';
 import { getSchema } from '../schema/compiled.js';
 import { type CustomerContracts, checkDefinition, requireDefinition } from './definition.js';
+
+/** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
+export class CustomerSendRefused extends Error {
+  constructor(
+    message: string,
+    readonly retry: boolean,
+  ) {
+    super(message);
+  }
+}
+
+/** Sends one WhatsApp text. Throws CustomerSendRefused when the provider definitely refused it. */
+export type CustomerMessageSender = (message: {
+  from: string;
+  to: string;
+  body: string;
+}) => Promise<void>;
+
+/** Hands one message or close job to the agent runtime, answered at once. */
+export type CustomerLineDriver = {
+  deliverCustomer(job: { conversationId: string; admission: string }): Promise<void>;
+};
+
+/** The text runtime's model for previews and messages. */
+export const CUSTOMER_TEXT_MODEL = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
 
 export type AgentRow = {
   id: string;
@@ -53,17 +80,29 @@ export type CustomerAgentOptions = {
   catalog: RuntimeCatalog;
   accounts: boolean;
   twilio?: { accountSid: string; authToken: string };
+  /** Cloudflare Turnstile for public web links; without it, no web links. */
+  turnstile?: {
+    siteKey: string;
+    secret: string;
+    /** Tests replace Cloudflare's check. */
+    verify?: (token: string, remoteIp: string | undefined) => Promise<boolean>;
+  };
   voice?: { secret: string; origin: string; model: CustomerModel; voices?: readonly string[] };
   text?: { secret: string; origin?: string; model: CustomerModel };
   limits?: {
     callMinutes?: number;
     deploymentCallMinutes?: number;
+    deploymentReplies?: number;
     simultaneousCalls?: number;
     replies?: number;
     writes?: number;
     creates?: number;
   };
   speechAvailable?: boolean;
+  /** Hands WhatsApp message and close jobs to the agent runtime. */
+  lineDriver?: CustomerLineDriver | undefined;
+  /** Sends WhatsApp replies; defaults to Twilio with the operator's account. */
+  lineSender?: CustomerMessageSender | undefined;
 };
 
 export function requireCustomerWrite(caller: Caller) {
@@ -194,15 +233,20 @@ export class CustomerAgents {
       >`select id,definition,proposed_by,base_version_id,published_version_id
         from customer_agent_proposals where agent_id = ${id} and published_version_id is null
         order by created_at desc,id desc`;
-      return {
-        agent,
-        phoneNumbers: (
-          await tx<{ number: string }[]>`select n.number
+      const numbers = await tx<{ number: string; whatsapp: boolean }[]>`select n.number, n.whatsapp
           from customer_agent_lines l join customer_numbers n
           on n.workspace_id = l.workspace_id and n.id = l.number_id
           where l.agent_id = ${id} and l.detached_at is null and n.unassigned_at is null
-          order by n.number`
-        ).map(({ number }) => number),
+          order by n.number`;
+      return {
+        agent,
+        phoneNumbers: numbers.map(({ number }) => number),
+        whatsappNumbers: numbers.filter(({ whatsapp }) => whatsapp).map(({ number }) => number),
+        webLinks: await tx<{ id: string; slug: string; created_at: Date }[]>`
+          select id, slug, created_at from customer_agent_lines
+          where agent_id = ${id} and slug is not null and detached_at is null
+          order by created_at, id`,
+        webLinksAvailable: !!this.options.turnstile && !!this.options.voice,
         versions,
         proposals: await Promise.all(
           proposals.map(async (proposal) => ({
@@ -270,6 +314,100 @@ export class CustomerAgents {
         name = ${proposal.definition.name}, pause_reason = null, updated_at = now() where id = ${id}`;
       await tx`update customer_agent_proposals set published_version_id = ${version.id} where id = ${proposalId}`;
       return { versionId: version.id };
+    });
+  }
+
+  /** A public web link for a published agent (spec §9). */
+  addWebLink(caller: Caller, id: string) {
+    if (!this.options.turnstile || !this.options.voice)
+      throw new AppError(
+        503,
+        'customer_links_unavailable',
+        'Web links need a voice runtime and Turnstile keys',
+      );
+    return this.decision(caller, async (tx) => {
+      const agent = await loadAgent(tx, id, true);
+      if (!agent.active_version_id)
+        throw new AppError(409, 'customer_agent_unpublished', 'Publish the agent first');
+      const [line] = await tx<{ id: string; slug: string; created_at: Date }[]>`
+        insert into customer_agent_lines (workspace_id, agent_id, slug, created_by)
+        values (${caller.workspaceId}, ${id}, ${linkSlug()}, ${tx.json(caller.actor)})
+        returning id, slug, created_at`;
+      if (!line) throw new Error('Web link insertion returned no row');
+      return line;
+    });
+  }
+
+  /** Detaching ends later starts; a call already started finishes. */
+  removeWebLink(caller: Caller, id: string, lineId: string) {
+    return this.decision(caller, async (tx) => {
+      const [line] = await tx<{ id: string }[]>`update customer_agent_lines set detached_at = now(),
+          detached_by = ${tx.json(caller.actor)}
+        where id = ${lineId} and agent_id = ${id} and slug is not null and detached_at is null
+        returning id`;
+      if (!line) throw notFound('web link');
+      return { removed: true };
+    });
+  }
+
+  /** Customer conversations, newest first; previews are excluded (spec §11). */
+  conversations(
+    caller: Caller,
+    input: {
+      agentId?: string | undefined;
+      cursor?: string | undefined;
+      limit?: number | undefined;
+    },
+  ) {
+    const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const rows = await tx<
+        {
+          id: string;
+          agent_id: string | null;
+          agent_name: string | null;
+          channel: 'voice' | 'text';
+          line: 'number' | 'web' | null;
+          caller_number: string | null;
+          status: string;
+          outcome: string | null;
+          created_at: Date;
+          started_at: Date | null;
+          ended_at: Date | null;
+          event_id: string | null;
+          stamp: string;
+        }[]
+      >`select c.created_at::text as stamp, c.id, c.agent_id, a.name as agent_name, c.channel,
+          case when l.number_id is not null then 'number' when l.slug is not null then 'web' end as line,
+          c.caller_number, c.status, c.outcome, c.created_at, c.started_at, c.ended_at, c.event_id
+        from customer_conversations c
+        left join customer_agents a on a.workspace_id = c.workspace_id and a.id = c.agent_id
+        left join customer_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
+        where c.preview_by is null
+          ${input.agentId ? tx`and c.agent_id = ${input.agentId}` : tx``}
+          and ${after(tx, tx`c.created_at`, tx`c.id`, input.cursor, true)}
+        order by c.created_at desc, c.id desc limit ${limit + 1}`;
+      const { items, nextCursor } = page(rows, limit);
+      const counts = items.length
+        ? await tx<{ conversation_id: string; status: string; count: number }[]>`
+          select conversation_id, status, count(*)::int as count from customer_messages
+          where conversation_id = any(${items.map(({ id }) => id)}::uuid[])
+          group by conversation_id, status`
+        : [];
+      return {
+        conversations: items.map(({ stamp: _, ...row }) => {
+          const messages = Object.fromEntries(
+            counts
+              .filter(({ conversation_id }) => conversation_id === row.id)
+              .map(({ status, count }) => [status, count]),
+          );
+          return {
+            ...row,
+            ...(row.channel === 'text' && { messages }),
+          };
+        }),
+        nextCursor,
+      };
     });
   }
 
@@ -359,4 +497,11 @@ export class CustomerAgents {
       return 'tool_changed';
     return checked.problems.length ? 'schema_changed' : null;
   }
+}
+
+/** 22 base62 characters: about 131 bits, unguessable. */
+function linkSlug() {
+  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  const bytes = randomBytes(22);
+  return Array.from(bytes, (byte) => alphabet[byte % 62]).join('');
 }

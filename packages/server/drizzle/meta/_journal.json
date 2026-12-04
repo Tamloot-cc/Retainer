@@ -1482,15 +1482,29 @@
     {
       "idx": 211,
       "version": "7",
-      "when": 1796413796856,
-      "tag": "0211_platform_admin",
+      "when": 1796415865655,
+      "tag": "0211_customer_whatsapp_lines",
       "breakpoints": true
     },
     {
       "idx": 212,
       "version": "7",
-      "when": 1796413798877,
-      "tag": "0212_platform_admin_access",
+      "when": 1796415867423,
+      "tag": "0212_customer_line_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1796425676188,
+      "tag": "0213_platform_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1796425678150,
+      "tag": "0214_platform_admin_access",
       "breakpoints": true
     }
   ]

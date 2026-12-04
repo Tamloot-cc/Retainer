@@ -1,10 +1,13 @@
 import {
+  anthropicCustomerModel,
   createAgentApp,
   loadAgentRuntimeConfig,
   quietMastra,
   RuntimeApi,
+  runCustomerLine,
   runTask,
 } from '@retainer/agent/runtime';
+import { CustomerRuntimeApi } from '@retainer/shared';
 import { streamHandle } from 'hono/aws-lambda';
 import { HOSTED_WRITER_BUILD } from '../db/writer-build.js';
 
@@ -73,6 +76,23 @@ function taskEvent(event: unknown): { sessionId: string; job: string } | undefin
   return { sessionId, job };
 }
 
+/** A WhatsApp message or close job, sent by the API's or the worker's asynchronous invoke. */
+function customerEvent(event: unknown): { conversationId: string; admission: string } | undefined {
+  if (!event || typeof event !== 'object') return undefined;
+  const { kind, conversationId, admission } = event as Record<string, unknown>;
+  if (
+    kind !== 'customer-line' ||
+    typeof conversationId !== 'string' ||
+    typeof admission !== 'string'
+  )
+    return undefined;
+  return { conversationId, admission };
+}
+
+/** Built on the first customer job and kept for the function's lifetime. */
+let customerApi: CustomerRuntimeApi | undefined;
+let customerModel: ReturnType<typeof anthropicCustomerModel> | undefined;
+
 /** Built at initialization, so a function missing its configuration fails to start. */
 const config = inLambda ? (quietMastra(), loadAgentRuntimeConfig()) : undefined;
 const app = config ? createApp() : undefined;
@@ -86,6 +106,22 @@ const stream = app ? undecorated(app) : undefined;
 export const handler =
   inLambda && config && stream
     ? awslambda.streamifyResponse(async (event, responseStream, context) => {
+        const line = customerEvent(event);
+        if (line) {
+          customerApi ??= new CustomerRuntimeApi(config.apiOrigin, config.runtimeSecret);
+          customerModel ??= anthropicCustomerModel();
+          try {
+            await runCustomerLine({
+              api: customerApi,
+              id: line.conversationId,
+              admission: line.admission,
+              model: customerModel,
+            });
+          } finally {
+            responseStream.end();
+          }
+          return;
+        }
         const task = taskEvent(event);
         if (!task) return stream(event, responseStream, context);
         try {

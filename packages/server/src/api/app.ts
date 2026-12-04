@@ -13,7 +13,13 @@ import { FeatureBuilds } from '../builds/service.js';
 import { type Config, publicOriginSchema } from '../config.js';
 import { CustomerActions } from '../customer-agents/actions.js';
 import { CustomerConversations } from '../customer-agents/conversation.js';
-import { type CustomerAgentOptions, CustomerAgents } from '../customer-agents/service.js';
+import { CustomerLines } from '../customer-agents/lines.js';
+import { CustomerLinks } from '../customer-agents/links.js';
+import {
+  CUSTOMER_TEXT_MODEL,
+  type CustomerAgentOptions,
+  CustomerAgents,
+} from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -49,6 +55,7 @@ import { calendarProviderRoutes, calendarReadRoutes } from './routes/calendars.j
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
 import { customerAgentRoutes, customerRuntimeRoutes } from './routes/customer-agents.js';
+import { customerLinkRoutes } from './routes/customer-links.js';
 import { customerPhoneWebhook } from './routes/customer-phone.js';
 import { dashboardRoutes } from './routes/dashboards.js';
 import { extensionDataRoutes } from './routes/extension-data.js';
@@ -295,18 +302,31 @@ export function createApp(deps: AppDeps) {
         text: {
           secret: deps.agent.runtimeSecret,
           origin: customerOrigin,
-          model: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+          model: CUSTOMER_TEXT_MODEL,
         },
       }),
   });
   const customerConversations = new CustomerConversations(customerAgents);
-  if (publicOrigin && !deps.restricted)
-    customerPhoneWebhook(app, customerConversations, publicOrigin);
+  const customerLines = new CustomerLines(
+    deps.sql,
+    customerAgents.options,
+    { send: customerAgents.options.lineSender, driver: customerAgents.options.lineDriver },
+    customerConversations,
+  );
+  if (publicOrigin && !deps.restricted) {
+    customerPhoneWebhook(app, customerConversations, customerLines, publicOrigin);
+    customerLinkRoutes(
+      app,
+      new CustomerLinks(customerConversations, new URL(publicOrigin).origin),
+      deps.clientIp,
+    );
+  }
   customerRuntimeRoutes(
     app,
     customerConversations,
     new CustomerActions(customerConversations, deps.routines?.wake),
     new Recordings(deps.sql, deps.fileStorage, recordings),
+    customerLines,
   );
   if (!deps.agent?.origin) agentStreamForward(app, agent ? deps.agent?.upstream : undefined);
 

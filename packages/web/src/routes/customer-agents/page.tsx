@@ -1,4 +1,4 @@
-import type { CustomerAgentItem } from '@retainer/sdk';
+import type { CustomerAgentItem, CustomerConversationItem, CustomerWebLink } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { AudioLines, MessageSquarePlus } from 'lucide-react';
@@ -6,7 +6,9 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
   Button,
+  CopyButton,
   Empty,
+  EntryTime,
   ItemCard,
   ItemCards,
   Loading,
@@ -131,7 +133,7 @@ export function CustomerAgentPage() {
         <Loading>Loading customer agent…</Loading>
       </Page>
     );
-  const { agent, proposals, versions, phoneNumbers } = query.data;
+  const { agent, proposals, versions, phoneNumbers, whatsappNumbers, webLinks } = query.data;
   const active = versions.find((version) => version.id === agent.active_version_id);
   const admin = canMutate(session, 'admin');
   return (
@@ -185,10 +187,11 @@ export function CustomerAgentPage() {
             {phoneNumbers.length ? (
               <ul className="space-y-1">
                 {phoneNumbers.map((number) => (
-                  <li key={number}>
+                  <li key={number} className="flex flex-wrap items-center gap-2">
                     <a className="text-sm underline" href={`tel:${number}`}>
                       {number}
                     </a>
+                    {whatsappNumbers.includes(number) && <Badge>WhatsApp</Badge>}
                   </li>
                 ))}
               </ul>
@@ -199,6 +202,16 @@ export function CustomerAgentPage() {
             )}
           </section>
         )}
+        {active && (
+          <WebLinks
+            id={id}
+            links={webLinks}
+            admin={admin}
+            available={query.data.webLinksAvailable}
+            onChange={refresh}
+          />
+        )}
+        <Conversations id={id} />
         {proposals.map((proposal) => (
           <section key={proposal.id} className="space-y-3 rounded-lg border border-border p-4">
             <h2 className="font-semibold">Proposal · {proposal.definition.name}</h2>
@@ -221,5 +234,125 @@ export function CustomerAgentPage() {
         ))}
       </Stack>
     </Page>
+  );
+}
+
+const callUrl = (slug: string) => `${window.location.origin}/app/call/${slug}`;
+
+function WebLinks({
+  id,
+  links,
+  admin,
+  available,
+  onChange,
+}: {
+  id: string;
+  links: CustomerWebLink[];
+  admin: boolean;
+  available: boolean;
+  onChange: () => void;
+}) {
+  const add = useMutation({ mutationFn: () => api.addCustomerWebLink(id), onSuccess: onChange });
+  const remove = useMutation({
+    mutationFn: (lineId: string) => api.removeCustomerWebLink(id, lineId),
+    onSuccess: onChange,
+  });
+  return (
+    <section className="space-y-2 rounded-lg border border-border p-4">
+      <h2 className="font-semibold">Web links</h2>
+      <p className="text-sm text-muted-foreground">
+        Anyone with a link can open a page and talk to this agent in their browser.
+      </p>
+      {links.length > 0 && (
+        <ul className="space-y-2">
+          {links.map((link) => (
+            <li key={link.id} className="flex flex-wrap items-center gap-2 text-sm">
+              <a className="underline [overflow-wrap:anywhere]" href={callUrl(link.slug)}>
+                {callUrl(link.slug)}
+              </a>
+              <CopyButton value={callUrl(link.slug)} label="Copy link" />
+              {admin && (
+                <Button
+                  size="small"
+                  variant="outline"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(link.id)}
+                >
+                  Remove
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!available ? (
+        <Muted small>Web links need a voice runtime and Cloudflare Turnstile keys.</Muted>
+      ) : (
+        admin && (
+          <Button
+            size="small"
+            variant="outline"
+            disabled={add.isPending}
+            onClick={() => add.mutate()}
+          >
+            Add web link
+          </Button>
+        )
+      )}
+      {(add.error || remove.error) && <Notice error>{(add.error ?? remove.error)?.message}</Notice>}
+    </section>
+  );
+}
+
+const lineLabel = { number: 'Phone or WhatsApp', web: 'Web link' } as const;
+
+function Conversations({ id }: { id: string }) {
+  const { session } = useWorkspace();
+  const query = useQuery({
+    queryKey: [...key(session.workspace.id), id, 'conversations'],
+    queryFn: ({ signal }) => api.customerConversations({ agentId: id, limit: 20 }, signal),
+  });
+  return (
+    <section className="space-y-2 rounded-lg border border-border p-4">
+      <h2 className="font-semibold">Conversations</h2>
+      {query.error ? (
+        <Notice error>{query.error.message}</Notice>
+      ) : !query.data ? (
+        <Loading>Loading conversations…</Loading>
+      ) : query.data.conversations.length ? (
+        <ul className="divide-y divide-border text-sm">
+          {query.data.conversations.map((conversation) => (
+            <ConversationRow key={conversation.id} conversation={conversation} />
+          ))}
+        </ul>
+      ) : (
+        <Muted small>No calls or messages yet.</Muted>
+      )}
+    </section>
+  );
+}
+
+function ConversationRow({ conversation }: { conversation: CustomerConversationItem }) {
+  const uncertain = conversation.messages?.uncertain ?? 0;
+  const failed = conversation.messages?.failed ?? 0;
+  const sent = conversation.messages?.sent ?? 0;
+  return (
+    <li className="flex flex-wrap items-center gap-2 py-2">
+      <EntryTime at={conversation.started_at ?? conversation.created_at} />
+      <span>{conversation.channel === 'voice' ? 'Call' : 'Messages'}</span>
+      {conversation.line && <Muted small>{lineLabel[conversation.line]}</Muted>}
+      <span>{conversation.caller_number ?? 'Unknown caller'}</span>
+      {conversation.outcome && <Badge>{conversation.outcome}</Badge>}
+      {conversation.channel === 'text' && <Muted small>{sent} sent</Muted>}
+      {uncertain > 0 && (
+        <Badge tone="pending">{uncertain} uncertain: an action or reply may have happened</Badge>
+      )}
+      {failed > 0 && <Badge tone="error">{failed} unanswered</Badge>}
+      {conversation.event_id && (
+        <Link className="underline" to="/e/$id" params={{ id: conversation.event_id }}>
+          Open conversation
+        </Link>
+      )}
+    </li>
   );
 }

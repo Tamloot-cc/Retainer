@@ -1,7 +1,7 @@
 # Customer agents: spec
 
-Status: **browser previews and inbound phone lines**. WhatsApp and public
-web links are pending. This replaces the voice agents spec from 2026-12-03.
+Status: **browser previews, inbound phone lines, WhatsApp messages and
+calls, public web links and the Conversations list**. This replaces the voice agents spec from 2026-12-03.
 The agent is one definition designed to serve several channels.
 
 It builds on spikes in Tamloot's private repository, `gpt-live-phone`
@@ -1008,12 +1008,11 @@ with a slow lookup before the greeting.
 
 1. **Is one voice model enough,** or does a version choose among those the
    operator has keys for?
-2. **When does a text conversation end?** An hour of quiet is proposed. A
-   shorter time logs the event sooner. A longer one keeps more of an
-   exchange in one event.
-3. **Whose WhatsApp Business Account holds a sender:** the operator's or
-   each workspace's? It decides who does Meta's business verification, and
-   so whether WhatsApp calls are available from the start (§9).
+2. ~~When does a text conversation end?~~ Settled: after an hour without
+   a message (As built).
+3. ~~Whose WhatsApp Business Account holds a sender?~~ Settled: the
+   operator's. Registering the sender, and Meta's business verification for
+   WhatsApp calls, are the operator's manual steps (§9).
 
 The implementation and hosted launch review should also cover:
 
@@ -1137,3 +1136,54 @@ The implementation and hosted launch review should also cover:
   and the incoming call webhook uses `RETAINER_PUBLIC_ORIGIN`. Workspace
   assignment and each number's Twilio Console configuration are operator
   steps. See [Self-hosting](../self-hosting.md#customer-agent-phone-lines).
+
+- WhatsApp messages arrive at `POST /customer-agents/hooks/twilio/message`
+  only for a number the operator marked with
+  `retainer-ops number whatsapp <+E.164> --on`. The webhook checks the
+  signature, files the message once per `MessageSid` and answers Twilio
+  with an empty response. A redelivered `MessageSid` stays with the
+  workspace that filed it, even after the number moves; routing holds the
+  phone ingress lock, as operator number changes do. One conversation per sender and line is live at a
+  time (a partial unique index); a per-line, per-sender advisory lock files
+  concurrent arrivals in order. Between messages a live conversation is
+  `waiting`. Each answer and each close is one `ringing` → `open` job of the
+  agent runtime, delivered by the task driver (`POST /customers/:id/line`
+  self-hosted, a `customer-line` event on the hosted function). The claim
+  returns the job: the message to answer, or `close`. Answers go to
+  `…/messages/:messageId/reply`; the API stores and sends them, then hands
+  out the sender's next message. Only the sender's oldest unfinished
+  message may move, so a recovered message is never overtaken. A reply
+  job's model sees only the exchanges before its message. The webhook and the reply route move work
+  on at once; maintenance recovers lost jobs, unclear sends and quiet
+  conversations. It runs in a process that has the agent runtime and the
+  Twilio settings: the worker when it has them, otherwise (a split Compose
+  deployment) the API process every 30 seconds.
+- A job never claimed, or whose runtime died, goes back to `waiting`. Its
+  message is queued again unless the runtime claimed it and an action that
+  writes, sends or creates started after the claim, which makes it
+  `uncertain`. A message is answered at most three times. A send
+  refused for Twilio's rate is retried from the stored reply. Any other
+  refusal fails it; an unclear outcome, or a send whose lease ran out, is
+  `uncertain` and is not sent again. A reply is sent only while the number
+  is still assigned to the line and takes WhatsApp; otherwise it fails.
+  Daily reply limits count messages handed out that UTC day.
+- After an hour with no message the close job writes a two-sentence
+  summary and the API logs the event with the stored messages as its
+  transcript. The outcome is `answered` when a reply reached the customer
+  (or may have), otherwise `failed`. A failed summary is retried. Without a runtime, or after an hour of failed closes, the
+  event is logged without a summary. A message that arrives during the
+  close moves to the sender's next conversation. A conversation keeps its
+  pinned version after a republish and through an admin's pause;
+  unpublishing or a pause for an invalid setup stops its replies. Web link and WhatsApp sender changes record their actor.
+- A paused agent, an unavailable runtime or the daily reply limit logs one
+  missed conversation per sender and hour, and the messages get no reply.
+  Over 30 messages an hour from one sender are dropped unstored, whether
+  or not the agent could answer. WhatsApp replies across every workspace
+  stop at `RETAINER_CUSTOMER_DEPLOYMENT_REPLIES` a UTC day (default 5000).
+- WhatsApp calls reach the same call webhook with `whatsapp:` addresses and
+  are admitted only on a WhatsApp sender. They are voice conversations.
+- Hosted: the API and the consolidation function need
+  `RETAINER_AGENT_FUNCTION`, the runtime credential, the Twilio settings and
+  permission to invoke the agent function asynchronously. That wiring
+  belongs in `retainer-cloud`.
+

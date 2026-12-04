@@ -2,6 +2,7 @@ import {
   customerActionRequest,
   customerChannel,
   customerFinish,
+  customerLineReply,
   recordingPartSchema,
   sealRecordingSchema,
 } from '@retainer/shared';
@@ -16,6 +17,8 @@ import {
   conversationVersion,
   customerActor,
 } from '../../customer-agents/conversation.js';
+import type { CustomerLines } from '../../customer-agents/lines.js';
+import { isUuid } from '../../db/ids.js';
 import { AppError, notFound } from '../../errors.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
@@ -34,7 +37,19 @@ export function customerRuntimeRoutes(
   conversations: CustomerConversations,
   actions: CustomerActions,
   recordings: Recordings,
+  lines: CustomerLines,
 ) {
+  app.post(`${runtime}/messages/:messageId/reply`, async (c) => {
+    const token = auth(c.req.header('authorization'));
+    const reply = await readBody(c, customerLineReply, bodyLimit);
+    const id = idParam(c);
+    const messageId = c.req.param('messageId');
+    if (!isUuid(messageId)) throw customerUnauthorized();
+    const stored = await lines.storeReply(id, token, messageId, reply);
+    // Sending and the sender's next message continue after the answer is stored.
+    await lines.pump(stored.workspace, id);
+    return c.json({ status: stored.status });
+  });
   app.post(`${runtime}/claim`, async (c) => {
     const credential = auth(c.req.header('authorization'));
     const { admission } = await readBody(
@@ -136,6 +151,25 @@ export function customerAgentRoutes(
   app.post('/customer-agents/:id/publish', requireScope('admin'), async (c) => {
     const { proposalId } = await readBody(c, z.strictObject({ proposalId: z.uuid() }), 1024);
     return c.json(await agents.publish(c.get('caller'), idParam(c), proposalId));
+  });
+  app.post('/customer-agents/:id/lines', requireScope('admin'), async (c) =>
+    c.json(await agents.addWebLink(c.get('caller'), idParam(c)), 201),
+  );
+  app.delete('/customer-agents/:id/lines/:lineId', requireScope('admin'), async (c) => {
+    const lineId = c.req.param('lineId');
+    if (!isUuid(lineId)) throw notFound('web link');
+    return c.json(await agents.removeWebLink(c.get('caller'), idParam(c), lineId));
+  });
+  app.get('/customer-conversations', requireScope('read'), async (c) => {
+    const query = z
+      .object({
+        agentId: z.uuid().optional(),
+        cursor: z.string().max(200).optional(),
+        limit: z.coerce.number().int().min(1).max(100).optional(),
+      })
+      .safeParse(c.req.query());
+    if (!query.success) throw new AppError(400, 'invalid_request', 'Invalid conversation query');
+    return c.json(await agents.conversations(c.get('caller'), query.data));
   });
   app.post('/customer-agents/:id/pause', requireScope('admin'), async (c) => {
     const { paused } = await readBody(c, z.strictObject({ paused: z.boolean() }), 1024);

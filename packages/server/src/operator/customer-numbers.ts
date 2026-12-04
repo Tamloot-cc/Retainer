@@ -14,8 +14,16 @@ function phoneNumber(value: string) {
 }
 
 export function listCustomerNumbers(sql: Sql) {
-  return sql<{ number: string; workspace_id: string; workspace: string; agent_id: string }[]>`
-    select n.number, n.workspace_id, w.name as workspace, l.agent_id
+  return sql<
+    {
+      number: string;
+      workspace_id: string;
+      workspace: string;
+      agent_id: string;
+      whatsapp: boolean;
+    }[]
+  >`
+    select n.number, n.workspace_id, w.name as workspace, l.agent_id, n.whatsapp
     from customer_numbers n
     join workspaces w on w.id = n.workspace_id
     join customer_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
@@ -111,5 +119,21 @@ export async function unassignCustomerNumber(sql: Sql, raw: string) {
       await tx`update customer_agent_lines set detached_at = now()
       where workspace_id = ${removed.workspace_id} and number_id = ${removed.id} and detached_at is null`;
     return { number, unassigned: !!removed };
+  });
+}
+
+/** The operator registered the number as a WhatsApp sender in Twilio, and Meta approved it. */
+export async function setCustomerNumberWhatsApp(sql: Sql, raw: string, whatsapp: boolean) {
+  const number = phoneNumber(raw);
+  return sql.begin(async (transaction) => {
+    const tx = transaction as unknown as Tx;
+    await lockPhoneIngress(tx);
+    const [row] = await tx<
+      { whatsapp: boolean }[]
+    >`update customer_numbers set whatsapp = ${whatsapp},
+      whatsapp_changed_by = ${tx.json(operator)}
+      where number = ${number} and provider = 'twilio' and unassigned_at is null returning whatsapp`;
+    if (!row) throw notFound('assigned customer number');
+    return { number, whatsapp: row.whatsapp };
   });
 }

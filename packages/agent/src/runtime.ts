@@ -1,6 +1,7 @@
 export { RuntimeApi } from './api-client.js';
 export { type AgentAppOptions, createAgentApp, parseStreamBody } from './app.js';
 export { type AgentRuntimeConfig, loadAgentRuntimeConfig, quietMastra } from './config.js';
+export { anthropicCustomerModel, runCustomerLine } from './customer.js';
 export { MAX_MESSAGE_CHARS } from './limits.js';
 export { ContentFreeLogger, logEvent, setLogSink } from './logger.js';
 export { serveAgentRuntime } from './node.js';

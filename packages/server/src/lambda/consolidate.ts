@@ -1,6 +1,7 @@
 import { type Config, loadConfig } from '../config.js';
 import { createRuntimeSql, type Sql } from '../db/client.js';
 import { setLogLevel } from '../log.js';
+import { customerWorkerLines } from '../worker/customer-agents.js';
 import { type ConsolidatePass, consolidateDue } from '../worker/index.js';
 import { withPassLock } from './deploy-lock.js';
 import { withWriterInvocation } from './writer-admission.js';
@@ -20,11 +21,13 @@ export function createConsolidateHandler(
   sql: Sql = createRuntimeSql(config, { max: 1, keepConnections: true }),
 ) {
   setLogLevel(config.LOG_LEVEL);
+  const lines = customerWorkerLines(config, sql);
   return async (): Promise<ConsolidatePass> => {
     const pass = await withPassLock(sql, () =>
       consolidateDue({
         sql,
         intervalMinutes: config.RETAINER_CONSOLIDATE_INTERVAL_MINUTES,
+        lines,
       }),
     );
     // A failed workspace fails the run, so the function's error metric (and

@@ -115,6 +115,20 @@ export const customerFinish = z.strictObject({
     .optional(),
 });
 
+export const customerLineReply = z.strictObject({
+  status: z.enum(['reply_ready', 'failed', 'uncertain', 'expired']),
+  text: z.string().max(8000).optional(),
+  usage: customerFinish.shape.usage,
+});
+/** What a claimed message-line job asks of the text runtime (spec §5.4). */
+export type CustomerLineJob =
+  | {
+      task: 'reply';
+      message: { id: string; text: string; attached: boolean; receivedAt: string };
+    }
+  | { task: 'close' };
+
+export type CustomerLineReply = z.infer<typeof customerLineReply>;
 export type CustomerTranscript = z.infer<typeof customerTranscript>;
 export type CustomerFinish = z.infer<typeof customerFinish>;
 export type CustomerModel = { provider: string; model: string; voice?: string };

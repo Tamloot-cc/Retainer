@@ -1,6 +1,6 @@
 {
-  "id": "e3eb53c5-9dc4-4eba-9b65-f98023551992",
-  "prevId": "488e953a-983f-49bc-881b-da38670f1ca6",
+  "id": "be195a6e-5dda-402d-8491-adbccf9526c6",
+  "prevId": "36cb5cb0-4038-4e80-aba9-dfbf82664ec8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -291,13 +291,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "access_kind": {
-          "name": "access_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'ordinary'"
-        },
         "owner": {
           "name": "owner",
           "type": "text",
@@ -452,10 +445,6 @@
         "agent_sessions_kind": {
           "name": "agent_sessions_kind",
           "value": "\"agent_sessions\".\"kind\" in ('chat', 'task')"
-        },
-        "agent_sessions_access_kind": {
-          "name": "agent_sessions_access_kind",
-          "value": "\"agent_sessions\".\"access_kind\" = 'ordinary' or (\"agent_sessions\".\"access_kind\" = 'staff' and \"agent_sessions\".\"kind\" = 'chat' and \"agent_sessions\".\"client\" is not distinct from 'web' and \"agent_sessions\".\"person_id\" is null)"
         },
         "agent_sessions_status": {
           "name": "agent_sessions_status",
@@ -4842,6 +4831,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_by": {
+          "name": "created_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "detached_by": {
+          "name": "detached_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "detached_at": {
           "name": "detached_at",
           "type": "timestamp with time zone",
@@ -5039,13 +5040,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
-        },
-        "proposed_by_staff": {
-          "name": "proposed_by_staff",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "published_version_id": {
           "name": "published_version_id",
@@ -5441,12 +5435,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "tester_staff": {
-          "name": "tester_staff",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "channel": {
           "name": "channel",
           "type": "text",
@@ -5637,6 +5625,143 @@
           "method": "btree",
           "concurrently": false
         },
+        "customer_conversations_line_sender_uq": {
+          "name": "customer_conversations_line_sender_uq",
+          "columns": [
+            {
+              "expression": "line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "caller_number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"customer_conversations\".\"channel\" = 'text' and \"customer_conversations\".\"line_id\" is not null and \"customer_conversations\".\"status\" in ('waiting','ringing','open')",
+          "concurrently": false
+        },
+        "customer_conversations_live_lines_idx": {
+          "name": "customer_conversations_live_lines_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"customer_conversations\".\"line_id\" is not null and \"customer_conversations\".\"status\" in ('waiting','ringing','open')",
+          "concurrently": false
+        },
+        "customer_conversations_sender_idx": {
+          "name": "customer_conversations_sender_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "caller_number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "customer_conversations_created_idx": {
+          "name": "customer_conversations_created_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "customer_conversations_agent_created_idx": {
+          "name": "customer_conversations_agent_created_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
         "customer_conversations_usage_idx": {
           "name": "customer_conversations_usage_idx",
           "columns": [
@@ -5780,7 +5905,7 @@
       "checkConstraints": {
         "customer_conversations_status": {
           "name": "customer_conversations_status",
-          "value": "\"customer_conversations\".\"status\" in ('ringing','open','ended','logged','log_failed','missed')"
+          "value": "\"customer_conversations\".\"status\" in ('waiting','ringing','open','ended','logged','log_failed','missed')"
         },
         "customer_conversations_channel": {
           "name": "customer_conversations_channel",
@@ -5881,6 +6006,18 @@
           "notNull": true,
           "default": 0
         },
+        "dispatched_at": {
+          "name": "dispatched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "response_attempts": {
           "name": "response_attempts",
           "type": "integer",
@@ -5897,6 +6034,44 @@
         }
       },
       "indexes": {
+        "customer_messages_dispatched_idx": {
+          "name": "customer_messages_dispatched_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "dispatched_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"customer_messages\".\"dispatched_at\" is not null",
+          "concurrently": false
+        },
+        "customer_messages_due_idx": {
+          "name": "customer_messages_due_idx",
+          "columns": [
+            {
+              "expression": "due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"customer_messages\".\"status\" in ('queued','processing','reply_ready','sending')",
+          "concurrently": false
+        },
         "customer_messages_conversation_idx": {
           "name": "customer_messages_conversation_idx",
           "columns": [
@@ -6033,6 +6208,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "whatsapp_changed_by": {
+          "name": "whatsapp_changed_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "assigned_by": {
           "name": "assigned_by",
@@ -15276,209 +15457,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.platform_admin_audit": {
-      "name": "platform_admin_audit",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "action": {
-          "name": "action",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "grant_id": {
-          "name": "grant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "operator": {
-          "name": "operator",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        }
-      },
-      "indexes": {
-        "platform_admin_audit_grant_idx": {
-          "name": "platform_admin_audit_grant_idx",
-          "columns": [
-            {
-              "expression": "grant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        },
-        "platform_admin_audit_entry_idx": {
-          "name": "platform_admin_audit_entry_idx",
-          "columns": [
-            {
-              "expression": "grant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "where": "\"platform_admin_audit\".\"action\" = 'enter'",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "platform_admin_audit_action": {
-          "name": "platform_admin_audit_action",
-          "value": "(\"platform_admin_audit\".\"action\" in ('grant', 'revoke') and \"platform_admin_audit\".\"operator\" is not null and \"platform_admin_audit\".\"workspace_id\" is null and \"platform_admin_audit\".\"session_id\" is null) or (\"platform_admin_audit\".\"action\" = 'enter' and \"platform_admin_audit\".\"operator\" is null and \"platform_admin_audit\".\"workspace_id\" is not null and \"platform_admin_audit\".\"session_id\" is not null)"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "public.platform_admin_grants": {
-      "name": "platform_admin_grants",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "platform_admin_active_grant": {
-          "name": "platform_admin_active_grant",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "with": {},
-          "method": "btree",
-          "where": "\"platform_admin_grants\".\"revoked_at\" is null",
-          "concurrently": false
-        },
-        "platform_admin_grants_user_idx": {
-          "name": "platform_admin_grants_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "platform_admin_grants_user_id_users_id_fk": {
-          "name": "platform_admin_grants_user_id_users_id_fk",
-          "tableFrom": "platform_admin_grants",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
     "public.record_changes": {
       "name": "record_changes",
       "schema": "",
@@ -18586,12 +18564,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "authoring_scope": {
-          "name": "authoring_scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "manifest": {
           "name": "manifest",

@@ -125,6 +125,8 @@ async function setup() {
   expect(approved.status).toBe(200);
   const delivered: { sessionId: string; jobToken: string }[] = [];
   const dispatcher = new AgentTaskDispatcher(app.sql, discovery, {
+    deliverCustomer: async () => {},
+
     deliver: async (task) => {
       delivered.push(task);
     },
@@ -752,6 +754,8 @@ describe('agent tasks from an extension', () => {
       app.sql,
       db.connect({ role: 'retainer_executor', max: 1 }),
       {
+        deliverCustomer: async () => {},
+
         deliver: async (task) => {
           delivered.push(task);
         },

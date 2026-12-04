@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
+import { agentTaskDriver } from './agent-sessions/dispatch.js';
 import { whatsAppChannelConfig, whatsAppWorker } from './agent-sessions/whatsapp-configuration.js';
 import { createApp, recordingOptions } from './api/app.js';
 import {
@@ -7,6 +8,7 @@ import {
   accountsOrigin,
   agentApiConfig,
   customerApiConfig,
+  forwardedClient,
   loadConfig,
   ownerDatabaseUrl,
   rateLimitPerMinute,
@@ -24,6 +26,7 @@ import { extensionServices } from './extension-control/configuration.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
+import { customerWorkerLines, sweepCustomerAgents } from './worker/customer-agents.js';
 import { startWorker } from './worker/index.js';
 import { startPurger } from './worker/purge.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
@@ -131,7 +134,9 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             : config.RETAINER_PUBLIC_ORIGIN,
           accountsSecret: config.RETAINER_AUTH_SECRET,
           rateLimit: { limit: rateLimitPerMinute(config) },
-          clientIp: (c) => getConnInfo(c).remote.address,
+          clientIp: (c) =>
+            forwardedClient(c.req.header('x-forwarded-for'), config.RETAINER_TRUSTED_PROXY_HOPS) ??
+            getConnInfo(c).remote.address,
           // Self-hosted serves the model proxy in this process (model calls spec 3.6).
           model: {
             apiKey: config.RETAINER_MODEL_API_KEY,
@@ -150,7 +155,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
             : {}),
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           agent: agentApiConfig(config),
-          customerAgents: customerApiConfig(config),
+          customerAgents: { ...customerApiConfig(config), lineDriver: agentTaskDriver(config) },
           agentWhatsApp,
           routines: {
             available: extensions.routinesAvailable,
@@ -185,14 +190,39 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
   );
 }
 
+// A split API process holds the agent runtime and Twilio settings the
+// workers lack, so it moves WhatsApp conversations along itself.
+if (config.RETAINER_ROLE === 'api') {
+  const linesSql = pool(createRuntimeSql(config, { max: 2 }));
+  const lines = customerWorkerLines(config, linesSql);
+  if (lines.available) {
+    let stopped = false;
+    let running = Promise.resolve();
+    const timer = setInterval(() => {
+      running = running
+        .then(() => sweepCustomerAgents(linesSql, () => stopped, lines))
+        .catch((error: unknown) =>
+          log.error(`Customer conversation maintenance failed: ${(error as Error).message}`),
+        );
+    }, 30_000);
+    stops.push(async () => {
+      stopped = true;
+      clearInterval(timer);
+      await running;
+    });
+  }
+}
+
 if (
   config.RETAINER_ROLE === 'worker' ||
   config.RETAINER_ROLE === 'all' ||
   config.RETAINER_ROLE === 'files'
 ) {
+  const workerSql = pool(createRuntimeSql(config, { max: config.RETAINER_DB_POOL_MAX }));
   const worker = await startWorker({
-    sql: pool(createRuntimeSql(config, { max: config.RETAINER_DB_POOL_MAX })),
+    sql: workerSql,
     intervalMinutes: config.RETAINER_CONSOLIDATE_INTERVAL_MINUTES,
+    lines: customerWorkerLines(config, workerSql),
   });
   stops.push(worker.stop);
   const executor = extensions.executor;
