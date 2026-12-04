@@ -1,5 +1,5 @@
 import { createMastraStore, readChatMessages } from '@retainer/agent';
-import { mintToken } from '../agent-runtime/tokens.js';
+import { mintToken, WHATSAPP_JOB_PREFIX } from '../agent-runtime/tokens.js';
 import { GRACE_MS } from '../agent-runtime/turns.js';
 import {
   fenceWhatsAppLink,
@@ -7,7 +7,7 @@ import {
   lockWhatsAppLink,
   lockWhatsAppRegistry,
   WHATSAPP_IDLE,
-  WHATSAPP_JOB_PREFIX,
+  WHATSAPP_IDLE_MS,
 } from '../agent-runtime/whatsapp.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockMemberShared, lockWhatsAppAuthorization, type Tx } from '../db/tx.js';
@@ -248,7 +248,7 @@ export class WhatsAppWorker {
           !link ||
           link.workspace_id !== workspace ||
           link.generation !== reservation.generation ||
-          Date.now() - link.last_used_at.getTime() >= 90 * 86_400_000
+          Date.now() - link.last_used_at.getTime() >= WHATSAPP_IDLE_MS
         )
           return this.finish(tx, id, 'revoked');
         const [access] =

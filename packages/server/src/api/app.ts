@@ -158,7 +158,6 @@ export type AppDeps = {
    * The workspace agent (agent spec §6.1, §13): chats and the runtime routes.
    * Off without the runtime credential.
    */
-  agentWhatsApp?: WhatsAppChannelConfig | undefined;
   agent?: {
     runtimeSecret?: string | undefined;
     /** Hosted: the agent function URL's origin, where clients stream. */
@@ -175,6 +174,8 @@ export type AppDeps = {
     tasks?: boolean;
   };
   customerAgents?: Omit<CustomerAgentOptions, 'accounts' | 'catalog'>;
+  /** The workspace agent's private WhatsApp channel; needs `agent` with a read store. */
+  agentWhatsApp?: WhatsAppChannelConfig | undefined;
   routines?: {
     available?: boolean;
     modelAvailable?: boolean;

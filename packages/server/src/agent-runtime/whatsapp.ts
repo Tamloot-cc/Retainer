@@ -3,7 +3,7 @@ import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 
 export const WHATSAPP_IDLE = '90 days';
-export const WHATSAPP_JOB_PREFIX = 'rt_agent_whatsapp_' as const;
+export const WHATSAPP_IDLE_MS = 90 * 86_400_000;
 
 /** Channel-wide identity and queue operations, with access scoped to this transaction. */
 export async function inWhatsAppRegistry<T>(sql: Sql, fn: (tx: Tx) => Promise<T>): Promise<T> {

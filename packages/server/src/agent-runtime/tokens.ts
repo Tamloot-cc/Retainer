@@ -1,6 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isUuid } from '../db/ids.js';
-import type { WHATSAPP_JOB_PREFIX } from './whatsapp.js';
 
 /**
  * The workspace agent's credentials for Retainer's API (agent spec §7.3).
@@ -26,6 +25,8 @@ export const TURN_TOKEN_PREFIX = 'rt_agent_turn_';
  * row is the task's own; a new delivery replaces it.
  */
 export const JOB_TOKEN_PREFIX = 'rt_agent_job_';
+/** A WhatsApp inbox delivery: the worker hands it to the runtime, which trades it for a turn. */
+export const WHATSAPP_JOB_PREFIX = 'rt_agent_whatsapp_';
 
 export const CUSTOMER_ADMISSION_PREFIX = 'rt_customer_admission_';
 export const CUSTOMER_CONVERSATION_PREFIX = 'rt_customer_conversation_';

@@ -38,6 +38,7 @@ import {
   parseToken,
   STREAM_TOKEN_PREFIX,
   secretMatches,
+  WHATSAPP_JOB_PREFIX,
 } from '../agent-runtime/tokens.js';
 import {
   admitAgentTurn,
@@ -51,7 +52,7 @@ import {
   turnTokenWorkspace,
   verifyTurnToken,
 } from '../agent-runtime/turns.js';
-import { lockWhatsAppLink, WHATSAPP_JOB_PREFIX } from '../agent-runtime/whatsapp.js';
+import { lockWhatsAppLink } from '../agent-runtime/whatsapp.js';
 import type { AgentBinding, Caller } from '../caller.js';
 import { cancelTurn } from '../db/agent-cancellation.js';
 import { recheckElevation } from '../db/cli.js';

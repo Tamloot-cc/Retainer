@@ -5,6 +5,7 @@ import type { Sql } from '../db/client.js';
 import type { ApiKeyScope } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { WHATSAPP_IDLE } from './whatsapp.js';
 
 /**
  * The credential a chat's stream token was minted from, kept on the token
@@ -141,7 +142,7 @@ export async function agentCaller(
   if (access.kind === 'whatsapp') {
     const [active] = await sql`select 1 from agent_whatsapp_links where id = ${access.linkId}
       and workspace_id = ${workspaceId} and user_id = ${access.userId}
-      and generation = ${access.generation} and last_used_at > clock_timestamp() - interval '90 days'`;
+      and generation = ${access.generation} and last_used_at > clock_timestamp() - ${WHATSAPP_IDLE}::interval`;
     if (!active) throw accessLost();
   }
   const [row] = await sql<{ user_name: string; role: WorkspaceRole | null }[]>`

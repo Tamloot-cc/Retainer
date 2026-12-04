@@ -26,7 +26,10 @@ export const WHATSAPP_NOTICE = {
 
 export type WhatsAppNotice = keyof typeof WHATSAPP_NOTICE;
 
-export async function whatsappRate(tx: Tx, key: string, limit: number, seconds: number) {
+/** A WhatsApp business-scoped user ID, as Meta sends it. */
+const SENDER_ID = /^[\w.+-]{1,150}$/;
+
+async function whatsappRate(tx: Tx, key: string, limit: number, seconds: number) {
   const [row] = await tx`
     insert into agent_whatsapp_rates (key, count, resets_at)
     values (${key}, 1, clock_timestamp() + make_interval(secs => ${seconds}))
@@ -290,7 +293,7 @@ export class WhatsAppLinks {
   async receive(dm: WhatsAppDM) {
     const key = this.digest('wa', this.config.phoneNumberId, dm.id);
     const phone = dm.phone && /^\d{6,15}$/.test(dm.phone) ? dm.phone : undefined;
-    const sender = dm.sender && /^[\w.+-]{1,150}$/.test(dm.sender) ? dm.sender : undefined;
+    const sender = dm.sender && SENDER_ID.test(dm.sender) ? dm.sender : undefined;
     if (!phone && !sender) return;
     const saved = await inWhatsAppRegistry(this.sql, async (tx) => {
       await lockWhatsAppRegistry(tx);
@@ -344,12 +347,7 @@ export class WhatsAppLinks {
   }
 
   async rotate(previous: string, current: string, timestamp?: string) {
-    if (
-      !/^[\w.+-]{1,150}$/.test(previous) ||
-      !/^[\w.+-]{1,150}$/.test(current) ||
-      previous === current
-    )
-      return;
+    if (!SENDER_ID.test(previous) || !SENDER_ID.test(current) || previous === current) return;
     const at = timestamp ? new Date(Number(timestamp) * 1000) : null;
     if (at && (!Number.isFinite(at.getTime()) || at.getTime() > Date.now() + 60_000)) return;
     const key = this.digest(

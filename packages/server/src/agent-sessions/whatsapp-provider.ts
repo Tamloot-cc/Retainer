@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { splitMessage, WhatsAppAdapter, WhatsAppApiError } from '@chat-adapter/whatsapp';
 import { parseMarkdown, text as textNode, toPlainText, walkAst } from 'chat';
 import type { Sql } from '../db/client.js';
@@ -77,6 +78,14 @@ export function refusedByMeta(error: unknown) {
 
 type AdapterChat = Parameters<WhatsAppAdapter['initialize']>[0];
 type Inbound = Parameters<WhatsAppAdapter['handleInboundMessage']>;
+type Contact = NonNullable<Inbound[1]>;
+
+/** A contact describes the sender only when its phone or user ID matches the message's. */
+const contactMatches = (inbound: Inbound[0], contact: Contact | undefined): contact is Contact =>
+  !!contact &&
+  ((!!inbound.from && inbound.from === contact.wa_id) ||
+    (!!inbound.from_user_id && inbound.from_user_id === contact.user_id));
+
 type ReceiptOptions = NonNullable<Inbound[3]> & { save: (dm: WhatsAppDM) => void };
 
 const quiet = {
@@ -191,19 +200,12 @@ export class WhatsAppProvider extends WhatsAppAdapter implements WhatsAppTranspo
   protected override resolve(
     ...[inbound, contact, phoneId]: Parameters<WhatsAppAdapter['resolve']>
   ): ReturnType<WhatsAppAdapter['resolve']> {
-    const matched =
-      contact &&
-      ((inbound.from && inbound.from === contact.wa_id) ||
-        (inbound.from_user_id && inbound.from_user_id === contact.user_id));
-    return super.resolve(inbound, matched ? contact : undefined, phoneId);
+    return super.resolve(inbound, contactMatches(inbound, contact) ? contact : undefined, phoneId);
   }
 
   protected override handleInboundMessage(...[inbound, contact, , options]: Inbound) {
     if (!this.save || !inbound.id || 'group_id' in inbound || inbound.type === 'system') return;
-    const matched =
-      contact &&
-      ((inbound.from && inbound.from === contact.wa_id) ||
-        (inbound.from_user_id && inbound.from_user_id === contact.user_id));
+    const matched = contactMatches(inbound, contact);
     const phone = inbound.from ?? (matched ? contact.wa_id : undefined);
     const sender = inbound.from_user_id ?? (matched ? contact.user_id : undefined);
     if (
@@ -298,5 +300,3 @@ export class WhatsAppProvider extends WhatsAppAdapter implements WhatsAppTranspo
     });
   }
 }
-
-import { createHmac } from 'node:crypto';
