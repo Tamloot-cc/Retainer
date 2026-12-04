@@ -625,7 +625,8 @@ export async function closeLineConversation(tx: Tx, row: ConversationRow, result
         where conversation_id = ${row.id} and status = 'queued'`;
   }
   const transcript = await lineTranscript(tx, row.id);
-  const [delivered] = await tx<{ sent: boolean }[]>`select bool_or(status in ('sent','uncertain'))
+  const [delivered] = await tx<{ sent: boolean }[]>`select
+      bool_or(status = 'sent' or (status = 'uncertain' and reply is not null))
       as sent from customer_messages where conversation_id = ${row.id}`;
   // The outcome follows what reached the customer, not the runtime's say.
   const finish: CustomerFinish = {

@@ -587,3 +587,17 @@ it('stops new replies at the deployment-wide daily budget across workspaces', as
   expect(b.jobs).toHaveLength(0);
   expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'failed']);
 });
+
+it('does not count an uncertain action without a reply as answered', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Book me in');
+  // A job started an action and died before writing a reply.
+  await db.owner`update customer_messages set status = 'uncertain', reply = null, lease_until = null,
+    received_at = received_at - interval '61 minutes'`;
+  await db.owner`update customer_conversations set status = 'waiting'`;
+  f.jobs.length = 0;
+  await f.sweep();
+  await f.drain();
+  expect((await conversations())[0]).toMatchObject({ status: 'logged', outcome: 'failed' });
+});
