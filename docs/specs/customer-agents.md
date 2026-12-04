@@ -1117,7 +1117,10 @@ The implementation and hosted launch review should also cover:
   TwiML plays a short English fallback and hangs up.
 - Duplicate Call SIDs retain the original workspace, and an unclaimed
   request can return the same one-use admission until it expires. A
-  deployment lock serializes phone admission and number assignment.
+  deployment lock serializes phone admission and number assignment. A
+  workspace schema lock is acquired first. Each lock wait is capped at
+  one second. If it expires, Twilio plays
+  the unavailable message and the admission leaves no partial write.
   The hourly limit counts distinct inbound calls per caller per workspace.
   Calls with withheld numbers share one bucket per workspace. The
   deployment-wide PSTN budget defaults to 1,200 minutes per UTC day,

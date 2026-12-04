@@ -306,11 +306,16 @@ export class CustomerConversations {
   async admitPhone(call: { to: string; from?: string; callSid: string; key: string }) {
     return this.agents.sql.begin(async (transaction) => {
       const tx = transaction as unknown as Tx;
-      await lockPhoneIngress(tx);
-      const [route] = await tx<{ workspace: string | null }[]>`
-        select retainer_customer_phone_workspace(${call.to}, ${call.callSid}) as workspace`;
-      if (!route?.workspace) return null;
-      const workspace = route.workspace;
+      const destination = async () => {
+        const [route] = await tx<{ workspace: string | null }[]>`
+          select retainer_customer_phone_workspace(${call.to}, ${call.callSid}) as workspace`;
+        return route?.workspace;
+      };
+      const workspace = await destination();
+      if (!workspace) return null;
+      await lockPhoneIngress(tx, workspace);
+      // Assignment might have changed while we waited for the workspace.
+      if ((await destination()) !== workspace) return null;
       return inWorkspaceTransaction(tx, workspace, async () => {
         const runtime = this.agents.options.voice;
         const [prior] = await tx<(ConversationRow & { dialed: string; retired: boolean })[]>`
@@ -341,7 +346,6 @@ export class CustomerConversations {
           where n.number = ${call.to} and n.provider = 'twilio' and n.unassigned_at is null
             and l.detached_at is null`;
         if (!line) return null;
-        await lockSchemaShared(tx, workspace);
         const agent = await loadAgent(tx, line.agent_id, true);
         if (!agent.active_version_id) return null;
         const version = await loadCustomerVersion(tx, agent.active_version_id);

@@ -6,7 +6,7 @@ import type { Caller } from '../../src/caller.js';
 import { CustomerActions } from '../../src/customer-agents/actions.js';
 import { CustomerConversations } from '../../src/customer-agents/conversation.js';
 import { CustomerAgents } from '../../src/customer-agents/service.js';
-import { inWorkspace, lockSchemaShared } from '../../src/db/tx.js';
+import { inWorkspace, lockSchemaExclusive, lockSchemaShared } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { runCli } from '../../src/operator/commands.js';
 import {
@@ -18,7 +18,13 @@ import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { startTestApp } from '../helpers/app.js';
-import { createTestDatabase, holdLock, type TestDatabase, useTestDatabase } from '../helpers/db.js';
+import {
+  createTestDatabase,
+  holdLock,
+  lockWaiters,
+  type TestDatabase,
+  useTestDatabase,
+} from '../helpers/db.js';
 import { sha256, startByteService } from '../helpers/recordings.js';
 
 const db = useTestDatabase({ perTestPools: true });
@@ -900,6 +906,38 @@ describe('inbound phone calls', () => {
       { outcome: 'missed', caller_number: null },
       { outcome: null, caller_number: null },
     ]);
+  });
+
+  it('bounds a blocked workspace admission so another workspace can answer', async () => {
+    const first = await phoneFixture();
+    const second = await phoneFixture();
+    const { id: firstId } = await first.publish();
+    const { id: secondId } = await second.publish();
+    const secondNumber = '+12025550138';
+    await assignCustomerNumber(phoneDb.owner, assign(first, firstId));
+    await assignCustomerNumber(phoneDb.owner, {
+      ...assign(second, secondId),
+      number: secondNumber,
+      providerId: `PN${'d'.repeat(32)}`,
+    });
+    const schema = await holdLock(phoneDb, (tx) => lockSchemaExclusive(tx, first.workspace.id));
+    const blocked = dial(first);
+    let other: Promise<void> | undefined;
+    try {
+      await lockWaiters(phoneDb, 1);
+      let twiml: string | undefined;
+      other = dial(second, { To: secondNumber }).then(async (response) => {
+        twiml = await response.text();
+      });
+      await vi.waitFor(() => expect(twiml).toContain('<Stream'), { timeout: 5_000 });
+      expect(await (await blocked).text()).toContain('<Say>This line is unavailable');
+      expect(await phoneDb.owner`select workspace_id from customer_conversations`).toEqual([
+        { workspace_id: second.workspace.id },
+      ]);
+    } finally {
+      await schema.release();
+      await Promise.allSettled([blocked, other]);
+    }
   });
 
   it('logs a paused or unavailable line as missed without reserving runtime capacity', async () => {
