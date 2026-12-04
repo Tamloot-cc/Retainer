@@ -521,3 +521,19 @@ it('clears expired web-link start counts in maintenance', async () => {
     await db.owner`select key from agent_whatsapp_rates where key like 'customer-web:%'`,
   ).toEqual([{ key: 'customer-web:new' }]);
 });
+
+it('without the runtime, ends only conversations quiet past the reply window', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Recent');
+  f.jobs.length = 0;
+  const unconfigured = new CustomerLines(f.sql, {}, {});
+  await sweepCustomerAgents(f.sql, undefined, unconfigured);
+  expect((await conversations())[0]?.status).toBe('ringing');
+  await db.owner`update customer_messages set received_at = now() - interval '25 hours'`;
+  await sweepCustomerAgents(f.sql, undefined, unconfigured);
+  expect(await conversations()).toEqual([
+    { id: expect.any(String), status: 'logged', outcome: 'failed', event_id: expect.any(String) },
+  ]);
+  expect((await messages()).map(({ status }) => status)).toEqual(['expired']);
+});

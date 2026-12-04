@@ -195,7 +195,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
 if (config.RETAINER_ROLE === 'api') {
   const linesSql = pool(createRuntimeSql(config, { max: 2 }));
   const lines = customerWorkerLines(config, linesSql);
-  if (lines) {
+  if (lines.available) {
     let stopped = false;
     let running = Promise.resolve();
     const timer = setInterval(() => {

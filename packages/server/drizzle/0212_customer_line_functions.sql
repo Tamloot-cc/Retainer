@@ -55,6 +55,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
           WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
             AND (m.status IN ('queued','processing','reply_ready','sending')
               OR m.received_at > now()-interval '1 hour')))
+      OR (c.channel='text' AND c.line_id IS NOT NULL AND c.status IN ('waiting','ringing','open')
+          AND NOT EXISTS (
+            SELECT 1 FROM public.customer_messages m
+            WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
+              AND m.received_at > now()-interval '24 hours'))
     UNION ALL
     SELECT m.workspace_id, m.received_at
     FROM public.customer_messages m

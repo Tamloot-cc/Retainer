@@ -485,6 +485,7 @@ export class CustomerLines {
 
   /** Maintenance for one workspace: lost runtimes, stuck sends, due messages and quiet conversations. */
   async sweep(workspace: string, stopped?: () => boolean) {
+    if (!this.available) return this.sweepStale(workspace, stopped);
     const rows = await inWorkspace(this.sql, workspace, async (tx) => {
       // A send whose process died may have reached the customer. It is never sent again.
       await tx`update customer_messages set status = 'uncertain', lease_until = null
@@ -512,6 +513,41 @@ export class CustomerLines {
       } catch (error) {
         log.error(`Customer message maintenance failed for ${row.id}: ${(error as Error).message}`);
       }
+    }
+  }
+
+  /**
+   * Without the runtime or a sender this process cannot answer, and a split
+   * API process may be answering. It only ends conversations quiet past
+   * WhatsApp's reply window, which a configured process would have closed
+   * long before: their unanswered messages expire and the event is logged
+   * without a summary.
+   */
+  private async sweepStale(workspace: string, stopped?: () => boolean) {
+    const rows = await inWorkspace(
+      this.sql,
+      workspace,
+      (tx) => tx<{ id: string }[]>`
+        select c.id from customer_conversations c
+        where c.channel = 'text' and c.line_id is not null
+          and c.status in ('waiting','ringing','open')
+          and not exists (select 1 from customer_messages m where m.conversation_id = c.id
+            and m.received_at > now() - make_interval(secs => ${REPLY_WINDOW_MS / 1000 + 3600}))
+        order by c.created_at limit 100`,
+    );
+    for (const { id } of rows) {
+      if (stopped?.()) return;
+      await inWorkspace(this.sql, workspace, async (tx) => {
+        await lockSchemaShared(tx, workspace);
+        const row = await lockConversation(tx, id);
+        if (!['waiting', 'ringing', 'open'].includes(row.status)) return;
+        await tx`update customer_messages set lease_until = null,
+          status = case when status = 'sending' then 'uncertain' else 'expired' end
+          where conversation_id = ${id} and status in ('queued','processing','reply_ready','sending')`;
+        await closeLineConversation(tx, row, { outcome: 'answered', summary: '', transcript: [] });
+      }).catch((error: unknown) =>
+        log.error(`Customer message maintenance failed for ${id}: ${(error as Error).message}`),
+      );
     }
   }
 
@@ -576,7 +612,7 @@ export class CustomerLines {
 export async function closeLineConversation(tx: Tx, row: ConversationRow, result: CustomerFinish) {
   const [ending] = await tx<{ id: string }[]>`update customer_conversations
       set status = 'ended', ended_at = now(), admission_hash = null, token_hash = null
-      where id = ${row.id} and status in ('open','waiting') returning id`;
+      where id = ${row.id} and status in ('open','waiting','ringing') returning id`;
   if (!ending) return null;
   const [queued] = await tx`select 1 from customer_messages
       where conversation_id = ${row.id} and status = 'queued' limit 1`;
