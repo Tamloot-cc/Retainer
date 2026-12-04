@@ -363,6 +363,8 @@ describe('SECURITY DEFINER functions', () => {
     retainer_recordings_due: 'retainer_executor',
     // Bounded worker discovery exposes workspace IDs only, never conversation data.
     retainer_customer_agents_due: RUNTIME_ROLE,
+    retainer_customer_phone_workspace: RUNTIME_ROLE,
+    retainer_customer_phone_seconds: RUNTIME_ROLE,
     retainer_recordings_overdue: 'retainer_executor',
     retainer_transcription_attempt: RUNTIME_ROLE,
     retainer_recording_writer: RUNTIME_ROLE,

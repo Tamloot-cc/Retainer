@@ -131,7 +131,7 @@ export function CustomerAgentPage() {
         <Loading>Loading customer agent…</Loading>
       </Page>
     );
-  const { agent, proposals, versions } = query.data;
+  const { agent, proposals, versions, phoneNumbers } = query.data;
   const active = versions.find((version) => version.id === agent.active_version_id);
   const admin = canMutate(session, 'admin');
   return (
@@ -177,6 +177,26 @@ export function CustomerAgentPage() {
           <section className="space-y-2 rounded-lg border border-border p-4">
             <h2 className="font-semibold">Published version</h2>
             <p className="whitespace-pre-wrap text-sm">{active.definition.instructions}</p>
+          </section>
+        )}
+        {active && (
+          <section className="space-y-2 rounded-lg border border-border p-4">
+            <h2 className="font-semibold">Phone numbers</h2>
+            {phoneNumbers.length ? (
+              <ul className="space-y-1">
+                {phoneNumbers.map((number) => (
+                  <li key={number}>
+                    <a className="text-sm underline" href={`tel:${number}`}>
+                      {number}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                An operator can assign a phone number to this agent.
+              </p>
+            )}
           </section>
         )}
         {proposals.map((proposal) => (

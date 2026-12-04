@@ -6,6 +6,7 @@ import { CustomerAgents } from './dist/customer-agents/service.js';
 import { createRuntimeSql, createSql } from './dist/db/client.js';
 import { inWorkspace } from './dist/db/tx.js';
 import { ExtensionCatalog } from './dist/extensions/catalog.js';
+import { assignCustomerNumber } from './dist/operator/customer-numbers.js';
 import { createWorkspace } from './dist/workspaces/workspaces.js';
 
 const config = loadConfig();
@@ -55,7 +56,15 @@ try {
   const conversations = new CustomerConversations(agents);
   const voice = await conversations.admitPublished(workspace.id, proposal.id, 'voice');
   const text = await conversations.admitPublished(workspace.id, proposal.id, 'text');
-  console.log(JSON.stringify({ key, voice, text }));
+  const number = '+12025550137';
+  await assignCustomerNumber(owner, {
+    number,
+    workspace: workspace.id,
+    agent: proposal.id,
+    providerId: `PN${'b'.repeat(32)}`,
+    confirmWorkspace: workspace.id,
+  });
+  console.log(JSON.stringify({ key, voice, text, number }));
 } finally {
   await sql.end();
   await owner.end();

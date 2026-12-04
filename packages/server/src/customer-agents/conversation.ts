@@ -14,11 +14,19 @@ import {
   customerUnauthorized,
   mintAdmission,
   mintConversation,
+  phoneAdmission,
   readAdmission,
   readConversation,
   verifyCustomerSecret,
 } from '../customer-agent-runtime/credentials.js';
-import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
+import {
+  inWorkspace,
+  inWorkspaceTransaction,
+  jsonValue,
+  lockSchemaShared,
+  type Tx,
+} from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { logCustomerEvent } from '../memory/customer-event.js';
 import { lockPerson } from '../memory/profiles.js';
@@ -144,6 +152,7 @@ export class CustomerConversations {
       agent?: string;
       version?: string;
       tester?: Caller;
+      phone?: { lineId: string; callSid: string; key: string };
       number: string | null;
     },
   ) {
@@ -157,16 +166,19 @@ export class CustomerConversations {
     const seconds = channel === 'voice' ? definition.voice.maxSeconds : 180;
     await cutoffs(tx, workspace, channel, seconds, this.agents.options);
     const id = randomUUID();
-    const admission = mintAdmission(workspace, id);
+    const admission = inputs.phone
+      ? phoneAdmission(workspace, id, inputs.phone.callSid, inputs.phone.key)
+      : mintAdmission(workspace, id);
     let model = runtime.model;
     const voice = definition.voice.voice;
     if (channel === 'voice' && voice && this.agents.options.voice?.voices?.includes(voice)) {
       model = { ...model, voice };
     }
     await tx`insert into customer_conversations
-      (id,workspace_id,agent_id,version_id,preview_by,preview_definition,tester_person_id,
+      (id,workspace_id,agent_id,version_id,line_id,provider_call_sid,preview_by,preview_definition,tester_person_id,
        channel,caller_number,status,admission_hash,admission_expires_at,deadline,model,turns)
       values (${id},${workspace},${inputs.agent ?? null},${inputs.version ?? null},
+       ${inputs.phone?.lineId ?? null},${inputs.phone?.callSid ?? null},
        ${inputs.tester ? tx.json(inputs.tester.actor) : null},
        ${inputs.tester ? tx.json(jsonValue(definition)) : null},${inputs.tester?.person?.id ?? null},
        ${channel},${inputs.number},'ringing',${admission.hash},now()+interval '60 seconds',
@@ -288,6 +300,99 @@ export class CustomerConversations {
         'The customer agent is paused or unpublished',
       );
     return result;
+  }
+
+  /** Only the verified Twilio webhook calls this. A retry keeps the original workspace. */
+  async admitPhone(call: { to: string; from?: string; callSid: string; key: string }) {
+    return this.agents.sql.begin(async (transaction) => {
+      const tx = transaction as unknown as Tx;
+      await lockPhoneIngress(tx);
+      const [route] = await tx<{ workspace: string | null }[]>`
+        select retainer_customer_phone_workspace(${call.to}, ${call.callSid}) as workspace`;
+      if (!route?.workspace) return null;
+      const workspace = route.workspace;
+      return inWorkspaceTransaction(tx, workspace, async () => {
+        const runtime = this.agents.options.voice;
+        const [prior] = await tx<(ConversationRow & { dialed: string; retired: boolean })[]>`
+          select c.*, n.number as dialed,
+            (n.unassigned_at is not null or l.detached_at is not null) as retired
+          from customer_conversations c
+          join customer_agent_lines l on l.workspace_id = c.workspace_id and l.id = c.line_id
+          join customer_numbers n on n.workspace_id = l.workspace_id and n.id = l.number_id
+          where c.provider_call_sid = ${call.callSid}`;
+        if (prior) {
+          if (
+            prior.dialed !== call.to ||
+            prior.retired ||
+            !runtime ||
+            prior.status !== 'ringing' ||
+            Math.min(+prior.deadline, +prior.admission_expires_at) <= Date.now()
+          )
+            return null;
+          const admission = phoneAdmission(workspace, prior.id, call.callSid, call.key);
+          return admission.hash === prior.admission_hash
+            ? { id: prior.id, admission: admission.token, origin: runtime.origin }
+            : null;
+        }
+
+        const [line] = await tx<{ id: string; agent_id: string }[]>`
+          select l.id, l.agent_id from customer_numbers n
+          join customer_agent_lines l on l.workspace_id = n.workspace_id and l.number_id = n.id
+          where n.number = ${call.to} and n.provider = 'twilio' and n.unassigned_at is null
+            and l.detached_at is null`;
+        if (!line) return null;
+        await lockSchemaShared(tx, workspace);
+        const agent = await loadAgent(tx, line.agent_id, true);
+        if (!agent.active_version_id) return null;
+        const version = await loadCustomerVersion(tx, agent.active_version_id);
+        const number = customerNumber(call.from);
+        const invalid =
+          agent.pause_reason ?? (await this.agents.invalidVersion(tx, workspace, version));
+        if (invalid && !agent.pause_reason) {
+          await tx`update customer_agents set pause_reason = ${invalid}, updated_at = now()
+            where id = ${agent.id}`;
+        }
+        if (!invalid && runtime?.origin.startsWith('https://')) {
+          const [usage] = await tx<{ recent: number; reserved: string }[]>`
+            select (select count(*)::int from customer_conversations
+              where provider_call_sid is not null and caller_number is not distinct from ${number}::text
+                and created_at >= now() - interval '1 hour') as recent,
+              retainer_customer_phone_seconds()::text as reserved`;
+          if (
+            usage &&
+            usage.recent < 6 &&
+            Number(usage.reserved) + version.definition.voice.maxSeconds <=
+              (this.agents.options.limits?.deploymentCallMinutes ?? 1200) * 60
+          ) {
+            try {
+              return await this.admit(tx, workspace, 'voice', version.definition, {
+                agent: agent.id,
+                version: version.id,
+                number,
+                phone: { lineId: line.id, callSid: call.callSid, key: call.key },
+              });
+            } catch (error) {
+              if (!(error instanceof AppError) || error.code !== 'customer_call_limit') throw error;
+            }
+          }
+        }
+        const finish: CustomerFinish = { outcome: 'missed', summary: '', transcript: [] };
+        const [missed] = await tx<ConversationRow[]>`insert into customer_conversations
+          (workspace_id, agent_id, version_id, line_id, provider_call_sid, channel, caller_number,
+           status, admission_expires_at, deadline, ended_at, model, outcome, finish)
+          values (${workspace}, ${agent.id}, ${version.id}, ${line.id}, ${call.callSid}, 'voice',
+            ${number}, 'ended', now(), now(), now(), '{}', 'missed', ${tx.json(jsonValue(finish))})
+          returning *`;
+        if (!missed) throw new Error('Missed call insertion returned no row');
+        await logCustomerEvent(
+          tx,
+          missed,
+          version.definition,
+          customerActor(missed, version.definition.name),
+        );
+        return null;
+      });
+    });
   }
 
   async claim(

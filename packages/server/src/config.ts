@@ -163,6 +163,15 @@ const configSchema = z
     RETAINER_VOICE_ALLOWED_VOICES: z
       .string()
       .default('alloy,ash,ballad,coral,echo,sage,shimmer,verse,marin,cedar'),
+    RETAINER_TWILIO_ACCOUNT_SID: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^AC[a-fA-F0-9]{32}$/)
+        .optional(),
+    ),
+    RETAINER_TWILIO_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().min(16).optional()),
+    RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES: z.coerce.number().int().positive().default(1200),
     RETAINER_CUSTOMER_CALL_MINUTES: z.coerce.number().int().positive().default(120),
     RETAINER_CUSTOMER_SIMULTANEOUS_CALLS: z.coerce.number().int().positive().default(3),
     RETAINER_CUSTOMER_REPLIES: z.coerce.number().int().positive().default(500),
@@ -608,8 +617,16 @@ export function customerApiConfig(config: Config) {
           .filter(Boolean),
       },
     }),
+    ...(config.RETAINER_TWILIO_ACCOUNT_SID &&
+      config.RETAINER_TWILIO_AUTH_TOKEN && {
+        twilio: {
+          accountSid: config.RETAINER_TWILIO_ACCOUNT_SID,
+          authToken: config.RETAINER_TWILIO_AUTH_TOKEN,
+        },
+      }),
     limits: {
       callMinutes: config.RETAINER_CUSTOMER_CALL_MINUTES,
+      deploymentCallMinutes: config.RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES,
       simultaneousCalls: config.RETAINER_CUSTOMER_SIMULTANEOUS_CALLS,
       replies: config.RETAINER_CUSTOMER_REPLIES,
       writes: config.RETAINER_CUSTOMER_WRITES,

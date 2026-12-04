@@ -4751,12 +4751,17 @@ export const customerNumbers = pgTable(
     provider: text('provider').notNull(),
     providerId: text('provider_id').notNull(),
     whatsapp: boolean('whatsapp').notNull().default(false),
+    assignedBy: jsonb('assigned_by').$type<Actor>().notNull(),
+    unassignedBy: jsonb('unassigned_by').$type<Actor>(),
     unassignedAt: timestamptz('unassigned_at'),
     createdAt: createdAt(),
   },
   (t) => [
     unique('customer_numbers_ws_id_uq').on(t.workspaceId, t.id),
     uniqueIndex('customer_numbers_assigned_uq').on(t.number).where(sql`${t.unassignedAt} is null`),
+    uniqueIndex('customer_numbers_provider_assigned_uq')
+      .on(t.provider, t.providerId)
+      .where(sql`${t.unassignedAt} is null`),
     check('customer_numbers_e164', sql`${t.number} ~ '^[+][1-9][0-9]{7,14}$'`),
     tenantPolicy('customer_numbers_workspace', t.workspaceId),
   ],
@@ -4804,6 +4809,7 @@ export const customerConversations = pgTable(
     agentId: uuid('agent_id'),
     versionId: uuid('version_id'),
     lineId: uuid('line_id'),
+    providerCallSid: text('provider_call_sid'),
     previewBy: jsonb('preview_by').$type<Actor>(),
     previewDefinition: jsonb('preview_definition'),
     testerPersonId: text('tester_person_id'),
@@ -4851,6 +4857,12 @@ export const customerConversations = pgTable(
       columns: [t.workspaceId, t.lineId],
       foreignColumns: [customerAgentLines.workspaceId, customerAgentLines.id],
     }),
+    uniqueIndex('customer_conversations_call_sid_uq')
+      .on(t.providerCallSid)
+      .where(sql`${t.providerCallSid} is not null`),
+    index('customer_conversations_inbound_calls_idx')
+      .on(t.createdAt)
+      .where(sql`${t.providerCallSid} is not null`),
     index('customer_conversations_line_idx').on(t.workspaceId, t.lineId),
     index('customer_conversations_usage_idx').on(t.workspaceId, t.channel, t.createdAt),
     index('customer_conversations_version_idx').on(t.workspaceId, t.agentId, t.versionId),
