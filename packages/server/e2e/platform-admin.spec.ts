@@ -225,6 +225,7 @@ test('authors and approves from a staff review link while another organization s
   const template = second.getByLabel('Template');
   await expect(template.locator('option[value="sales"]')).toBeAttached();
   await template.selectOption('sales');
-  await second.getByRole('button', { name: 'Apply template' }).click();
+  await second.getByRole('button', { name: 'Propose template' }).click();
+  await second.getByRole('button', { name: 'Approve', exact: true }).click();
   await expect(second.getByText('Your workspace, at a glance.')).toBeVisible();
 });

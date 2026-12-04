@@ -562,7 +562,6 @@ async function installFixture(call: ReturnType<typeof extensionRequests>) {
   const install = {
     registrationId: memberTool.universalId,
     version: memberTool.version,
-    turnOn: true,
     settings: { enabled: true },
   };
   const { planDigest } = await body<{ planDigest: string }>(

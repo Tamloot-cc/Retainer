@@ -179,7 +179,7 @@ function StaffTemplateSetup({
           </Label>
           <div>
             <Button type="submit" variant="primary" disabled={!templates.data || apply.isPending}>
-              Apply template
+              Propose template
             </Button>
           </div>
         </Stack>
@@ -294,7 +294,13 @@ export function WorkspaceSetup({
         </div>
       ) : null}
       {state.staff ? (
-        <StaffTemplateSetup workspaceId={workspace.id} onApplied={onApplied} />
+        <StaffTemplateSetup
+          workspaceId={workspace.id}
+          onApplied={() => {
+            void proposals.refetch();
+            onApplied();
+          }}
+        />
       ) : (
         <section className="rounded-lg border border-border bg-card p-5">
           <Stack>
