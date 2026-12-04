@@ -800,6 +800,40 @@ it('starts a shared enrollment and refuses personal connections and resources by
   expect(await db.owner`select status from extension_jobs where id=${personalJob.id}`).toEqual([
     { status: 'failed' },
   ]);
+  const [priorConnection] = await db.owner<{ generation: number }[]>`
+    select generation from extension_connections where id=${connection.id}`;
+  if (!priorConnection) throw new Error('Missing member connection');
+  await body(
+    await ordinary(
+      `/v1/extensions/${installed.id}/connections/${connection.id}/reconnect`,
+      'POST',
+      { settings: {}, expectedGeneration: priorConnection.generation },
+    ),
+  );
+  const [reconnect] = await db.owner<{ id: string }[]>`select id from extension_jobs
+    where connection_id=${connection.id} and trigger_kind='connect' and status='queued'`;
+  if (!reconnect) throw new Error('Missing member reconnect job');
+  const memberReconnect = await queue.claim(target.id, reconnect.id, 'staff-test-personal');
+  if (!memberReconnect) throw new Error('Missing member reconnect lease');
+  await queue.complete(memberReconnect, { status: 'succeeded' });
+  const previewInput = source('enrollment', ['read_personal_inbox']);
+  const dryRuns = () => db.owner`select id, initiator_user_id from routine_runs
+    where workspace_id=${target.id} and mode='dry' order by id`;
+  const beforePreview = await dryRuns();
+  expect(
+    await body(await managing('/v1/routines/preview', 'POST', previewInput), 409),
+  ).toMatchObject({ error: { code: 'tool_not_connected' } });
+  expect(await dryRuns()).toEqual(beforePreview);
+  const preview = await body<{ runs: string[] }>(
+    await ordinary('/v1/routines/preview', 'POST', previewInput),
+  );
+  expect(preview.runs).not.toHaveLength(0);
+  expect(await dryRuns()).toEqual([
+    ...beforePreview,
+    ...preview.runs
+      .map((id) => ({ id, initiator_user_id: member.userId }))
+      .sort((a, b) => a.id.localeCompare(b.id)),
+  ]);
 
   await body(
     await extensionCall(`/v1/extensions/${installed.id}/settings`, 'PATCH', {

@@ -305,8 +305,15 @@ export class Routines {
     readScope(caller);
     const previewed = this.tx(caller, async (tx) => {
       const source = await resolveSource(tx, caller, input);
-      const { manifest, problems, schema } = await this.staticCheck(tx, caller, source);
+      const { manifest, problems, schema, caps } = await this.staticCheck(tx, caller, source);
       if (problems.length) return { valid: false as const, problems };
+      if (caller.staff) {
+        const contracts: Record<string, ToolContract> = {};
+        for (const tool of caps.installed) {
+          if (manifest.uses.tools.includes(tool.name)) contracts[tool.name] = toolContract(tool);
+        }
+        await checkActionConnections(tx, caller, this.config, contracts);
+      }
       const now = new Date().toISOString();
       const sampleInput = input.sampleInput ?? {};
       if (manifest.when.kind === 'enrollment') checkEnrollmentInput(manifest.when, sampleInput);
@@ -345,7 +352,7 @@ export class Routines {
             recordId,
             previewId,
             initiatedBy: caller.actor,
-            initiatorUserId: caller.userId ?? caller.person?.id ?? null,
+            initiatorUserId: caller.staff ? null : (caller.userId ?? caller.person?.id ?? null),
           }),
         );
       // Nothing to dry-run: the preview is done now, with no ID to poll.
