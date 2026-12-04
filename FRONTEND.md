@@ -1255,4 +1255,6 @@ a matching visible customer's number, then try a test call or type a
 message. The typed preview shows its actions and marks simulated results.
 An admin reviews the disclosed fields, actions and account owners before
 publishing a proposal. **Edit with the agent** starts a new proposal.
-The Conversations list and line controls belong to the Lines delivery.
+Under **Phone numbers**, the published agent shows each number the operator
+assigned. Select a number to dial it. The Conversations list follows with
+the remaining Lines work.

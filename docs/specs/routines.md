@@ -1069,8 +1069,11 @@ The builder reports these as `partial` or `not_possible`, with the reason:
 | "Set the status to Booked even if someone set it by hand."            | A routine rank equal to a person's, left for later                              | `needs_person_rank` |
 
 Customer conversations use ordinary events. A routine can react to the
-configured event type once a customer conversation logs it. The Lines
-delivery adds missed-call events from telephony and public web ingress.
+configured event type once a customer conversation logs it. An assigned
+Twilio line emits an event when the agent is paused, unavailable or over a
+call limit. The outcome is stored on the conversation. A routine that
+acts only on missed calls still needs an event source that exposes that
+outcome as a filterable field.
 
 ### 9.3 Not possible, by design
 
