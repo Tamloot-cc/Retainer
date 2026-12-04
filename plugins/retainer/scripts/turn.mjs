@@ -102,9 +102,40 @@ export function lastTurn(text, promptId) {
   };
 }
 
+/**
+ * Messages Claude Code delivers as a user prompt that no person typed:
+ * background-task events, another session's or a subagent's message, a
+ * channel post, slash-command output, a bare system reminder, and the
+ * `<<...>>` sentinels /loop re-submits. Recent versions also mark most of
+ * these with turnOrigin; this catches the ones they don't, and older
+ * transcripts.
+ */
+const INJECTED = [
+  /^<task-notification(?=[\s/>])/,
+  /^<cross-session-message(?=[\s/>])/,
+  /^<agent-message(?=[\s/>])/,
+  /^<channel(?=[\s/>])/,
+  /^<local-command-caveat(?=[\s/>])/,
+  /^<local-command-stdout>/,
+  /^<system-reminder(?=[\s/>])/,
+  /^<bash-(stdout|stderr|input)>/,
+  /^<<[\w-]+>>$/,
+];
+
+/** Reminder blocks Claude Code puts ahead of a typed prompt; the person's text follows them. */
+const LEADING_REMINDERS = /^(?:\s*<system-reminder(?=[\s>])[^>]*>[\s\S]*?<\/system-reminder>)+\s*/;
+
+/** True when a prompt's text is one of the messages no person typed. */
+export function isInjected(text) {
+  const trimmed = text.replace(LEADING_REMINDERS, '').trim();
+  return !trimmed || INJECTED.some((pattern) => pattern.test(trimmed));
+}
+
 /** A prompt a person typed, not one a task notification or the hook itself started. */
 const isHumanPrompt = (entry) =>
-  isPrompt(entry) && (!entry.turnOrigin || entry.turnOrigin === 'human');
+  isPrompt(entry) &&
+  (!entry.turnOrigin || entry.turnOrigin === 'human') &&
+  !isInjected(textOf(entry));
 
 /**
  * How many prompts the person has typed since the turn with this id, or null
@@ -131,7 +162,9 @@ export function skipReason(turn, { checked } = {}) {
   if (!turn) return 'no prompt found in the transcript';
   if (turn.origin && turn.origin !== 'human') return `turn started by ${turn.origin}, not a person`;
   if (turn.id && turn.id === checked) return 'turn already checked';
-  if (/^\s*(\/|<command-name>|<local-command)/.test(turn.prompt)) return 'slash command';
+  if (/^\s*(\/|<command-name>|<command-message>|<local-command-stdout>)/.test(turn.prompt))
+    return 'slash command';
+  if (isInjected(turn.prompt)) return 'message not typed by a person';
   if (turn.tools.some((name) => RETAINER_TOOL.test(name))) return 'turn already used Retainer';
   // A short reply such as "yes, that's her" counts the turn it answers.
   const length = (t) => t.prompt.length + t.replies.reduce((sum, text) => sum + text.length, 0);
