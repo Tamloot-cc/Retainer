@@ -78,6 +78,8 @@ test('pressing the indicator opens the Retainer pane', async ($, on) => {
 test('session start reads both memories, and every request carries them after the cache boundary', async ($, on) => {
   const asked: string[] = [];
   on('command.register', () => ({ value: { command: 'retainer' } }));
+  on('ui.status', () => ({ value: undefined }));
+  on('clock.sleep', () => new Promise(() => {}));
   on('http.fetch', () => ({ value: { status: 404, ok: false, headers: {}, text: '' } }));
   on('mcp.connect', () => ({ value: { isConnected: true, server: 'plugin:retainer:retainer' } }));
   on('mcp.call', (_, e) => {
@@ -116,6 +118,8 @@ test('session start reads both memories, and every request carries them after th
 test('signed out of Retainer, the system prompt is left as the engine composed it', async ($, on) => {
   const engine = { sections: [{ id: 'intro', text: 'You are Claude.', scope: 'shared' as const }] };
   on('command.register', () => ({ value: { command: 'retainer' } }));
+  on('ui.status', () => ({ value: undefined }));
+  on('clock.sleep', () => new Promise(() => {}));
   on('http.fetch', () => ({ value: { status: 404, ok: false, headers: {}, text: '' } }));
   on('mcp.call', () => ({
     value: { content: [{ type: 'text', text: 'Unauthorized' }], isError: true },

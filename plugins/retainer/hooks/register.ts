@@ -16,8 +16,11 @@ import type { EngineInterface, Register } from 'claude-code';
 
 /** Retainer's MCP server, as /mcp lists it and `$.mcp.call` takes it. */
 export const SERVER = 'plugin:retainer:retainer';
-/** The tool names Claude Code gives Retainer's tools. */
-export const TOOL = /^mcp__plugin_retainer_retainer__/;
+/**
+ * The tool names Claude Code gives Retainer's tools: `mcp__plugin_retainer_retainer__search`,
+ * or `mcp__retainer__search` when a project configures the server itself.
+ */
+export const TOOL = /^mcp__.*retainer.*__[a-z_]+$/i;
 export const LATEST_MANIFEST =
   'https://raw.githubusercontent.com/Tamloot-cc/Retainer/main/plugins/retainer/.claude-plugin/plugin.json';
 
@@ -63,7 +66,7 @@ export function connectionText(state: ServerState): string {
 
 /** What the spinner says while a Retainer tool runs: `· retainer searching…`. */
 export function activity(tool: string): string {
-  const name = tool.replace(TOOL, '');
+  const name = tool.slice(tool.lastIndexOf('__') + 2);
   if (/^(search|query_records|aggregate_records)$/.test(name)) return 'searching';
   if (name === 'log_event' || name === 'move_events') return 'logging';
   if (name === 'remember') return 'remembering';
@@ -221,7 +224,12 @@ const textOf = (result: { content: { type: string; text?: string }[] }) =>
   result.content.map((block) => block.text ?? '').join('\n');
 
 async function within<T>($: EngineInterface, ms: number, work: Promise<T>): Promise<T | null> {
-  return Promise.race([work.catch(() => null), $.clock.sleep(ms).then(() => null)]);
+  // A timer that fails never wins the race: the work still answers.
+  const deadline = $.clock.sleep(ms).then(
+    () => null,
+    () => new Promise<null>(() => {}),
+  );
+  return Promise.race([work.catch(() => null), deadline]);
 }
 
 /**
@@ -363,17 +371,19 @@ export const register: Register = (on) => {
     });
     // 0.3.0 pinned the indicator as a status line; nothing else clears it.
     $.ui.status(undefined);
-    memory = loadMemory($);
+    // The deadline is on the load, once: requests after a timeout don't wait again.
+    memory = within($, MEMORY_TIMEOUT_MS, loadMemory($));
     void checkLatest($).catch(() => {});
     return next(e);
   }).catch((_$, e, next) => next(e));
 
   // The memory joins the system prompt after the cache boundary. The first
-  // request waits for it up to MEMORY_TIMEOUT_MS; later ones reuse it.
-  on('prompt.compose', async ($, e, next) => {
+  // request waits for it until MEMORY_TIMEOUT_MS after session start; later
+  // ones reuse the result, or go without it at once after a timeout.
+  on('prompt.compose', async (_$, e, next) => {
     const composed = await next(e);
     if (!memory) return composed;
-    const both = await within($, MEMORY_TIMEOUT_MS, memory);
+    const both = await memory;
     const text = both && memorySection(both.workspace, both.me);
     if (!text) return composed;
     return {

@@ -13,6 +13,7 @@ import {
   parseMemory,
   register,
   statusLines,
+  TOOL,
 } from '../hooks/register.ts';
 
 /** The module's hooks, freshly registered, found by event and matcher. */
@@ -285,14 +286,21 @@ describe('memory at session start', () => {
     assert.deepEqual(await on('prompt.compose')($, {}, async () => ENGINE_PROMPT), ENGINE_PROMPT);
   });
 
-  test('a slow Retainer does not hold the request: it goes without the memory', async () => {
+  test('a slow Retainer holds only the first request, and only once', async () => {
     const on = hooks();
     const never = new Promise(() => {});
     const $ = engine({ contexts: { workspace: never, me: never } });
+    let waits = 0;
+    const sleep = $.clock.sleep;
+    $.clock.sleep = (ms) => {
+      waits++;
+      return sleep(ms);
+    };
     await on('session.start')($, {}, async () => ({}));
-    const started = Date.now();
-    assert.deepEqual(await on('prompt.compose')($, {}, async () => ENGINE_PROMPT), ENGINE_PROMPT);
-    assert.ok(Date.now() - started < 1000);
+    const compose = on('prompt.compose');
+    assert.deepEqual(await compose($, {}, async () => ENGINE_PROMPT), ENGINE_PROMPT);
+    assert.deepEqual(await compose($, {}, async () => ENGINE_PROMPT), ENGINE_PROMPT);
+    assert.equal(waits, 1);
   });
 });
 
@@ -305,6 +313,14 @@ describe('the spinner', () => {
     assert.equal(activity('mcp__plugin_retainer_retainer__upsert_records'), 'saving');
     assert.equal(activity('mcp__plugin_retainer_retainer__remember'), 'remembering');
     assert.equal(activity('mcp__plugin_retainer_retainer__propose_routine'), 'working');
+    assert.equal(activity('mcp__retainer__search'), 'searching');
+  });
+
+  test("knows Retainer tools under the plugin's name or a project's own, and nothing else", () => {
+    assert.ok(TOOL.test('mcp__plugin_retainer_retainer__search'));
+    assert.ok(TOOL.test('mcp__retainer__get_context'));
+    assert.ok(!TOOL.test('mcp__plugin_honcho_honcho__chat'));
+    assert.ok(!TOOL.test('Bash'));
   });
 
   test('adds "· retainer searching…" while a Retainer tool runs, and drops it after', async () => {
