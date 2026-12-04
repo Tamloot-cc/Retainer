@@ -1,5 +1,5 @@
 {
-  "id": "b7e2fc06-c599-4c44-a6c9-228c678d83ba",
+  "id": "bcadf277-ce3e-4d1e-b310-b0f697d181ea",
   "prevId": "816cdca4-8bef-47b0-9762-dc776e72f5d6",
   "version": "7",
   "dialect": "postgresql",
@@ -4831,6 +4831,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_by": {
+          "name": "created_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "detached_by": {
+          "name": "detached_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "detached_at": {
           "name": "detached_at",
           "type": "timestamp with time zone",
@@ -5895,6 +5907,18 @@
           "notNull": true,
           "default": 0
         },
+        "dispatched_at": {
+          "name": "dispatched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "response_attempts": {
           "name": "response_attempts",
           "type": "integer",
@@ -6063,6 +6087,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "whatsapp_changed_by": {
+          "name": "whatsapp_changed_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "assigned_by": {
           "name": "assigned_by",

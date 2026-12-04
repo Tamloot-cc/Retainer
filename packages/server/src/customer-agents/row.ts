@@ -89,7 +89,9 @@ export async function cutoffs(
         case when ended_at is not null then ended_at
           when status = 'ringing' and admission_expires_at <= now() then created_at
           else deadline end - greatest(created_at, date_trunc('day', now(), 'UTC')))))),0)::int as seconds,
-      coalesce(sum(turns) filter (where created_at >= date_trunc('day', now(), 'UTC')),0)::int as replies
+      coalesce(sum(turns) filter (where line_id is null and created_at >= date_trunc('day', now(), 'UTC')),0)::int
+        + (select count(*) from customer_messages m where m.workspace_id = ${workspace}
+            and m.dispatched_at >= date_trunc('day', now(), 'UTC'))::int as replies
     from customer_conversations where workspace_id = ${workspace} and channel = ${channel}
       and created_at >= date_trunc('day', now(), 'UTC') - interval '1 day'
       and greatest(created_at, deadline, ended_at) >= date_trunc('day', now(), 'UTC')`;

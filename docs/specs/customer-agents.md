@@ -1141,7 +1141,9 @@ The implementation and hosted launch review should also cover:
   only for a number the operator marked with
   `retainer-ops number whatsapp <+E.164> --on`. The webhook checks the
   signature, files the message once per `MessageSid` and answers Twilio
-  with an empty response. One conversation per sender and line is live at a
+  with an empty response. A redelivered `MessageSid` stays with the
+  workspace that filed it, even after the number moves; routing holds the
+  phone ingress lock, as operator number changes do. One conversation per sender and line is live at a
   time (a partial unique index); a per-line, per-sender advisory lock files
   concurrent arrivals in order. Between messages a live conversation is
   `waiting`. Each answer and each close is one `ringing` → `open` job of the
@@ -1149,20 +1151,28 @@ The implementation and hosted launch review should also cover:
   self-hosted, a `customer-line` event on the hosted function). The claim
   returns the job: the message to answer, or `close`. Answers go to
   `…/messages/:messageId/reply`; the API stores and sends them, then hands
-  out the sender's next message. The webhook and the reply route move work
+  out the sender's next message. Only the sender's oldest unfinished
+  message may move, so a recovered message is never overtaken. A reply
+  job's model sees only the exchanges before its message. The webhook and the reply route move work
   on at once; the worker's pass recovers lost jobs, unclear sends and
   quiet conversations.
 - A job never claimed, or whose runtime died, goes back to `waiting`. Its
-  message is queued again unless an action with an effect started, which
-  makes it `uncertain`. A message is answered at most three times. A send
+  message is queued again unless the runtime claimed it and an action that
+  writes, sends or creates started after the claim, which makes it
+  `uncertain`. A message is answered at most three times. A send
   refused for Twilio's rate is retried from the stored reply. Any other
   refusal fails it; an unclear outcome, or a send whose lease ran out, is
-  `uncertain` and is not sent again.
+  `uncertain` and is not sent again. A reply is sent only while the number
+  is still assigned to the line and takes WhatsApp; otherwise it fails.
+  Daily reply limits count messages handed out that UTC day.
 - After an hour with no message the close job writes a two-sentence
   summary and the API logs the event with the stored messages as its
-  transcript. Without a runtime, or after an hour of failed closes, the
+  transcript. The outcome is `answered` when a reply reached the customer
+  (or may have), otherwise `failed`. A failed summary is retried. Without a runtime, or after an hour of failed closes, the
   event is logged without a summary. A message that arrives during the
-  close moves to the sender's next conversation.
+  close moves to the sender's next conversation. A conversation keeps its
+  pinned version after a republish; a pause or unpublishing stops its
+  replies. Web link and WhatsApp sender changes record their actor.
 - A paused agent, an unavailable runtime or the daily reply limit logs one
   missed conversation per sender and hour, and the messages get no reply.
   Over 30 messages an hour from one sender are filed as failed.

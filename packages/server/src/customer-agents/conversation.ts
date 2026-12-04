@@ -431,10 +431,17 @@ export class CustomerConversations {
         row.channel !== 'text'
           ? []
           : line?.task === 'close'
-            ? await lineTranscript(tx, row.id)
+            ? (await lineTranscript(tx, row.id)).slice(-250)
             : [
                 ...(await previousTurns(tx, row.agent_id, row.caller_number)),
-                ...(line ? (await lineTranscript(tx, row.id)).slice(-24) : row.text_history),
+                ...(line?.task === 'reply'
+                  ? (
+                      await lineTranscript(tx, row.id, {
+                        id: line.message.id,
+                        receivedAt: new Date(line.message.receivedAt),
+                      })
+                    ).slice(-24)
+                  : row.text_history),
               ];
       const tools = row.preview_by
         ? (await this.agents.checkInTransaction(tx, row.workspace_id, definition)).contracts
@@ -460,11 +467,16 @@ export class CustomerConversations {
       ensureTime();
       const token = mintConversation(credential.workspaceId, id);
       const [claimed] = await tx<{ id: string }[]>`update customer_conversations
-        set status = 'open', started_at = clock_timestamp(), admission_hash = null,
+        set status = 'open', admission_hash = null,
+          started_at = ${line ? tx`coalesce(started_at, clock_timestamp())` : tx`clock_timestamp()`},
           token_hash = ${token.hash}, scope = ${prepared.scope && tx.json(jsonValue(prepared.scope))}
         where id = ${id} and status = 'ringing' and least(deadline,admission_expires_at) > clock_timestamp()
         returning id`;
       if (!claimed) throw customerUnauthorized();
+      // Recovery tells a job the runtime received from one it never saw.
+      if (line?.task === 'reply')
+        await tx`update customer_messages set claimed_at = clock_timestamp()
+          where id = ${line.message.id} and status = 'processing'`;
       ensureTime();
       return { token: token.token, turn: row.turns, session, ...(line && { line }) };
     });

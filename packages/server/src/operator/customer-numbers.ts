@@ -130,7 +130,8 @@ export async function setCustomerNumberWhatsApp(sql: Sql, raw: string, whatsapp:
     await lockPhoneIngress(tx);
     const [row] = await tx<
       { whatsapp: boolean }[]
-    >`update customer_numbers set whatsapp = ${whatsapp}
+    >`update customer_numbers set whatsapp = ${whatsapp},
+      whatsapp_changed_by = ${tx.json(operator)}
       where number = ${number} and provider = 'twilio' and unassigned_at is null returning whatsapp`;
     if (!row) throw notFound('assigned customer number');
     return { number, whatsapp: row.whatsapp };

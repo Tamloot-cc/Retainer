@@ -225,18 +225,15 @@ export async function runCustomerLine({
   let summary = '';
   let usage: Usage | undefined;
   if (history.length) {
-    try {
-      const transcript = history.map(({ role, text }) => `${role}: ${text}`).join('\n');
-      const response = await model(
-        { ...session, instructions: SUMMARY_PROMPT, tools: [] },
-        [{ role: 'user', text: transcript }],
-        AbortSignal.timeout(Math.max(1, Date.parse(session.limits.deadline) - Date.now())),
-      );
-      summary = response.text.trim().slice(0, 1000);
-      usage = response.usage;
-    } catch {
-      // The event is still logged, with its transcript and no summary.
-    }
+    // A failed summary throws: the job lapses and the API tries the close again.
+    const transcript = history.map(({ role, text }) => `${role}: ${text}`).join('\n');
+    const response = await model(
+      { ...session, instructions: SUMMARY_PROMPT, tools: [] },
+      [{ role: 'user', text: transcript }],
+      AbortSignal.timeout(Math.max(1, Date.parse(session.limits.deadline) - Date.now())),
+    );
+    summary = response.text.trim().slice(0, 1000);
+    usage = response.usage;
   }
   await api.finish(id, token, {
     outcome: history.length ? 'answered' : 'abandoned',

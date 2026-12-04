@@ -4751,6 +4751,8 @@ export const customerNumbers = pgTable(
     provider: text('provider').notNull(),
     providerId: text('provider_id').notNull(),
     whatsapp: boolean('whatsapp').notNull().default(false),
+    /** Who last turned WhatsApp on or off for the number (the operator). */
+    whatsappChangedBy: jsonb('whatsapp_changed_by').$type<Actor>(),
     assignedBy: jsonb('assigned_by').$type<Actor>().notNull(),
     unassignedBy: jsonb('unassigned_by').$type<Actor>(),
     unassignedAt: timestamptz('unassigned_at'),
@@ -4775,6 +4777,8 @@ export const customerAgentLines = pgTable(
     agentId: uuid('agent_id').notNull(),
     numberId: uuid('number_id'),
     slug: text('slug'),
+    createdBy: jsonb('created_by').$type<Actor>(),
+    detachedBy: jsonb('detached_by').$type<Actor>(),
     detachedAt: timestamptz('detached_at'),
     createdAt: createdAt(),
   },
@@ -4928,6 +4932,9 @@ export const customerMessages = pgTable(
     dueAt: timestamptz('due_at').notNull().defaultNow(),
     leaseUntil: timestamptz('lease_until'),
     generation: integer('generation').notNull().default(0),
+    /** When the message was last handed to the runtime, and when the runtime claimed it. */
+    dispatchedAt: timestamptz('dispatched_at'),
+    claimedAt: timestamptz('claimed_at'),
     responseAttempts: integer('response_attempts').notNull().default(0),
     deliveryAttempts: integer('delivery_attempts').notNull().default(0),
   },

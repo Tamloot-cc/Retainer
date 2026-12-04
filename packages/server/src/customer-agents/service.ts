@@ -310,8 +310,9 @@ export class CustomerAgents {
       if (!agent.active_version_id)
         throw new AppError(409, 'customer_agent_unpublished', 'Publish the agent first');
       const [line] = await tx<{ id: string; slug: string; created_at: Date }[]>`
-        insert into customer_agent_lines (workspace_id, agent_id, slug)
-        values (${caller.workspaceId}, ${id}, ${linkSlug()}) returning id, slug, created_at`;
+        insert into customer_agent_lines (workspace_id, agent_id, slug, created_by)
+        values (${caller.workspaceId}, ${id}, ${linkSlug()}, ${tx.json(caller.actor)})
+        returning id, slug, created_at`;
       if (!line) throw new Error('Web link insertion returned no row');
       return line;
     });
@@ -320,7 +321,8 @@ export class CustomerAgents {
   /** Detaching ends later starts; a call already started finishes. */
   removeWebLink(caller: Caller, id: string, lineId: string) {
     return this.decision(caller, async (tx) => {
-      const [line] = await tx<{ id: string }[]>`update customer_agent_lines set detached_at = now()
+      const [line] = await tx<{ id: string }[]>`update customer_agent_lines set detached_at = now(),
+          detached_by = ${tx.json(caller.actor)}
         where id = ${lineId} and agent_id = ${id} and slug is not null and detached_at is null
         returning id`;
       if (!line) throw notFound('web link');

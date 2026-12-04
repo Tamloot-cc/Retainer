@@ -16,6 +16,7 @@ import { runCli } from '../../src/operator/commands.js';
 import {
   assignCustomerNumber,
   setCustomerNumberWhatsApp,
+  unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
 import { startTestApp } from '../helpers/app.js';
@@ -56,10 +57,19 @@ const fakeModel = vi.fn(async (session: CustomerSession, messages: object[]) => 
 });
 const usage = () => ({ inputTokens: 10, outputTokens: 5 });
 
-async function fixture(options: { send?: (message: Sent) => Promise<void> } = {}) {
-  const database = await createTestDatabase();
-  onTestFinished(() => database.drop());
-  db = database;
+async function fixture(
+  options: {
+    send?: (message: Sent) => Promise<void>;
+    model?: typeof fakeModel;
+    /** Reuse the previous fixture's database, for a second workspace. */
+    shared?: boolean;
+  } = {},
+) {
+  if (!options.shared) {
+    const database = await createTestDatabase();
+    onTestFinished(() => database.drop());
+    db = database;
+  }
   const jobs: Job[] = [];
   const sent: Sent[] = [];
   const driver = { deliverCustomer: vi.fn(async (job: Job) => void jobs.push(job)) };
@@ -115,13 +125,14 @@ async function fixture(options: { send?: (message: Sent) => Promise<void> } = {}
   });
   await agents.publish(admin, proposal.id, proposal.updatedAt);
   const agentId = proposal.id;
-  await assignCustomerNumber(db.owner, {
-    number: line,
-    providerId: `PN${'c'.repeat(32)}`,
-    workspace: workspace.slug,
-    agent: agentId,
-    confirmWorkspace: workspace.id,
-  });
+  if (!options.shared)
+    await assignCustomerNumber(db.owner, {
+      number: line,
+      providerId: `PN${'c'.repeat(32)}`,
+      workspace: workspace.slug,
+      agent: agentId,
+      confirmWorkspace: workspace.id,
+    });
   const runtime = new CustomerRuntimeApi(apiOrigin, text.secret, async (input, init) =>
     t.app.request(input.toString(), init),
   );
@@ -133,8 +144,8 @@ async function fixture(options: { send?: (message: Sent) => Promise<void> } = {}
         api: runtime,
         id: job.conversationId,
         admission: job.admission,
-        model: fakeModel,
-      });
+        model: options.model ?? fakeModel,
+      }).catch(() => undefined);
       ran++;
     }
     return ran;
@@ -381,4 +392,113 @@ it('files two messages from one sender arriving together in one conversation', a
   expect(f.jobs).toHaveLength(1);
   expect(await f.drain()).toBe(3);
   expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'sent', 'sent']);
+});
+
+it('keeps a redelivered message with the workspace that filed it after the number moves', async () => {
+  const a = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  const params = {
+    AccountSid: twilio.accountSid,
+    MessageSid: sid(),
+    To: `whatsapp:${line}`,
+    From: `whatsapp:${customer}`,
+    Body: 'Private question',
+    NumMedia: '0',
+  };
+  await a.app.request(messagePath, signed(messagePath, params));
+  await unassignCustomerNumber(db.owner, line);
+  const b = await fixture({ shared: true });
+  await assignCustomerNumber(db.owner, {
+    number: line,
+    providerId: `PN${'c'.repeat(32)}`,
+    workspace: b.workspace.slug,
+    agent: b.agentId,
+    confirmWorkspace: b.workspace.id,
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await b.agents.pause(b.admin, b.agentId, true);
+  expect((await b.app.request(messagePath, signed(messagePath, params))).status).toBe(200);
+  const rows = await db.owner<{ workspace_id: string }[]>`
+    select workspace_id from customer_conversations`;
+  expect(rows).toEqual([{ workspace_id: a.workspace.id }]);
+});
+
+it('answers a lost message before the one behind it, in order', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'A');
+  await message(f, 'B');
+  f.jobs.length = 0;
+  // A's job is lost; B must not overtake it.
+  await db.owner`update customer_conversations set admission_expires_at = now() - interval '1 second'`;
+  await f.sweep();
+  expect(f.jobs).toHaveLength(0);
+  expect((await messages()).map(({ status }) => status)).toEqual(['queued', 'queued']);
+  await db.owner`update customer_messages set due_at = now() - interval '1 second'`;
+  await f.sweep();
+  await f.drain();
+  expect((await messages()).map(({ status, text }) => `${text}:${status}`)).toEqual([
+    'A:sent',
+    'B:sent',
+  ]);
+});
+
+it('shows the model only what came before the message it answers', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  fakeModel.mockClear();
+  await message(f, 'What are your hours?');
+  await message(f, 'Please cancel my booking');
+  await f.drain();
+  const sessions = fakeModel.mock.calls
+    .map(([session]) => session)
+    .filter((session) => session.tools.length);
+  const first = JSON.stringify(sessions[0]?.opening);
+  expect(first).not.toContain('cancel my booking');
+  expect(first).not.toContain('What are your hours?');
+  expect(JSON.stringify(sessions.at(-1)?.opening)).toContain('What are your hours?');
+});
+
+it('never sends a stored reply from a number that moved or stopped taking WhatsApp', async () => {
+  const f = await fixture({
+    send: async () => Promise.reject(new CustomerSendRefused('rate', true)),
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Hello');
+  await f.drain();
+  expect((await messages()).map(({ status }) => status)).toEqual(['reply_ready']);
+  await setCustomerNumberWhatsApp(db.owner, line, false);
+  await db.owner`update customer_messages set due_at = now() - interval '1 second'`;
+  await f.sweep();
+  expect((await messages()).map(({ status }) => status)).toEqual(['failed']);
+  expect(f.send).toHaveBeenCalledTimes(1);
+});
+
+it('logs a conversation nobody was answered in as failed, and retries a failed summary', async () => {
+  let fail = true;
+  const model = vi.fn(async (session: CustomerSession, input: object[]) => {
+    if (!session.tools.length && fail) {
+      fail = false;
+      throw new Error('overloaded');
+    }
+    return fakeModel(session, input);
+  });
+  const f = await fixture({
+    model,
+    send: async () => Promise.reject(new CustomerSendRefused('no', false)),
+  });
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Hello');
+  await f.drain();
+  await db.owner`update customer_messages set received_at = received_at - interval '61 minutes'`;
+  await f.sweep();
+  await f.drain();
+  // The first summary failed: the conversation is still open, not logged.
+  expect((await conversations())[0]?.status).toBe('open');
+  await db.owner`update customer_conversations set deadline = now() - interval '2 minutes'`;
+  await f.sweep();
+  await f.sweep();
+  await f.drain();
+  const [closed] = await conversations();
+  expect(closed).toMatchObject({ status: 'logged', outcome: 'failed' });
 });

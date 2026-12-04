@@ -17,16 +17,21 @@ import { logCustomerEvent } from '../memory/customer-event.js';
 import { logCallRecording } from '../recordings/customer-call.js';
 import { transcriptBody } from '../recordings/log.js';
 
-/** WhatsApp maintenance for the worker: needs the agent runtime and the operator's Twilio account. */
+/**
+ * WhatsApp maintenance for the worker. Built without the runtime or Twilio
+ * too: pending messages then fail and quiet conversations are still logged.
+ */
 export function customerWorkerLines(config: Config, sql: Sql) {
   const driver = agentTaskDriver(config);
   const { twilio, limits } = customerApiConfig(config);
   const secret = config.RETAINER_AGENT_RUNTIME_SECRET;
-  if (!driver || !twilio || !secret) return undefined;
   return new CustomerLines(
     sql,
-    { text: { secret, model: CUSTOMER_TEXT_MODEL }, limits },
-    { driver, send: twilioWhatsAppSender(twilio.accountSid, twilio.authToken) },
+    { ...(driver && secret && { text: { secret, model: CUSTOMER_TEXT_MODEL } }), limits },
+    {
+      ...(driver && { driver }),
+      ...(twilio && { send: twilioWhatsAppSender(twilio.accountSid, twilio.authToken) }),
+    },
   );
 }
 

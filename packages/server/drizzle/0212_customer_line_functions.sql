@@ -1,17 +1,28 @@
--- Resolve a signed WhatsApp message into RLS scope. Only a number the
--- operator marked as a WhatsApp sender receives messages.
-CREATE FUNCTION public.retainer_customer_message_workspace(dialed_number text)
+-- Resolve a signed WhatsApp message into RLS scope. A redelivered message
+-- stays with the workspace that filed it, whatever the number's assignment
+-- now; otherwise only a number the operator marked as a WhatsApp sender
+-- receives messages.
+CREATE FUNCTION public.retainer_customer_message_workspace(dialed_number text, message_sid text)
 RETURNS uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-  SELECT n.workspace_id FROM public.customer_numbers n
-  JOIN public.workspaces w ON w.id = n.workspace_id AND w.deletion_scheduled_at IS NULL
-  WHERE n.number = dialed_number AND n.provider = 'twilio' AND n.whatsapp
-    AND n.unassigned_at IS NULL
+  WITH previous AS (
+    SELECT m.workspace_id FROM public.customer_messages m
+    WHERE m.provider = 'twilio' AND m.provider_message_id = message_sid
+  ),
+  destination AS (
+    SELECT workspace_id FROM previous
+    UNION ALL
+    SELECT n.workspace_id FROM public.customer_numbers n
+    WHERE n.number = dialed_number AND n.provider = 'twilio' AND n.whatsapp
+      AND n.unassigned_at IS NULL AND NOT EXISTS (SELECT 1 FROM previous)
+  )
+  SELECT d.workspace_id FROM destination d
+  JOIN public.workspaces w ON w.id = d.workspace_id AND w.deletion_scheduled_at IS NULL
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION public.retainer_customer_message_workspace(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.retainer_customer_message_workspace(text, text) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.retainer_customer_message_workspace(text) TO retainer_app;
+GRANT EXECUTE ON FUNCTION public.retainer_customer_message_workspace(text, text) TO retainer_app;
 --> statement-breakpoint
 -- Resolve a public web link into RLS scope.
 CREATE FUNCTION public.retainer_customer_link_workspace(link_slug text)
