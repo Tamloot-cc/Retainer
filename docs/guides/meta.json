@@ -14,6 +14,8 @@
     "---Build integrations---",
     "../standalone-apps",
     "../files",
-    "../extensions-execution"
+    "../extensions-execution",
+    "---Legal---",
+    "whatsapp-privacy"
   ]
 }
