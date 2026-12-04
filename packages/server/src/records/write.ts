@@ -5,6 +5,7 @@ import type { CallerPerson, InstallationBinding, RunBinding } from '../caller.js
 import type { ChangeCollector } from '../changes/collect.js';
 import type { CliDecision } from '../db/cli.js';
 import { isUuid } from '../db/ids.js';
+import type { StaffBinding } from '../db/platform-admin.js';
 import type { AssertionStatus, ReviewReason } from '../db/schema.js';
 import { preciseTimestamp } from '../db/timestamps.js';
 import { jsonValue, type Tx } from '../db/tx.js';
@@ -27,6 +28,7 @@ export type WriteContext = {
   cli?: CliDecision;
   run?: RunBinding;
   installation?: InstallationBinding;
+  staff?: StaffBinding;
   /** Server-only managed-import context; never read from an ordinary record payload. */
   sourceItemId?: string;
   managedTaskRemovalIds?: readonly string[];

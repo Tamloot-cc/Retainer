@@ -5,6 +5,7 @@ import { getCookie } from 'hono/cookie';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
+import { staffAccessLost, staffIdentity } from '../db/platform-admin.js';
 import { AppError } from '../errors.js';
 
 /**
@@ -30,6 +31,7 @@ const SESSION_COOKIE_NAMES = [
 
 /** The header that names the workspace on a cookie request (A7). */
 export const WORKSPACE_HEADER = 'X-Retainer-Workspace';
+export const STAFF_HEADER = 'X-Retainer-Platform-Admin';
 
 /** The signed session cookie's value, if the request has one. */
 export function accountSessionCookie(c: Context): string | undefined {
@@ -93,5 +95,26 @@ export async function lookupAccountSession(
     scopes: WORKSPACE_ROLE_SCOPES[row.role],
     userId: row.user_id,
     person: { id: row.user_id, name: row.user_name, check: { kind: 'session', token } },
+  };
+}
+
+export async function lookupStaffSession(
+  sql: Sql,
+  input: { cookie: string; secret: string; workspace: string; grantId: string },
+): Promise<Caller> {
+  if (!isUuid(input.grantId)) throw staffAccessLost();
+  const token = verifySessionCookie(input.cookie, input.secret);
+  if (!token) throw new AppError(401, 'unauthorized', 'your session is not valid; sign in again');
+  const [session] = await sql<{ user_id: string; session_id: string }[]>`
+    select * from retainer_platform_admin_session(${token})`;
+  if (!session) throw new AppError(401, 'unauthorized', 'your session has ended; sign in again');
+  const staff = { userId: session.user_id, sessionId: session.session_id, grantId: input.grantId };
+  const name = await staffIdentity(sql, staff, input.workspace);
+  return {
+    workspaceId: input.workspace,
+    actor: { type: 'user', id: staff.userId, name },
+    scopes: WORKSPACE_ROLE_SCOPES.admin,
+    userId: staff.userId,
+    staff,
   };
 }

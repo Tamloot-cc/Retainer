@@ -17,6 +17,7 @@ import {
 } from '../dashboards/service.js';
 import { translateDashboard } from '../dashboards/translate.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff, staffOwner, staffReviewScope } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
@@ -136,6 +137,7 @@ const canWrite = ({ scopes }: Caller) => scopes.includes('write') || scopes.incl
 
 export function canBuild(caller: Caller, surface: BuildSurface, accounts: boolean) {
   if (caller.run || caller.installation || caller.routine || caller.agent?.task) return false;
+  if (caller.staff) return accounts && (surface === 'chat' || surface === 'rest');
   if (surface === 'chat') return !caller.cli || (accounts && !!caller.person);
   if (caller.agent || (surface === 'mcp' && caller.cli)) return false;
   return accounts ? !!caller.person && (surface === 'rest' || !caller.userId) : !!caller.apiKey;
@@ -153,19 +155,29 @@ export async function prepareAccess(
     const binding = caller.agent;
     if (!binding) throw forbidden('Build tools need an interactive chat turn');
     const keyActor = accounts ? undefined : (await requireKeyRead(tx, caller)).actor;
-    if (accounts) await lockPerson(tx, caller);
-    const [chat] = await tx<{ owner: string; person_id: string | null }[]>`
-      select owner, person_id from agent_sessions where id = ${binding.sessionId}
+    if (caller.staff) await admitStaff(tx, caller);
+    else if (accounts) await lockPerson(tx, caller);
+    const [chat] = await tx<{ owner: string; person_id: string | null; access_kind: string }[]>`
+      select owner, person_id, access_kind from agent_sessions where id = ${binding.sessionId}
       and kind = 'chat' and (client = 'web' or (${accounts} and client in ('cli', 'whatsapp')))
       and status = 'open' for share`;
     await admitCaller(tx, caller);
     if (!chat) throw forbidden('Build tools need an open interactive chat');
+    if (caller.staff) {
+      if (chat.access_kind !== 'staff' || chat.owner !== staffOwner(caller.staff.userId))
+        throw notFound('chat');
+      return { chatId: binding.sessionId, reviewScope: staffReviewScope(caller.staff) };
+    }
     if (accounts && (!chat.person_id || chat.person_id !== caller.person?.id))
       throw forbidden('This chat has no personal review destination');
     return {
       chatId: binding.sessionId,
       reviewScope: keyActor ? `key:${keyActor.type}:${keyActor.id}` : chat.owner,
     };
+  }
+  if (caller.staff) {
+    await admitStaff(tx, caller);
+    return { chatId: null, reviewScope: staffReviewScope(caller.staff) };
   }
   if (accounts) {
     const person = await lockPerson(tx, caller);
@@ -202,6 +214,8 @@ export function reviewScope(
   resource = 'build draft',
 ) {
   if (browser) {
+    if (accounts && caller.staff && caller.actor.type === 'user')
+      return staffReviewScope(caller.staff);
     if (accounts && caller.actor.type === 'user' && caller.userId) return `user:${caller.userId}`;
     if (!accounts && caller.apiKey) return `key:${caller.actor.type}:${caller.actor.id}`;
   }
@@ -244,8 +258,13 @@ async function lockSeries(tx: Tx, id: string) {
   await tx`select id from feature_build_drafts where id = ${id} for update`;
 }
 
-export function buildPreviewLink(workspaceId: string, draftId: string, publicOrigin?: string) {
-  const previewPath = `/app/builds/${workspaceId}/${draftId}`;
+export function buildPreviewLink(
+  workspaceId: string,
+  draftId: string,
+  publicOrigin?: string,
+  staff = false,
+) {
+  const previewPath = `/app${staff ? '/staff' : ''}/builds/${workspaceId}/${draftId}`;
   return publicOrigin
     ? { previewPath, previewUrl: new URL(previewPath, publicOrigin).href }
     : {
@@ -490,7 +509,7 @@ export class FeatureBuilds {
         title: result.title,
         expiresAt: result.expiresAt,
         summary: result.summary,
-        ...buildPreviewLink(caller.workspaceId, id, this.publicOrigin),
+        ...buildPreviewLink(caller.workspaceId, id, this.publicOrigin, !!caller.staff),
         ...(result.access.reviewScope === 'key-link'
           ? {
               reviewAccess:
@@ -533,6 +552,7 @@ export class FeatureBuilds {
     const scope = reviewScope(caller, this.accounts, browser);
     const result = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller, false);
       const draft = await visibleDraft(tx, id, scope, caller);
       const base = {
         draftId: id,
@@ -664,7 +684,8 @@ export class FeatureBuilds {
     const scope = reviewScope(caller, this.accounts, browser);
     requireCustomerWrite(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      if (this.accounts) await lockPerson(tx, caller);
+      if (caller.staff) await admitStaff(tx, caller, false);
+      else if (this.accounts) await lockPerson(tx, caller);
       const draft = await visibleDraft(tx, id, scope, caller);
       if (draft.expired || draft.receipt || !draft.definition || !('voice' in draft.definition))
         throw notFound('customer agent draft');
@@ -677,7 +698,8 @@ export class FeatureBuilds {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
       if (!canWrite(caller)) throw forbidden('You need write access to keep a draft');
-      if (this.accounts) await lockPerson(tx, caller);
+      if (caller.staff) await admitStaff(tx, caller);
+      else if (this.accounts) await lockPerson(tx, caller);
       const before = await visibleDraft(tx, id, scope, caller);
       if (before.chat_id)
         await tx`select id from agent_sessions where id = ${before.chat_id} for share`;
@@ -727,6 +749,7 @@ export class FeatureBuilds {
           },
           build,
           routineTarget?.expectedVersionId,
+          caller.staff ? draft.preparing_actor : undefined,
         );
         saved = { id: proposed.routineId, updatedAt: proposed.versionId };
       } else if ('program' in draft.definition) {
@@ -748,8 +771,8 @@ export class FeatureBuilds {
             })
           : await createDashboardInTransaction(tx, caller, {
               ...fields,
-              visibility: 'private',
-              chatId: draft.chat_id,
+              visibility: caller.staff ? 'workspace' : 'private',
+              chatId: caller.staff ? null : draft.chat_id,
             });
       } else {
         const view = await resolveViewBuild(tx, caller, schema, draft.definition);
@@ -771,7 +794,7 @@ export class FeatureBuilds {
               tx,
               caller,
               view.preview.object,
-              { ...input, visibility: 'private' },
+              { ...input, visibility: caller.staff ? 'workspace' : 'private' },
               build,
             );
       }

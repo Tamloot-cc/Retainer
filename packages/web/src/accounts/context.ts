@@ -9,7 +9,8 @@ import type { Account, AccountOrganization, AccountWorkspace } from '../api/acco
 export type AccountState = {
   account: Account;
   workspace: AccountWorkspace;
-  organization: AccountOrganization;
+  organization: Pick<AccountOrganization, 'id' | 'name'> & { role?: AccountOrganization['role'] };
+  staff?: boolean;
 };
 
 export const AccountContext = createContext<AccountState | null>(null);

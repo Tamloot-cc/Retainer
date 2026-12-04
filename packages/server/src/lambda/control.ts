@@ -35,6 +35,7 @@ export function createControlHandler(
   const app = createAccountsServer({
     config,
     hostedOnboarding: true,
+    platformAdmin: true,
     restricted,
     sql,
     authSql,

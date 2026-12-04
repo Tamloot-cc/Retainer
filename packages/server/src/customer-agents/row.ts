@@ -7,6 +7,7 @@ import type {
   CustomerTranscript,
 } from '@retainer/shared';
 import { customerUnauthorized } from '../customer-agent-runtime/credentials.js';
+import type { StaffBinding } from '../db/platform-admin.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { CustomerScope } from './scope.js';
@@ -22,6 +23,7 @@ export type ConversationRow = {
   preview_by: Actor | null;
   preview_definition: CustomerAgentDefinition | null;
   tester_person_id: string | null;
+  tester_staff: StaffBinding | null;
   channel: CustomerChannel;
   caller_number: string | null;
   status: 'waiting' | 'ringing' | 'open' | 'ended' | 'logged' | 'log_failed' | 'missed';

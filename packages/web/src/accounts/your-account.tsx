@@ -10,6 +10,7 @@ import {
   account as accountApi,
   authClient,
   signOutOfAccount,
+  staffDirectoryHref,
   workspaceHref,
 } from '../api/account.js';
 import { Button, Dialog, Input, Label, Muted, Notice, Panel, Stack } from '../ui/index.js';
@@ -42,6 +43,13 @@ export function YourAccount({ account }: { account: Account }) {
         <ConnectedApps showWorkspace />
       </Panel>
       <Elevations account={account} />
+      {account.platformAdmin ? (
+        <Panel>
+          <a className="underline" href={staffDirectoryHref}>
+            Manage workspaces
+          </a>
+        </Panel>
+      ) : null}
       <Panel title="Where you have access">
         {account.organizations.length === 0 ? (
           <Muted>You're not in any workspace yet.</Muted>

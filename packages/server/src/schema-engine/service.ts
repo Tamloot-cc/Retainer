@@ -69,6 +69,7 @@ export async function requestSchemaChange(
     runSchemaChange(tx, {
       workspaceId: caller.workspaceId,
       actor: caller.actor,
+      ...(caller.staff ? { staff: caller.staff } : {}),
       scopes: caller.scopes,
       // Universal IDs belong to code-defined schema, never to callers.
       operations: stripUniversalIds(body.operations),

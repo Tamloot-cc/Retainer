@@ -25,6 +25,7 @@ async function createHandler() {
     publicOrigin: config.RETAINER_PUBLIC_ORIGIN,
     whatsappProvider: hostedKapso(config.RETAINER_WHATSAPP_KAPSO_FUNCTION),
     accountsSecret: config.RETAINER_AUTH_SECRET,
+    platformAdmin: true,
     rateLimit: { limit: rateLimitPerMinute(config) },
     // The hosted `model` function reports usage here (model calls spec 3.6).
     modelUsageSecret: config.RETAINER_MODEL_USAGE_SECRET,

@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller, admitRun } from '../extension-runtime/admission.js';
@@ -196,8 +197,15 @@ export class Sources {
       throw forbidden('only a human admin may disconnect a source');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
-      const [i] = await tx`select registration_id from extension_installations where id=${id}`;
+      await admitStaff(tx, caller);
+      const [i] =
+        await tx`select registration_id,version,release_digest from extension_installations where id=${id}`;
       if (!i) throw notFound('installation source');
+      if (
+        caller.staff &&
+        this.resolve(i.registration_id, i.version, i.release_digest).connection === 'member'
+      )
+        throw notFound('installation source');
       if (i.registration_id === WHATSAPP.registration)
         throw conflict(
           'connection_required',
@@ -344,6 +352,7 @@ export class Sources {
       );
       let cid = caller.run?.connectionId ?? null;
       if (manifest.connection === 'member' && !caller.run) {
+        if (caller.staff) throw notFound('member connection');
         const owner = caller.person?.id ?? (caller.actor.type === 'user' ? caller.actor.id : null);
         const [c] = await tx`select id from extension_connections where installation_id=${id}
           ${connectionId ? tx`and id=${connectionId}` : tx`and state<>'disconnected' and owner_id=${owner}`}

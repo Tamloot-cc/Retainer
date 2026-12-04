@@ -61,7 +61,13 @@ export type AccountsTestApp = {
   /** A request to /v1 with a session cookie, in one workspace. */
   v1: (
     path: string,
-    init: { cookie: string; workspace?: string; method?: string; body?: unknown },
+    init: {
+      cookie: string;
+      workspace?: string;
+      staffGrant?: string;
+      method?: string;
+      body?: unknown;
+    },
   ) => Promise<Response>;
 };
 
@@ -75,6 +81,7 @@ export function startAccountsApp(
     /** False runs with Microsoft alone. */
     google?: boolean;
     hostedOnboarding?: boolean;
+    platformAdmin?: boolean;
     extensionCatalog?: ExtensionCatalog;
     fileStorage?: FileStorage;
     /** Turns the workspace agent's routes on (agent spec §6.1). */
@@ -111,6 +118,7 @@ export function startAccountsApp(
   const accounts = createAccountsServer({
     config,
     ...(options.hostedOnboarding ? { hostedOnboarding: true } : {}),
+    ...(options.platformAdmin ? { platformAdmin: true } : {}),
     sql: db.connect({ role: CONTROL_ROLE, max: 4 }),
     authSql: db.connect({ role: CONTROL_ROLE, max: 4 }),
     clientIp: () => '192.0.2.1',
@@ -140,6 +148,7 @@ export function startAccountsApp(
     sql: db.connect({ role: RUNTIME_ROLE, max: 4 }),
     publicOrigin: ORIGIN,
     accountsSecret: AUTH_SECRET,
+    ...(options.platformAdmin ? { platformAdmin: true } : {}),
     ...(options.extensionCatalog ? { extensionCatalog: options.extensionCatalog } : {}),
     ...(options.fileStorage ? { fileStorage: options.fileStorage } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
@@ -254,6 +263,7 @@ export function startAccountsApp(
           'x-retainer-client': 'web',
           cookie: init.cookie,
           ...(init.workspace ? { 'x-retainer-workspace': init.workspace } : {}),
+          ...(init.staffGrant ? { 'x-retainer-platform-admin': init.staffGrant } : {}),
           ...('headers' in body ? body.headers : {}),
         },
       });

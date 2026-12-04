@@ -3,6 +3,7 @@ import type { Actor, CustomerAgentDefinition, CustomerModel } from '@retainer/sh
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
+import { admitStaff } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -70,6 +71,7 @@ export type VersionRow = {
 type ProposalRow = {
   id: string;
   proposed_by: Actor;
+  proposed_by_staff: boolean;
   definition: CustomerAgentDefinition;
   base_version_id: string | null;
   published_version_id: string | null;
@@ -192,7 +194,13 @@ export class CustomerAgents {
       const version = agent?.active_version_id
         ? await loadCustomerVersion(tx, agent.active_version_id)
         : null;
-      await this.authority(tx, caller.workspaceId, definition, caller, version);
+      await this.authority(
+        tx,
+        caller.workspaceId,
+        definition,
+        caller.staff ? null : caller.actor,
+        version,
+      );
     }
     const [created] = agent
       ? [agent]
@@ -200,9 +208,9 @@ export class CustomerAgents {
       insert into customer_agents(workspace_id, name) values (${caller.workspaceId}, ${definition.name}) returning id`;
     if (!created) throw new Error('Customer agent insertion returned no id');
     const [proposal] = await tx<{ id: string }[]>`insert into customer_agent_proposals
-      (workspace_id,agent_id,base_version_id,definition,proposed_by) values
+      (workspace_id,agent_id,base_version_id,definition,proposed_by,proposed_by_staff) values
       (${caller.workspaceId},${created.id},${agent?.active_version_id ?? null},
-       ${tx.json(jsonValue(definition))},${tx.json(caller.actor)}) returning id`;
+       ${tx.json(jsonValue(definition))},${tx.json(caller.actor)},${!!caller.staff}) returning id`;
     if (!proposal) throw new Error('Customer agent proposal insertion returned no id');
     return { id: created.id, updatedAt: proposal.id };
   }
@@ -254,7 +262,8 @@ export class CustomerAgents {
     requireAdmin(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
-      if (this.options.accounts) await lockPerson(tx, caller);
+      if (caller.staff) await admitStaff(tx, caller);
+      else if (this.options.accounts) await lockPerson(tx, caller);
       const result = await run(tx);
       if (this.options.accounts) await recheckBrowserWrite(tx, caller);
       const session = caller.person?.check;
@@ -280,7 +289,7 @@ export class CustomerAgents {
     return this.decision(caller, async (tx) => {
       const agent = await loadAgent(tx, id, true);
       const [proposal] = await tx<ProposalRow[]>`
-        select id, definition, proposed_by, base_version_id, published_version_id
+        select id, definition, proposed_by, proposed_by_staff, base_version_id, published_version_id
         from customer_agent_proposals where id = ${proposalId} and agent_id = ${id}`;
       if (!proposal) throw notFound('customer agent proposal');
       if (proposal.published_version_id) return { versionId: proposal.published_version_id };
@@ -293,7 +302,7 @@ export class CustomerAgents {
         tx,
         caller.workspaceId,
         proposal.definition,
-        { actor: proposal.proposed_by },
+        proposal.proposed_by_staff ? null : proposal.proposed_by,
         previous,
       );
       const [version] = await tx<{ id: string }[]>`
@@ -417,7 +426,7 @@ export class CustomerAgents {
     tx: Tx,
     workspaceId: string,
     definition: CustomerAgentDefinition,
-    consent: Pick<Caller, 'actor'>,
+    consent: Actor | null,
     previous: VersionRow | null,
   ): Promise<CustomerAuthority> {
     const checked = requireDefinition(await this.checkInTransaction(tx, workspaceId, definition));
@@ -448,7 +457,7 @@ export class CustomerAgents {
           (priorAction.kind === 'tool' &&
             priorAction.tool === action.tool &&
             sameContract(previous?.contracts.tools[action.name], checked.contracts[action.name])));
-      const renewedConsent = consent.actor.type === 'user' && consent.actor.id === member;
+      const renewedConsent = consent?.type === 'user' && consent.id === member;
       if (!existingConsent && !renewedConsent)
         throw forbidden('The calendar account owner must propose using their own calendar');
       const connection = await calendarOwnerConnection(

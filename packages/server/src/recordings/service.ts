@@ -20,7 +20,7 @@ import {
   UPLOAD_MEDIA_TYPES,
   writeRules,
 } from '@retainer/shared';
-import type { Caller } from '../caller.js';
+import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
@@ -77,7 +77,8 @@ export const unavailable = () =>
  * key. Agents, extensions and routines cannot record.
  */
 export function ownerOf(caller: Caller): string | null {
-  if (caller.run || caller.installation || caller.routine || caller.agent) return null;
+  if (caller.staff || caller.run || caller.installation || caller.routine || caller.agent)
+    return null;
   if (caller.userId) return caller.userId;
   if (caller.connectedBy) return caller.connectedBy;
   if (caller.actor.type === 'user') return `key:${caller.actor.id}`;
@@ -783,7 +784,10 @@ export class Recordings {
 
   /** Turning Recording on, its event type and how long audio is kept (§6.3, §7, §11). Admins only. */
   async updateSettings(caller: Caller, input: RecordingSettingsInput): Promise<RecordingSettings> {
-    if (!isAdmin(caller)) throw forbidden('only a workspace admin changes Recording settings');
+    const admin = caller.staff
+      ? canApproveDestructive(caller.actor, caller.scopes)
+      : isAdmin(caller);
+    if (!admin) throw forbidden('only a workspace admin changes Recording settings');
     return withWrite(
       this.sql,
       caller,

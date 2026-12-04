@@ -109,6 +109,7 @@ type ShellProps = {
   accounts?: {
     workspaces: { id: string; name: string; href: string; current: boolean }[];
     onNewWorkspace?: () => void;
+    manageHref?: string;
     email: string;
   };
   /** Entities and events are grouped in the record browser. */
@@ -733,6 +734,11 @@ function Sidebar({
                 detail={workspace}
                 onNavigate={onNavigate}
               />
+              {accounts.manageHref ? (
+                <MenuLink>
+                  <a href={accounts.manageHref}>Manage workspaces</a>
+                </MenuLink>
+              ) : null}
               <MenuSeparator />
             </>
           ) : null}

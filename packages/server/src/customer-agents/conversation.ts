@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
-  type Actor,
   type CustomerAgentDefinition,
   type CustomerChannel,
   type CustomerFinish,
-  type CustomerModel,
-  type CustomerTranscript,
   sameActor,
 } from '@retainer/shared';
 import { isRuntimeCredential } from '../agent-runtime/tokens.js';
@@ -20,6 +17,7 @@ import {
   verifyCustomerSecret,
 } from '../customer-agent-runtime/credentials.js';
 import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
+import { admitStaff } from '../db/platform-admin.js';
 import {
   inWorkspace,
   inWorkspaceTransaction,
@@ -45,16 +43,9 @@ import {
   lockConversation,
   recordUsage,
 } from './row.js';
-import {
-  type CustomerScope,
-  customerNumber,
-  prepareBrief,
-  previousTurns,
-  resolveScope,
-} from './scope.js';
+import { customerNumber, prepareBrief, previousTurns, resolveScope } from './scope.js';
 import {
   type CustomerAgents,
-  type CustomerAuthority,
   loadAgent,
   loadCustomerVersion,
   requireCustomerWrite,
@@ -98,6 +89,7 @@ export class CustomerConversations {
       );
     const seconds = channel === 'voice' ? definition.voice.maxSeconds : 180;
     await cutoffs(tx, workspace, channel, seconds, this.agents.options);
+    if (inputs.tester?.staff) await admitStaff(tx, inputs.tester);
     const id = randomUUID();
     const admission = inputs.phone
       ? phoneAdmission(workspace, id, inputs.phone.callSid, inputs.phone.key)
@@ -108,12 +100,13 @@ export class CustomerConversations {
       model = { ...model, voice };
     }
     await tx`insert into customer_conversations
-      (id,workspace_id,agent_id,version_id,line_id,provider_call_sid,preview_by,preview_definition,tester_person_id,
+      (id,workspace_id,agent_id,version_id,line_id,provider_call_sid,preview_by,preview_definition,tester_person_id,tester_staff,
        channel,caller_number,status,admission_hash,admission_expires_at,deadline,model,turns)
       values (${id},${workspace},${inputs.agent ?? null},${inputs.version ?? null},
        ${inputs.lineId ?? null},${inputs.phone?.callSid ?? null},
        ${inputs.tester ? tx.json(inputs.tester.actor) : null},
        ${inputs.tester ? tx.json(jsonValue(definition)) : null},${inputs.tester?.person?.id ?? null},
+       ${inputs.tester?.staff ? tx.json(inputs.tester.staff) : null},
        ${channel},${inputs.number},'ringing',${admission.hash},now()+interval '60 seconds',
        now()+make_interval(secs=>${seconds}),${tx.json(model)},${Number(channel === 'text')})`;
     return { id, admission: admission.token, origin: runtime.origin };
@@ -135,7 +128,7 @@ export class CustomerConversations {
       caller.workspaceId,
       async (tx) => {
         await lockSchemaShared(tx, caller.workspaceId);
-        if (this.agents.options.accounts) await lockPerson(tx, caller);
+        if (!caller.staff && this.agents.options.accounts) await lockPerson(tx, caller);
         requireDefinition(await this.agents.checkInTransaction(tx, caller.workspaceId, definition));
         const number = customerNumber(input.number);
         if (input.number && !number)
@@ -183,10 +176,12 @@ export class CustomerConversations {
     if (
       !prior?.preview_by ||
       !sameActor(prior.preview_by, caller.actor) ||
+      stableJson(prior.tester_staff) !== stableJson(caller.staff ?? null) ||
       prior.caller_number !== number ||
       stableJson(prior.preview_definition) !== stableJson(definition)
     )
       throw notFound('customer preview');
+    if (caller.staff) await admitStaff(tx, caller);
     if (prior.status !== 'ended')
       throw new AppError(409, 'customer_reply_pending', 'A preview reply is still running');
     if (
@@ -467,7 +462,9 @@ export class CustomerConversations {
 
   async admitTester(tx: Tx, row: ConversationRow) {
     if (!row.preview_by) return;
-    if (row.tester_person_id) {
+    if (row.tester_staff) {
+      await admitStaff(tx, { workspaceId: row.workspace_id, staff: row.tester_staff });
+    } else if (row.tester_person_id) {
       if (!(await memberCanWrite(tx, row.workspace_id, row.tester_person_id)))
         throw customerUnauthorized();
     } else if (row.preview_by.type === 'user') {

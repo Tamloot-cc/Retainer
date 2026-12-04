@@ -64,13 +64,14 @@ export async function queryCalendarInTransaction(
   }
   const members = [...new Set(input.members ?? [])];
   const ids = [...new Set(input.calendars ?? [])];
-  const self =
-    caller.person?.id ??
-    caller.userId ??
-    caller.connectedBy ??
-    (caller.actor.type === 'user' && !caller.installation && !caller.run
-      ? caller.actor.id
-      : undefined);
+  const self = caller.staff
+    ? undefined
+    : (caller.person?.id ??
+      caller.userId ??
+      caller.connectedBy ??
+      (caller.actor.type === 'user' && !caller.installation && !caller.run
+        ? caller.actor.id
+        : undefined));
   if (members.length === 0 && ids.length === 0 && self) members.push(self);
   const workspace = caller.workspaceId;
   const rows = await tx<CalendarRow[]>`
@@ -85,7 +86,7 @@ export async function queryCalendarInTransaction(
       from calendars c
       join extension_installations i on i.id=c.installation_id
       left join extension_connections conn on conn.id=c.connection_id
-      where c.workspace_id=${workspace} and (
+      where c.workspace_id=${workspace} and (${!caller.staff} or c.kind <> 'member') and (
         c.id=any(${ids}::uuid[]) or (c.owner_id=any(${members}::text[]) and (c.state<>'disconnected' or not exists (
           select 1 from calendars replacement where replacement.workspace_id=c.workspace_id
             and replacement.installation_id=c.installation_id and replacement.owner_id=c.owner_id

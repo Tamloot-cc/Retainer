@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { createApiKey, listApiKeys, parseActor, parseScopes, revokeApiKey } from '../auth/keys.js';
 import type { Sql } from '../db/client.js';
+import { isUuid } from '../db/ids.js';
 import { listOrganizations } from '../db/organizations.js';
 import { listWorkspaces } from '../db/workspaces.js';
 import { AppError } from '../errors.js';
@@ -41,6 +42,8 @@ Organizations and people (accounts mode)
   retainer-ops member add --workspace <slug|id> --email <email> --role <viewer|editor|admin>
 
   retainer-ops user passkeys clear <email>  Clear passkeys when the person has lost access
+  retainer-ops platform-admin grant --user-id <id>
+  retainer-ops platform-admin revoke --user-id <id>
 
 API keys
   retainer-ops key create --workspace <slug|id> --name <name> --actor <type:id> --scopes <list>
@@ -77,6 +80,23 @@ export type CliIo = {
   hosted?: boolean;
 };
 
+async function changePlatformGrant(sql: Sql, userId: string, grant: boolean) {
+  return sql.begin(async (tx) => {
+    // Serialize operator changes, including the first grant when no grant row exists.
+    const [user] = await tx`select id from users where id = ${userId} for update`;
+    if (!user) throw new AppError(404, 'not_found', 'user not found');
+    const [period] = grant
+      ? await tx<{ id: string }[]>`insert into platform_admin_grants (user_id) values (${userId})
+          on conflict (user_id) where revoked_at is null do nothing returning id`
+      : await tx<{ id: string }[]>`update platform_admin_grants set revoked_at = clock_timestamp()
+          where user_id = ${userId} and revoked_at is null returning id`;
+    if (!period) return null;
+    await tx`insert into platform_admin_audit (action, user_id, grant_id, operator)
+      values (${grant ? 'grant' : 'revoke'}, ${userId}, ${period.id}, session_user)`;
+    return period.id;
+  });
+}
+
 function required(value: string | undefined, flag: string): string {
   if (!value) throw new AppError(400, 'invalid_request', `missing --${flag}`);
   return value;
@@ -107,6 +127,22 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
 
   try {
     switch (`${group} ${command ?? ''}`) {
+      case 'platform-admin grant':
+      case 'platform-admin revoke': {
+        const userId = required(values['user-id'], 'user-id');
+        if (!isUuid(userId) || rest.length)
+          throw new AppError(400, 'invalid_request', 'send one account ID with --user-id');
+        const grantId = await changePlatformGrant(io.sql, userId, command === 'grant');
+        print(
+          grantId ? `${command} recorded for ${userId}.` : 'Access was already in that state.',
+          {
+            userId,
+            grantId,
+            changed: grantId !== null,
+          },
+        );
+        return 0;
+      }
       case 'user passkeys': {
         if (rest[0] !== 'clear' || rest.length !== 2)
           throw new AppError(
@@ -450,6 +486,7 @@ function parse(argv: string[]) {
       actor: { type: 'string' },
       scopes: { type: 'string' },
       id: { type: 'string' },
+      'user-id': { type: 'string' },
       workspaces: { type: 'string' },
       members: { type: 'string' },
       'transcription-hours': { type: 'string' },

@@ -27,6 +27,7 @@ import { disconnectConnection, disconnectResourceCalendars } from '../calendars/
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff } from '../db/platform-admin.js';
 import {
   inWorkspace,
   jsonValue,
@@ -228,6 +229,7 @@ export const runStatusFilterSchema = z.enum(['active', 'succeeded', 'failed', 'c
 async function runConnectionScope(tx: Tx, caller: Caller, installationId: string) {
   // A postgres query fragment is thenable. Wrap it so returning from this async helper
   // does not execute the fragment independently.
+  if (caller.staff) return { predicate: tx`and connection_id is null` };
   if (caller.run)
     return {
       predicate: tx`and connection_id is not distinct from ${caller.run.connectionId ?? null}::uuid`,
@@ -477,7 +479,7 @@ export class Extensions {
       this.catalog.runtime,
       undefined,
       this.deployed,
-    ).enqueueRecordButton(caller.workspaceId, installationId, functionId, recordId);
+    ).enqueueRecordButton(caller.workspaceId, installationId, functionId, recordId, caller.staff);
   }
 
   async recordButtonRun(caller: Caller, installationId: string, id: string) {
@@ -1257,6 +1259,7 @@ export class Extensions {
     scope(caller, 'schema:write');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       await lockInstallation(tx, caller.workspaceId, input.registrationId);
       const plan = await this.plan(tx, caller, input);
       if (propose && caller.actor.type === 'agent' && input.bindings) {
@@ -1296,17 +1299,21 @@ export class Extensions {
       );
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaExclusive(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       if (input.registrationId === WHATSAPP.registration) {
-        const session = caller.person?.check;
-        if (!caller.userId || session?.kind !== 'session')
-          throw forbidden('Sign in as a workspace admin to install WhatsApp.');
+        if (!caller.userId) throw forbidden('Sign in as a workspace admin to install WhatsApp.');
         await lockWhatsAppAuthorization(tx, caller.workspaceId, caller.userId);
-        await lockMemberShared(tx, caller.workspaceId, caller.userId);
-        const [access] = await tx<
-          { role: string }[]
-        >`select role from retainer_session_access(${session.token},${caller.workspaceId})`;
-        if (access?.role !== 'admin')
-          throw forbidden('Only workspace admins can install WhatsApp.');
+        if (!caller.staff) {
+          const session = caller.person?.check;
+          if (session?.kind !== 'session')
+            throw forbidden('Sign in as a workspace admin to install WhatsApp.');
+          await lockMemberShared(tx, caller.workspaceId, caller.userId);
+          const [access] = await tx<
+            { role: string }[]
+          >`select role from retainer_session_access(${session.token},${caller.workspaceId})`;
+          if (access?.role !== 'admin')
+            throw forbidden('Only workspace admins can install WhatsApp.');
+        }
       }
       await lockInstallation(tx, caller.workspaceId, input.registrationId);
       const requestHash = hash({ input, actor: caller.actor });
@@ -2000,6 +2007,7 @@ export class Extensions {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id=${id}`;
       if (!candidate) throw notFound('extension installation');
       await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
@@ -2013,6 +2021,7 @@ export class Extensions {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id=${id}`;
       if (!candidate) throw notFound('extension installation');
       await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
@@ -2028,6 +2037,7 @@ export class Extensions {
     input: { expectedGeneration: number; scopes: ('read' | 'write')[] },
   ) {
     human(caller);
+    if (caller.staff) throw notFound('installation credentials');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id=${id}`;
@@ -2126,6 +2136,7 @@ export class Extensions {
   }
   async credentials(caller: Caller, id: string) {
     human(caller);
+    if (caller.staff) throw notFound('installation credentials');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
       const [installation] = await tx<Row[]>`select * from extension_installations where id=${id}`;
@@ -2153,6 +2164,7 @@ export class Extensions {
   }
   async revokeCredential(caller: Caller, id: string, credentialId: string) {
     human(caller);
+    if (caller.staff) throw notFound('installation credentials');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
       const [installation] = await tx<Row[]>`select * from extension_installations where id=${id}`;
@@ -2174,6 +2186,7 @@ export class Extensions {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!candidate) throw notFound('extension installation');
       await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
@@ -2279,6 +2292,7 @@ export class Extensions {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id=${id}`;
       if (!candidate) throw notFound('extension installation');
       await lockInstallation(tx, caller.workspaceId, candidate.registration_id);
@@ -2334,6 +2348,7 @@ export class Extensions {
     human(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       await guard?.authorize(tx);
       const [candidate] = await tx<Row[]>`select * from extension_installations where id = ${id}`;
       if (!candidate) throw notFound('extension installation');

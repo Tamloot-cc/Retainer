@@ -111,6 +111,48 @@ export const users = pgTable('users', {
   updatedAt: updatedAt(),
 });
 
+/** Installation authority. Only the operator changes grant periods. */
+export const platformAdminGrants = pgTable(
+  'platform_admin_grants',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    grantedAt: createdAt(),
+    revokedAt: timestamptz('revoked_at'),
+  },
+  (t) => [
+    uniqueIndex('platform_admin_active_grant').on(t.userId).where(sql`${t.revokedAt} is null`),
+    index('platform_admin_grants_user_idx').on(t.userId),
+  ],
+).enableRLS();
+
+/** Retain audit identifiers even when a workspace or user is deleted. */
+export const platformAdminAudit = pgTable(
+  'platform_admin_audit',
+  {
+    id: id(),
+    action: text('action').notNull(),
+    userId: uuid('user_id').notNull(),
+    grantId: uuid('grant_id').notNull(),
+    workspaceId: uuid('workspace_id'),
+    sessionId: uuid('session_id'),
+    operator: text('operator'),
+    at: timestamptz('at').notNull().default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    check(
+      'platform_admin_audit_action',
+      sql`(${t.action} in ('grant', 'revoke') and ${t.operator} is not null and ${t.workspaceId} is null and ${t.sessionId} is null) or (${t.action} = 'enter' and ${t.operator} is null and ${t.workspaceId} is not null and ${t.sessionId} is not null)`,
+    ),
+    index('platform_admin_audit_grant_idx').on(t.grantId, t.at),
+    index('platform_admin_audit_entry_idx')
+      .on(t.grantId, t.sessionId, t.workspaceId)
+      .where(sql`${t.action} = 'enter'`),
+  ],
+).enableRLS();
+
 /** Sessions hold Better Auth's raw token; the signed cookie protects it (4.4). */
 export const sessions = pgTable(
   'sessions',
@@ -3230,6 +3272,7 @@ export const routineSources = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     hash: text('hash').notNull(),
+    authoringScope: text('authoring_scope'),
     /** Canonical: objects by universal ID, fields by key. */
     manifest: jsonb('manifest').notNull(),
     code: text('code').notNull(),
@@ -3690,6 +3733,7 @@ export const agentSessions = pgTable(
     workspaceId: workspaceId(),
     kind: text('kind').notNull(),
     client: text('client').$type<'web' | 'cli' | 'whatsapp' | 'task'>(),
+    accessKind: text('access_kind').$type<'ordinary' | 'staff'>().notNull().default('ordinary'),
     /** Who the session belongs to: `user:<id>` for a person, `key:<actor id>` in key mode. */
     owner: text('owner').notNull(),
     /** The person a chat works for, whose `me` memory it reaches. Null in key mode. */
@@ -3721,6 +3765,10 @@ export const agentSessions = pgTable(
       sql`(${t.client} is null or (${t.kind} = 'chat' and ${t.client} in ('web', 'cli', 'whatsapp')) or (${t.kind} = 'task' and ${t.client} = 'task'))`,
     ),
     check('agent_sessions_kind', sql`${t.kind} in ('chat', 'task')`),
+    check(
+      'agent_sessions_access_kind',
+      sql`${t.accessKind} = 'ordinary' or (${t.accessKind} = 'staff' and ${t.kind} = 'chat' and ${t.client} is not distinct from 'web' and ${t.personId} is null)`,
+    ),
     check('agent_sessions_status', sql`${t.status} in ('open', 'deleted')`),
     tenantPolicy('agent_sessions_workspace', t.workspaceId),
   ],
@@ -4728,6 +4776,7 @@ export const customerAgentProposals = pgTable(
     baseVersionId: uuid('base_version_id'),
     definition: jsonb('definition').notNull(),
     proposedBy: jsonb('proposed_by').$type<Actor>().notNull(),
+    proposedByStaff: boolean('proposed_by_staff').notNull().default(false),
     publishedVersionId: uuid('published_version_id'),
     createdAt: createdAt(),
   },
@@ -4817,6 +4866,11 @@ export const customerConversations = pgTable(
     previewBy: jsonb('preview_by').$type<Actor>(),
     previewDefinition: jsonb('preview_definition'),
     testerPersonId: text('tester_person_id'),
+    testerStaff: jsonb('tester_staff').$type<{
+      userId: string;
+      sessionId: string;
+      grantId: string;
+    }>(),
     channel: text('channel').notNull(),
     direction: text('direction').notNull().default('inbound'),
     callerNumber: text('caller_number'),

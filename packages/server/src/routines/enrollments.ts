@@ -289,13 +289,19 @@ export class Enrollments {
           await recheckCliDataWrite(tx, caller.workspaceId, caller.cli);
           return claim.result as { enrollments: string[] };
         }
-        const started = await this.startInTransaction(tx, caller, routineId, input, !!caller.cli);
+        const started = await this.startInTransaction(
+          tx,
+          caller,
+          routineId,
+          input,
+          !!(caller.cli || caller.staff),
+        );
         if (claim?.kind === 'new') await storeIdempotentResult(tx, claim.id, started);
         return started;
       },
       true,
     );
-    if (caller.cli) await this.config.wake?.();
+    if (caller.cli || caller.staff) await this.config.wake?.();
     else await this.wake(caller.workspaceId, routineId);
     return result;
   }
@@ -328,7 +334,8 @@ export class Enrollments {
     }
     const [head] = await tx<{ position: string }[]>`
       select position::text from change_counters where workspace_id=${caller.workspaceId}`;
-    const starter = caller.cli ? null : (caller.userId ?? caller.person?.id ?? null);
+    const starter =
+      caller.cli || caller.staff ? null : (caller.userId ?? caller.person?.id ?? null);
     const rows = await tx<{ id: string; record_id: string; wake_at: Date }[]>`
       insert into routine_enrollments(workspace_id,routine_id,record_id,input,limits,started_by,
         starter_user_id,reviewed_start_version_id,wake_at,wake,expires_at,feed_position)

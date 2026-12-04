@@ -5,6 +5,7 @@ import { requireScope } from '../../auth/middleware.js';
 import type { Caller } from '../../caller.js';
 import { ChangeCollector } from '../../changes/collect.js';
 import type { Sql } from '../../db/client.js';
+import { admitStaff } from '../../db/platform-admin.js';
 import {
   inWorkspace,
   inWorkspaceTransaction,
@@ -58,6 +59,7 @@ function human(caller: Caller) {
 }
 
 async function admin(tx: Tx, caller: Caller) {
+  if (caller.staff) return admitStaff(tx, caller);
   const { id, token } = human(caller);
   await lockWhatsAppAuthorization(tx, caller.workspaceId, id);
   await lockMemberShared(tx, caller.workspaceId, id);
@@ -82,13 +84,15 @@ function present(connection: Connection | undefined) {
   };
 }
 
-async function setupRedirect(tx: Tx, workspace: string, origin: string) {
+async function setupRedirect(tx: Tx, caller: Caller, origin: string) {
   const [settings] = await tx<
     { slug: string }[]
-  >`select slug from workspaces where id=${workspace}`;
+  >`select slug from workspaces where id=${caller.workspaceId}`;
   if (!settings) throw unavailable();
-  return new URL(`/app/w/${encodeURIComponent(settings.slug)}/extensions?whatsapp=refresh`, origin)
-    .href;
+  return new URL(
+    `/app${caller.staff ? '/staff' : ''}/w/${encodeURIComponent(settings.slug)}/extensions?whatsapp=refresh`,
+    origin,
+  ).href;
 }
 
 function kapsoSignupUrl(value: string) {
@@ -252,7 +256,7 @@ async function setupConnection(sql: Sql, caller: Caller, provider: Kapso, origin
     const existing = (await provider.setupLinks(customer)).data;
     if (existing.length > 1)
       throw conflict('This signup cannot be verified. Start a fresh signup.');
-    const redirect = await setupRedirect(tx, workspace, origin);
+    const redirect = await setupRedirect(tx, caller, origin);
     const link = existing[0] ?? (await provider.createLink(customer, redirect));
     const url = kapsoSignupUrl(link.url);
     await tx`update whatsapp_connections set customer=${customer},setup_link=${link.id},
@@ -283,7 +287,7 @@ async function recoverSetup(sql: Sql, caller: Caller, provider: Kapso, origin: s
       reusable ??
       (await provider.createLink(
         row.customer,
-        await setupRedirect(tx, workspace, origin),
+        await setupRedirect(tx, caller, origin),
         row.business,
       ));
     const url = kapsoSignupUrl(link.url);
@@ -427,7 +431,7 @@ export function whatsappRoutes(
   };
   app.get('/whatsapp', requireScope('read'), async (c) => {
     const caller = c.get('caller');
-    human(caller);
+    if (!caller.staff) human(caller);
     const released = extensions.catalog
       .list()
       .some((entry) => entry.manifest.universalId === WHATSAPP.registration);

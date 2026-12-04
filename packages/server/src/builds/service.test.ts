@@ -65,4 +65,13 @@ describe('prepared build contract', () => {
       previewInstructions: expect.stringContaining('RETAINER_PUBLIC_ORIGIN'),
     });
   });
+
+  it('keeps staff review links in staff context', () => {
+    const previewPath = `/app/staff/builds/${id}/${id}`;
+    expect(buildPreviewLink(id, id, 'https://retainer.example', true)).toEqual({
+      previewPath,
+      previewUrl: `https://retainer.example${previewPath}`,
+    });
+    expect(buildPreviewLink(id, id, undefined, true)).toMatchObject({ previewPath });
+  });
 });

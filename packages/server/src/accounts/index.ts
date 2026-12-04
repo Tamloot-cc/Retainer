@@ -18,6 +18,7 @@ export { CLIENT_IP_HEADER } from './auth.js';
 export function createAccountsServer(input: {
   config: Config;
   hostedOnboarding?: boolean;
+  platformAdmin?: boolean;
   restricted?: boolean;
   /** A connection as the control role. */
   sql: Sql;
@@ -64,6 +65,7 @@ export function createAccountsServer(input: {
   });
   const app = createAccountsApp({
     auth,
+    ...(input.platformAdmin ? { platformAdmin: true } : {}),
     ...(input.restricted ? { restricted: true } : {}),
     ...(input.hostedOnboarding ? { hostedOnboarding: true } : {}),
     sql: input.sql,

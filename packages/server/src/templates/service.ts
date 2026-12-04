@@ -32,6 +32,7 @@ export async function applyTemplateFor(
     applyTemplate(tx, {
       workspaceId: caller.workspaceId,
       actor: caller.actor,
+      ...(caller.staff ? { staff: caller.staff } : {}),
       scopes: caller.scopes,
       name,
     }),

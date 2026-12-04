@@ -7,6 +7,7 @@ import {
   type RunBinding,
 } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff } from '../db/platform-admin.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 
@@ -113,7 +114,7 @@ export class SecretBroker {
   ) {
     if (
       input.connectionId
-        ? caller.actor.type !== 'user' || !!caller.run || !!caller.installation
+        ? caller.actor.type !== 'user' || !!caller.run || !!caller.installation || !!caller.staff
         : !canApproveDestructive(caller.actor, caller.scopes)
     )
       throw new AppError(403, 'forbidden', 'only a human admin can provide connection secrets');
@@ -126,6 +127,7 @@ export class SecretBroker {
       name: input.name,
     });
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await admitStaff(tx, caller);
       const [row] = await tx<
         { id: string; expiresAt: Date }[]
       >`insert into extension_pending_secrets

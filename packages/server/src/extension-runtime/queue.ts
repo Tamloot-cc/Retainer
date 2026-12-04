@@ -22,6 +22,7 @@ import {
 import { type Caller, canApproveDestructive } from '../caller.js';
 import { overtaken, retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
@@ -642,9 +643,11 @@ export class ExtensionQueue {
     installationId: string,
     functionId: string,
     recordId: string,
+    staff?: StaffBinding,
   ) {
     return inWorkspace(this.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
+      if (staff) await admitStaff(tx, { workspaceId: workspace, staff });
       const installation = await this.installation(tx, workspace, installationId);
       const manifest = this.runnableRelease(installation);
       if (
@@ -1935,7 +1938,13 @@ export class ExtensionQueue {
       throw new AppError(400, 'invalid_request', 'Idempotency-Key must contain 1–200 characters');
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       await lockSchemaShared(tx, caller.workspaceId);
+      await admitStaff(tx, caller);
       let installation = await this.installation(tx, caller.workspaceId, installationId, false);
+      if (caller.staff) {
+        const [sharedJob] = await tx`select 1 from extension_jobs
+          where id=${jobId} and installation_id=${installationId} and connection_id is null`;
+        if (!sharedJob) throw notFound('extension run');
+      }
       const hash = requestHash({
         operation: 'retry_run',
         jobId,

@@ -2,12 +2,19 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { type BrowserContext, test as base, expect } from '@playwright/test';
+import { createAgentApp } from '@retainer/agent/runtime';
+import { executeRoutine } from '@retainer/runner/routine';
+import { generateKeyPair } from 'jose';
 import postgres from 'postgres';
+import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
 import { createAccountsServer } from '../src/accounts/index.js';
 import { createApp } from '../src/api/app.js';
 import { CONTROL_ROLE, loadConfig } from '../src/config.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
+import { RunTokens } from '../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../src/extensions/catalog.js';
+import { RoutineExecutor } from '../src/worker/routines.js';
+import { RUNTIME_SECRET } from '../test/helpers/agent.js';
 import { extensionFixture } from '../test/helpers/extensions.js';
 import {
   type FakeMicrosoft,
@@ -33,6 +40,7 @@ export const test = base.extend<{
   withMicrosoft: boolean;
   standaloneOAuth: boolean;
   hostedOnboarding: boolean;
+  platformAdmin: boolean;
   accounts: {
     url: string;
     owner: ReturnType<typeof createSql>;
@@ -40,14 +48,17 @@ export const test = base.extend<{
     signIn: (context: BrowserContext, profile: Profile) => Promise<void>;
     /** The fake Microsoft, when it is on. */
     microsoft: FakeMicrosoft | null;
+    anthropic?: FakeAnthropic;
+    runRoutines: () => Promise<{ executed: number }>;
     standalone: { clientId: string; registrationId: string; redirectUri: string } | null;
   };
 }>({
   withMicrosoft: [true, { option: true }],
   standaloneOAuth: [false, { option: true }],
   hostedOnboarding: [false, { option: true }],
+  platformAdmin: [false, { option: true }],
   accounts: async (
-    { browserName: _browserName, withMicrosoft, standaloneOAuth, hostedOnboarding },
+    { browserName: _browserName, withMicrosoft, standaloneOAuth, hostedOnboarding, platformAdmin },
     use,
   ) => {
     const microsoft = withMicrosoft ? await startFakeMicrosoft() : null;
@@ -88,6 +99,7 @@ export const test = base.extend<{
     const authOptions = {
       config,
       hostedOnboarding,
+      platformAdmin,
       sql: control,
       authSql: authControl,
       clientIp: () => '127.0.0.1',
@@ -150,10 +162,48 @@ export const test = base.extend<{
         },
       });
     }
+    let agentServer: ReturnType<typeof serve> | undefined;
+    let anthropic: FakeAnthropic | undefined;
+    let agentOrigin: string | undefined;
+    let runTokens: RunTokens | undefined;
+    const originalAnthropicOrigin = process.env.ANTHROPIC_BASE_URL;
+    const originalAnthropicKey = process.env.ANTHROPIC_API_KEY;
+    if (platformAdmin) {
+      anthropic = await new FakeAnthropic().start();
+      process.env.ANTHROPIC_BASE_URL = anthropic.url;
+      process.env.ANTHROPIC_API_KEY = 'test-key';
+      const agent = createAgentApp({
+        apiOrigin: url,
+        runtimeSecret: RUNTIME_SECRET,
+        mastraUrl: dbUrl.toString(),
+        pollIntervalMs: 500,
+      });
+      agentServer = serve({ fetch: agent.fetch, port: 0, hostname: '127.0.0.1' });
+      await new Promise<void>((resolve) => agentServer?.once('listening', resolve));
+      const address = agentServer.address();
+      if (!address || typeof address === 'string') throw new Error('No agent runtime address');
+      agentOrigin = `http://127.0.0.1:${address.port}`;
+      const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+      runTokens = new RunTokens({
+        issuer: url,
+        keyId: 'platform-browser',
+        signingKey: privateKey,
+        verificationKey: publicKey,
+      });
+    }
     const api = createApp({
       sql: runtime,
       publicOrigin: url,
       accountsSecret: AUTH_SECRET,
+      platformAdmin,
+      ...(agentOrigin && {
+        agent: {
+          runtimeSecret: RUNTIME_SECRET,
+          upstream: agentOrigin,
+          readStoreUrl: dbUrl.toString(),
+        },
+      }),
+      ...(runTokens && { routines: { available: true }, runTokens }),
       ...(catalog ? { extensionCatalog: catalog } : {}),
       webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
     });
@@ -177,14 +227,55 @@ export const test = base.extend<{
       if (!response.ok()) throw new Error(`sign-in failed: ${await response.text()}`);
     }
 
+    async function runRoutines() {
+      if (!runTokens) throw new Error('Routines require the platform admin fixture');
+      const discoverySql = createSql(dbUrl.toString(), { role: 'retainer_executor', max: 1 });
+      try {
+        return await new RoutineExecutor({
+          sql: runtime,
+          discoverySql,
+          tokens: runTokens,
+          driver: { invoke: (_exe, input, signal) => executeRoutine(input, signal) },
+          executable: { releaseDigest: 'a'.repeat(64) } as never,
+          apiOrigin: url,
+          owner: 'browser-platform-admin',
+          config: { modelAvailable: false },
+        }).tick();
+      } finally {
+        await discoverySql.end();
+      }
+    }
+
     try {
-      await use({ url, owner, signIn, microsoft, standalone });
+      await use({
+        url,
+        owner,
+        signIn,
+        microsoft,
+        standalone,
+        runRoutines,
+        ...(anthropic ? { anthropic } : {}),
+      });
     } finally {
       await new Promise<void>((resolve, reject) => {
         server.close((e) => (e ? reject(e) : resolve()));
         if ('closeAllConnections' in server) server.closeAllConnections();
       });
       await Promise.all([runtime.end(), control.end(), authControl.end(), owner.end()]);
+      if (agentServer) {
+        const runtimeServer = agentServer;
+        await new Promise<void>((resolve) => {
+          runtimeServer.close(() => resolve());
+          if ('closeAllConnections' in runtimeServer) runtimeServer.closeAllConnections();
+        });
+      }
+      await anthropic?.stop();
+      if (platformAdmin) {
+        if (originalAnthropicOrigin === undefined) delete process.env.ANTHROPIC_BASE_URL;
+        else process.env.ANTHROPIC_BASE_URL = originalAnthropicOrigin;
+        if (originalAnthropicKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+        else process.env.ANTHROPIC_API_KEY = originalAnthropicKey;
+      }
       await microsoft?.close();
       await admin.unsafe(`drop database "${name}" with (force)`);
       await admin.end();

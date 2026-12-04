@@ -653,7 +653,10 @@ export function presentView(tx: Tx, object: CompiledObject, row: ViewRow): Saved
 }
 
 /** Views the caller may see: the workspace's, and their own private ones (rule 1.4.4). */
-function visibleTo(tx: Tx, actor: Actor, reader?: Actor) {
+function visibleTo(tx: Tx, caller: Caller, delegated = false) {
+  if (caller.staff) return tx`v.visibility = 'workspace'`;
+  const { actor } = caller;
+  const reader = delegated ? viewReader(caller) : undefined;
   return tx`(v.visibility = 'workspace'
     or (v.created_by ->> 'type' = ${actor.type} and v.created_by ->> 'id' = ${actor.id})
     ${reader ? tx`or (v.created_by ->> 'type' = ${reader.type} and v.created_by ->> 'id' = ${reader.id})` : tx``})`;
@@ -686,7 +689,7 @@ export async function loadView(
   forUpdate = false,
 ): Promise<{ row: ViewRow; object: CompiledObject }> {
   const [row] = await tx<ViewRow[]>`
-    select v.* from views v where v.id = ${id} and ${visibleTo(tx, caller.actor, forUpdate ? undefined : viewReader(caller))}
+    select v.* from views v where v.id = ${id} and ${visibleTo(tx, caller, !forUpdate)}
     ${forUpdate ? tx`for update` : tx``}`;
   const object = row && schema.objectsById.get(row.object_type_id);
   if (!row || !object || object.hidden || object.state.status !== 'active')
@@ -703,7 +706,7 @@ export async function listViews(
     const ids = objectName ? [requireObject(schema, objectName).id] : schema.visibleObjectIds;
     const rows = await tx<ViewRow[]>`
       select v.* from views v
-      where v.object_type_id = any(${ids}::uuid[]) and ${visibleTo(tx, caller.actor, viewReader(caller))}
+      where v.object_type_id = any(${ids}::uuid[]) and ${visibleTo(tx, caller, true)}
       order by v.position, v.created_at, v.id`;
     return {
       views: rows.flatMap((row) => {
@@ -748,6 +751,8 @@ export async function createViewInTransaction(
   input: CreateViewInput,
   build?: z.infer<typeof buildContextSchema>,
 ): Promise<SavedView> {
+  if (caller.staff && input.visibility !== 'workspace')
+    throw forbidden('Staff can save workspace views');
   const schema = await getSchema(tx, caller.workspaceId);
   const object = requireObject(schema, objectName);
   if (object.state.class === 'calendar') {
@@ -760,7 +765,7 @@ export async function createViewInTransaction(
   if (position === undefined) {
     const [last] = await tx<{ max: number | null }[]>`
         select max(v.position) as max from views v
-        where v.object_type_id = ${object.id} and ${visibleTo(tx, caller.actor)}`;
+        where v.object_type_id = ${object.id} and ${visibleTo(tx, caller)}`;
     position = (last?.max ?? 0) + 1;
   }
   const [row] = await tx<ViewRow[]>`
@@ -872,6 +877,8 @@ export async function updateViewInTransaction(
   input: UpdateViewInput,
   build?: z.infer<typeof buildContextSchema>,
 ): Promise<SavedView> {
+  if (caller.staff && input.visibility === 'private')
+    throw forbidden('Staff can save workspace views');
   const { row, object } = await loadView(tx, schema, caller, id, true);
   if (input.visibility !== undefined && input.visibility !== row.visibility) {
     if (!sameActor(row.created_by, caller.actor))

@@ -71,15 +71,17 @@ export function SettingsPage() {
   const state = useAccount();
   const { session } = useWorkspace();
   const { search, setSearch } = useView();
+  const managesOrganization =
+    !!state?.organization.role && isOrganizationManager(state.organization.role);
   const organization = useQuery({
     queryKey: ['account', 'organization', state?.organization.id],
     queryFn: () => accountApi.organization(state?.organization.id ?? ''),
-    enabled: !!state && isOrganizationManager(state.organization.role),
+    enabled: managesOrganization,
   });
   const whatsapp = useQuery({
     queryKey: ['agent-whatsapp', state?.workspace.id],
     queryFn: ({ signal }) => api.agentWhatsApp(signal),
-    enabled: !!state,
+    enabled: !!state && !state.staff,
   });
   if (!state)
     return (
@@ -94,6 +96,20 @@ export function SettingsPage() {
       </Page>
     );
   const admin = state.workspace.role === 'admin';
+  if (state.staff)
+    return (
+      <Page title="Settings" description={state.workspace.name}>
+        <Stack>
+          <MemoryTab />
+          <RecordingSettingsPanel canEdit />
+          {session.routinesAvailable ? (
+            <Panel title="Time zone">
+              <TimeZoneSetting />
+            </Panel>
+          ) : null}
+        </Stack>
+      </Page>
+    );
   // Hidden while the organization is one person with one workspace (A5).
   const showOrganization =
     !!organization.data &&
@@ -133,7 +149,7 @@ export function SettingsPage() {
           {
             value: 'workspace',
             label: 'Workspace',
-            hint: isOrganizationManager(state.organization.role)
+            hint: managesOrganization
               ? "This workspace's name and time zone, and deleting it"
               : "This workspace's name and time zone",
           },
@@ -201,7 +217,7 @@ function MembersTab({ state }: { state: AccountState }) {
       <Notice>Loading members…</Notice>
     );
   const admin = members.data.role === 'admin';
-  const manager = isOrganizationManager(state.organization.role);
+  const manager = !!state.organization.role && isOrganizationManager(state.organization.role);
   const askable = members.data.members.filter((m) => isOrganizationManager(m.organizationRole));
   return (
     <Stack>
@@ -717,7 +733,7 @@ function Instructions({ title, children }: { title: string; children: string }) 
 function WorkspaceTab({ state }: { state: AccountState }) {
   const { session } = useWorkspace();
   const [error, setError] = useState('');
-  const canDelete = isOrganizationManager(state.organization.role);
+  const canDelete = !!state.organization.role && isOrganizationManager(state.organization.role);
   async function rename(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const name = (e.currentTarget.elements.namedItem('name') as HTMLInputElement).value.trim();

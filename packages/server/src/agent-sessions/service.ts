@@ -57,6 +57,7 @@ import type { AgentBinding, Caller } from '../caller.js';
 import { cancelTurn } from '../db/agent-cancellation.js';
 import { recheckElevation } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
+import { admitStaff, staffAccessLost, staffIdentity, staffOwner } from '../db/platform-admin.js';
 import type { WorkspaceSettings } from '../db/schema.js';
 import { inWorkspace, jsonValue, lockMemberShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -105,6 +106,7 @@ export type AgentConfig = {
   workspaceDailySteps: number;
   /** Key mode: an API key may open chats, since nobody signs in. */
   keys: boolean;
+  platformAdmin?: boolean;
   /** How long one tool request waits for an extension job; tests shorten it. */
   extensionWaitMs?: number | undefined;
   /** Routines are enabled: chats pin the routine tools (routines-in-chat spec §3.1). */
@@ -121,6 +123,7 @@ type SessionRow = {
   id: string;
   workspace_id: string;
   kind: 'chat' | 'task';
+  access_kind: 'ordinary' | 'staff';
   client: 'web' | 'cli' | 'task' | 'whatsapp' | null;
   status: 'open' | 'deleted';
   owner: string;
@@ -222,6 +225,7 @@ export class AgentSessions {
   }
 
   private owner(caller: Caller) {
+    if (caller.staff && !this.config.platformAdmin) throw staffAccessLost();
     const owned = agentAccessOf(caller, { keys: this.config.keys });
     if (!owned)
       throw new AppError(
@@ -250,7 +254,8 @@ export class AgentSessions {
   async createChat(caller: Caller, client: 'web' | 'cli' | undefined = undefined) {
     const owned = this.owner(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const row = await this.insertChat(tx, caller, owned, client);
+      await admitStaff(tx, caller);
+      const row = await this.insertChat(tx, caller, owned, caller.staff ? 'web' : client);
       return { id: row.id, title: row.title, createdAt: row.created_at.toISOString() };
     });
   }
@@ -271,8 +276,8 @@ export class AgentSessions {
       client === 'cli' && !!caller.cli,
     );
     const [row] = await tx<SessionRow[]>`
-      insert into agent_sessions (workspace_id, kind, client, owner, person_id, tools, extension_tools, system_blocks, limits)
-      values (${caller.workspaceId}, 'chat', ${client ?? null}, ${owned.owner}, ${owned.personId},
+      insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, tools, extension_tools, system_blocks, limits)
+      values (${caller.workspaceId}, 'chat', ${client ?? null}, ${caller.staff ? 'staff' : 'ordinary'}, ${owned.owner}, ${owned.personId},
         ${tx.json(jsonValue(tools))}, ${tx.json(jsonValue(extensionTools))},
         ${tx.json([BASE_SYSTEM_PROMPT])}, ${tx.json(jsonValue(CHAT_LIMITS))})
       returning *`;
@@ -413,6 +418,7 @@ export class AgentSessions {
   async streamToken(caller: Caller, id: string, origin: string) {
     const owned = this.owner(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await admitStaff(tx, caller);
       await this.session(tx, owned.owner, id);
       // Refused at once for a person who has lost access.
       await agentCaller(tx, caller.workspaceId, owned.access);
@@ -434,6 +440,7 @@ export class AgentSessions {
   async cancel(caller: Caller, id: string) {
     const owned = this.owner(caller);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await admitStaff(tx, caller);
       await this.session(tx, owned.owner, id, true);
       return { cancelled: await cancelTurn(tx, id) };
     });
@@ -451,6 +458,7 @@ export class AgentSessions {
   async deleteChat(caller: Caller, id: string) {
     const owned = this.owner(caller);
     await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await admitStaff(tx, caller);
       if (!z.uuid().safeParse(id).success) throw notFound('chat');
       const [linked] = await tx<
         { id: string; generation: number }[]
@@ -507,8 +515,13 @@ export class AgentSessions {
       if (!stream || !secretMatches(stream.token_hash, parsed.secret))
         throw new AppError(401, 'unauthorized', 'the stream token is invalid or expired');
       const access = agentAccessSchema.parse(stream.access);
+      if (access.kind === 'staff') {
+        if (!this.config.platformAdmin) throw staffAccessLost();
+        await staffIdentity(tx, access, workspaceId, true);
+      }
       const session = await lockSession<SessionRow>(tx, sessionId);
       if (session?.status !== 'open') throw notFound('chat');
+      this.checkStaffChat(session, access);
       // Access follows the credential that minted the turn, as it is now (§6.7).
       const caller = await agentCaller(tx, workspaceId, access);
       await this.checkDay(tx, session);
@@ -839,6 +852,17 @@ export class AgentSessions {
       );
   }
 
+  private checkStaffChat(session: SessionRow, access: AgentAccess) {
+    if (access.kind === 'staff') {
+      if (
+        !this.config.platformAdmin ||
+        session.access_kind !== 'staff' ||
+        session.owner !== staffOwner(access.userId)
+      )
+        throw staffAccessLost();
+    } else if (session.access_kind === 'staff') throw staffAccessLost();
+  }
+
   /**
    * One Retainer or extension tool call (§8.1). Only tools pinned on the
    * session, under the caller's current access. A tool the caller can't use
@@ -860,6 +884,7 @@ export class AgentSessions {
         SessionRow[]
       >`select * from agent_sessions where id = ${sessionId}`;
       if (!session) throw turnCancelled();
+      this.checkStaffChat(session, verified.access);
       return { verified, session };
     });
     const pinned = (session.tools as { kind: string; name: string }[]).find(
@@ -914,6 +939,7 @@ export class AgentSessions {
       return toolError('tool_unavailable', 'extension tools are not available on this server');
     const until = new Date(Math.min(deadline.getTime(), Date.now() + EXTENSION_CALL_MS));
     const started = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await admitStaff(tx, caller);
       await admitAgentTurn(tx, binding);
       if (access.kind === 'cli') {
         try {
@@ -987,6 +1013,7 @@ export class AgentSessions {
     const waitUntil = Date.now() + (this.config.extensionWaitMs ?? EXTENSION_WAIT_MS);
     for (;;) {
       const polled = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+        await admitStaff(tx, caller, false);
         await admitAgentTurn(tx, binding);
         const [job] = await tx<{ status: string; code: string | null; output: unknown }[]>`
           select status, code, output from extension_jobs where id = ${started.jobId}`;

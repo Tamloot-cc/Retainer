@@ -38,6 +38,12 @@ export async function checkActionConnections(
         'tool_changed',
         `The approved tool "${name}" is unavailable or changed.`,
       );
+    if (caller.staff && tool.connection === 'member')
+      throw new AppError(
+        409,
+        'tool_not_connected',
+        `The tool "${name}" needs a personal connection.`,
+      );
     if (calendarOwnerTool(tool)) {
       if (!(await ownerConnection(tx, caller.workspaceId, tool.installationId, accountOwner)))
         throw new AppError(

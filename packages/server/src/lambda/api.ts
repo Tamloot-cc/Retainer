@@ -56,6 +56,7 @@ export function createApiHandler(
     whatsappProvider: hostedKapso(config.RETAINER_WHATSAPP_KAPSO_FUNCTION),
     // Checks people's session cookies; never loads Better Auth (4.4).
     accountsSecret: config.RETAINER_AUTH_SECRET,
+    platformAdmin: true,
     rateLimit: { limit: rateLimitPerMinute(config) },
     clientIp: (c) => clientIpOf((c.env as { event?: unknown }).event, config.RETAINER_EDGE_SECRET),
     agent: agentApiConfig(config),
