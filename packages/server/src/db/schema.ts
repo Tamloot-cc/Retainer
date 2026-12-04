@@ -3322,7 +3322,7 @@ export const routineVersions = pgTable(
       name: string;
       sourceAccountId: string;
     }>(),
-    /** The approver's user ID, so their leaving or losing the admin role pauses it. */
+    /** Identifies the approver even after their admin access ends. */
     approverUserId: text('approver_user_id'),
     approvedAt: timestamptz('approved_at'),
     createdAt: createdAt(),
