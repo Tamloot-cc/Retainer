@@ -4,6 +4,7 @@ import {
   classifierArgs,
   failureMessage,
   isAuthFailure,
+  isInjected,
   lastTurn,
   MAX_PREVIOUS_CHARS,
   MAX_TURN_CHARS,
@@ -113,6 +114,41 @@ describe('skipReason', () => {
   it('skips turns a person did not start, such as task notifications and its own wake-up', () => {
     assert.match(skipReason(turn({ origin: 'task_notification' })), /not a person/);
     assert.match(skipReason(turn({ origin: 'sdk' })), /not a person/);
+  });
+
+  it('skips messages no person typed even when the transcript calls them human', () => {
+    for (const prompt of [
+      `<task-notification><task-id>b1</task-id>${long}</task-notification>`,
+      `<cross-session-message from="other">${long}</cross-session-message>`,
+      `<agent-message from="scout">${long}</agent-message>`,
+      `<channel source="telegram">${long}</channel>`,
+      `<local-command-caveat>Caveat</local-command-caveat>${long}`,
+      `<system-reminder>${long}</system-reminder>`,
+      `<bash-stdout>${long}</bash-stdout>`,
+      '<<autonomous-loop-dynamic>>',
+    ]) {
+      assert.match(
+        skipReason(turn({ prompt })),
+        /not typed by a person|trivial/,
+        prompt.slice(0, 30),
+      );
+    }
+    assert.match(
+      skipReason(
+        turn({ prompt: `<cross-session-message from="x">${long}</cross-session-message>` }),
+      ),
+      /not typed by a person/,
+    );
+  });
+
+  it('checks a typed prompt that Claude Code put reminders ahead of, or that mentions a tag later on', () => {
+    assert.equal(
+      skipReason(turn({ prompt: `<system-reminder>worktree</system-reminder>\n${long}` })),
+      null,
+    );
+    assert.equal(skipReason(turn({ prompt: `${long} <task-notification> is a tag` })), null);
+    assert.equal(skipReason(turn({ prompt: `<agent-message-example> ${long}` })), null);
+    assert.equal(isInjected(`<system-reminder>a</system-reminder>  `), true);
   });
 
   it('skips a turn it already checked, slash commands, and short turns', () => {
@@ -226,6 +262,23 @@ describe('lastTurn previous', () => {
     );
     assert.equal(turn.prompt, 'yes, that one');
     assert.deepEqual(turn.previous, { prompt: 'check again', replies: ['Found Gal <> Maayan.'] });
+  });
+
+  it('skips messages no person typed as the previous turn, even when marked human', () => {
+    const turn = lastTurn(
+      jsonl(
+        prompt('check again', { promptId: 'b', turnOrigin: 'human' }),
+        reply('Found Dana.'),
+        prompt('<cross-session-message from="x">hi</cross-session-message>', {
+          promptId: 'x',
+          turnOrigin: 'human',
+        }),
+        reply('noted'),
+        prompt('yes, that one', { promptId: 'c' }),
+        reply('ok'),
+      ),
+    );
+    assert.deepEqual(turn.previous, { prompt: 'check again', replies: ['Found Dana.'] });
   });
 
   it("finds the previous turn of the hook's prompt_id, and of the fallback", () => {

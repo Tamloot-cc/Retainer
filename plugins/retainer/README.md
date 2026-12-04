@@ -34,13 +34,29 @@ work.
 - **A check after every turn.** When Claude finishes a turn, a Stop hook
   checks it in the background, so it never slows you down. It skips turns
   that already used Retainer, short turns, slash commands and turns you
-  didn't start. For the rest, it asks Claude Haiku, through your own Claude
-  Code sign-in, whether the turn holds something your CRM should keep. If it
+  didn't start (background tasks, messages from other sessions or
+  subagents, `/loop` wake-ups). For the rest, it asks Claude Haiku,
+  through your own Claude Code sign-in, whether the turn holds something your CRM should keep. If it
   does, Claude wakes up and follows the server's `log_from_chat` guide.
+- **Your memory from the start.** When a session starts, the plugin reads
+  Retainer's workspace memory and your private memory (`get_context` with
+  `workspace` and `me`) and adds them to Claude's system prompt, so Claude
+  knows them without asking. The first request waits up to 8 seconds for
+  them; if Retainer is slow or signed out, Claude starts without them and
+  can still read them with `get_context`.
 - **An indicator under the prompt.** `● retainer` shows in the footer on
   the right of the prompt: green when Retainer is connected, yellow
   `○ retainer · sign in` when it needs you to sign in, red when the
-  connection failed. Click it to open `/mcp` and sign in or reconnect.
+  connection failed. Click it, or run `/retainer`, to open the Retainer
+  pane: its connection, workspace, the memory loaded at the start, and the
+  after-turn check's last decisions in this session, with a button to sign
+  in or reconnect.
+- **`/retainer status`** prints the same in the chat.
+- **Retainer in the spinner.** While Claude uses a Retainer tool, the
+  spinner says so: `· retainer searching…`, `reading`, `logging`, `saving`.
+- **A notice when an update is out.** On your first prompt, a toast tells
+  you when a newer version of the plugin is on GitHub. Set
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to skip the check.
 
 The rules for what to log live on the Retainer server, not in the plugin, so
 they improve without a plugin update. To log a chat yourself, pick the
