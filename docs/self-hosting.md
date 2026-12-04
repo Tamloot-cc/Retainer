@@ -401,7 +401,8 @@ button. Point the app's webhook at
 `messages` and `user_id_update`.
 
 Set these optional variables in the Compose environment together with the
-agent's existing runtime and database credentials.
+agent's existing runtime and database credentials. When you use the file or
+extension overlays, the Retainer API service also runs WhatsApp maintenance.
 
 | Variable | Value |
 | --- | --- |

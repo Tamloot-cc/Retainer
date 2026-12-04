@@ -344,6 +344,30 @@ it('deduplicates signed receipts, batches waiting DMs, and only delivers the cha
     (await t.call(`/v1/agent/chats/${claim.session.id}`, 'GET', undefined, viewer.cookie)).status,
   ).toBe(404);
 
+  const prepared = await t.runtime(
+    claim.session.id,
+    'tools/prepare_build',
+    {
+      toolCallId: randomUUID(),
+      input: {
+        feature: 'view',
+        definition: { name: 'Acme deals', object: 'deal', kind: 'table', filter: { stage: 'won' } },
+      },
+    },
+    claim.turnToken,
+  );
+  const draft = (await prepared.json()) as { output: { draftId: string } };
+  expect(draft).toMatchObject({
+    ok: true,
+    output: {
+      ok: true,
+      previewUrl: `${ORIGIN}/app/builds/${t.first.id}/${draft.output?.draftId}`,
+    },
+  });
+  const review = `/v1/builds/${draft.output.draftId}`;
+  expect((await t.call(review)).status).toBe(200);
+  expect((await t.call(review, 'GET', undefined, viewer.cookie)).status).toBe(404);
+
   await t.webhook(t.dm([t.message('two'), t.message('three')]));
   expect(t.jobs).toHaveLength(0);
   await saveTurnMessages(db.url, claim.session.id, {
