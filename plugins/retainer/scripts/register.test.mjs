@@ -260,6 +260,37 @@ describe('memory at session start', () => {
     assert.notEqual(result.sections.at(-1).text, 'old');
   });
 
+  test('the wait starts at the first request, so memory that came in after startup is used', async () => {
+    const on = hooks();
+    let answer;
+    const late = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const $ = engine({ contexts: { workspace: late, me: late } });
+    $.clock.sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms === 0 ? 0 : 50));
+    await on('session.start')($, {}, async () => ({}));
+    // Longer than the wait would be had it started at session start.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    answer({ content: [{ type: 'text', text: JSON.stringify(WORKSPACE) }], isError: false });
+    const result = await on('prompt.compose')($, {}, async () => ENGINE_PROMPT);
+    assert.match(result.sections.at(-1).text, /Acme sells robots/);
+  });
+
+  test('after the first request timed out, status does not claim memory a late load brought', async () => {
+    const on = hooks();
+    let answer;
+    const late = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const $ = engine({ contexts: { workspace: late, me: late } });
+    await on('session.start')($, {}, async () => ({}));
+    assert.deepEqual(await on('prompt.compose')($, {}, async () => ENGINE_PROMPT), ENGINE_PROMPT);
+    answer({ content: [{ type: 'text', text: JSON.stringify(WORKSPACE) }], isError: false });
+    await settle();
+    const { text } = await on('command.run')($, { args: 'status' });
+    assert.match(text, /Retainer was not reachable/);
+  });
+
   test('one memory failing still sends the other', async () => {
     const on = hooks();
     const $ = engine({ contexts: { workspace: WORKSPACE } });

@@ -214,6 +214,10 @@ const LOG_TAIL_BYTES = 64 * 1024;
 // Module variables start over when the plugin reloads; session.start runs
 // again then and fills them.
 let memory: Promise<{ workspace: Memory | null; me: Memory | null } | null> | undefined;
+// The first request's timed wait on `memory`, kept so later ones never wait again.
+let waited: Promise<{ workspace: Memory | null; me: Memory | null } | null> | undefined;
+/** The memory the first request got: null after a timeout or failure. */
+let sent: { workspace: Memory | null; me: Memory | null } | null | undefined;
 let loaded: { workspace: Memory | null; me: Memory | null } | null | undefined;
 let latest: string | undefined;
 let noticeShown = false;
@@ -311,6 +315,9 @@ async function recentDecisions($: EngineInterface): Promise<Decision[]> {
 }
 
 async function gatherStatus($: EngineInterface): Promise<Status> {
+  // What the model got: once the first request has waited, that result, so a
+  // load that came in after the timeout is not reported as loaded.
+  const given = waited ? sent : loaded;
   const [version, state, checks, hookSetting] = await Promise.all([
     ownVersion($),
     serverState($),
@@ -323,11 +330,11 @@ async function gatherStatus($: EngineInterface): Promise<Status> {
     state,
     workspace: loaded?.workspace?.label || undefined,
     memory:
-      loaded === undefined
+      given === undefined
         ? undefined
-        : loaded && {
-            workspace: loaded.workspace?.facts.length ?? 0,
-            me: loaded.me?.facts.length ?? 0,
+        : given && {
+            workspace: given.workspace?.facts.length ?? 0,
+            me: given.me?.facts.length ?? 0,
           },
     checkOn: hookSetting?.toLowerCase() !== 'off',
     decisions: checks,
@@ -371,19 +378,23 @@ export const register: Register = (on) => {
     });
     // 0.3.0 pinned the indicator as a status line; nothing else clears it.
     $.ui.status(undefined);
-    // The deadline is on the load, once: requests after a timeout don't wait again.
-    memory = within($, MEMORY_TIMEOUT_MS, loadMemory($));
+    memory = loadMemory($);
+    waited = undefined;
+    sent = undefined;
     void checkLatest($).catch(() => {});
     return next(e);
   }).catch((_$, e, next) => next(e));
 
   // The memory joins the system prompt after the cache boundary. The first
-  // request waits for it until MEMORY_TIMEOUT_MS after session start; later
-  // ones reuse the result, or go without it at once after a timeout.
-  on('prompt.compose', async (_$, e, next) => {
+  // request waits for it up to MEMORY_TIMEOUT_MS (from that request, since a
+  // person often types well after startup); later ones reuse that result, or
+  // go without it at once after a timeout.
+  on('prompt.compose', async ($, e, next) => {
     const composed = await next(e);
     if (!memory) return composed;
-    const both = await memory;
+    waited ??= within($, MEMORY_TIMEOUT_MS, memory);
+    const both = await waited;
+    sent = both;
     const text = both && memorySection(both.workspace, both.me);
     if (!text) return composed;
     return {
