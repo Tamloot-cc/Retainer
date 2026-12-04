@@ -34,7 +34,11 @@ export async function cleanGmailAuthorizations(sql: Sql) {
       const signal = AbortSignal.timeout(20000);
       const config = { apiKey, authConfigId: attempt.auth_config_id };
       try {
-        const connections = await listGmailAttemptConnections(config, attempt.provider_user_id, signal);
+        const connections = await listGmailAttemptConnections(
+          config,
+          attempt.provider_user_id,
+          signal,
+        );
         await Promise.all(
           connections
             .filter((id) => id !== attempt.bound_connection_id)
