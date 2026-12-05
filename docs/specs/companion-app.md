@@ -2,7 +2,7 @@
 
 Status: **proposed**, 2026-12-05. Nothing here is built. Section 2 lists what
 the product owner decided and what this spec proposes; section 15 lists what
-is still theirs to decide.
+is still open.
 
 The companion is a small desktop app for macOS and Windows. It records the
 member's meetings into Retainer, and shows their meeting schedule and the
@@ -19,15 +19,15 @@ If accepted, these documents change:
   - §7 and §9: the member's own notes on a recording (here §6.3), one new
     route to change a recording's details, and a recording that can be read
     with its notes and transcript (here §9.3).
-  - §2, §6.1 and §8.1, with the rule in `CLAUDE.md`: notes written by
-    Retainer, only if the owner decides so (here §9.6).
+  - §2, §6.1 and §8.1, with the rule in `CLAUDE.md`: Retainer writes notes
+    for every recording (here §9.6).
   - §10.2: what a recorder token can read grows from "entries around now"
     to the member's own schedule (here §9.1).
   - §10.3: the notice for a recorder that starts by itself (here §5.2).
   - §14: audio only, a time limit on Recall's copy, and the metadata read
     from Recall (here §7 and §9.2).
 - `calendars.md` §6: the calendar query can return an entry's join link and
-  participants (here §9.4). Its §5.3 changes only if the owner decides so
+  participants (here §9.4). Its §5.3 changes: any meeting becomes an entry
   (here §8.2).
 - `ARCHITECTURE.md` 6.1 and `docs/rest-api.md`: the new route.
 
@@ -79,8 +79,6 @@ Decided with the product owner on 2026-12-05:
   meeting it is and who was in it (§6).
 - **The schedule is what the web app shows.** The app has no calendar
   connection of its own.
-- **The rule that only part of a calendar is kept is looked at again**
-  (§8.2). It is a decision about the calendar, not about this app.
 - **No Outlook for now.**
 - **Lean.** The first release does the three things in §1 and little else.
 - **Hosted or self-hosted: whichever is simpler.** This spec proposes hosted
@@ -109,6 +107,19 @@ Decided later the same day, with the screens drawn on a design canvas:
 - **On Windows the app ships through the Microsoft Store**, which signs it
   and updates it, so no signing certificate is bought (§11.1).
 
+Decided after the spec was reviewed, also on 2026-12-05:
+
+- **Retainer itself writes the AI notes**, for every recording. It is built
+  before this app, so the app assumes it (§9.6).
+- **Any meeting becomes a calendar entry**, not only one with a person the
+  workspace already knows. It is a change to the calendar for the whole
+  product, and the app assumes it too (§8.2).
+- **Automatic notes cover every detected call**, on the calendar or not. A
+  call that was never scheduled is recorded and processed like any other
+  (§5.3).
+- **The app's name is Retainer.** For now it ships under Tamloot's Apple
+  and Microsoft accounts (§11.2).
+
 Already decided in recording.md and unchanged: the app is private and not in
 this repository, people never supply a Recall key, pressing Record shares
 the transcript with the workspace, and providers post straight to Retainer.
@@ -125,8 +136,6 @@ Proposed here:
 - The countdown is 10 seconds, and the notice is the app's own window
   (§5.2).
 - The member's notes become the first part of the event's text (§6.3).
-- Writing the AI notes becomes a step of recording, for the owner to decide
-  (§9.6).
 - Few things in the design have states. Each has one owner, and what every
   event does in every state is written down (§12). The state machine audit
   runs before the release (§14.3).
@@ -382,7 +391,7 @@ the text will be visible to the workspace. Here nobody presses a button, so:
 
 Telling the other people in the call that it is recorded is the member's
 part. Recall can post a message in the call's chat when recording starts; it
-is not used in the first release (§15, question 2).
+is not used in the first release.
 
 ### 5.3 Which meeting it is
 
@@ -394,6 +403,11 @@ The app matches the detected call to one of the member's calendar entries:
    starting within 10 minutes, and not over), which is the web recorder's
    rule;
 3. else none. The recording has the call's own title and no entry.
+
+A call with no entry is recorded all the same (decided 2026-12-05): the
+notice shows, notes start, and the recording is processed like any other.
+That includes a personal call taken on the same computer. Its notes are
+shared with the workspace unless the member presses Skip or Discard.
 
 With an entry, the title, participants and `about` come from it, as
 recording.md §7.1 already says. The app matches when it starts the
@@ -560,37 +574,36 @@ every minute while the window is open and every five minutes otherwise. The
 Google Calendar extension syncs every five minutes, so nothing is gained by
 asking more often.
 
-### 8.2 The rule that keeps only part of a calendar
+### 8.2 Any meeting becomes an entry
 
-Today a meeting becomes a calendar entry only when one of its guests is
-already a record in the workspace (calendars.md §5.3). Every other item is
-kept as busy time: its hours, with no title, guests or link.
+Decided on 2026-12-05. It is a change to the calendar for the whole product
+(calendars.md §5.3), built before this app. The app has no calendar code of
+its own: it shows what the server gives it.
 
-For this app that rule bites twice. A first call with someone new shows as
-"Busy" in the schedule. And when the app records that call, it finds no
-entry, so the recording gets no participants from the calendar, although
-the invitation named them.
+**Until now** a meeting became a calendar entry only when one of its guests
+was already a record in the workspace. Every other item was kept as busy
+time: its hours, with no title, guests or link. For this app that rule bit
+twice. A first call with someone new showed as "Busy" in the schedule. And
+a recording of that call found no entry, so it got no participants from the
+calendar, although the invitation named them.
 
-The app shows whatever the web app shows, so this is settled in
-calendars.md, in one of three ways:
+**From now on** any meeting becomes an entry, whether or not the workspace
+knows its guests.
 
-| Option                                  | The schedule shows                                                               | Cost                                                                                           |
-| --------------------------------------- | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| A. Keep the rule                        | Meetings with known people; the rest Busy                                        | First meetings stay untitled and unlinked                                                      |
-| B. Any meeting with a guest is an entry | Every meeting with someone else; the rest Busy                                   | A private meeting with a guest is seen by the workspace, unless it is marked private in Google |
-| C. The owner alone sees the rest        | As today for teammates; the owner sees a title and a link on their own busy time | Retainer stores details of personal items, behind a rule only the owner passes                 |
+- **Guests the workspace does not know** are kept on the entry as addresses
+  that match no record yet, the way an event keeps an unmatched
+  participant. So a recording of the meeting knows who was invited.
+- **Still busy time**: an item the member marked private in Google, and
+  every calendar the member set to "Block booking times only".
+- **An item with nobody else on it** (focus time, a dentist) stays busy
+  time. That is how "meeting" is read here: an item with at least one guest
+  beside the member. The owner can widen it (§15).
+- **What it changes for teammates.** They now see the title and guests of
+  every meeting a member has with someone else, including a personal one,
+  unless it is marked private in Google.
 
-**Recommended: B.** The rule's aim is to keep personal items out of shared
-memory, and "no known guest" was its test for personal. "No other guest" is
-a closer test: a dentist appointment or a block of focus time has no guest,
-and a first call with a lead has one. Under B the guests of such a meeting
-are kept on the entry as addresses that match no record yet, the way an
-event keeps an unmatched participant, so a recording of it knows who was
-invited. Items marked private in Google stay busy time, as today, and so
-does every calendar the member set to "Block booking times only".
-
-C can be added later for the items B leaves as Busy. It is not needed for
-recording.
+It reaches beyond this app: the web app's Calendar page, the timelines of
+people and companies, and what agents read all show more meetings.
 
 ### 8.3 A meeting's page
 
@@ -612,9 +625,9 @@ panel:
 The page reads the recording (§9.3), and nothing else in the workspace. It
 changes nothing.
 
-Where there are no AI notes (the workspace has none, or writing them
-failed), the page opens on the transcript and says "No AI notes for this
-meeting". Where they come from is §9.6.
+Where there are no AI notes (the workspace turned them off, or writing
+them failed), the page opens on the transcript and says "No AI notes for
+this meeting". Where they come from is §9.6.
 
 ## 9. Changes to the server
 
@@ -689,30 +702,22 @@ sends a workspace's deliveries to the addresses set in its dashboard, and
 no API manages them, so a workspace shared with Tamloot would mix the two
 products' deliveries.
 
-### 9.6 Notes written by Retainer (for the owner to decide)
+### 9.6 Notes written by Retainer
 
-The meeting's page shows AI notes. Today nothing in Retainer writes them:
-recording.md §8.1 leaves a summary to a routine that an admin builds with
-the workspace agent and approves. A workspace that skips that step has
-transcripts and no notes. The question is wider than this app: it is about
-every recording, whichever client made it.
-
-Two things are separate here. The owner decided on 2026-12-05 what AI notes
-are: one Markdown text with no fixed structure. Whether Retainer itself
-writes them, as below, is still the owner's to decide (§15, question 4).
-
-**Proposed: writing the notes is a step of recording.**
+Decided on 2026-12-05: Retainer itself writes AI notes for every recording,
+whichever client made it. It is built before this app and specified in
+recording.md, so the app only reads the result. What is decided:
 
 - **When.** After the transcript is ready and before the event is logged, a
   worker asks a model for the notes, through the model proxy. It is the
   same kind of step as transcription, outside the core.
 - **From what.** The transcript and the member's own notes (§6.3).
 - **What it writes.** One Markdown text about the meeting, and nothing
-  else. There is no fixed structure: the model is told
-  to write the notes it finds most useful for this meeting, and it chooses
-  the headings. A sales call, a planning meeting and a talk in a room get
-  different notes. The text is stored on the recording as it came, and no
-  fields are read out of it.
+  else. There is no fixed structure: the model is told to write the notes
+  it finds most useful for this meeting, and it chooses the headings. A
+  sales call, a planning meeting and a talk in a room get different notes.
+  The text is stored on the recording as it came, and no fields are read
+  out of it.
 - **What it never does.** It changes no record and creates no task. What a
   meeting means for people, companies and tasks stays with agents and
   routines, which now have the notes to read as well as the transcript. The
@@ -744,21 +749,10 @@ Tamloot asks for its notes inside a larger structured answer, with tags,
 keywords and tasks beside them, and about 3 in 100 came back with the notes
 empty. Asking for the text alone removes that cause.
 
-**For it.** Every recording is useful from the first one, with nothing to
-set up. The app and the web app show the same text. The routine asks an
-admin to build and approve code before anyone sees a summary, and many
-workspaces will not.
-
-**Against it.** Retainer itself would write words a model chose. The rule
-in `CLAUDE.md` and `ARCHITECTURE.md` 4.3 names the places a model may be
-called, and this adds one. It is kept narrow: text about the meeting only,
-marked as written by AI, never a change to a record.
-
-**If the owner decides against it**, the AI notes on the meeting's page are
-whatever summary the workspace's routine wrote on the event, and the page
-has none where there is no routine.
-
-If accepted, it is specified in recording.md, not here.
+It changes a rule. Until now Retainer wrote no summary (recording.md §2),
+and the places a model may be called are named in `CLAUDE.md` and
+`ARCHITECTURE.md` 4.3. This adds one, kept narrow: text about the meeting
+only, marked as written by AI, never a change to a record.
 
 ## 10. Hosted only
 
@@ -878,6 +872,30 @@ old (`GET /recordings/config`), the app stops offering to take notes, says
 "Update to keep taking notes" and turns the tray icon to "needs attention".
 On macOS it downloads the version whatever the setting says. On Windows the
 message has a button that opens the app's page in the Store.
+
+### 11.2 The name and the accounts
+
+Decided on 2026-12-05: the app is called **Retainer**, and for now it ships
+under the accounts Tamloot already has.
+
+- **macOS.** Signed with the Developer ID of Tamloot's Apple team and
+  notarized through the same account, with a bundle identifier of its own.
+  Where the system names the developer, it names Tamloot.
+- **Windows.** Published from Tamloot's Microsoft Store account, with an
+  identity of its own. The Store shows the account's publisher name beside
+  the app. App names are unique in the Store, so "Retainer" is reserved
+  there first; if it is taken, the Store name gets a second word and the
+  app's own name stays.
+- **Recall is not shared.** Retainer has a Recall workspace of its own
+  (§9.5).
+- **Moving to Retainer's own accounts later has a cost.** macOS ties the
+  permissions a member granted, and the updater's trust, to the team that
+  signed the app, so a change of team is expected to ask members for the
+  permissions again and to need a release that bridges the two. Moving a
+  Store app between accounts was not looked into.
+- **The values** (certificates, passwords, identifiers) are kept in the
+  private repository's CI settings. None is written in this repository,
+  which is public.
 
 ## 12. States and events
 
@@ -1109,13 +1127,16 @@ And from Tamloot's design, these are not taken:
 
 ## 14. Delivery and tests
 
-Two pull requests and one release:
+Two things come first, each its own work with its own spec: the AI notes
+(§9.6, in recording.md) and the calendar change (§8.2, in calendars.md).
+The app assumes both.
+
+Then two pull requests and one release:
 
 1. **Server**, in the open repository: §9.1 to §9.4, with unit and
    integration tests, a fake Recall for the hand-over (signed deliveries,
    repeated and out-of-order ones, the copy, the metadata), and a concurrent
-   test for the guarded move out of `open`. The calendar change of §8.2, if
-   decided, is its own pull request against calendars.md.
+   test for the guarded move out of `open`.
 2. **The app**, in its private repository, for both systems at once. Its
    recording logic is plain TypeScript tested against a fake SDK and a fake
    server. Detection is tested by hand on real calls.
@@ -1149,8 +1170,8 @@ Teams:
     by itself.
 11. What the member typed during the meeting is in the event, above the
     transcript.
-12. A meeting's page shows its details, the member's notes and the
-    transcript, and the AI notes where the workspace has them.
+12. A meeting's page shows its details, the AI notes, the member's notes
+    and the transcript.
 13. On macOS a new version shows the Update button. Pressing it, or
     quitting, installs the version. One that becomes ready during a meeting
     waits for the meeting to end. The permissions the member granted still
@@ -1158,6 +1179,11 @@ Teams:
 14. On Windows the app installs from the Microsoft Store, and a new version
     published there reaches a computer where the app is left running,
     within a day.
+15. A call that is not on the calendar gets the notice, is recorded, and
+    becomes an event with the call's own title and the people the member
+    picked.
+16. A first meeting with someone the workspace does not know shows in the
+    schedule with its title, and its recording has the invited guests.
 
 ### 14.2 What is known, and what to test first
 
@@ -1279,20 +1305,15 @@ The release does not ship with a finding open.
 
 ## 15. Open questions
 
-For the product owner:
+The four questions this section held were decided on 2026-12-05 (§2). What
+is left:
 
-1. **The calendar rule** (§8.2). Recommended: B.
-2. **Does automatic recording cover every call, or only calls on the
-   calendar?** The decision is every detected call. That includes a
-   personal call on the same computer, and its text is shared with the
-   workspace unless the member presses Skip or Discard. An alternative keeps
-   the decision as the default and adds a setting, "Only meetings on my
-   calendar". And whether the app posts a line in the call's chat saying it
-   is recorded, which Recall can do.
-3. **The app's name**, and whose Apple Developer ID and Microsoft Store
-   account it ships under.
-4. **Are AI notes a step of recording, written by Retainer** (§9.6)?
-   Recommended: yes, kept to text about the meeting.
+1. **Is an item with nobody else on it a meeting?** §8.2 reads the decision
+   as no: focus time and a dentist stay busy time. For the product owner to
+   confirm.
+2. **A line in the call's chat saying notes are being taken**, which Recall
+   can post. Not in the first release.
+3. **Whether the app is offered to self-hosted servers** (§10).
 
 For the build: the spike in §14.2.
 
