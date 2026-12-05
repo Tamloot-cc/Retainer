@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { serve } from '@hono/node-server';
 import { RetainerClient } from '@retainer/sdk';
-import { RECORDER_CLIENT_ID } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID, RECORDER_CLIENT_ID } from '@retainer/shared';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -230,7 +230,12 @@ async function setup() {
 }
 
 const login = (who: Identity, workspace: string) =>
-  connect(api.accounts, { ...authorizeRecorder, cookie: who.cookie, workspaceId: workspace });
+  connect(api.accounts, {
+    ...authorizeRecorder,
+    cookie: who.cookie,
+    workspaceId: workspace,
+    recorderSchedule: true,
+  });
 
 function client(accessToken: string) {
   return new RetainerClient({
@@ -320,7 +325,7 @@ it('restricts the native grant to its owner and audience, caps it by role, and r
   const ownerClient = client(first.access_token);
   const memberClient = client(member.access_token);
   expect(await ownerClient.recorderIdentity()).toMatchObject({
-    workspace: { id: workspace },
+    workspace: { id: workspace, slug: expect.any(String) },
     canRecord: true,
   });
   expect(await ownerClient.recordingConfig()).toMatchObject({
@@ -409,6 +414,178 @@ it('restricts the native grant to its owner and audience, caps it by role, and r
   await expect(client(second.access_token).recorderIdentity()).rejects.toMatchObject({
     status: 401,
   });
+});
+
+it('keeps existing recorder grants recording-only, including after refresh', async () => {
+  const { owner, workspace } = await setup();
+  const legacy = await connect(api.accounts, {
+    ...authorizeRecorder,
+    cookie: owner.cookie,
+    workspaceId: workspace,
+  });
+  const query = { from: '2030-04-03T00:00:00.000Z', to: '2030-04-04T00:00:00.000Z' };
+  const session = client(legacy.access_token);
+  expect(await session.recordingConfig()).toMatchObject({ intakes: ['parts', 'recall'] });
+  await expect(session.getCalendar(query)).rejects.toMatchObject({ status: 403 });
+
+  const consented = client((await login(owner, workspace)).access_token);
+  expect(await consented.getCalendar(query)).toMatchObject({ calendars: [] });
+  const refreshed = await token(api.accounts, {
+    grant_type: 'refresh_token',
+    client_id: RECORDER_CLIENT_ID,
+    resource,
+    refresh_token: legacy.refresh_token ?? '',
+  });
+  expect(refreshed.status).toBe(200);
+  const { access_token } = (await refreshed.json()) as Tokens;
+  await expect(client(access_token).getCalendar(query)).rejects.toMatchObject({ status: 403 });
+});
+
+it('reads only the authenticated member schedule and exposes only their readable recording links', async () => {
+  const { owner, workspace, org } = await setup();
+  const email = 'schedule-colleague@example.test';
+  const member = await api.signIn({ email, name: 'Other calendar owner' });
+  await setOrganizationMember(db.owner, { organization: org, email, role: 'member' });
+  await setWorkspaceMember(db.owner, { workspace, email, role: 'viewer' });
+  const session = client((await login(owner, workspace)).access_token);
+  const access = { cookie: owner.cookie, workspace };
+  const from = '2030-04-03T00:00:00.000Z';
+  const to = '2030-04-04T00:00:00.000Z';
+  const startsAt = '2030-04-03T10:00:00.000Z';
+  const endsAt = '2030-04-03T11:00:00.000Z';
+  const actor = db.owner.json({ type: 'user', id: owner.userId });
+  const installation = randomUUID();
+  const registration = GOOGLE_CALENDAR_REGISTRATION_ID;
+  expect((await session.recorderIdentity()).googleCalendarInstallationId).toBeUndefined();
+  await db.owner`insert into extension_installations
+    (id,workspace_id,registration_id,version,release_digest,granted_actor,granted_scopes,created_by,state)
+    values (${installation},${workspace},${registration},'1.0.0',${'a'.repeat(64)},'integration','["read"]',${actor},'active')`;
+
+  expect((await session.recorderIdentity()).googleCalendarInstallationId).toBe(installation);
+
+  async function memberCalendar(userId: string) {
+    const calendar = randomUUID();
+    const account = randomUUID();
+    const connection = randomUUID();
+    const email = `${userId}@example.test`;
+    const user = db.owner.json({ type: 'user', id: userId });
+    await db.owner`insert into source_accounts (id,workspace_id,registration_id,provider,namespace,identity)
+      values (${account},${workspace},${registration},'fixture',${account},${email})`;
+    await db.owner`insert into extension_connections
+      (id,workspace_id,installation_id,source_account_id,owner,owner_id,state)
+      values (${connection},${workspace},${installation},${account},${user},${userId},'active')`;
+    await db.owner`insert into calendars
+      (id,workspace_id,kind,owner_id,owner_email,name,installation_id,connection_id,source_account_id,state,sync_interval,synced_at,covered_from,covered_to)
+      values (${calendar},${workspace},'member',${userId},${email},${email},${installation},${connection},${account},'active',300,now(),${from},${to})`;
+    return calendar;
+  }
+
+  const ownCalendar = await memberCalendar(owner.userId);
+  const otherCalendar = await memberCalendar(member.userId);
+  const room = randomUUID();
+  await db.owner`insert into calendars (id,workspace_id,kind,name,installation_id,resource_key,state)
+    values (${room},${workspace},'resource','Room',${installation},'room','active')`;
+  const title = 'Schedule fixture';
+  const conferenceLink = 'https://meet.example.test/room';
+  const entryResponse = await api.v1('/v1/objects/calendarEntry/records', {
+    ...access,
+    method: 'POST',
+    body: { values: { title, startsAt, endsAt, conferenceLink } },
+  });
+  expect(entryResponse.status, await entryResponse.clone().text()).toBe(201);
+  const { id: entryId } = (await entryResponse.json()) as { id: string };
+  await db.owner`insert into calendar_entry_calendars (workspace_id,calendar_id,record_id)
+    values (${workspace},${ownCalendar},${entryId})`;
+  const guest = { email: 'guest@example.test', name: 'Calendar Guest', role: 'guest' };
+  await db.owner`insert into event_links (workspace_id,event_id,position,handle,role,unmatched_reason,link)
+    values (${workspace},${entryId},0,${guest.email},${guest.role},'no_match','participant')`;
+  await db.owner`insert into calendar_meetings (workspace_id,key,record_id)
+    values (${workspace},'meeting',${entryId})`;
+  await db.owner`insert into calendar_copies
+    (workspace_id,calendar_id,source_item_id,meeting_key,observation,seen_at,state,details)
+    values
+      (${workspace},${ownCalendar},'live-copy','meeting',2,now(),'live',
+        ${db.owner.json({ entry: { participants: [{ email: guest.email, role: guest.role }] } })}),
+      (${workspace},${ownCalendar},'frozen-copy','meeting',1,now(),'frozen',
+        ${db.owner.json({ entry: { participants: [guest] } })})`;
+  const busy = { start: '2030-04-03T12:00:00.000Z', end: '2030-04-03T13:00:00.000Z' };
+  await db.owner`insert into calendar_busy (workspace_id,calendar_id,source_item_id,starts_at,ends_at)
+    values (${workspace},${ownCalendar},'private-copy',${busy.start},${busy.end})`;
+
+  const query = { members: ['me'], from, to, details: true };
+  const calendar = async () => (await session.getCalendar(query)).calendars[0];
+  for (const selectors of [
+    { members: ['me', member.userId] },
+    { calendars: [otherCalendar] },
+    { calendars: [room] },
+  ]) {
+    await expect(session.getCalendar({ ...query, ...selectors })).rejects.toMatchObject({
+      status: 403,
+    });
+  }
+  const schedule = await session.getCalendar(query);
+  expect(schedule.availability).toEqual([
+    { kind: 'member', id: owner.userId, coverage: 'complete' },
+  ]);
+  expect(schedule.calendars.map(({ id }) => id)).toEqual([ownCalendar]);
+  expect(schedule.calendars[0]).toMatchObject({
+    busyBlocks: [busy],
+    entries: [
+      {
+        id: entryId,
+        title,
+        conferenceLink,
+        location: null,
+        participants: {
+          matched: [],
+          unmatched: [{ handle: guest.email, name: guest.name, role: guest.role }],
+        },
+      },
+    ],
+  });
+  expect(schedule.calendars[0]?.entries).toHaveLength(1);
+  const colleague = client((await login(member, workspace)).access_token);
+  expect(await colleague.getCalendar(query)).toMatchObject({
+    calendars: [{ id: otherCalendar, entries: [] }],
+  });
+  expect((await session.getCalendar({ ...query, busyOnly: true })).calendars[0]).not.toHaveProperty(
+    'entries',
+  );
+
+  const [ownRecording, otherRecording] = [randomUUID(), randomUUID()];
+  const colleagueActor = db.owner.json({ type: 'user', id: member.userId });
+  await db.owner`insert into recordings
+    (id,workspace_id,owner,actor,client_recording_id,source,started_at,calendar_entry,media_type,storage_id)
+    values (${otherRecording},${workspace},${member.userId},${colleagueActor},${otherRecording},'desktop',now(),${entryId},'audio/mpeg','local-v1')`;
+  expect((await calendar())?.entries?.[0]).not.toHaveProperty('recordingId');
+  await db.owner`insert into recordings
+    (id,workspace_id,owner,actor,client_recording_id,source,started_at,calendar_entry,media_type,storage_id)
+    values (${ownRecording},${workspace},${owner.userId},${actor},${ownRecording},'desktop',now(),${entryId},'audio/mpeg','local-v1')`;
+  const pending = (await calendar())?.entries?.[0];
+  expect(pending?.recordingId).toBe(ownRecording);
+  expect(pending).not.toHaveProperty('eventId');
+  expect(await session.recording(ownRecording)).toMatchObject({ id: ownRecording, mine: true });
+  const logged = await api.v1('/v1/events', {
+    ...access,
+    method: 'POST',
+    body: {
+      type: 'conversation',
+      channel: 'recording',
+      occurredAt: new Date().toISOString(),
+      title,
+    },
+  });
+  expect(logged.status, await logged.clone().text()).toBe(201);
+  const { id: eventId } = (await logged.json()) as { id: string };
+  await db.owner`update recordings set status='done',event_id=${eventId} where id=${ownRecording}`;
+  expect((await calendar())?.entries?.[0]).toMatchObject({ recordingId: ownRecording, eventId });
+  const deleted = await api.v1(`/v1/events/${eventId}`, { ...access, method: 'DELETE' });
+  expect(deleted.status, await deleted.clone().text()).toBe(200);
+  expect((await calendar())?.entries?.[0]).not.toHaveProperty('recordingId');
+  expect((await calendar())?.entries?.[0]).not.toHaveProperty('eventId');
+  await expect(session.recording(ownRecording)).rejects.toMatchObject({ status: 404 });
+  await session.revokeRecorderSession();
+  await expect(session.getCalendar(query)).rejects.toMatchObject({ status: 401 });
 });
 
 it.each(['workspace removal', 'organization removal', 'workspace move'] as const)(

@@ -21,6 +21,7 @@ import {
   type UpdateRecordingInput,
   writeRules,
 } from '@retainer/shared';
+import type { Fragment } from 'postgres';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { recheckRecorder } from '../db/recorder.js';
@@ -96,10 +97,33 @@ export const unavailable = () =>
 export function ownerOf(caller: Caller): string | null {
   if (caller.staff || caller.run || caller.installation || caller.routine || caller.agent)
     return null;
+  if (caller.recorder) return caller.recorder.userId;
   if (caller.userId) return caller.userId;
   if (caller.connectedBy) return caller.connectedBy;
   if (caller.actor.type === 'user') return `key:${caller.actor.id}`;
   return null;
+}
+
+const liveRecordingEvent = (tx: Tx, schema: CompiledSchema, eventId: string | Fragment) =>
+  tx`select 1 from records where id=${eventId} and deleted_at is null
+    and object_type_id=any(${schema.visibleObjectIds}::uuid[])`;
+
+/** Pick one recording the caller owns per entry, preferring a logged meeting. */
+export async function ownCalendarRecordings(
+  tx: Tx,
+  schema: CompiledSchema,
+  caller: Caller,
+  entries: string[],
+) {
+  const owner = ownerOf(caller);
+  if (!owner || !entries.length) return [];
+  return tx<{ calendar_entry: string; id: string; event_id: string | null }[]>`
+    select distinct on (calendar_entry) calendar_entry,id,event_id
+    from recordings rec
+    where workspace_id=${caller.workspaceId} and owner=${owner} and status<>'discarded'
+      and calendar_entry=any(${entries}::uuid[])
+      and (event_id is null or exists(${liveRecordingEvent(tx, schema, tx`rec.event_id`)}))
+    order by calendar_entry,(event_id is not null) desc,started_at desc,id desc`;
 }
 
 /** A workspace admin who is a person: they see and manage every recording (§10.1). */
@@ -205,8 +229,7 @@ export class Recordings {
     // Once the event exists it decides, for everyone: a deleted event hides
     // its transcript from its recorder and admins too (§10.1, §11).
     if (row.event_id) {
-      const [event] = await tx`select 1 from records where id=${row.event_id} and deleted_at is null
-        and object_type_id=any(${schema.visibleObjectIds}::uuid[])`;
+      const [event] = await liveRecordingEvent(tx, schema, row.event_id);
       if (event) return row;
       throw notFound('recording', { id });
     }

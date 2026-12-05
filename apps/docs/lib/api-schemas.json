@@ -1886,6 +1886,9 @@
         },
         "busyOnly": {
           "type": "boolean"
+        },
+        "details": {
+          "type": "boolean"
         }
       },
       "required": ["from", "to"],
@@ -9345,6 +9348,99 @@
                     "response": {
                       "type": "string",
                       "enum": ["accepted", "declined", "tentative", "needs_action"]
+                    },
+                    "conferenceLink": {
+                      "type": ["string", "null"]
+                    },
+                    "location": {
+                      "type": ["string", "null"]
+                    },
+                    "participants": {
+                      "type": "object",
+                      "properties": {
+                        "matched": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "handle": {
+                                "type": ["string", "null"]
+                              },
+                              "role": {
+                                "type": ["string", "null"]
+                              },
+                              "response": {
+                                "type": "string",
+                                "enum": ["accepted", "declined", "tentative", "needs_action"]
+                              },
+                              "recordId": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "handle", "role", "recordId"]
+                          }
+                        },
+                        "unmatched": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "handle": {
+                                "type": ["string", "null"]
+                              },
+                              "role": {
+                                "type": ["string", "null"]
+                              },
+                              "response": {
+                                "type": "string",
+                                "enum": ["accepted", "declined", "tentative", "needs_action"]
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": ["no_match", "phone_only", "deleted_record", "ambiguous"]
+                              },
+                              "candidates": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                }
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "handle", "role", "reason"]
+                          }
+                        }
+                      },
+                      "required": ["matched", "unmatched"]
+                    },
+                    "recordingId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "eventId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     }
                   },
                   "required": ["id", "title", "startsAt", "endsAt", "allDay", "timeZone", "status"]
@@ -10208,9 +10304,17 @@
             },
             "name": {
               "type": "string"
+            },
+            "slug": {
+              "type": "string"
             }
           },
-          "required": ["id", "name"]
+          "required": ["id", "name", "slug"]
+        },
+        "googleCalendarInstallationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
         "person": {
           "type": "object",

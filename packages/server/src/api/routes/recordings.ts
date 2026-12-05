@@ -1,4 +1,5 @@
 import {
+  GOOGLE_CALENDAR_REGISTRATION_ID,
   nameSpeakersSchema,
   recordingPartSchema,
   recordingSettingsSchema,
@@ -10,7 +11,8 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
 import type { Sql } from '../../db/client.js';
-import { recorderAccess } from '../../db/recorder.js';
+import { recheckRecorder } from '../../db/recorder.js';
+import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { FileStorage } from '../../file-storage/contract.js';
 import { idParam, limitParam, readBody, readCapped } from '../../http/request.js';
@@ -45,14 +47,26 @@ export function recordingRoutes(
 
   app.get('/recorder/me', requireScope('read'), async (c) => {
     const caller = c.get('caller');
-    if (!caller.recorder) throw new AppError(403, 'forbidden', 'a recorder login is required');
-    const access = await recorderAccess(sql, caller.recorder, caller.workspaceId);
-    if (!access) throw new AppError(401, 'unauthorized', 'this recorder login has ended');
-    return c.json({
-      workspace: { id: caller.workspaceId, name: access.workspace_name },
-      person: { id: caller.recorder.userId, name: access.user_name },
-      canRecord: access.scopes.includes('write'),
-    });
+    const identity = caller.recorder;
+    if (!identity) throw new AppError(403, 'forbidden', 'a recorder login is required');
+    return c.json(
+      await inWorkspace(sql, caller.workspaceId, async (tx) => {
+        const access = await recheckRecorder(tx, caller);
+        if (!access) throw new AppError(401, 'unauthorized', 'this recorder login has ended');
+        const [workspace] = await tx<{ slug: string; installation: string | null }[]>`
+        select slug, (select id from extension_installations
+          where workspace_id=w.id and registration_id=${GOOGLE_CALENDAR_REGISTRATION_ID}
+            and state<>'uninstalled' order by created_at desc limit 1) as installation
+        from workspaces w where id=${caller.workspaceId}`;
+        if (!workspace) throw new AppError(401, 'unauthorized', 'the workspace is unavailable');
+        return {
+          workspace: { id: caller.workspaceId, name: access.workspace_name, slug: workspace.slug },
+          person: { id: identity.userId, name: access.user_name },
+          canRecord: access.scopes.includes('write'),
+          ...(workspace.installation && { googleCalendarInstallationId: workspace.installation }),
+        };
+      }),
+    );
   });
   app.delete('/recorder/session', async (c) => {
     const caller = c.get('caller');

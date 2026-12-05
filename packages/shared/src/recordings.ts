@@ -120,7 +120,8 @@ export const updateRecordingSchema = z.strictObject({
 });
 export type UpdateRecordingInput = z.infer<typeof updateRecordingSchema>;
 export type RecorderIdentityView = {
-  workspace: { id: string; name: string };
+  workspace: { id: string; name: string; slug: string };
+  googleCalendarInstallationId?: string;
   person: { id: string; name: string };
   canRecord: boolean;
 };

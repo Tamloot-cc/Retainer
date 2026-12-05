@@ -114,6 +114,14 @@ it('admits only the signed connection, imports known attendees, and freezes copi
   const window = { from: '2030-04-01T00:00:00Z', to: '2030-05-01T00:00:00Z' };
   const query = () =>
     app.request('/v1/calendar/query', { key: keys.admin, body: { ...window, members: [owner] } });
+  expect(
+    (
+      await app.request('/v1/calendar/query', {
+        key: keys.admin,
+        body: { ...window, members: [owner], details: true },
+      })
+    ).status,
+  ).toBe(403);
   const observe = (full = false) =>
     app.request(full ? '/v1/calendar/scans' : '/v1/calendar/observations', {
       key: token,
