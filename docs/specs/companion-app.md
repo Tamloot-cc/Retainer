@@ -114,8 +114,10 @@ Decided after the spec was reviewed, also on 2026-12-05:
 - **The notes use what the workspace already knows** about the people in
   the meeting, and the member's own memory for the member's own meeting
   (§9.6).
-- **The same run adds to memory** what it learned about the people in the
-  meeting. No routine is involved, and the event does not wait for the
+- **The same run adds to memory** what it learned: about the people in
+  the meeting, about the member, and about the business. It creates a
+  person for a guest who took part and has no record. It creates no tasks
+  for now. No routine is involved, and the event does not wait for the
   notes (§9.6).
 - **Any meeting becomes a calendar entry**, not only one with a person the
   workspace already knows. It is a change to the calendar for the whole
@@ -485,8 +487,10 @@ event. Choosing an entry fills the title and the participants from it,
 unless the member already set them.
 
 These people are who the AI notes name, and whose history the notes are
-written with (§9.6). A call with no entry and nobody picked has only the
-names Recall saw (§7.3).
+written with (§9.6). A guest on the entry who has no record yet gets one
+after the meeting, if they took part. A call with no entry and nobody
+picked has only the names Recall saw (§7.3), and names alone create
+nobody.
 
 ### 6.3 The member's own notes
 
@@ -743,10 +747,16 @@ questions are in issue #308. What is decided:
   meeting and a talk in a room get different notes. The text is stored as
   it came, in a notes field of the event. Turning Recording on asks to add
   that field to the event type, or to use one it has.
-- **Memory.** The same run saves what it learned about the people in the
-  meeting as facts on their records, citing the event. Few, and none is
-  normal. So memory grows from recordings with no agent and no routine set
-  up. The routine that recording.md §8.1 offers goes away.
+- **Memory.** The same run saves what it learned as facts, citing the
+  event: about the people in the meeting on their records, about the
+  member in their own memory, and about the business in workspace memory.
+  Few, and none is normal. So memory grows from recordings with no agent
+  and no routine set up. The routine that recording.md §8.1 offers goes
+  away. The run creates no tasks for now.
+- **New people.** A guest who took part and has no record gets one, so a
+  first meeting with someone new is remembered. Only a guest with an email
+  address, which the calendar entry gives (§8.2). A name alone creates
+  nobody.
 - **Who each voice is**, where the run is sure. The member's own voice
   comes from Recall's timeline (§7.3). Another voice is named when the
   timeline, elimination or what is said makes it sure, and stays unnamed
