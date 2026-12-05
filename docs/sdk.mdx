@@ -88,7 +88,7 @@ For a separately hosted app, call Retainer from the app’s server with a REST i
 returned `previewUrl` (or open `previewPath` against your Retainer
 address) to the person who will review it. A signed-in browser uses
 `featureBuild` to review and `keepFeatureBuild` to save a view, pin a
-dashboard, or submit an inactive routine proposal. The preparing
+dashboard, or submit an inactive routine or customer agent proposal. The preparing
 credential can poll `buildStatus`.
 
 ```ts
@@ -283,6 +283,39 @@ Without `events`, every live event of `from` moves, all or nothing; pass
 maps one named differently. If the target has no field for some values, it
 throws `unmapped_fields` with `details.fields` listing them; list a field in
 `drop` to delete its values instead.
+
+## Recordings
+
+Upload a meeting's audio in parts, then seal it. Retainer joins the parts,
+transcribes them when the server has a speech key, and logs one event whose
+full text is the transcript. Recording must be turned on in the workspace.
+
+```ts
+const { recording } = await retainer.startRecording({
+  clientRecordingId: crypto.randomUUID(),
+  source: 'upload',
+  mediaType: 'audio/webm',
+  startedAt: new Date().toISOString(),
+  about: [acme.id],
+});
+const part = { index: 0, bytes: audio.byteLength, sha256: audioSha256 };
+const transfer = await retainer.recordingPart(recording.id, part);
+await fetch(transfer.url, { method: 'PUT', headers: transfer.headers, body: audio });
+await retainer.sealRecording(recording.id, { parts: [part], durationMs: 1_800_000 });
+```
+
+`recordingTranscript` pages through the transcript, and
+`nameRecordingSpeakers` names who said what. See the
+[REST contracts](rest-api.md#routes) for the other recording routes.
+
+## Customer agents
+
+Customer agents are drafted with `prepareBuild({ feature: 'customer_agent', ... })`
+and published by an admin. `customerAgents` and `customerAgent(id)` read
+them. An admin client can `publishCustomerAgent(id, proposalId)`,
+`pauseCustomerAgent(id, paused)`, and add or remove public web links with
+`addCustomerWebLink` and `removeCustomerWebLink`. `customerConversations({ agentId })`
+lists their conversations, newest first.
 
 ## Review and merge
 

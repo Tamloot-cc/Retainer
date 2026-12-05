@@ -79,9 +79,17 @@ asked:
 After each turn, a Stop hook checks in the background whether the turn holds
 something the workspace should keep, by asking Claude Haiku through the
 person's own Claude Code sign-in. If it does, Claude wakes up and follows the
-`log_from_chat` guide. Retainer's core still calls no model. See
-[the plugin's README](../plugins/retainer/README.md) for what the hook skips
-and how to turn it off.
+`log_from_chat` guide. Retainer's core still calls no model.
+
+When a session starts, the plugin reads the workspace memory and the
+person's private memory (`get_context` with `workspace` and `me`) and adds
+them to Claude's system prompt, so Claude knows them without a tool call. A
+`● retainer` indicator in the prompt footer shows the connection: green when
+connected, yellow when the person needs to sign in, red when it failed.
+Clicking it, or `/retainer`, opens a pane with the connection, the
+workspace, the memory loaded and the after-turn check's recent decisions.
+See [the plugin's README](../plugins/retainer/README.md) for what the hook
+skips and how to turn it off.
 
 ## Over stdio
 
@@ -139,15 +147,17 @@ Your MCP client lists every tool with its description and inputs, so this
 page names the groups only. Each tool's scope is checked on every call; a
 missing one returns `forbidden` with the scope it needs.
 
-| Group       | What it covers                                                                              | Scopes                                     |
-| ----------- | ------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Setup       | The workspace's schema, templates and the guides below                                      | `read`, `schema:write` to apply a template |
-| Read        | Search, filter and read records and events, a record's context pack, timeline and comments  | `read`                                     |
-| Write       | Log events, create and update records, remember facts, change the schema                    | `write`, `schema:write` for schema changes |
-| Files       | Upload a file through a signed URL, read a file's details, get a short-lived download link  | `read`, `write`                            |
-| Change feed | Record changes in commit order, for agents that keep a copy in sync                         | `read`                                     |
-| Extensions  | Installed extensions, their connections and runs; preview a mapping for an admin            | `read`, `schema:write` to preview          |
-| Routines    | Check, dry-run and propose a routine for an admin to approve; only on servers with routines | `read`, `write` to propose                 |
+| Group           | What it covers                                                                                                   | Scopes                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Setup           | The workspace's schema, templates, the guides below, and the workspaces the person can reach                     | `read`, `schema:write` to apply a template |
+| Read            | Search, filter and aggregate records and events; a record's context pack, timeline and comments; the calendar    | `read`                                     |
+| Write           | Log events, create and update records, remember facts, name a recording's speakers, change the schema            | `write`, `schema:write` for schema changes |
+| Files           | Upload a file through a signed URL, read a file's details, get a short-lived download link                       | `read`, `write`                            |
+| Change feed     | Record changes in commit order, for agents that keep a copy in sync                                              | `read`                                     |
+| Extensions      | Installed extensions, their connections and runs; preview a mapping for an admin                                 | `read`, `schema:write` to preview          |
+| Builds          | Read saved views, dashboards and customer agents; check and prepare a draft for a person to review               | `read`                                     |
+| Record actions  | Preview a merge, delete or bulk delete for a person to confirm in the browser                                    | `read`                                     |
+| Routines        | Check, dry-run and propose a routine; prepare a run or enrollment for a person to confirm; only with routines    | `read`, `write` to propose                 |
 
 `describe_schema` returns `valueFormats`: how to write a value of each field
 type the workspace uses, for example `full_name` as `{ first, last }` and

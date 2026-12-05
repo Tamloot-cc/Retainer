@@ -25,4 +25,4 @@ Use the `@retainer/mcp` bridge with `RETAINER_URL` and `RETAINER_API_KEY` in the
 
 ## The Claude Code plugin
 
-The optional plugin sets up the MCP connection and can log what Claude learns in chats. See the [Claude Code plugin guide](../agents.md#the-claude-code-plugin) for installation and behavior.
+The optional plugin sets up the MCP connection, loads your workspace and personal memory when a session starts, shows the connection under the prompt, and can log what Claude learns in chats. See the [Claude Code plugin guide](../agents.md#the-claude-code-plugin) for installation and behavior.

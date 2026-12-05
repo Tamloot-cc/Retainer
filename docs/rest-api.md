@@ -209,6 +209,15 @@ The [generated API reference](api/index.mdx) has request and response schemas an
 | `GET /v1/recordings/:id` · `/transcript`            | `read`           | One recording; its whole transcript in turns, paged                  |
 | `POST /v1/recordings/:id/playback` · `/transcribe`  | `read` · `write` | An address to play the audio; transcribe one logged without text     |
 | `PUT /v1/recordings/:id/speakers`                   | `write`          | Name the speakers                                                    |
+| `POST /v1/calendar/query`                           | `read`           | Workspace meetings and members' calendar entries in a date range    |
+| `GET /v1/calendar/sources` · `PUT` `/:id`           | `read` · `write` | Your connected calendars, or choose which of one's calendars sync    |
+| `GET /v1/records/:id/calendar`                      | `read`           | A record's past and upcoming meetings; `?limit=`, cursor            |
+| `GET /v1/customer-agents` · `/:id`                  | `read`           | Customer agents, or one with its versions and proposals             |
+| `POST /v1/customer-agents/:id/publish`              | `admin`          | Publish a proposal (`{ proposalId }`)                                |
+| `POST /v1/customer-agents/:id/pause`                | `admin`          | Pause or resume an agent (`{ paused }`)                              |
+| `POST /v1/customer-agents/:id/lines`                | `admin`          | Add a public web link                                                |
+| `DELETE /v1/customer-agents/:id/lines/:lineId`      | `admin`          | Remove a public web link                                             |
+| `GET /v1/customer-conversations`                    | `read`           | Customer conversations, newest first; `?agentId=`, cursor           |
 
 "user" means the key's actor must be a `user`; agents get 403 even with the
 scope. Request and response shapes are exported as TypeScript types from
@@ -222,6 +231,12 @@ writes out the text when a speech key is set, and logs one event; the
 event's details then carry `recording`, and its full text is the
 transcript. The routes need file storage (`503 recording_unavailable`
 without it) and Recording turned on in the workspace.
+
+Customer agents ([customer agents spec](specs/customer-agents.md)) are
+built as drafts (see [Prepared builds](#prepared-builds)) and published by
+an admin. Phone numbers are assigned by the server operator. Trying a draft
+by typing or by voice takes the browser session. A conversation is logged
+as one event with its transcript once it ends.
 
 `POST /v1/search` takes `{ "query": "Dana", "limit": 10 }` and returns
 separately ranked `records`, `facts` and `events`. `limit` applies to each category
@@ -473,7 +488,8 @@ when `from` had no live events.
 
 ## Prepared builds
 
-Prepare a dashboard, view, or routine through REST or `prepare_build`. New
+Prepare a dashboard, view, customer agent or routine through REST or
+`prepare_build`. New
 web and CLI chats use the same draft service. In accounts mode the preparing
 credential must reach a verified person. In key mode a standalone link can
 be reviewed by a user browser key for the same workspace.
@@ -487,9 +503,9 @@ be reviewed by a user browser key for the same workspace.
 
 Preparation takes `{ feature, definition, target?, revisesDraftId? }`.
 `feature` selects the definition (dashboard name and program, view settings,
-or a checked routine source and proposal text). An edit target carries the
-ID and `expectedUpdatedAt` for a dashboard or view, or `expectedVersionId`
-for a routine. A failed check returns `{ ok: false, problems }`. Status
+a customer agent definition, or a checked routine source and proposal text).
+An edit target carries the ID and `expectedUpdatedAt` for a dashboard or
+view, or `expectedVersionId` for a routine or customer agent. A failed check returns `{ ok: false, problems }`. Status
 requires the original preparing actor in the same review scope.
 
 Preview and keep take the browser session. The keep body contains only
@@ -500,8 +516,8 @@ the same draft returns its receipt. A differing action or series revision
 returns `409 build_kept`. Drafts outside the reviewer's scope return 404.
 Keeping expires after seven days, or earlier for a routine whose check expires.
 The receipt identifies the saved item and revision when the reviewer can
-read it. Routine receipts identify the proposed version and leave approval
-on the Routines page.
+read it. Routine and customer agent receipts identify the proposed version
+and leave approval to an admin, on the Routines page or the agent's page.
 
 ### Routine action review
 
