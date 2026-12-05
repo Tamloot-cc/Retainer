@@ -72,7 +72,11 @@ export function ConnectedApps({
               {showWorkspace ? <Td>{c.workspace?.name ?? 'All workspaces you can open'}</Td> : null}
               <Td>
                 {c.scopes
-                  .map((s) => (s === 'recorder' ? 'Manage your recordings' : APP_SCOPE_WORDS[s]))
+                  .map((s) =>
+                    s === 'recorder'
+                      ? 'Read your schedule and access your recordings'
+                      : APP_SCOPE_WORDS[s],
+                  )
                   .filter(Boolean)
                   .join('; ')}
               </Td>

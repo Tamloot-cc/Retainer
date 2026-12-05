@@ -40,6 +40,7 @@ test('the browser consents to one workspace for the native recorder', async ({
   await expect(page).toHaveURL(/\/app\/oauth\/consent\?/);
   await page.getByRole('radio', { name: /Recorder West/ }).check();
   await expect(page.getByText('Read your recordings and transcripts')).toBeVisible();
+  await expect(page.getByText('Read your meeting schedule, guests, and join links')).toBeVisible();
   await page.getByRole('button', { name: 'Allow' }).click();
   await expect(page).toHaveURL(/127\.0\.0\.1:55245\/callback\?/);
   const callback = new URL(page.url());
