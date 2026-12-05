@@ -38,7 +38,9 @@ import {
   type PresentedFact,
   type PresentedRecord,
   type ProfileContextPack,
+  RECALL_REGIONS,
   RECORDING_SOURCES,
+  type RecorderIdentityView,
   type RecordingConfig,
   type RecordingPartTransfer,
   type RecordingPlayback,
@@ -238,6 +240,7 @@ const recording = response<RecordingView>()(
     startedAt: timestamp,
     durationMs: z.number().int().nullable(),
     title: text.nullable(),
+    notes: text.describe("The recorder's personal notes, returned to the owner."),
     mediaType: text,
     owner: recordingOwner,
     mine: z.boolean(),
@@ -981,12 +984,20 @@ const responses = {
   FileTransfer: response<SignedTransfer>()(
     z.object({ url: text, headers: z.record(text, text), expiresAt: timestamp }),
   ),
+  RecorderIdentity: response<RecorderIdentityView>()(
+    z.object({
+      workspace: z.object({ id, name: text }),
+      person: z.object({ id, name: text }),
+      canRecord: z.boolean(),
+    }),
+  ),
   Recording: recording,
   RecordingPage: z.object({ recordings: z.array(recording), nextBefore: id.nullable() }),
   StartRecordingResult: response<StartRecordingResult>()(
     z.object({
       recording,
       created: z.boolean(),
+      uploadToken: text.optional().describe('Recall SDK token while the upload is pending.'),
       alsoRecording: z
         .array(
           z.object({
@@ -1037,6 +1048,7 @@ const responses = {
       liveMediaTypes: z.array(text).readonly(),
       uploadMediaTypes: z.array(text).readonly(),
       intakes: z.array(z.enum(['parts', 'recall'])),
+      recallRegion: z.enum(RECALL_REGIONS).nullable(),
       liveText: z.boolean(),
       minimumClientVersion: text,
     }),

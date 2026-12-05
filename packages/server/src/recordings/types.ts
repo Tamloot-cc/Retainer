@@ -19,6 +19,11 @@ export type RecordingRow = {
   source: RecordingSource;
   intake: 'parts' | 'recall';
   provider_ref: unknown;
+  recall_wake: string | number;
+  notes: string;
+  provider_speaker_timeline:
+    | { participantId: number; startMs: number; endMs: number; host: boolean }[]
+    | null;
   status: RecordingStatus;
   error: RecordingError | null;
   due_at: Date;

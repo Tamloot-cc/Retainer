@@ -11,6 +11,10 @@ services:
       RETAINER_FILE_QUOTA_BYTES: "${RETAINER_FILE_QUOTA_BYTES:-1073741824}"
       # Recordings (docs/self-hosting.md#recording-meetings). The API serves
       # the speech route; it needs the run public key to check its tokens.
+      RETAINER_RECALL_API_KEY: "${RETAINER_RECALL_API_KEY:-}"
+      RETAINER_RECALL_REGION: "${RETAINER_RECALL_REGION:-}"
+      RETAINER_RECALL_WEBHOOK_SECRET: "${RETAINER_RECALL_WEBHOOK_SECRET:-}"
+      RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET: "${RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET:-}"
       RETAINER_SPEECH_API_KEY: "${RETAINER_SPEECH_API_KEY:-}"
       RETAINER_SPEECH_WEBHOOK_SECRET: "${RETAINER_SPEECH_WEBHOOK_SECRET:-}"
       RETAINER_SPEECH_WEBHOOK_ID: "${RETAINER_SPEECH_WEBHOOK_ID:-}"
@@ -82,6 +86,10 @@ services:
       RETAINER_FILE_EXECUTION_ORIGIN: http://file-bytes:8790
       # The recording jobs call the API's speech route with a token they sign,
       # only when a speech key is set.
+      RETAINER_RECALL_API_KEY: "${RETAINER_RECALL_API_KEY:-}"
+      RETAINER_RECALL_REGION: "${RETAINER_RECALL_REGION:-}"
+      RETAINER_RECORDING_MAX_BYTES: "${RETAINER_RECORDING_MAX_BYTES:-314572800}"
+      RETAINER_RECORDING_QUOTA_BYTES: "${RETAINER_RECORDING_QUOTA_BYTES:-10737418240}"
       RETAINER_SPEECH_ORIGIN: "${RETAINER_SPEECH_API_KEY:+http://retainer:8787/v1/extensions/runtime/model}"
       RETAINER_SPEECH_SEND: "${RETAINER_SPEECH_SEND:-address}"
       RETAINER_PUBLIC_ORIGIN: "${RETAINER_PUBLIC_ORIGIN:-}"
@@ -93,7 +101,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     tmpfs:
-      - "/tmp:rw,noexec,nosuid,size=16m"
+      - "/tmp:rw,noexec,nosuid,size=${RETAINER_RECORDING_MAX_BYTES:-314572800}"
     # The API applies migrations first; workers must not migrate an empty database concurrently.
     depends_on:
       retainer:

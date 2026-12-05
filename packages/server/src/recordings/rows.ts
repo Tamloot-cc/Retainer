@@ -11,9 +11,14 @@ export function ownerName(row: Pick<RecordingRow, 'actor'>): string | null {
 export function presentRecording(
   row: RecordingRow,
   parts: readonly PartRow[],
-  viewer: { owner: string | null; manage: boolean },
+  viewer: { owner: string | null; admin: boolean; manage: boolean },
 ): RecordingView {
   const open = row.status === 'open';
+  const retryFailed =
+    row.status === 'failed' &&
+    (row.error !== 'owner_left' || viewer.admin) &&
+    (row.error !== 'transcription_failed' || hasAudio(row)) &&
+    (row.intake !== 'recall' || row.error !== 'provider_failed');
   return {
     id: row.id,
     status: row.status,
@@ -24,6 +29,7 @@ export function presentRecording(
     startedAt: row.started_at.toISOString(),
     durationMs: row.duration_ms,
     title: row.title,
+    notes: viewer.owner === row.owner ? row.notes : '',
     mediaType: row.media_type,
     owner: { id: row.owner, name: ownerName(row) },
     mine: viewer.owner === row.owner,
@@ -51,7 +57,7 @@ export function presentRecording(
       finishNow: viewer.manage && open && row.source !== 'upload',
       retry:
         viewer.manage &&
-        (row.status === 'failed' ||
+        (retryFailed ||
           (row.source === 'call' &&
             row.status === 'done' &&
             row.transcript === 'failed' &&

@@ -1645,7 +1645,8 @@ export const oauthGrantReferences = pgTable(
       'oauth_grant_references_kind',
       sql`(${t.kind}='person' and ${t.workspaceId} is not null and ${t.id}=${t.workspaceId} and ${t.credentialId} is null and ${t.cliLoginId} is null)
       or (${t.kind}='installation' and ${t.workspaceId} is not null and ${t.credentialId} is not null and ${t.id}=${t.credentialId} and ${t.cliLoginId} is null)
-      or (${t.kind}='cli' and ${t.workspaceId} is null and ${t.credentialId} is null and ${t.cliLoginId} is not null and ${t.id}=${t.cliLoginId})`,
+      or (${t.kind}='cli' and ${t.workspaceId} is null and ${t.credentialId} is null and ${t.cliLoginId} is not null and ${t.id}=${t.cliLoginId})
+      or (${t.kind}='recorder' and ${t.workspaceId} is not null and ${t.credentialId} is null and ${t.cliLoginId} is null)`,
     ),
     pgPolicy('oauth_grant_references_installation', {
       for: 'all',
@@ -4523,6 +4524,12 @@ export const recordings = pgTable(
     intake: text('intake').notNull().default('parts'),
     /** Recall's IDs for the upload, when the intake is `recall` (§14). */
     providerRef: jsonb('provider_ref'),
+    /** A signed signal that arrived while a provider check was in flight. */
+    recallWake: bigint('recall_wake', { mode: 'number' }).notNull().default(0),
+    appVersion: text('app_version'),
+    appPlatform: text('app_platform'),
+    notes: text('notes').notNull().default(''),
+    providerSpeakerTimeline: jsonb('provider_speaker_timeline'),
     status: text('status').$type<RecordingStatus>().notNull().default('open'),
     error: text('error').$type<RecordingError>(),
     /** When the next job is due; the worker leaves a recording alone before it. */
@@ -4566,6 +4573,9 @@ export const recordings = pgTable(
     unique('recordings_ws_id_uq').on(t.workspaceId, t.id),
     unique('recordings_client_uq').on(t.workspaceId, t.owner, t.clientRecordingId),
     unique('recordings_audio_key_uq').on(t.audioKey),
+    uniqueIndex('recordings_recall_upload_idx')
+      .on(sql`(${t.providerRef}->>'uploadId')`)
+      .where(sql`${t.intake}='recall'`),
     // The list's outstanding filter (§12), per member, newest first.
     index('recordings_outstanding_idx')
       .on(t.workspaceId, t.owner, t.id)
@@ -4597,6 +4607,18 @@ export const recordings = pgTable(
     check('recordings_done', sql`(${t.status}='done') = (${t.eventId} is not null)`),
     tenantPolicy('recordings_workspace', t.workspaceId),
   ],
+).enableRLS();
+
+/** Opaque provider erasures survive a workspace purge, like stored-object erasures. */
+export const recallDeletions = pgTable(
+  'recall_deletions',
+  {
+    uploadId: uuid('upload_id').primaryKey(),
+    region: text('region').notNull(),
+    dueAt: timestamptz('due_at').notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('recall_deletions_due_idx').on(t.region, t.dueAt)],
 ).enableRLS();
 
 /** One row for every part address issued (§5.1). Erased parts are deleted. */

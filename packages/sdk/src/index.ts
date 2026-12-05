@@ -1081,6 +1081,12 @@ export class RetainerClient {
   }
   // Recording (recording spec §9). Parts go straight to storage: ask for an
   // address with `recordingPart`, PUT the bytes with its headers, then seal.
+  recorderIdentity(signal?: AbortSignal) {
+    return this.get<import('@retainer/shared').RecorderIdentityView>('/v1/recorder/me', {}, signal);
+  }
+  revokeRecorderSession() {
+    return this.send<void>('DELETE', '/v1/recorder/session');
+  }
   recordingConfig(signal?: AbortSignal) {
     return this.get<import('@retainer/shared').RecordingConfig>(
       '/v1/recordings/config',
@@ -1129,6 +1135,13 @@ export class RetainerClient {
       signal,
     );
   }
+  updateRecording(id: string, input: import('@retainer/shared').UpdateRecordingInput) {
+    return this.send<import('@retainer/shared').RecordingView>(
+      'PATCH',
+      `/v1/recordings/${encodeURIComponent(id)}`,
+      input,
+    );
+  }
   recordingPart(id: string, part: import('@retainer/shared').RecordingPartInput) {
     return this.post<import('@retainer/shared').RecordingPartTransfer>(
       `/v1/recordings/${encodeURIComponent(id)}/parts`,
@@ -1141,7 +1154,7 @@ export class RetainerClient {
       input,
     );
   }
-  /** Finish now (§5.3): seals a live recording with the parts that arrived. */
+  /** Seal a parts recording with what arrived, or wake the provider check for a Recall capture. */
   finishRecording(id: string) {
     return this.post<import('@retainer/shared').RecordingView>(
       `/v1/recordings/${encodeURIComponent(id)}/finish`,

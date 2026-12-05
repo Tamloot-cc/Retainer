@@ -248,6 +248,9 @@ function PersonConsent({ account }: { account: Account }) {
     [error, setError] = useState('');
   const name = client.data?.name ?? 'This app';
   const choice = reachable.find(({ workspace }) => workspace.id === picked);
+  const recorder =
+    query.getAll('resource').length === 1 &&
+    query.get('resource') === `${window.location.origin}/recorder`;
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
 
   async function answer(accept: boolean) {
@@ -349,9 +352,16 @@ function PersonConsent({ account }: { account: Account }) {
             <div className="text-sm">
               <p className="font-medium">{name} will be able to:</p>
               <ul className="mt-1 list-disc pl-5">
-                {can.map((scope) => (
-                  <li key={scope}>{APP_SCOPE_WORDS[scope]}</li>
-                ))}
+                {recorder ? (
+                  <>
+                    <li>Read your recordings and transcripts</li>
+                    {choice.workspace.role !== 'viewer' ? (
+                      <li>Record meetings through Recall.ai and save them in this workspace</li>
+                    ) : null}
+                  </>
+                ) : (
+                  can.map((scope) => <li key={scope}>{APP_SCOPE_WORDS[scope]}</li>)
+                )}
               </ul>
             </div>
           ) : null}

@@ -500,7 +500,10 @@ export async function removeFromWorkspace(
     await tx`delete from workspace_members where workspace_id = ${workspace.id} and user_id = ${userId}`;
     // Apps they connected here stop working too, and stay disconnected if
     // they are added back (4.5).
-    await endGrants(tx, tx`oc.user_id = ${userId} and oc.reference_id = ${workspace.id}`);
+    await endGrants(
+      tx,
+      tx`oc.user_id = ${userId} and coalesce(rr.workspace_id,oc.reference_id) = ${workspace.id}`,
+    );
     // Their access here ends; their personal memory stays private to them (4.6).
     await endLostMemberships(tx, membership);
   });
@@ -794,7 +797,7 @@ export async function removeFromOrganization(
       where organization_id = ${organizationId} and user_id = ${userId}`;
     await endGrants(
       tx,
-      tx`oc.user_id = ${userId} and oc.reference_id in
+      tx`oc.user_id = ${userId} and coalesce(rr.workspace_id,oc.reference_id) in
         (select id from workspaces where organization_id = ${organizationId})`,
     );
     // Their access to every workspace of it ends (personal memory 4.6).

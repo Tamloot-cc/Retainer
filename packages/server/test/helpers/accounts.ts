@@ -84,6 +84,7 @@ export function startAccountsApp(
     platformAdmin?: boolean;
     extensionCatalog?: ExtensionCatalog;
     fileStorage?: FileStorage;
+    recordings?: AppDeps['recordings'];
     /** Turns the workspace agent's routes on (agent spec §6.1). */
     agent?: AppDeps['agent'];
     agentWhatsApp?: AppDeps['agentWhatsApp'];
@@ -151,6 +152,7 @@ export function startAccountsApp(
     ...(options.platformAdmin ? { platformAdmin: true } : {}),
     ...(options.extensionCatalog ? { extensionCatalog: options.extensionCatalog } : {}),
     ...(options.fileStorage ? { fileStorage: options.fileStorage } : {}),
+    ...(options.recordings ? { recordings: options.recordings } : {}),
     ...(options.agent ? { agent: options.agent } : {}),
     agentWhatsApp: options.agentWhatsApp,
     ...(options.routines ? { routines: options.routines } : {}),

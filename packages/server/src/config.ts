@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { SIGN_IN_PROVIDERS, type SignInProvider } from '@retainer/shared';
+import { RECALL_REGIONS, SIGN_IN_PROVIDERS, type SignInProvider } from '@retainer/shared';
 import { z } from 'zod';
 import { LOG_LEVELS } from './log.js';
 
@@ -355,6 +355,27 @@ const configSchema = z
     RETAINER_SPEECH_UPSTREAM_ORIGIN: z.preprocess(
       emptyToUndefined,
       publicOriginSchema.default('https://api.elevenlabs.io/'),
+    ),
+    RETAINER_RECALL_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    RETAINER_RECALL_REGION: z.preprocess(emptyToUndefined, z.enum(RECALL_REGIONS).optional()),
+    RETAINER_RECALL_WEBHOOK_SECRET: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^whsec_[A-Za-z0-9+/]+={0,2}$/)
+        .optional(),
+    ),
+    RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^whsec_[A-Za-z0-9+/]+={0,2}$/)
+        .optional(),
+    ),
+    /** An explicit loopback-only fake provider for local integration tests. */
+    RETAINER_RECALL_TEST_ORIGIN: z.preprocess(
+      emptyToUndefined,
+      publicOriginSchema.refine((value) => /^http:\/\/127\.0\.0\.1:[0-9]+$/.test(value)).optional(),
     ),
     /** One recording's limit: 300 MiB. */
     RETAINER_RECORDING_MAX_BYTES: z.coerce

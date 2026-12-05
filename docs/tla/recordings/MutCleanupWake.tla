@@ -1,0 +1,3 @@
+---- MODULE MutCleanupWake ----
+EXTENDS CleanupWake
+====

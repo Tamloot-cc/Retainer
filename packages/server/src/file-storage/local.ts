@@ -222,11 +222,18 @@ export class LocalFileStorage implements FileStorage {
       expires,
     };
   }
-  async uploadLong(key: string, object: RecordingObject & { sha256: string }, seconds: number) {
+  async uploadLong(
+    key: string,
+    object: RecordingObject & { sha256: string },
+    seconds: number,
+    audience: 'public' | 'control' = 'public',
+  ) {
     const parsed = recordingObjectSchema.parse(object);
     const { token, expires } = this.long('upload', key, seconds, { object: parsed });
+    const origin =
+      audience === 'control' ? (this.endpoints.controlOrigin ?? this.origin) : this.origin;
     return {
-      url: `${this.origin}/objects/${key}?ticket=${token}`,
+      url: `${origin}/objects/${key}?ticket=${token}`,
       headers: { 'content-type': parsed.mediaType },
       expiresAt: new Date(expires).toISOString(),
     };

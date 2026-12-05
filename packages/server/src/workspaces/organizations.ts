@@ -285,7 +285,7 @@ export async function moveWorkspace(
     const removed = await tx`
       delete from workspace_members where workspace_id = ${workspace.id} returning 1`;
     // Who may use it changes, so apps connected to it must be connected again.
-    await endGrants(tx, tx`oc.reference_id = ${workspace.id}`);
+    await endGrants(tx, tx`coalesce(rr.workspace_id,oc.reference_id) = ${workspace.id}`);
     await tx`
       update workspaces set organization_id = ${organization.id} where id = ${workspace.id}`;
     // People who lose access to it are ended there (personal memory 4.6).
@@ -302,8 +302,12 @@ export async function moveWorkspace(
  */
 export async function endGrants(tx: Tx, where: ReturnType<Sql>): Promise<number> {
   const [row] = await tx<{ ended: number }[]>`
-    with ended as (
-      delete from oauth_consents oc where ${where}
+    with target as (
+      select oc.id from oauth_consents oc
+      left join oauth_grant_references rr on rr.id=oc.reference_id and rr.kind='recorder'
+      where ${where}
+    ), ended as (
+      delete from oauth_consents oc using target where oc.id=target.id
       returning oc.client_id, oc.user_id, oc.reference_id
     ), revoked as (
       update oauth_refresh_tokens r set revoked = now()

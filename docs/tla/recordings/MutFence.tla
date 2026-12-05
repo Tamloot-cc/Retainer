@@ -1,0 +1,3 @@
+---- MODULE MutFence ----
+EXTENDS RecallIntake
+====

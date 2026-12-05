@@ -12,6 +12,7 @@ import type { FileStorage } from '../file-storage/contract.js';
 import { storeLateTranscript } from '../recordings/log.js';
 import { held, lockRow, move } from '../recordings/moves.js';
 import { ADDRESS_SECONDS } from '../recordings/service.js';
+import { recallHostSpeaker } from '../recordings/speakers.js';
 import type { RecordingRow } from '../recordings/types.js';
 import type { RecordingTranscriber } from './recordings.js';
 
@@ -188,6 +189,7 @@ export class Transcription implements RecordingTranscriber {
         where id=${attempt.id}`;
       await tx`update recordings set transcript='ready',turns=${tx.json(result.turns)},language=${result.language},
           provider_speaker_names=${result.speakerNames ? tx.json(result.speakerNames) : null},
+          speakers=${tx.json(recallHostSpeaker(fresh, result.turns))},
           due_at=clock_timestamp(),lease_until=null,updated_at=clock_timestamp()
         where id=${row.id}`;
       if (fresh.status === 'done') {

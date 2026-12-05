@@ -1513,6 +1513,20 @@
       "when": 1796470685272,
       "tag": "0215_customer-line-close-boundary",
       "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1796500177691,
+      "tag": "0216_companion_recording_intake",
+      "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1796500196272,
+      "tag": "0217_companion_recording_capabilities",
+      "breakpoints": true
     }
   ]
 }

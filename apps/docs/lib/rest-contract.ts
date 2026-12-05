@@ -1045,6 +1045,25 @@ const recordingNote =
 endpoint({
   tag: 'Recordings',
   method: 'get',
+  path: '/v1/recorder/me',
+  operationId: 'get-recorder-identity',
+  summary: 'Read the member and workspace for a recorder login',
+  access: 'read',
+  description: 'Requires a first-party recorder bearer token.',
+  response: { schema: ref('RecorderIdentity') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'delete',
+  path: '/v1/recorder/session',
+  operationId: 'revoke-recorder-session',
+  summary: 'Revoke the current recorder login',
+  description: 'Requires a first-party recorder bearer token.',
+  response: { status: 204 },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'get',
   path: '/v1/recordings/config',
   operationId: 'get-recording-config',
   summary: 'Read what this server supports for recordings',
@@ -1121,6 +1140,16 @@ endpoint({
   summary: 'Read a recording',
   access: 'read',
   description: recordingNote,
+  response: { schema: ref('Recording') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'patch',
+  path: '/v1/recordings/{id}',
+  operationId: 'update-recording',
+  summary: 'Change recording details before it becomes an event',
+  access: 'write',
+  request: { example: { notes: 'Confirm the next review date.' } },
   response: { schema: ref('Recording') },
 });
 endpoint({

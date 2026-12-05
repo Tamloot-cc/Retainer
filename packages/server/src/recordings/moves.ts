@@ -12,7 +12,7 @@ import type { RecordingRow } from './types.js';
 
 /** The moves §4.1 allows, from each status. `done` and `discarded` are final. */
 export const MOVES: Readonly<Record<RecordingStatus, readonly RecordingStatus[]>> = {
-  open: ['sealed', 'discarded'],
+  open: ['sealed', 'discarded', 'failed'],
   sealed: ['joined', 'failed', 'discarded'],
   joined: ['done', 'failed', 'discarded'],
   failed: ['sealed', 'joined', 'done', 'discarded'],
@@ -57,6 +57,9 @@ type Patch = Partial<{
   turns: RecordingRow['turns'];
   language: string | null;
   provider_speaker_names: Record<string, string> | null;
+  provider_speaker_timeline: RecordingRow['provider_speaker_timeline'];
+  attendee_names: string[];
+  notes: string;
 }>;
 
 /**
@@ -83,7 +86,12 @@ export async function move(
     // A final status is never due again.
     ...(to === 'done' || to === 'discarded' || to === 'failed' ? { lease_until: null } : {}),
   };
-  for (const key of ['turns', 'provider_speaker_names'])
+  for (const key of [
+    'turns',
+    'provider_speaker_names',
+    'provider_speaker_timeline',
+    'attendee_names',
+  ])
     if (values[key] !== undefined && values[key] !== null)
       values[key] = tx.json(values[key] as Parameters<Tx['json']>[0]);
   const dueNow = values.due_at === NOW;
