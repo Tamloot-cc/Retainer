@@ -335,8 +335,11 @@ export class CustomerLines {
   /** Moves one conversation along: sends a stored reply, then hands out the next message. */
   async pump(workspace: string, conversation: string) {
     try {
-      await this.sendNext(workspace, conversation);
-      await this.dispatch(workspace, conversation);
+      let next: string | undefined = conversation;
+      while (next) {
+        await this.sendNext(workspace, next);
+        next = await this.dispatch(workspace, next);
+      }
     } catch (error) {
       log.warn(
         `Customer conversation ${conversation} could not move on: ${(error as Error).message}`,
@@ -345,7 +348,7 @@ export class CustomerLines {
   }
 
   private async dispatch(workspace: string, id: string) {
-    const admission = await inWorkspace(this.sql, workspace, async (tx) => {
+    const work = await inWorkspace(this.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
       const row = await lockConversation(tx, id);
       if (row.status !== 'waiting' || !isLineText(row)) return undefined;
@@ -365,7 +368,13 @@ export class CustomerLines {
         const [next] = await tx<MessageRow[]>`select * from customer_messages
           where conversation_id = ${id} and status in ('queued','processing','reply_ready','sending')
           order by received_at, id limit 1 for update`;
-        if (!next || next.status !== 'queued' || next.due_at > new Date()) return undefined;
+        if (!next) {
+          const successor = row.line_closed_to_ingress
+            ? await this.waitingSuccessor(tx, row)
+            : undefined;
+          return successor ? { successor } : undefined;
+        }
+        if (next.status !== 'queued' || next.due_at > new Date()) return undefined;
         if (Date.now() - next.received_at.getTime() >= REPLY_WINDOW_MS) {
           await this.settle(tx, next.id, 'expired');
           continue;
@@ -393,10 +402,24 @@ export class CustomerLines {
         await tx`update customer_messages set status = 'processing', generation = generation + 1,
           response_attempts = response_attempts + 1, dispatched_at = now(), claimed_at = null,
           lease_until = now() + make_interval(secs => ${REPLY_SECONDS + 60}) where id = ${next.id}`;
-        return admission.token;
+        return { admission: admission.token };
       }
     });
-    if (admission) await this.deliver(id, admission);
+    if (work?.admission) await this.deliver(id, work.admission);
+    return work?.successor;
+  }
+
+  /** Wake the next waiting conversation when this one no longer has replies to deliver. */
+  private async waitingSuccessor(tx: Tx, row: ConversationRow) {
+    const [next] = await tx<{ id: string }[]>`select c.id from customer_conversations c
+      where c.line_id = ${row.line_id} and c.caller_number = ${row.caller_number}
+        and c.status = 'waiting' and c.channel = 'text'
+        and (c.created_at, c.id) >
+          (select created_at, id from customer_conversations where id = ${row.id})
+        and exists (select 1 from customer_messages m where m.conversation_id = c.id
+          and m.status in ('queued','processing','reply_ready','sending'))
+      order by c.created_at, c.id limit 1`;
+    return next?.id;
   }
 
   private async deliver(id: string, admission: string) {

@@ -108,10 +108,23 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   if (shots) await page.screenshot({ path: `${shots}/customer-agent-page.png`, fullPage: true });
   const href = await link.getAttribute('href');
   if (!href) throw new Error('Web link has no address');
-  let attempts = 0;
-  await page.route('**/customer-agents/lines/*', async (route) => {
-    expect(route.request().headers().cookie).toBeUndefined();
-    if (++attempts > 1) return route.continue();
+  await page.context().addCookies([{ name: 'test-session', value: 'fixture', url: retainer.url }]);
+  await page.route('https://challenges.cloudflare.com/turnstile/**', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `window.turnstile = {
+        render(_element, options) { queueMicrotask(() => options.callback('test-token')); return 'test'; },
+        reset() {},
+        remove() {},
+      };`,
+    }),
+  );
+  const attempts = { GET: 0, POST: 0 };
+  await page.route(/\/customer-agents\/lines\/[^/]+(?:\/start)?$/, async (route) => {
+    const request = route.request();
+    expect((await request.allHeaders()).cookie).toBeUndefined();
+    const method = request.method() === 'POST' ? 'POST' : 'GET';
+    if (++attempts[method] > 1) return route.continue();
     await route.fulfill({
       status: 503,
       contentType: 'application/json',
@@ -125,8 +138,15 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Help desk' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Talk' })).toBeVisible();
-  expect(attempts).toBe(2);
+  expect(attempts.GET).toBe(2);
   if (shots) await page.screenshot({ path: `${shots}/public-call-page.png` });
+  await page.getByRole('button', { name: 'Talk' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Updating, back in a moment' }),
+  ).toBeVisible();
+  await expect(page.getByText('Call connected')).toBeVisible();
+  expect(attempts.POST).toBe(2);
+  await page.getByRole('button', { name: 'End call' }).click();
 
   const [previews] = await retainer.owner<{ logged: number }[]>`
     select count(*) filter (where event_id is not null)::int as logged from customer_conversations

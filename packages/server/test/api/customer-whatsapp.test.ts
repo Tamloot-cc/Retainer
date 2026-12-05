@@ -373,10 +373,11 @@ it('opens one successor for concurrent arrivals after an hour, before maintenanc
     select conversation_id from customer_messages where text like '% return'`;
   expect(returned).toEqual(Array.from({ length: 2 }, () => ({ conversation_id: rows[1]?.id })));
 
-  await f.drain();
-  await f.sweep();
+  // Settling the last earlier reply wakes the successor without maintenance.
   await f.drain();
   expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'sent', 'sent']);
+  await f.sweep();
+  await f.drain();
   expect((await conversations())[0]?.status).toBe('logged');
 });
 
