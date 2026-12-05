@@ -182,6 +182,52 @@ export async function runCustomerReply({
   return { status: effectStarted ? ('uncertain' as const) : ('failed' as const), actions, usage };
 }
 
+/** A typed preview reached a conversation that is not a typed one. */
+export class WrongCustomerChannel extends Error {}
+
+/**
+ * One typed preview turn (customer agents spec §8): claim the turn the API
+ * admitted, answer it, and record the exchange. The self-hosted container
+ * runs it for `POST /customers/:id/run`; hosted, the function's native
+ * `customer-preview` event does, since the API cannot reach the function URL.
+ */
+export async function runCustomerPreview({
+  api,
+  id,
+  admission,
+  text,
+  model,
+}: {
+  api: CustomerRuntimeApi;
+  id: string;
+  admission: string;
+  text: string;
+  model: CustomerTextModel;
+}) {
+  const { token, turn, session } = await api.claim(id, admission);
+  if (!('history' in session.opening)) throw new WrongCustomerChannel();
+  const at = new Date().toISOString();
+  const result = await runCustomerReply({
+    text,
+    messageId: `${id}:${turn}`,
+    session,
+    model,
+    action: (name, key, args, signal) => api.action(id, token, name, key, args, signal),
+  });
+  await api.reply(id, token, {
+    outcome: result.status === 'reply_ready' ? 'answered' : 'failed',
+    summary: '',
+    transcript: [
+      { role: 'customer', text, at },
+      ...(result.status === 'reply_ready'
+        ? [{ role: 'agent' as const, text: result.text, at: new Date().toISOString() }]
+        : []),
+    ],
+    usage: result.usage,
+  });
+  return result;
+}
+
 const SUMMARY_PROMPT =
   'Summarize this conversation between a customer and the business in at most two sentences, for the business’s records. State what the customer wanted and what was done or promised. Write in English. Reply with the summary only.';
 

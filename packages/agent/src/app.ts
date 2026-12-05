@@ -8,7 +8,8 @@ import {
   anthropicCustomerModel,
   type CustomerTextModel,
   runCustomerLine,
-  runCustomerReply,
+  runCustomerPreview,
+  WrongCustomerChannel,
 } from './customer.js';
 import { MAX_MESSAGE_CHARS, streamBodyLimit } from './limits.js';
 import { errorFields, logEvent } from './logger.js';
@@ -148,29 +149,17 @@ export function createAgentApp(options: AgentAppOptions) {
     if (!input.success) return error(400, 'invalid_request');
     const { admission, text } = input.data;
     try {
-      const { token, turn, session } = await customers.claim(id, admission);
-      if (!('history' in session.opening)) return error(409, 'wrong_customer_channel');
-      const at = new Date().toISOString();
-      const result = await runCustomerReply({
-        text,
-        messageId: `${id}:${turn}`,
-        session,
-        model: options.customerModel ?? anthropicCustomerModel(),
-        action: (name, key, args, signal) => customers.action(id, token, name, key, args, signal),
-      });
-      await customers.reply(id, token, {
-        outcome: result.status === 'reply_ready' ? 'answered' : 'failed',
-        summary: '',
-        transcript: [
-          { role: 'customer', text, at },
-          ...(result.status === 'reply_ready'
-            ? [{ role: 'agent' as const, text: result.text, at: new Date().toISOString() }]
-            : []),
-        ],
-        usage: result.usage,
-      });
-      return c.json(result);
-    } catch {
+      return c.json(
+        await runCustomerPreview({
+          api: customers,
+          id,
+          admission,
+          text,
+          model: options.customerModel ?? anthropicCustomerModel(),
+        }),
+      );
+    } catch (e) {
+      if (e instanceof WrongCustomerChannel) return error(409, 'wrong_customer_channel');
       return error(503, 'customer_runtime_unavailable');
     }
   });

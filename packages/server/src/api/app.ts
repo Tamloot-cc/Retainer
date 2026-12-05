@@ -15,10 +15,12 @@ import { CustomerActions } from '../customer-agents/actions.js';
 import { CustomerConversations } from '../customer-agents/conversation.js';
 import { CustomerLines } from '../customer-agents/lines.js';
 import { CustomerLinks } from '../customer-agents/links.js';
+import { httpCustomerPreview } from '../customer-agents/preview.js';
 import {
   CUSTOMER_TEXT_MODEL,
   type CustomerAgentOptions,
   CustomerAgents,
+  type CustomerPreviewRunner,
 } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
@@ -182,7 +184,10 @@ export type AppDeps = {
     /** Whether task jobs reach a runtime (agent spec §9.3); defaults to true. */
     tasks?: boolean;
   };
-  customerAgents?: Omit<CustomerAgentOptions, 'accounts' | 'catalog'>;
+  customerAgents?: Omit<CustomerAgentOptions, 'accounts' | 'catalog'> & {
+    /** Hosted: runs typed previews by invoking the agent function, not over HTTP. */
+    textPreview?: CustomerPreviewRunner;
+  };
   /** The workspace agent's private WhatsApp channel; needs `agent` with a read store. */
   agentWhatsApp?: WhatsAppChannelConfig | undefined;
   routines?: {
@@ -292,18 +297,21 @@ export function createApp(deps: AppDeps) {
   if (agent) agentRuntimeRoutes(app, agent, whatsapp?.provider);
   const recordings = deps.recordings ?? recordingOptions();
   const customerOrigin = deps.agent?.upstream ?? deps.agent?.origin;
+  const { textPreview, ...customerOptions } = deps.customerAgents ?? {};
+  const runtimeSecret = deps.agent?.runtimeSecret;
+  const preview =
+    textPreview ??
+    (runtimeSecret && customerOrigin
+      ? httpCustomerPreview(customerOrigin, runtimeSecret)
+      : undefined);
   const customerAgents = new CustomerAgents(deps.sql, {
     catalog: extensions.catalog.runtime,
     accounts: !!deps.accountsSecret,
-    ...deps.customerAgents,
+    ...customerOptions,
     speechAvailable: !!deps.fileStorage && !!deps.customerAgents?.speechAvailable,
-    ...(deps.agent?.runtimeSecret &&
-      customerOrigin && {
-        text: {
-          secret: deps.agent.runtimeSecret,
-          origin: customerOrigin,
-          model: CUSTOMER_TEXT_MODEL,
-        },
+    ...(runtimeSecret &&
+      preview && {
+        text: { secret: runtimeSecret, model: CUSTOMER_TEXT_MODEL, preview },
       }),
   });
   const customerConversations = new CustomerConversations(customerAgents);

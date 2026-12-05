@@ -109,7 +109,11 @@ export class CustomerConversations {
        ${inputs.tester?.staff ? tx.json(inputs.tester.staff) : null},
        ${channel},${inputs.number},'ringing',${admission.hash},now()+interval '60 seconds',
        now()+make_interval(secs=>${seconds}),${tx.json(model)},${Number(channel === 'text')})`;
-    return { id, admission: admission.token, origin: runtime.origin };
+    return {
+      id,
+      admission: admission.token,
+      ...('origin' in runtime && { origin: runtime.origin }),
+    };
   }
 
   preview(
@@ -195,7 +199,11 @@ export class CustomerConversations {
       admission_expires_at = now() + interval '60 seconds', deadline = now() + interval '180 seconds',
       token_hash = null, finish = null, ended_at = null, outcome = null, turns = turns + 1
       where id = ${id} and status = 'ended'`;
-    return { id, admission: admission.token, origin: runtime.origin };
+    return {
+      id,
+      admission: admission.token,
+      ...('origin' in runtime && { origin: runtime.origin }),
+    };
   }
 
   /** Called by trusted ingress. Publication and admission serialize on the agent row. */
