@@ -38,14 +38,14 @@ type ConnectionRow = {
   created_at: Date;
 };
 
-const connectionScopes: ReadonlySet<string> = new Set([...OAUTH_SCOPES, RECORDER_SCOPE]);
+const connectionScopes: string[] = [...OAUTH_SCOPES, RECORDER_SCOPE];
 
 const toConnection = (row: ConnectionRow): Connection => ({
   id: row.id,
   app: { name: row.app_name, uri: row.app_uri },
   workspace: { id: row.workspace_id, slug: row.workspace_slug, name: row.workspace_name },
   person: { id: row.user_id, name: row.user_name, email: row.user_email },
-  scopes: row.scopes.filter((s) => connectionScopes.has(s)),
+  scopes: row.scopes.filter((s) => connectionScopes.includes(s)),
   connectedAt: row.created_at.toISOString(),
 });
 
