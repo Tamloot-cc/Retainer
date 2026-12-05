@@ -8,7 +8,12 @@ export async function lockQueue(tx: Tx, workspace: string, installation: string)
 }
 
 /** Called with the installation lock exclusive, after admitted operations drain. */
-export async function cancelRuns(tx: Tx, installationId: string, cleanupGeneration?: number) {
+export async function cancelRuns(
+  tx: Tx,
+  installationId: string,
+  cleanupGeneration?: number,
+  code = 'installation_disabled',
+) {
   if (cleanupGeneration !== undefined) {
     // Same-release transitions retain cleanup's job identity and retry budget.
     // A running attempt is replayed, as with a mapping change; its old lease
@@ -30,12 +35,12 @@ export async function cancelRuns(tx: Tx, installationId: string, cleanupGenerati
   // ran the partial-release sweep first, so no job past its deadline is
   // cancelled without its incident.
   await tx`delete from extension_schedules where installation_id=${installationId}`;
-  await tx`update extension_attempts set status='cancelled',code='installation_disabled',finished_at=now()
+  await tx`update extension_attempts set status='cancelled',code=${code},finished_at=now()
     where finished_at is null and job_id in (select id from extension_jobs where installation_id=${installationId}
     and (${cleanupGeneration === undefined} or trigger_kind<>'disconnect'))`;
   const cancelled = await tx<
     { id: string }[]
-  >`update extension_jobs set status='cancelled',code='installation_disabled',lease_owner=null,lease_until=null,updated_at=now()
+  >`update extension_jobs set status='cancelled',code=${code},lease_owner=null,lease_until=null,run_until=null,updated_at=now()
     where installation_id=${installationId} and status in ('queued','running','waiting')
     and (${cleanupGeneration === undefined} or trigger_kind<>'disconnect') returning id`;
   // An invocation waiting on an agent task is cancelled with its task (agent spec §9.2).

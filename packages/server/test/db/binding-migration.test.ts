@@ -154,7 +154,22 @@ it('ends the live member connections of an installation it uninstalls', async ()
   const connection = randomUUID();
   await db.owner`insert into extension_connections (id,workspace_id,installation_id,owner,owner_id,state,settings,disconnect_function_id)
     values(${connection},${installation.workspace_id},${deleted},${db.owner.json(actor)},${actor.id},'active','{}',${randomUUID()})`;
+  const waiting = randomUUID();
+  await db.owner`insert into extension_jobs
+    (id,workspace_id,installation_id,generation,release_digest,function_id,input,input_hash,dedupe_key,cause,status,trigger_kind)
+    select ${waiting},workspace_id,id,generation,release_digest,${randomUUID()},'{}','hash','waiting','[]','waiting','job'
+    from extension_installations where id=${deleted}`;
+  await db.owner`insert into extension_access_approvals
+    (workspace_id,installation_id,release_digest,generation,settings_revision,scopes,actor,approved_by)
+    select workspace_id,id,release_digest,generation,settings_revision,'[]','integration',${db.owner.json(actor)}
+    from extension_installations where id=${deleted}`;
   await migrateExtensionBindings(db.owner, catalog, false);
+  expect(await db.owner`select status,code from extension_jobs where id=${waiting}`).toEqual([
+    { status: 'cancelled', code: 'installation_changed' },
+  ]);
+  expect(
+    await db.owner`select 1 from extension_access_approvals where installation_id=${deleted}`,
+  ).toHaveLength(0);
   const [row] = await db.owner<{ state: string }[]>`
     select state from extension_connections where id=${connection}`;
   expect(row?.state).toBe('disconnected');

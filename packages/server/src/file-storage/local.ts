@@ -1,5 +1,15 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { link, mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises';
+import {
+  link,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -19,6 +29,12 @@ import {
   type StoredObject,
   sha256Schema,
 } from './contract.js';
+
+const storedMetadata = z.strictObject({ mediaType: z.string() });
+
+async function readObjectMetadata(path: string) {
+  return storedMetadata.parse(JSON.parse(await readFile(path, 'utf8')));
+}
 
 const ticketSchema = z.strictObject({
   version: z.literal(1),
@@ -366,14 +382,49 @@ export function createFileServer(options: {
         return;
       }
       /** Publishes finished bytes under the key: never over an object or its erasure marker. */
-      const publish = (bytesAt: string, mediaType: string) =>
+      const publish = (
+        bytesAt: string,
+        object: { mediaType: string; bytes: number; sha256: string },
+      ) =>
         underKey(key, async () => {
-          await link(bytesAt, path);
-          const sidecar = await open(`${path}.metadata`, 'wx', 0o600);
+          const metadataPath = `${path}.metadata`;
           try {
-            await sidecar.writeFile(JSON.stringify({ mediaType }));
+            await link(bytesAt, path);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+            // An older process may have died between linking bytes and
+            // publishing metadata. Only this exact payload can repair it.
+            const metadata = await readObjectMetadata(metadataPath).catch((cause: unknown) => {
+              if (
+                (cause as NodeJS.ErrnoException).code === 'ENOENT' ||
+                cause instanceof SyntaxError ||
+                cause instanceof z.ZodError
+              )
+                return null;
+              throw cause;
+            });
+            if (metadata) throw error;
+            const existing = await open(path, 'r');
+            try {
+              const info = await existing.stat();
+              if (!info.isFile() || info.size === 0 || info.size !== object.bytes) throw error;
+              const digest = createHash('sha256');
+              for await (const chunk of existing.createReadStream({ autoClose: false }))
+                digest.update(chunk);
+              if (digest.digest('hex') !== object.sha256) throw error;
+            } finally {
+              await existing.close();
+            }
+          }
+          const sidecar = join(options.directory, `${key}.${randomUUID()}.pending`);
+          try {
+            await writeFile(sidecar, JSON.stringify({ mediaType: object.mediaType }), {
+              flag: 'wx',
+              mode: 0o600,
+            });
+            await rename(sidecar, metadataPath);
           } finally {
-            await sidecar.close();
+            await unlink(sidecar).catch(() => {});
           }
         });
       if (action === 'join') {
@@ -442,9 +493,10 @@ export function createFileServer(options: {
           await output.close();
         }
         const durationMs = await length.end();
-        await publish(temporary, body.mediaType);
+        const sha256 = whole.digest('hex');
+        await publish(temporary, { mediaType: body.mediaType, bytes, sha256 });
         res.writeHead(201, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ bytes, sha256: whole.digest('hex'), durationMs }));
+        res.end(JSON.stringify({ bytes, sha256, durationMs }));
         return;
       }
       if (action === 'upload') {
@@ -483,7 +535,7 @@ export function createFileServer(options: {
           await handle.close();
         }
         // Hard-link is exclusive; neither another upload nor erasure can be overwritten.
-        await publish(temporary, expected.mediaType);
+        await publish(temporary, { ...expected, sha256: expected.sha256 });
         res.writeHead(201);
         res.end();
         return;
@@ -496,15 +548,7 @@ export function createFileServer(options: {
           res.end();
           return;
         }
-        const metadataFile = await open(`${path}.metadata`, 'r');
-        let mediaType: string;
-        try {
-          mediaType = z
-            .strictObject({ mediaType: z.string() })
-            .parse(JSON.parse(await metadataFile.readFile('utf8'))).mediaType;
-        } finally {
-          await metadataFile.close();
-        }
+        const { mediaType } = await readObjectMetadata(`${path}.metadata`);
         if (ticket.version === 2) {
           // Recording audio plays inline and seeks with byte ranges; it is
           // never hashed per request, since a range of a long file must be quick.

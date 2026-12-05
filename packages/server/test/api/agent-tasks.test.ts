@@ -4,8 +4,9 @@ import { executeRoutine } from '@retainer/runner/routine';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   completeTask,
+  deliverTask,
   expireTasks,
-  lockTaskCaller,
+  lockTaskForEnding,
   TASK_EXPIRY_MARGIN_MS,
   type TaskResult,
 } from '../../src/agent-runtime/tasks.js';
@@ -26,7 +27,7 @@ import { testRunTokens } from '../helpers/model.js';
 
 /** As every production path does: the caller's locks, then the task. */
 const completeAsCaller = async (tx: Tx, sessionId: string, result: TaskResult) => {
-  await lockTaskCaller(tx, sessionId);
+  await lockTaskForEnding(tx, sessionId);
   return completeTask(tx, sessionId, result);
 };
 
@@ -515,6 +516,24 @@ describe('agent tasks from a routine', () => {
       (await db.owner`select state from agent_tasks where session_id = ${taskId}`)[0],
     ).toMatchObject({ state: 'running' });
     expect(await s.effect(runId)).not.toMatchObject({ code: 'timed_out' });
+  });
+
+  it('reserves a delivery while its caller is busy, then claims under the caller locks', async () => {
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    const holder = await holdLock(db, async (tx) => {
+      await tx`select id from routine_runs where id = ${runId} for update`;
+    });
+    const delivery = await inWorkspace(s.app.sql, s.workspace, async (tx) => {
+      await tx`set local lock_timeout = '1s'`;
+      return deliverTask(tx, taskId);
+    }).finally(() => holder.release());
+    expect(delivery?.attempt).toBe(1);
+    const claimed = await s.app.request(`${runtimeBase(taskId)}/claim`, {
+      key: RUNTIME_SECRET,
+      body: { job: delivery?.jobToken },
+    });
+    expect(claimed.status).toBe(200);
   });
 
   it('ends a task past its deadline as timed_out, which ai.agent throws', async () => {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { executeRoutine } from '@retainer/runner/routine';
 import type { EnrollmentDetail, ReviewQueue, RoutineRunContext } from '@retainer/shared';
 import { afterEach, beforeAll, expect, it } from 'vitest';
-import { completeTask, expireTasks, lockTaskCaller } from '../../src/agent-runtime/tasks.js';
+import { completeTask, expireTasks, lockTaskForEnding } from '../../src/agent-runtime/tasks.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -759,7 +759,7 @@ it('preserves a parked snapshot and a new event during replay, and settles an ex
   await s.event(record);
   expect(await s.maintenance.maintain()).toMatchObject({ queued: 0, failed: 0 });
   await inWorkspace(s.app.sql, s.workspace, async (tx) => {
-    await lockTaskCaller(tx, task.session_id);
+    await lockTaskForEnding(tx, task.session_id);
     await completeTask(tx, task.session_id, {
       status: 'completed',
       answer: { note: 'Agent checked' },
@@ -810,7 +810,7 @@ it('does not deadlock when pausing against a waiting task completing', async () 
   try {
     await lockWaiters(db, 1);
     completing = inWorkspace(s.app.sql, s.workspace, async (tx) => {
-      await lockTaskCaller(tx, task.session_id);
+      await lockTaskForEnding(tx, task.session_id);
       return completeTask(tx, task.session_id, {
         status: 'completed',
         answer: { note: 'Late answer' },
