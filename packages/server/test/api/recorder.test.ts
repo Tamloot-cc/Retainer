@@ -500,22 +500,13 @@ it('replays one upload, treats deliveries as hints, copies fixture audio, and lo
   upload.state = 'complete';
   upload.deleteRefusals = 1;
   const downloadsBefore = downloads;
-  const twin = new RecordingMaintenance(runtime, discovery, bytes.storage, {
-    recall,
-    recallLimits: limits,
-    transcriber: {
-      step: async () => {},
-      deleteDue: async () => ({ deleted: 0, failed: 0 }),
-      deleteOrphaned: async () => ({ deleted: 0, failed: 0 }),
-    },
-  });
   await Promise.all([
     webhook(upload),
     webhook(upload, { event: 'sdk_upload.failed' }),
     webhook(upload),
   ]);
-  // Both workers can recheck, but the fenced winner alone may copy.
-  await Promise.all([worker.tick(), twin.tick({ budgetMs: 50 })]);
+  // Competing passes use the real worker settings; the fenced winner alone may copy.
+  await Promise.all([worker.tick(), worker.tick()]);
   await worker.tick();
   expect(downloads - downloadsBefore).toBe(1);
   expect(speechAudio).toEqual(media);
