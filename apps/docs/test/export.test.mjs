@@ -14,6 +14,8 @@ test('the docs link to the changelog and entries render newest first', async () 
   );
   assert.ok(dates.length > 0);
   assert.deepEqual(dates, dates.toSorted().reverse());
+  assert.ok(!dates.includes('2026-11-18'));
+  assert.ok(!dates.includes('2026-11-19'));
   assert.match(changelog, /<nav aria-label="On this page"/);
   const entryLinks = [...changelog.matchAll(/href="#(\d{4}-\d{2}-\d{2})"/g)].map(
     ([, date]) => date,

@@ -5,8 +5,6 @@ export type ChangelogTimelineEntry = {
   id: string;
   title: string;
   date: Date;
-  // A day with nothing to highlight steps back, so the days that matter stand out.
-  quiet: boolean;
   body: ReactNode;
 };
 
@@ -36,8 +34,7 @@ export function ChangelogTimeline({ entries }: { entries: ChangelogTimelineEntry
             {items.map((entry) => (
               <li
                 key={entry.id}
-                data-quiet={entry.quiet || undefined}
-                className="group/entry pb-10 last:pb-0 data-quiet:pb-7"
+                className="pb-10 last:pb-0"
               >
                 <time
                   dateTime={entry.date.toISOString().slice(0, 10)}
@@ -49,7 +46,7 @@ export function ChangelogTimeline({ entries }: { entries: ChangelogTimelineEntry
                 <h3
                   id={entry.id}
                   tabIndex={-1}
-                  className="mb-3 scroll-mt-48 text-xl font-semibold group-data-quiet/entry:mb-0 group-data-quiet/entry:text-base group-data-quiet/entry:font-medium group-data-quiet/entry:text-fd-muted-foreground xl:scroll-mt-36"
+                  className="mb-3 scroll-mt-48 text-xl font-semibold xl:scroll-mt-36"
                 >
                   {entry.title}
                 </h3>

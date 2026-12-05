@@ -45,7 +45,7 @@ export function Highlight({ children }: { children: ReactNode }) {
 export function More({ count: counted, children }: { count?: string; children: ReactNode }) {
   const count = Number(counted);
   return (
-    <details className="group/more mt-3 group-data-quiet/entry:mt-1">
+    <details className="group/more mt-3">
       <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-medium text-fd-muted-foreground select-none hover:text-fd-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-ring [&::-webkit-details-marker]:hidden">
         <svg
           viewBox="0 0 16 16"
