@@ -1,7 +1,7 @@
 # Companion app: spec
 
 Status: **proposed**, 2026-12-05. Nothing here is built. Section 2 lists what
-the product owner decided and what this spec proposes; section 14 lists what
+the product owner decided and what this spec proposes; section 15 lists what
 is still theirs to decide.
 
 The companion is a small desktop app for macOS and Windows. It records the
@@ -73,7 +73,7 @@ Decided with the product owner on 2026-12-05:
   only (§10).
 - **The aim is to replace Tamloot's recording tools over time.** Tamloot's
   apps are not the model for this one: they are read for what went wrong and
-  what was measured (§12), and nothing is carried over without a reason.
+  what was measured (§13), and nothing is carried over without a reason.
 
 Already decided in recording.md and unchanged: the app is private and not in
 this repository, people never supply a Recall key, pressing Record shares
@@ -87,7 +87,10 @@ Proposed here:
 - A recording's details can be changed until it becomes an event (§9.3).
 - Recall's speaker timeline is stored, and used to name the member's own
   voice (§7.3).
-- One release for both systems, from one codebase (§13).
+- One release for both systems, from one codebase (§14).
+- Few things in the design have states. Each has one owner, and what every
+  event does in every state is written down (§12). The state machine audit
+  runs before the release (§14.3).
 
 Not in the first release: text during the meeting, pause and resume, video,
 Outlook, self-hosted servers, switching workspace without signing in again,
@@ -103,7 +106,8 @@ required).
 **The window** opens from the icon. It is one narrow panel:
 
 - **Now.** The recording under way: its title, how long it has run, Stop,
-  and Don't record (§5.2). With no recording: **Record now** (§6).
+  and Don't record (§5.2). With no recording: **Record now** (§6). A
+  detected call that is not being recorded shows here with **Record**.
 - **Schedule.** Today, then the next six days, as the web app's Agenda
   lists them (§8).
 - **Recordings.** The member's recent recordings with the status words the
@@ -155,9 +159,8 @@ recorded by hand (§6). The SDK records one meeting at a time on a machine.
 A recording's state lives in Retainer. The app does not keep its own model
 of it.
 
-- The app keeps a small file of the captures it started: the recording's ID,
-  the SDK's window ID, and whether the SDK has finished with it. Nothing
-  else.
+- The app keeps a small file of the captures it started and the calls on
+  hold. §12.1 lists what is in it, and what is deliberately not.
 - After a restart or a crash it reads that file and asks
   `GET /recordings/:id` for each one still open. What the server answers is
   what the app shows.
@@ -186,6 +189,24 @@ not answer a request for System audio that is already granted, so the app
 reads each permission's state from the SDK's status events and never waits
 for an answer. And a new grant of System audio takes effect only when the
 SDK's helper process starts again, so the app restarts the SDK after one.
+
+**Granting in System Settings.** Accessibility and Full Disk Access cannot
+be granted from a prompt: the member has to add the app to a list in System
+Settings. The app makes that one drag, in the manner of
+[PermissionFlow](https://github.com/jaywcjlove/PermissionFlow), a library
+for Swift apps. It opens the right page of System Settings and shows a
+small floating panel that holds the app's icon and one line, "Drag this
+into the list". Dropping the icon adds the app, and the panel closes when
+the SDK reports the permission granted. Microphone and System audio are
+plain system prompts and need no panel.
+
+Electron can do this with no native code: `shell.openExternal` opens the
+page by its `x-apple.systempreferences:` address, and a frameless window
+that stays on top starts a native drag of the app's own bundle
+(`webContents.startDrag`). The panel does not follow the System Settings
+window, as PermissionFlow's does; that needs native code. PermissionFlow
+itself is a Swift package for SwiftUI apps with no binding for Electron, so
+it is the model here and not a dependency. §14.2 tests the drag.
 
 Record now (§6) needs no Accessibility (since SDK 2.0.23), so a member who
 refuses it can still record by hand.
@@ -239,16 +260,16 @@ the text will be visible to the workspace. Here nobody presses Record, so:
   meeting like Don't record: after a stop the SDK reports the call closed
   and then detects it again as a new window, and the app must not start a
   second recording of it.
-- **The hold is kept by the call's address**, or by its app and title when
-  it has none: a window's ID changes each time the SDK detects the call
-  again.
+- **The hold is kept by the call's address**, or by its app while it has
+  none: a window's ID changes each time the SDK detects the call again
+  (§12.4).
 - **After the meeting**, Discard stays available in the Recordings list
   until the event is logged, as in the web app. After that the member
   deletes the event.
 
 Telling the other people in the call that it is recorded is the member's
 part. Recall can post a message in the call's chat when recording starts; it
-is not used in the first release (§14, question 2).
+is not used in the first release (§15, question 2).
 
 ### 5.3 Which meeting it is
 
@@ -262,8 +283,10 @@ The app matches the detected call to one of the member's calendar entries:
 3. else none. The recording has the call's own title and no entry.
 
 With an entry, the title, participants and `about` come from it, as
-recording.md §7.1 already says. The member can change the match in the Now
-panel while recording and afterwards (§6.2).
+recording.md §7.1 already says. The app matches when it starts the
+recording, and once more when the call's address arrives if the member has
+not chosen a meeting by then. After that only the member changes it, in the
+Now panel while recording and afterwards (§6.2).
 
 ### 5.4 Already being recorded
 
@@ -280,7 +303,10 @@ call give the workspace two events, as recording.md §5.4 describes.
 - **One at a time.** The SDK records one source, and starting a second
   stops the first. So while a recording runs the app starts no other: a
   second detected call gets a notification, "Another call started. Stop the
-  current recording to record it", and Record now is not offered.
+  current recording to record it", and Record now is not offered. A call
+  that starts while the last recording is still ending waits for the SDK to
+  report the end.
+- **Sleep ends a recording**, detected or by hand.
 - **A lost connection ends the recording.** The SDK sends the audio to
   Recall while it records and keeps nothing on the computer. After two
   minutes without a network it stops by itself, and it cannot record
@@ -371,7 +397,7 @@ the audio:
   is ready, the speaker label whose turns overlap that person's speech in
   the timeline most becomes the member in `recordings.speakers`, if nobody
   set it. It is arithmetic on two lists of times, with no model. It depends
-  on what the timeline file holds, which nobody has read yet (§13.2).
+  on what the timeline file holds, which nobody has read yet (§14.2).
 - **The other names are not filled in.** The timeline is stored whole, and
   mapping the other labels to Recall's names waits until its accuracy is
   judged, as with the speech provider's own guess (recording.md §8.2).
@@ -529,7 +555,161 @@ is offered to self-hosted servers stays open, as recording.md §17 question
 - **Download**: a link in the web app, beside the Record button, and in
   Settings → Recording.
 
-## 12. What Tamloot taught
+## 12. States and events
+
+Most recording bugs live between two writers that move one thing through
+its life, or in a state nobody decided about. So the design keeps few things
+that have a life of their own, gives each one owner, and writes down what
+every event does in every state. Four things have states. Everything else
+is worked out when it is needed.
+
+In the tables, "—" means the event cannot reach that state, and "Nothing"
+means it can and the design chooses to do nothing.
+
+### 12.1 What has no state of its own
+
+| Thing                                    | Where it comes from instead                                            |
+| ---------------------------------------- | ---------------------------------------------------------------------- |
+| A recording's status, in the app         | Asked from the server (§4.3)                                           |
+| How much audio has reached Recall        | Not tracked: "Uploading" until the server says `sealed`                |
+| Permissions                              | Read from the SDK's status events when they are needed (§4.4)          |
+| Which meeting a call is                  | Worked out when recording starts (§5.3) and saved on the recording     |
+| The schedule                             | Asked from the server (§8)                                             |
+| Whether the app may record               | Checked at each start (§5.1), never remembered                         |
+| Whether an update is required            | Read from `GET /recordings/config`                                     |
+| Changes waiting to be sent to the server | None. A change that cannot be saved says so, and the member tries again |
+
+So the app's file holds only two lists:
+
+- **The captures it started.** For each: the app's own ID, the recording's
+  ID, that the SDK reported it started, that the SDK finished with it, and
+  that a discard is owed. Each is written once and never taken back.
+- **The calls on hold** (§12.4), each with when it was stopped and when the
+  SDK last said it closed.
+
+A discard is the one change that waits to be sent, because losing it would
+share a meeting the member refused.
+
+### 12.2 The recording, on the server
+
+Owner: the server. It is the machine of recording.md §4.1, which moves by
+guarded updates. The Recall intake adds writers to it: the app, Recall's
+deliveries, the periodic check and the copy job. The table covers what they
+add. Try again, Add without text and transcription are as recording.md has
+them.
+
+| Event                       | `open`          | `sealed`                | `joined`        | `failed`        | `done`  | `discarded`           |
+| --------------------------- | --------------- | ----------------------- | --------------- | --------------- | ------- | --------------------- |
+| Recall says complete        | → `sealed`      | Nothing                 | Nothing         | Nothing         | Nothing | Recall's copy deleted |
+| Recall says failed          | → `failed`      | Nothing                 | Nothing         | Nothing         | Nothing | Nothing               |
+| 24 hours, nothing at Recall | → `discarded`   | —                       | —               | —               | —       | —                     |
+| The copy works              | —               | → `joined`              | —               | —               | —       | The copy is erased    |
+| The copy finds no audio     | —               | → `failed`              | —               | —               | —       | Nothing               |
+| The copy fails              | —               | Again, then → `failed`  | —               | —               | —       | Nothing               |
+| Details changed (§9.3)      | Saved           | Saved                   | Saved           | Saved           | Refused | Refused               |
+| Discard                     | → `discarded`   | → `discarded`           | → `discarded`   | → `discarded`   | Refused | Nothing               |
+
+- "Recall says" is a delivery or the periodic check; both only make the
+  server ask Recall, so their order does not matter.
+- The copy job works on a `sealed` recording it holds the lease of. The only
+  move that can pass it is a Discard, and then it erases what it copied.
+- Every Discard also deletes Recall's copy, again and again until Recall
+  accepts, since Recall may refuse while it is still processing.
+- Once the recording is `done`, the event is what people edit and delete.
+
+What must always hold:
+
+- A recording leaves `open` once.
+- A discarded recording never becomes an event, and nothing of it is left
+  in storage or at Recall.
+- A change of details that the server accepted is in the event.
+- One recording becomes at most one event.
+
+### 12.3 The capture, in the app
+
+Owner: the app's main process. The SDK records one thing at a time, so the
+app has one capture, in one of four states:
+
+- **idle**;
+- **starting**: the app has asked the server for a recording and the SDK to
+  start;
+- **recording**: the SDK reported that it started;
+- **stopping**: the capture was ended, and the SDK has not yet reported the
+  end.
+
+| Event                                 | idle                                   | starting                    | recording                       | stopping                       |
+| ------------------------------------- | -------------------------------------- | --------------------------- | ------------------------------- | ------------------------------ |
+| A call is detected                    | The checks of §5.1, then → starting    | Notice: another call        | Notice: another call            | Waits for the end, then as idle |
+| Its title or address arrives          | A held call is checked again (§12.4)   | Kept for the start call     | Saved; matched once more (§5.3) | Saved                          |
+| The SDK says the call closed          | The hold's clock starts (§12.4)        | Nothing                     | Nothing: the SDK ends it        | Nothing                        |
+| The SDK says recording started        | Ignored                                | → recording, with the notice | Ignored                        | Ignored                        |
+| The SDK says recording ended          | Ignored                                | Discard, → idle             | → idle                          | → idle                         |
+| The SDK fails, or its helper exits    | The SDK is started again               | Discard, → idle             | → idle, with a notice           | → idle                         |
+| The server refuses or is out of reach | —                                      | → idle, with the reason     | —                               | —                              |
+| Stop                                  | Not offered                            | Not offered                 | Hold, → stopping                | Not offered                    |
+| Don't record                          | Not offered                            | Noted; discard when settled | Discard owed, hold, → stopping  | Not offered                    |
+| Record now, or Record on a call       | → starting                             | Not offered                 | Not offered                     | Not offered                    |
+| The network is lost                   | Nothing                                | As "out of reach"           | The SDK ends it after 2 minutes | Nothing                        |
+| The server refuses the app's token    | Asks to sign in again                  | → idle, asks to sign in     | Goes on; asks to sign in        | Nothing                        |
+| Recording turned off, or app too old  | Found at the next start                | → idle, with the reason     | Goes on to its end              | Nothing                        |
+| The computer goes to sleep            | Nothing                                | Discard, → idle             | → stopping                      | Nothing                        |
+| Sign out, or Quit                     | At once                                | Asks; then discard          | Asks; then stop, and wait       | Waits                          |
+
+- **A call that is detected and not recorded** (a check failed, the call is
+  on hold, or the start was refused) shows in Now with Record.
+- **"→ idle" after recording** means the app is done with the capture. The
+  server has the recording, and the Recordings list shows it.
+- **Don't record writes first.** The discard is saved in the app's file
+  before the SDK is told to stop, and it is sent until the server confirms.
+- **A refused token does not stop a recording.** The SDK sends the audio
+  with the upload's own token, and the server already has the recording.
+- **Sign out and Quit** ask "Stop recording?" when a capture is under way,
+  then wait up to 30 seconds for the SDK to report the end. A discard that
+  is owed is sent before the tokens are erased.
+- **When the app starts**, it is idle. The SDK keeps no audio, so a capture
+  in the file that never finished is over: one that never began recording
+  is discarded, the rest are marked finished, and every discard owed is
+  sent. A capture with no recording ID repeats its start call first, which
+  returns the same recording for the same ID.
+- **The SDK failing three times in a row** turns the tray icon to "needs
+  attention".
+
+What must always hold:
+
+- At most one capture is not idle.
+- A call the member stopped or refused is not recorded again while it is on
+  hold.
+- A Don't record is never lost, even if the app crashes as it is pressed.
+- No recording stays `open` because the app forgot it. The server's
+  24-hour rule is the net under this one.
+
+### 12.4 A call on hold
+
+Owner: the app. One per call, by the call's address, or by its app while
+the address is not known. Two states.
+
+| Event                                        | Not held            | Held                                           |
+| -------------------------------------------- | ------------------- | ---------------------------------------------- |
+| Stop or Don't record on its recording        | → held              | Nothing                                        |
+| The call is detected again                   | Recorded, as §5.1   | Not recorded; shown in Now with Record         |
+| A call in the same app, with no address yet  | —                   | Taken as the held call until its address differs |
+| The member presses Record on it              | —                   | → not held, and recording starts               |
+| The SDK says it closed                       | Nothing             | A 15-minute clock starts                       |
+| It is detected again before the clock ends   | —                   | The clock is cleared                           |
+| The clock ends                               | —                   | → not held                                     |
+| The app restarts                             | Nothing             | Nothing: holds are in the app's file           |
+| Sign out                                     | Nothing             | → not held                                     |
+
+### 12.5 Sign-in
+
+Owner: the app. Three states: signed out, signed in, and must sign in
+again (the server refused the token, or the member lost the workspace).
+Signing in leads to signed in from either of the others, a refusal leads to
+"must sign in again", and Sign out leads to signed out from anywhere. Only
+"signed in" lets a recording start. §12.3 says what each change does to a
+capture under way.
+
+## 13. What Tamloot taught
 
 Tamloot has run Recall's SDK in production in two desktop apps. These
 lessons are taken, each because the cause is in the SDK or the system, not
@@ -555,7 +735,7 @@ These are not taken:
   reconciled against the server. Here the server answers (§4.3).
 - A realtime channel to the app. Here the app asks.
 
-## 13. Delivery and tests
+## 14. Delivery and tests
 
 Two pull requests and one release:
 
@@ -571,7 +751,7 @@ Two pull requests and one release:
 Windows and macOS ship together. If detection on Windows fails its checks,
 macOS ships first and Windows follows.
 
-### 13.1 Acceptance of the first release
+### 14.1 Acceptance of the first release
 
 On macOS 27 (Apple silicon) and Windows 11, each with Zoom, Google Meet and
 Teams:
@@ -590,8 +770,10 @@ Teams:
 7. Quitting the app in the middle of a call loses no more than the SDK had
    not yet sent, and the recording still becomes an event.
 8. The schedule matches the web app's Agenda for the same member.
+9. The state machine audit has run on the server and on the app, and no
+   finding is open (§14.3).
 
-### 13.2 What is known, and what to test first
+### 14.2 What is known, and what to test first
 
 Recall's documentation leaves questions open. Tamloot runs the same SDK and
 API in production, and its code and runbooks, read on 2026-12-05, answer
@@ -625,8 +807,11 @@ some of them. They are read as evidence about Recall, not as a design.
 **To test in a spike, before the build.** On the computer, with Electron and
 the current SDK, on macOS 27 (Apple silicon) and Windows 11:
 
-1. **Packaging.** A signed and notarized Electron build that starts the SDK
-   and is granted its permissions, on both systems.
+1. **Packaging and permissions.** A signed and notarized Electron build
+   that starts the SDK and is granted its permissions, on both systems. And
+   the permission panel (§4.4): that dragging the app into the
+   Accessibility and Full Disk Access lists grants them, on macOS 27.3 too,
+   where Recall says Accessibility is granted in a different place.
 2. **Windows, all of it.** Tamloot shipped a Windows build, but nothing
    records how the SDK behaved there. Detection of the Zoom app, the Teams
    app, and Meet in Chrome and Edge.
@@ -637,7 +822,9 @@ the current SDK, on macOS 27 (Apple silicon) and Windows 11:
    computer's sound on both systems, with which permissions on macOS, and
    from which macOS version (Recall says 14.2; Tamloot's notes say the
    system service it uses came in 14.4).
-5. **A second call** while one is recording: what the SDK reports.
+5. **A second call** while one is recording: what the SDK reports. And a
+   call that starts while the last recording is still being sent: whether
+   it can be recorded at once.
 6. **The network drops** for 30 seconds, then for 3 minutes: what is lost,
    what the SDK reports, what Recall ends up with, and whether the call is
    detected again when the network returns.
@@ -667,7 +854,33 @@ At Recall, with a test key:
 On Retainer's side, with the server pull request: that the join measures
 Recall's MP3.
 
-## 14. Open questions
+### 14.3 The state machine audit
+
+The repository's state machine audit
+(`.agents/skills/state-machine-audit`) is run twice.
+
+**With the server pull request.** The recording with the Recall intake is
+modelled in TLA+ under `docs/tla/recordings/`, from the table in §12.2,
+with the mutants the audit asks for. A trace TLC finds changes the design
+before the code is written.
+
+**Before the release. Required.** The whole audit is run from the code, on
+the server and on the app:
+
+- It looks for every state the code keeps, and above all the ones this spec
+  does not list: flags, timestamps and values held in memory. A state the
+  code keeps that §12 does not list is a finding. It is removed, or added
+  to §12 with every cell of its row filled.
+- It checks each transition in the code against the tables in §12.
+- It models the capture and the hold in TLA+, with the things that can
+  happen in any order: the SDK's reports, the member, the server's answers,
+  a crash.
+- Every trace is triaged. Each real bug is fixed and gets a test that
+  forces the race, as the audit describes.
+
+The release does not ship with a finding open.
+
+## 15. Open questions
 
 For the product owner:
 
@@ -682,7 +895,7 @@ For the product owner:
 3. **The app's name**, and whose Apple and Windows signing identities it
    ships under.
 
-For the build: the spike in §13.2.
+For the build: the spike in §14.2.
 
 Sources: Recall.ai's Desktop SDK documentation, read on 2026-12-05:
 [overview](https://docs.recall.ai/docs/desktop-sdk),
