@@ -35,6 +35,46 @@ export const fixture = () => ({
   views: [],
   functions: [],
 });
+it.each(['configure', 'uninstall', 'disconnect'] as const)(
+  'refuses new %s functions that hand tasks to an agent, while admitting retained releases',
+  (kind) => {
+    const trigger = { kind };
+    const manifest = {
+      ...fixture(),
+      ...(kind === 'disconnect' && { connection: 'member' }),
+      functions: [
+        ...(kind === 'disconnect'
+          ? [
+              {
+                universalId: randomUUID(),
+                name: 'connect',
+                description: 'Connect account',
+                handlerDigest: 'b'.repeat(64),
+                trigger: { kind: 'connect' },
+                inputSchema: { type: 'object', additionalProperties: false },
+              },
+            ]
+          : []),
+        {
+          universalId: randomUUID(),
+          name: kind,
+          description: 'Runs lifecycle work',
+          handlerDigest: 'b'.repeat(64),
+          trigger,
+          uses: ['agent'],
+          ...(kind === 'configure' && { scopes: ['read'] }),
+          agent: { tools: ['retainer.read'] },
+          inputSchema: { type: 'object', additionalProperties: false },
+        },
+      ],
+    };
+    expect(() => defineExtension(manifest)).toThrow(`a ${kind} function cannot hand tasks`);
+    expect(defineExtension(manifest, { retained: true }).functions.at(-1)?.agent?.tools).toEqual([
+      'retainer.read',
+    ]);
+  },
+);
+
 /** A source with its pinned verifier and one local-ID ingestion job. */
 const sourceRelease = () => {
   const verifyId = '5c011ac7-a6b8-4bc5-bac5-5c9b70491ab4',

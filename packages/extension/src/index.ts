@@ -872,7 +872,15 @@ export function defineExtension(
   options: { retained?: boolean } = {},
 ): ExtensionManifest {
   const manifest = validManifest(value);
-  if (!options.retained) checkDescriptions(manifest);
+  if (!options.retained) {
+    for (const fn of manifest.functions) {
+      if (fn.agent && ['configure', 'uninstall', 'disconnect'].includes(fn.trigger.kind))
+        throw new Error(
+          `unsupported_manifest: a ${fn.trigger.kind} function cannot hand tasks to the agent`,
+        );
+    }
+    checkDescriptions(manifest);
+  }
   return manifest;
 }
 

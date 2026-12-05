@@ -55,6 +55,7 @@ import { hashInstallationKey, mintInstallationKey } from '../extension-runtime/c
 import { sweepPartialReleases } from '../extension-runtime/lifecycle.js';
 import { cancelRuns, failDisconnectCleanup, lockQueue } from '../extension-runtime/locks.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
+import { clearInstallationReview, retireInstallation } from '../extension-runtime/retire.js';
 import { pendingSecrets, type SecretBroker } from '../extension-runtime/secrets.js';
 import { log } from '../log.js';
 import { references } from '../records/references.js';
@@ -2419,15 +2420,11 @@ export class Extensions {
           where id=${id}`;
       }
       if (state === 'uninstalled') {
-        const connections =
-          await tx`select id from extension_connections where installation_id=${id} and state<>'disconnected' order by id`;
-        for (const c of connections) await disconnectConnection(tx, caller.workspaceId, c.id);
+        await retireInstallation(tx, caller.workspaceId, id, disconnectConnection);
         await disconnectResourceCalendars(tx, caller.workspaceId, id);
-        await tx`update webhook_bindings set state='retired',updated_at=clock_timestamp() where installation_id=${id} and state<>'retired'`;
-        await tx`select retainer_retire_extension_secrets(${id}::uuid)`;
+      } else {
+        await clearInstallationReview(tx, id);
       }
-      await tx`delete from extension_suggestions where installation_id=${id}`;
-      await tx`delete from extension_access_approvals where installation_id=${id}`;
       if (current.state === 'configuring') {
         await tx`delete from extension_kv where installation_id=${id}`;
         await tx`delete from extension_jobs where installation_id=${id}`;

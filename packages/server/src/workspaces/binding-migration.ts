@@ -7,8 +7,10 @@ import {
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import { disconnectConnection } from '../calendars/lifecycle.js';
 import type { Sql } from '../db/client.js';
-import { jsonValue, lockSchemaExclusive, setScope, type Tx } from '../db/tx.js';
+import { jsonValue, lockExtension, lockSchemaExclusive, setScope, type Tx } from '../db/tx.js';
 import { presentBindingPlan, type StoredBindingPlan } from '../extension-runtime/bindings.js';
+import { cancelRuns } from '../extension-runtime/locks.js';
+import { retireInstallation } from '../extension-runtime/retire.js';
 import { resolveBindingPlan } from '../extensions/bindings.js';
 import type { ExtensionCatalog } from '../extensions/catalog.js';
 import { creationPolicy } from '../extensions/creation-policy.js';
@@ -230,28 +232,18 @@ async function applyPlan(
 }
 
 async function uninstall(tx: Tx, row: Row) {
+  // The migration transaction spans workspaces; scope the runtime operations.
+  await setScope(tx, row.workspace_id);
+  await lockExtension(tx, row.workspace_id, row.registration_id);
+  await cancelRuns(tx, row.id, undefined, 'installation_changed');
   await tx`update extension_installations set state='uninstalled',bindings=null,generation=generation+1,
     grant_generation=grant_generation+1,updated_at=now(),last_error='binding_unavailable' where id=${row.id}`;
-  await tx`update extension_attempts set status='cancelled',code='installation_changed',finished_at=now()
-    where finished_at is null and job_id in (select id from extension_jobs where installation_id=${row.id})`;
-  await tx`update extension_jobs set status='cancelled',code='installation_changed',
-    lease_owner=null,lease_until=null,run_until=null,updated_at=now()
-    where installation_id=${row.id} and status in ('queued','running')`;
-  await tx`delete from extension_schedules where installation_id=${row.id}`;
-  await tx`update webhook_bindings set state='retired',updated_at=now() where installation_id=${row.id}`;
-  // As an admin uninstall does: live member connections end, with their
-  // secrets, and the installation's secrets retire. The secret functions act
-  // only inside the workspace's scope; this transaction spans workspaces.
-  await setScope(tx, row.workspace_id);
-  const connections = await tx<{ id: string }[]>`
-    select id from extension_connections where installation_id=${row.id} and state<>'disconnected' order by id`;
-  for (const c of connections) await disconnectConnection(tx, row.workspace_id, c.id);
+  await retireInstallation(tx, row.workspace_id, row.id, disconnectConnection);
   // An uninstalled installation runs no code, so a disconnect hook could
   // never run (the executor fails it as cleanup_deadline_expired): it is
   // cancelled here, with the reason on record.
   await tx`update extension_jobs set status='cancelled',code='installation_changed',updated_at=now()
     where installation_id=${row.id} and trigger_kind='disconnect' and status='queued'`;
-  await tx`select retainer_retire_extension_secrets(${row.id}::uuid)`;
   await setScope(tx, '');
 }
 
