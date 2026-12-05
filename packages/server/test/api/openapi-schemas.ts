@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import {
-  calendarQuerySchema,
+  calendarRestQuerySchema,
   EVENT_QUERY_COLUMNS,
   nameSpeakersSchema,
   recordingPartSchema,
@@ -89,7 +89,7 @@ export const requestValidators = {
   'name-recording-speakers': nameSpeakersSchema,
   'recording-part': recordingPartSchema,
   'query-events': eventQueryInput,
-  'query-calendar': calendarQuerySchema,
+  'query-calendar': calendarRestQuerySchema,
   'query-records': viewQuerySchema,
   'remember-fact': rememberInputSchema,
   'request-schema-change': schemaChangeRequestSchema,

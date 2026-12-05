@@ -5,6 +5,9 @@ import { failedToLoad, QueryError } from '../routes/state.js';
 import { Button, Dialog, Empty, Muted, Notice, Table, Td, Tr } from '../ui/index.js';
 import { APP_SCOPE_WORDS, shortDate as date } from './format.js';
 
+const recorderScopeWords = (schedule?: boolean) =>
+  schedule ? 'Read your schedule and access your recordings' : 'Manage your recordings';
+
 /**
  * Apps people connected through sign-in, such as "Claude for Dana" (accounts
  * spec 5.1): in a workspace's Settings for its admins, and in Your account
@@ -72,7 +75,9 @@ export function ConnectedApps({
               {showWorkspace ? <Td>{c.workspace?.name ?? 'All workspaces you can open'}</Td> : null}
               <Td>
                 {c.scopes
-                  .map((s) => (s === 'recorder' ? 'Manage your recordings' : APP_SCOPE_WORDS[s]))
+                  .map((s) =>
+                    s === 'recorder' ? recorderScopeWords(c.recorderSchedule) : APP_SCOPE_WORDS[s],
+                  )
                   .filter(Boolean)
                   .join('; ')}
               </Td>

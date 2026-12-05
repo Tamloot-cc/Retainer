@@ -1,0 +1,1 @@
+ALTER TABLE "oauth_grant_references" ADD COLUMN "recorder_schedule" boolean DEFAULT false NOT NULL;

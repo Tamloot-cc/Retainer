@@ -1631,6 +1631,7 @@ export const oauthGrantReferences = pgTable(
     kind: text('kind').notNull(),
     credentialId: uuid('credential_id'),
     cliLoginId: uuid('cli_login_id').references(() => cliLogins.id, { onDelete: 'cascade' }),
+    recorderSchedule: boolean('recorder_schedule').notNull().default(false),
   },
   (t) => [
     unique('oauth_grant_references_ws_id_uq').on(t.workspaceId, t.id),

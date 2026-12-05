@@ -1,5 +1,5 @@
 {
-  "id": "0345e45e-ed66-49a8-9d0d-fa8ea3c771e7",
+  "id": "1cf36aec-a316-4bb1-afff-69e02692ec53",
   "prevId": "4120ec8e-3f58-4bd7-829f-aed8951e7e3e",
   "version": "7",
   "dialect": "postgresql",
@@ -2206,12 +2206,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "recording_id": {
-          "name": "recording_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2345,11 +2339,11 @@
       "checkConstraints": {
         "ai_usage_kind": {
           "name": "ai_usage_kind",
-          "value": "\"ai_usage\".\"kind\" in ('model', 'agent', 'routine', 'customer_agent', 'notes')"
+          "value": "\"ai_usage\".\"kind\" in ('model', 'agent', 'routine', 'customer_agent')"
         },
         "ai_usage_caller": {
           "name": "ai_usage_caller",
-          "value": "(\"ai_usage\".\"kind\" = 'notes') or (\"ai_usage\".\"kind\" = 'customer_agent' and \"ai_usage\".\"customer_conversation_id\" is not null) or (\"ai_usage\".\"kind\" = 'routine' and \"ai_usage\".\"routine_run_id\" is not null) or (\"ai_usage\".\"kind\" = 'agent' and \"ai_usage\".\"agent_session_id\" is not null and \"ai_usage\".\"agent_step_id\" is not null) or (\"ai_usage\".\"kind\" = 'model' and \"ai_usage\".\"installation_id\" is not null and \"ai_usage\".\"registration_id\" is not null and \"ai_usage\".\"release_digest\" is not null and \"ai_usage\".\"function_id\" is not null and \"ai_usage\".\"job_id\" is not null)"
+          "value": "(\"ai_usage\".\"kind\" = 'customer_agent' and \"ai_usage\".\"customer_conversation_id\" is not null) or (\"ai_usage\".\"kind\" = 'routine' and \"ai_usage\".\"routine_run_id\" is not null) or (\"ai_usage\".\"kind\" = 'agent' and \"ai_usage\".\"agent_session_id\" is not null and \"ai_usage\".\"agent_step_id\" is not null) or (\"ai_usage\".\"kind\" = 'model' and \"ai_usage\".\"installation_id\" is not null and \"ai_usage\".\"registration_id\" is not null and \"ai_usage\".\"release_digest\" is not null and \"ai_usage\".\"function_id\" is not null and \"ai_usage\".\"job_id\" is not null)"
         },
         "ai_usage_tokens": {
           "name": "ai_usage_tokens",
@@ -13580,7 +13574,7 @@
       "checkConstraints": {
         "model_calls_owner_kind": {
           "name": "model_calls_owner_kind",
-          "value": "\"model_calls\".\"owner_kind\" in ('routine', 'extension', 'notes')"
+          "value": "\"model_calls\".\"owner_kind\" in ('routine', 'extension')"
         },
         "model_calls_outcome": {
           "name": "model_calls_outcome",
@@ -14473,6 +14467,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "recorder_schedule": {
+          "name": "recorder_schedule",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -16327,76 +16328,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.recording_notes_days": {
-      "name": "recording_notes_days",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "count": {
-          "name": "count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "recording_notes_days_workspace_id_workspaces_id_fk": {
-          "name": "recording_notes_days_workspace_id_workspaces_id_fk",
-          "tableFrom": "recording_notes_days",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "recording_notes_days_workspace_id_day_pk": {
-          "name": "recording_notes_days_workspace_id_day_pk",
-          "columns": [
-            "workspace_id",
-            "day"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {
-        "recording_notes_days_workspace": {
-          "name": "recording_notes_days_workspace",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "retainer_app"
-          ],
-          "using": "\"recording_notes_days\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
-          "withCheck": "\"recording_notes_days\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "recording_notes_days_count": {
-          "name": "recording_notes_days_count",
-          "value": "\"recording_notes_days\".\"count\" >= 0"
-        }
-      },
-      "isRLSEnabled": true
-    },
     "public.recording_parts": {
       "name": "recording_parts",
       "schema": "",
@@ -16554,39 +16485,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "notes_enabled": {
-          "name": "notes_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "notes_fields": {
-          "name": "notes_fields",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "person_type_id": {
-          "name": "person_type_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "person_fields": {
-          "name": "person_fields",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "notes_instructions": {
-          "name": "notes_instructions",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "updated_by": {
           "name": "updated_by",
           "type": "jsonb",
@@ -16635,10 +16533,6 @@
         "recording_settings_keep": {
           "name": "recording_settings_keep",
           "value": "\"recording_settings\".\"keep_audio_days\" is null or \"recording_settings\".\"keep_audio_days\" in (30,90)"
-        },
-        "recording_settings_notes_instructions": {
-          "name": "recording_settings_notes_instructions",
-          "value": "char_length(\"recording_settings\".\"notes_instructions\")<=2000"
         }
       },
       "isRLSEnabled": true
@@ -16665,12 +16559,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "recorded_by": {
-          "name": "recorded_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "actor": {
           "name": "actor",
@@ -16775,56 +16663,6 @@
           "notNull": true,
           "default": "'pending'"
         },
-        "notes_status": {
-          "name": "notes_status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'off'"
-        },
-        "notes_error": {
-          "name": "notes_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes_attempts": {
-          "name": "notes_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "notes_answer": {
-          "name": "notes_answer",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes_run": {
-          "name": "notes_run",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes_started_fence": {
-          "name": "notes_started_fence",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fallback_title_assertion_id": {
-          "name": "fallback_title_assertion_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes_field_id": {
-          "name": "notes_field_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "started_at": {
           "name": "started_at",
           "type": "timestamp with time zone",
@@ -16842,13 +16680,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "title_fallback": {
-          "name": "title_fallback",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "participants": {
           "name": "participants",
@@ -17059,7 +16890,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"recordings\".\"status\" in ('open','sealed','joined') or (\"recordings\".\"status\"='done' and (\"recordings\".\"transcript\"='pending' or \"recordings\".\"notes_status\"='pending'))",
+          "where": "\"recordings\".\"status\" in ('open','sealed','joined') or (\"recordings\".\"status\"='done' and \"recordings\".\"transcript\"='pending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -17212,18 +17043,6 @@
         "recordings_done": {
           "name": "recordings_done",
           "value": "(\"recordings\".\"status\"='done') = (\"recordings\".\"event_id\" is not null)"
-        },
-        "recordings_notes": {
-          "name": "recordings_notes",
-          "value": "\"recordings\".\"notes_status\"='off' or (\"recordings\".\"status\"='done' and \"recordings\".\"notes_status\" in ('pending','ready','failed'))"
-        },
-        "recordings_notes_error": {
-          "name": "recordings_notes_error",
-          "value": "(\"recordings\".\"notes_status\"='failed') = (\"recordings\".\"notes_error\" is not null) and (\"recordings\".\"notes_error\" is null or \"recordings\".\"notes_error\" in ('model','empty','too_long','refused','write'))"
-        },
-        "recordings_notes_attempts": {
-          "name": "recordings_notes_attempts",
-          "value": "\"recordings\".\"notes_attempts\">=0"
         }
       },
       "isRLSEnabled": true

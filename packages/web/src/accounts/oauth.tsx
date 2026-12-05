@@ -264,6 +264,7 @@ function PersonConsent({ account }: { account: Account }) {
         oauthQuery: window.location.search.slice(1),
         accept,
         ...(accept && picked ? { workspaceId: picked } : {}),
+        ...(accept && recorder && { recorderSchedule: true }),
       });
       window.location.assign(url);
     } catch (e) {
@@ -358,6 +359,7 @@ function PersonConsent({ account }: { account: Account }) {
                 {recorder ? (
                   <>
                     <li>Read your recordings and transcripts</li>
+                    <li>Read your meeting schedule, guests, and join links</li>
                     {choice.workspace.role !== 'viewer' ? (
                       <li>Record meetings through Recall.ai and save them in this workspace</li>
                     ) : null}

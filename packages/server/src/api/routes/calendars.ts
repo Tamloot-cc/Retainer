@@ -1,7 +1,7 @@
 import {
   calendarCopiesSchema,
   calendarObservationSchema,
-  calendarQuerySchema,
+  calendarRestQuerySchema,
   calendarScanSchema,
   calendarSourceChoicesSchema,
   calendarSourcesReportSchema,
@@ -100,7 +100,7 @@ export function calendarProviderRoutes(
 
 export function calendarReadRoutes(app: Hono<AppEnv>, sql: Sql) {
   app.post('/calendar/query', requireScope('read'), async (c) =>
-    c.json(await queryCalendar(sql, c.get('caller'), await readBody(c, calendarQuerySchema))),
+    c.json(await queryCalendar(sql, c.get('caller'), await readBody(c, calendarRestQuerySchema))),
   );
   app.get('/calendar/sources', requireScope('read'), async (c) =>
     c.json(await memberSources(sql, c.get('caller'))),
