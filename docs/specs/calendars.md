@@ -388,7 +388,7 @@ agent's and MCP's read tools:
 ```ts
 // request
 { members?: string[]; calendars?: string[]; from: string; to: string;
-  busyOnly?: boolean }   // at most 20 members or calendars, at most 62 days
+  busyOnly?: boolean; details?: boolean }   // at most 20 members or calendars, at most 62 days
 // response
 { availability: Array<{
     kind: 'member' | 'calendar'; id: string;
@@ -414,6 +414,11 @@ agent's and MCP's read tools:
 - **Entries** are left out with `busyOnly`. A member's busy blocks never
   carry details, so reading a colleague's calendar shows their meetings
   with known people and plain busy time for the rest.
+- With `details: true`, readable entries also carry `conferenceLink` and
+  `location` (both nullable), and `participants` in the same matched and
+  unmatched groups as the entry detail, with `name` when available. An
+  entry can include `recordingId` for the caller's own recording and
+  `eventId` once its readable event has been logged.
 - **Coverage.** Return an availability result for every requested member or
   calendar. With no IDs, use the caller's own member ID. Coverage is unknown
   if there is no readable calendar, a relevant calendar is syncing,
@@ -427,6 +432,8 @@ Every workspace member and agent with read access can read every member
 calendar. Members cannot hide their busy time in v1 (§11, question 1).
 Entry details still require permission to read the underlying record, as
 they do in search, context, timeline and the record's Calendar tab.
+The companion's recorder token reaches only the signed-in member's own
+schedule. It can select it with `members: ["me"]`.
 
 Other reads:
 

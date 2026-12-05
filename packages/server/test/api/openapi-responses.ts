@@ -309,9 +309,19 @@ const calendarResult = response<CalendarResult>()(
         busyBlocks: z.array(calendarInterval).optional(),
         entries: z
           .array(
-            calendarEntry
-              .omit({ via: true })
-              .extend({ response: calendarResponseSchema.optional() }),
+            calendarEntry.omit({ via: true }).extend({
+              response: calendarResponseSchema.optional(),
+              conferenceLink: text.nullable().optional(),
+              location: text.nullable().optional(),
+              participants: z
+                .object({
+                  matched: z.array(matched.extend({ name: text.optional() })),
+                  unmatched: z.array(unmatched.extend({ name: text.optional() })),
+                })
+                .optional(),
+              recordingId: id.optional(),
+              eventId: id.optional(),
+            }),
           )
           .optional(),
       }),
