@@ -724,9 +724,9 @@ products' deliveries.
 ### 9.6 Notes written by Retainer
 
 Decided on 2026-12-05: Retainer itself writes AI notes for every recording,
-whichever client made it. It is built before this app and specified in
-recording.md, so the app only reads the result. Its requirements and open
-questions are in issue #308. What is decided:
+whichever client made it. It is built before this app and has its own
+spec, [recording-notes.md](recording-notes.md), so the app only reads the
+result. Its requirements are in issue #308. What is decided:
 
 - **When.** The event is logged when the transcript is ready, as today,
   and does not wait. Then a worker starts one model run, through the model
