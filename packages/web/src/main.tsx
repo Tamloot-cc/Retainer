@@ -78,7 +78,6 @@ import { QueryError, ReportContext, sortObjects } from './routes/state.js';
 import { Button, Notice, Page, Shell, Splash } from './ui/index.js';
 import { watchTheme } from './ui/theme.js';
 import { nextViewLevel } from './ui/view-level.js';
-import './style.css';
 
 const onboarding = () => loadModule('onboarding', () => import('./accounts/onboarding.js'));
 const LazyHostedFirstRun = lazy(() => onboarding().then((m) => ({ default: m.HostedFirstRun })));

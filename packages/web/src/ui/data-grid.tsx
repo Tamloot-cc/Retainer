@@ -205,7 +205,7 @@ export function DataGrid({
                     c.pinned && 'z-20',
                     canDrag && 'cursor-grab active:cursor-grabbing',
                     dragging === c.id && 'opacity-50',
-                    over === c.id && 'shadow-[inset_2px_0_0_var(--color-primary)]',
+                    over === c.id && 'shadow-[inset_2px_0_0_var(--accent)]',
                   )}
                 >
                   <div className="relative flex h-9 items-center pointer-coarse:h-11">
@@ -260,8 +260,8 @@ export function DataGrid({
                         onBlur={() => endKeyResize(c)}
                         onDragStart={(e) => e.preventDefault()}
                         className={cn(
-                          'absolute -right-px top-0 z-10 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/50 focus-visible:bg-primary focus-visible:outline-none',
-                          draft?.id === c.id && 'bg-primary',
+                          'absolute -right-px top-0 z-10 h-full w-1.5 cursor-col-resize touch-none hover:bg-accent focus-visible:bg-accent focus-visible:outline-none',
+                          draft?.id === c.id && 'bg-accent',
                         )}
                       />
                     ) : null}

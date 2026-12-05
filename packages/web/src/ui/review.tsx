@@ -96,21 +96,19 @@ export function ReviewCategories({
           onClick={() => onChange(id)}
           className={cn(
             'flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4',
-            value === id
-              ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/30'
-              : 'border-border bg-card hover:bg-hover',
+            value === id ? 'border-accent bg-selection' : 'border-border bg-card hover:bg-hover',
           )}
         >
           <span className="flex w-full items-center justify-between gap-2">
             <Icon
               size={17}
               aria-hidden
-              className={value === id ? 'text-primary' : 'text-muted-foreground'}
+              className={value === id ? 'text-accent' : 'text-muted-foreground'}
             />
             <span
               className={cn(
                 'min-w-6 rounded-full px-1.5 py-px text-center text-xs font-medium tabular-nums',
-                counts[id] ? 'bg-primary/10 text-primary' : 'text-muted-foreground',
+                counts[id] ? 'bg-accent/10 text-accent' : 'text-muted-foreground',
               )}
             >
               {counts[id] ?? '—'}
@@ -175,7 +173,7 @@ export function ReviewCard({
       aria-labelledby={title}
       className={cn(
         'min-w-0 overflow-hidden rounded-lg border bg-card shadow-xs [overflow-wrap:anywhere]',
-        active ? 'border-primary/50 ring-1 ring-primary/30' : 'border-border',
+        active ? 'border-accent' : 'border-border',
       )}
     >
       <CardTitle.Provider value={title}>{children}</CardTitle.Provider>
@@ -475,8 +473,8 @@ export function ReviewComparison({
       }
       between={<ArrowRight size={15} />}
       right={
-        <div className={cn(BOX, 'space-y-1.5 border-primary/25 bg-primary/5')}>
-          <p className="text-xs font-medium text-primary">Proposed value</p>
+        <div className={cn(BOX, 'space-y-1.5 border-accent/25 bg-accent/5')}>
+          <p className="text-xs font-medium text-accent">Proposed value</p>
           <div className="min-w-0">{proposed}</div>
         </div>
       }

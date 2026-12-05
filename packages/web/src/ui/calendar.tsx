@@ -130,7 +130,7 @@ export function CalendarDay({
       ref={drop.ref}
       data-outside={outside || undefined}
       data-over={drop.isOver || undefined}
-      className="flex min-w-0 flex-col gap-0.5 overflow-hidden border-b border-r border-border p-1 transition-colors nth-[7n]:border-r-0 data-outside:bg-muted/40 data-over:bg-primary/8"
+      className="flex min-w-0 flex-col gap-0.5 overflow-hidden border-b border-r border-border p-1 transition-colors nth-[7n]:border-r-0 data-outside:bg-muted/40 data-over:bg-accent/8"
     >
       <h3 className="sr-only" aria-current={today ? 'date' : undefined}>
         {today ? `${label}, today` : label}
@@ -140,7 +140,7 @@ export function CalendarDay({
         className={cn(
           'mb-0.5 flex h-6 min-w-6 shrink-0 items-center justify-center self-end rounded-full px-1 text-xs tabular-nums',
           today
-            ? 'bg-primary font-semibold text-primary-foreground'
+            ? 'bg-accent font-semibold text-accent-foreground'
             : outside
               ? 'text-muted-foreground/60'
               : 'text-muted-foreground',
@@ -232,7 +232,7 @@ export function CalendarEntry({
       onClick={onOpen}
       className={cn(
         ENTRY,
-        'w-full transition-[border-color,opacity] hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-selection aria-[current]:border-primary aria-[current]:ring-1 aria-[current]:ring-primary data-dragging:opacity-40 data-pending:opacity-60',
+        'w-full transition-[border-color,opacity] hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-selection aria-[current]:border-accent aria-[current]:ring-1 aria-[current]:ring-accent data-dragging:opacity-40 data-pending:opacity-60',
         draggable && 'touch-manipulation',
       )}
     >
@@ -253,7 +253,7 @@ export function EntryPreview({
   category?: { color: CategoryColor; label: string };
 }) {
   return (
-    <div className={cn(ENTRY, 'w-40 cursor-grabbing shadow-lg ring-1 ring-primary/40')}>
+    <div className={cn(ENTRY, 'w-40 cursor-grabbing shadow-lg ring-1 ring-accent/40')}>
       <EntryBody title={title} time={time} category={category} />
     </div>
   );

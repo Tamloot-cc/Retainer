@@ -17,7 +17,7 @@ import { ChartContainer } from './chart-container.js';
 import { formatValue } from './format.js';
 
 const chartColors = [
-  'var(--primary)',
+  'var(--accent)',
   'var(--category-teal-fg)',
   'var(--category-coral-fg)',
   'var(--category-amber-fg)',

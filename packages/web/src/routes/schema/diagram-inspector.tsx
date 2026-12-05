@@ -96,7 +96,7 @@ export function DiagramInspector({
         <div className="flex flex-wrap gap-1.5">
           <Button
             size="small"
-            className="pointer-coarse:min-h-11 aria-pressed:border-primary/50 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+            className="pointer-coarse:min-h-11 aria-pressed:border-accent aria-pressed:bg-accent/10 aria-pressed:text-accent"
             aria-pressed={focused}
             onClick={onFocusRelated}
           >

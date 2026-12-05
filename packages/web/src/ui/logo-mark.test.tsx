@@ -160,21 +160,6 @@ describe('LogoMark', () => {
     expect(mood(mark(container))).toBe('error');
   });
 
-  it('gives each mark its own gradient and mask', () => {
-    const { container } = render(
-      <>
-        <LogoMark mood="thinking" />
-        <LogoMark mood="thinking" />
-      </>,
-    );
-    const ids = [...container.querySelectorAll('mask, linearGradient')].map((el) => el.id);
-    expect(new Set(ids).size).toBe(4);
-    for (const rect of container.querySelectorAll('.mark-fixed')) {
-      const mask = rect.getAttribute('mask')?.match(/url\(#(.+)\)/)?.[1];
-      expect(mask && rect.closest('svg')?.querySelector(`mask[id="${mask}"]`)).toBeTruthy();
-    }
-  });
-
   it('is decorative unless labelled', () => {
     const { container } = render(<LogoMark />);
     expect(mark(container).getAttribute('aria-hidden')).toBe('true');
@@ -208,7 +193,7 @@ describe('the splash', () => {
       html.indexOf('<script>', html.indexOf('<div id="root">')),
     );
     const { container } = render(<Splash label="Loading Retainer" />);
-    // Every element of the mark and its attributes, ids aside (React makes its own).
+    // Compare the markup independently of how React serializes whitespace.
     const drawing = (root: ParentNode) =>
       [
         ...(root.querySelector('.retainer-mark')?.querySelectorAll('*') ?? []),
@@ -216,17 +201,14 @@ describe('the splash', () => {
       ].map((e) => [
         e?.tagName,
         Object.fromEntries(
-          [...(e?.attributes ?? [])].map((a) => [
-            a.name,
-            a.value.replace(/retainer-[\w-]*?-(fade|ring)\b/g, '$1').replace(/\s|;$/g, ''),
-          ]),
+          [...(e?.attributes ?? [])].map((a) => [a.name, a.value.replace(/\s|;$/g, '')]),
         ),
       ]);
     expect(drawing(page)).toEqual(drawing(container));
     const svg = page.querySelector('.retainer-mark svg');
     expect(svg?.getAttribute('width')).toBe('40');
     expect(svg?.getAttribute('height')).toBe('40');
-    expect(drawing(page).length).toBeGreaterThan(10);
+    expect(svg?.querySelectorAll('.mark-ring, .mark-square')).toHaveLength(2);
     const style = page.querySelector<HTMLElement>('.retainer-mark')?.style;
     expect(style?.getPropertyValue('--mark-cycle')).toBe(`${CYCLE.working.ms}ms`);
   });

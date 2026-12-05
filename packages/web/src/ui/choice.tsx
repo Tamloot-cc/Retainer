@@ -25,7 +25,7 @@ const VARIANT = {
   plain: 'gap-2',
   card: 'min-h-11 gap-2.5 rounded-md bg-muted/50 px-3 py-2.5',
   option:
-    'cursor-pointer gap-3 rounded-md border border-border bg-background p-3 has-[:checked]:border-primary',
+    'cursor-pointer gap-3 rounded-md border border-input bg-background p-3 has-[:checked]:border-accent',
 };
 
 /**

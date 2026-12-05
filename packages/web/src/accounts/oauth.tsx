@@ -120,7 +120,7 @@ function CliConsent({ account }: { account: Account }) {
         <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
           <div className="space-y-5 px-5 py-5 sm:space-y-6 sm:p-8">
             <div>
-              <span className="mb-3 inline-flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary sm:mb-4 sm:size-12">
+              <span className="mb-3 inline-flex size-11 items-center justify-center rounded-xl bg-accent/10 text-accent sm:mb-4 sm:size-12">
                 <Terminal size={24} aria-hidden="true" />
               </span>
               <h1 className="text-[clamp(1.625rem,1.375rem+1vw,2rem)] leading-tight font-semibold tracking-tight">
@@ -162,7 +162,7 @@ function CliConsent({ account }: { account: Account }) {
 
             <ul className="space-y-4 text-sm">
               <li className="flex items-start gap-3">
-                <Eye size={19} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+                <Eye size={19} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
                 <div>
                   <h2 className="font-semibold">Read access</h2>
                   <p className="mt-0.5 text-muted-foreground">
@@ -172,11 +172,7 @@ function CliConsent({ account }: { account: Account }) {
                 </div>
               </li>
               <li className="flex items-start gap-3">
-                <ShieldCheck
-                  size={19}
-                  className="mt-0.5 shrink-0 text-primary"
-                  aria-hidden="true"
-                />
+                <ShieldCheck size={19} className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
                 <div>
                   <h2 className="font-semibold">Separate approval for decisions</h2>
                   <p className="mt-0.5 text-muted-foreground">

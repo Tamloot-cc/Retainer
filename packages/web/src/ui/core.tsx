@@ -9,7 +9,9 @@ export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 export type Tone = 'neutral' | 'pending' | 'success' | 'error';
 
 /** The look of every floating panel: popovers, pickers, menus and in-place editors. */
-export const PANEL = 'z-50 rounded-lg border border-border bg-popover text-foreground shadow-lg';
+// Items on a tinted panel use the canvas color for their hover surface.
+export const PANEL =
+  'z-50 rounded-lg border border-border bg-popover text-foreground shadow-lg [--hover:var(--background)]';
 /** Where floating panels sit against their trigger. */
 export const PLACEMENT = { sideOffset: 4, collisionPadding: 12 } as const;
 
@@ -58,9 +60,9 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
       className={cn(
         'inline-flex items-center gap-1 rounded-sm border px-1.5 py-px text-xs font-medium',
         tone === 'pending'
-          ? 'border-amber-300/40 text-amber-700 dark:text-amber-300'
+          ? 'border-warning/40 text-warning'
           : tone === 'success'
-            ? 'border-emerald-300/40 text-emerald-700 dark:text-emerald-300'
+            ? 'border-success/40 text-success'
             : tone === 'error'
               ? 'border-destructive/30 text-destructive'
               : 'border-border text-muted-foreground',

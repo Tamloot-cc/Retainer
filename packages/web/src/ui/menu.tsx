@@ -122,7 +122,7 @@ export function MenuChoice({
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {end ? <span className="flex shrink-0 items-center text-muted-foreground">{end}</span> : null}
       <MenuPrimitive.ItemIndicator>
-        <Check size={14} className="text-primary" />
+        <Check size={14} className="text-accent" />
       </MenuPrimitive.ItemIndicator>
     </MenuPrimitive.RadioItem>
   );
@@ -168,7 +168,7 @@ export function MenuSteps<T extends string>({
       />
       <span
         aria-hidden
-        className="absolute top-[12px] h-0.5 rounded-full bg-primary transition-[width] duration-200 ease-out motion-reduce:transition-none"
+        className="absolute top-[12px] h-0.5 rounded-full bg-accent transition-[width] duration-200 ease-out motion-reduce:transition-none"
         style={{ left: inset, width: fill }}
       />
       {options.map((o, i) => (
@@ -182,8 +182,8 @@ export function MenuSteps<T extends string>({
             aria-hidden
             className={cn(
               'size-2.5 rounded-full border-2 transition-colors',
-              i <= index ? 'border-primary bg-primary' : 'border-border bg-card',
-              'group-data-[state=checked]:ring-4 group-data-[state=checked]:ring-primary/20',
+              i <= index ? 'border-accent bg-accent' : 'border-border bg-card',
+              'group-data-[state=checked]:ring-4 group-data-[state=checked]:ring-accent/20',
             )}
           />
           <span className="whitespace-nowrap">{o.label}</span>

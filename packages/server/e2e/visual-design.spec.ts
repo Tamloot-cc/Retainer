@@ -240,3 +240,117 @@ test('long record names, empty lists and retryable failures fit a narrow screen'
   await noHorizontalOverflow(page);
   await capture(page, 'mobile-record-error');
 });
+
+test('Leaf and Dark Base style the initial splash and a focused review action', async ({
+  page,
+  context,
+  retainer: r,
+}) => {
+  const record = (
+    await r.request(
+      '/objects/person/records',
+      { values: { name: 'Alex Morgan', jobTitle: 'Founder' } },
+      r.keys.user,
+    )
+  ).record;
+  await r.request(`/records/${record.id}`, { values: { jobTitle: 'CEO' } }, r.keys.agent, 'PATCH');
+  await signIn(page, r.url, r.keys.user);
+
+  // Hold back React so the first-paint palette is tested independently.
+  const splashPage = await context.newPage();
+  await splashPage.route('**/app/assets/*.js', (route) => route.abort());
+  const themes = [
+    {
+      scheme: 'light',
+      bg: 'rgb(255, 255, 255)',
+      hex: /^#(?:fff){1,2}$/i,
+      square: 'rgb(59, 168, 32)',
+      accent: 'rgb(192, 0, 128)',
+      primary: 'rgb(168, 62, 113)',
+    },
+    {
+      scheme: 'dark',
+      bg: 'rgb(0, 0, 0)',
+      hex: /^#(?:000){1,2}$/i,
+      square: 'rgb(92, 255, 57)',
+      accent: 'rgb(255, 53, 187)',
+      primary: 'rgb(167, 79, 129)',
+    },
+  ] as const;
+  for (const theme of themes) {
+    await splashPage.emulateMedia({ colorScheme: theme.scheme, reducedMotion: 'reduce' });
+    await splashPage.goto(`${r.url}/app/review`);
+    await expect(splashPage.getByRole('img', { name: 'Loading Retainer' })).toBeVisible();
+    await expect(splashPage.locator('html')).toHaveCSS('background-color', theme.bg);
+    await expect(splashPage.locator('.mark-ring')).toHaveCSS('fill', 'rgb(255, 53, 187)');
+    await expect(splashPage.locator('.mark-square')).toHaveCSS('fill', theme.square);
+    await expect(splashPage.locator('meta[name="theme-color"]')).toHaveAttribute(
+      'content',
+      theme.hex,
+    );
+  }
+  const favicon = await splashPage.evaluate<{ tile: number[]; square: number[] }>(`(async () => {
+    const image = new Image();
+    image.src = document.querySelector('link[rel="icon"]')?.href ?? '';
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 16;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas is unavailable');
+    ctx.drawImage(image, 0, 0, 16, 16);
+    return {
+      tile: Array.from(ctx.getImageData(8, 8, 1, 1).data),
+      square: Array.from(ctx.getImageData(12, 3, 1, 1).data),
+    };
+  })()`);
+  expect(favicon.tile).toEqual([0, 0, 0, 255]);
+  expect(favicon.square[1]).toBeGreaterThan(200);
+  expect(favicon.square[0]).toBeLessThan(100);
+  expect(favicon.square[2]).toBeLessThan(80);
+  await splashPage.close();
+
+  await page.goto(`${r.url}/app/review`);
+  const selection = page.getByRole('checkbox', { name: 'Select Alex Morgan jobTitle' });
+  await selection.check();
+  const accept = page.getByRole('button', { name: 'Accept selected' });
+  await expect(accept).toBeVisible();
+  // Reach the button in keyboard modality so the focus outline is rendered.
+  await page.keyboard.press('Tab');
+  await accept.focus();
+  await expect(accept).toBeFocused();
+
+  for (const viewport of [
+    { name: 'desktop', width: 1440, height: 1000 },
+    { name: 'mobile', width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    // The review categories stack above the mobile controls.
+    if (viewport.name === 'mobile') {
+      await accept.evaluate((button) => button.scrollIntoView({ block: 'center' }));
+    }
+    await expect(accept).toBeInViewport();
+    for (const theme of themes) {
+      await page.emulateMedia({ colorScheme: theme.scheme, reducedMotion: 'reduce' });
+      await expect(page.locator('html')).toHaveCSS('background-color', theme.bg);
+      await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', theme.hex);
+      await expect(selection).toBeChecked();
+      await expect(selection).toHaveCSS('background-color', theme.accent);
+      await expect(accept).toHaveCSS('background-color', theme.primary);
+      await expect(accept).toHaveCSS('color', 'rgb(255, 255, 255)');
+      if (viewport.name === 'desktop') {
+        const brand = page.locator('svg:has(> .mark-ring):has(> .mark-square):visible').first();
+        await expect(brand).toBeInViewport();
+        await expect(brand).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+        await expect(brand.locator('.mark-ring')).toHaveCSS('fill', 'rgb(255, 53, 187)');
+        await expect(brand.locator('.mark-square')).toHaveCSS('fill', theme.square);
+      }
+      await expect(accept).toHaveCSS('outline-color', theme.accent);
+      await expect(accept).toHaveCSS('outline-width', '2px');
+      await expect(accept).toHaveCSS('outline-offset', '2px');
+      await expect(page.getByText('Proposed value', { exact: true })).toBeInViewport();
+      await expect(page.getByText('Current value', { exact: true })).toBeInViewport();
+      await noHorizontalOverflow(page);
+      await capture(page, `palette-${viewport.name}-${theme.scheme}`);
+    }
+  }
+});

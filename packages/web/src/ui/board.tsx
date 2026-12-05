@@ -50,7 +50,7 @@ export function BoardColumn({
       ref={drop.ref}
       aria-label={count === undefined ? title : `${title}, ${count}`}
       data-over={drop.isOver || undefined}
-      className="flex w-72 shrink-0 flex-col rounded-lg border border-border bg-muted/50 transition-colors data-over:border-primary/60 data-over:bg-primary/5"
+      className="flex w-72 shrink-0 flex-col rounded-lg border border-border bg-muted/50 transition-colors data-over:border-accent/60 data-over:bg-accent/5"
     >
       <header className="flex h-10 shrink-0 items-center gap-2 px-3">
         <ColorDot color={color} />
@@ -178,7 +178,7 @@ export function BoardCard({
       }}
       className={cn(
         CARD,
-        'cursor-pointer transition-[border-color,opacity] hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-selection aria-[current]:border-primary aria-[current]:ring-1 aria-[current]:ring-primary data-dragging:opacity-40 data-pending:opacity-60',
+        'cursor-pointer transition-[border-color,opacity] hover:border-muted-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-selection aria-[current]:border-accent aria-[current]:ring-1 aria-[current]:ring-accent data-dragging:opacity-40 data-pending:opacity-60',
         draggable && 'touch-manipulation active:cursor-grabbing',
       )}
     >
@@ -190,7 +190,7 @@ export function BoardCard({
 /** The card under the pointer while it is dragged. */
 export function CardPreview({ title, fields }: { title: string; fields: CardField[] }) {
   return (
-    <div className={cn(CARD, 'w-68 rotate-1 cursor-grabbing shadow-lg ring-1 ring-primary/40')}>
+    <div className={cn(CARD, 'w-68 rotate-1 cursor-grabbing shadow-lg ring-1 ring-accent/40')}>
       <CardBody title={title} fields={fields} />
     </div>
   );

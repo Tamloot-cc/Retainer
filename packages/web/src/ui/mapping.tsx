@@ -136,7 +136,7 @@ export function MappingDisclosure({
           <ChevronRight
             size={14}
             aria-hidden
-            className="shrink-0 text-primary motion-safe:transition-transform"
+            className="shrink-0 text-accent motion-safe:transition-transform"
           />
           {label}
         </span>

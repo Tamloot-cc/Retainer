@@ -18,7 +18,7 @@ export function HomeWelcome({ reviewCount }: { reviewCount: number }) {
           to="/review"
           className="flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3.5 text-sm transition-colors hover:bg-hover"
         >
-          <Inbox size={18} className="text-primary" aria-hidden />
+          <Inbox size={18} className="text-accent" aria-hidden />
           <span className="flex-1">
             <strong className="font-medium">
               {reviewCount} {reviewCount === 1 ? 'item needs' : 'items need'} your review

@@ -6,6 +6,7 @@ import {
   maintenanceHeaders,
 } from '../http/maintenance.js';
 import { requireEdge } from './edge.js';
+import { MAINTENANCE_PALETTE } from './maintenance-palette.js';
 
 /** Seconds a client waits between retries. An update lasts longer than this. */
 const RETRY_SECONDS = MAINTENANCE_RETRY_SECONDS;
@@ -26,9 +27,7 @@ const PAGE = `<!doctype html>
 <noscript><meta http-equiv="refresh" content="${RETRY_SECONDS}"></noscript>
 <title>Retainer is updating</title>
 <style>
-:root{--bg:#fcfcfd;--fg:#18181b;--muted:#52525b;--ring:#1f5e3a;--dot:#1f5e3a;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#18191e;--fg:#f4f4f5;--muted:#a1a1aa;--ring:#d4fa38;--dot:#d4fa38;color-scheme:dark}}
-*{box-sizing:border-box}
+${MAINTENANCE_PALETTE}*{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{display:grid;place-items:center;padding:24px 16px;background:var(--bg);color:var(--fg);font:15px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
 main{max-width:22rem;text-align:center}
@@ -45,7 +44,7 @@ p{margin:0;color:var(--muted)}
 </head>
 <body>
 <main>
-<svg viewBox="32 32 736 736" fill="none" role="img" aria-label="Retainer"><g class="turn"><path d="${RING}" fill="var(--ring)"/><rect x="565" y="129" width="96" height="96" fill="#FF603F"/></g></svg>
+<svg viewBox="32 32 736 736" fill="none" role="img" aria-label="Retainer"><g class="turn"><path d="${RING}" fill="var(--ring)"/><rect x="565" y="129" width="96" height="96" fill="var(--square)"/></g></svg>
 <h1>Retainer is updating</h1>
 <p>This usually takes a few minutes. Nothing you saved is lost.</p>
 <p class="status" role="status"><i aria-hidden="true"></i>This page reopens Retainer when it's ready.</p>

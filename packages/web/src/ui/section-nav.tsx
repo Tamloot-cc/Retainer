@@ -134,7 +134,7 @@ export function SectionNav({
         {thumb ? (
           <div
             aria-hidden
-            className="absolute left-0 hidden w-px bg-primary transition-[top,height] duration-200 ease-out motion-reduce:transition-none md:block"
+            className="absolute left-0 hidden w-px bg-accent transition-[top,height] duration-200 ease-out motion-reduce:transition-none md:block"
             style={{ top: thumb.top, height: thumb.height }}
           />
         ) : null}

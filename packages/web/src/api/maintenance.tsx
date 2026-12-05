@@ -78,7 +78,7 @@ export function UpdatingBanner() {
       aria-atomic="true"
       className={
         message
-          ? 'fixed inset-x-0 top-0 z-[100] bg-amber-100 p-3 text-center text-slate-900'
+          ? 'fixed inset-x-0 top-0 z-[100] border-b border-warning bg-popover p-3 text-center text-warning'
           : 'sr-only'
       }
     >

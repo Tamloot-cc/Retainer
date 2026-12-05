@@ -26,12 +26,14 @@ import { DeveloperContext, VIEW_LABELS } from './view-level.js';
 
 // Adapted from shadcn/ui Button (MIT); see THIRD_PARTY.md.
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        primary: 'bg-primary text-primary-foreground hover:opacity-90',
-        destructive: 'bg-destructive text-white hover:opacity-90',
+        primary:
+          'bg-primary text-primary-foreground hover:shadow-[inset_0_0_0_1px_var(--primary-foreground)]',
+        destructive:
+          'bg-destructive text-destructive-foreground hover:shadow-[inset_0_0_0_1px_var(--destructive-foreground)]',
         outline: 'border border-input bg-background hover:bg-hover',
         ghost: 'hover:bg-hover text-muted-foreground hover:text-foreground',
       },
@@ -175,7 +177,7 @@ export function BadgedButton({
   }
 
   return (
-    <div className={badge ? 'rounded-md outline outline-offset-4 outline-[#FF603F]/60' : undefined}>
+    <div className={badge ? 'rounded-md outline outline-offset-4 outline-warning' : undefined}>
       <Button
         {...props}
         className="flex w-full"
@@ -188,7 +190,7 @@ export function BadgedButton({
         <span
           ref={label}
           aria-hidden="true"
-          className="pointer-events-none invisible fixed z-50 rounded-md border border-[#FF603F]/60 bg-[#111B21] px-2 py-0.5 text-[10px] leading-3 font-semibold whitespace-nowrap text-[#FF603F]"
+          className="pointer-events-none invisible fixed z-50 rounded-md border border-warning bg-popover px-2 py-0.5 text-[10px] leading-3 font-semibold whitespace-nowrap text-warning"
         >
           {badge}
         </span>
@@ -220,7 +222,7 @@ export function Notice({
         error
           ? 'border-destructive/30 text-destructive'
           : warning
-            ? 'border-amber-300/50 bg-amber-50 text-amber-800 dark:border-amber-300/20 dark:bg-amber-300/10 dark:text-amber-200'
+            ? 'border-warning/40 bg-warning/10 text-warning'
             : 'border-border bg-muted/40 text-muted-foreground',
       )}
     >
@@ -546,7 +548,7 @@ export function Tabs({
                 ? 'sm:shrink-0 max-sm:min-w-0 max-sm:flex-1 max-sm:justify-center max-sm:px-1 max-sm:py-1 max-sm:text-center max-sm:text-xs pointer-coarse:min-h-11'
                 : 'shrink-0',
               value === i.value
-                ? 'border-primary'
+                ? 'border-accent'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
@@ -646,11 +648,7 @@ export function EventLink({
 }
 export function ReviewLink({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <Link
-      to="/review"
-      search={{ assertion: id }}
-      className="text-xs text-amber-700 underline dark:text-amber-300"
-    >
+    <Link to="/review" search={{ assertion: id }} className="text-xs text-warning underline">
       {children}
     </Link>
   );
@@ -722,7 +720,7 @@ export function Dialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/35 backdrop-blur-xs" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-xs" />
         <DialogPrimitive.Content
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}

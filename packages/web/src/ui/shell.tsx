@@ -131,7 +131,7 @@ type ShellProps = {
 };
 
 export type ShellRecorder = {
-  /** A dot on the button: recording now, still being processed, or failed. */
+  /** The recording state shown beside the Record label. */
   mark: 'recording' | 'busy' | 'failed' | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -256,7 +256,7 @@ export function Shell({ children, ...props }: ShellProps) {
           </DesktopSidebar>
           <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay
-              className="fixed inset-0 z-40 bg-black/35 md:hidden"
+              className="fixed inset-0 z-40 bg-overlay md:hidden"
               onClick={() => setDrawer(false)}
             />
             <DialogPrimitive.Content
@@ -357,7 +357,7 @@ function DesktopSidebar({ collapsed, children }: { collapsed: boolean; children:
           aria-valuetext={`${width} pixels`}
           tabIndex={0}
           title="Resize sidebar"
-          className="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none border-r-2 border-transparent hover:border-primary/50 focus-visible:border-primary focus-visible:outline-none active:border-primary"
+          className="absolute inset-y-0 right-0 z-10 w-2 cursor-col-resize touch-none select-none border-r-2 border-transparent hover:border-accent focus-visible:border-accent focus-visible:outline-none active:border-accent"
           onPointerDown={(e) => {
             if (e.button !== 0 || !e.isPrimary) return;
             dragOffset.current = width - e.clientX;
@@ -580,7 +580,7 @@ function Sidebar({
           {inboxCount ? (
             <span
               className={cn(
-                'rounded-full bg-primary font-medium tabular-nums text-primary-foreground',
+                'rounded-full bg-accent font-medium tabular-nums text-accent-foreground',
                 collapsed
                   ? 'absolute right-1 top-1 h-2 w-2 overflow-hidden text-[0px]'
                   : 'ml-auto px-1.5 text-[11px] leading-4',
@@ -935,7 +935,7 @@ function RecordBrowser({
                     aria-pressed={pinned}
                     title={pinned ? 'Remove from Favorites' : 'Pin to Favorites'}
                     onClick={() => onToggleFavorite(object.name)}
-                    className="group flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-primary pointer-coarse:size-11"
+                    className="group flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-accent pointer-coarse:size-11"
                   >
                     {icon}
                   </button>
@@ -1002,14 +1002,18 @@ function NavGroup({
 const navItem = (collapsed: boolean) =>
   cn(
     'relative flex h-8 shrink-0 items-center gap-2.5 rounded-md text-sm text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11',
-    'data-[status=active]:bg-selection data-[status=active]:font-medium data-[status=active]:text-selection-foreground',
+    'data-[status=active]:bg-selection data-[status=active]:font-medium data-[status=active]:text-accent',
     collapsed ? 'mx-auto w-8 justify-center' : 'px-2',
   );
 
 const RECORD_MARK = {
-  recording: { label: 'Recording now', tone: 'bg-destructive' },
-  busy: { label: 'A recording is being processed', tone: 'bg-primary' },
-  failed: { label: 'A recording needs attention', tone: 'bg-destructive' },
+  recording: { label: 'Recording', description: 'Recording now', tone: 'text-destructive' },
+  busy: { label: 'Processing', description: 'A recording is being processed', tone: 'text-info' },
+  failed: {
+    label: 'Needs attention',
+    description: 'A recording needs attention',
+    tone: 'text-destructive',
+  },
 } as const;
 
 /** Record: opens the recorder and the member's recordings, beside the sidebar. */
@@ -1027,22 +1031,26 @@ function RecordButton({ recorder, collapsed }: { recorder: ShellRecorder; collap
           // A ring and a dot: the record symbol at sidebar size.
           icon={discAnimation}
           aria-label={collapsed ? 'Record' : undefined}
-          aria-description={mark?.label}
-          title={collapsed ? 'Record' : undefined}
+          aria-description={mark?.description}
+          title={mark?.description ?? (collapsed ? 'Record' : undefined)}
           className={navItem(collapsed)}
         >
           {(icon) => (
             <>
               {icon}
               <span className={collapsed ? 'sr-only' : 'flex-1 text-left'}>Record</span>
-              {mark ? (
+              {mark && !collapsed ? (
+                <span aria-hidden className={cn('truncate text-xs', mark.tone)}>
+                  {mark.label}
+                </span>
+              ) : null}
+              {mark && collapsed ? (
                 <span
                   aria-hidden
                   className={cn(
-                    'h-2 w-2 rounded-full',
+                    'absolute right-1 top-1 h-2 w-2 rounded-full bg-current',
                     mark.tone,
                     recorder.mark === 'recording' && 'motion-safe:animate-pulse',
-                    collapsed && 'absolute right-1 top-1',
                   )}
                 />
               ) : null}
