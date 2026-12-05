@@ -3,7 +3,6 @@ import { AppError } from '../errors.js';
 import type { Sql } from './client.js';
 import { lockMemberShared, type Tx } from './tx.js';
 
-export const RECORDER_CLIENT_ID = 'retainer-companion';
 export const RECORDER_REDIRECT = 'http://127.0.0.1/callback';
 export const RECORDER_SCOPE = 'recorder';
 

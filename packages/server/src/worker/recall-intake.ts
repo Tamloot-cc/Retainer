@@ -9,6 +9,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace } from '../db/tx.js';
 import { AudioLength } from '../file-storage/audio-length.js';
 import type { FileStorage } from '../file-storage/contract.js';
+import { log } from '../log.js';
 import { queueObjectErasure } from '../recordings/erasure.js';
 import { held, move, NOW } from '../recordings/moves.js';
 import {
@@ -22,8 +23,10 @@ import type { RecordingRow } from '../recordings/types.js';
 
 const HOUR = 60 * 60 * 1000;
 const OPEN_DEADLINE = 24 * HOUR;
-const COPY_TIMEOUT = 3 * 60 * 1000;
+export const RECALL_COPY_TIMEOUT_MS = 3 * 60 * 1000;
 const mediaType = 'audio/mpeg';
+
+class OversizedRecallAudio extends Error {}
 
 type RecallPass = { sealed: number; joined: number; failed: number; discarded: number };
 type Limits = { maxBytes: number; quotaBytes: number };
@@ -56,7 +59,7 @@ export class RecallIntake {
     const age = Date.now() - row.created_at.getTime();
     const signal = AbortSignal.any([
       shutdown,
-      AbortSignal.timeout(Math.max(1, Math.min(COPY_TIMEOUT, deadline - Date.now()))),
+      AbortSignal.timeout(Math.max(1, Math.min(RECALL_COPY_TIMEOUT_MS, deadline - Date.now()))),
     ]);
     if (row.status === 'open') {
       const upload = ref ? await this.recall.upload(ref.uploadId, signal) : null;
@@ -194,8 +197,15 @@ export class RecallIntake {
       } finally {
         await spool.file.close();
       }
-    } catch {
+    } catch (error) {
       if (target) await this.retireTarget(row, target);
+      if (error instanceof OversizedRecallAudio) {
+        log.warn('Recall audio exceeds the configured recording size limit', {
+          recordingId: row.id,
+        });
+        await this.failCopy(row, 'join_failed', pass);
+        return;
+      }
       if (Date.now() - (row.sealed_at?.getTime() ?? Date.now()) >= HOUR) {
         await this.failCopy(row, 'join_failed', pass);
         return;
@@ -247,7 +257,7 @@ export class RecallIntake {
     let bytes = 0;
     let file: Awaited<ReturnType<typeof open>> | undefined;
     try {
-      if (size > this.limits.maxBytes) throw new Error('Recall audio is too large');
+      if (size > this.limits.maxBytes) throw new OversizedRecallAudio();
       file = await open(path, 'wx+', 0o600);
       // The descriptor owns the scratch bytes. A killed worker leaves no audio
       // on disk, even if its execution environment reuses /tmp.
@@ -257,7 +267,7 @@ export class RecallIntake {
         const { value, done } = await reader.read();
         if (done) break;
         bytes += value.byteLength;
-        if (bytes > this.limits.maxBytes) throw new Error('Recall audio is too large');
+        if (bytes > this.limits.maxBytes) throw new OversizedRecallAudio();
         hash.update(value);
         await length.write(value);
         await file.writeFile(value);

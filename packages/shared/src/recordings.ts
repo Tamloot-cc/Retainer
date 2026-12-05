@@ -72,6 +72,7 @@ export const recordingParticipantSchema = z.strictObject({
 });
 export type RecordingParticipant = z.infer<typeof recordingParticipantSchema>;
 
+export const RECORDER_CLIENT_ID = 'retainer-companion';
 export const RECALL_REGIONS = ['us-east-1', 'us-west-2', 'eu-central-1', 'ap-northeast-1'] as const;
 export type RecallRegion = (typeof RECALL_REGIONS)[number];
 

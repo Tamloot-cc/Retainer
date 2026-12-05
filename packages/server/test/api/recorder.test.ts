@@ -2,16 +2,21 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { serve } from '@hono/node-server';
 import { RetainerClient } from '@retainer/sdk';
+import { RECORDER_CLIENT_ID } from '@retainer/shared';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
-import { RECORDER_CLIENT_ID } from '../../src/db/recorder.js';
 import { log } from '../../src/log.js';
 import { RecallClient } from '../../src/recordings/recall.js';
 import { FileMaintenance } from '../../src/worker/files.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { Transcription } from '../../src/worker/transcription.js';
-import { setOrganizationMember, setWorkspaceMember } from '../../src/workspaces/organizations.js';
+import {
+  createOrganization,
+  moveWorkspace,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../../src/workspaces/organizations.js';
 import { type AccountsTestApp, ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { authorize, connect, consent, type Tokens, token } from '../helpers/oauth.js';
@@ -333,6 +338,20 @@ it('restricts the native grant to its owner and audience, caps it by role, and r
   await expect(
     ownerClient.updateRecording(two.recording.id, { notes: 'foreign' }),
   ).rejects.toMatchObject({ status: 404 });
+  await memberClient.updateRecording(two.recording.id, { notes: 'My private notes' });
+  const updateFromAdmin = (body: object) =>
+    api.v1(`/v1/recordings/${two.recording.id}`, {
+      cookie: owner.cookie,
+      workspace,
+      method: 'PATCH',
+      body,
+    });
+  expect((await updateFromAdmin({ notes: '' })).status).toBe(403);
+  expect((await updateFromAdmin({ title: 'Admin title' })).status).toBe(200);
+  expect(await memberClient.recording(two.recording.id)).toMatchObject({
+    title: 'Admin title',
+    notes: 'My private notes',
+  });
   const bearer = { authorization: `Bearer ${first.access_token}` };
   expect((await api.api.request('/v1/me', { headers: bearer })).status).toBe(403);
   expect(
@@ -390,6 +409,70 @@ it('restricts the native grant to its owner and audience, caps it by role, and r
   await expect(client(second.access_token).recorderIdentity()).rejects.toMatchObject({
     status: 401,
   });
+});
+
+it.each(['workspace removal', 'organization removal', 'workspace move'] as const)(
+  'revokes the recorder grant and refresh token after %s',
+  async (change) => {
+    const { owner, workspace, org } = await setup();
+    const email = `recorder-${randomUUID()}@example.test`;
+    const member = await api.signIn({ email });
+    await setOrganizationMember(db.owner, { organization: org, email, role: 'member' });
+    await setWorkspaceMember(db.owner, { workspace, email, role: 'editor' });
+    const credentials = await login(member, workspace);
+    const session = client(credentials.access_token);
+    expect((await session.recorderIdentity()).workspace.id).toBe(workspace);
+
+    if (change === 'workspace move') {
+      const target = await createOrganization(db.owner, { name: 'New recorder home' });
+      await setOrganizationMember(db.owner, { organization: target.id, email, role: 'admin' });
+      await moveWorkspace(db.owner, { workspace, organization: target.id });
+    } else {
+      const parent =
+        change === 'workspace removal' ? `workspaces/${workspace}` : `organizations/${org}`;
+      const response = await api.account(`/account/${parent}/members/${member.userId}`, {
+        cookie: owner.cookie,
+        method: 'DELETE',
+      });
+      expect(response.status, await response.clone().text()).toBe(204);
+      // Access restored through membership must not reactivate the old login.
+      if (change === 'organization removal')
+        await setOrganizationMember(db.owner, { organization: org, email, role: 'member' });
+      await setWorkspaceMember(db.owner, { workspace, email, role: 'editor' });
+    }
+    await expect(session.recorderIdentity()).rejects.toMatchObject({ status: 401 });
+    const refresh = await token(api.accounts, {
+      grant_type: 'refresh_token',
+      client_id: RECORDER_CLIENT_ID,
+      resource,
+      refresh_token: credentials.refresh_token ?? '',
+    });
+    expect(refresh.status).toBe(400);
+    expect(await refresh.json()).toMatchObject({ error: 'invalid_grant' });
+  },
+);
+
+it('defers sealed audio when the pass is short and fails oversized audio without copying it', async () => {
+  const { owner, workspace } = await setup();
+  const session = client((await login(owner, workspace)).access_token);
+  const started = await session.startRecording(capture());
+  const id = started.recording.id;
+  const upload = findUpload(started.uploadToken);
+  upload.state = 'complete';
+  expect((await webhook(upload)).status).toBe(200);
+  const before = downloads;
+  const limited = new RecordingMaintenance(runtime, discovery, bytes.storage, {
+    recall,
+    recallLimits: { ...limits, maxBytes: 1 },
+  });
+  await limited.tick({ budgetMs: 30_000 });
+  expect(await session.recording(id)).toMatchObject({ status: 'sealed' });
+  expect(downloads).toBe(before);
+  await limited.tick();
+  expect(await session.recording(id)).toMatchObject({ status: 'failed', error: 'join_failed' });
+  expect(downloads).toBe(before + 1);
+  await limited.tick();
+  expect(downloads).toBe(before + 1);
 });
 
 it('replays one upload, treats deliveries as hints, copies fixture audio, and logs notes and one transcript event', async () => {

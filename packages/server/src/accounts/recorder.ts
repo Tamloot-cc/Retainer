@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { RECORDER_CLIENT_ID } from '@retainer/shared';
 import { recorderOAuthSettings } from '../auth/oauth-token.js';
 import type { Sql } from '../db/client.js';
-import { RECORDER_CLIENT_ID, RECORDER_REDIRECT, RECORDER_SCOPE } from '../db/recorder.js';
+import { RECORDER_REDIRECT, RECORDER_SCOPE } from '../db/recorder.js';
 import { AppError } from '../errors.js';
 
 const scopes = [RECORDER_SCOPE, 'offline_access'];

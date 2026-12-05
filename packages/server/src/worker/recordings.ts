@@ -10,7 +10,7 @@ import { held, move, NOW } from '../recordings/moves.js';
 import type { RecallClient } from '../recordings/recall.js';
 import { discardRow, SILENT_HOURS, sealByServer } from '../recordings/service.js';
 import type { PartRow, RecordingRow } from '../recordings/types.js';
-import { deleteRecallCopies, RecallIntake } from './recall-intake.js';
+import { deleteRecallCopies, RECALL_COPY_TIMEOUT_MS, RecallIntake } from './recall-intake.js';
 
 /**
  * The recording jobs (docs/specs/recording.md §4.2, §5.2, §5.3, §7, §11).
@@ -123,7 +123,7 @@ export class RecordingMaintenance {
           await this.options.transcriber.deleteDue(workspace, this.shutdown.signal);
         for (let count = 0; count < 50; count++) {
           if (this.stopped || Date.now() >= deadline) break;
-          const row = await this.claim(workspace);
+          const row = await this.claim(workspace, deadline);
           if (!row) break;
           try {
             await this.step(workspace, row, pass, deadline);
@@ -178,13 +178,16 @@ export class RecordingMaintenance {
   }
 
   /** Claims one due recording with a fresh lease. */
-  private claim(workspace: string): Promise<RecordingRow | null> {
+  private claim(workspace: string, deadline: number): Promise<RecordingRow | null> {
+    const canCopyRecall = deadline - Date.now() >= RECALL_COPY_TIMEOUT_MS;
     return inWorkspace(this.sql, workspace, async (tx) => {
       const [row] = await tx<RecordingRow[]>`
         update recordings set lease_until=clock_timestamp()+${LEASE_SECONDS}*interval '1 second',fence=fence+1
         where id=(select id from recordings
           where (status in ('open','sealed','joined') or (status='done' and transcript='pending'))
             and due_at<=clock_timestamp() and (lease_until is null or lease_until<=clock_timestamp())
+            -- Leave enough of this pass for a full download and storage copy.
+            and (${canCopyRecall} or intake<>'recall' or status<>'sealed')
             -- Parts and audio live in the storage the recording was started on.
             and storage_id=${this.storage.id}
           order by due_at,id limit 1 for update skip locked)

@@ -1,11 +1,16 @@
 import { createHash } from 'node:crypto';
-import { cappedScopes, pinnedMcpAddress, type WorkspaceRole } from '@retainer/shared';
+import {
+  cappedScopes,
+  pinnedMcpAddress,
+  RECORDER_CLIENT_ID,
+  type WorkspaceRole,
+} from '@retainer/shared';
 import { decodeJwt, decodeProtectedHeader, importJWK, type JWK, jwtVerify } from 'jose';
 import type { Caller } from '../caller.js';
 import { CLI_CLIENT_ID, CLI_LOGIN_CLAIM, type CliIdentity } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
-import { RECORDER_CLIENT_ID, RECORDER_SCOPE, recorderAccess } from '../db/recorder.js';
+import { RECORDER_SCOPE, recorderAccess } from '../db/recorder.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitInstallation } from '../extension-runtime/admission.js';

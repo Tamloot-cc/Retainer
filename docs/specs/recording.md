@@ -836,6 +836,9 @@ recorder.
 1. The app calls `POST /v1/recordings` with `intake: "recall"`. Retainer
    asks Recall for an upload and returns its token. Recall's key never
    leaves the server. The recording is `open`.
+   Retainer serializes the bounded allocation call on that recording's row
+   so a concurrent retry reuses the saved upload. The workspace's recording
+   budget lock is released before this call.
 2. The SDK records and uploads. The app shows what the SDK tells it.
 3. Recall tells Retainer that the upload is complete (§14.2). The recording
    is `sealed`.

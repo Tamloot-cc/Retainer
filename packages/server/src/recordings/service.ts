@@ -360,7 +360,11 @@ export class Recordings {
     return this.allocateRecall(caller, result, recall);
   }
 
-  /** Serialize one provider allocation without holding the workspace budget lock. */
+  /**
+   * Serialize the bounded provider call on this capture's row. Recall does
+   * not deduplicate allocations, so a concurrent retry waits to reuse the
+   * saved upload ID. The workspace budget lock is already released.
+   */
   private async allocateRecall(caller: Caller, result: StartRecordingResult, recall: RecallClient) {
     const id = result.recording.id;
     let allocating = false;
@@ -414,6 +418,8 @@ export class Recordings {
         const row = await this.managed(tx, caller, id, 'admin');
         if (row.status === 'done' || row.status === 'discarded')
           throw new AppError(409, 'recording_closed', 'this recording can no longer be edited');
+        if (input.notes !== undefined && row.owner !== ownerOf(caller))
+          throw forbidden('only the recorder can edit the notes');
         await this.checkLinks(tx, {
           ...(input.calendarEntry ? { calendarEntry: input.calendarEntry } : {}),
           ...(input.participants ? { participants: input.participants } : {}),

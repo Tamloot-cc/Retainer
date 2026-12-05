@@ -10,6 +10,7 @@ import { passkey } from '@better-auth/passkey';
 import {
   LAST_SIGN_IN_COOKIE,
   pinnedWorkspaceOfResources,
+  RECORDER_CLIENT_ID,
   type SignInProvider,
 } from '@retainer/shared';
 import { betterAuth } from 'better-auth';
@@ -36,7 +37,7 @@ import { type AccountsConfig, signInProviders } from '../config.js';
 import { CLI_CLIENT_ID, CLI_LOGIN_CLAIM } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
-import { RECORDER_CLIENT_ID, RECORDER_SCOPE, recorderAccess } from '../db/recorder.js';
+import { RECORDER_SCOPE, recorderAccess } from '../db/recorder.js';
 import {
   authAccounts,
   authRateLimits,
