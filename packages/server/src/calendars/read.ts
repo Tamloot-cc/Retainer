@@ -89,6 +89,12 @@ export async function queryCalendarInTransaction(
   if (to <= from || +to - +from > 62 * 86400_000) {
     throw new AppError(422, 'invalid_range', 'calendar queries require a range of up to 62 days');
   }
+  if (caller.recorder && !caller.recorder.schedule) {
+    throw forbidden('Reconnect Retainer Companion to allow schedule access.');
+  }
+  if (input.details && !caller.recorder) {
+    throw forbidden('Expanded schedule details require Retainer Companion.');
+  }
   const { members, ids } = calendarSelectors(caller, input);
   await recheckRecorder(tx, caller);
   const workspace = caller.workspaceId;

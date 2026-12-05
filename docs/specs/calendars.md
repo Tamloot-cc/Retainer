@@ -414,7 +414,7 @@ agent's and MCP's read tools:
 - **Entries** are left out with `busyOnly`. A member's busy blocks never
   carry details, so reading a colleague's calendar shows their meetings
   with known people and plain busy time for the rest.
-- With `details: true`, readable entries also carry `conferenceLink` and
+- A recorder token can request `details: true` so readable entries also carry `conferenceLink` and
   `location` (both nullable), and `participants` in the same matched and
   unmatched groups as the entry detail, with `name` when available. An
   entry can include `recordingId` for the caller's own recording and
@@ -433,7 +433,10 @@ calendar. Members cannot hide their busy time in v1 (§11, question 1).
 Entry details still require permission to read the underlying record, as
 they do in search, context, timeline and the record's Calendar tab.
 The companion's recorder token reaches only the signed-in member's own
-schedule. It can select it with `members: ["me"]`.
+schedule in the selected workspace and requires browser consent to schedule
+access. It can select the member with `members: ["me"]`. Recorder logins
+approved before this permission was added retain recording access. Reconnect
+Retainer Companion to approve schedule access for those logins.
 
 Other reads:
 

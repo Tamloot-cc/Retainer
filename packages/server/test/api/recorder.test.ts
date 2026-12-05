@@ -230,7 +230,12 @@ async function setup() {
 }
 
 const login = (who: Identity, workspace: string) =>
-  connect(api.accounts, { ...authorizeRecorder, cookie: who.cookie, workspaceId: workspace });
+  connect(api.accounts, {
+    ...authorizeRecorder,
+    cookie: who.cookie,
+    workspaceId: workspace,
+    recorderSchedule: true,
+  });
 
 function client(accessToken: string) {
   return new RetainerClient({
@@ -411,6 +416,31 @@ it('restricts the native grant to its owner and audience, caps it by role, and r
   });
 });
 
+it('keeps existing recorder grants recording-only, including after refresh', async () => {
+  const { owner, workspace } = await setup();
+  const legacy = await connect(api.accounts, {
+    ...authorizeRecorder,
+    cookie: owner.cookie,
+    workspaceId: workspace,
+  });
+  const query = { from: '2030-04-03T00:00:00.000Z', to: '2030-04-04T00:00:00.000Z' };
+  const session = client(legacy.access_token);
+  expect(await session.recordingConfig()).toMatchObject({ intakes: ['parts', 'recall'] });
+  await expect(session.getCalendar(query)).rejects.toMatchObject({ status: 403 });
+
+  const consented = client((await login(owner, workspace)).access_token);
+  expect(await consented.getCalendar(query)).toMatchObject({ calendars: [] });
+  const refreshed = await token(api.accounts, {
+    grant_type: 'refresh_token',
+    client_id: RECORDER_CLIENT_ID,
+    resource,
+    refresh_token: legacy.refresh_token ?? '',
+  });
+  expect(refreshed.status).toBe(200);
+  const { access_token } = (await refreshed.json()) as Tokens;
+  await expect(client(access_token).getCalendar(query)).rejects.toMatchObject({ status: 403 });
+});
+
 it('reads only the authenticated member schedule and exposes only their readable recording links', async () => {
   const { owner, workspace, org } = await setup();
   const email = 'schedule-colleague@example.test';
@@ -466,6 +496,18 @@ it('reads only the authenticated member schedule and exposes only their readable
   const { id: entryId } = (await entryResponse.json()) as { id: string };
   await db.owner`insert into calendar_entry_calendars (workspace_id,calendar_id,record_id)
     values (${workspace},${ownCalendar},${entryId})`;
+  const guest = { email: 'guest@example.test', name: 'Calendar Guest', role: 'guest' };
+  await db.owner`insert into event_links (workspace_id,event_id,position,handle,role,unmatched_reason,link)
+    values (${workspace},${entryId},0,${guest.email},${guest.role},'no_match','participant')`;
+  await db.owner`insert into calendar_meetings (workspace_id,key,record_id)
+    values (${workspace},'meeting',${entryId})`;
+  await db.owner`insert into calendar_copies
+    (workspace_id,calendar_id,source_item_id,meeting_key,observation,seen_at,state,details)
+    values
+      (${workspace},${ownCalendar},'live-copy','meeting',2,now(),'live',
+        ${db.owner.json({ entry: { participants: [{ email: guest.email, role: guest.role }] } })}),
+      (${workspace},${ownCalendar},'frozen-copy','meeting',1,now(),'frozen',
+        ${db.owner.json({ entry: { participants: [guest] } })})`;
   const busy = { start: '2030-04-03T12:00:00.000Z', end: '2030-04-03T13:00:00.000Z' };
   await db.owner`insert into calendar_busy (workspace_id,calendar_id,source_item_id,starts_at,ends_at)
     values (${workspace},${ownCalendar},'private-copy',${busy.start},${busy.end})`;
@@ -494,7 +536,10 @@ it('reads only the authenticated member schedule and exposes only their readable
         title,
         conferenceLink,
         location: null,
-        participants: { matched: [], unmatched: [] },
+        participants: {
+          matched: [],
+          unmatched: [{ handle: guest.email, name: guest.name, role: guest.role }],
+        },
       },
     ],
   });

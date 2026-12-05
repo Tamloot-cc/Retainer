@@ -27,9 +27,10 @@ export async function scheduleDetails(
       join calendar_copies c on c.workspace_id=m.workspace_id and c.meeting_key=m.key
       cross join lateral jsonb_array_elements(c.details->'entry'->'participants') as p(person)
       where m.workspace_id=${workspace} and m.record_id=any(${ids}::uuid[])
-        and not m.private and not m.suppressed and c.state='live'
+        and not m.private and not m.suppressed and c.state in ('live','frozen')
         and c.calendar_id=any(${calendars}::uuid[]) and btrim(p.person->>'name')<>''
-      order by c.authority desc,coalesce(c.provider_updated_at,c.seen_at) desc,c.calendar_id,c.source_item_id`,
+      order by case when c.state='live' and c.authority then 0 when c.state='live' then 1 else 2 end,
+        coalesce(c.provider_updated_at,c.seen_at) desc,c.calendar_id,c.source_item_id`,
   ]);
   const targets = await references(tx, schema, [
     ...new Set(

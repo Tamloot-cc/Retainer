@@ -1527,6 +1527,13 @@
       "when": 1796500196272,
       "tag": "0217_companion_recording_capabilities",
       "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1796510230257,
+      "tag": "0218_companion-schedule-consent",
+      "breakpoints": true
     }
   ]
 }

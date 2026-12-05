@@ -62,11 +62,12 @@ export function recorderConsent(params: URLSearchParams, origin: string): boolea
 export async function recordRecorderLogin(
   sql: Sql,
   workspaceId: string,
+  recorderSchedule: boolean,
   record: (id: string) => Promise<Response>,
 ): Promise<Response> {
   const id = randomUUID();
-  await sql`insert into oauth_grant_references(id, workspace_id, kind)
-    values (${id}, ${workspaceId}, 'recorder')`;
+  await sql`insert into oauth_grant_references(id, workspace_id, kind, recorder_schedule)
+    values (${id}, ${workspaceId}, 'recorder', ${recorderSchedule})`;
   try {
     const response = await record(id);
     if (response.ok) return response;

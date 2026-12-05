@@ -99,6 +99,7 @@ export type Connection = {
   workspace: { id: string; slug: string; name: string } | null;
   person: { id: string; name: string; email: string };
   scopes: (Scope | 'recorder')[];
+  recorderSchedule?: boolean;
   connectedAt: string;
 };
 
@@ -272,6 +273,7 @@ export const account = {
     workspaceId?: string;
     installationId?: string;
     expectedGeneration?: number;
+    recorderSchedule?: true;
   }) =>
     call<{ url: string }>('/account/oauth/consent', {
       method: 'POST',
@@ -281,6 +283,7 @@ export const account = {
         ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
         ...(input.installationId ? { installationId: input.installationId } : {}),
         ...(input.expectedGeneration ? { expectedGeneration: input.expectedGeneration } : {}),
+        ...(input.recorderSchedule ? { recorderSchedule: true } : {}),
       },
     }),
   invitation: (tokenOrId: string) =>

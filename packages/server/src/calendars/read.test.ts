@@ -8,7 +8,10 @@ const caller: Caller = {
   scopes: ['read'],
   connectedBy: 'connector',
 };
-const recorder: Caller = { ...caller, recorder: { loginId: 'login', userId: 'member' } };
+const recorder: Caller = {
+  ...caller,
+  recorder: { loginId: 'login', userId: 'member', schedule: true },
+};
 
 describe('calendar selectors', () => {
   it.each([{}, { members: ['me'] }, { members: ['member'] }])(

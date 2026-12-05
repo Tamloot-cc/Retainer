@@ -112,11 +112,16 @@ it('admits only the signed connection, imports known attendees, and freezes copi
   const token = await tokens.issue(app.sql, sync, manifest.universalId, ['read', 'write']);
 
   const window = { from: '2030-04-01T00:00:00Z', to: '2030-05-01T00:00:00Z' };
-  const query = (details?: boolean) =>
-    app.request('/v1/calendar/query', {
-      key: keys.admin,
-      body: { ...window, members: [owner], details },
-    });
+  const query = () =>
+    app.request('/v1/calendar/query', { key: keys.admin, body: { ...window, members: [owner] } });
+  expect(
+    (
+      await app.request('/v1/calendar/query', {
+        key: keys.admin,
+        body: { ...window, members: [owner], details: true },
+      })
+    ).status,
+  ).toBe(403);
   const observe = (full = false) =>
     app.request(full ? '/v1/calendar/scans' : '/v1/calendar/observations', {
       key: token,
@@ -133,13 +138,11 @@ it('admits only the signed connection, imports known attendees, and freezes copi
       ...timing,
       title: 'Garnet consultation',
       summary: 'Unshared summary',
-      conferenceLink: 'https://meet.example.com/garnet',
-      location: 'Garnet room',
       allDay: false,
       status: 'confirmed',
       showAs: 'busy',
       participants: [
-        { email: 'owner@example.com', name: 'Calendar Owner', role: 'organizer' },
+        { email: 'owner@example.com', role: 'organizer' },
         { email: 'dana@example.com', role: 'guest', response: 'accepted' },
       ],
     },
@@ -149,14 +152,7 @@ it('admits only the signed connection, imports known attendees, and freezes copi
   const initial = await observe(true);
   expect(initial.status, JSON.stringify(initial.body)).toBe(200);
   expect((await send(initial.body)).body.entries).toEqual({});
-  const busyOnly = (await query(true)).body.calendars[0];
-  expect(busyOnly.entries).toEqual([]);
-  expect(busyOnly.busyBlocks).toEqual([
-    {
-      start: new Date(timing.startsAt).toISOString(),
-      end: new Date(timing.endsAt).toISOString(),
-    },
-  ]);
+  expect((await query()).body.calendars[0].busy).toHaveLength(1);
   const [unshared] =
     await db.owner`select meeting_key, details from calendar_copies where calendar_id=${calendar}`;
   expect(unshared).toEqual({ meeting_key: null, details: null });
@@ -176,18 +172,6 @@ it('admits only the signed connection, imports known attendees, and freezes copi
   expect(imported.body.calendar).toMatchObject({
     managed: true,
     participants: { matched: [{ response: 'accepted', recordId: dana.body.id }] },
-  });
-  expect((await query()).body.calendars[0].entries[0]).not.toHaveProperty('participants');
-  expect((await query(true)).body.calendars[0].entries[0]).toMatchObject({
-    id: entry,
-    conferenceLink: copy.entry.conferenceLink,
-    location: copy.entry.location,
-    participants: {
-      matched: [
-        { recordId: dana.body.id, name: 'Dana', handle: 'dana@example.com', response: 'accepted' },
-      ],
-      unmatched: [{ name: 'Calendar Owner', handle: 'owner@example.com', role: 'organizer' }],
-    },
   });
   expect(
     (

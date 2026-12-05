@@ -79,7 +79,7 @@ async function send(observation: Observation, copies: object[]) {
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return res.body;
 }
-async function query(calendars: string[], options: { busyOnly?: boolean; details?: boolean } = {}) {
+async function query(calendars: string[], options: { busyOnly?: boolean } = {}) {
   const res = await app.request('/v1/calendar/query', {
     key: admin,
     body: { calendars, ...span, ...options },
@@ -260,13 +260,12 @@ describe('workspace calendars', () => {
       reason: 'not_ready',
     });
     await close(room.id, scan);
-    const after = await query([room.id], { details: true });
+    const after = await query([room.id]);
     expect(after.availability[0]).toMatchObject({ coverage: 'complete' });
     expect(after.calendars[0].entries).toEqual([]);
     expect(after.calendars[0].busy).toEqual([
       { start: '2030-02-14T12:00:00.000Z', end: '2030-02-14T13:00:00.000Z' },
     ]);
-    expect(after.calendars[0].busyBlocks).toEqual(after.calendars[0].busy);
     const [leak] = await db.owner`select count(*)::int as count
       from field_assertions where workspace_id=${workspaceId} and value::text like '%Sensitive Project%'`;
     expect(leak?.count).toBe(0);

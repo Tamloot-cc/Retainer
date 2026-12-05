@@ -264,6 +264,7 @@ function PersonConsent({ account }: { account: Account }) {
         oauthQuery: window.location.search.slice(1),
         accept,
         ...(accept && picked ? { workspaceId: picked } : {}),
+        ...(accept && recorder && { recorderSchedule: true }),
       });
       window.location.assign(url);
     } catch (e) {

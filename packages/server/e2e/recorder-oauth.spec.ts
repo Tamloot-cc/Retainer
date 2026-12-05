@@ -71,4 +71,22 @@ test('the browser consents to one workspace for the native recorder', async ({
     person: { name: 'Dana Recorder' },
     canRecord: true,
   });
+  const schedule = await fetch(`${accounts.url}/v1/calendar/query`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${credentials.access_token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      members: ['me'],
+      from: '2030-04-03T00:00:00.000Z',
+      to: '2030-04-04T00:00:00.000Z',
+      details: true,
+    }),
+  });
+  expect(schedule.status).toBe(200);
+  await page.goto(`${accounts.url}/app/account`);
+  await expect(
+    page.getByRole('cell', { name: 'Read your schedule and access your recordings' }),
+  ).toBeVisible();
 });

@@ -30,6 +30,7 @@ import {
   installationOAuthSettings,
   oauthSettings,
   RECORDER_LOGIN_CLAIM,
+  RECORDER_SCHEDULE_CLAIM,
   recorderOAuthSettings,
   WORKSPACE_CLAIM,
 } from '../auth/oauth-token.js';
@@ -524,8 +525,9 @@ function betterAuthFor(options: AuthOptions) {
           if (!referenceId || !isUuid(referenceId) || referenceId === NO_WORKSPACE)
             throw new Error('refusing to issue an access token without an approved reference');
           if (resources?.includes(recorderResource)) {
-            const [row] = await sql<{ workspace_id: string }[]>`
-              select workspace_id from oauth_grant_references where id=${referenceId} and kind='recorder'`;
+            const [row] = await sql<{ workspace_id: string; recorder_schedule: boolean }[]>`
+              select workspace_id,recorder_schedule from oauth_grant_references
+              where id=${referenceId} and kind='recorder'`;
             if (
               !user ||
               !row ||
@@ -539,7 +541,11 @@ function betterAuthFor(options: AuthOptions) {
                 code: 'invalid_grant',
                 message: 'This recorder login has ended; sign in again.',
               });
-            return { [WORKSPACE_CLAIM]: row.workspace_id, [RECORDER_LOGIN_CLAIM]: referenceId };
+            return {
+              [WORKSPACE_CLAIM]: row.workspace_id,
+              [RECORDER_LOGIN_CLAIM]: referenceId,
+              ...(row.recorder_schedule && { [RECORDER_SCHEDULE_CLAIM]: true }),
+            };
           }
           const [reference] = await sql<
             {

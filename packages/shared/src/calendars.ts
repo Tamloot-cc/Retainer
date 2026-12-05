@@ -11,15 +11,18 @@ export const calendarWindowSchema = z.strictObject({
   from: isoDateTimeSchema,
   to: isoDateTimeSchema,
 });
-export const calendarQuerySchema = calendarWindowSchema
-  .extend({
-    members: z.array(z.string().min(1).max(200)).max(20).optional(),
-    calendars: z.array(z.uuid()).max(20).optional(),
-    busyOnly: z.boolean().optional(),
-    details: z.boolean().optional(),
-  })
-  .refine((input) => (input.members?.length ?? 0) + (input.calendars?.length ?? 0) <= 20);
-export type CalendarQuery = z.infer<typeof calendarQuerySchema>;
+const calendarSelectionSchema = calendarWindowSchema.extend({
+  members: z.array(z.string().min(1).max(200)).max(20).optional(),
+  calendars: z.array(z.uuid()).max(20).optional(),
+  busyOnly: z.boolean().optional(),
+});
+const withinSelectorLimit = (input: z.infer<typeof calendarSelectionSchema>) =>
+  (input.members?.length ?? 0) + (input.calendars?.length ?? 0) <= 20;
+export const calendarQuerySchema = calendarSelectionSchema.refine(withinSelectorLimit);
+export const calendarRestQuerySchema = calendarSelectionSchema
+  .extend({ details: z.boolean().optional() })
+  .refine(withinSelectorLimit);
+export type CalendarQuery = z.infer<typeof calendarRestQuerySchema>;
 
 export type CalendarInterval = { start: string; end: string };
 export type CalendarAvailability = {
