@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { serve } from '@hono/node-server';
 import { RetainerClient } from '@retainer/sdk';
-import { RECORDER_CLIENT_ID } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID, RECORDER_CLIENT_ID } from '@retainer/shared';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -320,7 +320,7 @@ it('restricts the native grant to its owner and audience, caps it by role, and r
   const ownerClient = client(first.access_token);
   const memberClient = client(member.access_token);
   expect(await ownerClient.recorderIdentity()).toMatchObject({
-    workspace: { id: workspace },
+    workspace: { id: workspace, slug: expect.any(String) },
     canRecord: true,
   });
   expect(await ownerClient.recordingConfig()).toMatchObject({
@@ -425,10 +425,13 @@ it('reads only the authenticated member schedule and exposes only their readable
   const endsAt = '2030-04-03T11:00:00.000Z';
   const actor = db.owner.json({ type: 'user', id: owner.userId });
   const installation = randomUUID();
-  const registration = randomUUID();
+  const registration = GOOGLE_CALENDAR_REGISTRATION_ID;
+  expect((await session.recorderIdentity()).googleCalendarInstallationId).toBeUndefined();
   await db.owner`insert into extension_installations
     (id,workspace_id,registration_id,version,release_digest,granted_actor,granted_scopes,created_by,state)
     values (${installation},${workspace},${registration},'1.0.0',${'a'.repeat(64)},'integration','["read"]',${actor},'active')`;
+
+  expect((await session.recorderIdentity()).googleCalendarInstallationId).toBe(installation);
 
   async function memberCalendar(userId: string) {
     const calendar = randomUUID();

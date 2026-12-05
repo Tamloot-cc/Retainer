@@ -996,7 +996,8 @@ const responses = {
   ),
   RecorderIdentity: response<RecorderIdentityView>()(
     z.object({
-      workspace: z.object({ id, name: text }),
+      workspace: z.object({ id, name: text, slug: text }),
+      googleCalendarInstallationId: id.optional(),
       person: z.object({ id, name: text }),
       canRecord: z.boolean(),
     }),
