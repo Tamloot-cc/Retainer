@@ -126,6 +126,8 @@ test('maps AI notes in Settings and renders pending, failed and ready notes abov
   await signIn(page, r.url, r.keys.user);
   await page.goto(new URL('settings', page.url()).href);
   await expect(page.getByRole('heading', { name: 'AI notes' })).toBeVisible();
+  const setup = page.getByText('Save AI notes settings to start writing notes for Conversations.');
+  await expect(setup).toBeVisible();
   await page.getByLabel('Where new people go').selectOption('none');
   const saved = page.waitForResponse(
     (response) =>
@@ -133,6 +135,7 @@ test('maps AI notes in Settings and renders pending, failed and ready notes abov
   );
   await page.getByRole('button', { name: 'Save AI notes' }).click();
   expect((await saved).ok()).toBe(true);
+  await expect(setup).toHaveCount(0);
   const settings = await r.request('/recordings/settings', undefined, r.keys.user);
   const fieldId = settings.notes.fields[settings.eventType.id];
   expect(fieldId).toBeTruthy();

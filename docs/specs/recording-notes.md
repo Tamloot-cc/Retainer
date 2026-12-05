@@ -509,6 +509,8 @@ is on and the server can run notes (§14):
 - **Instructions for notes** (§8.4).
 
 Saving applies the schema change, if there is one, and stores the choice.
+The settings page prompts the admin to save before an event type with no
+mapping can receive notes.
 "A routine for recorded meetings" is removed from this page.
 
 ### 8.2 What is mapped

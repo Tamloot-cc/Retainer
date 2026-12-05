@@ -962,6 +962,10 @@ export class Recordings {
     if (notes.person_type_id && !person)
       problems.push('Choose a person type with a name and a unique email to create new people.');
     const object = row.event_type_id ? schema.objectsById.get(row.event_type_id) : undefined;
+    if (notes.notes_enabled && object && !notes.notes_fields[object.id])
+      problems.push(
+        `Save AI notes settings to start writing notes for ${object.state.labelPlural}.`,
+      );
     return {
       enabled: row.enabled,
       ...(this.options.notes
