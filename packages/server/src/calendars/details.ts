@@ -6,6 +6,9 @@ import { ownCalendarRecordings } from '../recordings/service.js';
 import { references } from '../records/references.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 
+const named = <T extends object>(person: T, name: string | undefined) =>
+  name ? { ...person, name } : person;
+
 /** Enrich only the entries the calendar query has already found readable. */
 export async function scheduleDetails(
   tx: Tx,
@@ -58,14 +61,12 @@ export async function scheduleDetails(
       conferenceLink: entry.conference_link ?? null,
       location: entry.location ?? null,
       participants: {
-        matched: (participants?.matched ?? []).map((person) => {
-          const name = targets[person.recordId]?.label || byEmail?.get(person.handle ?? '');
-          return name ? { ...person, name } : person;
-        }),
-        unmatched: (participants?.unmatched ?? []).map((person) => {
-          const name = byEmail?.get(person.handle ?? '');
-          return name ? { ...person, name } : person;
-        }),
+        matched: (participants?.matched ?? []).map((person) =>
+          named(person, targets[person.recordId]?.label || byEmail?.get(person.handle ?? '')),
+        ),
+        unmatched: (participants?.unmatched ?? []).map((person) =>
+          named(person, byEmail?.get(person.handle ?? '')),
+        ),
       },
       ...(recording && { recordingId: recording.id }),
       ...(recording?.event_id && { eventId: recording.event_id }),
