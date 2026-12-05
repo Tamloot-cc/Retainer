@@ -25,8 +25,6 @@ If accepted, these documents change:
   first background job that reads and writes a person's `me` (here §10).
 - `docs/specs/extensions-model-calls.md` §3: a third kind of model token
   (here §6.1).
-- `docs/specs/conversations-and-activity.md` §5.2: what the Home feed
-  shows for a recorded meeting (here §11.3).
 - `docs/specs/companion-app.md` §9.6, `FRONTEND.md` and
   `docs/rest-api.md`.
 
@@ -81,7 +79,12 @@ Decided with the product owner on 2026-12-05:
   which can suggest a schema change. The admin can decline to create a
   type for people.
 - **No review step.** What the run writes goes straight in, and people
-  review it in the Home feed.
+  look it over afterwards. The Home feed is not changed for it in this
+  version (§11.3).
+- **`claude-sonnet-5-5`**, the model the workspace agent uses.
+- **A notes call's trace is for operators only**, because it holds text
+  from the owner's `me` (§9.4).
+- **A title the run writes is written as the member** (§5.2).
 - **A fixed model and fixed amounts of history**, as constants in code,
   through the model proxy. Caps are generous for now.
 - **A company for a new person** only where the person type has a company
@@ -117,7 +120,7 @@ Retainer. What keeps it apart from the core:
 
 Not in this version: tasks, writing the notes again on request, a signal
 that the notes are ready, merging two recordings of one meeting, a review
-step, and privacy controls over `me` in notes.
+step, a change to the Home feed, and privacy controls over `me` in notes.
 
 ## 3. What Tamloot taught
 
@@ -228,7 +231,8 @@ and an agent's later value for a field a person set is held for review
 (`records/write.ts`, `outranked`). The default title is not something the
 member typed. So the new title is written with the recording's stored
 actor, the way the event itself was logged. It is the one write in this
-spec not made by the "Meeting notes" actor.
+spec not made by the "Meeting notes" actor, so the title is not marked as
+written by AI.
 
 ### 5.3 Facts
 
@@ -298,7 +302,8 @@ See §7.
 
 - **Model**: `claude-sonnet-5-5`, the model the workspace agent uses. It
   is read from `RETAINER_NOTES_MODEL`, as routines read
-  `RETAINER_ROUTINE_MODEL`.
+  `RETAINER_ROUTINE_MODEL`. Routines default to `claude-opus-5-5`; the
+  evaluation (§13.3) runs both, and changing it is one setting.
 - **One call** to `/v1/messages` for each attempt, streamed, with a
   structured answer (`output_config.format`, a JSON schema). No tools.
 - **`max_tokens`** 16,000. **Effort** `medium` to start; the evaluation
@@ -561,8 +566,11 @@ is followed by another that starts at step 3 without calling the model:
 **The call does not run inside the recordings pass.** On the hosted
 service the pass that moves recordings along has 240 seconds for every
 due row of every workspace (`tick` in `worker/recordings.ts`), and one
-call can take minutes. The pass only starts the run, as its own
-invocation with its own 10-minute limit; the row's lease covers it. A
+call can take minutes. Inside the pass, one long meeting would hold up
+every other recording. So the pass only starts the run, as its own
+invocation with its own 10-minute limit; the row's lease covers it. The
+hosted worker already starts extension and routine jobs this way
+(`worker/lambda-driver.ts`), and the run uses the same means. A
 self-hosted server runs it in its worker process, off the 5-second loop.
 
 ### 9.4 What a run leaves behind
@@ -573,7 +581,8 @@ which keys were shown, and what was written (the IDs of the facts and
 people). It holds no text from `me`.
 
 The call itself is traced by the proxy, like every model call. That trace
-holds what was sent, text from `me` included (§15).
+holds what was sent, text from `me` included. So a notes call's trace is
+kept for operators only and is not shown in the workspace.
 
 ## 10. Acting for the owner
 
@@ -641,12 +650,10 @@ and it cannot replace a person's fact.
   event, which `GET /v1/events/:id/claims` already returns, and the
   people created from it, which the run recorded (§9.4). A fact can be
   retracted there and a person opened.
-- **Home.** The feed has three kinds of item today: an event, a record
-  created and a record updated (`retrieval/feed.ts`). So the recorded
-  meeting and each new person already appear. Facts do not, and a change
-  to an event's own field does not. Proposed: the meeting's item gains
-  one line, "Notes written · 3 facts · 1 new person", that opens the
-  event page. Facts do not become feed items of their own.
+- **Home** is not changed in this version. The feed shows the recorded
+  meeting and each new person, as it shows any event and any new record
+  (`retrieval/feed.ts`). It has no items for facts, so facts are looked
+  over on the event page. What Home should show is left for later.
 - **Settings → Recording**: §8.1.
 
 ## 12. Deletion
@@ -688,7 +695,6 @@ and it cannot replace a person's fact.
 10. With notes off, or no model key, recordings are logged as today.
 11. Turning Recording on offers no routine, and the run creates no task.
 12. Deleting the event removes the notes and hides the facts it gave.
-13. The meeting's item on Home says what the run added.
 
 ### 13.2 Tests
 
@@ -753,7 +759,7 @@ The evaluation runs between 2 and 3, on a staging workspace.
 - **Self-hosted.** The run needs the model proxy's key. Without one, the
   notes section is not shown and nothing changes.
 - **Hosted.** The key is there for routines and the workspace agent. Two
-  things are new in `retainer-cloud`: starting a run as its own
+  things are new in `retainer-cloud`: permission to start a run as its own
   invocation (§9.3), and the two caps.
 - **Caps.** For each workspace: 500 runs a day and 5,000 a month, read
   from `RETAINER_NOTES_RUNS_PER_DAY` and `RETAINER_NOTES_RUNS_PER_MONTH`.
@@ -762,23 +768,17 @@ The evaluation runs between 2 and 3, on a staging workspace.
 
 ## 15. Open questions
 
-1. **The model.** `claude-sonnet-5-5` matches the workspace agent.
-   Routines default to `claude-opus-5-5`, so the notes routine this
-   replaces would have run on the stronger model, at twice the price for
-   each token. The evaluation should run both.
-2. **Who can see a notes call's trace.** The proxy's trace holds what was
-   sent, and that includes text from the owner's `me`. Proposed: a notes
-   call's trace is kept for operators only and is not shown in the
-   workspace.
-3. **How the hosted service starts a run** outside the recordings pass
-   (§9.3). To settle with `retainer-cloud`.
-4. **The Home line** (§11.3). The owner asked for review in the Home
-   feed, and the feed has no facts today. One line on the meeting's item
-   is the smallest change; facts as feed items of their own is the
-   larger one.
-5. **The title's actor** (§5.2). Writing it as the member avoids a
-   review item for a title nobody typed, and it means the title is not
-   marked as written by AI. The other way is to leave the title alone.
+None that need the product owner. Two things are settled by the work
+itself:
+
+1. **The numbers.** The amounts in §4.2, the effort and the choice
+   between the two models come out of the evaluation (§13.3).
+2. **The hosted wiring** for starting a run (§9.3) is checked against
+   `retainer-cloud` when it is built.
+
+Left for later, each named where it comes up: tasks, writing the notes
+again on request, a signal that the notes are ready, two recordings of
+one meeting, a review step, what Home shows, and privacy controls.
 
 ## Sources
 
