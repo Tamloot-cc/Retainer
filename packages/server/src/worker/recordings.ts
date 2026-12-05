@@ -209,8 +209,7 @@ export class RecordingMaintenance {
   private async step(workspace: string, row: RecordingRow, pass: RecordingPass, deadline: number) {
     if (row.intake === 'recall' && (row.status === 'open' || row.status === 'sealed')) {
       if (!this.recallIntake) return this.release(workspace, row, 600);
-      await this.recallIntake.step(row, pass, this.shutdown.signal, deadline);
-      return;
+      return this.recallIntake.step(row, pass, this.shutdown.signal, deadline);
     }
     if (row.status === 'open') return this.silent(workspace, row, pass);
     if (row.status === 'sealed') return this.join(workspace, row, pass);

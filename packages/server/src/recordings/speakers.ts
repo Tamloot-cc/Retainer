@@ -1,4 +1,5 @@
 import type { RecordingSpeaker } from '@retainer/shared';
+import { RECORDER_ACTOR_PREFIX } from '../db/recorder.js';
 import type { Tx } from '../db/tx.js';
 import type { RecordingRow } from './types.js';
 
@@ -87,8 +88,10 @@ export function recallHostSpeaker(row: RecordingRow, turns: NonNullable<Recordin
   }
   const [best, second] = [...scores.entries()].sort((a, b) => b[1] - a[1]);
   if (!best || best[1] <= (second?.[1] ?? 0) || row.speakers[best[0]]) return row.speakers;
-  const name = row.actor.name
-    .replace(/^Retainer Companion for /, '')
+  const actor = row.actor.name;
+  const name = (
+    actor.startsWith(RECORDER_ACTOR_PREFIX) ? actor.slice(RECORDER_ACTOR_PREFIX.length) : actor
+  )
     .trim()
     .slice(0, 200);
   return name ? { ...row.speakers, [best[0]]: { name } } : row.speakers;

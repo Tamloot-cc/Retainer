@@ -33,7 +33,7 @@ import { normalizeParticipants } from '../memory/event-links.js';
 import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
-import { canAddWithoutText, hasAudio, move, NOW, retryTarget } from './moves.js';
+import { canAddWithoutText, hasAudio, move, NOW, retryTarget, wakeRecall } from './moves.js';
 import { type RecallClient, recallRefSchema } from './recall.js';
 import { presentRecording } from './rows.js';
 import { eventSpeakers, type SpeakerEntry } from './speakers.js';
@@ -162,13 +162,17 @@ export class Recordings {
   private async view(tx: Tx, row: RecordingRow, caller: Caller): Promise<RecordingView> {
     const owner = ownerOf(caller);
     const admin = isAdmin(caller);
-    return presentRecording(row, row.status === 'open' ? await this.parts(tx, row.id) : [], {
-      owner,
-      admin,
-      manage:
-        (owner === row.owner || admin) &&
-        (caller.scopes.includes('write') || caller.scopes.includes('admin')),
-    });
+    return presentRecording(
+      row,
+      row.status === 'open' && row.intake === 'parts' ? await this.parts(tx, row.id) : [],
+      {
+        owner,
+        admin,
+        manage:
+          (owner === row.owner || admin) &&
+          (caller.scopes.includes('write') || caller.scopes.includes('admin')),
+      },
+    );
   }
 
   /** The row, locked, if the caller is its owner (or, with `admin`, a workspace admin). */
@@ -380,7 +384,7 @@ export class Recordings {
           if (!upload) throw new Error('Recall upload is unavailable');
           if (upload.status.code !== 'pending') {
             if (upload.status.code === 'complete' || upload.status.code === 'failed')
-              await tx`update recordings set due_at=clock_timestamp(),recall_wake=recall_wake+1 where id=${row.id}`;
+              await wakeRecall(tx, row.id);
             return { ...result, recording };
           }
           if (!upload.upload_token) throw new Error('Recall upload token is unavailable');
@@ -457,7 +461,7 @@ export class Recordings {
     if (row.intake !== 'parts')
       throw new AppError(409, 'wrong_intake', 'Recall recordings have no parts');
     const { id } = row;
-    if (row.status !== 'open' || row.intake !== 'parts') throw notOpen(row.status);
+    if (row.status !== 'open') throw notOpen(row.status);
     const [existing] = await tx<PartRow[]>`select index,bytes,sha256,object_key from recording_parts
           where recording_id=${id} and index=${part.index}`;
     if (existing) {
@@ -483,7 +487,7 @@ export class Recordings {
         'the recording has reached its limit; seal what was sent',
         { maxBytes: this.options.maxBytes },
       );
-    await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${row.workspace_id}))`;
+    await lockRecordingBudget(tx, row.workspace_id);
     if ((await recordingUsage(tx)) + part.bytes > this.options.quotaBytes)
       throw this.quotaExceeded();
     const key = randomBytes(32).toString('hex');
@@ -622,8 +626,7 @@ export class Recordings {
       async (tx) => {
         const row = await this.managed(tx, caller, id, 'admin');
         if (row.intake === 'recall') {
-          if (row.status === 'open')
-            await tx`update recordings set due_at=clock_timestamp(),recall_wake=recall_wake+1 where id=${id}`;
+          if (row.status === 'open') await wakeRecall(tx, id);
           return this.view(tx, row, caller);
         }
         if (row.source === 'upload')

@@ -112,6 +112,11 @@ export async function move(
   return row ?? null;
 }
 
+/** Ask the Recall intake worker to look at this capture now. */
+export async function wakeRecall(tx: Tx, id: string): Promise<void> {
+  await tx`update recordings set due_at=clock_timestamp(),recall_wake=recall_wake+1 where id=${id}`;
+}
+
 /** The row, locked, whatever its lease: to tell a retired step from a lost lease. */
 export async function lockRow(tx: Tx, id: string): Promise<RecordingRow | null> {
   const [row] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;

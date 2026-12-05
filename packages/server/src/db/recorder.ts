@@ -5,6 +5,8 @@ import { lockMemberShared, type Tx } from './tx.js';
 
 export const RECORDER_REDIRECT = 'http://127.0.0.1/callback';
 export const RECORDER_SCOPE = 'recorder';
+/** The actor name a recorder login writes as, before the person's name. */
+export const RECORDER_ACTOR_PREFIX = 'Retainer Companion for ';
 
 export type RecorderIdentity = { loginId: string; userId: string };
 

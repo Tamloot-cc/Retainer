@@ -288,21 +288,22 @@ export class RecallIntake {
   private async metadata(remote: RecallRecording, signal: AbortSignal) {
     const artifacts = remote.media_shortcuts;
     const details = artifacts?.participant_events?.data;
-    const read = async (url: string | null | undefined) =>
-      url ? recallJson(await this.recall.media(url, signal)).catch(() => null) : null;
-    const [people, turns, meeting] = await Promise.allSettled([
+    const read = async (url: string | null | undefined) => {
+      if (!url) return null;
+      try {
+        return await recallJson(await this.recall.media(url, signal));
+      } catch {
+        return null;
+      }
+    };
+    const [people, turns, meeting] = await Promise.all([
       read(details?.participants_download_url),
       read(details?.speaker_timeline_download_url),
       read(artifacts?.meeting_metadata?.data?.download_url),
     ]);
-    const parsedPeople =
-      z.array(participant).safeParse(people.status === 'fulfilled' ? people.value : null).data ??
-      [];
-    const parsedTurns =
-      timeline.safeParse(turns.status === 'fulfilled' ? turns.value : null).data ?? [];
-    const parsedMeeting = titleSchema.safeParse(
-      meeting.status === 'fulfilled' ? meeting.value : null,
-    ).data;
+    const parsedPeople = z.array(participant).safeParse(people).data ?? [];
+    const parsedTurns = timeline.safeParse(turns).data ?? [];
+    const parsedMeeting = titleSchema.safeParse(meeting).data;
     const title =
       [
         remote.title,

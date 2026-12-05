@@ -58,6 +58,14 @@ const loginUrl = (role: string) =>
       .optional(),
   );
 
+const recallWebhookSecret = z.preprocess(
+  emptyToUndefined,
+  z
+    .string()
+    .regex(/^whsec_[A-Za-z0-9+/]+={0,2}$/)
+    .optional(),
+);
+
 const configSchema = z
   .object({
     RETAINER_PUBLIC_ORIGIN: z.preprocess(emptyToUndefined, publicOriginSchema.optional()),
@@ -358,20 +366,8 @@ const configSchema = z
     ),
     RETAINER_RECALL_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
     RETAINER_RECALL_REGION: z.preprocess(emptyToUndefined, z.enum(RECALL_REGIONS).optional()),
-    RETAINER_RECALL_WEBHOOK_SECRET: z.preprocess(
-      emptyToUndefined,
-      z
-        .string()
-        .regex(/^whsec_[A-Za-z0-9+/]+={0,2}$/)
-        .optional(),
-    ),
-    RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET: z.preprocess(
-      emptyToUndefined,
-      z
-        .string()
-        .regex(/^whsec_[A-Za-z0-9+/]+={0,2}$/)
-        .optional(),
-    ),
+    RETAINER_RECALL_WEBHOOK_SECRET: recallWebhookSecret,
+    RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET: recallWebhookSecret,
     /** An explicit loopback-only fake provider for local integration tests. */
     RETAINER_RECALL_TEST_ORIGIN: z.preprocess(
       emptyToUndefined,

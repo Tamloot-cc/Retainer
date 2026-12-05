@@ -10,7 +10,7 @@ import type { Caller } from '../caller.js';
 import { CLI_CLIENT_ID, CLI_LOGIN_CLAIM, type CliIdentity } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
-import { RECORDER_SCOPE, recorderAccess } from '../db/recorder.js';
+import { RECORDER_ACTOR_PREFIX, RECORDER_SCOPE, recorderAccess } from '../db/recorder.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitInstallation } from '../extension-runtime/admission.js';
@@ -241,7 +241,7 @@ export async function lookupOAuthToken(
       actor: {
         type: 'agent',
         id: oauthActorId(RECORDER_CLIENT_ID, userId),
-        name: `Retainer Companion for ${access.user_name}`,
+        name: `${RECORDER_ACTOR_PREFIX}${access.user_name}`,
       },
       scopes: access.scopes,
       connectedBy: userId,
