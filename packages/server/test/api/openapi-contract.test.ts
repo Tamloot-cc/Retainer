@@ -48,7 +48,10 @@ test('the documented methods, paths and scopes match the mounted workspace API',
   const app = startTestApp(db);
   const { keys } = await app.setupWorkspace(
     { name: 'OpenAPI contract' },
-    { restricted: { actor: { id: 'docs-contract', type: 'agent' }, scopes: [] } },
+    {
+      restricted: { actor: { id: 'docs-contract', type: 'agent' }, scopes: [] },
+      reader: { actor: { id: 'docs-reader', type: 'agent' }, scopes: ['read'] },
+    },
   );
   const mounted = new Set(
     app.app.routes.map(({ method, path }) => `${method} ${path.replace(/:\w+/g, '{}')}`),
@@ -57,6 +60,15 @@ test('the documented methods, paths and scopes match the mounted workspace API',
     for (const [method, operation] of Object.entries(methods)) {
       const route = `${method.toUpperCase()} ${path.replace(/\{\w+\}/g, '{}')}`;
       expect(mounted.has(route), route).toBe(true);
+      if (path.startsWith('/v1/recorder/')) {
+        expect(operation.security, route).toEqual([{ recorderBearer: [] }]);
+        const denied = await app.request(path, { key: keys.reader, method: method.toUpperCase() });
+        expect(denied, route).toMatchObject({
+          status: 403,
+          body: { error: { message: 'a recorder login is required' } },
+        });
+        continue;
+      }
       const scope = operation['x-retainer-scope'];
       if (!scope) continue;
       const url = path.replace(/\{\w+\}/g, 'd2c0648c-2994-4f16-bdf1-a0136be6037d');

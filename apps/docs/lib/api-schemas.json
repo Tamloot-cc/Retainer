@@ -2740,6 +2740,15 @@
           "format": "date-time",
           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
         },
+        "appVersion": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][A-Za-z0-9.+-]+)?$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["darwin", "win32"]
+        },
         "meeting": {
           "type": "object",
           "properties": {
@@ -2953,6 +2962,74 @@
         }
       },
       "required": ["values"],
+      "additionalProperties": false
+    },
+    "update-recording": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "participants": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "handle": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 320
+              },
+              "recordId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "about": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "calendarEntry": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      },
       "additionalProperties": false
     },
     "update-recording-settings": {
@@ -10118,6 +10195,43 @@
       },
       "required": ["url", "headers", "expiresAt"]
     },
+    "RecorderIdentity": {
+      "type": "object",
+      "properties": {
+        "workspace": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["id", "name"]
+        },
+        "person": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": ["id", "name"]
+        },
+        "canRecord": {
+          "type": "boolean"
+        }
+      },
+      "required": ["workspace", "person", "canRecord"]
+    },
     "Recording": {
       "type": "object",
       "properties": {
@@ -10178,6 +10292,10 @@
         },
         "title": {
           "type": ["string", "null"]
+        },
+        "notes": {
+          "type": "string",
+          "description": "The recorder's personal notes, returned to the owner."
         },
         "mediaType": {
           "type": "string"
@@ -10385,6 +10503,7 @@
         "startedAt",
         "durationMs",
         "title",
+        "notes",
         "mediaType",
         "owner",
         "mine",
@@ -10435,6 +10554,10 @@
         },
         "created": {
           "type": "boolean"
+        },
+        "uploadToken": {
+          "description": "Recall SDK token while the upload is pending.",
+          "type": "string"
         },
         "alsoRecording": {
           "type": "array",
@@ -10662,6 +10785,17 @@
             "enum": ["parts", "recall"]
           }
         },
+        "recallRegion": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": ["us-east-1", "us-west-2", "eu-central-1", "ap-northeast-1"]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "liveText": {
           "type": "boolean"
         },
@@ -10677,6 +10811,7 @@
         "liveMediaTypes",
         "uploadMediaTypes",
         "intakes",
+        "recallRegion",
         "liveText",
         "minimumClientVersion"
       ]

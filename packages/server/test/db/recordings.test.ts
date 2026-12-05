@@ -38,6 +38,7 @@ describe('status moves (§4.1)', () => {
   it('allows exactly the moves the spec lists', () => {
     const allowed = new Set([
       'open>sealed',
+      'open>failed',
       'open>discarded',
       'sealed>joined',
       'sealed>failed',

@@ -827,15 +827,18 @@ cloud. So the desktop apps send no parts. Recall hands the finished audio to
 Retainer, and from the stored audio object on, a desktop recording is like
 any other.
 
-Nothing in this section is built in the first release. The first release
-only leaves room for it: the `intake` and `provider_ref` columns (§4) and
-the intakes listed by `GET /recordings/config` (§9).
+The Companion uses this intake. Its first-party OAuth client selects a
+workspace at consent. The existing parts intake continues to serve the web
+recorder.
 
 ### 14.1 The flow
 
 1. The app calls `POST /v1/recordings` with `intake: "recall"`. Retainer
    asks Recall for an upload and returns its token. Recall's key never
    leaves the server. The recording is `open`.
+   Retainer serializes the bounded allocation call on that recording's row
+   so a concurrent retry reuses the saved upload. The workspace's recording
+   budget lock is released before this call.
 2. The SDK records and uploads. The app shows what the SDK tells it.
 3. Recall tells Retainer that the upload is complete (§14.2). The recording
    is `sealed`.
@@ -1222,8 +1225,11 @@ What the first pull request changed or added, against the text above.
     however old.
   - The files Compose test transcribes through a fake provider on the host:
     the audio address, the signed delivery, the result and the delete.
-- **Not added:** the Recall settings (`RETAINER_RECALL_API_KEY`,
-  `RETAINER_RECALL_WEBHOOK_SECRET`), which come with §14.
+- **Companion intake (§14):** configuration reports `recallRegion`, and
+  the first-party `/recorder` OAuth resource caps recording permissions by
+  current workspace membership. Recall failures can also move an open
+  recording directly to `failed`. The signed delivery wakes the provider
+  check, and cleanup is retained independently from the recording row.
 - **Still to check live:** whether a delivery's `request_id` fetches a
   transcript (§17 item 2), on the hosted service with Retainer's own
   webhook.

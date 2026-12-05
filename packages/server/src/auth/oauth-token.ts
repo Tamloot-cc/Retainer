@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto';
-import { cappedScopes, pinnedMcpAddress, type WorkspaceRole } from '@retainer/shared';
+import {
+  cappedScopes,
+  pinnedMcpAddress,
+  RECORDER_CLIENT_ID,
+  type WorkspaceRole,
+} from '@retainer/shared';
 import { decodeJwt, decodeProtectedHeader, importJWK, type JWK, jwtVerify } from 'jose';
 import type { Caller } from '../caller.js';
 import { CLI_CLIENT_ID, CLI_LOGIN_CLAIM, type CliIdentity } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
+import { RECORDER_ACTOR_PREFIX, RECORDER_SCOPE, recorderAccess } from '../db/recorder.js';
 import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitInstallation } from '../extension-runtime/admission.js';
@@ -30,7 +36,7 @@ export type OAuthSettings = {
   issuer: string;
   resource: string;
   resourceMetadata: string;
-  mode?: 'installation' | 'cli';
+  mode?: 'installation' | 'cli' | 'recorder';
 };
 
 /** The issuer, the protected resource and its metadata URL, from the public origin. */
@@ -80,6 +86,17 @@ export function cliOAuthSettings(publicOrigin: string): OAuthSettings {
     resource: `${origin}/cli`,
     resourceMetadata: `${origin}/.well-known/oauth-protected-resource/cli`,
     mode: 'cli',
+  };
+}
+
+export const RECORDER_LOGIN_CLAIM = 'recorder_login';
+export function recorderOAuthSettings(publicOrigin: string): OAuthSettings {
+  const origin = new URL(publicOrigin).origin;
+  return {
+    issuer: `${origin}${AUTH_BASE_PATH}`,
+    resource: `${origin}/recorder`,
+    resourceMetadata: `${origin}/.well-known/oauth-protected-resource/recorder`,
+    mode: 'recorder',
   };
 }
 
@@ -199,11 +216,48 @@ export async function lookupOAuthToken(
       person: { id: cli.userId, name: access.user_name, check: { kind: 'cli', ...cli } },
     };
   }
+  if (settings.mode === 'recorder') {
+    const userId = claims.sub;
+    const workspace = claims[WORKSPACE_CLAIM];
+    const loginId = claims[RECORDER_LOGIN_CLAIM];
+    if (
+      claims.aud !== settings.resource ||
+      claims.azp !== RECORDER_CLIENT_ID ||
+      typeof userId !== 'string' ||
+      !isUuid(userId) ||
+      typeof workspace !== 'string' ||
+      !isUuid(workspace) ||
+      typeof loginId !== 'string' ||
+      !isUuid(loginId) ||
+      typeof claims.scope !== 'string' ||
+      !claims.scope.split(' ').includes(RECORDER_SCOPE)
+    )
+      throw refused('this recorder login is invalid; sign in again');
+    const recorder = { loginId, userId };
+    const access = await recorderAccess(sql, recorder, workspace);
+    if (!access) throw refused('this recorder login has ended; sign in again');
+    return {
+      workspaceId: workspace,
+      actor: {
+        type: 'agent',
+        id: oauthActorId(RECORDER_CLIENT_ID, userId),
+        name: `${RECORDER_ACTOR_PREFIX}${access.user_name}`,
+      },
+      scopes: access.scopes,
+      connectedBy: userId,
+      recorder,
+    };
+  }
   if (settings.mode === 'installation') return installationCaller(sql, claims, settings);
   const subject = claims.sub;
   const client = claims.azp;
   const workspace = claims[WORKSPACE_CLAIM];
-  if (typeof subject !== 'string' || typeof client !== 'string' || typeof workspace !== 'string') {
+  if (
+    typeof subject !== 'string' ||
+    typeof client !== 'string' ||
+    client === RECORDER_CLIENT_ID ||
+    typeof workspace !== 'string'
+  ) {
     throw refused('the access token is not valid; connect again');
   }
 

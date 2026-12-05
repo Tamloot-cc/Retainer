@@ -1,5 +1,7 @@
 import type { RecordingSpeaker } from '@retainer/shared';
+import { RECORDER_ACTOR_PREFIX } from '../db/recorder.js';
 import type { Tx } from '../db/tx.js';
+import type { RecordingRow } from './types.js';
 
 /** `speaker_0` → `Speaker 1`, as the stored text writes it (§7, §8.2). */
 export function speakerLabel(label: string): string {
@@ -59,4 +61,38 @@ export async function eventSpeakers(
       recordId,
     };
   });
+}
+
+/** Map the host's measured speech to the one diarized label with the most overlap. */
+export function recallHostSpeaker(row: RecordingRow, turns: NonNullable<RecordingRow['turns']>) {
+  const slices = (row.provider_speaker_timeline ?? []).filter((slice) => slice.host);
+  if (!slices.length || !row.actor.name) return row.speakers;
+  const scores = new Map<string, number>();
+  const merged: { startMs: number; endMs: number }[] = [];
+  for (const slice of slices.sort((a, b) => a.startMs - b.startMs)) {
+    const previous = merged.at(-1);
+    if (previous && previous.endMs >= slice.startMs)
+      previous.endMs = Math.max(previous.endMs, slice.endMs);
+    else merged.push({ ...slice });
+  }
+  let index = 0;
+  for (const [position, turn] of turns.entries()) {
+    const end = turns[position + 1]?.startMs ?? row.duration_ms ?? turn.startMs + 30_000;
+    while ((merged[index]?.endMs ?? Infinity) <= turn.startMs) index++;
+    for (let segment = index; segment < merged.length; segment++) {
+      const slice = merged[segment];
+      if (!slice || slice.startMs >= end) break;
+      const overlap = Math.min(end, slice.endMs) - Math.max(turn.startMs, slice.startMs);
+      scores.set(turn.speaker, (scores.get(turn.speaker) ?? 0) + Math.max(0, overlap));
+    }
+  }
+  const [best, second] = [...scores.entries()].sort((a, b) => b[1] - a[1]);
+  if (!best || best[1] <= (second?.[1] ?? 0) || row.speakers[best[0]]) return row.speakers;
+  const actor = row.actor.name;
+  const name = (
+    actor.startsWith(RECORDER_ACTOR_PREFIX) ? actor.slice(RECORDER_ACTOR_PREFIX.length) : actor
+  )
+    .trim()
+    .slice(0, 200);
+  return name ? { ...row.speakers, [best[0]]: { name } } : row.speakers;
 }

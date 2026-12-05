@@ -18,19 +18,23 @@ import {
   sealRecordingSchema,
   startRecordingSchema,
   UPLOAD_MEDIA_TYPES,
+  type UpdateRecordingInput,
   writeRules,
 } from '@retainer/shared';
 import { type Caller, canApproveDestructive } from '../caller.js';
 import type { Sql } from '../db/client.js';
-import type { Tx } from '../db/tx.js';
+import { recheckRecorder } from '../db/recorder.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { requestHash } from '../idempotency.js';
+import { log } from '../log.js';
 import { normalizeParticipants } from '../memory/event-links.js';
 import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
-import { canAddWithoutText, hasAudio, move, NOW, retryTarget } from './moves.js';
+import { canAddWithoutText, hasAudio, move, NOW, retryTarget, wakeRecall } from './moves.js';
+import { type RecallClient, recallRefSchema } from './recall.js';
 import { presentRecording } from './rows.js';
 import { eventSpeakers, type SpeakerEntry } from './speakers.js';
 import type { PartRow, RecordingRow } from './types.js';
@@ -53,6 +57,17 @@ const TURNS_PAGE = 500;
 /** Advisory-lock class for a workspace's recording storage budget. */
 const BUDGET_LOCK = 21066;
 
+export async function lockRecordingBudget(tx: Tx, workspaceId: string) {
+  await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${workspaceId}))`;
+}
+
+export async function recordingUsage(tx: Tx): Promise<number> {
+  const [row] = await tx<{ bytes: string }[]>`
+      select (coalesce((select sum(bytes) from recording_parts),0)
+        + coalesce((select sum(audio_bytes) from recordings where audio_key is not null),0))::text as bytes`;
+  return Number(row?.bytes ?? 0);
+}
+
 export type RecordingOptions = {
   /** One recording's limit (`RETAINER_RECORDING_MAX_BYTES`). */
   maxBytes: number;
@@ -62,6 +77,8 @@ export type RecordingOptions = {
   transcription: boolean;
   /** Who the audio goes to, in plain words, for the notice (§6.3). */
   provider?: string;
+  recall?: RecallClient | undefined;
+  recallWebhookSecrets?: readonly string[] | undefined;
 };
 
 export const unavailable = () =>
@@ -144,10 +161,18 @@ export class Recordings {
 
   private async view(tx: Tx, row: RecordingRow, caller: Caller): Promise<RecordingView> {
     const owner = ownerOf(caller);
-    return presentRecording(row, row.status === 'open' ? await this.parts(tx, row.id) : [], {
-      owner,
-      manage: owner === row.owner || isAdmin(caller),
-    });
+    const admin = isAdmin(caller);
+    return presentRecording(
+      row,
+      row.status === 'open' && row.intake === 'parts' ? await this.parts(tx, row.id) : [],
+      {
+        owner,
+        admin,
+        manage:
+          (owner === row.owner || admin) &&
+          (caller.scopes.includes('write') || caller.scopes.includes('admin')),
+      },
+    );
   }
 
   /** The row, locked, if the caller is its owner (or, with `admin`, a workspace admin). */
@@ -160,6 +185,7 @@ export class Recordings {
     const [row] = await tx<RecordingRow[]>`select * from recordings where id=${id} for update`;
     const owner = ownerOf(caller);
     if (!row || !owner) throw notFound('recording', { id });
+    await recheckRecorder(tx, caller, true);
     if (row.owner === owner) return row;
     if (who === 'admin' && isAdmin(caller)) return row;
     throw notFound('recording', { id });
@@ -173,7 +199,9 @@ export class Recordings {
     id: string,
   ): Promise<RecordingRow> {
     const [row] = await tx<RecordingRow[]>`select * from recordings where id=${id}`;
-    if (!row) throw notFound('recording', { id });
+    await recheckRecorder(tx, caller);
+    if (!row || (caller.recorder && row.owner !== ownerOf(caller)))
+      throw notFound('recording', { id });
     // Once the event exists it decides, for everyone: a deleted event hides
     // its transcript from its recorder and admins too (§10.1, §11).
     if (row.event_id) {
@@ -184,13 +212,6 @@ export class Recordings {
     }
     if (ownerOf(caller) === row.owner || isAdmin(caller)) return row;
     throw notFound('recording', { id });
-  }
-
-  private async usage(tx: Tx): Promise<number> {
-    const [row] = await tx<{ bytes: string }[]>`
-      select (coalesce((select sum(bytes) from recording_parts),0)
-        + coalesce((select sum(audio_bytes) from recordings where audio_key is not null),0))::text as bytes`;
-    return Number(row?.bytes ?? 0);
   }
 
   private quotaExceeded() {
@@ -228,15 +249,15 @@ export class Recordings {
     except: string | null,
   ): Promise<RecordingElsewhere[]> {
     if (!meeting.calendarEntry && !meeting.url) return [];
+    const owner = ownerOf(caller);
     const rows = await tx<
       Pick<RecordingRow, 'id' | 'owner' | 'actor' | 'source' | 'started_at'>[]
     >`select id,owner,actor,source,started_at from recordings
-      where status='open' and (${except}::uuid is null or id<>${except})
+      where status='open' and (not ${!!caller.recorder} or owner=${owner}) and (${except}::uuid is null or id<>${except})
         and started_at>clock_timestamp()-${SAME_MEETING_HOURS}*interval '1 hour'
         and ((${meeting.calendarEntry ?? null}::uuid is not null and calendar_entry=${meeting.calendarEntry ?? null})
           or (${meeting.url ?? null}::text is not null and meeting->>'url'=${meeting.url ?? null}))
       order by started_at`;
-    const owner = ownerOf(caller);
     return rows.map((row) => ({
       id: row.id,
       owner: { id: row.owner, name: row.actor.name ?? null },
@@ -248,16 +269,32 @@ export class Recordings {
 
   async start(caller: Caller, raw: StartRecordingInput): Promise<StartRecordingResult> {
     const input = startRecordingSchema.parse(raw);
-    const storage = this.adapter();
-    const owner = ownerOf(caller);
-    if (!owner) throw forbidden('only a person can record');
-    if (input.intake === 'recall')
+    const recall = input.intake === 'recall' ? this.options.recall : undefined;
+    if (input.intake === 'recall' && (!recall || !this.storage))
       throw new AppError(
         503,
         'recall_unavailable',
         'this server does not take recordings from Recall',
       );
+    const storage = this.adapter();
+    const owner = ownerOf(caller);
+    if (!owner) throw forbidden('only a person can record');
+    if (caller.recorder && !recall)
+      throw forbidden('the recorder token only starts Recall captures');
     if (
+      recall &&
+      (input.source !== 'desktop' ||
+        input.mediaType !== 'audio/mpeg' ||
+        !input.appVersion ||
+        !input.platform)
+    )
+      throw new AppError(
+        422,
+        'invalid_capture',
+        'a Recall capture needs desktop, audio/mpeg, appVersion and platform',
+      );
+    if (
+      !recall &&
       input.source !== 'upload' &&
       !(LIVE_MEDIA_TYPES as readonly string[]).includes(input.mediaType)
     )
@@ -267,15 +304,18 @@ export class Recordings {
         `a live recording is ${LIVE_MEDIA_TYPES.join(' or ')}`,
         { mediaType: input.mediaType },
       );
-    return withWrite(
+    const result = await withWrite(
       this.sql,
       caller,
       async (tx) => {
-        await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${caller.workspaceId}))`;
+        await lockRecordingBudget(tx, caller.workspaceId);
+        await recheckRecorder(tx, caller, true);
         // The same client ID returns the same recording, whatever changed
         // since: a start whose answer was lost must find its recording.
         const [existing] = await tx<RecordingRow[]>`select * from recordings
           where owner=${owner} and client_recording_id=${input.clientRecordingId}`;
+        if (existing && existing.intake !== input.intake)
+          throw new AppError(409, 'recording_id_conflict', 'this capture ID is already in use');
         if (existing)
           return {
             recording: await this.view(tx, existing, caller),
@@ -299,16 +339,17 @@ export class Recordings {
           calendarEntry: input.calendarEntry ?? null,
           url: input.meeting?.url ?? null,
         };
-        if ((await this.usage(tx)) >= this.options.quotaBytes) throw this.quotaExceeded();
+        if ((await recordingUsage(tx)) >= this.options.quotaBytes) throw this.quotaExceeded();
         const [row] = await tx<RecordingRow[]>`insert into recordings(workspace_id,owner,actor,
             client_recording_id,source,intake,media_type,storage_id,started_at,title,participants,
-            attendee_names,about,meeting,calendar_entry,due_at)
+            attendee_names,about,meeting,calendar_entry,due_at,app_version,app_platform)
           values(${caller.workspaceId},${owner},${tx.json(caller.actor)},${input.clientRecordingId},
             ${input.source},${input.intake},${input.mediaType},${storage.id},${new Date(input.startedAt)},
             ${input.title ?? null},${tx.json(input.participants ?? [])},
             ${tx.json(input.attendeeNames ?? [])},${tx.json(input.about ?? [])},
             ${input.meeting ? tx.json(input.meeting) : null},${input.calendarEntry ?? null},
-            clock_timestamp()+${SILENT_HOURS}*interval '1 hour')
+            clock_timestamp()+${recall ? 1 : SILENT_HOURS}*interval '1 hour',
+            ${input.appVersion ?? null},${input.platform ?? null})
           returning *`;
         if (!row) throw new Error('recording insert returned no row');
         return {
@@ -316,6 +357,86 @@ export class Recordings {
           created: true,
           alsoRecording: await this.elsewhere(tx, caller, meeting, row.id),
         };
+      },
+      { asPerson: false },
+    );
+    if (!recall) return result;
+    return this.allocateRecall(caller, result, recall);
+  }
+
+  /**
+   * Serialize the bounded provider call on this capture's row. Recall does
+   * not deduplicate allocations, so a concurrent retry waits to reuse the
+   * saved upload ID. The workspace budget lock is already released.
+   */
+  private async allocateRecall(caller: Caller, result: StartRecordingResult, recall: RecallClient) {
+    const id = result.recording.id;
+    let allocating = false;
+    try {
+      return await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+        const row = await this.managed(tx, caller, id, 'owner');
+        const recording = await this.view(tx, row, caller);
+        if (row.status !== 'open') return { ...result, recording };
+        const ref = recallRefSchema.safeParse(row.provider_ref).data;
+        if (ref) {
+          if (ref.region !== recall.region) throw new Error('Recall region changed');
+          const upload = await recall.upload(ref.uploadId);
+          if (!upload) throw new Error('Recall upload is unavailable');
+          if (upload.status.code !== 'pending') {
+            if (upload.status.code === 'complete' || upload.status.code === 'failed')
+              await wakeRecall(tx, row.id);
+            return { ...result, recording };
+          }
+          if (!upload.upload_token) throw new Error('Recall upload token is unavailable');
+          return { ...result, recording, uploadToken: upload.upload_token };
+        }
+        allocating = true;
+        const upload = await recall.create(id);
+        await tx`update recordings set provider_ref=${tx.json({ uploadId: upload.uploadId, region: recall.region })}
+          where id=${row.id}`;
+        return { ...result, recording, uploadToken: upload.token };
+      });
+    } catch (error) {
+      // The provider might have allocated an unused placeholder even if its
+      // answer, or the commit saving its ID, failed. Identify it for support
+      // using only the opaque correlation ID passed in Recall metadata.
+      if (allocating)
+        log.warn('Recall upload allocation could not be confirmed', {
+          recordingId: id,
+          region: recall.region,
+        });
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        503,
+        'recall_unavailable',
+        'Recall could not prepare this capture; try the same capture ID again',
+      );
+    }
+  }
+
+  async updateDetails(caller: Caller, id: string, input: UpdateRecordingInput) {
+    return withWrite(
+      this.sql,
+      caller,
+      async (tx) => {
+        const row = await this.managed(tx, caller, id, 'admin');
+        if (row.status === 'done' || row.status === 'discarded')
+          throw new AppError(409, 'recording_closed', 'this recording can no longer be edited');
+        if (input.notes !== undefined && row.owner !== ownerOf(caller))
+          throw forbidden('only the recorder can edit the notes');
+        await this.checkLinks(tx, {
+          ...(input.calendarEntry ? { calendarEntry: input.calendarEntry } : {}),
+          ...(input.participants ? { participants: input.participants } : {}),
+        });
+        const [updated] = await tx<RecordingRow[]>`update recordings set
+        title=${input.title === undefined ? row.title : input.title},
+        participants=${tx.json(input.participants ?? row.participants)},
+        about=${tx.json(input.about ?? row.about)},
+        calendar_entry=${input.calendarEntry === undefined ? row.calendar_entry : input.calendarEntry},
+        notes=${input.notes ?? row.notes},updated_at=clock_timestamp()
+        where id=${id} returning *`;
+        if (!updated) throw notFound('recording', { id });
+        return this.view(tx, updated, caller);
       },
       { asPerson: false },
     );
@@ -337,8 +458,10 @@ export class Recordings {
   }
 
   private async recordPart(tx: Tx, row: RecordingRow, part: RecordingPartInput) {
+    if (row.intake !== 'parts')
+      throw new AppError(409, 'wrong_intake', 'Recall recordings have no parts');
     const { id } = row;
-    if (row.status !== 'open' || row.intake !== 'parts') throw notOpen(row.status);
+    if (row.status !== 'open') throw notOpen(row.status);
     const [existing] = await tx<PartRow[]>`select index,bytes,sha256,object_key from recording_parts
           where recording_id=${id} and index=${part.index}`;
     if (existing) {
@@ -364,8 +487,9 @@ export class Recordings {
         'the recording has reached its limit; seal what was sent',
         { maxBytes: this.options.maxBytes },
       );
-    await tx`select pg_advisory_xact_lock(${BUDGET_LOCK}::int4,hashtext(${row.workspace_id}))`;
-    if ((await this.usage(tx)) + part.bytes > this.options.quotaBytes) throw this.quotaExceeded();
+    await lockRecordingBudget(tx, row.workspace_id);
+    if ((await recordingUsage(tx)) + part.bytes > this.options.quotaBytes)
+      throw this.quotaExceeded();
     const key = randomBytes(32).toString('hex');
     await tx`insert into recording_parts(workspace_id,recording_id,index,bytes,sha256,storage_id,object_key)
           values(${row.workspace_id},${id},${part.index},${part.bytes},${part.sha256},${row.storage_id},${key})`;
@@ -435,6 +559,8 @@ export class Recordings {
       caller,
       async (tx) => {
         const row = await this.managed(tx, caller, id, 'owner');
+        if (row.intake !== 'parts')
+          throw new AppError(409, 'wrong_intake', 'Recall recordings have no parts');
         return this.view(tx, await this.sealRow(tx, row, input), caller);
       },
       { asPerson: false },
@@ -499,6 +625,10 @@ export class Recordings {
       caller,
       async (tx) => {
         const row = await this.managed(tx, caller, id, 'admin');
+        if (row.intake === 'recall') {
+          if (row.status === 'open') await wakeRecall(tx, id);
+          return this.view(tx, row, caller);
+        }
         if (row.source === 'upload')
           throw new AppError(
             409,
@@ -554,6 +684,8 @@ export class Recordings {
           throw new AppError(409, 'not_failed', 'only a failed recording can be tried again', {
             status: row.status,
           });
+        if (row.intake === 'recall' && row.error === 'provider_failed')
+          throw new AppError(409, 'retry_unavailable', 'Recall reported a terminal failure');
         const target = retryTarget(row.error);
         if (target === 'joined' && !row.audio_key && row.error === 'transcription_failed')
           throw new AppError(409, 'audio_erased', 'the audio is gone, so it cannot be written out');
@@ -616,6 +748,7 @@ export class Recordings {
     const owner = ownerOf(caller);
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     return withRead(this.sql, caller, async (tx) => {
+      await recheckRecorder(tx, caller);
       if (!owner) return { recordings: [], nextBefore: null };
       const everyone = !!options.all && isAdmin(caller);
       const rows = await tx<RecordingRow[]>`select * from recordings
@@ -649,7 +782,10 @@ export class Recordings {
     caller: Caller,
     meeting: { calendarEntry?: string; url?: string },
   ): Promise<RecordingElsewhere[]> {
-    return withRead(this.sql, caller, (tx) => this.elsewhere(tx, caller, meeting, null));
+    return withRead(this.sql, caller, async (tx) => {
+      await recheckRecorder(tx, caller);
+      return this.elsewhere(tx, caller, meeting, null);
+    });
   }
 
   /** The whole transcript, in pages of turns (§7), with the speakers map. */
@@ -837,7 +973,11 @@ export class Recordings {
 
   /** What this server supports, for clients that update more slowly than it (§9). */
   async config(caller: Caller): Promise<RecordingConfig> {
-    const settings = await withRead(this.sql, caller, (tx) => readSettings(tx));
+    const settings = await withRead(this.sql, caller, async (tx) => {
+      await recheckRecorder(tx, caller);
+      return readSettings(tx);
+    });
+    const recallRegion = this.storage ? (this.options.recall?.region ?? null) : null;
     return {
       available: !!this.storage,
       enabled: !!this.storage && settings.enabled,
@@ -850,7 +990,8 @@ export class Recordings {
       },
       liveMediaTypes: LIVE_MEDIA_TYPES,
       uploadMediaTypes: UPLOAD_MEDIA_TYPES,
-      intakes: ['parts'],
+      intakes: recallRegion ? ['parts', 'recall'] : ['parts'],
+      recallRegion,
       liveText: false,
       minimumClientVersion: '0.0.0',
     };
@@ -880,6 +1021,8 @@ export async function discardRow(tx: Tx, row: RecordingRow): Promise<RecordingRo
   const moved = await move(tx, row.id, ['open', 'sealed', 'joined', 'failed'], 'discarded', {
     turns: null,
     provider_speaker_names: null,
+    notes: '',
+    ...(row.intake === 'recall' ? { provider_speaker_timeline: null, attendee_names: [] } : {}),
     attempt_id: null,
   });
   if (!moved) throw new AppError(409, 'recording_moved', 'the recording moved on; look again');

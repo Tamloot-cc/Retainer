@@ -1,4 +1,9 @@
-import { cappedScopes, OAUTH_SCOPES, pinnedWorkspaceOfResources } from '@retainer/shared';
+import {
+  cappedScopes,
+  OAUTH_SCOPES,
+  pinnedWorkspaceOfResources,
+  RECORDER_CLIENT_ID,
+} from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, Eye, ShieldCheck, Terminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -248,6 +253,7 @@ function PersonConsent({ account }: { account: Account }) {
     [error, setError] = useState('');
   const name = client.data?.name ?? 'This app';
   const choice = reachable.find(({ workspace }) => workspace.id === picked);
+  const recorder = clientId === RECORDER_CLIENT_ID;
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
 
   async function answer(accept: boolean) {
@@ -349,9 +355,16 @@ function PersonConsent({ account }: { account: Account }) {
             <div className="text-sm">
               <p className="font-medium">{name} will be able to:</p>
               <ul className="mt-1 list-disc pl-5">
-                {can.map((scope) => (
-                  <li key={scope}>{APP_SCOPE_WORDS[scope]}</li>
-                ))}
+                {recorder ? (
+                  <>
+                    <li>Read your recordings and transcripts</li>
+                    {choice.workspace.role !== 'viewer' ? (
+                      <li>Record meetings through Recall.ai and save them in this workspace</li>
+                    ) : null}
+                  </>
+                ) : (
+                  can.map((scope) => <li key={scope}>{APP_SCOPE_WORDS[scope]}</li>)
+                )}
               </ul>
             </div>
           ) : null}

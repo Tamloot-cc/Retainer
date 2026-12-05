@@ -19,6 +19,7 @@ import { Extensions } from '../extensions/service.js';
 import { createFileStorage } from '../file-storage/configuration.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { log } from '../log.js';
+import { recallFrom } from '../recordings/recall.js';
 import { Webhooks } from '../webhooks/service.js';
 import { ChangeMaintenance } from '../worker/changes.js';
 import { type Executable, ExecutionRegistry, ExtensionExecutor } from '../worker/extensions.js';
@@ -201,6 +202,11 @@ export async function extensionServices(
     const recordingMaintenance =
       fileStorage && options.workerSql && discovery
         ? new RecordingMaintenance(options.workerSql, discovery, fileStorage, {
+            recall: recallFrom(config),
+            recallLimits: {
+              maxBytes: config.RETAINER_RECORDING_MAX_BYTES,
+              quotaBytes: config.RETAINER_RECORDING_QUOTA_BYTES,
+            },
             transcriber: transcriberFrom(config, options.workerSql, fileStorage, tokens),
           })
         : undefined;

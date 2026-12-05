@@ -10,6 +10,7 @@ import { passkey } from '@better-auth/passkey';
 import {
   LAST_SIGN_IN_COOKIE,
   pinnedWorkspaceOfResources,
+  RECORDER_CLIENT_ID,
   type SignInProvider,
 } from '@retainer/shared';
 import { betterAuth } from 'better-auth';
@@ -28,12 +29,15 @@ import {
   INSTALLATION_CLAIM,
   installationOAuthSettings,
   oauthSettings,
+  RECORDER_LOGIN_CLAIM,
+  recorderOAuthSettings,
   WORKSPACE_CLAIM,
 } from '../auth/oauth-token.js';
 import { type AccountsConfig, signInProviders } from '../config.js';
 import { CLI_CLIENT_ID, CLI_LOGIN_CLAIM } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
+import { RECORDER_SCOPE, recorderAccess } from '../db/recorder.js';
 import {
   authAccounts,
   authRateLimits,
@@ -249,6 +253,7 @@ function betterAuthFor(options: AuthOptions) {
   const oauth = oauthSettings(publicOrigin);
   const restResource = installationOAuthSettings(publicOrigin).resource;
   const cliResource = cliOAuthSettings(publicOrigin).resource;
+  const recorderResource = recorderOAuthSettings(publicOrigin).resource;
   return betterAuth({
     appName: 'Retainer',
     baseURL: publicOrigin,
@@ -448,7 +453,7 @@ function betterAuthFor(options: AuthOptions) {
         // registered client may ask for them, so the authorization route
         // refuses any request for them that is not an app sign-in, and leaves
         // them out when a request names no scope.
-        scopes: [...AGENT_OAUTH_SCOPES, ...APP_SIGN_IN_SCOPES],
+        scopes: [...AGENT_OAUTH_SCOPES, ...APP_SIGN_IN_SCOPES, RECORDER_SCOPE],
         clientRegistrationDefaultScopes: AGENT_OAUTH_SCOPES,
         clientRegistrationAllowedScopes: [...APP_SIGN_IN_SCOPES],
         grantTypes: ['authorization_code', 'refresh_token'],
@@ -481,6 +486,17 @@ function betterAuthFor(options: AuthOptions) {
                     message: 'The CLI resource requires the first-party client.',
                   });
                 }
+                if (
+                  (client.clientId === RECORDER_CLIENT_ID ||
+                    resources?.includes(recorderResource)) &&
+                  (client.clientId !== RECORDER_CLIENT_ID ||
+                    resources?.length !== 1 ||
+                    resources[0] !== recorderResource)
+                )
+                  throw new APIError('BAD_REQUEST', {
+                    code: 'invalid_target',
+                    message: 'The first-party recorder must use its own resource.',
+                  });
                 return {};
               },
               // An app sign-in's ID token: who the person is in the workspace
@@ -507,6 +523,24 @@ function betterAuthFor(options: AuthOptions) {
         customAccessTokenClaims: async ({ referenceId, resources, user }) => {
           if (!referenceId || !isUuid(referenceId) || referenceId === NO_WORKSPACE)
             throw new Error('refusing to issue an access token without an approved reference');
+          if (resources?.includes(recorderResource)) {
+            const [row] = await sql<{ workspace_id: string }[]>`
+              select workspace_id from oauth_grant_references where id=${referenceId} and kind='recorder'`;
+            if (
+              !user ||
+              !row ||
+              !(await recorderAccess(
+                sql,
+                { loginId: referenceId, userId: user.id },
+                row.workspace_id,
+              ))
+            )
+              throw new APIError('BAD_REQUEST', {
+                code: 'invalid_grant',
+                message: 'This recorder login has ended; sign in again.',
+              });
+            return { [WORKSPACE_CLAIM]: row.workspace_id, [RECORDER_LOGIN_CLAIM]: referenceId };
+          }
           const [reference] = await sql<
             {
               kind: 'person' | 'installation' | 'cli';

@@ -68,6 +68,7 @@ export interface FileStorage {
     key: string,
     object: RecordingObject & { sha256: string },
     seconds: number,
+    audience?: 'public' | 'control',
   ): Promise<SignedTransfer>;
   /**
    * A download address for recording audio that lasts `seconds` (at most an

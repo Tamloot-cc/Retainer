@@ -65,6 +65,7 @@ import {
   resolveStaffWorkspace,
   staffDirectory,
 } from './platform-admin.js';
+import { ensureRecorderClient, recorderConsent, recordRecorderLogin } from './recorder.js';
 
 /**
  * /account (accounts spec 4.5): Better Auth's routes, and the routes people
@@ -151,6 +152,8 @@ export function createAccountsApp(deps: AccountsDeps) {
       const url = new URL(request.url);
       const cli = cliConsent(url.search, deps.publicOrigin);
       if (cli) await ensureCliClient(sql, deps.publicOrigin);
+      if (recorderConsent(url.searchParams, deps.publicOrigin))
+        await ensureRecorderClient(sql, deps.publicOrigin);
       // A request that names no scope gets the client's registered scopes
       // (the agent scopes for a client with none). Every registered client
       // may ask for the identity scopes, so they are left out: only an app
@@ -630,7 +633,8 @@ export function createAccountsApp(deps: AccountsDeps) {
       }),
     );
     const cli = cliConsent(body.oauth_query, deps.publicOrigin);
-    if (cli || deps.hostedOnboarding)
+    const recorder = recorderConsent(new URLSearchParams(body.oauth_query), deps.publicOrigin);
+    if (cli || recorder || deps.hostedOnboarding)
       await requireCurrentAuthorization(deps.auth, body.oauth_query);
     const { accept, workspaceId } = body;
     if (accept && !workspaceId && !cli) {
@@ -653,6 +657,17 @@ export function createAccountsApp(deps: AccountsDeps) {
       );
     }
     if (!accept || !workspaceId) return deps.auth.handler(request);
+    if (recorder) {
+      if (body.installationId || body.expectedGeneration)
+        throw new AppError(
+          400,
+          'invalid_request',
+          'Recorder consent belongs to the selected workspace.',
+        );
+      return connections.recordConsent(sql, c.get('person'), workspaceId, () =>
+        recordRecorderLogin(sql, workspaceId, (id) => deps.auth.forWorkspace(request, id)),
+      );
+    }
     // An app sign-in never shows this page; nothing else may ask for identity.
     if (appSignInRequest(new URLSearchParams(body.oauth_query)))
       throw new AppError(400, 'invalid_request', 'Open the app from Retainer to sign in to it.');

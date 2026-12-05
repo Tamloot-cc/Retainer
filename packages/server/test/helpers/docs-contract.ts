@@ -6,6 +6,7 @@ type PublicContract = {
       {
         operationId: string;
         'x-retainer-scope'?: string;
+        security?: Record<string, string[]>[];
         parameters?: { in: string; name: string; required?: boolean; example?: unknown }[];
         requestBody?: { content: { 'application/json': { schema: unknown; example?: unknown } } };
       }

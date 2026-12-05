@@ -1,0 +1,3 @@
+---- MODULE MutDiscard ----
+EXTENDS RecallIntake
+====

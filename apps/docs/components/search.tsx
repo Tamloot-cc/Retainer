@@ -1,6 +1,6 @@
 'use client';
 
-import { useStaticSearch } from 'fumadocs-core/search/client';
+import { experimental_useSearch as useSearch } from 'fumadocs-core/search/client';
 import {
   SearchDialog,
   SearchDialogClose,
@@ -15,14 +15,16 @@ import {
   TagsList,
   TagsListItem,
 } from 'fumadocs-ui/components/dialog/search';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { docsSearchClient } from '../lib/search-client';
 
 export default function DocsSearch(props: SharedProps) {
   const [tag, setTag] = useState<string | undefined>('all');
-  const search = useStaticSearch({
-    from: '/search-index.json',
-    tag: tag === 'all' ? undefined : tag,
-  });
+  const client = useMemo(
+    () => docsSearchClient({ from: '/search-index.json', tag: tag === 'all' ? undefined : tag }),
+    [tag],
+  );
+  const search = useSearch(client.search);
 
   return (
     <SearchDialog {...search} {...props}>

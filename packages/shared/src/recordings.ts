@@ -72,6 +72,10 @@ export const recordingParticipantSchema = z.strictObject({
 });
 export type RecordingParticipant = z.infer<typeof recordingParticipantSchema>;
 
+export const RECORDER_CLIENT_ID = 'retainer-companion';
+export const RECALL_REGIONS = ['us-east-1', 'us-west-2', 'eu-central-1', 'ap-northeast-1'] as const;
+export type RecallRegion = (typeof RECALL_REGIONS)[number];
+
 const details = {
   title: z.string().trim().min(1).max(500).optional(),
   participants: z.array(recordingParticipantSchema).max(200).optional(),
@@ -87,6 +91,12 @@ export const startRecordingSchema = z.strictObject({
   intake: z.enum(['parts', 'recall']).default('parts'),
   mediaType,
   startedAt: isoDateTimeSchema,
+  appVersion: z
+    .string()
+    .max(100)
+    .regex(/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]+)?$/)
+    .optional(),
+  platform: z.enum(['darwin', 'win32']).optional(),
   meeting: z
     .strictObject({
       url: z.url().max(2000).optional(),
@@ -96,6 +106,24 @@ export const startRecordingSchema = z.strictObject({
   ...details,
 });
 export type StartRecordingInput = z.input<typeof startRecordingSchema>;
+
+export const updateRecordingSchema = z.strictObject({
+  title: details.title.unwrap().nullable().optional(),
+  participants: details.participants,
+  about: details.about,
+  calendarEntry: details.calendarEntry.unwrap().nullable().optional(),
+  notes: z
+    .string()
+    .max(20_000)
+    .refine((value) => !value.includes('\0'), 'notes contain a null character')
+    .optional(),
+});
+export type UpdateRecordingInput = z.infer<typeof updateRecordingSchema>;
+export type RecorderIdentityView = {
+  workspace: { id: string; name: string };
+  person: { id: string; name: string };
+  canRecord: boolean;
+};
 
 export const recordingPartSchema = z.strictObject({
   index: z
@@ -162,6 +190,7 @@ export type RecordingView = {
   startedAt: string;
   durationMs: number | null;
   title: string | null;
+  notes: string;
   mediaType: string;
   owner: { id: string; name: string | null };
   mine: boolean;
@@ -194,6 +223,8 @@ export type RecordingElsewhere = {
 export type StartRecordingResult = {
   recording: RecordingView;
   created: boolean;
+  /** The short-lived Recall upload token, only returned at start while open. */
+  uploadToken?: string;
   /** Recordings of the same meeting already running: a client must say so. */
   alsoRecording: RecordingElsewhere[];
 };
@@ -229,6 +260,7 @@ export type RecordingConfig = {
   liveMediaTypes: readonly string[];
   uploadMediaTypes: readonly string[];
   intakes: ('parts' | 'recall')[];
+  recallRegion: RecallRegion | null;
   /** Text while the meeting is going (§6.4); not in this release. */
   liveText: boolean;
   /** The oldest client version this server still supports. */

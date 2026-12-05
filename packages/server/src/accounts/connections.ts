@@ -1,5 +1,6 @@
 import { OAUTH_SCOPES } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
+import { RECORDER_SCOPE } from '../db/recorder.js';
 import { forbidden, notFound } from '../errors.js';
 import { endGrants, lockWorkspaceOrganization } from '../workspaces/organizations.js';
 import { accountElevation } from './cli-approvals.js';
@@ -37,12 +38,14 @@ type ConnectionRow = {
   created_at: Date;
 };
 
+const connectionScopes: string[] = [...OAUTH_SCOPES, RECORDER_SCOPE];
+
 const toConnection = (row: ConnectionRow): Connection => ({
   id: row.id,
   app: { name: row.app_name, uri: row.app_uri },
   workspace: { id: row.workspace_id, slug: row.workspace_slug, name: row.workspace_name },
   person: { id: row.user_id, name: row.user_name, email: row.user_email },
-  scopes: row.scopes.filter((s) => (OAUTH_SCOPES as readonly string[]).includes(s)),
+  scopes: row.scopes.filter((s) => connectionScopes.includes(s)),
   connectedAt: row.created_at.toISOString(),
 });
 
@@ -54,11 +57,12 @@ function connections(sql: Sql, where: ReturnType<Sql>) {
       oc.scopes, oc.created_at
     from oauth_consents oc
     join oauth_clients c on c.client_id = oc.client_id
-    join workspaces w on w.id = oc.reference_id and w.deletion_scheduled_at is null
+    left join oauth_grant_references rr on rr.id=oc.reference_id and rr.kind='recorder'
+    join workspaces w on w.id = coalesce(rr.workspace_id,oc.reference_id) and w.deletion_scheduled_at is null
     join users u on u.id = oc.user_id
     -- An app sign-in (identity scopes alone) is not a connection: it grants
     -- no access and lasts while the app's installation does.
-    where ${where} and oc.scopes && ${[...OAUTH_SCOPES]}::text[]
+    where ${where} and oc.scopes && ${connectionScopes}::text[]
     order by oc.created_at desc, oc.id`;
 }
 
@@ -72,8 +76,8 @@ export async function listWorkspaceConnections(
   const rows = await connections(
     sql,
     role === 'admin'
-      ? sql`oc.reference_id = ${workspaceId}`
-      : sql`oc.reference_id = ${workspaceId} and oc.user_id = ${person.id}`,
+      ? sql`w.id = ${workspaceId}`
+      : sql`w.id = ${workspaceId} and oc.user_id = ${person.id}`,
   );
   return { connections: rows.map(toConnection) };
 }
@@ -138,12 +142,15 @@ export async function disconnect(
   }
   await sql.begin(async (tx) => {
     const [found] = await tx<{ workspace_id: string }[]>`
-      select oc.reference_id as workspace_id from oauth_consents oc
-      join workspaces w on w.id=oc.reference_id where oc.id = ${connectionId}`;
+      select w.id as workspace_id from oauth_consents oc
+      left join oauth_grant_references rr on rr.id=oc.reference_id and rr.kind='recorder'
+      join workspaces w on w.id=coalesce(rr.workspace_id,oc.reference_id) where oc.id = ${connectionId}`;
     if (!found) throw notFound('connection');
     await lockWorkspaceOrganization(tx, found.workspace_id);
     const [consent] = await tx<{ user_id: string; workspace_id: string }[]>`
-      select user_id, reference_id as workspace_id from oauth_consents where id = ${connectionId}`;
+      select oc.user_id,coalesce(rr.workspace_id,oc.reference_id) as workspace_id from oauth_consents oc
+      left join oauth_grant_references rr on rr.id=oc.reference_id and rr.kind='recorder'
+      where oc.id = ${connectionId}`;
     if (!consent || (inWorkspace && consent.workspace_id !== inWorkspace)) {
       throw notFound('connection');
     }

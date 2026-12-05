@@ -1,5 +1,6 @@
-import { createFromSource } from 'fumadocs-core/search/server';
+import { createFromSource, type SearchServer } from 'fumadocs-core/search/server';
 import { operationLabel } from './doc-page';
+import { prioritizeExactEndpoint } from './search-client';
 import { source } from './source';
 
 function searchTag(section?: string) {
@@ -8,7 +9,7 @@ function searchTag(section?: string) {
   return 'guides';
 }
 
-export const docsSearch = createFromSource(source, {
+const index = createFromSource(source, {
   language: 'english',
   // Search results keep their relevance order, so skip the sort index it would ship.
   sort: { enabled: false },
@@ -27,3 +28,10 @@ export const docsSearch = createFromSource(source, {
     };
   },
 });
+
+export const docsSearch = {
+  ...index,
+  async search(query, options) {
+    return prioritizeExactEndpoint(query, await index.search(query, options));
+  },
+} satisfies SearchServer;

@@ -36,6 +36,7 @@ const environment = {
   RETAINER_PUBLIC_ORIGIN: origin,
   RETAINER_FILE_PUBLIC_ORIGIN: `http://127.0.0.1:${filePort}`,
   RETAINER_FILE_SIGNING_KEY: randomBytes(32).toString('base64'),
+  RETAINER_RECORDING_MAX_BYTES: String(1024 ** 3),
   // Transcription (recording spec §6) against a fake provider on this host.
   RETAINER_SPEECH_API_KEY: speechKey,
   RETAINER_SPEECH_WEBHOOK_SECRET: webhookSecret,
@@ -155,6 +156,20 @@ const compose = async (...args) =>
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 try {
   await compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '120');
+  const scratchBytes = Number(
+    await compose(
+      'exec',
+      '-T',
+      'file-maintenance',
+      'node',
+      '-e',
+      "const { bsize, blocks } = require('node:fs').statfsSync('/tmp'); console.log(bsize * blocks)",
+    ),
+  );
+  assert.ok(
+    scratchBytes > Number(environment.RETAINER_RECORDING_MAX_BYTES),
+    'recording scratch capacity must exceed the largest supported recording',
+  );
   const credential = JSON.parse(
     await compose(
       'exec',

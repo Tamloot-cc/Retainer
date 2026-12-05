@@ -1,14 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import type { Sql } from '../db/client.js';
-import { inWorkspace, type Tx } from '../db/tx.js';
+import { inWorkspace } from '../db/tx.js';
 import type { FileStorage, JoinPart } from '../file-storage/contract.js';
 import { log as serverLog } from '../log.js';
 import { logCallRecording } from '../recordings/customer-call.js';
 import { eraseAudioOf, erasePartsOf, queueObjectErasure } from '../recordings/erasure.js';
 import { logRecording, transcriptBody } from '../recordings/log.js';
 import { held, move, NOW } from '../recordings/moves.js';
+import type { RecallClient } from '../recordings/recall.js';
 import { discardRow, SILENT_HOURS, sealByServer } from '../recordings/service.js';
 import type { PartRow, RecordingRow } from '../recordings/types.js';
+import { deleteRecallCopies, RECALL_COPY_TIMEOUT_MS, RecallIntake } from './recall-intake.js';
 
 /**
  * The recording jobs (docs/specs/recording.md §4.2, §5.2, §5.3, §7, §11).
@@ -63,6 +65,7 @@ export type RecordingPass = {
 
 export class RecordingMaintenance {
   private stopped = false;
+  private readonly recallIntake: RecallIntake | undefined;
   private readonly shutdown = new AbortController();
   constructor(
     private readonly sql: Sql,
@@ -70,9 +73,14 @@ export class RecordingMaintenance {
     private readonly storage: FileStorage,
     private readonly options: {
       transcriber?: RecordingTranscriber | undefined;
+      recall?: RecallClient | undefined;
+      recallLimits?: { maxBytes: number; quotaBytes: number } | undefined;
       log?: Pick<typeof serverLog, 'error' | 'warn'>;
     } = {},
-  ) {}
+  ) {
+    if (options.recall && options.recallLimits)
+      this.recallIntake = new RecallIntake(sql, storage, options.recall, options.recallLimits);
+  }
 
   stop() {
     this.stopped = true;
@@ -115,10 +123,10 @@ export class RecordingMaintenance {
           await this.options.transcriber.deleteDue(workspace, this.shutdown.signal);
         for (let count = 0; count < 50; count++) {
           if (this.stopped || Date.now() >= deadline) break;
-          const row = await this.claim(workspace);
+          const row = await this.claim(workspace, deadline);
           if (!row) break;
           try {
-            await this.step(workspace, row, pass);
+            await this.step(workspace, row, pass, deadline);
             if (row.source === 'call')
               await logCallRecording(
                 this.sql,
@@ -142,6 +150,13 @@ export class RecordingMaintenance {
         );
       }
     }
+    if (this.options.recall)
+      await deleteRecallCopies(
+        this.discovery,
+        this.options.recall,
+        this.shutdown.signal,
+        Math.min(deadline, Date.now() + ORPHAN_DELETE_BUDGET_MS),
+      );
     await this.measureOverdue(pass);
     return pass;
   }
@@ -163,13 +178,16 @@ export class RecordingMaintenance {
   }
 
   /** Claims one due recording with a fresh lease. */
-  private claim(workspace: string): Promise<RecordingRow | null> {
+  private claim(workspace: string, deadline: number): Promise<RecordingRow | null> {
+    const canCopyRecall = deadline - Date.now() >= RECALL_COPY_TIMEOUT_MS;
     return inWorkspace(this.sql, workspace, async (tx) => {
       const [row] = await tx<RecordingRow[]>`
         update recordings set lease_until=clock_timestamp()+${LEASE_SECONDS}*interval '1 second',fence=fence+1
         where id=(select id from recordings
           where (status in ('open','sealed','joined') or (status='done' and transcript='pending'))
             and due_at<=clock_timestamp() and (lease_until is null or lease_until<=clock_timestamp())
+            -- Leave enough of this pass for a full download and storage copy.
+            and (${canCopyRecall} or intake<>'recall' or status<>'sealed')
             -- Parts and audio live in the storage the recording was started on.
             and storage_id=${this.storage.id}
           order by due_at,id limit 1 for update skip locked)
@@ -182,12 +200,17 @@ export class RecordingMaintenance {
   private release(workspace: string, row: RecordingRow, seconds: number) {
     return inWorkspace(this.sql, workspace, async (tx) => {
       await tx`update recordings set lease_until=null,
-          due_at=clock_timestamp()+${seconds}*interval '1 second'
-        where id=${row.id} and fence=${row.fence}`;
+          due_at=case when intake='recall' and status='open' and recall_wake<>${row.recall_wake}
+            then clock_timestamp() else clock_timestamp()+${seconds}*interval '1 second' end
+        where id=${row.id} and fence=${row.fence} and status=${row.status}`;
     });
   }
 
-  private async step(workspace: string, row: RecordingRow, pass: RecordingPass) {
+  private async step(workspace: string, row: RecordingRow, pass: RecordingPass, deadline: number) {
+    if (row.intake === 'recall' && (row.status === 'open' || row.status === 'sealed')) {
+      if (!this.recallIntake) return this.release(workspace, row, 600);
+      return this.recallIntake.step(row, pass, this.shutdown.signal, deadline);
+    }
     if (row.status === 'open') return this.silent(workspace, row, pass);
     if (row.status === 'sealed') return this.join(workspace, row, pass);
     if (row.status === 'joined' && row.transcript === 'pending') {

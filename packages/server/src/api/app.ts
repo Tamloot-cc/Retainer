@@ -6,7 +6,13 @@ import { AgentSessions } from '../agent-sessions/service.js';
 import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
 import { admitCliRoutes } from '../auth/cli-routes.js';
 import { authenticate } from '../auth/middleware.js';
-import { cliOAuthSettings, installationOAuthSettings, oauthSettings } from '../auth/oauth-token.js';
+import {
+  cliOAuthSettings,
+  installationOAuthSettings,
+  oauthSettings,
+  recorderOAuthSettings,
+} from '../auth/oauth-token.js';
+import { admitRecorderRoutes } from '../auth/recorder-routes.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
@@ -23,6 +29,7 @@ import {
   type CustomerPreviewRunner,
 } from '../customer-agents/service.js';
 import type { Sql } from '../db/client.js';
+import { RECORDER_SCOPE } from '../db/recorder.js';
 import { AppError } from '../errors.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import type { SecretBroker } from '../extension-runtime/secrets.js';
@@ -41,6 +48,7 @@ import { hostedSetup } from '../mcp/hosted-setup.js';
 import type { InProcessMcpOptions } from '../mcp/in-process.js';
 import { mcpRoute, PINNED_MCP_ROUTE } from '../mcp/route.js';
 import { mountModelRoutes } from '../model/mount.js';
+import { recallFrom } from '../recordings/recall.js';
 import type { RecordingOptions } from '../recordings/service.js';
 import { Recordings } from '../recordings/service.js';
 import { RoutineRuntime } from '../routines/runtime.js';
@@ -67,7 +75,7 @@ import { featureActivityRoutes } from './routes/feature-activity.js';
 import { fileRoutes } from './routes/files.js';
 import { memoryRoutes } from './routes/memory.js';
 import { recordActionRoutes } from './routes/record-actions.js';
-import { recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
+import { recallDeliveryRoute, recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
 import { recordRoutes } from './routes/records.js';
 import { retrievalRoutes } from './routes/retrieval.js';
 import { routineActionRoutes } from './routes/routine-actions.js';
@@ -86,6 +94,11 @@ export function recordingOptions(
       Config,
       | 'RETAINER_RECORDING_MAX_BYTES'
       | 'RETAINER_RECORDING_QUOTA_BYTES'
+      | 'RETAINER_RECALL_API_KEY'
+      | 'RETAINER_RECALL_REGION'
+      | 'RETAINER_RECALL_TEST_ORIGIN'
+      | 'RETAINER_RECALL_WEBHOOK_SECRET'
+      | 'RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET'
       | 'RETAINER_SPEECH_API_KEY'
       | 'RETAINER_SPEECH_ORIGIN'
       | 'RETAINER_EXTENSION_RUN_PUBLIC_KEY'
@@ -109,6 +122,11 @@ export function recordingOptions(
         config.RETAINER_PUBLIC_ORIGIN
       ),
     provider: 'ElevenLabs',
+    recall: recallFrom(config),
+    recallWebhookSecrets: [
+      config.RETAINER_RECALL_WEBHOOK_SECRET,
+      config.RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET,
+    ].filter((secret): secret is string => !!secret),
   };
 }
 
@@ -340,6 +358,7 @@ export function createApp(deps: AppDeps) {
 
   webhookIngress(app, deps.webhooks, deps.clientIp);
   speechDeliveryRoute(app, deps.sql, deps.speechWebhookSecret);
+  recallDeliveryRoute(app, deps.sql, recordings.recallWebhookSecrets ?? []);
   mountModelRoutes(app, deps);
   // Chat works only with its read store and somewhere to stream to: the agent's own
   // origin (hosted) or the container this server forwards to (self-hosted).
@@ -368,11 +387,16 @@ export function createApp(deps: AppDeps) {
       installationKeys: !deps.accountsSecret,
       oauth:
         deps.accountsSecret && publicOrigin
-          ? [installationOAuthSettings(publicOrigin), cliOAuthSettings(publicOrigin)]
+          ? [
+              installationOAuthSettings(publicOrigin),
+              cliOAuthSettings(publicOrigin),
+              recorderOAuthSettings(publicOrigin),
+            ]
           : undefined,
     }),
   );
   v1.use('*', admitCliRoutes());
+  v1.use('*', admitRecorderRoutes());
   v1.use('*', async (c, next) => {
     if (
       c.get('caller').staff &&
@@ -488,6 +512,15 @@ export function createApp(deps: AppDeps) {
     app.use('/mcp', help);
     app.use(PINNED_MCP_ROUTE, help);
     const rest = installationOAuthSettings(publicOrigin);
+    app.get('/.well-known/oauth-protected-resource/recorder', (c) => {
+      const recorder = recorderOAuthSettings(publicOrigin);
+      return c.json({
+        resource: recorder.resource,
+        authorization_servers: [recorder.issuer],
+        scopes_supported: [RECORDER_SCOPE, 'offline_access'],
+        bearer_methods_supported: ['header'],
+      });
+    });
     app.get('/.well-known/oauth-protected-resource/cli', (c) => {
       const cli = cliOAuthSettings(publicOrigin);
       return c.json({

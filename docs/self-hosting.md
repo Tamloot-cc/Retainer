@@ -219,6 +219,27 @@ logs that recordings will not be transcribed and logs them without text.
 `retainer-ops org limit --org <org> --transcription-hours <n>` caps the
 hours an organization transcribes a month.
 
+### Desktop capture with Recall
+
+Configure `RETAINER_RECALL_API_KEY` and `RETAINER_RECALL_REGION` on the API
+and recording worker. The Companion learns the region from
+`GET /v1/recordings/config`. The browser sign-in uses accounts mode.
+Use separate Recall credentials for each Retainer environment.
+
+In the matching Recall workspace, subscribe to `sdk_upload.complete`,
+`sdk_upload.failed` and `sdk_upload.recording_ended` at
+`https://<your origin>/hooks/recall`. Set `RETAINER_RECALL_WEBHOOK_SECRET`
+on the API to the Svix signing secret. During rotation set
+`RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET` to the outgoing secret. The
+worker polls when deliveries are missed.
+
+Recall receives mixed MP3 and participant metadata. Retainer requests
+24-hour Recall retention and retries deletion after the audio hand-off or
+discard. The copy worker streams through a temporary file for checksum
+and duration measurement. The Compose file worker caps its temporary
+filesystem at 1,152 MiB, leaving space above the largest supported
+recording of 1 GiB.
+
 ## Accounts mode
 
 Key mode is the default. In accounts mode, people sign in with Google, Microsoft, or a passkey and get workspace roles. Agents use API keys issued by workspace admins or [connect with a person’s OAuth sign-in](agents.md#connecting-claudes-web-app-over-oauth).

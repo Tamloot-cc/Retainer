@@ -4,11 +4,13 @@ import {
   recordingSettingsSchema,
   sealRecordingSchema,
   startRecordingSchema,
+  updateRecordingSchema,
 } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
 import type { Sql } from '../../db/client.js';
+import { recorderAccess } from '../../db/recorder.js';
 import { AppError } from '../../errors.js';
 import type { FileStorage } from '../../file-storage/contract.js';
 import { idParam, limitParam, readBody, readCapped } from '../../http/request.js';
@@ -19,6 +21,7 @@ import {
   receiveDelivery,
   verifySpeechSignature,
 } from '../../recordings/delivery.js';
+import { recallDelivery, verifyRecallSignature } from '../../recordings/recall.js';
 import { type RecordingOptions, Recordings } from '../../recordings/service.js';
 
 /** The recording API (docs/specs/recording.md §9), under /v1. */
@@ -40,6 +43,24 @@ export function recordingRoutes(
     return parsed.data;
   };
 
+  app.get('/recorder/me', requireScope('read'), async (c) => {
+    const caller = c.get('caller');
+    if (!caller.recorder) throw new AppError(403, 'forbidden', 'a recorder login is required');
+    const access = await recorderAccess(sql, caller.recorder, caller.workspaceId);
+    if (!access) throw new AppError(401, 'unauthorized', 'this recorder login has ended');
+    return c.json({
+      workspace: { id: caller.workspaceId, name: access.workspace_name },
+      person: { id: caller.recorder.userId, name: access.user_name },
+      canRecord: access.scopes.includes('write'),
+    });
+  });
+  app.delete('/recorder/session', async (c) => {
+    const caller = c.get('caller');
+    if (!caller.recorder) throw new AppError(403, 'forbidden', 'a recorder login is required');
+    await sql`select retainer_revoke_recorder(${caller.recorder.userId}::uuid,
+      ${caller.workspaceId}::uuid, ${caller.recorder.loginId}::uuid)`;
+    return c.body(null, 204);
+  });
   app.get('/recordings/config', requireScope('read'), async (c) =>
     c.json(await recordings.config(c.get('caller'))),
   );
@@ -90,6 +111,15 @@ export function recordingRoutes(
   });
   app.get('/recordings/:id', requireScope('read'), async (c) =>
     c.json(await recordings.get(c.get('caller'), idParam(c))),
+  );
+  app.patch('/recordings/:id', requireScope('write'), async (c) =>
+    c.json(
+      await recordings.updateDetails(
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, updateRecordingSchema),
+      ),
+    ),
   );
   app.post('/recordings/:id/parts', requireScope('write'), async (c) =>
     c.json(
@@ -164,6 +194,22 @@ export function speechDeliveryRoute(app: Hono<AppEnv>, sql: Sql, secret: string 
     // Not one of ours (a shared account's other webhooks): accepted and ignored.
     if (!delivery) return c.json({ accepted: true });
     await receiveDelivery(sql, delivery);
+    return c.json({ accepted: true });
+  });
+}
+
+export function recallDeliveryRoute(app: Hono<AppEnv>, sql: Sql, secrets: readonly string[]) {
+  app.post('/hooks/recall', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    if (!secrets.length)
+      throw new AppError(503, 'recall_unavailable', 'Recall deliveries are not configured');
+    const bytes = await readCapped(c.req.raw.body, 64 * 1024);
+    if (!bytes) throw new AppError(413, 'payload_too_large', 'the delivery is too large');
+    const raw = Buffer.from(bytes);
+    if (!verifyRecallSignature(c.req.raw.headers, raw, secrets))
+      throw new AppError(401, 'unauthorized', 'the delivery signature is invalid or too old');
+    const upload = recallDelivery(raw);
+    if (upload) await sql`select retainer_wake_recall(${upload}::uuid)`;
     return c.json({ accepted: true });
   });
 }

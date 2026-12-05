@@ -7,6 +7,7 @@ import {
   recordingSettingsSchema,
   sealRecordingSchema,
   startRecordingSchema,
+  updateRecordingSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { createRecordInput, mergeSuggestionInput } from '../../src/api/routes/records.js';
@@ -98,6 +99,7 @@ export const requestValidators = {
   'update-dashboard': updateDashboardSchema,
   'update-comment': commentInputSchema,
   'update-record': patchInputSchema,
+  'update-recording': updateRecordingSchema,
   'update-recording-settings': recordingSettingsSchema,
   'update-view': updateViewSchema,
   'upsert-record': upsertInputSchema.extend({ match: uniqueMatch }).meta({ not: exclusiveTarget }),

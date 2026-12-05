@@ -98,7 +98,7 @@ export type Connection = {
   app: { name: string; uri: string | null };
   workspace: { id: string; slug: string; name: string } | null;
   person: { id: string; name: string; email: string };
-  scopes: Scope[];
+  scopes: (Scope | 'recorder')[];
   connectedAt: string;
 };
 

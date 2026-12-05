@@ -33,13 +33,17 @@ function clock(ms: number): string {
  * A body holds at most EVENT_CONTENT_MAX characters, so a longer transcript
  * is cut at the end of a turn, and its last line says where the rest is.
  */
-export function transcriptBody(turns: readonly RecordingTurn[], recordingId: string): string {
+export function transcriptBody(
+  turns: readonly RecordingTurn[],
+  recordingId: string,
+  budget = EVENT_CONTENT_MAX,
+): string {
   const lines: string[] = [];
   let length = 0;
   for (const [index, turn] of turns.entries()) {
     const line = `[${clock(turn.startMs)}] ${speakerLabel(turn.speaker)}: ${turn.text}`;
     const note = `[The transcript continues: ${turns.length - index} more turns. Read all of it from recording ${recordingId}, GET /v1/recordings/${recordingId}/transcript.]`;
-    if (length + line.length + 1 + note.length > EVENT_CONTENT_MAX) {
+    if (length + line.length + 1 + note.length > budget) {
       lines.push(note);
       return lines.join('\n');
     }
@@ -47,6 +51,13 @@ export function transcriptBody(turns: readonly RecordingTurn[], recordingId: str
     length += line.length + 1;
   }
   return lines.join('\n');
+}
+
+function recordingBody(row: RecordingRow) {
+  const notes = row.notes.trim() ? `Notes\n\n${row.notes}` : '';
+  if (!row.turns?.length) return notes;
+  const prefix = notes ? `${notes}\n\nTranscript\n\n` : '';
+  return prefix + transcriptBody(row.turns, row.id, EVENT_CONTENT_MAX - prefix.length);
 }
 
 function defaultTitle(startedAt: Date): string {
@@ -91,6 +102,9 @@ export async function logRecording(
 ): Promise<LogOutcome> {
   const fail = (error: 'owner_left' | 'cannot_log') =>
     inWorkspace(sql, workspaceId, async (tx) => {
+      const [locked] = await tx`select 1 from recordings
+        where id=${id} and status='joined' and fence=${fence} for update`;
+      if (!locked) return 'moved' as const;
       const moved = await move(tx, id, 'joined', 'failed', { error });
       return moved ? error : ('moved' as const);
     });
@@ -150,12 +164,13 @@ export async function logRecording(
         if (error instanceof AppError && error.status < 500) return 'cannot_log';
         throw error;
       }
-      if (locked.turns?.length)
+      const body = recordingBody(locked);
+      if (body)
         await storeEventBody(tx, workspaceId, {
           eventId,
           threadId: null,
           occurredAt,
-          body: transcriptBody(locked.turns, locked.id),
+          body,
         });
       const moved = await move(tx, id, 'joined', 'done', { event_id: eventId });
       return moved ? 'logged' : 'moved';
@@ -175,10 +190,15 @@ export async function storeLateTranscript(tx: Tx, workspaceId: string, row: Reco
   const [event] = await tx<{ occurred_at: Date }[]>`
     select occurred_at from event_records where record_id=${row.event_id}`;
   if (!event) return;
-  await storeEventBody(tx, workspaceId, {
-    eventId: row.event_id,
-    threadId: null,
-    occurredAt: event.occurred_at,
-    body: transcriptBody(row.turns, row.id),
-  });
+  await storeEventBody(
+    tx,
+    workspaceId,
+    {
+      eventId: row.event_id,
+      threadId: null,
+      occurredAt: event.occurred_at,
+      body: recordingBody(row),
+    },
+    row.notes.trim() ? recordingBody({ ...row, turns: null }) : undefined,
+  );
 }

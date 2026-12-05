@@ -47,12 +47,21 @@ export type EventBody = {
   body: string;
 };
 
-/** Stores an event's body, with its search text. A body is immutable: an existing one is kept. */
-export async function storeEventBody(tx: Tx, workspaceId: string, input: EventBody) {
+/** Keep an existing body unless it is the exact notes-only body being given its late transcript. */
+export async function storeEventBody(
+  tx: Tx,
+  workspaceId: string,
+  input: EventBody,
+  expectedBody?: string,
+) {
   await tx`insert into event_bodies(workspace_id,event_id,thread_id,occurred_at,original_date,body,search)
     values(${workspaceId},${input.eventId},${input.threadId},${input.occurredAt},
       ${input.originalDate ?? null},${input.body},${textVector(tx, input.body)})
-    on conflict (event_id) do nothing`;
+    on conflict (event_id) do ${
+      expectedBody === undefined
+        ? tx`nothing`
+        : tx`update set body=excluded.body,search=excluded.search where event_bodies.body=${expectedBody}`
+    }`;
 }
 
 /** Moves every event of the `from` threads into `to`, when one source joins them. */
