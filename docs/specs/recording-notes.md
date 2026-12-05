@@ -224,8 +224,9 @@ numbers below that cut is rare, and it does happen.
   characters, nine in ten are under 64,000, and the longest is 154,000;
   with a time on every line they are about twice as long.
 - **Beyond that**, the run keeps turns from the start and from the end,
-  half the amount each, cut at the end of a turn, and leaves out the
-  middle. The model is told what was left out, and the notes say that
+  half the amount each, and leaves out the middle. It keeps turns whole
+  unless a boundary turn is itself larger than half the budget. The
+  model is told what was left out, and the notes say that
   part of the recording was not read.
 - A quote is checked against the turns that were sent (§6.3).
 

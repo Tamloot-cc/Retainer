@@ -24,6 +24,36 @@ it('keeps the opening and end of a long recording without splitting a turn', () 
   expect(transcript.text).not.toContain('turn 2');
 });
 
+it('keeps both ends of an oversized speaker turn and validates quotes only in those excerpts', () => {
+  const opening = 'We opened with a proposal.';
+  const omitted = 'This was in the omitted middle.';
+  const closing = 'The decision was to launch in June.';
+  const transcript = notesTranscript([
+    {
+      speaker: 'speaker_0',
+      startMs: 0,
+      text: `${opening} ${'a'.repeat(550_000)} ${omitted} ${'b'.repeat(550_000)} ${closing}`,
+    },
+  ]);
+  expect(transcript.truncated).toBe(true);
+  expect(transcript.text.length).toBeLessThanOrEqual(1_000_000);
+  expect(transcript.text).toContain(opening);
+  expect(transcript.text).toContain(closing);
+  expect(transcript.text).not.toContain(omitted);
+  const checked = checkNotesAnswer(
+    {
+      notes: 'Launch in June.',
+      facts: [
+        { about: 'workspace', text: 'Launch is in June.', quote: closing, replaces: null },
+        { about: 'workspace', text: 'The proposal was discussed.', quote: omitted, replaces: null },
+      ],
+    },
+    keys,
+    transcript,
+  );
+  expect(checked.facts.map(({ quote }) => quote)).toEqual([closing, null]);
+});
+
 it('keeps independent answer items, clears unsupported quotes, and enforces fact counts', () => {
   const transcript = notesTranscript([
     { speaker: 'speaker_0', startMs: 0, text: 'Launch in June.' },

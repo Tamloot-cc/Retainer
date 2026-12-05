@@ -4,26 +4,44 @@ import { z } from 'zod';
 export const NOTES_MAX_TOKENS = 16000;
 const TRANSCRIPT_LIMIT = 1_000_000;
 const CUT = '\n[Middle of transcript omitted.]\n';
+const transcriptLine = (turn: RecordingTurn) => `${turn.startMs} ${turn.speaker}: ${turn.text}\n`;
 
 export function notesTranscript(turns: readonly RecordingTurn[]) {
-  const lines = turns.map((turn) => `${turn.startMs} ${turn.speaker}: ${turn.text}\n`);
+  const lines = turns.map(transcriptLine);
   if (lines.reduce((size, line) => size + line.length, 0) <= TRANSCRIPT_LIMIT)
-    return { text: lines.join(''), turns, truncated: false };
+    return { text: lines.join(''), turns, truncated: false, splitAt: null };
   const limit = Math.floor((TRANSCRIPT_LIMIT - CUT.length) / 2);
   const ends: [number, number] = [0, lines.length];
+  const clipped: [RecordingTurn[], RecordingTurn[]] = [[], []];
   for (const end of [0, 1] as const) {
     let size = 0;
     while (ends[0] < ends[1]) {
-      const line = lines[end === 0 ? ends[0] : ends[1] - 1] ?? '';
-      if (size + line.length > limit) break;
+      const index = end === 0 ? ends[0] : ends[1] - 1;
+      const line = lines[index] ?? '';
+      if (size + line.length > limit) {
+        const turn = turns[index];
+        if (turn && line.length > limit) {
+          const opening = end === 1 && index === ends[0] ? (clipped[0][0]?.text.length ?? 0) : 0;
+          const room = limit - size - (line.length - turn.text.length);
+          const length = Math.min(room, turn.text.length - opening);
+          if (length > 0) {
+            const text = end === 0 ? turn.text.slice(0, length) : turn.text.slice(-length);
+            clipped[end].push({ ...turn, text });
+          }
+        }
+        break;
+      }
       size += line.length;
       ends[end] += end === 0 ? 1 : -1;
     }
   }
+  const opening = [...turns.slice(0, ends[0]), ...clipped[0]];
+  const closing = [...clipped[1], ...turns.slice(ends[1])];
   return {
-    text: lines.slice(0, ends[0]).join('') + CUT + lines.slice(ends[1]).join(''),
-    turns: [...turns.slice(0, ends[0]), ...turns.slice(ends[1])],
+    text: opening.map(transcriptLine).join('') + CUT + closing.map(transcriptLine).join(''),
+    turns: [...opening, ...closing],
     truncated: true,
+    splitAt: opening.length,
   };
 }
 
@@ -125,7 +143,12 @@ export function checkNotesAnswer(
   }
   const counts = new Map<string, number>();
   const facts: NotesAnswer['facts'] = [];
-  const sentText = normalize(transcript.turns.map((turn) => turn.text).join('\n'));
+  const sentTurns = transcript.turns.map((turn) => turn.text);
+  const excerpts =
+    transcript.splitAt === null
+      ? [sentTurns]
+      : [sentTurns.slice(0, transcript.splitAt), sentTurns.slice(transcript.splitAt)];
+  const sentText = excerpts.map((excerpt) => normalize(excerpt.join('\n')));
   for (const item of items(value.facts)) {
     const parsed = fact.safeParse(item);
     if (!parsed.success) continue;
@@ -149,7 +172,10 @@ export function checkNotesAnswer(
     )
       continue;
     const quote = candidate.quote ? normalize(candidate.quote) : '';
-    facts.push({ ...candidate, quote: quote && sentText.includes(quote) ? candidate.quote : null });
+    facts.push({
+      ...candidate,
+      quote: quote && sentText.some((excerpt) => excerpt.includes(quote)) ? candidate.quote : null,
+    });
     counts.set(about, count + 1);
   }
   return {
