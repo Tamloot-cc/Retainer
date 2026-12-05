@@ -236,8 +236,9 @@ worker polls when deliveries are missed.
 Recall receives mixed MP3 and participant metadata. Retainer requests
 24-hour Recall retention and retries deletion after the audio hand-off or
 discard. The copy worker streams through a temporary file for checksum
-and duration measurement. The Compose file worker sizes its temporary
-filesystem from `RETAINER_RECORDING_MAX_BYTES`.
+and duration measurement. The Compose file worker caps its temporary
+filesystem at 1,152 MiB, leaving space above the largest supported
+recording of 1 GiB.
 
 ## Accounts mode
 

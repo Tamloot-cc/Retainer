@@ -101,7 +101,8 @@ services:
     read_only: true
     cap_drop: [ALL]
     tmpfs:
-      - "/tmp:rw,noexec,nosuid,size=${RETAINER_RECORDING_MAX_BYTES:-314572800}"
+      # One spool at a time, with 128 MiB free above the 1 GiB recording limit.
+      - "/tmp:rw,noexec,nosuid,size=1152m"
     # The API applies migrations first; workers must not migrate an empty database concurrently.
     depends_on:
       retainer:
