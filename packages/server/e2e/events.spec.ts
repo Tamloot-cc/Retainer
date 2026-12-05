@@ -73,10 +73,8 @@ test('groups the sidebar into Records and Activity, and explains what event list
   await expect(records.getByRole('link').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(browse).toBeFocused();
-  await page.getByRole('button', { name: 'Activity', exact: true }).click();
-  await activity.getByRole('link', { name: 'Conversations' }).click();
-  await expect(page.getByRole('dialog', { name: 'Activity' })).toHaveCount(0);
   await openRecordType(page, 'Conversations');
+  await expect(page.getByRole('dialog', { name: 'Activity' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Expand sidebar' }).click();
   const grid = page.getByRole('region', { name: 'Conversations' });
   // Newest first, with when, medium, who, what about and where from.

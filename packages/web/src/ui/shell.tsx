@@ -617,29 +617,26 @@ function Sidebar({
             ))}
           </NavGroup>
         ) : null}
-        {recordSections.length ? (
-          <div className="mt-4 flex shrink-0 flex-col gap-0.5">
-            {recordSections.map(({ label, icon, entries }) => (
-              <NavDisclosure
-                key={`${label}-${collapsed ? 'panel' : 'disclosure'}`}
+        {recordSections.map(({ label, icon, entries }, index) => (
+          <NavDisclosure
+            key={`${label}-${collapsed ? 'panel' : 'disclosure'}`}
+            label={label}
+            icon={icon}
+            collapsed={collapsed}
+            separated={index === 0}
+            onNavigate={onNavigate}
+          >
+            {(navigate) => (
+              <PinnableTypes
                 label={label}
-                icon={icon}
-                collapsed={collapsed}
-                onNavigate={onNavigate}
-              >
-                {(navigate) => (
-                  <RecordBrowser
-                    label={label}
-                    objects={entries}
-                    favorites={favorites}
-                    onToggleFavorite={onToggleFavorite}
-                    onNavigate={navigate}
-                  />
-                )}
-              </NavDisclosure>
-            ))}
-          </div>
-        ) : null}
+                objects={entries}
+                favorites={favorites}
+                onToggleFavorite={onToggleFavorite}
+                onNavigate={navigate}
+              />
+            )}
+          </NavDisclosure>
+        ))}
         {apps?.length ? (
           <NavGroup label="Apps" collapsed={collapsed}>
             {apps.map((app) => (
@@ -918,7 +915,7 @@ function NavDisclosureTrigger({
   );
 }
 
-function RecordBrowser({
+function PinnableTypes({
   label,
   objects,
   favorites,
