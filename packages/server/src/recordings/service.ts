@@ -1021,9 +1021,8 @@ export async function discardRow(tx: Tx, row: RecordingRow): Promise<RecordingRo
   const moved = await move(tx, row.id, ['open', 'sealed', 'joined', 'failed'], 'discarded', {
     turns: null,
     provider_speaker_names: null,
-    ...(row.intake === 'recall'
-      ? { provider_speaker_timeline: null, attendee_names: [], notes: '' }
-      : {}),
+    notes: '',
+    ...(row.intake === 'recall' ? { provider_speaker_timeline: null, attendee_names: [] } : {}),
     attempt_id: null,
   });
   if (!moved) throw new AppError(409, 'recording_moved', 'the recording moved on; look again');

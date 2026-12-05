@@ -306,6 +306,12 @@ describe('finishing, discarding and reading (§4.1, §5.3, §10.1)', () => {
     const id = body.recording.id;
     await t.sendPart(keys.editor, id, 0, chunk('one'));
     await t.sendPart(keys.editor, id, 1, chunk('two'), false);
+    const notes = await t.request(`/v1/recordings/${id}`, {
+      key: keys.editor,
+      method: 'PATCH',
+      body: { notes: 'Private notes from the canceled recording' },
+    });
+    expect(notes.body.notes).toBe('Private notes from the canceled recording');
     expect((await t.request(`/v1/recordings/${id}`, { key: keys.viewer })).status).toBe(404);
     expect(
       (await t.request(`/v1/recordings/${id}`, { key: keys.admin })).body.actions.discard,
@@ -315,6 +321,7 @@ describe('finishing, discarding and reading (§4.1, §5.3, §10.1)', () => {
       method: 'DELETE',
     });
     expect(discarded.body.status).toBe('discarded');
+    expect((await t.request(`/v1/recordings/${id}`, { key: keys.editor })).body.notes).toBe('');
     const queued = await db.owner`select count(*)::int as n from file_deletions d
       where d.object_key not in (select object_key from recording_parts)
         and d.workspace_id=(select workspace_id from recordings where id=${id})`;

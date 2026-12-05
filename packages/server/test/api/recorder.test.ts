@@ -685,6 +685,50 @@ it('leaves the new copy attached when the old lease holder finishes after its re
   expect(recording.audio).toEqual({ bytes: media.length, erased: false });
 });
 
+it('does not queue a copy target still named by a newer lease when the old upload fails', async () => {
+  const { owner, workspace } = await setup();
+  const session = client((await login(owner, workspace)).access_token);
+  const created = await session.startRecording(capture());
+  const upload = findUpload(created.uploadToken);
+  const id = created.recording.id;
+  upload.state = 'complete';
+  await webhook(upload);
+
+  const reserved = deferred<string>();
+  const release = deferred<void>();
+  const slow = Object.assign(Object.create(bytes.storage), {
+    async uploadLong(key: string) {
+      reserved.resolve(key);
+      await release.promise;
+      throw new Error('fixture interrupted the copy');
+    },
+  });
+  const stale = new RecordingMaintenance(runtime, discovery, slow, {
+    recall,
+    recallLimits: limits,
+    log: { error: vi.fn(), warn: vi.fn() },
+  }).tick();
+  const oldTarget = await reserved.promise;
+  try {
+    await db.owner`update recordings set fence=fence+1,
+      lease_until=clock_timestamp()+interval '10 minutes' where id=${id}`;
+  } finally {
+    release.resolve();
+  }
+  expect((await stale).errors).toBe(1);
+  expect(await db.owner`select 1 from file_deletions where object_key=${oldTarget}`).toHaveLength(
+    0,
+  );
+  await db.owner`update recordings set lease_until=null where id=${id}`;
+  await worker.tick();
+  const [row] = await db.owner`select status,audio_key from recordings where id=${id}`;
+  expect(row?.status).toBe('joined');
+  expect(row?.audio_key).not.toBe(oldTarget);
+  expect(await db.owner`select 1 from file_deletions where object_key=${oldTarget}`).toHaveLength(
+    1,
+  );
+});
+
 it('correlates a provider allocation that committed before its answer was lost', async () => {
   const { owner, workspace } = await setup();
   const session = client((await login(owner, workspace)).access_token);

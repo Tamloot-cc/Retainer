@@ -11,7 +11,7 @@ import { AudioLength } from '../file-storage/audio-length.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { log } from '../log.js';
 import { queueObjectErasure } from '../recordings/erasure.js';
-import { held, move, NOW } from '../recordings/moves.js';
+import { held, lockRow, move, NOW } from '../recordings/moves.js';
 import {
   type RecallClient,
   type RecallRecording,
@@ -171,11 +171,12 @@ export class RecallIntake {
           stream.destroy();
         }
         await inWorkspace(this.sql, row.workspace_id, async (tx) => {
-          const fresh = await held(tx, row);
-          if (fresh?.status !== 'sealed' || fresh.audio_key !== key) {
+          const fresh = await lockRow(tx, row.id);
+          if (fresh?.audio_key !== key) {
             await queueObjectErasure(tx, row.workspace_id, row.storage_id, key);
             return;
           }
+          if (fresh.status !== 'sealed' || String(fresh.fence) !== String(row.fence)) return;
           await tx`update recordings set title=coalesce(title,${metadata.title}),
             attendee_names=${tx.json(cleanNames([...fresh.attendee_names, ...metadata.names]))},
             provider_speaker_timeline=${tx.json(metadata.timeline)}
@@ -236,11 +237,13 @@ export class RecallIntake {
 
   private async retireTarget(row: RecordingRow, target: string) {
     await inWorkspace(this.sql, row.workspace_id, async (tx) => {
-      const fresh = await held(tx, row);
-      // A committed join remains attached even if its response did not arrive.
-      if (fresh?.audio_key === target && fresh.status !== 'sealed') return;
-      if (fresh?.audio_key === target)
+      const fresh = await lockRow(tx, row.id);
+      if (fresh?.audio_key === target) {
+        // The row still owns these bytes. Leave a newer holder's reservation
+        // or a committed join attached even if our response was lost.
+        if (fresh.status !== 'sealed' || String(fresh.fence) !== String(row.fence)) return;
         await tx`update recordings set audio_key=null,audio_bytes=null where id=${row.id}`;
+      }
       await queueObjectErasure(tx, row.workspace_id, row.storage_id, target);
     });
   }
