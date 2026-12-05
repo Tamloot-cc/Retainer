@@ -15,6 +15,7 @@ import { extensionServices } from '../extension-control/configuration.js';
 import { setLogLevel } from '../log.js';
 import { hostedWhatsApp } from './agent-whatsapp.js';
 import { hostedCustomerEgress } from './customer-egress.js';
+import { lambdaCustomerPreview } from './customer-preview.js';
 import { clientIpOf, requireEdge } from './edge.js';
 import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
@@ -108,13 +109,19 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
   });
 };
 
-/** Hosted, Twilio sends and Turnstile checks leave the VPC through the egress function. */
+/**
+ * Hosted, Twilio sends and Turnstile checks leave the VPC through the egress
+ * function, and typed previews reach the agent runtime by invoking it.
+ */
 function hostedCustomerAgents(config: Config) {
   const options = customerApiConfig(config);
   const egress = hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION);
   return {
     ...options,
     lineDriver: agentTaskDriver(config),
+    ...(config.RETAINER_AGENT_FUNCTION && {
+      textPreview: lambdaCustomerPreview(config.RETAINER_AGENT_FUNCTION),
+    }),
     ...(egress && {
       lineSender: egress.send,
       ...(options.turnstile && { turnstile: { ...options.turnstile, verify: egress.verify } }),

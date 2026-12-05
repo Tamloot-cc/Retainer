@@ -5,7 +5,9 @@ import {
   quietMastra,
   RuntimeApi,
   runCustomerLine,
+  runCustomerPreview,
   runTask,
+  WrongCustomerChannel,
 } from '@retainer/agent/runtime';
 import { CustomerRuntimeApi } from '@retainer/shared';
 import { streamHandle } from 'hono/aws-lambda';
@@ -44,7 +46,7 @@ function createApp() {
 }
 
 type LambdaContext = { getRemainingTimeInMillis(): number };
-type ResponseStream = { end(): void };
+type ResponseStream = { write(chunk: string): void; end(): void };
 type StreamingHandler = (
   event: unknown,
   stream: ResponseStream,
@@ -89,6 +91,26 @@ function customerEvent(event: unknown): { conversationId: string; admission: str
   return { conversationId, admission };
 }
 
+/**
+ * A typed preview turn, sent by the API's synchronous invoke: the API cannot
+ * reach the function URL from its network, so the reply comes back as the
+ * invocation's response.
+ */
+export function previewEvent(
+  event: unknown,
+): { conversationId: string; admission: string; text: string } | undefined {
+  if (!event || typeof event !== 'object') return undefined;
+  const { kind, conversationId, admission, text } = event as Record<string, unknown>;
+  if (
+    kind !== 'customer-preview' ||
+    typeof conversationId !== 'string' ||
+    typeof admission !== 'string' ||
+    typeof text !== 'string'
+  )
+    return undefined;
+  return { conversationId, admission, text };
+}
+
 /** Built on the first customer job and kept for the function's lifetime. */
 let customerApi: CustomerRuntimeApi | undefined;
 let customerModel: ReturnType<typeof anthropicCustomerModel> | undefined;
@@ -106,6 +128,33 @@ const stream = app ? undecorated(app) : undefined;
 export const handler =
   inLambda && config && stream
     ? awslambda.streamifyResponse(async (event, responseStream, context) => {
+        const preview = previewEvent(event);
+        if (preview) {
+          customerApi ??= new CustomerRuntimeApi(config.apiOrigin, config.runtimeSecret);
+          customerModel ??= anthropicCustomerModel();
+          let body: unknown;
+          try {
+            body = {
+              result: await runCustomerPreview({
+                api: customerApi,
+                id: preview.conversationId,
+                admission: preview.admission,
+                text: preview.text,
+                model: customerModel,
+              }),
+            };
+          } catch (e) {
+            body = {
+              error:
+                e instanceof WrongCustomerChannel
+                  ? 'wrong_customer_channel'
+                  : 'customer_runtime_unavailable',
+            };
+          }
+          responseStream.write(JSON.stringify(body));
+          responseStream.end();
+          return;
+        }
         const line = customerEvent(event);
         if (line) {
           customerApi ??= new CustomerRuntimeApi(config.apiOrigin, config.runtimeSecret);

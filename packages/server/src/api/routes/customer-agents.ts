@@ -199,30 +199,18 @@ export function customerAgentRoutes(
       throw new AppError(400, 'customer_text_required', 'Enter a message to begin a typed preview');
     const admission = await conversations.preview(caller, definition, input.channel, input);
     if (input.channel === 'voice') return c.json(admission);
-    const textRuntime = agents.options.text;
-    if (!textRuntime?.origin)
+    const preview = agents.options.text?.preview;
+    if (!preview)
       throw new AppError(503, 'customer_runtime_unavailable', 'The text runtime is unavailable');
-    let reply: Response;
-    try {
-      reply = await fetch(new URL(`/customers/${admission.id}/run`, textRuntime.origin), {
-        method: 'POST',
-        redirect: 'error',
-        headers: {
-          authorization: `Bearer ${textRuntime.secret}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ admission: admission.admission, text: input.text }),
-        signal: AbortSignal.timeout(175_000),
-      });
-    } catch {
-      throw new AppError(503, 'customer_runtime_unavailable', 'The text runtime is unavailable');
-    }
+    const reply = await preview({
+      conversationId: admission.id,
+      admission: admission.admission,
+      text: input.text as string,
+    });
     if (!reply.ok)
-      throw new AppError(
-        503,
-        'customer_preview_failed',
-        'The agent could not complete the preview',
-      );
-    return c.json({ ...((await reply.json()) as object), conversationId: admission.id });
+      throw reply.reason === 'unavailable'
+        ? new AppError(503, 'customer_runtime_unavailable', 'The text runtime is unavailable')
+        : new AppError(503, 'customer_preview_failed', 'The agent could not complete the preview');
+    return c.json({ ...reply.result, conversationId: admission.id });
   });
 }

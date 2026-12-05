@@ -36,6 +36,16 @@ export type CustomerLineDriver = {
 };
 
 /** The text runtime's model for previews and messages. */
+/**
+ * Runs one typed preview turn on the agent runtime (customer agents spec §8)
+ * and returns its result, or why it could not.
+ */
+export type CustomerPreviewRunner = (job: {
+  conversationId: string;
+  admission: string;
+  text: string;
+}) => Promise<{ ok: true; result: object } | { ok: false; reason: 'unavailable' | 'failed' }>;
+
 export const CUSTOMER_TEXT_MODEL = { provider: 'anthropic', model: 'claude-sonnet-5-5' };
 
 export type AgentRow = {
@@ -88,7 +98,7 @@ export type CustomerAgentOptions = {
     verify?: (token: string, remoteIp: string | undefined) => Promise<boolean>;
   };
   voice?: { secret: string; origin: string; model: CustomerModel; voices?: readonly string[] };
-  text?: { secret: string; origin?: string; model: CustomerModel };
+  text?: { secret: string; model: CustomerModel; preview?: CustomerPreviewRunner };
   limits?: {
     callMinutes?: number;
     deploymentCallMinutes?: number;
