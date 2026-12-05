@@ -36,6 +36,7 @@ import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
 import { canAddWithoutText, hasAudio, move, NOW, retryTarget, wakeRecall } from './moves.js';
+import type { NotesQuota } from './notes-quota.js';
 import {
   configuredNotesField,
   type NotesSettingsRow,
@@ -88,6 +89,7 @@ export type RecordingOptions = {
   recall?: RecallClient | undefined;
   recallWebhookSecrets?: readonly string[] | undefined;
   notes?: boolean;
+  notesQuota?: NotesQuota;
 };
 
 export const unavailable = () =>

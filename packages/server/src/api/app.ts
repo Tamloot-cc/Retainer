@@ -16,7 +16,7 @@ import { admitRecorderRoutes } from '../auth/recorder-routes.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
-import { type Config, publicOriginSchema } from '../config.js';
+import { type Config, DEFAULT_NOTES_QUOTA, publicOriginSchema } from '../config.js';
 import { CustomerActions } from '../customer-agents/actions.js';
 import { CustomerConversations } from '../customer-agents/conversation.js';
 import { CustomerLines } from '../customer-agents/lines.js';
@@ -106,6 +106,8 @@ export function recordingOptions(
       | 'RETAINER_EXTENSION_DRIVER'
       | 'RETAINER_EXTENSION_RUN_PRIVATE_KEY'
       | 'RETAINER_NOTES_FUNCTION'
+      | 'RETAINER_NOTES_RUNS_PER_DAY'
+      | 'RETAINER_NOTES_RUNS_PER_MONTH'
       | 'RETAINER_EXTENSION_RUN_PUBLIC_KEY'
       | 'RETAINER_EXTENSION_API_ORIGIN'
       | 'RETAINER_PUBLIC_ORIGIN'
@@ -124,6 +126,10 @@ export function recordingOptions(
               config.RETAINER_EXTENSION_API_ORIGIN ||
               config.RETAINER_PUBLIC_ORIGIN)
           ),
+    notesQuota: {
+      perDay: config.RETAINER_NOTES_RUNS_PER_DAY ?? DEFAULT_NOTES_QUOTA.perDay,
+      perMonth: config.RETAINER_NOTES_RUNS_PER_MONTH ?? DEFAULT_NOTES_QUOTA.perMonth,
+    },
     maxBytes: config.RETAINER_RECORDING_MAX_BYTES ?? 314572800,
     quotaBytes: config.RETAINER_RECORDING_QUOTA_BYTES ?? 10737418240,
     // What this process can check of what the transcribe job needs: a

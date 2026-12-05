@@ -990,8 +990,9 @@ steps 3 to 6. That is a fallback, not the plan.
   is not shown and no run starts, so the code can ship first (§13.5).
 - **Caps.** For each workspace: 500 runs a day and 5,000 a month, read
   from `RETAINER_NOTES_RUNS_PER_DAY` and `RETAINER_NOTES_RUNS_PER_MONTH`.
-  They are generous on purpose and exist to stop a runaway. A run that
-  meets a cap waits for the reset (§9.2).
+  Model-assisted mapping suggestions share those caps and fall back to
+  fixed suggestions when a cap is reached. A recording run that meets
+  a cap waits for the reset (§9.2).
 
 ## 15. Open questions
 

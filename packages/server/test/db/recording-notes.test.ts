@@ -186,6 +186,34 @@ describe('recording notes', () => {
     ]);
   });
 
+  it.each([
+    { perDay: 1, perMonth: 5 },
+    { perDay: 5, perMonth: 1 },
+  ])('uses a fixed mapping at the shared notes quota $perDay/$perMonth', async (notesQuota) => {
+    const reason = 'The model proposes a Person type.';
+    const suggest = vi.fn(async () => ({
+      notes: [],
+      person: { typeId: 'create', email: '', name: '', company: '', reason },
+    }));
+    const setup = await recordingApp(
+      db,
+      bytes.storage,
+      { notes: true, notesQuota },
+      { notesPlanModel: suggest },
+    );
+    const { workspace, keys } = await setup.workspace();
+    const plan = () =>
+      setup.request('/v1/recordings/settings/notes-plan', { key: keys.admin, body: {} });
+    const results = await Promise.all([plan(), plan()]);
+    expect(results.map(({ status }) => status)).toEqual([200, 200]);
+    expect(results.filter(({ body }) => body.personReason === reason)).toHaveLength(1);
+    expect(results.every(({ body }) => body.fields.length === 1)).toBe(true);
+    expect(suggest).toHaveBeenCalledOnce();
+    const charged =
+      await db.owner`select count from recording_notes_days where workspace_id=${workspace.id}`;
+    expect(charged).toEqual([{ count: 1 }]);
+  });
+
   it('retries timed-out calls twice and leaves the event intact when the third fails', async () => {
     const h = await fixture();
     const { id, event, job } = await h.log();

@@ -9,6 +9,7 @@ import { addEventLinks, currentFact } from '../memory/events.js';
 import { planRemember, rememberFact } from '../memory/facts.js';
 import { lockPerson } from '../memory/profiles.js';
 import { lockRow } from '../recordings/moves.js';
+import { type NotesQuota, reserveNotesCall } from '../recordings/notes-quota.js';
 import {
   configuredNotesField,
   personMapping,
@@ -52,16 +53,13 @@ type RunReport = {
   usage: { input: number; output: number };
 };
 type Saved = { answer: NotesAnswer; keys: NotesKeys; report: RunReport };
-type Timing = { day: number; month: number; next_day: Date; next_month: Date; today: string };
 
 export class RecordingNotesWorker {
   constructor(
     private readonly sql: Sql,
     private readonly model: NotesModel,
-    private readonly options: {
+    private readonly options: NotesQuota & {
       model: string;
-      perDay: number;
-      perMonth: number;
       timeoutMs?: number;
     },
   ) {}
@@ -172,29 +170,11 @@ export class RecordingNotesWorker {
         await finish(tx, job, 'failed', 'model');
         return;
       }
-      await tx`select pg_advisory_xact_lock(21092::int4,hashtext(${job.workspaceId}))`;
-      const [cap] = await tx<
-        Timing[]
-      >`with utc as (select clock_timestamp() at time zone 'UTC' as t)
-        select t::date::text as today, ((t::date+1)::timestamp at time zone 'UTC') as next_day,
-          ((date_trunc('month',t)+interval '1 month') at time zone 'UTC') as next_month,
-          coalesce((select count from recording_notes_days where day=t::date),0)::int as day,
-          (select coalesce(sum(count),0)::int from recording_notes_days where day>=date_trunc('month',t)::date) as month
-        from utc`;
-      if (!cap) throw new Error('notes quota clock unavailable');
-      const reset =
-        cap.month >= this.options.perMonth
-          ? cap.next_month
-          : cap.day >= this.options.perDay
-            ? cap.next_day
-            : null;
+      const reset = await reserveNotesCall(tx, job.workspaceId, this.options);
       if (reset) {
         await tx`update recordings set due_at=${reset},lease_until=null where id=${job.id}`;
         return;
       }
-      await tx`insert into recording_notes_days(workspace_id,day,count)
-        values(${job.workspaceId},${cap.today}::date,1)
-        on conflict(workspace_id,day) do update set count=recording_notes_days.count+1`;
       await tx`update recordings set notes_attempts=notes_attempts+1 where id=${job.id}`;
       return row.notes_attempts + 1;
     });

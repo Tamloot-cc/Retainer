@@ -36,6 +36,7 @@ export const SECRET_BROKER_ROLE = 'retainer_secret_broker';
 export const EXECUTOR_ROLE = 'retainer_executor';
 /** The workspace agent's store role (agent spec §3.2): DML on the `mastra` schema only. */
 export const MASTRA_ROLE = 'retainer_mastra';
+export const DEFAULT_NOTES_QUOTA = { perDay: 500, perMonth: 5000 } as const;
 
 export const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
 
@@ -401,8 +402,16 @@ const configSchema = z
       z.coerce.number().int().min(0).max(1000000).default(1000),
     ),
     RETAINER_NOTES_MODEL: z.string().min(1).max(200).default('claude-sonnet-5-5'),
-    RETAINER_NOTES_RUNS_PER_DAY: z.coerce.number().int().positive().default(500),
-    RETAINER_NOTES_RUNS_PER_MONTH: z.coerce.number().int().positive().default(5000),
+    RETAINER_NOTES_RUNS_PER_DAY: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_NOTES_QUOTA.perDay),
+    RETAINER_NOTES_RUNS_PER_MONTH: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_NOTES_QUOTA.perMonth),
     RETAINER_NOTES_FUNCTION: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_WEBHOOK_RATE_LIMIT: z.coerce.number().int().min(1).max(10000).default(100),
     /** New change-trigger jobs per installation per minute; the excess waits (extensions §9.4). */

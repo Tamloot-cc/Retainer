@@ -9,8 +9,10 @@ import {
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
+import { DEFAULT_NOTES_QUOTA } from '../../config.js';
 import type { Sql } from '../../db/client.js';
 import { recorderAccess } from '../../db/recorder.js';
+import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import {
   applyRecordingNotesSettings,
@@ -28,6 +30,7 @@ import {
   receiveDelivery,
   verifySpeechSignature,
 } from '../../recordings/delivery.js';
+import { reserveNotesCall } from '../../recordings/notes-quota.js';
 import { recallDelivery, verifyRecallSignature } from '../../recordings/recall.js';
 import {
   isAdmin,
@@ -99,6 +102,10 @@ export function recordingRoutes(
       recordingNotesPlan(tx, schema, (await readSettings(tx)).event_type_id),
     );
     if (suggest && options.notes && needsNotesSuggestion(plan)) {
+      const reset = await inWorkspace(sql, caller.workspaceId, (tx) =>
+        reserveNotesCall(tx, caller.workspaceId, options.notesQuota ?? DEFAULT_NOTES_QUOTA),
+      );
+      if (reset) return c.json(plan);
       const answer = await suggest(caller.workspaceId, plan).catch(() => null);
       return c.json(fitNotesPlan(plan, answer));
     }
