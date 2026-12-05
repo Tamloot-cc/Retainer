@@ -30,6 +30,7 @@ export function NotesSettings({
     queryFn: () => api.recordingNotesPlan(),
     enabled,
     staleTime: 60_000,
+    refetchOnWindowFocus: false,
     retry: false,
   });
   const person = draftPerson === undefined ? plan.data?.person : draftPerson;

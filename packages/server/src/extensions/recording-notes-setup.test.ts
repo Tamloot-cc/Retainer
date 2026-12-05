@@ -1,6 +1,6 @@
 import type { RecordingNotesPlan } from '@retainer/shared';
 import { expect, it } from 'vitest';
-import { fitNotesPlan } from './recording-notes-setup.js';
+import { fitNotesPlan, needsNotesSuggestion } from './recording-notes-setup.js';
 
 it('fits model suggestions to eligible fields and keeps decisions already saved', () => {
   const plan: RecordingNotesPlan = {
@@ -28,4 +28,6 @@ it('fits model suggestions to eligible fields and keeps decisions already saved'
   expect(fitNotesPlan(plan, answer)).toEqual({ ...plan, personReason: 'No existing match.' });
   const skipped = { ...plan, person: null };
   expect(fitNotesPlan(skipped, answer)).toEqual(skipped);
+  expect(needsNotesSuggestion(skipped)).toBe(true);
+  expect(needsNotesSuggestion({ ...skipped, fields: skipped.fields.slice(0, 1) })).toBe(false);
 });

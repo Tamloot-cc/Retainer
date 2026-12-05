@@ -16,6 +16,7 @@ import {
   applyRecordingNotesSettings,
   fitNotesPlan,
   type NotesPlanModel,
+  needsNotesSuggestion,
   recordingNotesPlan,
 } from '../../extensions/recording-notes-setup.js';
 import type { FileStorage } from '../../file-storage/contract.js';
@@ -97,7 +98,7 @@ export function recordingRoutes(
     const plan = await withRead(sql, caller, async (tx, schema) =>
       recordingNotesPlan(tx, schema, (await readSettings(tx)).event_type_id),
     );
-    if (suggest && options.notes) {
+    if (suggest && options.notes && needsNotesSuggestion(plan)) {
       const answer = await suggest(caller.workspaceId, plan).catch(() => null);
       return c.json(fitNotesPlan(plan, answer));
     }

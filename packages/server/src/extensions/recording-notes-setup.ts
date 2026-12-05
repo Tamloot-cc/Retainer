@@ -286,6 +286,13 @@ const modelPlan = z.strictObject({
 });
 
 export type NotesPlanModel = (workspaceId: string, plan: RecordingNotesPlan) => Promise<unknown>;
+export function needsNotesSuggestion(plan: RecordingNotesPlan) {
+  return (
+    plan.fields.some((entry) => entry.reason !== SAVED_MAPPING) ||
+    (plan.person !== null && plan.personReason !== SAVED_MAPPING)
+  );
+}
+
 export function fitNotesPlan(plan: RecordingNotesPlan, answer: unknown): RecordingNotesPlan {
   const parsed = modelPlan.safeParse(answer);
   if (!parsed.success) return plan;
