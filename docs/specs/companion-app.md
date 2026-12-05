@@ -103,8 +103,10 @@ Decided later the same day, with the screens drawn on a design canvas:
   structure (§9.6). So the app reads meetings as well as recording
   them.
 - **Electron stays.** Rust was considered and not chosen (§4.1).
-- **The app updates itself**, and a button shows when a new version is
-  waiting (§11.1).
+- **On macOS the app updates itself**, and a button shows when a new
+  version is waiting (§11.1).
+- **On Windows the app ships through the Microsoft Store**, which signs it
+  and updates it, so no signing certificate is bought (§11.1).
 
 Already decided in recording.md and unchanged: the app is private and not in
 this repository, people never supply a Recall key, pressing Record shares
@@ -175,7 +177,7 @@ needs attention (not signed in, a permission missing, a recording failed,
 an update required).
 
 **The icon's menu** (a right-click) has what must be reachable without the
-panel: Open, Take notes or Stop, Check for updates, and Quit.
+panel: Open, Take notes or Stop, Check for updates (macOS), and Quit.
 
 **The app lives in the menu bar and the tray.** It has no Dock icon on
 macOS, and closing the panel does not quit it.
@@ -194,10 +196,10 @@ macOS, and closing the panel does not quit it.
   the meeting's page (§8.3). Failed offers what the web app offers: Try
   again, Add without text, Discard.
 - **Settings.** Take notes automatically (on), open at login (on), update
-  automatically (on), permissions (macOS), the workspace and Sign out, and
-  the version with the state of updates (§11.1).
-- **Update.** A button in the panel's header, shown only when a new version
-  is waiting (§11.1).
+  automatically (on, macOS), permissions (macOS), the workspace and Sign
+  out, and the version with the state of updates (§11.1).
+- **Update.** On macOS, a button in the panel's header, shown only when a
+  new version is waiting (§11.1).
 - **A way back.** While notes are being taken, Meetings and Settings show a
   thin "Taking notes" bar that leads back to the notes.
 
@@ -595,9 +597,10 @@ panel:
 
 - **Details**: the title, when it was and how long, the call app, and the
   people.
-- **AI notes**: one text, shown as it was written, with its own headings
-  and lists (§9.6). The app gives it no fixed parts. Under it: "Written by
-  AI from the transcript. Check it before you rely on it."
+- **AI notes**: one text, shown as rendered Markdown, with its own
+  headings, lists, bold and quotes (§9.6). The app gives it no fixed parts.
+  Under it: "Written by AI from the transcript. Check it before you rely
+  on it."
 - **My notes**: what the member typed (§6.3).
 - **Transcript**: its first lines, and a link to the whole text in the web
   app.
@@ -766,11 +769,13 @@ is offered to self-hosted servers stays open, as recording.md §17 question
   is signed by its file type: one with no file extension broke Tamloot's
   notarization. A missing usage sentence in `Info.plist` crashes the app
   the moment the SDK asks for that permission.
-- **Move to Applications** (macOS). An app opened from the DMG or from
-  Downloads offers to move itself to Applications before sign-in. Outside
+- **Move to Applications** (macOS). The DMG opens a window with the app
+  beside the Applications folder, to drag one into the other. An app that
+  is still opened from the DMG or from Downloads offers to move itself to
+  Applications before sign-in. Outside
   Applications macOS may run it from a hidden read-only copy, and then it
   cannot update itself.
-- **Windows**: a signed installer, so SmartScreen does not block it.
+- **Windows**: a package in the Microsoft Store (§11.1).
 - **A staging build** with its own name and identifier, so its permissions,
   its sign-in and its update feed stay apart from the released app's.
 - **Before a release is published**, CI starts the signed build and checks
@@ -783,8 +788,15 @@ is offered to self-hosted servers stays open, as recording.md §17 question
 
 ### 11.1 Updates
 
-Decided on 2026-12-05: the app updates itself, and a button appears when a
-new version is available.
+Decided on 2026-12-05:
+
+- **On macOS the app updates itself**, and a button appears when a new
+  version is available.
+- **On Windows the Microsoft Store updates the app.** The Store is chosen
+  because Microsoft signs a Store package itself, so no signing certificate
+  is bought.
+
+**macOS**
 
 - **It checks** a private feed when it starts, every six hours after, and
   when the member presses "Check for updates" in Settings.
@@ -801,34 +813,57 @@ new version is available.
 - **Never during a meeting.** While a capture is counting down, starting,
   recording or stopping, the button is not offered and nothing restarts
   (§12.3).
-- **A required update.** When the server says the app is too old
-  (`GET /recordings/config`), the app stops offering to take notes, says
-  "Update to keep taking notes", turns the tray icon to "needs attention",
-  and downloads the version whatever the setting says.
 - **A check that finds nothing says so**: "Up to date", in Settings.
 - **A failed download or check** is tried again at the next check. Settings
   says "Could not check for updates" after a day of failures. It is never a
   notice.
+- **What a release publishes.** People download a DMG. Electron's updater
+  does not read a DMG: it needs the same signed app as a ZIP, with a feed
+  file beside it. So each release publishes the DMG, the ZIP and the feed.
+  The feed is a few static files on the hosted service's storage, set up in
+  the private repository. It needs no server code.
+- **Signing cannot be avoided here.** The app is signed with an Apple
+  Developer ID and notarized (§11). The Mac App Store is not a way around
+  it: its apps run in a sandbox, and the SDK needs Accessibility and the
+  system's audio.
 
-How it is delivered:
+**Windows**
 
-- **macOS.** People download a DMG. Electron's updater does not read a DMG:
-  it needs the same signed app as a ZIP, with a feed file beside it. So
-  each release publishes three things: the DMG, the ZIP and the feed.
-- **Windows.** A signed installer from Retainer's own download page, which
-  updates itself from the same kind of feed. So the button and the setting
-  are the same on both systems.
-- **The Microsoft Store is not used in the first release.** It has two
-  ways in, and they update differently. An app packaged for the Store
-  (MSIX) is updated by the Store, and has no update button of its own. An
-  ordinary installer listed in the Store is only a link to that installer:
-  Microsoft asks for a signed installer that installs silently from a fixed
-  address for each version, keeps no version numbers for it, and the app
-  goes on updating itself. If the Store is wanted later, the listed
-  installer keeps one way of updating. Whether Recall's SDK runs inside a
-  Store package is not known.
-- **The feed** is a few static files on the hosted service's storage, set
-  up in the private repository. It needs no server code.
+- **The app is a Store package (MSIX).** Microsoft signs it again with its
+  own certificate when it is published, and registering as a developer
+  costs nothing. People install it from the Store's page, which the web
+  app's download link opens.
+- **The Store delivers updates.** The app has no updater, no "Update
+  automatically" switch and no Update button on Windows. Settings shows the
+  version and "Updated by Microsoft Store".
+- **Each version passes Microsoft's review** before people get it, so a fix
+  takes longer to reach Windows than macOS.
+- **Open at login** may have to be declared in the package instead of set
+  by the app. The spike checks it.
+
+Two things are not known, and both are in the spike (§14.2):
+
+- **Whether Recall's SDK works inside a Store package.** Its programs,
+  detection and audio capture were written for an ordinary install.
+- **When the Store updates an app that is always running.** Microsoft's
+  pages do not say. They do say a silent update needs the member's "Update
+  apps automatically" setting on and a network that is not metered. If
+  updates wait too long, the Store has an interface that lets an app ask
+  for its update from inside, with the member's consent. That would bring
+  the button to Windows, if a packaged desktop app may use it.
+
+If the SDK does not work inside a Store package, Windows falls back to an
+ordinary signed installer that updates itself as on macOS. That brings the
+cost back: a certificate from an authority is about $300 to $500 a year.
+Microsoft's cheaper signing service, about $10 a month, takes only
+organisations in the USA, Canada, the European Union and the United Kingdom
+with three years of tax history.
+
+**On both systems, a required update.** When the server says the app is too
+old (`GET /recordings/config`), the app stops offering to take notes, says
+"Update to keep taking notes" and turns the tray icon to "needs attention".
+On macOS it downloads the version whatever the setting says. On Windows the
+message has a button that opens the app's page in the Store.
 
 ## 12. States and events
 
@@ -918,26 +953,26 @@ app has one capture, in one of five states:
 - **stopping**: the capture was ended, and the SDK has not yet reported the
   end.
 
-| Event                                 | idle                                     | counting down                             | starting                    | recording                       | stopping                        |
-| ------------------------------------- | ---------------------------------------- | ----------------------------------------- | --------------------------- | ------------------------------- | ------------------------------- |
-| A call is detected                    | The checks of §5.1, then → counting down | Nothing: shown in Now                     | Notice: another call        | Notice: another call            | Waits for the end, then as idle |
-| Its title or address arrives          | A held call is checked again (§12.4)     | The notice is updated; a held call → idle | Kept for the start call     | Saved; matched once more (§5.3) | Saved                           |
-| The SDK says the call closed          | The hold's clock starts (§12.4)          | → idle, and the notice closes             | Nothing                     | Nothing: the SDK ends it        | Nothing                         |
-| The countdown ends, or Start now      | —                                        | → starting                                | —                           | —                               | —                               |
-| Skip                                  | Not offered                              | Hold, → idle                              | Not offered                 | Not offered                     | Not offered                     |
-| The SDK says recording started        | Ignored                                  | Ignored                                   | → recording                 | Ignored                         | Ignored                         |
-| The SDK says recording ended          | Ignored                                  | Ignored                                   | Discard, → idle             | → idle                          | → idle                          |
-| The SDK fails, or its helper exits    | The SDK is started again                 | → idle; the SDK is started again          | Discard, → idle             | → idle, with a notice           | → idle                          |
-| The server refuses or is out of reach | —                                        | —                                         | → idle, with the reason     | —                               | —                               |
-| Stop                                  | Not offered                              | Not offered                               | Not offered                 | Hold, → stopping                | Not offered                     |
-| Discard                               | Not offered                              | Not offered                               | Noted; discard when settled | Discard owed, hold, → stopping  | Not offered                     |
-| Take notes, in Now or on a call       | → starting                               | → starting                                | Not offered                 | Not offered                     | Not offered                     |
-| The network is lost                   | Nothing                                  | Nothing                                   | As "out of reach"           | The SDK ends it after 2 minutes | Nothing                         |
-| The server refuses the app's token    | Asks to sign in again                    | → idle, asks to sign in                   | → idle, asks to sign in     | Goes on; asks to sign in        | Nothing                         |
-| Recording turned off, or app too old  | Found at the next start                  | Found by the start call                   | → idle, with the reason     | Goes on to its end              | Nothing                         |
-| The computer goes to sleep            | Nothing                                  | → idle                                    | Discard, → idle             | → stopping                      | Nothing                         |
-| Update, in the header or Settings     | Restarts into the new version            | Not offered                               | Not offered                 | Not offered                     | Not offered                     |
-| Sign out, or Quit                     | At once                                  | At once                                   | Asks; then discard          | Asks; then stop, and wait       | Waits                           |
+| Event                                     | idle                                     | counting down                             | starting                    | recording                       | stopping                        |
+| ----------------------------------------- | ---------------------------------------- | ----------------------------------------- | --------------------------- | ------------------------------- | ------------------------------- |
+| A call is detected                        | The checks of §5.1, then → counting down | Nothing: shown in Now                     | Notice: another call        | Notice: another call            | Waits for the end, then as idle |
+| Its title or address arrives              | A held call is checked again (§12.4)     | The notice is updated; a held call → idle | Kept for the start call     | Saved; matched once more (§5.3) | Saved                           |
+| The SDK says the call closed              | The hold's clock starts (§12.4)          | → idle, and the notice closes             | Nothing                     | Nothing: the SDK ends it        | Nothing                         |
+| The countdown ends, or Start now          | —                                        | → starting                                | —                           | —                               | —                               |
+| Skip                                      | Not offered                              | Hold, → idle                              | Not offered                 | Not offered                     | Not offered                     |
+| The SDK says recording started            | Ignored                                  | Ignored                                   | → recording                 | Ignored                         | Ignored                         |
+| The SDK says recording ended              | Ignored                                  | Ignored                                   | Discard, → idle             | → idle                          | → idle                          |
+| The SDK fails, or its helper exits        | The SDK is started again                 | → idle; the SDK is started again          | Discard, → idle             | → idle, with a notice           | → idle                          |
+| The server refuses or is out of reach     | —                                        | —                                         | → idle, with the reason     | —                               | —                               |
+| Stop                                      | Not offered                              | Not offered                               | Not offered                 | Hold, → stopping                | Not offered                     |
+| Discard                                   | Not offered                              | Not offered                               | Noted; discard when settled | Discard owed, hold, → stopping  | Not offered                     |
+| Take notes, in Now or on a call           | → starting                               | → starting                                | Not offered                 | Not offered                     | Not offered                     |
+| The network is lost                       | Nothing                                  | Nothing                                   | As "out of reach"           | The SDK ends it after 2 minutes | Nothing                         |
+| The server refuses the app's token        | Asks to sign in again                    | → idle, asks to sign in                   | → idle, asks to sign in     | Goes on; asks to sign in        | Nothing                         |
+| Recording turned off, or app too old      | Found at the next start                  | Found by the start call                   | → idle, with the reason     | Goes on to its end              | Nothing                         |
+| The computer goes to sleep                | Nothing                                  | → idle                                    | Discard, → idle             | → stopping                      | Nothing                         |
+| Update, in the header or Settings (macOS) | Restarts into the new version            | Not offered                               | Not offered                 | Not offered                     | Not offered                     |
+| Sign out, or Quit                         | At once                                  | At once                                   | Asks; then discard          | Asks; then stop, and wait       | Waits                           |
 
 - **With "Take notes automatically" off**, a detected call never leaves
   idle by itself: there is no notice, and the call shows in Now with Take
@@ -1099,10 +1134,13 @@ Teams:
     transcript.
 12. A meeting's page shows its details, the member's notes and the
     transcript, and the AI notes where the workspace has them.
-13. A new version shows the Update button. Pressing it, or quitting,
-    installs the version. One that becomes ready during a meeting waits for
-    the meeting to end. The permissions the member granted still hold after
-    the update.
+13. On macOS a new version shows the Update button. Pressing it, or
+    quitting, installs the version. One that becomes ready during a meeting
+    waits for the meeting to end. The permissions the member granted still
+    hold after the update.
+14. On Windows the app installs from the Microsoft Store, and a new version
+    published there reaches a computer where the app is left running,
+    within a day.
 
 ### 14.2 What is known, and what to test first
 
@@ -1183,10 +1221,15 @@ At Recall, with a test key:
     always asked for one.
 14. **The meeting's title** from Recall, and for how long a download
     address works.
-15. **An update**: that it replaces the SDK's programs correctly on both
-    systems, that macOS keeps the permissions, and that one becoming ready
-    during a recording does not disturb it. Tamloot never tested the last
-    on a signed build.
+15. **An update on macOS**: that it replaces the SDK's programs correctly,
+    that macOS keeps the permissions, and that one becoming ready during a
+    recording does not disturb it. Tamloot never tested the last on a
+    signed build.
+16. **The Microsoft Store package**, before any other Windows work: that
+    the SDK detects calls and records inside it, that the tray, the notice
+    window and opening at login work, that Microsoft's review accepts it,
+    and when an update reaches an app that is left running, including
+    during a recording.
 
 On Retainer's side, with the server pull request: that the join measures
 Recall's MP3.
@@ -1229,8 +1272,8 @@ For the product owner:
    the decision as the default and adds a setting, "Only meetings on my
    calendar". And whether the app posts a line in the call's chat saying it
    is recorded, which Recall can do.
-3. **The app's name**, and whose Apple and Windows signing identities it
-   ships under.
+3. **The app's name**, and whose Apple Developer ID and Microsoft Store
+   account it ships under.
 4. **Are AI notes a step of recording, written by Retainer** (§9.6)?
    Recommended: yes, kept to text about the meeting.
 
@@ -1242,6 +1285,16 @@ and [transcription](https://docs.granola.ai/help-center/taking-notes/transcripti
 and Circleback's release notes on
 [starting automatically](https://circleback.ai/releases/automatically-start-and-end-recordings-on-desktop)
 and [its notifications](https://circleback.ai/releases/recording-notifications-on-desktop).
+
+Sources for updates and the Microsoft Store, read on 2026-12-05:
+Electron's pages on
+[updating](https://www.electronjs.org/docs/latest/tutorial/updates) and
+[the updater](https://www.electronjs.org/docs/latest/api/auto-updater), and
+Microsoft's on
+[signing a package](https://learn.microsoft.com/en-us/windows/msix/package/signing-package-overview),
+[Store package requirements](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements),
+[updates from an app's code](https://learn.microsoft.com/en-us/windows/msix/store-developer-package-update)
+and [account fees](https://learn.microsoft.com/en-us/windows/apps/publish/partner-center/account-types-locations-and-fees).
 
 Sources: Recall.ai's Desktop SDK documentation, read on 2026-12-05:
 [overview](https://docs.recall.ai/docs/desktop-sdk),
