@@ -565,7 +565,7 @@ the audio:
   judged, as with the speech provider's own guess (recording.md §8.2).
 - **The AI notes do not wait for that.** The people in the meeting are
   known from the entry and from what the member picked, and the model
-  matches the voices to them when it writes the notes (§9.6).
+  matches the speaker labels to them when it writes the notes (§9.6).
 
 ## 8. The schedule and the meetings
 
@@ -745,8 +745,12 @@ questions are in issue #308. What is decided:
   structure: the model is told to write the notes it finds most useful for
   this meeting, and it chooses the headings. A sales call, a planning
   meeting and a talk in a room get different notes. The text is stored as
-  it came, in a notes field of the event. Turning Recording on asks to add
-  that field to the event type, or to use one it has.
+  it came, in a notes field of the event.
+- **Setting it up.** Turning Recording on maps what the run needs onto the
+  workspace's schema, as installing an extension does: a suggested match,
+  and a suggested schema change where nothing fits. The notes field is
+  required. A type for new people is optional, and the admin can decline
+  to create one.
 - **Memory.** The same run saves what it learned as facts, citing the
   event: about the people in the meeting on their records, about the
   member in their own memory, and about the business in workspace memory.
@@ -756,20 +760,24 @@ questions are in issue #308. What is decided:
 - **New people.** A guest who took part and has no record gets one, so a
   first meeting with someone new is remembered. Only a guest with an email
   address, which the calendar entry gives (§8.2). A name alone creates
-  nobody.
-- **Who each voice is**, where the run is sure. The member's own voice
-  comes from Recall's timeline (§7.3). Another voice is named when the
-  timeline, elimination or what is said makes it sure, and stays unnamed
-  otherwise.
+  nobody. A workspace that chose no type for new people gets none.
+- **The speakers' names**, where the run is sure. This is about the
+  "Speaker 1" labels in the transcript; no voice is recognized and no
+  voice print is kept. The member's own label comes from Recall's
+  timeline (§7.3). Another label gets a name when the timeline,
+  elimination or what is said makes it sure, and stays as it is otherwise.
+- **No review step.** What the run writes goes straight in, and people
+  review it afterwards in the web app's Home feed.
 - **Best effort.** If part of the history cannot be read, the notes are
-  written from what was read. If the run fails, or the workspace's model
-  allowance is used up, the event stays as it is, and the run can be asked
-  for again later.
+  written from what was read. If the run fails, the event stays as it is
+  and the run is tried again. Asking for the notes again by hand comes in
+  a later version.
 - **It can be turned off** in the workspace's recording settings. A server
   with no model has no AI notes, as a server with no speech key has no
   transcripts.
 - **The model** is fixed in code. The run reads the last five meetings
-  with the same people, a number that is also a constant in code.
+  with the same people, a number that is also a constant in code. The
+  caps on model use are generous for now.
 
 So the app shows a meeting as soon as its event exists, and the AI notes
 appear on its page a little later (§8.3).
