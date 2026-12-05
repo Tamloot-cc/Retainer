@@ -75,8 +75,12 @@ export async function recordingNotesPlan(
     from customer_agents a join customer_agent_versions v on v.id=a.active_version_id
     where v.definition->'voice'->>'record' is distinct from 'false'`;
   const current = await readNotesSettings(tx);
-  const types = [...new Set([eventTypeId, ...rows.map((row) => row.type)])];
-  const fields = types.flatMap((typeId) => {
+  const types = new Set([eventTypeId]);
+  for (const { type } of rows) {
+    const object = schema.objectsByUniversalId.get(type) ?? schema.objectsById.get(type);
+    if (object) types.add(object.id);
+  }
+  const fields = [...types].flatMap((typeId) => {
     const object = typeId && schema.objectsById.get(typeId);
     if (!typeId || !object || object.hidden || !object.isEvent || object.state.status !== 'active')
       return [];

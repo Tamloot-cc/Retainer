@@ -500,10 +500,19 @@ it('streams a call recording and writes notes to the agent’s event type withou
       },
     });
     expect(schema.status, JSON.stringify(schema.body)).toBe(200);
-    const [type] = await db.owner<{ id: string }[]>`select id from object_types
+    const [type] = await db.owner<{ id: string; universal_id: string }[]>`select id,universal_id
+      from object_types
       where workspace_id=${f.workspace.id} and name_singular='supportCall'`;
     if (!type) throw new Error('support call type not created');
-    const { id } = await f.publish({ ...f.draft, event: type.id });
+    const { id } = await f.publish({ ...f.draft, event: type.universal_id });
+    const plan = await f.request('/v1/recordings/settings/notes-plan', {
+      key: f.keys.admin,
+      body: {},
+    });
+    expect(plan.status, JSON.stringify(plan.body)).toBe(200);
+    expect(plan.body.fields).toEqual([
+      expect.objectContaining({ typeId: type.id, label: 'Support call', field: 'create' }),
+    ]);
     const settings = await f.request('/v1/recordings/settings', {
       key: f.keys.admin,
       method: 'PUT',
