@@ -5,7 +5,8 @@ the product owner decided and what this spec proposes; section 15 lists what
 is still theirs to decide.
 
 The companion is a small desktop app for macOS and Windows. It records the
-member's meetings into Retainer and shows their meeting schedule. It builds
+member's meetings into Retainer, and shows their meeting schedule and the
+notes of each meeting. It builds
 on [recording.md](recording.md), which already describes the server side of
 a desktop recording (its §14, the hand-over from Recall) and how private
 clients sign in (its §10.2). Neither is built yet.
@@ -15,7 +16,10 @@ If accepted, these documents change:
 - `recording.md`:
   - §2: the desktop app is no longer deferred, and it is built with
     Electron.
-  - §9: one new route, to change a recording's details (here §9.3).
+  - §7 and §9: the member's own notes on a recording (here §6.3), and one
+    new route, to change a recording's details (here §9.3).
+  - §2, §6.1 and §8.1, with the rule in `CLAUDE.md`: notes written by
+    Retainer, only if the owner decides so (here §9.6).
   - §10.2: what a recorder token can read grows from "entries around now"
     to the member's own schedule (here §9.1).
   - §10.3: the notice for a recorder that starts by itself (here §5.2).
@@ -29,16 +33,23 @@ If accepted, these documents change:
 ## 1. The idea on one page
 
 The app sits in the menu bar on macOS and in the tray on Windows. It does
-two things.
+three things.
 
-1. **It records.** When the member joins a call, the app notices, starts
-   recording and says so. When the call ends, the recording is processed by
+1. **It records.** When the member joins a call, the app notices and says
+   so at the top of the screen. After a short countdown it starts, unless
+   the member skips. When the call ends, the recording is processed by
    Retainer and becomes an event in the workspace, with its transcript, like
-   every recording. The member can also start a recording by hand, for a
-   meeting in a room or a call the app did not notice.
+   every recording. The member can also start by hand, for a meeting in a
+   room or a call the app did not notice, and can type notes of their own
+   while it runs.
 2. **It shows the schedule.** The member's meetings for today and the days
    after, the same ones the web app's Calendar page shows as My calendar,
    each with a button to join.
+3. **It shows each meeting's notes.** A page per recorded meeting: its
+   details, the AI notes, the member's own notes and the transcript.
+
+The app speaks of taking notes. This spec keeps "recording" for the thing
+on the server and in the API (§3.1).
 
 ```
  call app ──▶ Recall's SDK ──audio──▶ Recall ──hand-over──▶ Retainer
@@ -49,15 +60,17 @@ two things.
                           (Retainer's public API)
 ```
 
-Everything else stays in the web app: the transcript, the player, speaker
-names, settings, connecting a calendar. The companion links there.
+Everything else stays in the web app: the player, speaker names, editing a
+meeting, the workspace's settings, connecting a calendar. The companion
+links there.
 
 ## 2. Decided and proposed
 
 Decided with the product owner on 2026-12-05:
 
 - **Electron, with Recall.ai's Desktop SDK**, on macOS and Windows.
-- **Recording starts by itself** when a meeting is detected.
+- **Recording starts by itself** when a meeting is detected, after a
+  countdown the member can skip (§5.2).
 - **Everything Recall knows about the meeting is kept**: attendees and the
   rest (§7).
 - **A recording can be started by hand**, and it captures the whole
@@ -68,12 +81,27 @@ Decided with the product owner on 2026-12-05:
 - **The rule that only part of a calendar is kept is looked at again**
   (§8.2). It is a decision about the calendar, not about this app.
 - **No Outlook for now.**
-- **Lean.** The first release does the two things in §1 and little else.
+- **Lean.** The first release does the three things in §1 and little else.
 - **Hosted or self-hosted: whichever is simpler.** This spec proposes hosted
   only (§10).
 - **The aim is to replace Tamloot's recording tools over time.** Tamloot's
   apps are not the model for this one: they are read for what went wrong and
   what was measured (§13), and nothing is carried over without a reason.
+
+Decided later the same day, with the screens drawn on a design canvas:
+
+- **A notice at the top of the screen, with a countdown.** When a call is
+  detected the notice shows a bar that empties, and recording starts when
+  it is empty unless the member presses a button. One setting turns off
+  both the notice and the automatic start (§5.2).
+- **The member can type notes** on the screen that shows a recording under
+  way (§6.3).
+- **The app speaks of taking notes, not of recording**, and its look
+  follows: no red, no running clock (§3.1).
+- **A page for each meeting**: its details and the transcript summarised
+  into AI notes (§8.3). So the app reads meetings as well as recording
+  them.
+- **Electron stays.** Rust was considered and not chosen (§4.1).
 
 Already decided in recording.md and unchanged: the app is private and not in
 this repository, people never supply a Recall key, pressing Record shares
@@ -88,36 +116,76 @@ Proposed here:
 - Recall's speaker timeline is stored, and used to name the member's own
   voice (§7.3).
 - One release for both systems, from one codebase (§14).
+- The countdown is 10 seconds, and the notice is the app's own window
+  (§5.2).
+- The member's notes become the first part of the event's text (§6.3).
+- Writing the AI notes becomes a step of recording, for the owner to decide
+  (§9.6).
 - Few things in the design have states. Each has one owner, and what every
   event does in every state is written down (§12). The state machine audit
   runs before the release (§14.3).
 
 Not in the first release: text during the meeting, pause and resume, video,
 Outlook, self-hosted servers, switching workspace without signing in again,
-editing the calendar, notes or summaries in the app, a chat with the agent,
+editing the calendar, editing a meeting's notes after it ends, a chat with
+the agent,
 and anything about a colleague who is recording the same meeting (§5.4).
 
 ## 3. What the member sees
 
-**The tray icon** shows three states: idle, recording, and needs attention
-(not signed in, a permission missing, a recording failed, an update
-required).
+### 3.1 Words and look
 
-**The window** opens from the icon. It is one narrow panel:
+The member reads about notes, not recordings. Granola, the app people know
+best for this, speaks only of taking notes and transcribing, and shows
+moving green bars while it listens. Circleback speaks of recording
+throughout. The owner chose Granola's manner.
 
-- **Now.** The recording under way: its title, how long it has run, Stop,
-  and Don't record (§5.2). With no recording: **Record now** (§6). A
-  detected call that is not being recorded shows here with **Record**.
-- **Schedule.** Today, then the next six days, as the web app's Agenda
-  lists them (§8).
-- **Recordings.** The member's recent recordings with the status words the
-  web app uses: Recording, Uploading, Writing out the text, Done, Failed.
-  Done opens the event in the web app. Failed offers what the web app
-  offers: Try again, Add without text, Discard.
-- **Settings.** Record meetings automatically (on), open at login (on), the
-  workspace and Sign out, permissions (macOS), and the version.
+| The member reads           | Where                                              |
+| -------------------------- | -------------------------------------------------- |
+| Take notes                 | The button that starts by hand                     |
+| Taking notes               | The state while a recording runs, with moving bars |
+| Taking notes in 10 seconds | The notice, while it counts down                   |
+| Start now, Skip            | The notice's two buttons                           |
+| Stop                       | Ends it and keeps everything                       |
+| Discard                    | Ends it and keeps nothing                          |
+| Meetings                   | The list of the member's recordings                |
+| AI notes, My notes         | On a meeting's page                                |
+
+- **No red.** The sign that the app is listening is a few moving bars in
+  the app's green, in the panel, on the notice and in the tray icon. Red is
+  kept for a failure.
+- **No running clock.** The screen says when notes started ("since 10:02").
+- **One plain sentence stays.** Granola can speak only of notes because it
+  keeps no audio. Retainer keeps the audio and shares the transcript with
+  the workspace, so the first-run screen and the line under Stop say so:
+  "Stop saves your notes, the audio and the transcript to <workspace>."
+- **In this spec** "recording" is still the name of the thing on the
+  server, its states and its routes. Where the spec quotes the screen, it
+  uses the member's words.
 
 Copy is written for a non-technical person, as in the web app.
+
+### 3.2 The tray icon and the panel
+
+**The tray icon** shows three states: idle, taking notes (moving bars), and
+needs attention (not signed in, a permission missing, a recording failed,
+an update required).
+
+**The panel** opens from the icon. It is one narrow window:
+
+- **Now.** With nothing running: **Take notes** (§6). A detected call that
+  is not being recorded shows here with **Take notes** too. While a
+  recording runs: its title, its meeting and people, **Your notes** (§6.3),
+  **Stop** and **Discard** (§5.2).
+- **Schedule.** Today, then the next six days, as the web app's Agenda
+  lists them (§8). It is not shown while a recording runs: that screen is
+  for the notes.
+- **Meetings.** The member's recent recordings with the status words the
+  web app uses: Uploading, Writing out the text, Done, Failed. Done opens
+  the meeting's page (§8.3). Failed offers what the web app offers: Try
+  again, Add without text, Discard.
+- **Settings.** Take notes automatically (on), open at login (on), the
+  workspace and Sign out, permissions (macOS), and the version.
 
 ## 4. How the app is built
 
@@ -136,6 +204,15 @@ directly. Tamloot's Mac app is Swift and has to run a second Node process
 beside itself to reach the same SDK, with a protocol between the two; that
 whole layer does not exist here. One codebase also covers Windows, which a
 Swift app cannot.
+
+Rust, with Tauri, was considered on 2026-12-05 and not chosen. Recall's SDK
+has no binding for any language but Node, so a Rust app would again run a
+hidden Node process to reach it. The heavy work (capturing, encoding,
+sending) is already Recall's own native program, so faster code of ours
+changes little, and the SDK's 120 MB outweighs a smaller shell. Tauri's one
+real gain here is lower memory for an app that sits in the tray all day.
+It is worth another look if Recall ships a binding for Rust or C, if
+Retainer captures audio itself, or if members complain about memory.
 
 ### 4.2 Where it runs
 
@@ -164,7 +241,7 @@ of it.
 - After a restart or a crash it reads that file and asks
   `GET /recordings/:id` for each one still open. What the server answers is
   what the app shows.
-- The Recordings list is `GET /recordings`, asked again every 15 seconds
+- The Meetings list is `GET /recordings`, asked again every 15 seconds
   while something is under way and when the window opens. There is no push
   channel.
 
@@ -208,7 +285,7 @@ window, as PermissionFlow's does; that needs native code. PermissionFlow
 itself is a Swift package for SwiftUI apps with no binding for Electron, so
 it is the model here and not a dependency. §14.2 tests the drag.
 
-Record now (§6) needs no Accessibility (since SDK 2.0.23), so a member who
+Take notes (§6) needs no Accessibility (since SDK 2.0.23), so a member who
 refuses it can still record by hand.
 
 Windows needs no permission.
@@ -219,19 +296,21 @@ Windows needs no permission.
 
 1. The SDK reports a meeting (`meeting-detected`, then `meeting-updated`
    when its title or address becomes known).
-2. The app checks that it may record: signed in, Recording on in the
+2. The app checks that it may start: signed in, Recording on in the
    workspace and the `recall` intake listed by `GET /recordings/config`,
-   the app's version not older than the server allows, automatic recording
-   on, and no "Don't record" standing for this meeting (§5.2).
-3. It finds the calendar entry (§5.3) and asks
-   `GET /recordings/active` whether the member is already recording the
-   meeting (§5.4).
-4. It calls `POST /v1/recordings` with `intake: "recall"`, its own ID for
-   the capture, `source: "desktop"`, the title, the meeting's address and
+   the app's version not older than the server allows, "Take notes
+   automatically" on, and the call not on hold (§12.4). It finds the
+   calendar entry (§5.3) and asks `GET /recordings/active` whether the
+   member is already recording the meeting (§5.4).
+3. It shows the notice and counts down (§5.2). Nothing is captured yet, and
+   nothing exists on the server.
+4. When the countdown ends, or the member presses Start now, it calls
+   `POST /v1/recordings` with `intake: "recall"`, its own ID for the
+   capture, `source: "desktop"`, the title, the meeting's address and
    platform, and the entry. Retainer creates the upload at Recall and
    returns its token (recording.md §14.1).
-5. It calls the SDK's `startRecording` with the window and the token, and
-   shows the notice (§5.2).
+5. It calls the SDK's `startRecording` with the window and the token. The
+   notice says "Taking notes" for a few seconds and closes.
 6. The meeting ends, or the member presses Stop. The SDK finishes sending
    the audio. From here Recall tells Retainer, and the hand-over, the
    transcript and the event follow as in recording.md.
@@ -241,31 +320,43 @@ Recall keeps an upload that was created and never used as a placeholder that
 cannot be deleted while it is "processing", so none is made ahead of time.
 If step 5 fails, the app discards the recording (`DELETE /recordings/:id`).
 
-### 5.2 Starting by itself, and the notice
+### 5.2 The notice and the countdown
 
 recording.md §10.3 has the recorder say, before the first recording, that
-the text will be visible to the workspace. Here nobody presses Record, so:
+the text will be visible to the workspace. Here nobody presses a button, so:
 
-- **Onboarding says it once**, before automatic recording is on: "Meetings
-  you join are recorded. Their text will be visible to everyone in
-  <workspace>." The member continues or turns automatic recording off.
-- **Each start shows a system notification**: "Recording: <title>", with
-  **Stop** and **Don't record**. The tray icon changes for as long as it
-  records.
-- **Don't record** stops the capture, discards the recording, and holds for
-  that meeting: the app does not start again when the same call reappears.
-  The choice is kept for 15 minutes after the SDK says the meeting closed,
-  because a call window that is briefly hidden can be reported as closed.
-- **Stop** ends the capture and keeps what was recorded. It holds for the
-  meeting like Don't record: after a stop the SDK reports the call closed
-  and then detects it again as a new window, and the app must not start a
-  second recording of it.
+- **Onboarding says it once**, before automatic notes are on: "Notes for
+  every meeting you join. Retainer listens to your calls and saves the
+  audio and transcript to <workspace>, where everyone can see them." The
+  member continues or turns "Take notes automatically" off.
+- **Each detected call shows a notice at the top of the screen**: the
+  call's title, "Taking notes in 10 seconds", a bar that empties, and two
+  buttons, **Skip** and **Start now**.
+- **With no click, notes start** when the bar is empty. The notice then
+  says "Taking notes", with **Stop**, and closes after a few seconds. The
+  tray icon shows the moving bars for as long as it runs.
+- **The notice is the app's own window**, above other windows. A system
+  notification cannot show a bar or count down. Granola's notice is its
+  own window too.
+- **Ten seconds.** Circleback counts 30. Nothing is captured while the app
+  counts, so a shorter count loses less of the meeting's start.
+- **Skip** starts nothing and holds for that call: the app shows no notice
+  when the same call reappears. The hold is kept for 15 minutes after the
+  SDK says the meeting closed, because a call window that is briefly hidden
+  can be reported as closed.
+- **One setting turns it off.** With "Take notes automatically" off there
+  is no notice and nothing starts by itself. A detected call shows in the
+  panel with Take notes.
+- **Stop** ends the capture and keeps what was recorded. **Discard** ends
+  it and keeps nothing. Both hold for the meeting like Skip: after a stop
+  the SDK reports the call closed and then detects it again as a new
+  window, and the app must not count down for it again.
 - **The hold is kept by the call's address**, or by its app while it has
   none: a window's ID changes each time the SDK detects the call again
   (§12.4).
-- **After the meeting**, Discard stays available in the Recordings list
-  until the event is logged, as in the web app. After that the member
-  deletes the event.
+- **After the meeting**, Discard stays available in the Meetings list until
+  the event is logged, as in the web app. After that the member deletes the
+  event.
 
 Telling the other people in the call that it is recorded is the member's
 part. Recall can post a message in the call's chat when recording starts; it
@@ -291,8 +382,9 @@ Now panel while recording and afterwards (§6.2).
 ### 5.4 Already being recorded
 
 When the member is already recording the meeting, in the web app or on
-another computer, the app does not start, and says "Already recording on
-<where>". recording.md §5.4 asks this of every client that starts by itself.
+another computer, the app shows no notice and starts nothing, and the
+panel says "Notes are already being taken on <where>". recording.md §5.4
+asks this of every client that starts by itself.
 
 A colleague recording the same meeting is out of scope (decided 2026-12-05).
 The app does not look for it and records as usual, so two members on one
@@ -302,8 +394,8 @@ call give the workspace two events, as recording.md §5.4 describes.
 
 - **One at a time.** The SDK records one source, and starting a second
   stops the first. So while a recording runs the app starts no other: a
-  second detected call gets a notification, "Another call started. Stop the
-  current recording to record it", and Record now is not offered. A call
+  second detected call gets a small notice, "Another call started. Stop to
+  take notes on it", and Take notes is not offered. A call
   that starts while the last recording is still ending waits for the SDK to
   report the end.
 - **Sleep ends a recording**, detected or by hand.
@@ -311,17 +403,17 @@ call give the workspace two events, as recording.md §5.4 describes.
   Recall while it records and keeps nothing on the computer. After two
   minutes without a network it stops by itself, and it cannot record
   offline. What was sent becomes the recording. The app says "The
-  connection was lost and the recording ended". If the call is still on
-  when the network returns and the SDK detects it again, the app records
+  connection was lost, and notes stopped". If the call is still on
+  when the network returns and the SDK detects it again, the app counts down
   again, and the meeting becomes two events.
 - **A crash or a forced quit** loses what the SDK had not sent yet. The
   server's periodic check finds the recording (recording.md §14.2).
 
 ## 6. Recording by hand
 
-### 6.1 Record now
+### 6.1 Take notes
 
-**Record now** records the computer's whole sound and the microphone
+**Take notes** records the computer's whole sound and the microphone
 together, through the SDK's desktop audio recording. It is for a meeting in
 a room, a call in an app the SDK does not know, or a call the member chose
 not to record automatically.
@@ -329,7 +421,7 @@ not to record automatically.
 - It starts and stops only by hand. The SDK cannot tell when such a meeting
   ends.
 - So it cannot run forever unnoticed: the tray icon shows it, the app asks
-  "Still recording?" after 90 minutes and each hour after, and it stops at
+  "Still taking notes?" after 90 minutes and each hour after, and it stops at
   the longest recording the server allows or when the computer goes to
   sleep.
 - The flow is §5.1 from step 4, with no meeting address.
@@ -348,6 +440,26 @@ Both save with the new details route (§9.3) and work until the recording
 becomes an event. After that the event is edited in the web app, like any
 event. Choosing an entry fills the title and the participants from it,
 unless the member already set them.
+
+### 6.3 The member's own notes
+
+While a recording runs, the panel has one text box, **Your notes**. The
+member types what they want to remember.
+
+- **Saved as they type.** The text is kept in the app's file and sent with
+  the details route (§9.3) a moment after the member stops typing, and
+  again at Stop. It stays in the file until the server confirms it
+  (§12.1).
+- **Part of the meeting.** The notes are stored on the recording. When the
+  event is logged they are the first part of its full text, under "Notes",
+  above the transcript. So search finds them, agents and routines read them
+  first, and the AI notes are written with them in hand (§9.6).
+- **Shared like the transcript.** They are the workspace's once the event
+  exists. The line under Stop says so (§3.1).
+- **Fixed once the event exists.** Until then the member can still change
+  them from the meeting's row. Afterwards the app shows them and does not
+  edit them.
+- Plain text, up to 20,000 characters.
 
 ## 7. What is kept from Recall
 
@@ -402,7 +514,7 @@ the audio:
   mapping the other labels to Recall's names waits until its accuracy is
   judged, as with the speech provider's own guess (recording.md §8.2).
 
-## 8. The schedule
+## 8. The schedule and the meetings
 
 ### 8.1 What the app shows
 
@@ -410,8 +522,8 @@ The app shows what the web app's Calendar page shows as My calendar, as an
 agenda: today, then the next six days.
 
 - **A meeting** shows its time, title and people, a **Join** button when it
-  has a join link, and "Recorded" once it has a recording, which opens the
-  event.
+  has a join link, and "Notes" once it has a recording, which opens the
+  meeting's page (§8.3).
 - **Busy time** shows as "Busy", as on the web.
 - **The meeting on now** is marked, and it is the one a new recording is
   offered (§5.3).
@@ -458,6 +570,29 @@ does every calendar the member set to "Block booking times only".
 C can be added later for the items B leaves as Busy. It is not needed for
 recording.
 
+### 8.3 A meeting's page
+
+Each recording in the Meetings list, once it is done, opens a page in the
+panel:
+
+- **Details**: the title, when it was and how long, the call app, and the
+  people.
+- **AI notes**: a summary, the decisions and the next steps, each next step
+  with who and when if the meeting said so. Under them: "Written by AI from
+  the transcript. Check it before you rely on it."
+- **My notes**: what the member typed (§6.3).
+- **Transcript**: its first lines, and a link to the whole text in the web
+  app.
+- **Open in Retainer** opens the event, where the player, the speaker
+  names and editing are.
+
+The page reads the recording, and nothing else in the workspace. It changes
+nothing.
+
+Where there are no AI notes (the workspace has none, or writing them
+failed), the page opens on the transcript and says "No AI notes for this
+meeting". Where they come from is §9.6.
+
 ## 9. Changes to the server
 
 All of this is in the open repository and comes before the app.
@@ -473,7 +608,8 @@ protection (Keychain, DPAPI) through Electron's `safeStorage`.
 
 A recorder token reaches a little more than §10.2 lists:
 
-- the recording routes;
+- the recording routes, which also give the meeting's page its notes and
+  transcript (§8.3);
 - the calendar query, for the caller's own calendar only, with details
   (§9.4);
 - a search of people by name or email, returning the name, the email and
@@ -502,11 +638,11 @@ recording.md §14 as written, with these additions:
 
 ### 9.3 Changing a recording's details
 
-`PATCH /v1/recordings/:id` changes the title, the participants, `about` and
-the calendar entry, for the owner and for admins, until the recording is
-`done`. Today these can change only when a client seals, and a desktop
-recording is sealed by Recall, not by the app. The web recorder gets the
-same route.
+`PATCH /v1/recordings/:id` changes the title, the participants, `about`,
+the calendar entry and the member's notes (§6.3), for the owner and for
+admins, until the recording is `done`. Today these can change only when a
+client seals, and a desktop recording is sealed by Recall, not by the app.
+The web recorder gets the same route.
 
 ### 9.4 The calendar query
 
@@ -524,6 +660,53 @@ the app's client IDs. Retainer needs a Recall workspace of its own: Recall
 sends a workspace's deliveries to the addresses set in its dashboard, and
 no API manages them, so a workspace shared with Tamloot would mix the two
 products' deliveries.
+
+### 9.6 Notes written by Retainer (for the owner to decide)
+
+The meeting's page shows AI notes. Today nothing in Retainer writes them:
+recording.md §8.1 leaves a summary to a routine that an admin builds with
+the workspace agent and approves. A workspace that skips that step has
+transcripts and no notes. The question is wider than this app: it is about
+every recording, whichever client made it.
+
+**Proposed: writing the notes is a step of recording.**
+
+- **When.** After the transcript is ready and before the event is logged, a
+  worker asks a model for the notes, through the model proxy. It is the
+  same kind of step as transcription, outside the core.
+- **From what.** The transcript and the member's own notes (§6.3).
+- **What it writes.** Text about the meeting and nothing else: a summary,
+  the decisions and the next steps, in the meeting's language. They are
+  stored on the recording, and the summary is also the event's summary, so
+  a recorded meeting reads well on a timeline.
+- **What it never does.** It changes no record and creates no task. What a
+  meeting means for people, companies and tasks stays with agents and
+  routines, which now have the notes to read as well as the transcript. The
+  routine that recording.md §8.1 offers stays, for that part.
+- **It never holds up the event.** If the model fails, or the workspace's
+  model allowance is used up, the event is logged without notes, and they
+  can be asked for again later.
+- **It can be turned off** in the workspace's recording settings. A server
+  with no model has no AI notes, as a server with no speech key has no
+  transcripts.
+- **Its cost** is one model call for each recording, counted in the
+  workspace's model allowance.
+
+**For it.** Every recording is useful from the first one, with nothing to
+set up. The app and the web app can show notes in one known shape. The
+routine asks an admin to build and approve code before anyone sees a
+summary, and many workspaces will not.
+
+**Against it.** Retainer itself would write words a model chose. The rule
+in `CLAUDE.md` and `ARCHITECTURE.md` 4.3 names the places a model may be
+called, and this adds one. It is kept narrow: text about the meeting only,
+marked as written by AI, never a change to a record.
+
+**If the owner decides against it**, the AI notes on the meeting's page are
+whatever summary the workspace's routine wrote on the event, and the page
+has none where there is no routine.
+
+If accepted, it is specified in recording.md, not here.
 
 ## 10. Hosted only
 
@@ -549,7 +732,7 @@ is offered to self-hosted servers stays open, as recording.md §17 question
 - **Updates**: the app checks a private feed and installs an update at the
   next start. It never restarts during a recording. When the server says
   the app is too old (`GET /recordings/config`), the app stops offering to
-  record and says "Update to keep recording".
+  take notes and says "Update to keep taking notes".
 - **Errors** are reported with an allow-list: no meeting titles, addresses
   or names leave the machine in an error report.
 - **Download**: a link in the web app, beside the Record button, and in
@@ -568,27 +751,31 @@ means it can and the design chooses to do nothing.
 
 ### 12.1 What has no state of its own
 
-| Thing                                    | Where it comes from instead                                            |
-| ---------------------------------------- | ---------------------------------------------------------------------- |
-| A recording's status, in the app         | Asked from the server (§4.3)                                           |
-| How much audio has reached Recall        | Not tracked: "Uploading" until the server says `sealed`                |
-| Permissions                              | Read from the SDK's status events when they are needed (§4.4)          |
-| Which meeting a call is                  | Worked out when recording starts (§5.3) and saved on the recording     |
-| The schedule                             | Asked from the server (§8)                                             |
-| Whether the app may record               | Checked at each start (§5.1), never remembered                         |
-| Whether an update is required            | Read from `GET /recordings/config`                                     |
-| Changes waiting to be sent to the server | None. A change that cannot be saved says so, and the member tries again |
+| Thing                                    | Where it comes from instead                                                                  |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A recording's status, in the app         | Asked from the server (§4.3)                                                                 |
+| How much audio has reached Recall        | Not tracked: "Uploading" until the server says `sealed`                                      |
+| Permissions                              | Read from the SDK's status events when they are needed (§4.4)                                |
+| Which meeting a call is                  | Worked out when recording starts (§5.3) and saved on the recording                           |
+| The schedule                             | Asked from the server (§8)                                                                   |
+| Whether the app may record               | Checked at each start (§5.1), never remembered                                               |
+| Whether an update is required            | Read from `GET /recordings/config`                                                           |
+| Changes waiting to be sent to the server | Only a discard and the member's notes (below). Any other change that cannot be saved says so |
 
 So the app's file holds only two lists:
 
 - **The captures it started.** For each: the app's own ID, the recording's
   ID, that the SDK reported it started, that the SDK finished with it, and
-  that a discard is owed. Each is written once and never taken back.
+  that a discard is owed, each written once and never taken back. And the
+  member's notes, with whether the server has the latest.
 - **The calls on hold** (§12.4), each with when it was stopped and when the
   SDK last said it closed.
 
-A discard is the one change that waits to be sent, because losing it would
-share a meeting the member refused.
+Two changes wait to be sent. A discard, because losing it would share a
+meeting the member refused. And the member's notes, because they are the
+member's own words: they stay in the file until the server confirms them.
+If the server refuses them because the event already exists, the meeting's
+page shows them with a way to copy them.
 
 ### 12.2 The recording, on the server
 
@@ -598,16 +785,16 @@ deliveries, the periodic check and the copy job. The table covers what they
 add. Try again, Add without text and transcription are as recording.md has
 them.
 
-| Event                       | `open`          | `sealed`                | `joined`        | `failed`        | `done`  | `discarded`           |
-| --------------------------- | --------------- | ----------------------- | --------------- | --------------- | ------- | --------------------- |
-| Recall says complete        | → `sealed`      | Nothing                 | Nothing         | Nothing         | Nothing | Recall's copy deleted |
-| Recall says failed          | → `failed`      | Nothing                 | Nothing         | Nothing         | Nothing | Nothing               |
-| 24 hours, nothing at Recall | → `discarded`   | —                       | —               | —               | —       | —                     |
-| The copy works              | —               | → `joined`              | —               | —               | —       | The copy is erased    |
-| The copy finds no audio     | —               | → `failed`              | —               | —               | —       | Nothing               |
-| The copy fails              | —               | Again, then → `failed`  | —               | —               | —       | Nothing               |
-| Details changed (§9.3)      | Saved           | Saved                   | Saved           | Saved           | Refused | Refused               |
-| Discard                     | → `discarded`   | → `discarded`           | → `discarded`   | → `discarded`   | Refused | Nothing               |
+| Event                       | `open`        | `sealed`               | `joined`      | `failed`      | `done`  | `discarded`           |
+| --------------------------- | ------------- | ---------------------- | ------------- | ------------- | ------- | --------------------- |
+| Recall says complete        | → `sealed`    | Nothing                | Nothing       | Nothing       | Nothing | Recall's copy deleted |
+| Recall says failed          | → `failed`    | Nothing                | Nothing       | Nothing       | Nothing | Nothing               |
+| 24 hours, nothing at Recall | → `discarded` | —                      | —             | —             | —       | —                     |
+| The copy works              | —             | → `joined`             | —             | —             | —       | The copy is erased    |
+| The copy finds no audio     | —             | → `failed`             | —             | —             | —       | Nothing               |
+| The copy fails              | —             | Again, then → `failed` | —             | —             | —       | Nothing               |
+| Details changed (§9.3)      | Saved         | Saved                  | Saved         | Saved         | Refused | Refused               |
+| Discard                     | → `discarded` | → `discarded`          | → `discarded` | → `discarded` | Refused | Nothing               |
 
 - "Recall says" is a delivery or the periodic check; both only make the
   server ask Recall, so their order does not matter.
@@ -628,58 +815,68 @@ What must always hold:
 ### 12.3 The capture, in the app
 
 Owner: the app's main process. The SDK records one thing at a time, so the
-app has one capture, in one of four states:
+app has one capture, in one of five states:
 
 - **idle**;
+- **counting down**: the notice is showing, and nothing has started;
 - **starting**: the app has asked the server for a recording and the SDK to
   start;
 - **recording**: the SDK reported that it started;
 - **stopping**: the capture was ended, and the SDK has not yet reported the
   end.
 
-| Event                                 | idle                                   | starting                    | recording                       | stopping                       |
-| ------------------------------------- | -------------------------------------- | --------------------------- | ------------------------------- | ------------------------------ |
-| A call is detected                    | The checks of §5.1, then → starting    | Notice: another call        | Notice: another call            | Waits for the end, then as idle |
-| Its title or address arrives          | A held call is checked again (§12.4)   | Kept for the start call     | Saved; matched once more (§5.3) | Saved                          |
-| The SDK says the call closed          | The hold's clock starts (§12.4)        | Nothing                     | Nothing: the SDK ends it        | Nothing                        |
-| The SDK says recording started        | Ignored                                | → recording, with the notice | Ignored                        | Ignored                        |
-| The SDK says recording ended          | Ignored                                | Discard, → idle             | → idle                          | → idle                         |
-| The SDK fails, or its helper exits    | The SDK is started again               | Discard, → idle             | → idle, with a notice           | → idle                         |
-| The server refuses or is out of reach | —                                      | → idle, with the reason     | —                               | —                              |
-| Stop                                  | Not offered                            | Not offered                 | Hold, → stopping                | Not offered                    |
-| Don't record                          | Not offered                            | Noted; discard when settled | Discard owed, hold, → stopping  | Not offered                    |
-| Record now, or Record on a call       | → starting                             | Not offered                 | Not offered                     | Not offered                    |
-| The network is lost                   | Nothing                                | As "out of reach"           | The SDK ends it after 2 minutes | Nothing                        |
-| The server refuses the app's token    | Asks to sign in again                  | → idle, asks to sign in     | Goes on; asks to sign in        | Nothing                        |
-| Recording turned off, or app too old  | Found at the next start                | → idle, with the reason     | Goes on to its end              | Nothing                        |
-| The computer goes to sleep            | Nothing                                | Discard, → idle             | → stopping                      | Nothing                        |
-| Sign out, or Quit                     | At once                                | Asks; then discard          | Asks; then stop, and wait       | Waits                          |
+| Event                                 | idle                                     | counting down                             | starting                    | recording                       | stopping                        |
+| ------------------------------------- | ---------------------------------------- | ----------------------------------------- | --------------------------- | ------------------------------- | ------------------------------- |
+| A call is detected                    | The checks of §5.1, then → counting down | Nothing: shown in Now                     | Notice: another call        | Notice: another call            | Waits for the end, then as idle |
+| Its title or address arrives          | A held call is checked again (§12.4)     | The notice is updated; a held call → idle | Kept for the start call     | Saved; matched once more (§5.3) | Saved                           |
+| The SDK says the call closed          | The hold's clock starts (§12.4)          | → idle, and the notice closes             | Nothing                     | Nothing: the SDK ends it        | Nothing                         |
+| The countdown ends, or Start now      | —                                        | → starting                                | —                           | —                               | —                               |
+| Skip                                  | Not offered                              | Hold, → idle                              | Not offered                 | Not offered                     | Not offered                     |
+| The SDK says recording started        | Ignored                                  | Ignored                                   | → recording                 | Ignored                         | Ignored                         |
+| The SDK says recording ended          | Ignored                                  | Ignored                                   | Discard, → idle             | → idle                          | → idle                          |
+| The SDK fails, or its helper exits    | The SDK is started again                 | → idle; the SDK is started again          | Discard, → idle             | → idle, with a notice           | → idle                          |
+| The server refuses or is out of reach | —                                        | —                                         | → idle, with the reason     | —                               | —                               |
+| Stop                                  | Not offered                              | Not offered                               | Not offered                 | Hold, → stopping                | Not offered                     |
+| Discard                               | Not offered                              | Not offered                               | Noted; discard when settled | Discard owed, hold, → stopping  | Not offered                     |
+| Take notes, in Now or on a call       | → starting                               | → starting                                | Not offered                 | Not offered                     | Not offered                     |
+| The network is lost                   | Nothing                                  | Nothing                                   | As "out of reach"           | The SDK ends it after 2 minutes | Nothing                         |
+| The server refuses the app's token    | Asks to sign in again                    | → idle, asks to sign in                   | → idle, asks to sign in     | Goes on; asks to sign in        | Nothing                         |
+| Recording turned off, or app too old  | Found at the next start                  | Found by the start call                   | → idle, with the reason     | Goes on to its end              | Nothing                         |
+| The computer goes to sleep            | Nothing                                  | → idle                                    | Discard, → idle             | → stopping                      | Nothing                         |
+| Sign out, or Quit                     | At once                                  | At once                                   | Asks; then discard          | Asks; then stop, and wait       | Waits                           |
 
+- **With "Take notes automatically" off**, a detected call never leaves
+  idle by itself: there is no notice, and the call shows in Now with Take
+  notes.
 - **A call that is detected and not recorded** (a check failed, the call is
-  on hold, or the start was refused) shows in Now with Record.
+  on hold, it was skipped, or the start was refused) shows in Now with Take
+  notes.
+- **Nothing exists on the server while the app counts down**, so Skip has
+  nothing to discard.
 - **"→ idle" after recording** means the app is done with the capture. The
-  server has the recording, and the Recordings list shows it.
-- **Don't record writes first.** The discard is saved in the app's file
-  before the SDK is told to stop, and it is sent until the server confirms.
+  server has the recording, and the Meetings list shows it.
+- **Discard writes first.** The discard is saved in the app's file before
+  the SDK is told to stop, and it is sent until the server confirms.
 - **A refused token does not stop a recording.** The SDK sends the audio
   with the upload's own token, and the server already has the recording.
-- **Sign out and Quit** ask "Stop recording?" when a capture is under way,
-  then wait up to 30 seconds for the SDK to report the end. A discard that
-  is owed is sent before the tokens are erased.
+- **Sign out and Quit** ask "Stop taking notes?" when a capture is under
+  way, then wait up to 30 seconds for the SDK to report the end. A discard
+  that is owed, and notes not yet sent, go before the tokens are erased.
 - **When the app starts**, it is idle. The SDK keeps no audio, so a capture
   in the file that never finished is over: one that never began recording
-  is discarded, the rest are marked finished, and every discard owed is
-  sent. A capture with no recording ID repeats its start call first, which
-  returns the same recording for the same ID.
+  is discarded, the rest are marked finished, and every discard and every
+  note still owed is sent. A capture with no recording ID repeats its start
+  call first, which returns the same recording for the same ID.
 - **The SDK failing three times in a row** turns the tray icon to "needs
   attention".
 
 What must always hold:
 
 - At most one capture is not idle.
-- A call the member stopped or refused is not recorded again while it is on
-  hold.
-- A Don't record is never lost, even if the app crashes as it is pressed.
+- A call the member skipped, stopped or discarded is not recorded again
+  while it is on hold.
+- A Discard is never lost, even if the app crashes as it is pressed.
+- Notes the member typed are never lost.
 - No recording stays `open` because the app forgot it. The server's
   24-hour rule is the net under this one.
 
@@ -688,17 +885,17 @@ What must always hold:
 Owner: the app. One per call, by the call's address, or by its app while
 the address is not known. Two states.
 
-| Event                                        | Not held            | Held                                           |
-| -------------------------------------------- | ------------------- | ---------------------------------------------- |
-| Stop or Don't record on its recording        | → held              | Nothing                                        |
-| The call is detected again                   | Recorded, as §5.1   | Not recorded; shown in Now with Record         |
-| A call in the same app, with no address yet  | —                   | Taken as the held call until its address differs |
-| The member presses Record on it              | —                   | → not held, and recording starts               |
-| The SDK says it closed                       | Nothing             | A 15-minute clock starts                       |
-| It is detected again before the clock ends   | —                   | The clock is cleared                           |
-| The clock ends                               | —                   | → not held                                     |
-| The app restarts                             | Nothing             | Nothing: holds are in the app's file           |
-| Sign out                                     | Nothing             | → not held                                     |
+| Event                                       | Not held              | Held                                             |
+| ------------------------------------------- | --------------------- | ------------------------------------------------ |
+| Skip, Stop or Discard on it                 | → held                | Nothing                                          |
+| The call is detected again                  | Counted down, as §5.1 | No notice; shown in Now with Take notes          |
+| A call in the same app, with no address yet | —                     | Taken as the held call until its address differs |
+| The member presses Take notes on it         | —                     | → not held, and it starts                        |
+| The SDK says it closed                      | Nothing               | A 15-minute clock starts                         |
+| It is detected again before the clock ends  | —                     | The clock is cleared                             |
+| The clock ends                              | —                     | → not held                                       |
+| The app restarts                            | Nothing               | Nothing: holds are in the app's file             |
+| Sign out                                    | Nothing               | → not held                                       |
 
 ### 12.5 Sign-in
 
@@ -718,7 +915,7 @@ in Tamloot's design:
 - Google Meet detection on macOS 27 needs Full Disk Access, or recordings
   split (§4.4).
 - "Meeting closed" from the SDK is not proof the meeting is over, so it
-  must not clear a Don't record choice (§5.2).
+  must not clear a hold (§5.2).
 - Stopped, uploaded and saved are separate states (§4.3).
 - An unsigned build cannot test permissions (§11).
 - Recall's webhook is a signal to go and ask, not the data
@@ -756,12 +953,13 @@ macOS ships first and Windows follows.
 On macOS 27 (Apple silicon) and Windows 11, each with Zoom, Google Meet and
 Teams:
 
-1. Joining a call starts a recording within 10 seconds and shows the
-   notification.
+1. Joining a call shows the notice at the top of the screen within 10
+   seconds, and notes start when its countdown ends.
 2. Leaving the call ends it, and the event appears in the workspace with
    its transcript, on the timeline of the people in the calendar entry.
-3. Don't record discards it, and the same call does not start again.
-4. Record now captures both sides of a call in an app the SDK does not
+3. Skip starts nothing, and Discard keeps nothing. In both cases the same
+   call does not start again.
+4. Take notes captures both sides of a call in an app the SDK does not
    know, and a conversation in the room.
 5. The member picks the meeting and the people on a manual recording, and
    the event has them.
@@ -772,6 +970,12 @@ Teams:
 8. The schedule matches the web app's Agenda for the same member.
 9. The state machine audit has run on the server and on the app, and no
    finding is open (§14.3).
+10. With "Take notes automatically" off, no notice shows and nothing starts
+    by itself.
+11. What the member typed during the meeting is in the event, above the
+    transcript.
+12. A meeting's page shows its details, the member's notes and the
+    transcript, and the AI notes where the workspace has them.
 
 ### 14.2 What is known, and what to test first
 
@@ -811,15 +1015,17 @@ the current SDK, on macOS 27 (Apple silicon) and Windows 11:
    that starts the SDK and is granted its permissions, on both systems. And
    the permission panel (§4.4): that dragging the app into the
    Accessibility and Full Disk Access lists grants them, on macOS 27.3 too,
-   where Recall says Accessibility is granted in a different place.
+   where Recall says Accessibility is granted in a different place. And
+   the notice (§5.2): that the app's own window shows above a call that
+   fills the screen, on both systems.
 2. **Windows, all of it.** Tamloot shipped a Windows build, but nothing
    records how the SDK behaved there. Detection of the Zoom app, the Teams
    app, and Meet in Chrome and Edge.
 3. **What a window carries, and when**: how long the title and the address
    take to arrive for each call app, and what a call with no address gives
    the hold of §5.2 to go by.
-4. **Record now**: that it captures the microphone as well as the
-   computer's sound on both systems, with which permissions on macOS, and
+4. **Take notes by hand** (§6.1): that it captures the microphone as well
+   as the computer's sound on both systems, with which permissions on macOS, and
    from which macOS version (Recall says 14.2; Tamloot's notes say the
    system service it uses came in 14.4).
 5. **A second call** while one is recording: what the SDK reports. And a
@@ -835,7 +1041,7 @@ At Recall, with a test key:
 
 8. **An upload that is created and never started**: its state, whether it
    can be deleted, and how long its token works.
-9. **Deleting during a recording** (Don't record) and just after a stop,
+9. **Deleting during a recording** (Discard) and just after a stop,
    while Recall is still processing.
 10. **The upload's settings**: that a one-day limit on the copy is accepted
     for a desktop upload, that `metadata` comes back in the webhooks, and
@@ -888,14 +1094,23 @@ For the product owner:
 2. **Does automatic recording cover every call, or only calls on the
    calendar?** The decision is every detected call. That includes a
    personal call on the same computer, and its text is shared with the
-   workspace unless the member presses Don't record. An alternative keeps
+   workspace unless the member presses Skip or Discard. An alternative keeps
    the decision as the default and adds a setting, "Only meetings on my
    calendar". And whether the app posts a line in the call's chat saying it
    is recorded, which Recall can do.
 3. **The app's name**, and whose Apple and Windows signing identities it
    ships under.
+4. **Are AI notes a step of recording, written by Retainer** (§9.6)?
+   Recommended: yes, kept to text about the meeting.
 
 For the build: the spike in §14.2.
+
+Sources for the words and the notice, read on 2026-12-05: Granola's help
+pages on [notifications](https://docs.granola.ai/help-center/taking-notes/notifications)
+and [transcription](https://docs.granola.ai/help-center/taking-notes/transcription),
+and Circleback's release notes on
+[starting automatically](https://circleback.ai/releases/automatically-start-and-end-recordings-on-desktop)
+and [its notifications](https://circleback.ai/releases/recording-notifications-on-desktop).
 
 Sources: Recall.ai's Desktop SDK documentation, read on 2026-12-05:
 [overview](https://docs.recall.ai/docs/desktop-sdk),
