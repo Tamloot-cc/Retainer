@@ -184,10 +184,10 @@ person otherwise.
   shows the same panel): Record meetings on or off, with where the audio goes
   to be written out (or that this server stores it without text), the event
   type recordings become and any problem with it, and Keep audio (forever, 30
-  or 90 days) ([recording spec](docs/specs/recording.md) §6.3, §11). Right
-  after Recording is turned on, when routines can be built in the chat, it
-  offers the notes routine (§8.1): **Set it up** opens a chat whose first,
-  visible message asks the agent to draft it; **Skip** dismisses it.
+  or 90 days) ([recording spec](docs/specs/recording.md) §6.3, §11). The
+  AI notes section maps fields for each recording event type, chooses where
+  new people go and saves standing instructions. On the event page, notes
+  appear above the transcript with their status, cited facts and new people.
 - **Connecting an app** (accounts spec 4.7). An app such as Claude sends the
   browser to `/app/oauth/sign-in`, which signs the person in if needed and
   continues the authorization, then to `/app/oauth/consent`. That page names
@@ -1201,7 +1201,7 @@ Same rules as `ARCHITECTURE.md` section 11: a real database, never a mock.
 Recording ([recording spec](docs/specs/recording.md) §16.2): unit tests for
 how audio becomes parts and for the queue that keeps them until they are
 sent (a failed send, a reload, a part already stored, a sliced file);
-component tests for Settings, Recording and its suggested routine, and for
+component tests for Recording settings and AI notes mapping, and for
 the player, the transcript's jump to a line and naming a speaker; and an end
 to end test that records with a fake microphone, closes the tab, finishes
 from a new one, then plays and jumps from the transcript.

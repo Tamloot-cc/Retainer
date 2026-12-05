@@ -723,6 +723,11 @@ products' deliveries.
 
 ### 9.6 Notes written by Retainer
 
+The Retainer recording API exposes notes state and the current notes field
+value to the recording's owner. The desktop-specific hand-over still
+supplies the member's meeting notes and the Recall speaker timeline.
+
+
 Decided on 2026-12-05: Retainer itself writes AI notes for every recording,
 whichever client made it. It is built before this app and has its own
 spec, [recording-notes.md](recording-notes.md), so the app only reads the

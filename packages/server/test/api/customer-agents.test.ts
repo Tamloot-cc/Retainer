@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { type CustomerAgentDefinition, customerAgentDefinition } from '@retainer/shared';
 import twilioSdk from 'twilio';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { recordingOptions } from '../../src/api/app.js';
 import type { Caller } from '../../src/caller.js';
 import { CustomerActions } from '../../src/customer-agents/actions.js';
 import { CustomerConversations } from '../../src/customer-agents/conversation.js';
@@ -16,6 +17,7 @@ import {
 } from '../../src/operator/customer-numbers.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
+import { RecordingNotesWorker } from '../../src/worker/recording-notes.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { startTestApp } from '../helpers/app.js';
 import {
@@ -49,7 +51,7 @@ async function fixture(
   database = db,
 ) {
   const t = startTestApp(database, {
-    ...(fileStorage && { fileStorage }),
+    ...(fileStorage && { fileStorage, recordings: { ...recordingOptions(), notes: true } }),
     publicOrigin: apiOrigin,
     customerAgents: { voice, text, twilio, speechAvailable: !!fileStorage, ...options },
   });
@@ -475,11 +477,43 @@ it('stops retrying and pauses the active version when its event type is removed'
   expect((await f.agents.read(f.admin, id)).agent.pause_reason).toBe('schema_changed');
 });
 
-it('streams a call recording through the existing upload path and logs only the conversation event', async () => {
+it('streams a call recording and writes notes to the agent’s event type without replacing its summary', async () => {
   const bytes = await startByteService();
   try {
     const f = await fixture(bytes.storage);
-    const { id } = await f.publish();
+    const schema = await f.request('/v1/schema/changes', {
+      key: f.keys.admin,
+      body: {
+        operations: [
+          {
+            op: 'create_object',
+            object: {
+              nameSingular: 'supportCall',
+              namePlural: 'supportCalls',
+              labelSingular: 'Support call',
+              labelPlural: 'Support calls',
+              class: 'event',
+              fields: [],
+            },
+          },
+        ],
+      },
+    });
+    expect(schema.status, JSON.stringify(schema.body)).toBe(200);
+    const [type] = await db.owner<{ id: string }[]>`select id from object_types
+      where workspace_id=${f.workspace.id} and name_singular='supportCall'`;
+    if (!type) throw new Error('support call type not created');
+    const { id } = await f.publish({ ...f.draft, event: type.id });
+    const settings = await f.request('/v1/recordings/settings', {
+      key: f.keys.admin,
+      method: 'PUT',
+      body: {
+        enabled: true,
+        eventType: 'conversation',
+        notes: { enabled: true, fields: { [type.id]: 'create' } },
+      },
+    });
+    expect(settings.status, JSON.stringify(settings.body)).toBe(200);
     const open = await f.conversations.admitPublished(f.workspace.id, id, 'voice');
     const claim = await f.conversations.claim(open.id, open.admission, secret);
     expect(claim.session.recording).toBe(true);
@@ -524,7 +558,17 @@ it('streams a call recording through the existing upload path and logs only the 
       transcript: [],
     });
     const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+    const notesText = 'The caller asked about business hours.';
+    const notes = new RecordingNotesWorker(
+      f.sql,
+      async () => ({
+        output: { notes: notesText, summary: 'Do not replace the summary.' },
+        usage: { input: 10, output: 10 },
+      }),
+      { model: 'fake', perDay: 5, perMonth: 50 },
+    );
     const worker = new RecordingMaintenance(f.sql, discovery, bytes.storage, {
+      notes: { available: () => true, dispatch: (job) => notes.run(job) },
       transcriber: {
         deleteOrphaned: async () => ({ deleted: 0, failed: 0 }),
         deleteDue: async () => ({ deleted: 0, failed: 0 }),
@@ -540,12 +584,14 @@ it('streams a call recording through the existing upload path and logs only the 
       },
     });
     expect((await worker.tick()).errors).toBe(0);
-    const [recording] =
-      await db.owner`select source, status, event_id, owner, speakers from recordings where id=${open.id}`;
+    const [recording] = await db.owner`select source, status, event_id, owner, speakers,
+      recorded_by, title_fallback from recordings where id=${open.id}`;
     expect(recording).toMatchObject({
       source: 'call',
       status: 'done',
       owner: `agent:${id}`,
+      recorded_by: null,
+      title_fallback: false,
       event_id: expect.any(String),
       speakers: { speaker_1: { name: 'Callbacks' } },
     });
@@ -553,8 +599,11 @@ it('streams a call recording through the existing upload path and logs only the 
     expect(event.body.event).toMatchObject({
       channel: 'customer_agent',
       externalId: open.id,
-      recording: { id: open.id },
+      summary: 'They asked about hours.',
+      recording: { id: open.id, notesStatus: 'ready' },
     });
+    const generated = await f.request(`/v1/recordings/${open.id}/notes`, { key: f.keys.admin });
+    expect(generated.body).toEqual({ status: 'ready', text: notesText });
   } finally {
     await bytes.close();
   }

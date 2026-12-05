@@ -465,6 +465,7 @@ export type EventDetails = {
     id: string;
     durationMs: number | null;
     transcript: 'pending' | 'ready' | 'failed' | 'off';
+    notesStatus?: import('./recordings.js').RecordingNotesStatus;
     partial: boolean;
     calendarEntry: string | null;
     audio: boolean;

@@ -4,7 +4,6 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
-import { firstMessages } from '../agent/first-message.js';
 import { RecordingSettingsPanel } from './settings.js';
 
 const navigate = vi.fn();
@@ -23,13 +22,14 @@ const off: RecordingSettings = {
   provider: 'ElevenLabs',
 };
 
-function renderAs(session: Partial<Session>) {
+function renderAs(session: Partial<Session>, notes?: RecordingSettings['notes']) {
   vi.spyOn(api, 'recordingConfig').mockResolvedValue({ available: true, enabled: false } as never);
   let saved = off;
   vi.spyOn(api, 'recordingSettings').mockImplementation(async () => saved);
   const update = vi.spyOn(api, 'updateRecordingSettings').mockImplementation(async () => {
     saved = {
       ...off,
+      ...(notes ? { notes } : {}),
       enabled: true,
       eventType: { id: 't1', name: 'conversation', label: 'Conversation' },
     };
@@ -61,7 +61,7 @@ function renderAs(session: Partial<Session>) {
 }
 
 describe('Settings → Recording (§6.3, §8.1)', () => {
-  it('turns Recording on with the notice, then offers the notes routine in the chat', async () => {
+  it('turns Recording on with the notice and no routine offer', async () => {
     const update = renderAs({ agentAvailable: true, routinesAvailable: true });
     const toggle = await screen.findByRole('switch', { name: /Record meetings/ });
     expect(screen.getByText(/sent to ElevenLabs to be written out as text/)).toBeTruthy();
@@ -71,18 +71,43 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
       eventType: 'conversation',
       keepAudioDays: null,
     });
-    const chat = vi.spyOn(api, 'createAgentChat').mockResolvedValue({ id: 'chat1' } as never);
-    await userEvent.click(await screen.findByRole('button', { name: 'Set it up' }));
-    await waitFor(() => expect(navigate).toHaveBeenCalled());
-    expect(chat).toHaveBeenCalledWith(undefined, 'web');
-    expect(firstMessages.get('chat1')).toContain('retainer.events.content');
-    expect(firstMessages.get('chat1')).toContain('Conversation record (conversation)');
+    expect(screen.queryByText('A routine for recorded meetings')).toBeNull();
   });
 
-  it('offers no routine without the workspace agent', async () => {
-    renderAs({});
+  it('offers editable notes mappings and saves the decision to skip new people', async () => {
+    vi.spyOn(api, 'recordingNotesPlan').mockResolvedValue({
+      fields: [
+        {
+          typeId: 't1',
+          label: 'Conversation',
+          field: 'create',
+          reason: 'Adds an AI notes field.',
+          options: [],
+        },
+      ],
+      people: [],
+      person: 'create',
+      personReason: 'Creates a Person type.',
+    });
+    const update = renderAs(
+      {},
+      { enabled: true, fields: {}, person: null, instructions: null, problems: [] },
+    );
     await userEvent.click(await screen.findByRole('switch', { name: /Record meetings/ }));
-    await waitFor(() => expect(api.updateRecordingSettings).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Set it up' })).toBeNull();
+    await userEvent.selectOptions(await screen.findByLabelText('Where new people go'), 'none');
+    await userEvent.type(screen.getByLabelText('Instructions for notes'), 'Focus on decisions.');
+    await userEvent.click(screen.getByRole('button', { name: 'Save AI notes' }));
+    await waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          notes: {
+            enabled: true,
+            fields: { t1: 'create' },
+            person: null,
+            instructions: 'Focus on decisions.',
+          },
+        }),
+      ),
+    );
   });
 });

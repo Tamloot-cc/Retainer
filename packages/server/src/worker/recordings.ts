@@ -11,6 +11,7 @@ import type { RecallClient } from '../recordings/recall.js';
 import { discardRow, SILENT_HOURS, sealByServer } from '../recordings/service.js';
 import type { PartRow, RecordingRow } from '../recordings/types.js';
 import { deleteRecallCopies, RECALL_COPY_TIMEOUT_MS, RecallIntake } from './recall-intake.js';
+import { NOTES_LEASE_SECONDS, type NotesJob } from './recording-notes.js';
 
 /**
  * The recording jobs (docs/specs/recording.md §4.2, §5.2, §5.3, §7, §11).
@@ -75,6 +76,9 @@ export class RecordingMaintenance {
       transcriber?: RecordingTranscriber | undefined;
       recall?: RecallClient | undefined;
       recallLimits?: { maxBytes: number; quotaBytes: number } | undefined;
+      notes?:
+        | { available(): boolean; dispatch(job: NotesJob, signal: AbortSignal): Promise<void> }
+        | undefined;
       log?: Pick<typeof serverLog, 'error' | 'warn'>;
     } = {},
   ) {
@@ -127,13 +131,14 @@ export class RecordingMaintenance {
           if (!row) break;
           try {
             await this.step(workspace, row, pass, deadline);
-            if (row.source === 'call')
+            if (row.source === 'call' && row.status !== 'done')
               await logCallRecording(
                 this.sql,
                 workspace,
                 row.id,
                 transcriptBody,
                 String(row.fence),
+                !!this.options.notes,
               );
           } catch (error) {
             pass.errors++;
@@ -180,16 +185,19 @@ export class RecordingMaintenance {
   /** Claims one due recording with a fresh lease. */
   private claim(workspace: string, deadline: number): Promise<RecordingRow | null> {
     const canCopyRecall = deadline - Date.now() >= RECALL_COPY_TIMEOUT_MS;
+    const canClaimNotes = this.options.notes?.available() ?? true;
     return inWorkspace(this.sql, workspace, async (tx) => {
       const [row] = await tx<RecordingRow[]>`
-        update recordings set lease_until=clock_timestamp()+${LEASE_SECONDS}*interval '1 second',fence=fence+1
+        update recordings set fence=fence+1,lease_until=clock_timestamp()+
+          (case when notes_status='pending' then ${NOTES_LEASE_SECONDS}::int else ${LEASE_SECONDS}::int end)*interval '1 second'
         where id=(select id from recordings
-          where (status in ('open','sealed','joined') or (status='done' and transcript='pending'))
+          where (status in ('open','sealed','joined') or (status='done' and
+            (transcript='pending' or (${canClaimNotes} and notes_status='pending'))))
             and due_at<=clock_timestamp() and (lease_until is null or lease_until<=clock_timestamp())
             -- Leave enough of this pass for a full download and storage copy.
             and (${canCopyRecall} or intake<>'recall' or status<>'sealed')
             -- Parts and audio live in the storage the recording was started on.
-            and storage_id=${this.storage.id}
+            and (notes_status='pending' or storage_id=${this.storage.id})
           order by due_at,id limit 1 for update skip locked)
         returning *`;
       return row ?? null;
@@ -223,10 +231,29 @@ export class RecordingMaintenance {
       return;
     }
     if (row.status === 'joined') {
-      const outcome = await logRecording(this.sql, workspace, row.id, String(row.fence));
+      const outcome = await logRecording(
+        this.sql,
+        workspace,
+        row.id,
+        String(row.fence),
+        !!this.options.notes,
+      );
       if (outcome === 'logged') pass.logged++;
       else if (outcome !== 'moved') pass.failed++;
       else if (row.source === 'call') await this.release(workspace, row, 5);
+      return;
+    }
+    if (row.status === 'done' && row.notes_status === 'pending') {
+      if (this.options.notes)
+        return this.options.notes.dispatch(
+          { workspaceId: workspace, id: row.id, fence: String(row.fence) },
+          this.shutdown.signal,
+        );
+      await inWorkspace(this.sql, workspace, async (tx) => {
+        if (await held(tx, row))
+          await tx`update recordings set notes_status='off',notes_answer=null,lease_until=null,
+            updated_at=clock_timestamp() where id=${row.id} and notes_status='pending'`;
+      });
       return;
     }
     if (row.status === 'done' && row.transcript === 'pending') {

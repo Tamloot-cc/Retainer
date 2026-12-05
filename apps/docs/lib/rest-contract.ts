@@ -1094,9 +1094,27 @@ endpoint({
   summary: 'Turn recording on or off',
   access: 'admin',
   description:
-    'Sets whether members may record, the event type recordings become, and how long audio is kept.',
+    'Sets whether members may record, the event type recordings become, how long audio is kept, and the mappings and instructions for AI notes.',
   request: { example: { enabled: true, eventType: 'conversation', keepAudioDays: 90 } },
   response: { schema: ref('RecordingSettings') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'post',
+  path: '/v1/recordings/settings/notes-plan',
+  operationId: 'preview-recording-notes-plan',
+  summary: 'Preview AI notes mappings',
+  access: 'admin',
+  response: { schema: ref('RecordingNotesPlan') },
+});
+endpoint({
+  tag: 'Recordings',
+  method: 'get',
+  path: '/v1/recordings/{id}/notes',
+  operationId: 'get-recording-notes',
+  summary: 'Read AI notes for a visible recording',
+  access: 'read',
+  response: { schema: ref('RecordingNotes') },
 });
 endpoint({
   tag: 'Recordings',

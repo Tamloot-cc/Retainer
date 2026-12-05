@@ -400,6 +400,10 @@ const configSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(0).max(1000000).default(1000),
     ),
+    RETAINER_NOTES_MODEL: z.string().min(1).max(200).default('claude-sonnet-5-5'),
+    RETAINER_NOTES_RUNS_PER_DAY: z.coerce.number().int().positive().default(500),
+    RETAINER_NOTES_RUNS_PER_MONTH: z.coerce.number().int().positive().default(5000),
+    RETAINER_NOTES_FUNCTION: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_WEBHOOK_RATE_LIMIT: z.coerce.number().int().min(1).max(10000).default(100),
     /** New change-trigger jobs per installation per minute; the excess waits (extensions §9.4). */
     RETAINER_TRIGGER_ENQUEUES_PER_MINUTE: z.coerce.number().int().min(1).max(100000).default(500),

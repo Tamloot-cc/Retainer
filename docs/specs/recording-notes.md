@@ -1,6 +1,7 @@
 # Notes and memory from recordings: spec
 
-Status: **proposed**, 2026-12-05. Nothing here is built. It follows
+Status: Retainer implementation in development, 2026-12-05. Hosted
+activation is handled separately in retainer-cloud (§13.5). It follows
 [issue #308](https://github.com/Tamloot-cc/Retainer/issues/308), which holds
 the requirements and how each was decided. It comes before the companion
 desktop app, whose meeting page shows these notes
@@ -363,7 +364,9 @@ kind: 'notes', workspaceId, recordingId, attempt, model, maxTokens
 
 The proxy holds it to `/v1/messages`, to that model and to that
 `max_tokens`, as it holds a routine's token. Usage is recorded in
-`ai_usage` with kind `notes`.
+`ai_usage` with kind `notes`. The hosted API can sign a setup token with
+no recording ID, a 60-second lifetime, and at most 2,048 tokens. A run
+for a recording requires the worker's run key.
 
 **Time.** These limits are about how long the model takes to answer,
 not about how long the recording is.
@@ -464,9 +467,9 @@ steps, and a label with no sure match stays "Speaker 2".
 1. **By arithmetic, where the meeting app says who spoke when.** Recall's
    speaker timeline is a list of names and times. Laid over the
    transcript's turns, the label that overlaps a person's times most is
-   that person. No model. It applies once the desktop hand-over stores
-   the timeline (companion-app.md §7.3), and then it always names the
-   member's own turns.
+   that person. The Recall intake stores this timeline with the recording
+   (companion-app.md §7.3). The run uses its host marker and matches
+   other names to known meeting participants when the match is unique.
 2. **By elimination, where it is known who was there.** Two labels, two
    people present, one already named: the other is the remaining person.
    No model. "Present" needs evidence from the meeting itself: the meeting
@@ -581,7 +584,7 @@ the run goes on and creates no people.
 
 | Column           | Holds                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `notes`          | `off`, `pending`, `ready` or `failed`. Default `off`.                                                  |
+| `notes_status`   | `off`, `pending`, `ready` or `failed`. Default `off`.                                                  |
 | `notes_error`    | Why it failed: `model`, `empty`, `too_long`, `refused`, `write`. Set exactly when `notes` is `failed`. |
 | `notes_attempts` | How many model calls were made                                                                         |
 | `notes_answer`   | The checked answer and the keys it was given with, from the call until it is written                   |
@@ -592,8 +595,7 @@ the run goes on and creates no people.
 
 There is no jobs table. A recording row is its own queue entry: its status
 says which step is due, `due_at` when, and a fenced lease keeps two
-workers off it (`worker/recordings.ts`). The rows a worker claims gain one
-case: `status = 'done' and notes = 'pending'`.
+workers off it (`worker/recordings.ts`). The rows a worker claims include: `status = 'done' and notes_status = 'pending'`.
 
 ### 9.2 States and events
 
@@ -613,6 +615,7 @@ case: `status = 'done' and notes = 'pending'`.
 | The daily or monthly cap is reached                                    | —           | stays; due when the cap resets | —       | —        |
 | The event is deleted                                                   | stays       | → `off`                        | stays   | stays    |
 | Notes are turned off in settings                                       | stays       | → `off`                        | stays   | stays    |
+| The worker claims notes after its model configuration was removed      | stays       | → `off`                        | stays   | stays    |
 | The recorder leaves the workspace                                      | stays       | stays; runs without `me`       | stays   | stays    |
 | The audio is erased                                                    | stays       | stays                          | stays   | stays    |
 
@@ -631,6 +634,9 @@ start (§8.2).
 A call that fails is tried again after 1 minute, then after 10. An
 exception outside the call releases the lease for 60 seconds, as for
 every other step, and does not count as an attempt.
+When shutdown interrupts a call, the worker releases the lease and
+returns the attempt. The call still counts against the workspace cap
+because it may have reached the provider.
 
 ### 9.3 One run, step by step
 
@@ -749,7 +755,7 @@ and it cannot replace a person's fact.
 - `POST /v1/recordings/settings/notes-plan` (admin) returns the suggested
   choices and their reasons, without changing anything.
 - A recording, in `GET /v1/recordings/:id` and in lists, gains
-  `notes: { status, error? }`. For the recording's owner it also carries
+  `aiNotes: { status, error? }`. The owner’s single-recording response also carries
   the notes text, read from the event's field, so the companion app's
   meeting page still reads one route (companion-app.md §9.3).
 
@@ -963,11 +969,9 @@ steps 3 to 6. That is a fallback, not the plan.
 
 **Not in this plan**, because each belongs to other work:
 
-- The first step of naming the speakers (§7). It needs the meeting app's
-  timeline, which arrives with the companion app's hand-over
-  (companion-app.md §7.3). Until then the run uses the other two steps.
-- The member's own notes as part of the context (§4.1), which also
-  arrive with the companion app.
+- Future capture integrations without a speaker timeline use the other two
+  naming steps (§7).
+- The companion desktop UI and any future capture clients.
 - Any meeting becoming a calendar entry (issue #309). The run works the
   same with or without it.
 - Everything listed as left for later in §15.

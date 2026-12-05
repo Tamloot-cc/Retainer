@@ -15,7 +15,7 @@ import { generateKeyPair } from 'jose';
 import postgres from 'postgres';
 import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
 import { createBrowserVoiceServer } from '../../voice/src/browser-server.js';
-import { createApp } from '../src/api/app.js';
+import { createApp, recordingOptions } from '../src/api/app.js';
 import { createApiKey } from '../src/auth/keys.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
 import { type ClaimedJob, ExtensionQueue } from '../src/extension-runtime/queue.js';
@@ -381,6 +381,7 @@ export const test = base.extend<
     extensionFixture: boolean;
     standaloneFixture: boolean;
     fileStorage: boolean;
+    recordingNotes: boolean;
     sourceFixture: boolean;
     mappingFixture: boolean;
     recordButtonFixture: boolean;
@@ -405,6 +406,7 @@ export const test = base.extend<
   extensionFixture: [false, { option: true, scope: 'worker' }],
   standaloneFixture: [false, { option: true, scope: 'worker' }],
   fileStorage: [false, { option: true, scope: 'worker' }],
+  recordingNotes: [false, { option: true, scope: 'worker' }],
   sourceFixture: [false, { option: true, scope: 'worker' }],
   mappingFixture: [false, { option: true, scope: 'worker' }],
   recordButtonFixture: [false, { option: true, scope: 'worker' }],
@@ -433,6 +435,7 @@ export const test = base.extend<
       workspaceTemplate,
       standaloneFixture,
       fileStorage: withFiles,
+      recordingNotes,
       sourceFixture,
       mappingFixture,
       recordButtonFixture,
@@ -696,6 +699,7 @@ export const test = base.extend<
           }
         : {}),
       ...(storage ? { fileStorage: storage } : {}),
+      ...(recordingNotes ? { recordings: { ...recordingOptions(), notes: true } } : {}),
       ...(extensionSecrets ? { extensionSecrets } : {}),
       ...(catalog && runTokens
         ? {

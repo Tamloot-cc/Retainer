@@ -31,6 +31,7 @@ import {
   LambdaVerifier,
 } from '../worker/lambda-driver.js';
 import { LauncherDriver } from '../worker/launch-driver.js';
+import { localNotesDispatch, notesWorkerFrom } from '../worker/notes-configuration.js';
 import { RecordingMaintenance } from '../worker/recordings.js';
 import { RoutineExecutor, RoutineMaintenance } from '../worker/routines.js';
 import { httpSpeechClient, Transcription } from '../worker/transcription.js';
@@ -124,6 +125,7 @@ export function transcriberFrom(
   sql: Sql,
   storage: FileStorage,
   tokens: RunTokens | undefined,
+  notes = false,
 ): Transcription | undefined {
   if (!config.RETAINER_SPEECH_API_KEY && !config.RETAINER_SPEECH_ORIGIN) return undefined;
   const apiOrigin = config.RETAINER_EXTENSION_API_ORIGIN ?? config.RETAINER_PUBLIC_ORIGIN;
@@ -138,6 +140,7 @@ export function transcriberFrom(
   }
   return new Transcription(sql, storage, httpSpeechClient(origin, tokens), {
     send: config.RETAINER_SPEECH_SEND,
+    notes,
   });
 }
 
@@ -199,6 +202,9 @@ export async function extensionServices(
         ? new FileMaintenance(options.workerSql, discovery, fileStorage)
         : undefined;
     // Recording jobs (recording spec §4.2) run where file maintenance does.
+    const notesWorker =
+      options.workerSql && !lambda ? notesWorkerFrom(config, options.workerSql, tokens) : undefined;
+    const notes = notesWorker ? localNotesDispatch(notesWorker) : undefined;
     const recordingMaintenance =
       fileStorage && options.workerSql && discovery
         ? new RecordingMaintenance(options.workerSql, discovery, fileStorage, {
@@ -207,7 +213,8 @@ export async function extensionServices(
               maxBytes: config.RETAINER_RECORDING_MAX_BYTES,
               quotaBytes: config.RETAINER_RECORDING_QUOTA_BYTES,
             },
-            transcriber: transcriberFrom(config, options.workerSql, fileStorage, tokens),
+            transcriber: transcriberFrom(config, options.workerSql, fileStorage, tokens, !!notes),
+            notes,
           })
         : undefined;
     const executableEntries: unknown = config.RETAINER_EXTENSION_EXECUTABLES

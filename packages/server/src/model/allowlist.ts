@@ -147,11 +147,14 @@ const ROUTINE_BODY_FIELDS: ReadonlySet<string> = new Set([
  */
 export function refusedRoutineBody(
   body: unknown,
-  claims: { model: string; maxTokens: number },
+  claims: { model: string; maxTokens: number; kind?: 'routine' | 'notes' },
 ): Refusal | undefined {
   const value = body as Record<string, unknown>;
   for (const key of Object.keys(value))
-    if (!ROUTINE_BODY_FIELDS.has(key))
+    if (
+      !ROUTINE_BODY_FIELDS.has(key) &&
+      !(claims.kind === 'notes' && key === 'fallbacks' && value.fallbacks === 'default')
+    )
       return {
         status: 400,
         type: 'invalid_request_error',
@@ -166,6 +169,7 @@ export function refusedRoutineBody(
   if (
     typeof value.max_tokens !== 'number' ||
     !Number.isInteger(value.max_tokens) ||
+    value.max_tokens < 1 ||
     value.max_tokens > claims.maxTokens
   )
     return {

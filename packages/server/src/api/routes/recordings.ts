@@ -12,6 +12,12 @@ import { requireScope } from '../../auth/middleware.js';
 import type { Sql } from '../../db/client.js';
 import { recorderAccess } from '../../db/recorder.js';
 import { AppError } from '../../errors.js';
+import {
+  applyRecordingNotesSettings,
+  fitNotesPlan,
+  type NotesPlanModel,
+  recordingNotesPlan,
+} from '../../extensions/recording-notes-setup.js';
 import type { FileStorage } from '../../file-storage/contract.js';
 import { idParam, limitParam, readBody, readCapped } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
@@ -22,7 +28,13 @@ import {
   verifySpeechSignature,
 } from '../../recordings/delivery.js';
 import { recallDelivery, verifyRecallSignature } from '../../recordings/recall.js';
-import { type RecordingOptions, Recordings } from '../../recordings/service.js';
+import {
+  isAdmin,
+  type RecordingOptions,
+  Recordings,
+  readSettings,
+} from '../../recordings/service.js';
+import { withRead } from '../../records/service.js';
 
 /** The recording API (docs/specs/recording.md §9), under /v1. */
 export function recordingRoutes(
@@ -30,6 +42,7 @@ export function recordingRoutes(
   sql: Sql,
   storage: FileStorage | undefined,
   options: RecordingOptions,
+  suggest?: NotesPlanModel,
 ) {
   const recordings = new Recordings(sql, storage, options);
   const query = <T extends z.ZodType>(schema: T, value: unknown): z.infer<T> => {
@@ -67,11 +80,29 @@ export function recordingRoutes(
   app.get('/recordings/settings', requireScope('read'), async (c) =>
     c.json(await recordings.settings(c.get('caller'))),
   );
-  app.put('/recordings/settings', requireScope('admin'), async (c) =>
-    c.json(
-      await recordings.updateSettings(c.get('caller'), await readBody(c, recordingSettingsSchema)),
-    ),
-  );
+  app.put('/recordings/settings', requireScope('admin'), async (c) => {
+    const caller = c.get('caller');
+    return c.json(
+      await recordings.updateSettings(
+        caller,
+        await readBody(c, recordingSettingsSchema),
+        (tx, schema, type, notes) => applyRecordingNotesSettings(tx, caller, schema, type, notes),
+      ),
+    );
+  });
+  app.post('/recordings/settings/notes-plan', requireScope('admin'), async (c) => {
+    const caller = c.get('caller');
+    if (!isAdmin(caller))
+      throw new AppError(403, 'forbidden', 'only a workspace admin maps AI notes');
+    const plan = await withRead(sql, caller, async (tx, schema) =>
+      recordingNotesPlan(tx, schema, (await readSettings(tx)).event_type_id),
+    );
+    if (suggest && options.notes) {
+      const answer = await suggest(caller.workspaceId, plan).catch(() => null);
+      return c.json(fitNotesPlan(plan, answer));
+    }
+    return c.json(plan);
+  });
   app.get('/recordings/active', requireScope('read'), async (c) => {
     const meeting = query(
       z.strictObject({
@@ -142,6 +173,9 @@ export function recordingRoutes(
   );
   app.post('/recordings/:id/log', requireScope('write'), async (c) =>
     c.json(await recordings.addWithoutText(c.get('caller'), idParam(c))),
+  );
+  app.get('/recordings/:id/notes', requireScope('read'), async (c) =>
+    c.json(await recordings.notes(c.get('caller'), idParam(c))),
   );
   app.get('/recordings/:id/transcript', requireScope('read'), async (c) => {
     const { after } = query(

@@ -219,6 +219,15 @@ logs that recordings will not be transcribed and logs them without text.
 `retainer-ops org limit --org <org> --transcription-hours <n>` caps the
 hours an organization transcribes a month.
 
+**AI notes.** With file storage and transcription configured, set
+`RETAINER_MODEL_API_KEY` to enable the notes worker. Set the extension run
+key pair and public origin as for transcription. In **Settings → Recording**,
+choose a notes field for each event type and whether to create new people.
+The worker uses the configured model proxy and defaults to
+`claude-sonnet-5-5` (`RETAINER_NOTES_MODEL`). Set
+`RETAINER_NOTES_RUNS_PER_DAY` and `RETAINER_NOTES_RUNS_PER_MONTH` to change
+the default limits of 500 and 5,000 model attempts per workspace.
+
 ### Desktop capture with Recall
 
 Configure `RETAINER_RECALL_API_KEY` and `RETAINER_RECALL_REGION` on the API

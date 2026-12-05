@@ -1527,6 +1527,20 @@
       "when": 1796500196272,
       "tag": "0217_companion_recording_capabilities",
       "breakpoints": true
+    },
+    {
+      "idx": 218,
+      "version": "7",
+      "when": 1796507710465,
+      "tag": "0218_recording_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 219,
+      "version": "7",
+      "when": 1796507736649,
+      "tag": "0219_recording_notes_security",
+      "breakpoints": true
     }
   ]
 }

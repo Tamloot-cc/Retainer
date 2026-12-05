@@ -22,12 +22,13 @@ import {
 } from './db/client.js';
 import { applyLogins } from './db/logins.js';
 import { createExtensionControlApp } from './extension-control/app.js';
-import { extensionServices } from './extension-control/configuration.js';
+import { extensionServices, runTokensFrom } from './extension-control/configuration.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
 import { customerWorkerLines, sweepCustomerAgents } from './worker/customer-agents.js';
 import { startWorker } from './worker/index.js';
+import { notesPlanModelFrom } from './worker/notes-configuration.js';
 import { startPurger } from './worker/purge.js';
 import { upgradeWorkspaces } from './workspaces/upgrade.js';
 
@@ -121,6 +122,9 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           fileStorage: extensions.fileStorage,
           fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
           recordings: recordingOptions(config),
+          ...(config.RETAINER_EXTENSION_RUN_PRIVATE_KEY && config.RETAINER_MODEL_API_KEY
+            ? { notesPlanModel: notesPlanModelFrom(config, await runTokensFrom(config, true)) }
+            : {}),
           extensionCatalog: extensions.catalog,
           extensionActivation: extensions.activationReady,
           webhooks: extensions.webhooks,

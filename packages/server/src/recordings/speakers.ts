@@ -63,13 +63,15 @@ export async function eventSpeakers(
   });
 }
 
-/** Map the host's measured speech to the one diarized label with the most overlap. */
-export function recallHostSpeaker(row: RecordingRow, turns: NonNullable<RecordingRow['turns']>) {
-  const slices = (row.provider_speaker_timeline ?? []).filter((slice) => slice.host);
-  if (!slices.length || !row.actor.name) return row.speakers;
+/** The only strongest diarized label for a person's measured speech. */
+export function speakerWithMostOverlap(
+  turns: NonNullable<RecordingRow['turns']>,
+  slices: readonly { startMs: number; endMs: number }[],
+  durationMs: number | null,
+) {
   const scores = new Map<string, number>();
   const merged: { startMs: number; endMs: number }[] = [];
-  for (const slice of slices.sort((a, b) => a.startMs - b.startMs)) {
+  for (const slice of [...slices].sort((a, b) => a.startMs - b.startMs)) {
     const previous = merged.at(-1);
     if (previous && previous.endMs >= slice.startMs)
       previous.endMs = Math.max(previous.endMs, slice.endMs);
@@ -77,7 +79,7 @@ export function recallHostSpeaker(row: RecordingRow, turns: NonNullable<Recordin
   }
   let index = 0;
   for (const [position, turn] of turns.entries()) {
-    const end = turns[position + 1]?.startMs ?? row.duration_ms ?? turn.startMs + 30_000;
+    const end = turns[position + 1]?.startMs ?? durationMs ?? turn.startMs + 30_000;
     while ((merged[index]?.endMs ?? Infinity) <= turn.startMs) index++;
     for (let segment = index; segment < merged.length; segment++) {
       const slice = merged[segment];
@@ -87,12 +89,20 @@ export function recallHostSpeaker(row: RecordingRow, turns: NonNullable<Recordin
     }
   }
   const [best, second] = [...scores.entries()].sort((a, b) => b[1] - a[1]);
-  if (!best || best[1] <= (second?.[1] ?? 0) || row.speakers[best[0]]) return row.speakers;
+  return best && best[1] > (second?.[1] ?? 0) ? best[0] : undefined;
+}
+
+/** Map the host from Recall's speaker timeline without replacing existing names. */
+export function recallHostSpeaker(row: RecordingRow, turns: NonNullable<RecordingRow['turns']>) {
+  const slices = (row.provider_speaker_timeline ?? []).filter((slice) => slice.host);
+  if (!slices.length || !row.actor.name) return row.speakers;
+  const speaker = speakerWithMostOverlap(turns, slices, row.duration_ms);
+  if (!speaker || row.speakers[speaker]) return row.speakers;
   const actor = row.actor.name;
   const name = (
     actor.startsWith(RECORDER_ACTOR_PREFIX) ? actor.slice(RECORDER_ACTOR_PREFIX.length) : actor
   )
     .trim()
     .slice(0, 200);
-  return name ? { ...row.speakers, [best[0]]: { name } } : row.speakers;
+  return name ? { ...row.speakers, [speaker]: { name } } : row.speakers;
 }

@@ -1,6 +1,8 @@
 import type {
   Actor,
   RecordingError,
+  RecordingNotesError,
+  RecordingNotesStatus,
   RecordingParticipant,
   RecordingSource,
   RecordingSpeaker,
@@ -14,6 +16,7 @@ export type RecordingRow = {
   id: string;
   workspace_id: string;
   owner: string;
+  recorded_by: string | null;
   actor: Actor;
   client_recording_id: string;
   source: RecordingSource;
@@ -22,7 +25,7 @@ export type RecordingRow = {
   recall_wake: string | number;
   notes: string;
   provider_speaker_timeline:
-    | { participantId: number; startMs: number; endMs: number; host: boolean }[]
+    | { participantId: number; startMs: number; endMs: number; host: boolean; name?: string }[]
     | null;
   status: RecordingStatus;
   error: RecordingError | null;
@@ -30,9 +33,17 @@ export type RecordingRow = {
   lease_until: Date | null;
   fence: string | number;
   transcript: RecordingTranscriptState;
+  notes_status: RecordingNotesStatus;
+  notes_error: RecordingNotesError | null;
+  notes_attempts: number;
+  notes_answer: unknown;
+  notes_run: { people?: string[] } | null;
+  notes_field_id: string | null;
+  fallback_title_assertion_id: string | null;
   started_at: Date;
   duration_ms: number | null;
   title: string | null;
+  title_fallback: boolean;
   participants: RecordingParticipant[];
   attendee_names: string[];
   about: string[];

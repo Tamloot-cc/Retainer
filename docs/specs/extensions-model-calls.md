@@ -166,6 +166,14 @@ Model use is access, so an admin approves it and the installation stores it:
   so the automatic upgrade pass already holds it (`releaseContract`,
   `extensions/auto-upgrade.ts`). No new rule is needed.
 
+Recording notes use a third model credential, scoped to the workspace,
+recording and attempt. It admits only a plain `POST /v1/messages` for the
+configured model and output limit. The recording job waits up to 600 seconds
+and its token lasts up to 660 seconds. The request can use the provider's
+default fallback. Notes usage is recorded with kind `notes`. Trace data for
+notes is operator-only because a request can include private recorder
+memory. See [recording notes](recording-notes.md) §6 and §9.4.
+
 ### 3.2 Endpoint
 
 **Model token.** When a run has `model` (declared and granted), the

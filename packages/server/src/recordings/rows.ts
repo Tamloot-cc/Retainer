@@ -26,6 +26,7 @@ export function presentRecording(
     source: row.source,
     intake: row.intake,
     transcript: row.transcript,
+    aiNotes: { status: row.notes_status, ...(row.notes_error ? { error: row.notes_error } : {}) },
     startedAt: row.started_at.toISOString(),
     durationMs: row.duration_ms,
     title: row.title,

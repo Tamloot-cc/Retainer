@@ -388,6 +388,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_recordings_overdue: 'retainer_executor',
     retainer_transcription_attempt: RUNTIME_ROLE,
     retainer_recording_writer: RUNTIME_ROLE,
+    retainer_notes_excluded_guest: RUNTIME_ROLE,
     retainer_recorder_access: [RUNTIME_ROLE, 'retainer_control'],
     retainer_revoke_recorder: RUNTIME_ROLE,
     retainer_wake_recall: RUNTIME_ROLE,

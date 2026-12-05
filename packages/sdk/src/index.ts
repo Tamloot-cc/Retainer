@@ -1101,6 +1101,19 @@ export class RetainerClient {
       signal,
     );
   }
+  recordingNotesPlan() {
+    return this.post<import('@retainer/shared').RecordingNotesPlan>(
+      '/v1/recordings/settings/notes-plan',
+      {},
+    );
+  }
+  recordingNotes(id: string, signal?: AbortSignal) {
+    return this.get<import('@retainer/shared').RecordingNotes>(
+      `/v1/recordings/${encodeURIComponent(id)}/notes`,
+      {},
+      signal,
+    );
+  }
   updateRecordingSettings(input: import('@retainer/shared').RecordingSettingsInput) {
     return this.send<import('@retainer/shared').RecordingSettings>(
       'PUT',

@@ -1,9 +1,16 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FileStorage } from '../../src/file-storage/contract.js';
 import { transcriptBody } from '../../src/recordings/log.js';
 import { OVERDUE_WARNING_SECONDS, RecordingMaintenance } from '../../src/worker/recordings.js';
+import {
+  createOrganization,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../../src/workspaces/organizations.js';
+import { createWorkspace } from '../../src/workspaces/workspaces.js';
+import { startAccountsApp } from '../helpers/accounts.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { recordingApp, startByteService } from '../helpers/recordings.js';
 
@@ -54,6 +61,8 @@ describe('join and log (§5.2, §7)', () => {
       title: 'Pilot review',
       recording: { id, durationMs: 16000, transcript: 'off', partial: false, audio: true },
     });
+    const [row] = await db.owner`select title_fallback, recorded_by from recordings where id=${id}`;
+    expect(row).toEqual({ title_fallback: false, recorded_by: null });
     expect(event.body.event.content).toBeUndefined();
     // After the event, whoever sees it can play the audio (§10.1).
     const playback = await t.request(`/v1/recordings/${id}/playback`, {
@@ -186,6 +195,77 @@ describe('join and log (§5.2, §7)', () => {
 });
 
 describe('when logging fails (§7)', () => {
+  it('keeps the original member when an admin takes over the recording', async () => {
+    const accounts = startAccountsApp(db, { fileStorage: bytes.storage });
+    const recorderEmail = 'recorder@example.test';
+    const adminEmail = 'recording-admin@example.test';
+    const recorder = await accounts.signIn({ email: recorderEmail });
+    const admin = await accounts.signIn({ email: adminEmail });
+    const organization = await createOrganization(db.owner, { name: 'Recorded meetings' });
+    await setOrganizationMember(db.owner, {
+      organization: organization.id,
+      email: adminEmail,
+      role: 'owner',
+    });
+    await setOrganizationMember(db.owner, {
+      organization: organization.id,
+      email: recorderEmail,
+      role: 'member',
+    });
+    const workspace = await createWorkspace(db.owner, {
+      name: 'Recorded meetings',
+      organization: organization.id,
+      template: 'starter',
+    });
+    await setWorkspaceMember(db.owner, {
+      workspace: workspace.id,
+      email: recorderEmail,
+      role: 'editor',
+    });
+    const settings = await accounts.v1('/v1/recordings/settings', {
+      cookie: admin.cookie,
+      workspace: workspace.id,
+      method: 'PUT',
+      body: { enabled: true, eventType: 'conversation' },
+    });
+    expect(settings.status).toBe(200);
+    const started = await accounts.v1('/v1/recordings', {
+      cookie: recorder.cookie,
+      workspace: workspace.id,
+      method: 'POST',
+      body: {
+        clientRecordingId: randomUUID(),
+        source: 'web',
+        mediaType: 'audio/webm',
+        startedAt: new Date().toISOString(),
+      },
+    });
+    expect(started.status).toBe(201);
+    const {
+      recording: { id },
+    } = (await started.json()) as { recording: { id: string } };
+    const ownership = () => db.owner`select owner, recorded_by from recordings where id=${id}`;
+    expect(await ownership()).toEqual([{ owner: recorder.userId, recorded_by: recorder.userId }]);
+
+    await db.owner`delete from workspace_members where workspace_id=${workspace.id} and user_id=${recorder.userId}`;
+    await db.owner`update recordings set status='joined', transcript='off', due_at=now() where id=${id}`;
+    await settle();
+    expect(await db.owner`select status, error from recordings where id=${id}`).toEqual([
+      { status: 'failed', error: 'owner_left' },
+    ]);
+    const retry = await accounts.v1(`/v1/recordings/${id}/retry`, {
+      cookie: admin.cookie,
+      workspace: workspace.id,
+      method: 'POST',
+    });
+    expect(retry.status).toBe(200);
+    await settle();
+    expect(await ownership()).toEqual([{ owner: admin.userId, recorded_by: recorder.userId }]);
+    expect(await db.owner`select status from recordings where id=${id}`).toEqual([
+      { status: 'done' },
+    ]);
+  });
+
   it('fails with owner_left when the owner can no longer write; an admin logs it as themselves', async () => {
     const { workspace, keys } = await t.workspace();
     const { id } = await t.record(keys.editor, chunks());
@@ -241,6 +321,23 @@ describe('when logging fails (§7)', () => {
 });
 
 describe('the calendar entry (§7.1)', () => {
+  it('marks the generated recording title as a fallback and preserves that on retry', async () => {
+    const { keys } = await t.workspace();
+    const { id } = await t.record(keys.editor, chunks(), { startedAt: '2026-11-01T10:00:00Z' });
+    await settle();
+    const recording = await read(keys.editor, id);
+    const event = await t.request(`/v1/events/${recording.eventId}`, { key: keys.editor });
+    expect(event.body.event.title).toBe('Recording 2026-11-01 10:00 UTC');
+    const state = () =>
+      db.owner`select title_fallback, event_id, notes_status from recordings where id=${id}`;
+    const logged = [{ title_fallback: true, event_id: recording.eventId, notes_status: 'off' }];
+    expect(await state()).toEqual(logged);
+
+    await db.owner`update recordings set status='joined',event_id=null,due_at=now() where id=${id}`;
+    await settle();
+    expect(await state()).toEqual(logged);
+  });
+
   it('takes the title from the entry the recording names, and links back', async () => {
     const { keys } = await t.workspace();
     const entry = await t.request('/v1/objects/calendarEntry/upsert', {
@@ -262,6 +359,8 @@ describe('the calendar entry (§7.1)', () => {
       title: 'Acme pilot sync',
       recording: { calendarEntry: entry.body.id },
     });
+    const [row] = await db.owner`select title_fallback from recordings where id=${id}`;
+    expect(row?.title_fallback).toBe(false);
     const bad = await t.start(keys.editor, { calendarEntry: recording.eventId });
     expect(bad.body.error.code).toBe('invalid_calendar_entry');
   });

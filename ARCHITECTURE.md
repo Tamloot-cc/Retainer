@@ -646,6 +646,13 @@ carry `recording` (its length, transcript state and whether audio is
 kept). The turns stay on the row; the speaker map labels them, and the
 provider's guessed names are stored and never read.
 
+[Recording notes](docs/specs/recording-notes.md) are a separate worker step.
+The recording retains the original member's ID through ownership changes
+and the initial fallback title assertion ID. The notes status, due time and
+fenced lease govern retries. The worker persists an accepted model answer
+and then applies it in a transaction. The event can already be read while
+the notes are pending.
+
 ### 1.4 Views and dashboards
 
 A view is a saved way of looking at one object's records: a table (optionally
@@ -1077,7 +1084,7 @@ unique identifiers in `record_identifiers`. Matched participants are linked;
 the response lists the unmatched ones so the agent can create those people
 itself or leave them. After creating a person, the agent re-logs the same event
 with the same handle and role plus the new record ID to link that participant.
-Retainer never creates records on its own. Phones are not unique (numbers are shared and reassigned), so a participant known only
+Recording notes can create a person for a guest identified by a unique email. Phones are not unique (numbers are shared and reassigned), so a participant known only
 by phone stays unresolved unless the agent passes its record ID. Matching a
 phone held by exactly one live record is a later option.
 
@@ -1198,15 +1205,14 @@ so it can be added without a migration.
 ### 4.3 No language model in Retainer's core
 
 Retainer's core (writes, conflict resolution, search, consolidation) stays
-deterministic and calls no model. Extensions, routines and the transcription
-of recordings may call one, through the model proxy. The core never calls an
-embedding provider. Every judgment about what a
-conversation means is made by the agent, with the agent's own model. This keeps
-the core deterministic and testable, keeps full conversations with the agent,
-and keeps a self-hosted Retainer working without a model key.
+deterministic and calls no model. Extensions, routines, recording
+transcription and recording notes can call one through the model proxy.
+The notes worker interprets a transcript and submits its answer through the
+ordinary deterministic write rules. Self-hosted Retainer works without a
+model key. The core never calls an embedding provider.
 
-Extensions and routines are the exceptions: their code may call a model, with
-Retainer's key, through the model proxy (docs/specs/extensions-model-calls.md).
+Extensions and routines can use Retainer's model key through the proxy
+(docs/specs/extensions-model-calls.md).
 A routine gets a model only when its manifest says so, within a daily cap per
 workspace (`RETAINER_ROUTINE_MODEL_CALLS_PER_DAY`, 1,000 by default). Without a
 key the proxy answers `503 model_unavailable`, and each extension works without
