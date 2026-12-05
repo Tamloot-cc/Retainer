@@ -8,11 +8,13 @@ import {
 } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
+import { recheckRecorder } from '../db/recorder.js';
 import type { Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
+import { AppError, forbidden } from '../errors.js';
 import { withRead } from '../records/service.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { entryColumns } from './attachments.js';
+import { scheduleDetails } from './details.js';
 
 type CalendarRow = {
   id: string;
@@ -51,6 +53,31 @@ export async function queryCalendar(
   );
 }
 
+export function calendarSelectors(
+  caller: Caller,
+  input: Pick<CalendarQuery, 'members' | 'calendars'>,
+) {
+  const members = [...new Set(input.members ?? [])];
+  const ids = [...new Set(input.calendars ?? [])];
+  if (caller.recorder) {
+    const owner = caller.recorder.userId;
+    if (ids.length || members.some((id) => id !== 'me' && id !== owner)) {
+      throw forbidden('Recorder tokens can only read their own member schedule.');
+    }
+    return { members: [owner], ids };
+  }
+  const self = caller.staff
+    ? undefined
+    : (caller.person?.id ??
+      caller.userId ??
+      caller.connectedBy ??
+      (caller.actor.type === 'user' && !caller.installation && !caller.run
+        ? caller.actor.id
+        : undefined));
+  if (members.length === 0 && ids.length === 0 && self) members.push(self);
+  return { members, ids };
+}
+
 export async function queryCalendarInTransaction(
   tx: Tx,
   schema: CompiledSchema,
@@ -62,17 +89,8 @@ export async function queryCalendarInTransaction(
   if (to <= from || +to - +from > 62 * 86400_000) {
     throw new AppError(422, 'invalid_range', 'calendar queries require a range of up to 62 days');
   }
-  const members = [...new Set(input.members ?? [])];
-  const ids = [...new Set(input.calendars ?? [])];
-  const self = caller.staff
-    ? undefined
-    : (caller.person?.id ??
-      caller.userId ??
-      caller.connectedBy ??
-      (caller.actor.type === 'user' && !caller.installation && !caller.run
-        ? caller.actor.id
-        : undefined));
-  if (members.length === 0 && ids.length === 0 && self) members.push(self);
+  const { members, ids } = calendarSelectors(caller, input);
+  await recheckRecorder(tx, caller);
   const workspace = caller.workspaceId;
   const rows = await tx<CalendarRow[]>`
       select c.*, c.state<>'disconnected' and i.state='active' and conn.state is distinct from 'disconnected' as available,
@@ -86,7 +104,8 @@ export async function queryCalendarInTransaction(
       from calendars c
       join extension_installations i on i.id=c.installation_id
       left join extension_connections conn on conn.id=c.connection_id
-      where c.workspace_id=${workspace} and (${!caller.staff} or c.kind <> 'member') and (
+      where c.workspace_id=${workspace} and (${!caller.staff} or c.kind <> 'member')
+        and (${!caller.recorder} or c.kind='member') and (
         c.id=any(${ids}::uuid[]) or (c.owner_id=any(${members}::text[]) and (c.state<>'disconnected' or not exists (
           select 1 from calendars replacement where replacement.workspace_id=c.workspace_id
             and replacement.installation_id=c.installation_id and replacement.owner_id=c.owner_id
@@ -165,15 +184,21 @@ export async function queryCalendarInTransaction(
             time_zone: string | null;
             status: string;
             response: CalendarResponse | null;
+            conference_link?: string | null;
+            location?: string | null;
           }[]
         >`
       select l.calendar_id,r.id,${entryColumns(tx)},e.starts_at,e.ends_at,e.status,l.response
+        ${input.details ? tx`,r.data#>>'{conferenceLink,primary,url}' as conference_link,r.data->>'location' as location` : tx``}
       from calendar_entry_calendars l
       join calendar_entries e on e.record_id=l.record_id
       join records r on r.id=l.record_id and r.deleted_at is null and r.object_type_id=${typeId}
       where l.calendar_id=any(${liveIds}::uuid[]) and e.starts_at<${to} and
         (e.ends_at>${from} or e.starts_at=e.ends_at and e.starts_at=${from}) and e.status<>'cancelled'
       order by e.starts_at,r.id`;
+  const details = input.details
+    ? await scheduleDetails(tx, schema, caller, entries, liveIds)
+    : undefined;
   const intervalOf = (interval: (typeof intervals)[number]) => ({
     start: new Date(Math.max(+interval.starts_at, +from)).toISOString(),
     end: new Date(Math.min(+interval.ends_at, +to)).toISOString(),
@@ -219,6 +244,7 @@ export async function queryCalendarInTransaction(
             timeZone: entry.time_zone,
             status: entry.status,
             ...(entry.response ? { response: entry.response } : {}),
+            ...details?.get(entry.id),
           })),
       }),
     })),

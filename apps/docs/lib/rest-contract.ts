@@ -361,7 +361,8 @@ endpoint({
   summary: 'Query calendar availability',
   access: 'read',
   description:
-    'Returns merged busy intervals, coverage and readable meetings. Infer free time only where coverage is complete.',
+    'Returns merged busy intervals, coverage and readable meetings. Infer free time only where coverage is complete. Set `details: true` for meeting details and links to your own recordings. Recorder tokens can only query their own member schedule, selected with `members: ["me"]`.',
+  security: [{ bearerAuth: [] }, { recorderBearer: [] }],
   request: { example: { from: date, to: '2026-11-25T10:00:00Z', busyOnly: true } },
   response: { schema: ref('CalendarResult') },
 });

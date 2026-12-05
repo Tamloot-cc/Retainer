@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { MatchedParticipant, UnmatchedParticipant } from './api.js';
 import { isoDateTimeSchema } from './values.js';
 
 export const GOOGLE_CALENDAR_REGISTRATION_ID = '9a57bcb7-ca01-49ba-89b2-0f5971133200';
@@ -15,6 +16,7 @@ export const calendarQuerySchema = calendarWindowSchema
     members: z.array(z.string().min(1).max(200)).max(20).optional(),
     calendars: z.array(z.uuid()).max(20).optional(),
     busyOnly: z.boolean().optional(),
+    details: z.boolean().optional(),
   })
   .refine((input) => (input.members?.length ?? 0) + (input.calendars?.length ?? 0) <= 20);
 export type CalendarQuery = z.infer<typeof calendarQuerySchema>;
@@ -30,6 +32,16 @@ export type CalendarAvailability = {
       reason: 'missing' | 'not_ready' | 'stale' | 'outside_window';
     }
 );
+export type CalendarScheduleDetails = {
+  conferenceLink: string | null;
+  location: string | null;
+  participants: {
+    matched: (MatchedParticipant & { name?: string })[];
+    unmatched: (UnmatchedParticipant & { name?: string })[];
+  };
+  recordingId?: string;
+  eventId?: string;
+};
 export type CalendarResult = {
   availability: CalendarAvailability[];
   calendars: {
@@ -47,7 +59,7 @@ export type CalendarResult = {
     coveredTo: string | null;
     busy: CalendarInterval[];
     busyBlocks?: CalendarInterval[];
-    entries?: {
+    entries?: ({
       id: string;
       title: string;
       startsAt: string;
@@ -56,7 +68,7 @@ export type CalendarResult = {
       timeZone: string | null;
       status: string;
       response?: CalendarResponse;
-    }[];
+    } & Partial<CalendarScheduleDetails>)[];
   }[];
 };
 
