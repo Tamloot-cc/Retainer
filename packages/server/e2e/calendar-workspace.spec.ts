@@ -63,15 +63,19 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await sql`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
     values (${installation},${workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},'1.0.0',${'a'.repeat(64)},
       'active','ok','integration','["read","write"]'::jsonb,${sql.json(actor)})`;
+  const now = new Date();
+  const today = new Date(now);
+  // Keep the selected week the same when the browser switches time zones.
+  today.setUTCHours(12, 0, 0, 0);
+  await page.clock.setFixedTime(today);
   const hours = (hour: number) => {
-    const date = new Date();
+    const date = new Date(today);
     date.setUTCHours(hour, 0, 0, 0);
     return date.toISOString();
   };
-  const today = new Date();
   const coveredFrom = new Date(+today - 45 * 86400_000);
   const coveredTo = new Date(+today + 45 * 86400_000);
-  const nextSunday = new Date();
+  const nextSunday = new Date(today);
   nextSunday.setUTCHours(0, 0, 0, 0);
   nextSunday.setUTCDate(nextSunday.getUTCDate() + 7 - nextSunday.getUTCDay());
   const teammateZone = 'Asia/Jerusalem';
@@ -100,7 +104,7 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
     await sql`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,time_zone,installation_id,
       connection_id,source_account_id,sync_interval,synced_at,covered_from,covered_to,state)
       values (${calendar},${workspace.id},'member',${item.member},${item.profile.email},${item.profile.name},${item.stale ? teammateZone : 'UTC'},${installation},
-        ${connection},${account},300,${new Date(+today - (item.stale ? 60 * 60_000 : 0))},
+        ${connection},${account},300,${new Date(+now - (item.stale ? 60 * 60_000 : 0))},
         ${coveredFrom},${coveredTo},'active')`;
     const entry = await createRecord(
       sql,
