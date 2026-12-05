@@ -25,26 +25,17 @@ only tilt and squash left, which on a thin ring reads as a wobble.
 
 ## 2. Color
 
-The logo was drawn for dark backgrounds. Lime `#D4FA38` on white has a
-contrast of 1.2:1, so the ring disappears on a light page.
+The shared palette in `packages/web/src/palette.css` sets the ring to pink
+`#FF35BB` in both themes. Leaf uses the green square `#3BA820` on white
+`#FFFFFF`. Dark Base uses the green square `#5CFF39` on black `#000000`.
 
-| Where                | Ring                                               | Square          |
-| -------------------- | -------------------------------------------------- | --------------- |
-| Dark page            | Lime `#D4FA38`                                     | Coral `#FF603F` |
-| Light page           | Lime fading to forest `#1F5E3A`, fixed to the page | Coral `#FF603F` |
-| On the tile (`tile`) | Lime, on the ink tile `#111B21` in both themes     | Coral `#FF603F` |
-
-On a light page the gradient runs from lime at the top right, where the gap
-sits at rest, to forest green at 55% of the way to the bottom left. The forest
-end is 7.7:1 on white. The gradient stays fixed to the page while the ring
-turns through it, so the gap and the square move from lime into green and
-back. A gradient that turned with the ring was also tried; it kept the lime
-end on the gap at all times and read as less calm.
-
-The light version follows `prefers-color-scheme`, as the rest of the app does.
-Other light-mode options were tried and set aside: an ink ring (kept as the
-fallback if the gradient doesn't work somewhere), olive, other dark single
-colors, outlines, badges and stickers.
+The transparent workspace mark and animated mark follow the workspace theme.
+The animated Leaf mark uses a white backing for contrast on tinted surfaces.
+Tiles, the favicon, the MCP icon and the iOS home-screen icon use fixed Dark
+Base on black. The standalone transparent logo uses Dark Base for dark surfaces.
+Regenerate the assets and the maintenance page palette with
+`node scripts/generate-brand-assets.mjs` (requires ImageMagick) after editing
+the palette.
 
 ## 3. Moods
 
@@ -62,7 +53,7 @@ turns back by the same amount, so it travels the circle without rotating.
 | working   | One eased turn, then a beat at rest. Also the loading indicator                        | 1.6 s |
 | stopping  | The square pulls the ring around with it, then they swing and settle with the square at the bottom | 1 s |
 | done      | Plays once: a quick turn and a pop of the square, then idle                            | 0.9 s |
-| error     | Plays once: the ring turns coral, returns to the original pose, and shakes with the square | 0.9 s |
+| error     | Plays once: the ring returns to the original pose and shakes with the square | 0.9 s |
 
 Loading uses the original working motion (variant A): a 1.12-second eased
 turn followed by a 0.48-second pause, with `cubic-bezier(0.65, 0, 0.35, 1)`.

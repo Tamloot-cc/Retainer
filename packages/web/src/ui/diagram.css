@@ -6,8 +6,8 @@
   --xy-controls-button-background-color-hover: var(--hover);
   --xy-controls-button-color: var(--muted-foreground);
   --xy-controls-button-color-hover: var(--foreground);
-  --xy-controls-button-border-color: var(--border);
-  --xy-controls-box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  --xy-controls-button-border-color: var(--input);
+  --xy-controls-box-shadow: 0 1px 2px var(--shadow-ink);
   --xy-minimap-background-color: var(--card);
   --xy-minimap-mask-background-color: color-mix(in srgb, var(--muted) 70%, transparent);
   --xy-minimap-mask-stroke-color: color-mix(in srgb, var(--muted-foreground) 50%, transparent);

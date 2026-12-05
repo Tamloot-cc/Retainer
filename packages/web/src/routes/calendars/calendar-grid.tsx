@@ -137,7 +137,7 @@ function TimedDay({
       aria-label={dateLabel(date, { dateStyle: 'full' })}
       className={cn(
         'relative min-w-0 self-start border-e border-border last:border-e-0',
-        today === date && 'bg-primary/5',
+        today === date && 'bg-accent/5',
       )}
       style={{ height: rem(total), backgroundImage: hourLines }}
     >
@@ -200,7 +200,7 @@ function TimedDay({
       {today === date && currentMinute >= 0 && currentMinute < total ? (
         <hr
           aria-label="Current time"
-          className="pointer-events-none absolute inset-x-0 z-10 m-0 border-t border-primary before:absolute before:start-0 before:-top-1 before:size-2 before:rounded-full before:bg-primary"
+          className="pointer-events-none absolute inset-x-0 z-10 m-0 border-t border-accent before:absolute before:start-0 before:-top-1 before:size-2 before:rounded-full before:bg-accent"
           style={{ top: rem(currentMinute) }}
         />
       ) : null}
@@ -266,7 +266,7 @@ export function TimedGrid({
               aria-current={today === date ? 'date' : undefined}
               className={cn(
                 'border-e border-border px-2 py-2 text-xs font-semibold last:border-e-0',
-                today === date && 'bg-primary/10',
+                today === date && 'bg-accent/10',
               )}
             >
               {dateLabel(date, { weekday: 'short', month: 'short', day: 'numeric' })}
@@ -290,7 +290,7 @@ export function TimedGrid({
               aria-hidden
               className={cn(
                 'row-start-1 border-e border-border last:border-e-0',
-                today === date && 'bg-primary/5',
+                today === date && 'bg-accent/5',
               )}
               style={{ gridColumnStart: index + 2, gridRowEnd: lanes + 1 }}
             />

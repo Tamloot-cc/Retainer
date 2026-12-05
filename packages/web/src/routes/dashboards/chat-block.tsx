@@ -81,11 +81,7 @@ function KeepButtons({
       : undefined);
   if (savedId)
     return (
-      <Link
-        className="text-sm text-primary underline"
-        to="/dashboards/$id"
-        params={{ id: savedId }}
-      >
+      <Link className="text-sm text-accent underline" to="/dashboards/$id" params={{ id: savedId }}>
         Saved
       </Link>
     );

@@ -33,13 +33,13 @@ const statusStyles = {
   succeeded: {
     icon: Check,
     tone: 'success',
-    color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    color: 'bg-success/10 text-success',
   },
   failed: { icon: CircleAlert, tone: 'error', color: 'bg-destructive/10 text-destructive' },
   active: {
     icon: Clock,
     tone: 'pending',
-    color: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
+    color: 'bg-warning/10 text-warning',
   },
   other: { icon: Minus, tone: 'neutral', color: 'bg-muted text-muted-foreground' },
 } as const;

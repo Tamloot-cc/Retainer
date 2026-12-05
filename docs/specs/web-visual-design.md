@@ -40,32 +40,17 @@ grid lines and a strong sheet shadow.
 
 ## Palette and semantic roles
 
-The logo provides lime `#D4FA38`, coral `#FF603F` and dark ink `#111B21`;
-the animated mark adds forest `#1F5E3A`. These are brand anchors, not colors to
-apply indiscriminately to text.
+[Issue #297](https://github.com/Tamloot-cc/Retainer/issues/297) defines the
+Leaf and Dark Base palettes. Their colors live in `packages/web/src/palette.css`.
+The workspace canvas and sidebar use pure white or black. Popovers and hover use
+local neutral surfaces. Primary actions use muted pink `#A83E71` in Leaf and
+plum `#A74F81` in Dark Base, both with white labels. The transparent workspace
+logo uses neon pink in both themes. Links, selection markers and focus rings
+use the theme's accent, which is neon pink in Dark Base. Status colors pair
+with labels or icons that communicate the state.
 
-| Role | Light mode | Dark mode |
-| --- | --- | --- |
-| Main action | Forest fill, white text | Lime fill, dark ink text |
-| Focus | Forest outline | Lime outline |
-| Selected row/navigation | Light gray (#EEEEF0) | Charcoal (#29292D) |
-| Hover | Light gray (#F4F4F5) | Charcoal (#202023) |
-| Workspace frame and sidebar | Off-white (#F7F7F8) | Near-black (#141415) |
-| Content pane | White (#FFFFFF) | Black (#000000) |
-| Main values | Strong neutral | Near white |
-| Supporting labels | Secondary neutral | Secondary neutral |
-| Metadata | Tertiary neutral, readable | Tertiary neutral, readable |
-
-Add semantic tokens for frame, surface, primary, primary foreground, focus,
-selection, selection foreground, secondary text, tertiary text and category
-colors. Replace hardcoded indigo in CSS controls and text selection as well as
-Tailwind primary/ring utilities. Theme switching must update them consistently.
-
-Use sage, forest, teal, muted coral, amber and a small lime highlight to create
-variety. Every category color has foreground and tinted background variants for
-both themes. Keep errors red and review/pending amber. Coral category styling
-must remain visually distinguishable from error styling; labels/icons always
-express the meaning. Brand green must not imply that a record is verified.
+Objects, select values, and routine triggers use stable category colors.
+Each category has foreground and tinted background variants in both themes.
 
 ## Workspace frame and navigation
 

@@ -38,11 +38,11 @@ export function RunSection({
 }
 
 const fieldGroups = [
-  { status: 'applied', label: 'Filled', tone: 'text-emerald-700 dark:text-emerald-300' },
+  { status: 'applied', label: 'Filled', tone: 'text-success' },
   {
     status: 'pending_review',
     label: 'Awaiting review',
-    tone: 'text-amber-700 dark:text-amber-300',
+    tone: 'text-warning',
   },
   { status: 'populated', label: 'Already populated', tone: 'text-muted-foreground' },
   { status: 'cleared', label: 'Previously cleared', tone: 'text-muted-foreground' },

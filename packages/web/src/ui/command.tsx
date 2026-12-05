@@ -15,7 +15,7 @@ export function CommandDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/35 backdrop-blur-xs" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay backdrop-blur-xs" />
         <Dialog.Content
           className="fixed left-1/2 top-[min(12dvh,8rem)] z-50 w-[min(94vw,40rem)] -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
           aria-describedby={undefined}

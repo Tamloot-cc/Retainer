@@ -316,8 +316,8 @@ export function Timeline({ label, children }: { label: string; children: ReactNo
 
 const TONES: Record<Tone, string> = {
   neutral: 'text-muted-foreground',
-  pending: 'text-amber-600 dark:text-amber-400',
-  success: 'text-emerald-600 dark:text-emerald-400',
+  pending: 'text-warning',
+  success: 'text-success',
   error: 'text-destructive',
 };
 /** One event on a `Timeline`: an icon on the rail, then the content. */

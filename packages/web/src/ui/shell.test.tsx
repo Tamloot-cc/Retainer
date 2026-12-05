@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { objectIcon, Shell, type ShellApp } from './shell.js';
+import { objectIcon, Shell, type ShellApp, type ShellRecorder } from './shell.js';
 import type { ViewLevel } from './view-level.js';
 
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -36,6 +36,7 @@ function shell(
     preferenceScope?: string;
     routines?: boolean;
     apps?: ShellApp[];
+    recorder?: ShellRecorder;
     viewLevel?: ViewLevel;
     onViewLevelChange?: (level: ViewLevel) => void;
   } = {},
@@ -47,6 +48,7 @@ function shell(
       preferenceScope={options.preferenceScope ?? 'acme-dana'}
       agentAvailable={options.agent}
       routinesAvailable={options.routines}
+      recorder={options.recorder}
       {...(options.apps ? { apps: options.apps } : {})}
       {...(options.accounts
         ? {
@@ -108,6 +110,18 @@ describe('the View control', () => {
 });
 
 describe('the sidebar', () => {
+  it('keeps the Record button label visible while showing the recording state', () => {
+    shell(false, {
+      recorder: { mark: 'busy', open: false, onOpenChange: vi.fn(), panel: null },
+    });
+    const record = screen.getByRole('button', {
+      name: 'Record',
+      description: 'A recording is being processed',
+    });
+    expect(within(record).getByText('Record').classList.contains('sr-only')).toBe(false);
+    expect(within(record).getByText('Processing')).toBeTruthy();
+  });
+
   it('keeps daily destinations visible and groups records and activity behind Browse records', () => {
     shell(false, { agent: true });
     const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));

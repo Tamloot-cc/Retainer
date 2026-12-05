@@ -187,7 +187,7 @@ export function EntryComposer({
 /** A quote from a source, set apart from what is said about it. */
 export function EntryQuote({ children }: { children: ReactNode }) {
   return (
-    <blockquote className="m-0 border-l-2 border-primary/30 pl-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+    <blockquote className="m-0 border-l-2 border-accent/30 pl-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
       {children}
     </blockquote>
   );

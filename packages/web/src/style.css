@@ -1,12 +1,14 @@
 @import "tailwindcss";
+@import "./palette.css";
+@import "./ui/logo-mark.css";
 @custom-variant dark (&:where(.dark, .dark *));
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-popover: var(--card);
-  --color-sidebar: var(--sidebar);
-  --color-frame: var(--frame);
+  --color-popover: var(--surface);
+  --color-sidebar: var(--background);
+  --color-frame: var(--background);
   --color-selection: var(--selection);
   --color-selection-foreground: var(--selection-foreground);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -20,6 +22,13 @@
   --color-tertiary-foreground: var(--muted-foreground);
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-info: var(--info);
+  --color-warning: var(--warning);
+  --color-overlay: var(--overlay);
 }
 @font-face {
   font-family: Inter;
@@ -117,76 +126,20 @@
 :root {
   font-family:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --frame: #f7f7f8;
-  --primary: #1f5e3a;
-  --primary-foreground: #fff;
-  --ring: #1f5e3a;
-  --selection: #eeeef0;
-  --selection-foreground: #18181b;
-  --secondary-foreground: #52525b;
-  --category-forest-fg: #245c3b;
-  --category-forest-bg: #e8f2e9;
-  --category-teal-fg: #23645e;
-  --category-teal-bg: #e5f2ef;
-  --category-coral-fg: #93452e;
-  --category-coral-bg: #fcece5;
-  --category-sage-fg: #4f6345;
-  --category-sage-bg: #edf1e7;
-  --category-amber-fg: #805615;
-  --category-amber-bg: #faf0d8;
-  --category-olive-fg: #5c641c;
-  --category-olive-bg: #f1f4da;
-  --category-blue-fg: #2c5486;
-  --category-blue-bg: #e6efff;
-  --category-violet-fg: #60418b;
-  --category-violet-bg: #f0e8fa;
-  --background: #ffffff;
-  --foreground: #18181b;
-  --card: #ffffff;
-  --sidebar: #f7f7f8;
-  --hover: #f4f4f5;
-  --muted: #f4f4f5;
-  --muted-foreground: #52525b;
-  --border: #e4e4e7;
-  --input: #71717a;
-  --destructive: #b42335;
-  color-scheme: light;
+  --card: var(--background);
+  --muted: var(--surface);
+  --muted-foreground: var(--secondary-foreground);
+  --hover: var(--surface);
+  background-color: var(--background);
+  color: var(--foreground);
 }
-:root.dark {
-  --frame: #141415;
-  --primary: #d4fa38;
-  --primary-foreground: #111b21;
-  --ring: #d4fa38;
-  --selection: #29292d;
-  --selection-foreground: #f4f4f5;
-  --secondary-foreground: #a1a1aa;
-  --category-forest-fg: #a6d6b3;
-  --category-forest-bg: #253e2e;
-  --category-teal-fg: #9dd4c9;
-  --category-teal-bg: #203c36;
-  --category-coral-fg: #f3b59c;
-  --category-coral-bg: #463027;
-  --category-sage-fg: #c0d1ae;
-  --category-sage-bg: #323e2b;
-  --category-amber-fg: #e6c180;
-  --category-amber-bg: #433722;
-  --category-olive-fg: #d5df91;
-  --category-olive-bg: #373e22;
-  --category-blue-fg: #a8caff;
-  --category-blue-bg: #263653;
-  --category-violet-fg: #d5bcfc;
-  --category-violet-bg: #3c2d50;
-  --background: #000000;
-  --foreground: #f4f4f5;
-  --card: #141415;
-  --sidebar: #141415;
-  --hover: #202023;
-  --muted: #202023;
-  --muted-foreground: #a1a1aa;
-  --border: #2c2c30;
-  --input: #767680;
-  --destructive: #ff8997;
-  color-scheme: dark;
+@layer base {
+  :focus-visible {
+    outline-color: var(--ring);
+  }
+  a.underline {
+    color: var(--accent);
+  }
 }
 body {
   margin: 0;
@@ -233,10 +186,6 @@ button:not(:disabled) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-.ui-checkbox:hover:not(:disabled),
-.ui-radio:hover:not(:disabled) {
-  border-color: var(--muted-foreground);
-}
 .ui-checkbox {
   width: 1rem;
   height: 1rem;
@@ -247,8 +196,8 @@ button:not(:disabled) {
 }
 .ui-checkbox:checked,
 .ui-checkbox:indeterminate {
-  border-color: var(--primary);
-  background-color: var(--primary);
+  border-color: var(--accent);
+  background-color: var(--accent);
 }
 .ui-checkbox:checked::after,
 .ui-checkbox:indeterminate::after {
@@ -256,7 +205,7 @@ button:not(:disabled) {
   display: block;
   width: 100%;
   height: 100%;
-  background: var(--primary-foreground);
+  background: var(--accent-foreground);
   mask: center / 0.75rem no-repeat;
 }
 .ui-checkbox:checked::after {
@@ -289,16 +238,20 @@ button:not(:disabled) {
   width: 0.75rem;
   height: 0.75rem;
   border-radius: 9999px;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  background: var(--white);
+  box-shadow: 0 1px 2px var(--shadow-control);
   transition: transform 120ms;
 }
 .ui-switch:checked {
   background-color: var(--ring);
 }
 .ui-switch:checked::before {
-  background: var(--primary-foreground);
+  background: var(--accent-foreground);
   transform: translateX(0.75rem);
+}
+
+:where(.ui-checkbox, .ui-radio):hover:not(:disabled, :checked, :indeterminate) {
+  border-color: var(--muted-foreground);
 }
 
 .category-color {

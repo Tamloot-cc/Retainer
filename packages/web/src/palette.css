@@ -1,0 +1,89 @@
+/* Retainer web palette. Components use the semantic roles below. */
+:root {
+  --white: #ffffff;
+  --black: #000000;
+  --brand-pink: #ff35bb;
+  --brand-square-leaf: #3ba820;
+  --brand-square-base: #5cff39;
+
+  --background: var(--white);
+  --foreground: #18181b;
+  --secondary-foreground: #52525b;
+  --surface: #f6f6f8;
+  --border: #e4e4e7;
+  --input: #85858f;
+  --accent: #c00080;
+  --accent-foreground: var(--white);
+  --success: #287715;
+  --info: #1d4ed8;
+  --warning: #925400;
+  --destructive: #b42318;
+  --destructive-foreground: var(--white);
+  --logo-square: var(--brand-square-leaf);
+
+  --primary: #a83e71;
+  --primary-foreground: var(--white);
+  --ring: var(--accent);
+  /* Local selection tint derives from the palette. The accent marks the state. */
+  --selection: color-mix(in srgb, var(--primary) 8%, var(--background));
+  --selection-foreground: var(--foreground);
+  /* Existing overlay and shadow opacities, using the shared black. */
+  --overlay: color-mix(in srgb, var(--black) 35%, transparent);
+  --shadow-ink: color-mix(in srgb, var(--black) 6%, transparent);
+  --shadow-control: color-mix(in srgb, var(--black) 20%, transparent);
+
+  /* Existing category colors identify objects, values and routine triggers. */
+  --category-forest-fg: #245c3b;
+  --category-forest-bg: #e8f2e9;
+  --category-teal-fg: #23645e;
+  --category-teal-bg: #e5f2ef;
+  --category-coral-fg: #93452e;
+  --category-coral-bg: #fcece5;
+  --category-sage-fg: #4f6345;
+  --category-sage-bg: #edf1e7;
+  --category-amber-fg: #805615;
+  --category-amber-bg: #faf0d8;
+  --category-olive-fg: #5c641c;
+  --category-olive-bg: #f1f4da;
+  --category-blue-fg: #2c5486;
+  --category-blue-bg: #e6efff;
+  --category-violet-fg: #60418b;
+  --category-violet-bg: #f0e8fa;
+  color-scheme: light;
+}
+
+:root.dark {
+  --background: var(--black);
+  --foreground: #fafafa;
+  --secondary-foreground: #a1a1aa;
+  --surface: #17171b;
+  --border: #27272a;
+  --input: #71717a;
+  --primary: #a74f81;
+  --accent: var(--brand-pink);
+  --accent-foreground: var(--black);
+  --success: var(--brand-square-base);
+  --info: #80b4ff;
+  --warning: #ffbe55;
+  --destructive: #ff7878;
+  --destructive-foreground: var(--black);
+  --logo-square: var(--brand-square-base);
+
+  --category-forest-fg: #a6d6b3;
+  --category-forest-bg: #253e2e;
+  --category-teal-fg: #9dd4c9;
+  --category-teal-bg: #203c36;
+  --category-coral-fg: #f3b59c;
+  --category-coral-bg: #463027;
+  --category-sage-fg: #c0d1ae;
+  --category-sage-bg: #323e2b;
+  --category-amber-fg: #e6c180;
+  --category-amber-bg: #433722;
+  --category-olive-fg: #d5df91;
+  --category-olive-bg: #373e22;
+  --category-blue-fg: #a8caff;
+  --category-blue-bg: #263653;
+  --category-violet-fg: #d5bcfc;
+  --category-violet-bg: #3c2d50;
+  color-scheme: dark;
+}

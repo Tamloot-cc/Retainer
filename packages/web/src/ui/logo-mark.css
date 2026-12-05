@@ -14,7 +14,6 @@
  * LogoMark sets --mark-cycle, the length of the shown mood's cycle.
  */
 .retainer-mark {
-  --mark-square-color: #ff603f;
   --dir: 1;
   display: inline-flex;
   flex-shrink: 0;
@@ -41,34 +40,22 @@
   --dir: -1;
 }
 
-/* Color. Light pages: the ring fades from lime to forest green, fixed to the page
-   while the ring turns through it (.mark-fixed). Dark pages and the tile: lime. */
 .mark-ring {
-  fill: transparent;
+  fill: var(--brand-pink);
 }
 .mark-square {
-  fill: var(--mark-square-color);
-}
-.dark {
-  .mark-ring {
-    fill: #d4fa38;
-  }
-  .mark-fixed {
-    display: none;
-  }
+  fill: var(--logo-square);
 }
 .retainer-mark[data-tile] {
+  --logo-square: var(--brand-square-base);
   border-radius: 22%;
-  background: #111b21;
+  background: var(--black);
 }
-.retainer-mark[data-tile] .mark-ring {
-  fill: #d4fa38;
-}
-.retainer-mark[data-mood="error"] .mark-ring {
-  fill: var(--mark-square-color);
-}
-.retainer-mark[data-mood="error"] .mark-fixed {
-  display: none;
+
+/* Leaf's square needs white even on local tinted surfaces. */
+:root:not(.dark) .retainer-mark:not([data-tile]) {
+  background: var(--white);
+  border-radius: 22%;
 }
 
 /* The square keeps its original orientation relative to the ring. */

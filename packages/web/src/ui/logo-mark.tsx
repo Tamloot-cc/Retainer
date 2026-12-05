@@ -1,6 +1,6 @@
-import { type CSSProperties, useEffect, useId, useLayoutEffect, useReducer, useRef } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
+import { RING_PATH } from './brand.js';
 import { cn } from './core.js';
-import './logo-mark.css';
 
 /**
  * Each mood has a main animation in logo-mark.css and a duration (`--mark-cycle`).
@@ -52,9 +52,8 @@ export function moodReducer(state: MoodState, event: MoodEvent): MoodState {
     return state.next === event.mood ? state : { shown: state.shown, next: event.mood };
   }
   const cycle = CYCLE[state.shown];
-  // Several layers (the square's counter-turn, the gradient mask's copy of the ring)
-  // run the same keyframes and report the same cycle; once the mood has changed,
-  // the later reports no longer match it.
+  // The ring and the square's counter-turn can both report the same cycle.
+  // Once the mood has changed, later reports no longer match it.
   if (event.name !== cycle.name || event.ended !== cycle.once) return state;
   if (state.next) return { shown: state.next, next: null };
   return cycle.once ? { shown: 'idle', next: null } : state;
@@ -63,18 +62,12 @@ export function moodReducer(state: MoodState, event: MoodEvent): MoodState {
 const prefersReducedMotion = () =>
   !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-// The ring and the square, as drawn in public/logo.svg.
-const RING =
-  'M 528 128.67731389 A 300 300 0 1 0 665.32998323 260 L 549.74979132 260 A 205 205 0 1 1 528 239.87192626 Z';
-// The whole 800 viewBox and a margin, for the gradient layer and its mask.
-const COVER = { x: -100, y: -100, width: 1000, height: 1000 };
 const POSE_LAYERS = ['breathe', 'turn', 'move', 'pop', 'upright'] as const;
 
 /**
  * The Retainer mark, moving to show what the assistant (or a page) is doing.
- * Without a tile it is lime on dark pages and a lime-to-forest gradient on light
- * ones; `tile` puts it on the dark tile in both. Give it a `label` when nothing
- * next to it says what is happening; otherwise it is decorative.
+ * `tile` uses Dark Base on black. Give it a `label` when nothing next to it
+ * says what is happening; otherwise it is decorative.
  */
 export function LogoMark({
   mood = 'idle',
@@ -101,8 +94,7 @@ export function LogoMark({
       element.dataset.mood !== mood &&
       (mood === 'error' || mood === 'stopping')
     ) {
-      // Read the visible SVG layers before replacing the active animation. The
-      // light-mode ring mask uses the same pose through the inherited variables.
+      // Read the visible SVG layers before replacing the active animation.
       const drawing = element.querySelector('svg > .mark-breathe');
       if (drawing) {
         for (const layer of POSE_LAYERS) {
@@ -133,7 +125,6 @@ export function LogoMark({
     if (waiting && name === cycle.name) dispatch({ type: 'cycle', name, ended });
   };
 
-  const id = `retainer-mark-${useId().replace(/[^\w-]/g, '')}`;
   return (
     <span
       ref={mark}
@@ -152,51 +143,12 @@ export function LogoMark({
         fill="none"
         aria-hidden
       >
-        {tile ? null : (
-          <>
-            <defs>
-              <linearGradient
-                id={`${id}-fade`}
-                gradientUnits="userSpaceOnUse"
-                x1="700"
-                y1="100"
-                x2="100"
-                y2="700"
-              >
-                <stop offset="0" stopColor="#D4FA38" />
-                <stop offset="0.55" stopColor="#1F5E3A" />
-              </linearGradient>
-            </defs>
-            {/* The gradient stays put while a copy of the ring, turning exactly like the
-                visible one, cuts it to shape. Outside <defs> so its animations run. */}
-            <mask id={`${id}-ring`} maskUnits="userSpaceOnUse" {...COVER}>
-              <g className="mark-breathe">
-                <g className="mark-turn">
-                  <path d={RING} fill="#fff" />
-                </g>
-              </g>
-            </mask>
-            <rect
-              className="mark-fixed"
-              {...COVER}
-              fill={`url(#${id}-fade)`}
-              mask={`url(#${id}-ring)`}
-            />
-          </>
-        )}
         <g className="mark-breathe">
           <g className="mark-turn">
-            <path className="mark-ring" d={RING} />
+            <path className="mark-ring" d={RING_PATH} />
             <g className="mark-move">
               <g className="mark-pop">
-                <rect
-                  className="mark-upright mark-square"
-                  fill="#ff603f"
-                  x="565"
-                  y="129"
-                  width="96"
-                  height="96"
-                />
+                <rect className="mark-upright mark-square" x="565" y="129" width="96" height="96" />
               </g>
             </g>
           </g>

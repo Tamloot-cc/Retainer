@@ -82,7 +82,7 @@ export function ExtensionsPage() {
                   <Link
                     to="/extensions/$id"
                     params={{ id: installation.id }}
-                    className="group flex h-full flex-col gap-3 rounded-lg border border-border bg-card p-4 hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-ring"
+                    className="group flex h-full flex-col gap-3 rounded-lg border border-border bg-card p-4 hover:border-accent/40 focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     <CatalogIdentity
                       registration={installation.registrationId}
@@ -96,7 +96,7 @@ export function ExtensionsPage() {
                         <ArrowUpRight
                           aria-hidden
                           size={16}
-                          className="ml-auto shrink-0 text-muted-foreground group-hover:text-primary"
+                          className="ml-auto shrink-0 text-muted-foreground group-hover:text-accent"
                         />
                       }
                     />

@@ -55,7 +55,7 @@ export const ONE_PATH = 'M5 0 L5 12';
 
 /** Stroke of a line and its ends, highlighted or not. */
 export const lineStroke = (lit: boolean) => ({
-  stroke: lit ? 'var(--color-primary)' : 'var(--color-muted-foreground)',
+  stroke: lit ? 'var(--accent)' : 'var(--color-muted-foreground)',
   strokeWidth: lit ? 1.6 : 1.25,
 });
 

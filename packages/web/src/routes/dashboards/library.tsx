@@ -227,7 +227,7 @@ function ChartFallback({ rows }: { rows: ChartDatum[] }) {
           <span className="w-24 shrink-0 truncate">{row.label}</span>
           <div className="h-2 flex-1 rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-primary"
+              className="h-full rounded-full bg-accent"
               style={{ width: `${(Math.abs(row.amounts[0] ?? 0) / max) * 100}%` }}
             />
           </div>

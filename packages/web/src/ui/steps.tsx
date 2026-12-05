@@ -57,9 +57,9 @@ export function StepFlow({
                     className={cn(
                       'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium tabular-nums',
                       active
-                        ? 'border-primary bg-primary text-primary-foreground'
+                        ? 'border-accent bg-accent text-accent-foreground'
                         : done
-                          ? 'border-primary text-primary'
+                          ? 'border-accent text-accent'
                           : 'border-border',
                     )}
                   >

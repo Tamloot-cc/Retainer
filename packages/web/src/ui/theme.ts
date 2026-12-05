@@ -25,7 +25,10 @@ function apply() {
   document.documentElement.classList.toggle('dark', dark);
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', dark ? '#141415' : '#f7f7f8');
+    ?.setAttribute(
+      'content',
+      getComputedStyle(document.documentElement).getPropertyValue('--background').trim(),
+    );
   for (const listener of listeners) listener();
 }
 export function watchTheme() {

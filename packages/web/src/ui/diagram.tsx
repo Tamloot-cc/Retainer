@@ -113,12 +113,12 @@ const VARIANT_CLASSES = {
   entity: {
     card: 'border-border',
     header: 'bg-muted/40',
-    icon: 'rounded-md bg-primary/10 text-primary',
+    icon: 'rounded-md bg-accent/10 text-accent',
   },
   event: {
-    card: 'border-primary/35',
-    header: 'bg-primary/5',
-    icon: 'rounded-full bg-primary text-primary-foreground',
+    card: 'border-accent/35',
+    header: 'bg-accent/5',
+    icon: 'rounded-full bg-accent text-accent-foreground',
   },
   any: {
     card: 'border-dashed border-muted-foreground/50 bg-muted/30 shadow-none',
@@ -161,10 +161,10 @@ function Card({
     <div
       style={{ width: WIDTH }}
       className={cn(
-        'rounded-lg border bg-card text-foreground shadow-sm transition-[border-color,box-shadow] hover:border-primary/60 hover:shadow-md',
+        'rounded-lg border bg-card text-foreground shadow-sm transition-[border-color,box-shadow] hover:border-accent/60 hover:shadow-md',
         variant.card,
         dimmed && 'opacity-50 focus-within:opacity-100 hover:opacity-100',
-        active && 'border-primary ring-2 ring-primary/25',
+        active && 'border-accent ring-2 ring-accent/25',
       )}
     >
       <div className="relative" style={{ height: HEADER }}>
@@ -213,7 +213,7 @@ function Card({
                   onClick={() => onSelectRow(node.id, row.id)}
                   className={cn(
                     'flex h-full w-full items-center gap-2 px-3 text-left text-xs hover:bg-hover focus-visible:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                    activeRow === row.id && 'bg-primary/10 text-primary',
+                    activeRow === row.id && 'bg-accent/10 text-accent',
                   )}
                 >
                   <row.icon size={13} aria-hidden className="shrink-0 text-muted-foreground" />
@@ -240,7 +240,7 @@ function Card({
                   <span
                     className={cn(
                       'h-1.5 w-20 rounded-full bg-border',
-                      activeRow === row.id && 'bg-primary/60',
+                      activeRow === row.id && 'bg-accent/60',
                     )}
                   />
                 </div>
@@ -519,9 +519,9 @@ export function Diagram({
               className="hidden md:block"
               nodeColor={(node) =>
                 node.id === activeNode
-                  ? 'var(--color-primary)'
+                  ? 'var(--accent)'
                   : node.data.node.variant === 'event'
-                    ? 'color-mix(in srgb, var(--primary) 48%, var(--card))'
+                    ? 'color-mix(in srgb, var(--accent) 48%, var(--card))'
                     : 'color-mix(in srgb, var(--muted-foreground) 46%, var(--card))'
               }
               maskStrokeWidth={1}

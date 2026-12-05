@@ -52,7 +52,7 @@ function CheckSquare({ checked }: { checked: boolean }) {
       aria-hidden
       className={cn(
         'flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors',
-        checked ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-card',
+        checked ? 'border-accent bg-accent text-accent-foreground' : 'border-input bg-card',
       )}
     >
       {checked ? <Check size={12} strokeWidth={3.5} /> : null}
@@ -214,7 +214,7 @@ export function OptionList({
                 </span>
               ) : null}
               {!multiple && isSelected ? (
-                <Check size={14} aria-hidden className="shrink-0 text-primary" />
+                <Check size={14} aria-hidden className="shrink-0 text-accent" />
               ) : null}
             </div>
           );
