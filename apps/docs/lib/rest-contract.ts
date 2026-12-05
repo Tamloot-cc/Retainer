@@ -88,7 +88,7 @@ const idempotency: ParameterObject = {
   description: 'Reuse the same key with the same request to retry.',
 };
 
-type Access = 'public' | 'any' | 'read' | 'write' | 'schema:write' | 'admin';
+type Access = 'public' | 'any' | 'read' | 'write' | 'schema:write' | 'admin' | 'recorder';
 type Endpoint = {
   tag: string;
   method: HttpMethods;
@@ -152,13 +152,17 @@ function endpoint({
       ? ''
       : access === 'any'
         ? 'Requires a workspace API key.'
-        : `Requires the \`${access}\` scope.`;
+        : access === 'recorder'
+          ? 'Requires a first-party recorder bearer token.'
+          : `Requires the \`${access}\` scope.`;
   const operation: OperationObject = {
     tags: [tag],
     operationId,
     summary,
     description: [description, accessText].filter(Boolean).join(' '),
-    ...(access === 'public' || access === 'any' ? {} : { 'x-retainer-scope': access }),
+    ...(access === 'public' || access === 'any' || access === 'recorder'
+      ? {}
+      : { 'x-retainer-scope': access }),
     ...(security !== undefined ? { security } : access === 'public' ? { security: [] } : {}),
     parameters: [...pathParameters, ...parameters],
     ...(requestSchema
@@ -1048,8 +1052,8 @@ endpoint({
   path: '/v1/recorder/me',
   operationId: 'get-recorder-identity',
   summary: 'Read the member and workspace for a recorder login',
-  access: 'read',
-  description: 'Requires a first-party recorder bearer token.',
+  access: 'recorder',
+  security: [{ recorderBearer: [] }],
   response: { schema: ref('RecorderIdentity') },
 });
 endpoint({
@@ -1058,7 +1062,8 @@ endpoint({
   path: '/v1/recorder/session',
   operationId: 'revoke-recorder-session',
   summary: 'Revoke the current recorder login',
-  description: 'Requires a first-party recorder bearer token.',
+  access: 'recorder',
+  security: [{ recorderBearer: [] }],
   response: { status: 204 },
 });
 endpoint({
@@ -1287,6 +1292,11 @@ export const contract: Document = {
   components: {
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', description: 'A workspace API key.' },
+      recorderBearer: {
+        type: 'http',
+        scheme: 'bearer',
+        description: 'A first-party recorder access token.',
+      },
       secureSession: {
         type: 'apiKey',
         in: 'cookie',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { staticClient } from 'fumadocs-core/search/client/orama-static';
+import { docsSearchClient } from '../lib/search-client.ts';
 
 test('the docs link to the changelog and entries render newest first', async () => {
   const docs = await readFile('out/docs/index.html', 'utf8');
@@ -46,11 +46,15 @@ test('the static export uses the docs origin for social images and Markdown', as
 test('the exported index finds onboarding and exact endpoints and supports section filters', async () => {
   const data = await readFile('out/search-index.json');
   const from = `data:application/json;base64,${data.toString('base64')}`;
-  const all = staticClient({ from });
+  const all = docsSearchClient({ from });
   assert.equal((await all.search('self host'))[0]?.url, '/docs/self-hosted');
   assert.equal((await all.search('GET /v1/me'))[0]?.url, '/docs/api/workspace/get-caller');
+  assert.equal(
+    (await all.search('GET /v1/recorder/me'))[0]?.url,
+    '/docs/api/recordings/get-recorder-identity',
+  );
 
-  const mcp = staticClient({ from, tag: 'mcp' });
+  const mcp = docsSearchClient({ from, tag: 'mcp' });
   const hits = await mcp.search('describe_schema');
   assert.equal(hits[0]?.url, '/docs/mcp/tool-reference');
   assert.ok(hits.every(({ url }) => url === '/docs/mcp' || url.startsWith('/docs/mcp/')));
@@ -203,8 +207,8 @@ test('the CLI section and SDK reference are exported and searchable', async () =
 
   const data = await readFile('out/search-index.json');
   const from = `data:application/json;base64,${data.toString('base64')}`;
-  const cliSearch = staticClient({ from, tag: 'cli' });
-  const apiSearch = staticClient({ from, tag: 'api' });
+  const cliSearch = docsSearchClient({ from, tag: 'cli' });
+  const apiSearch = docsSearchClient({ from, tag: 'api' });
   assert.ok(
     (await cliSearch.search('key create')).some(({ url }) => url.includes('/docs/cli/commands')),
   );
