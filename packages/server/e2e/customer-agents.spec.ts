@@ -93,6 +93,9 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
       (workspace_id, conversation_id, provider, provider_message_id, status, text, reply)
       values (${agent.workspace_id}, ${conversation?.id ?? null}, 'twilio',
         ${`SM${String(index).repeat(32)}`}, ${status}, 'When are you open?', 'Weekdays, 9 to 5.')`;
+  await retainer.owner`insert into customer_action_calls
+    (workspace_id, conversation_id, key, name, input, effect, result)
+    values (${agent.workspace_id}, ${conversation?.id ?? null}, 'one', 'book', '{}', 'write', '{"outcome":"unknown"}')`;
   await page.reload();
   await expect(page.getByText('WhatsApp', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Add web link' }).click();
@@ -100,13 +103,29 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await expect(link).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible();
   await expect(page.getByText(/uncertain/i).first()).toBeVisible();
+  await expect(page.getByText('1 action outcome to check')).toBeVisible();
   const shots = process.env.RETAINER_SCREENSHOT_DIR;
   if (shots) await page.screenshot({ path: `${shots}/customer-agent-page.png`, fullPage: true });
   const href = await link.getAttribute('href');
   if (!href) throw new Error('Web link has no address');
+  let attempts = 0;
+  await page.route('**/customer-agents/lines/*', async (route) => {
+    expect(route.request().headers().cookie).toBeUndefined();
+    if (++attempts > 1) return route.continue();
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      headers: { 'retry-after': '1', 'x-retainer-maintenance': 'not-executed' },
+      body: JSON.stringify({ error: { code: 'maintenance' } }),
+    });
+  });
   await page.goto(new URL(href, retainer.url).href);
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Updating, back in a moment' }),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Help desk' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Talk' })).toBeVisible();
+  expect(attempts).toBe(2);
   if (shots) await page.screenshot({ path: `${shots}/public-call-page.png` });
 
   const [previews] = await retainer.owner<{ logged: number }[]>`

@@ -114,17 +114,14 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
  * function, and typed previews reach the agent runtime by invoking it.
  */
 function hostedCustomerAgents(config: Config) {
-  const options = customerApiConfig(config);
   const egress = hostedCustomerEgress(config.RETAINER_CUSTOMER_EGRESS_FUNCTION);
+  const options = customerApiConfig(config, egress?.verify);
   return {
     ...options,
     lineDriver: agentTaskDriver(config),
     ...(config.RETAINER_AGENT_FUNCTION && {
       textPreview: lambdaCustomerPreview(config.RETAINER_AGENT_FUNCTION),
     }),
-    ...(egress && {
-      lineSender: egress.send,
-      ...(options.turnstile && { turnstile: { ...options.turnstile, verify: egress.verify } }),
-    }),
+    ...(egress && { lineSender: egress.send }),
   };
 }

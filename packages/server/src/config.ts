@@ -618,7 +618,21 @@ export function agentApiConfig(config: Config) {
 }
 
 /** Customer runtimes share the agent's configured text host and its credential. */
-export function customerApiConfig(config: Config) {
+export type VerifyCustomerChallenge = (
+  token: string,
+  remoteIp: string | undefined,
+) => Promise<boolean>;
+
+export function customerApiConfig(config: Config, verify?: VerifyCustomerChallenge) {
+  const siteKey = config.RETAINER_TURNSTILE_SITE_KEY;
+  const secret = config.RETAINER_TURNSTILE_SECRET;
+  const turnstile = siteKey
+    ? verify
+      ? { siteKey, verify }
+      : secret
+        ? { siteKey, secret }
+        : undefined
+    : undefined;
   const voice =
     config.RETAINER_VOICE_RUNTIME_SECRET &&
     config.RETAINER_VOICE_PUBLIC_ORIGIN &&
@@ -645,13 +659,7 @@ export function customerApiConfig(config: Config) {
           authToken: config.RETAINER_TWILIO_AUTH_TOKEN,
         },
       }),
-    ...(config.RETAINER_TURNSTILE_SITE_KEY &&
-      config.RETAINER_TURNSTILE_SECRET && {
-        turnstile: {
-          siteKey: config.RETAINER_TURNSTILE_SITE_KEY,
-          secret: config.RETAINER_TURNSTILE_SECRET,
-        },
-      }),
+    ...(turnstile && { turnstile }),
     limits: {
       callMinutes: config.RETAINER_CUSTOMER_CALL_MINUTES,
       deploymentCallMinutes: config.RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES,

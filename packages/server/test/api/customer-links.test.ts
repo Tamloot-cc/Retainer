@@ -26,8 +26,7 @@ async function fixture(
   const verify = vi.fn(async (token: string, _ip: string | undefined) =>
     options.verify ? options.verify(token) : token === 'good',
   );
-  const turnstile =
-    options.turnstile === false ? undefined : { siteKey: 'site-key', secret: 'secret', verify };
+  const turnstile = options.turnstile === false ? undefined : { siteKey: 'site-key', verify };
   const t = startTestApp(db, {
     publicOrigin: origin,
     clientIp: () => options.ip ?? '203.0.113.7',
@@ -186,7 +185,7 @@ it('limits web calls per address to ten a minute, counted concurrently', async (
   expect(f.verify).toHaveBeenCalledTimes(10);
 });
 
-it('lists customer conversations without previews, with message counts', async () => {
+it('lists customer conversations without previews, with message and action counts', async () => {
   const f = await fixture();
   const agent = await f.publish();
   const { slug } = await f.addLink(agent);
@@ -211,6 +210,15 @@ it('lists customer conversations without previews, with message counts', async (
       await tx`insert into customer_messages
         (workspace_id, conversation_id, provider, provider_message_id, status, text)
         values (${f.workspace.id}, ${text.id}, 'twilio', ${`${sid}-${randomUUID()}`}, ${status}, 'hi')`;
+    for (const [id, result] of [
+      [text.id, { outcome: 'unknown' }],
+      [text.id, { outcome: 'pending_review' }],
+      [call.body.id, { outcome: 'unknown' }],
+      [call.body.id, { outcome: 'done' }],
+    ] as const)
+      await tx`insert into customer_action_calls
+        (workspace_id, conversation_id, key, name, input, effect, result)
+        values (${f.workspace.id}, ${id}, ${randomUUID()}, 'book', '{}', 'write', ${tx.json(result)})`;
     return text.id;
   });
 
@@ -227,8 +235,13 @@ it('lists customer conversations without previews, with message counts', async (
     agent_name: 'Front desk',
     line: null,
     messages: { sent: 2, uncertain: 1 },
+    actions: { unknown: 1, pending_review: 1 },
   });
-  expect(listed.body.conversations[1]).toMatchObject({ channel: 'voice', line: 'web' });
+  expect(listed.body.conversations[1]).toMatchObject({
+    channel: 'voice',
+    line: 'web',
+    actions: { unknown: 1, done: 1 },
+  });
   expect(listed.body.conversations[1].messages).toBeUndefined();
 
   const first = await f.request('/v1/customer-conversations?limit=1', { key: f.keys.editor });

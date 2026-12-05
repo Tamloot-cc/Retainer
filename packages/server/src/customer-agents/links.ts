@@ -88,10 +88,11 @@ export class CustomerLinks {
     const workspace = await this.resolve(input.slug);
     if (!(await this.withinLimit(input.remoteIp)))
       throw new AppError(429, 'rate_limited', 'Too many calls from this address. Try again soon.');
-    const verify =
-      turnstile.verify ??
-      ((token: string, ip: string | undefined) => verifyTurnstile(turnstile.secret, token, ip));
-    if (!(await verify(input.token, input.remoteIp)))
+    const verified = turnstile.verify
+      ? await turnstile.verify(input.token, input.remoteIp)
+      : !!turnstile.secret &&
+        (await verifyTurnstile(turnstile.secret, input.token, input.remoteIp));
+    if (!verified)
       throw new AppError(403, 'challenge_failed', 'The browser check failed. Try again.');
     const { line, agent } = await inWorkspace(this.sql, workspace, (tx) =>
       this.line(tx, input.slug),
