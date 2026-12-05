@@ -63,15 +63,15 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await sql`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
     values (${installation},${workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},'1.0.0',${'a'.repeat(64)},
       'active','ok','integration','["read","write"]'::jsonb,${sql.json(actor)})`;
+  const today = new Date();
   const hours = (hour: number) => {
-    const date = new Date();
+    const date = new Date(today);
     date.setUTCHours(hour, 0, 0, 0);
     return date.toISOString();
   };
-  const today = new Date();
   const coveredFrom = new Date(+today - 45 * 86400_000);
   const coveredTo = new Date(+today + 45 * 86400_000);
-  const nextSunday = new Date();
+  const nextSunday = new Date(today);
   nextSunday.setUTCHours(0, 0, 0, 0);
   nextSunday.setUTCDate(nextSunday.getUTCDate() + 7 - nextSunday.getUTCDay());
   const teammateZone = 'Asia/Jerusalem';
@@ -149,6 +149,10 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
         values (${workspace.id},${calendar},'private-event',${hours(12)},${hours(13)})`;
     }
   }
+  // Keep the agenda on the seeded date in both time zones.
+  const midday = new Date(today);
+  midday.setUTCHours(12, 0, 0, 0);
+  await page.clock.setFixedTime(midday);
   await page.goto(`${accounts.url}/app/w/${workspace.slug}/calendar`);
   await expect(page.getByText('Busy', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Quarterly planning, All day/ })).toBeVisible();
