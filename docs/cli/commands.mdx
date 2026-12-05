@@ -28,25 +28,19 @@ Run `retainer --help` for terminal help or `retainer --help --json` for the same
 | 7 | Denied |
 
 <Callout title="Handle browser actions in scripts">
-Exit code 6 tells you to inspect the returned URL and, when present, the ID. For login or approval requests, open the URL and use `retainer wait <id>` to check completion. Review screens for routines and extensions are completed in the web app.
+Exit code 6 means the browser needs your input. Open the returned URL. For login or approval, check completion with `retainer wait <id>` when an ID is present. Finish routine and extension reviews in the web app.
 </Callout>
 
 ## Workspace workflows
 
-Use `--file -` to read JSON from standard input or pass a file path.
-For example, prepare a view and open the returned review link.
+Pass a JSON file or use `--file -` for stdin. To prepare a view, run the commands below and open the review link.
 
 ```sh
 retainer build prepare --file view.json --workspace sales
 retainer build status <draft-id> --workspace sales
 ```
 
-`routine run` and `enrollment start` return a review link by default.
-Pass one `--record <id>` per target. For an explicit execution, add
-`--execute --expected-version <id> --idempotency-key <key>` and elevate in
-the target workspace. Supply the same key and parameters for a retry.
-`enrollment start` also takes its input as JSON. An action that needs
-the reviewer's connected account can be confirmed in the browser.
+`routine run` and `enrollment start` return review links by default. Pass one `--record <id>` per target. To execute directly, elevate in the workspace and add `--execute --expected-version <id> --idempotency-key <key>`. Retry with the same key and inputs. Enrollment also accepts JSON. Confirm in the browser for actions that need the reviewer’s connected account.
 
 Record, event, and memory writes require workspace elevation and keep CLI
 agent attribution. Individual record delete and merge commands show

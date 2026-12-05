@@ -1,6 +1,6 @@
 # How an agent should write
 
-Read the workspace schema first. Use the object and field API names it returns, and keep each write tied to the workspace you verified.
+Verify the workspace and read its schema before writing. Use the returned object and field API names.
 
 ## Write from evidence
 
@@ -11,6 +11,6 @@ Read the workspace schema first. Use the object and field API names it returns, 
 
 ## Extend the schema with the user
 
-Use `get_guide("discover_schema")` for an uninitialized workspace or `get_guide("schema_design")` to extend a schema. Show the proposed changes and get approval before applying them.
+Use `get_guide("discover_schema")` to start from an empty workspace or `get_guide("schema_design")` to extend one. Show the changes and get approval before applying them.
 
 The [agent writing guide](../agents.md#how-an-agent-should-write) covers identity matching, provenance, confidence, and multiple agents writing in one workspace.

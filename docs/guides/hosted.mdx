@@ -9,7 +9,7 @@ description: Create a workspace, connect an agent, and verify where it can write
 
 ### Open your workspace
 
-Sign in to [hosted Retainer](https://retainer.tamloot.cc/app/). Create a workspace or open one you already have access to. If you're joining a team, select its workspace before copying the setup prompt.
+Sign in to [hosted Retainer](https://retainer.tamloot.cc/app/). Create a workspace or open your team’s. Select the workspace before copying its setup prompt.
 
 </Step>
 
@@ -17,13 +17,13 @@ Sign in to [hosted Retainer](https://retainer.tamloot.cc/app/). Create a workspa
 
 ### Connect your agent
 
-Copy the workspace's setup prompt into Codex or Claude Code. You can also give your agent the URL below and ask it to connect.
+Paste the setup prompt into Codex or Claude Code, or give your agent this URL.
 
 ```text
 https://retainer.tamloot.cc/mcp
 ```
 
-A browser window asks you to sign in and approve access. Choose the workspace you intend to use. See [Connect through MCP](../mcp/index.mdx) for client commands and other connection options.
+Sign in and approve access to the intended workspace. See [Connect through MCP](../mcp/index.mdx) for client commands.
 
 </Step>
 
@@ -31,7 +31,7 @@ A browser window asks you to sign in and approve access. Choose the workspace yo
 
 ### Verify the workspace
 
-Ask the agent to call `describe_schema` and report the workspace name and ID. For a new workspace, it can guide you through a first schema. Review the schema it proposes before approving it.
+Have the agent call `describe_schema` and show the workspace name and ID. For a new workspace, review and approve the starting schema it proposes.
 
 </Step>
 

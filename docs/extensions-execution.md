@@ -1,17 +1,10 @@
 # First-party extension execution (development preview)
 
-The default catalog is empty. The deterministic fixture exercises the execution
-platform; it is not a provider integration. Authorized files and durable byte
-deletion are implemented; see [file storage](files.md). Managed source identities,
-immutable revisions, staged upload ownership and source deletion are implemented
-as platform primitives. Commit-ordered change feeds and durable change triggers are also implemented.
-Verified public webhooks and reviewed reconnect/grant changes are implemented. The Granola adapter and typed sync progress are implemented locally; standalone OAuth remains in development. Do not enable an ingestion adapter before its
-source prerequisites are implemented and tested. Hosted infrastructure
-and deployment remain separate work in `retainer-cloud`.
+The default catalog is empty. The fixture tests execution without a provider account. The platform supports [file storage](files.md), staged uploads, source identities and revisions, durable deletion, commit-ordered change feeds, verified webhooks, and reviewed reconnects and grant changes. Granola and typed sync progress work locally. Standalone OAuth is still in development. Test an adapter’s source prerequisites before enabling it. Hosted deployment is managed in `retainer-cloud`.
 
 ## Local verification
 
-Build the API, generate development-only fixture metadata, and build its runner:
+Build the API and runner, and generate the development fixture.
 
 ```sh
 pnpm install
@@ -25,11 +18,7 @@ docker build -f docker/Dockerfile.extension-runner \
 pnpm test:extensions:compose
 ```
 
-The Compose proof generates disposable keys and creates its own project,
-Postgres database/volume and ports. It uses human admin approval over the public
-API, runs setup in a fresh container, checkpoints its child atomically, observes
-the child's CRM write and redacted run status, disables, and uninstalls. It removes
-only its project and volume. It never modifies production data or prints keys.
+The Compose test uses disposable keys, its own project and ports, and a fresh Postgres volume. It approves the extension over the API, runs setup in a fresh container, checkpoints its child job atomically, verifies the CRM write and redacted status, then disables and uninstalls. It deletes only its own resources and keeps keys out of output.
 
 `pnpm test:extensions:sandbox` separately uses an HTTP stub to inspect container
 flags, resource limits, fresh internal networks, denied metadata/private IPs,
@@ -114,19 +103,9 @@ approve installations, change schema, or retry runs as an admin.
 
 ## Model calls
 
-A function that declares `uses: ['model']`, on an installation whose admin
-approved model use, calls a model through Retainer's model proxy
-([extensions-model-calls.md](specs/extensions-model-calls.md)). Its run gets a
-second token next to the run token, good for model calls only, and the proxy's
-base URL; the bundle builds its client with `modelClient(invocation)` from
-`@retainer/extension/model`. The proxy checks the token and the request, swaps
-in Retainer's Anthropic key, streams the response back and records token
-counts in `ai_usage`, never content.
+Declare `uses: ['model']` and get admin approval to use the [model proxy](specs/extensions-model-calls.md). The invocation carries a model-only token and base URL. Build the client with `modelClient(invocation)` from `@retainer/extension/model`. The proxy validates the token and request, calls Anthropic with Retainer’s key, and streams the result. It records token counts in `ai_usage` without storing content.
 
-If the extension goes away mid-response, the self-hosted proxy aborts its
-request to Anthropic and records what it saw as `partial`. The hosted `model`
-function isn't told about the disconnect: the call runs to its end, billed and
-recorded whole, and stops at the model token's expiry at the latest.
+On disconnect, the self-hosted proxy aborts the upstream request and records `partial` usage. Hosted calls continue until completion or token expiry. The full upstream call is billed and recorded.
 
 - `RETAINER_MODEL_API_KEY`: the Anthropic key, set on the API service that
   serves `/v1/extensions/runtime/model`. Without it the proxy answers
@@ -431,13 +410,7 @@ command. This proof uses no real provider account.
 
 ## Granola bundle
 
-The artifact builder also emits `artifacts/extensions/granola/` with the reviewed
-manifest, catalog, executable registry and immutable metadata. Build the Node 24
-runner image with that directory's digest and `BUNDLE_ID=granola`, and explicitly
-select its catalog and ordinary/verifier executables in the existing runtime
-configuration. Emitting artifacts never enables the default empty catalog.
-Use the files overlay for transcript uploads. A verifier service can stay on a
-private deployment; receiving public Granola notifications is optional.
+Build the Node 24 runner with the digest from `artifacts/extensions/granola/` and `BUNDLE_ID=granola`. Configure its reviewed catalog and ordinary and verifier executables. Artifact generation leaves the default catalog empty. Add the files overlay for transcripts. The verifier can stay private if you skip public Granola notifications.
 
 An admin supplies a Granola API key and explicitly approves sharing the accessible
 summaries/transcripts. The default creates no people and imports 31 days of
@@ -454,22 +427,11 @@ rotation, uninstall and reimport after deletion. They do not call a
 real Granola account. Hosted deployment and provider-account acceptance remain
 separate launch evidence.
 
-After building `retainer:extension-granola` with the emitted digest, run
-`pnpm test:extensions:granola-bundle`. It checks the immutable labels and runs the
-actual Node 24 verifier in non-root, read-only, no-network containers. Signed
-payloads pass; raw-body tampering, mismatched signed event IDs and another
-release digest are refused. The test uses only disposable synthetic signing
-material and never reaches a provider account.
+Build `retainer:extension-granola` with the emitted digest, then run `pnpm test:extensions:granola-bundle`. It checks immutable labels and runs the Node 24 verifier as non-root with a read-only filesystem and no network. It accepts signed payloads and rejects tampering, mismatched signed event IDs, and wrong release digests. It uses disposable signing material and never calls Granola.
 
 ## Exa enrichment bundle
 
-The artifact builder also emits `artifacts/extensions/enrichment/`. Build the
-Node 24 runner image with that directory's digest and `BUNDLE_ID=enrichment`,
-and select its catalog and executables as for Granola. It has no webhook
-verifier. Exa requests go to `api.exa.ai` over HTTPS. Set `EXA_API_KEY` in the
-Compose operator environment before starting the launcher. The launcher passes
-it only to Exa Enrichment job containers. On the hosted service, Retainer
-configures the key on the dedicated enrichment Lambda and covers Exa usage.
+Build the Node 24 runner with the digest from `artifacts/extensions/enrichment/` and `BUNDLE_ID=enrichment`. Select its catalog and executables as for Granola. Exa uses HTTPS at `api.exa.ai` and needs no webhook verifier. Set `EXA_API_KEY` before starting the launcher. It passes the key only to Exa jobs. Hosted Retainer configures its enrichment Lambda and covers Exa usage.
 
 A workspace admin approves sending company names and websites, and people's
 details (their name with the rest of their record), to Exa. A model suggests which objects hold companies and

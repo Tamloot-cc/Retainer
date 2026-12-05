@@ -21,7 +21,7 @@ npm install @retainer/sdk
 
 ### Create a client
 
-Create a read-scoped workspace API key in Retainer and set it as `RETAINER_API_KEY` in your server or script environment. Use your instance's origin as `baseUrl`.
+Set `RETAINER_API_KEY` to a read-scoped workspace key in your server or script. Use your server origin as `baseUrl`.
 
 ```ts title="retainer.ts"
 import { RetainerClient } from '@retainer/sdk';
@@ -44,7 +44,7 @@ Use your server or a local script for this example. When running in the browser 
 
 ### Verify access and read the schema
 
-Using the same client, make these read-only calls. Check the caller identity and use the schema to find the object and field names your workspace accepts.
+Check caller identity and get object and field API names from the schema.
 
 ```ts title="retainer.ts"
 console.log(await retainer.me());
@@ -72,7 +72,7 @@ Pass a `RetainerClientOptions` object to `new RetainerClient(...)`. A workspace 
 <Accordions>
 <Accordion title="Use a signed-in web session">
 
-Serve the browser client on the Retainer origin, or use a reverse proxy that serves both the client and Retainer API on the same configured public origin. Use that origin as `baseUrl` and let the SDK send the session cookie with its default `credentials: 'same-origin'`. In accounts mode, pass the workspace ID as `workspace`. See [REST authentication](rest-api.md#authentication).
+Serve the client and API on the same Retainer origin, directly or through a reverse proxy. Set `baseUrl` to that origin. The SDK sends the session cookie with its default `credentials: 'same-origin'`. In accounts mode, pass the workspace ID as `workspace`. See [REST authentication](rest-api.md#authentication).
 
 </Accordion>
 <Accordion title="Use a standalone app installation token">
@@ -84,12 +84,7 @@ For a separately hosted app, call Retainer from the app’s server with a REST i
 
 ## Prepare builds and routine actions
 
-`prepareBuild` uses the same definitions as the MCP tool. Pass the
-returned `previewUrl` (or open `previewPath` against your Retainer
-address) to the person who will review it. A signed-in browser uses
-`featureBuild` to review and `keepFeatureBuild` to save a view, pin a
-dashboard, or submit an inactive routine or customer agent proposal. The preparing
-credential can poll `buildStatus`.
+Pass an MCP build definition to `prepareBuild`. Share `previewUrl` or resolve `previewPath` against your Retainer origin. The reviewer calls `featureBuild` in a signed-in browser, then `keepFeatureBuild` to save a view, pin a dashboard, or submit an inactive routine or customer agent proposal. The preparing credential can poll `buildStatus`.
 
 ```ts
 const draft = await retainer.prepareBuild({
@@ -115,7 +110,7 @@ deleting a group. See the [REST contracts](rest-api.md#prepared-builds).
 
 ## Query and paginate records
 
-Use the object name from `retainer.schema()`. Pass the returned `nextCursor` to the next request with the same query and stop when it is null. See [Query records](/docs/api/records/query-records/) for the request and response contract.
+Use the object name from `retainer.schema()`. Repeat the query with `nextCursor` until it returns `null`. See the [query contract](/docs/api/records/query-records/).
 
 ```ts title="Read all company pages"
 const query = { limit: 50 };
@@ -130,7 +125,7 @@ do {
 
 ## Write what happened
 
-Use a workspace key with write access for this example. Log the event first, then cite its ID as the source of a record update. See [Log an event](/docs/api/events/log-event/) for the event request and response.
+Use a write-scoped key. [Log the event](/docs/api/events/log-event/) first and cite its ID as the source.
 
 ```ts title="Write with provenance"
 const acme = await retainer.createRecord('company', { values: { name: 'Acme' } });
@@ -332,8 +327,7 @@ await retainer.dismissMergeSuggestion(inbox.mergeSuggestions[1].id);
 
 ## Errors
 
-A failed request throws `RetainerApiError` with the HTTP `status`, a stable
-`code` and optional `details`:
+Failures throw `RetainerApiError` with HTTP `status`, a stable `code`, the server message, and any error details.
 
 ```ts
 import { RetainerApiError } from '@retainer/sdk';

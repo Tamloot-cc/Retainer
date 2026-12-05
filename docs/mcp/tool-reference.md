@@ -1,6 +1,6 @@
 # Key MCP tools
 
-Your MCP client discovers the tools and input schemas available to its connection. Start with `describe_schema` for workspace-specific object names, fields, and view definitions.
+Start with `describe_schema` for workspace objects, fields, and views. Your client discovers the tools and input schemas available to its connection.
 
 | Task | Tools |
 | --- | --- |
@@ -22,12 +22,8 @@ Your MCP client discovers the tools and input schemas available to its connectio
 | Inspect extensions | `list_extensions`, `get_extension`, `list_extension_connections`, `list_extension_runs`, `preview_extension` |
 | Find workspace-specific connection URLs | `list_workspaces` |
 
-Some tools appear only when the server supports them, such as the routine tools. Tools that change a workspace require scopes such as `write` or `schema:write`. Some decisions require a person acting through the web app or a user credential.
+Tool availability depends on server features and scopes such as `write` and `schema:write`. Some decisions require a signed-in person.
 
-Share the returned review link or path after preparing a build, run,
-enrollment, or individual record action. The person reviews and confirms
-in Retainer under their browser credentials. Routine action preparation
-queues no work. For a requested enrollment stop, direct the person to the
-enrollment controls on its routine page.
+Share the review link for builds, runs, enrollments, and individual record actions. The person confirms in their browser. Preparing a routine action queues no work. To stop an enrollment, use the controls on its routine page.
 
 The [agent guide](../agents.md#tools) covers additional tools and their behavior. Use [the API reference](../api/index.mdx) for HTTP clients.

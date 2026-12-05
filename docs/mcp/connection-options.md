@@ -1,6 +1,6 @@
 # Connection options
 
-Retainer serves Streamable HTTP at `/mcp`. Use browser OAuth in accounts mode, or send a workspace API key in the `Authorization: Bearer` header. Give each agent its own key and grant only the scopes its work requires.
+Connect to `/mcp` over Streamable HTTP. Use browser OAuth in accounts mode or a workspace API key in the `Authorization: Bearer` header. Give each agent its own key and only the scopes it needs.
 
 ## A self-hosted instance with an API key
 
@@ -17,12 +17,12 @@ Add `https://retainer.tamloot.cc/mcp` as a custom connector, or your own server'
 
 ## One connection per workspace
 
-Register `https://retainer.tamloot.cc/mcp/w/<workspace-id>` (or your own server's origin) as a separate server for each workspace. This address pins consent and subsequent tool calls to that workspace. The `list_workspaces` tool returns the addresses available to the signed-in person.
+Add a server per workspace at `https://retainer.tamloot.cc/mcp/w/<workspace-id>`, or use your own origin. The URL pins consent and tool calls to that workspace. Call `list_workspaces` to find your URLs.
 
 ## Clients that require stdio
 
-Use the `@retainer/mcp` bridge with `RETAINER_URL` and `RETAINER_API_KEY` in the client's MCP server environment. The bridge runs locally and makes HTTP requests to Retainer. See [stdio setup and troubleshooting](../agents.md#over-stdio).
+Run the local `@retainer/mcp` bridge with `RETAINER_URL` and `RETAINER_API_KEY` in the client’s MCP server environment. It forwards requests over HTTP. See [stdio setup and troubleshooting](../agents.md#over-stdio).
 
 ## The Claude Code plugin
 
-The optional plugin sets up the MCP connection, loads your workspace and personal memory when a session starts, shows the connection under the prompt, and can log what Claude learns in chats. See the [Claude Code plugin guide](../agents.md#the-claude-code-plugin) for installation and behavior.
+Use the optional plugin to connect MCP, load workspace and personal memory at startup, see connection status, and log what Claude learns. See the [Claude Code plugin guide](../agents.md#the-claude-code-plugin).

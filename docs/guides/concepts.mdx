@@ -3,7 +3,7 @@ title: Records and provenance
 description: See how a customer conversation becomes shared, reviewable workspace memory.
 ---
 
-Suppose Dana meets Acme and learns that its renewal needs legal review in December.
+Dana learns in an Acme meeting that its December renewal needs legal review. Here’s how the agent saves it.
 
 1. **Find the record.** The agent reads the workspace schema and looks up Acme. A record holds the typed fields defined by its object, such as a company's name or a deal's stage.
 2. **Log the event.** The agent records the meeting as a conversation and links it to Acme. The event gives later writes a source.
@@ -12,7 +12,7 @@ Suppose Dana meets Acme and learns that its renewal needs legal review in Decemb
 
 ## Workspace access
 
-A workspace owns its schema and records. In accounts mode, workspace roles determine what a person can do. An MCP OAuth connection picks a workspace at consent. A workspace API key carries its own actor and scopes, so give each agent or integration a dedicated key. See [Review changes and manage access](./review-and-access.md) for the workspace controls.
+Each workspace owns its schema and records. In accounts mode, your role sets your access. MCP OAuth selects a workspace at consent. Each API key has its own actor and scopes. Give each integration a dedicated key. See [Review changes and manage access](./review-and-access.md).
 
 <Cards>
   <Card title="Try the workflow through MCP" href="/docs/mcp/first-workflow/" />

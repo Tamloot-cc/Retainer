@@ -3,7 +3,7 @@ title: Access and approvals
 description: Review a schema change from the terminal and understand when Retainer asks for browser approval.
 ---
 
-A signed-in CLI can read what your workspace and organization roles allow. To act on a review item or make other administrative changes, approve a temporary elevation or confirm the individual action in the browser.
+Your workspace and organization roles set what you can read. Approve an elevation window or confirm individual administrative actions in the browser.
 
 | Browser step | When it applies |
 | --- | --- |
@@ -12,7 +12,7 @@ A signed-in CLI can read what your workspace and organization roles allow. To ac
 | Review in the web app | Approving a routine or installing, configuring, or upgrading an extension. Finish the action on the page the CLI returns. |
 
 <Callout type="warn" title="Elevation applies to the local login">
-Other processes using the same local login can use the window. End it when you're done. Your account also lists active windows and lets you end them. An enrolled passkey requires device verification for approval. Otherwise, approval requires a recent sign-in.
+Any process sharing your local login can use the window. Close it when done, or end it from your account’s active windows. Approval requires passkey verification if you enrolled one, or a recent sign-in otherwise.
 </Callout>
 
 ## Review a proposed schema change
@@ -37,7 +37,7 @@ Read the proposal and copy its ID. Use your own workspace slug in the commands b
 retainer elevate --workspace sales --minutes 10 --reason "Review the proposed schema change"
 ```
 
-Open the returned URL, confirm the target and duration, and approve. Then check that the browser step completed using the printed ID.
+Open the URL, check the target and duration, and approve. Verify completion with the printed ID.
 
 ```sh
 retainer wait <approval-id>

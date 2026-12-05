@@ -18,7 +18,7 @@ docker compose -f docker/compose.yml up --build -d
 curl http://localhost:8787/health
 ```
 
-A healthy instance reports `status: "ok"` and `database: "ok"`. The Compose stack starts Postgres alongside Retainer.
+Compose starts Retainer and Postgres. Look for `status: "ok"` and `database: "ok"`.
 
 </Step>
 
@@ -26,7 +26,7 @@ A healthy instance reports `status: "ok"` and `database: "ok"`. The Compose stac
 
 ### Create keys for people and agents
 
-On first boot, Retainer creates a `default` workspace and prints its initial admin key once in the server logs. Treat the log output and the key as credentials. Create separate keys for reviewers and agents so Retainer can attribute their writes:
+Retainer creates the `default` workspace on first boot and prints its initial admin key once. Protect the logs and key. Give each reviewer and agent a separate key to track who wrote what.
 
 ```sh
 docker compose -f docker/compose.yml exec retainer retainer-ops key create \
@@ -44,7 +44,7 @@ Sign in to [the local app](http://localhost:8787/app/) with the reviewer key. Ad
 
 ### Verify the agent connection
 
-Give your MCP client `http://localhost:8787/mcp` and the agent key as its bearer credential. Ask the client to call `describe_schema` and confirm it sees the intended workspace.
+Connect to `http://localhost:8787/mcp` with the agent key as a bearer credential. Call `describe_schema` to verify the workspace.
 
 </Step>
 

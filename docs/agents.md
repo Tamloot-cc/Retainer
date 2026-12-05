@@ -1,22 +1,10 @@
 # Connecting agents
 
-Agents use Retainer through MCP. The server hosts the MCP endpoint itself at
-`/mcp` (Streamable HTTP); clients that only speak stdio use the
-`@retainer/mcp` bridge. Either way the tools are the same, because they are
-defined once, on the server.
+Connect to `/mcp` over Streamable HTTP. For stdio-only clients, use `@retainer/mcp`. Both expose the same server tools.
 
-The examples use hosted Retainer at `https://retainer.tamloot.cc`. For your
-own server, use its origin instead.
+Replace `https://retainer.tamloot.cc` with your server origin when self-hosting.
 
-Apps that support OAuth, such as Claude's web app, Claude Code and Codex,
-connect with the person's own sign-in and need no key
-([below](#connecting-claudes-web-app-over-oauth)). For other agents, create
-one API key per agent with an `agent` actor. `read,write` is enough for most
-agents; add `schema:write` if the agent may add fields or apply a template.
-On hosted Retainer, and in [accounts mode](self-hosting.md#accounts-mode),
-workspace admins create keys in the web app under Settings, Agents. On a
-self-hosted server in key mode, create them with `retainer-ops` (see
-[Self-hosting](self-hosting.md#workspaces-and-api-keys)):
+[Use OAuth](#connecting-claudes-web-app-over-oauth) for Claude on the web, Claude Code, or Codex. Otherwise, give each agent its own key and `agent` actor. Start with `read,write`. Add `schema:write` for fields or templates. Admins create keys in **Settings → Agents** in [accounts mode](self-hosting.md#accounts-mode), or with [`retainer-ops`](self-hosting.md#workspaces-and-api-keys) in key mode.
 
 ```sh
 retainer-ops key create --workspace acme --name "Inbox agent" \
@@ -33,59 +21,34 @@ claude mcp add --transport http retainer https://retainer.tamloot.cc/mcp \
   --header "Authorization: Bearer rtn_…"
 ```
 
-Any client that supports Streamable HTTP with custom headers works the same
-way. The endpoint is stateless: each request is authenticated on its own.
+Use the same bearer header in any Streamable HTTP client. Every request authenticates independently.
 
 ## Connecting Claude's web app over OAuth
 
-On hosted Retainer, and on a self-hosted server in accounts mode, an app that
-speaks MCP OAuth connects with the person's own sign-in instead of a key. In
-Claude's web app, add a custom connector with the URL
-`https://retainer.tamloot.cc/mcp` and connect it. Claude opens Retainer in the
-browser, where the person:
+On hosted or accounts-mode Retainer, add `https://retainer.tamloot.cc/mcp` as a custom connector in Claude’s web app. Complete consent in Retainer.
 
 1. Signs in, if they are not already.
 2. Picks the workspace Claude may use, from the ones they have a role in.
 3. Reviews what Claude may do there and chooses Allow.
 
-Claude then works in that workspace as "Claude for <name>", an `agent` actor,
-so the rules that need a person still apply. It gets what it asked for that the
-person's role allows: a viewer's Claude can only read, and no app can manage
-people or keys.
+Claude writes as the `agent` actor “Claude for <name>”. It gets only the requested scopes your role allows. Viewers can only read, and apps cannot manage people or keys.
 
 ### More than one workspace
 
-A connection works in one workspace. To keep one for each workspace, add a
-connector per workspace with its pinned address,
-`https://retainer.tamloot.cc/mcp/w/<workspace ID>`. Signing in through a pinned
-address offers only that workspace, and its connection works only there, so
-the agent can use both without either one switching. The `list_workspaces`
-tool lists the workspaces the person can reach, with each one's address, so
-the agent can tell them what to add. `/mcp` itself keeps asking which
-workspace to use.
+Add one connector per workspace at `https://retainer.tamloot.cc/mcp/w/<workspace ID>`. Each pinned URL offers only that workspace at consent and keeps subsequent requests there. Use `list_workspaces` to find URLs. The unpinned `/mcp` asks you to pick a workspace.
 
-Connected apps are listed under Your account, and for workspace admins under
-Settings, Agents. Disconnecting one, removing the person, lowering their role
-or deleting the workspace applies at the app's next request. Clients that
-register through dynamic client registration work the same way; Claude
-identifies itself with a client metadata document.
+Review connected apps in **Your account**, or in **Settings → Agents** as an admin. Disconnecting apps, membership removal, role changes, and workspace deletion take effect on the next request. Dynamic registration uses the same rules. Claude identifies itself with a client metadata document.
 
 ## The Claude Code plugin
 
-People with a Retainer account can install the Retainer plugin for Claude
-Code. It adds the MCP server (signing in over OAuth through `/mcp`) and logs
-what their chats teach Claude about their customers and work, without being
-asked:
+Install the plugin to connect over OAuth and log what Claude learns from your chats.
 
 ```
 /plugin marketplace add Tamloot-cc/Retainer
 /plugin install retainer@retainer
 ```
 
-After each turn, a Stop hook checks in the background whether the turn holds
-something the workspace should keep, by asking Claude Haiku through the
-person's own Claude Code sign-in. If it does, Claude wakes up and follows the
-`log_from_chat` guide. Retainer's core still calls no model.
+The Stop hook uses Claude Haiku through your Claude Code sign-in to check each turn in the background. If there’s something to keep, Claude follows `log_from_chat`. Retainer’s core makes no model calls.
 
 When a session starts, the plugin reads the workspace memory and the
 person's private memory (`get_context` with `workspace` and `me`) and adds

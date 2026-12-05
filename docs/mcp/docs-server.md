@@ -1,6 +1,6 @@
 # Connect to Retainer Docs
 
-The **Retainer Docs** MCP server lets an agent search and read the public product documentation. It takes no Retainer credentials and has no access to workspace records. Use [the workspace MCP guide](./index.mdx) to connect to a Retainer workspace.
+Use **Retainer Docs** to search and read public documentation without credentials. For workspace records, [connect through workspace MCP](./index.mdx).
 
 Connect to the hosted server at `https://docs.retainer.tamloot.cc/api/mcp/`:
 
@@ -12,7 +12,7 @@ codex mcp add retainer-docs --url https://docs.retainer.tamloot.cc/api/mcp/
 claude mcp add --transport http --scope user retainer-docs https://docs.retainer.tamloot.cc/api/mcp/
 ```
 
-To run the docs app yourself, a server-enabled deployment exposes the same endpoint at `/api/mcp/` on its own origin, for example `http://localhost:3000/api/mcp/` for a local copy. Static-only deployments provide the [Markdown index](/llms.txt) and Markdown pages for agents to read directly.
+Self-hosted server builds serve `/api/mcp/` on their own origin, such as `http://localhost:3000/api/mcp/`. For static builds, start with the [Markdown index](/llms.txt).
 
 | Tool | Use it to |
 | --- | --- |

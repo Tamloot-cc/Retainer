@@ -1,10 +1,6 @@
 # Files
 
-File bytes live outside Postgres. A `files` value is an ordered, deduplicated list
-of up to 20 ready immutable file IDs; assertions and history retain those IDs.
-Files are neither searchable, filterable, unique nor usable as labels. The base
-conversation type has a `transcript` files field with a permanent universal ID.
-Personal-memory attachments are not supported.
+Store bytes outside Postgres. A `files` field holds up to 20 ready, immutable IDs in order, without duplicates. Assertions and history keep the IDs. Files cannot serve as labels or unique values and are excluded from search and filters. Conversations have a built-in `transcript` files field with a permanent universal ID. Personal memory has no attachments.
 
 ## API and SDK
 
@@ -26,11 +22,7 @@ Personal-memory attachments are not supported.
    that association through the assertion. `POST /v1/files/:id/download` checks
    current visibility and issues a download lasting at most 60 seconds.
 
-The SDK exposes `createFileIntent`, `finalizeFile`, `file` and `downloadFile`. MCP exposes `create_file_upload`, `finalize_file`, `get_file`
-and `download_file`, with the same services and scopes. Neither accepts a
-workspace selector or file bytes. The web field editor uploads and verifies
-before saving an assertion, blocks Save while uploading, and offers attachment
-downloads. HTML/SVG and other unsafe content are never rendered inline.
+Use SDK methods `createFileIntent`, `finalizeFile`, `file`, and `downloadFile` or MCP tools `create_file_upload`, `finalize_file`, `get_file`, and `download_file`. They share scopes and accept neither bytes nor workspace selectors. The field editor verifies uploads before Save and offers downloads. It never renders unsafe content such as HTML or SVG inline.
 
 ## Local service and Compose
 
@@ -70,9 +62,7 @@ Relevant operator settings:
 - `RETAINER_FILE_QUOTA_BYTES`: quota per workspace, default 1 GiB.
 - `RETAINER_FILE_S3_BUCKET`: dedicated private bucket for the S3 adapter.
 
-Stored objects and deletion obligations retain their storage identity. Switching
-backends does not silently claim that old storage was erased; retain a worker for
-each old backend through migration. The current service configures one backend.
+Objects and deletion jobs keep their backend identity. Run a worker for each old backend until migration finishes. The current service selects one backend.
 
 ## S3
 
@@ -84,10 +74,7 @@ roles need separately scoped permissions for their dedicated bucket. Hosted
 bucket/IAM/CORS/scheduling configuration belongs in `retainer-cloud` and remains
 unverified in a live AWS environment in this implementation milestone.
 
-The conditional-write and checksum contracts follow AWS's
-[PutObject API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)
-and [HeadObject API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html).
-Local tests verify the signed request policy; they are not a live S3 test.
+See AWS’s [PutObject API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html) and [HeadObject API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) for conditional writes and checksums. Local tests cover the signed request policy.
 
 ## Recordings: joins, long addresses and byte ranges
 
@@ -110,20 +97,13 @@ Recording audio uses the same storage, not the `files` table
   served inline with the recording's media type, so a player can seek. The
   local byte service allows the `range` header across origins.
 
-Parts are erased once the join succeeds, and the joined audio when its event
-is deleted, when Keep audio is due, or when a person erases it, all through
-the deletion obligations below.
+Retainer deletes parts after joining. It queues joined audio for deletion when its event is deleted, **Keep audio** expires, or someone erases it.
 
 ## Retention and deletion
 
-Unattached pending/ready objects expire after 24 hours. Collection holds file row
-locks and rechecks every retained assertion reference, including superseded or
-rejected claims; it cannot race a successful attachment into deleting its bytes.
-A current-field clear or a record's soft deletion does not discard its history.
+Unattached uploads expire after 24 hours. Cleanup locks file rows and rechecks retained assertions, including superseded and rejected claims, before deleting bytes. Clearing a field or soft-deleting a record keeps its history.
 
-Expiry queues opaque deletion obligations for the file worker. A failed
-storage operation keeps a durable pending obligation with a safe error code
-and retry delay.
+Expiry queues an opaque deletion job. Storage failures leave it pending with a safe error code and retry delay.
 
 Workspace cascades preserve those obligations independently of the deleted
 workspace. A discovery-only role returns due tenant IDs, including deleted

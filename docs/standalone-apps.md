@@ -1,23 +1,10 @@
 # Connecting a standalone workspace app
 
-Tamloot, forms builders and other reviewed standalone services run their own
-code and keep provider credentials and execution state outside Retainer. A
-workspace admin first approves a release with `execution: 'standalone'`, its
-schema/views and read/write access. The app then connects to that installation.
+Standalone apps run their own code and keep provider credentials and state. A workspace admin approves the release (`execution: 'standalone'`), schema and views, and read/write grant. Then connect the app to the installation.
 
-In accounts mode, register an OAuth client through the authorization server's
-metadata and registration endpoint. Explicitly request the protected resource
-`https://your-retainer-host/v1` in the registration's `resources` array. Pin the
-returned client ID in the operator's reviewed manifest as `oauthClientId`, then
-publish and install that release. The ID is included in the review digest and
-must remain the same across releases of the registration. Register exact callback
-URLs and use authorization code with state and PKCE S256.
+In accounts mode, register through the authorization server’s metadata and registration endpoint. Include `https://your-retainer-host/v1` in `resources`. Pin the returned ID as `oauthClientId` in the reviewed manifest before publishing and installing. The ID is part of the review digest and stays fixed across releases. Register exact callbacks and use authorization code with state and PKCE S256.
 
-Request the same `/v1` resource and explicit `read`, `write` and, when needed,
-`offline_access` scopes during authorization and code exchange. The consent page
-lets an admin choose an active reviewed installation in a workspace they manage.
-It shows the app's actor and requested access. MCP uses a separate `/mcp` audience
-and person-bound consent; its tokens cannot be used for the standalone REST flow.
+During authorization and exchange, request the same `/v1` resource and explicit `read`, `write`, and optional `offline_access` scopes. An admin selects an active reviewed installation and sees its actor and requested access. Use separate `/mcp` credentials for person-bound MCP consent.
 
 Use the access token as a bearer credential with REST or the SDK:
 
@@ -30,16 +17,7 @@ const retainer = new RetainerClient({
 });
 ```
 
-Store refresh tokens securely in the standalone service, serialize refresh and
-persist rotated tokens. Tokens and installation keys bind to the installation's
-grant, not its release. A release upgrade that keeps the same actor and scopes,
-and an ordinary settings change, keep them working. Disable, uninstall, a change
-of actor or scopes (up or down) and a reconnect revoke them; the app then needs a
-new human connection or key. The
-SDK does not refresh OAuth tokens itself. Recreate its client with the current
-access token after refresh. In key mode, an admin creates an installation key
-in Extensions, chooses the approved scope subset and copies its shown-once value
-into the service instead.
+Store refresh tokens securely. Serialize refresh and persist each rotated token. Recreate the SDK client with the current access token after refresh. Installation credentials survive release upgrades that keep the actor and scopes and survive ordinary settings changes. Disable, uninstall, reconnect, or any actor or scope change revokes them. In key mode, an admin chooses a scope subset in Extensions and copies the installation key when it appears.
 
 Writes are attributed to the installation's approved integration or agent actor.
 They have workspace-wide access within their approved coarse scopes, without
@@ -49,12 +27,7 @@ tokens and require another admin's approval. Admins inspect and revoke credentia
 in Extensions; revocation drains admitted API writes. Already-issued short-lived
 file URLs retain their documented expiry window.
 
-For a forms submission, own a permanent submission ID in the external service,
-map it to a Retainer record/event ID and send stable request idempotency keys
-on retries. Retainer's request receipts expire; keep the permanent mapping in
-the service. For a Tamloot transcript, create an upload intent, PUT the complete
-bytes, finalize, then attach the immutable file ID to the ordinary event/record
-write. File ownership and the change feed identify the installation.
+Keep a permanent submission ID and map it to a Retainer record or event. Reuse a stable idempotency key for retries, and keep the mapping after Retainer’s receipts expire. For transcripts, create an intent, PUT the bytes, finalize, and attach the immutable file ID to an event or record. Ownership and change-feed entries identify the installation.
 
 Ordinary `logEvent` does not replace a changed payload under an existing event ID.
 Keep edit/revision policy explicit in the standalone service. Managed-source
@@ -62,13 +35,7 @@ attestation, participant matching and atomic source revision
 imports require a reviewed hosted adapter and its live lease. An OAuth token does
 not fabricate that lease or grant the hosted queue/KV/secret broker APIs.
 
-To give the workspace's members a way in, declare a sidebar link in the
-release ([extensions.md](specs/extensions.md) §8). Members open the app from
-Retainer's sidebar and are signed in with their Retainer account through an
-OpenID Connect flow, so the app needs no login of its own. The ID token carries
-the person, the workspace, their role and the installation. Use it for identity
-only; the app's API access stays its installation credential. This needs
-accounts mode.
+Declare a sidebar link in the release ([extensions.md](specs/extensions.md) §8). In accounts mode, members open the app with their Retainer account over OpenID Connect. The ID token identifies the person, workspace, role, and installation. Use it for identity and the installation credential for API access.
 
 To let routines call the app, include hosted `tool` functions in the same
 release ([extensions.md](specs/extensions.md) §8). Each tool calls the app's own
@@ -82,5 +49,4 @@ that call ID as `Retainer-Caused-By`, so the write cannot trigger the routine
 that called the tool ([extensions.md](specs/extensions.md) §9.4). On Compose, a
 private app address must be listed in `RETAINER_EXECUTION_API_ORIGINS`.
 
-Hosted infrastructure and live provider acceptance are separate launch steps;
-local OAuth and fixture tests do not establish deployment or provider access.
+Verify hosted deployment and provider access separately from local OAuth and fixture tests.

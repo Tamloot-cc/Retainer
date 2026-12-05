@@ -2,11 +2,7 @@
 
 Effective December 4, 2026
 
-TAMLOOT LTD operates hosted Retainer and its WhatsApp integration. This policy
-covers the personal data we process when you ask to link a number to Retainer
-or message the Retainer workspace agent on WhatsApp. Contact
-[contact@tamloot.cc](mailto:contact@tamloot.cc) for privacy questions and
-requests.
+TAMLOOT LTD operates hosted Retainer and its WhatsApp integration. This policy covers personal data we process when you ask to link a number or message the workspace agent on WhatsApp. Email [contact@tamloot.cc](mailto:contact@tamloot.cc) for privacy questions and requests.
 
 ## What we collect and why
 
@@ -26,8 +22,7 @@ requests.
   history. Changes the agent makes to workspace records follow the
   workspace's access rules.
 
-We process this information to provide the integration you request, protect
-the service, prevent abuse, and resolve delivery problems.
+We use this data to provide the integration, protect the service, prevent abuse, and troubleshoot delivery.
 
 ## Who processes this information
 
@@ -43,12 +38,7 @@ Messages delivered to your WhatsApp app are also subject to
 
 ## How long we keep it
 
-We keep the active link while it is connected, and expire inactive links
-after 90 days. We keep limited delivery and verification records for
-deduplication, troubleshooting, and abuse prevention. Your Retainer chat
-history stays available until you delete the chat or the workspace is
-permanently deleted. Changes saved to workspace records have their own
-lifecycle.
+We keep the link while connected and expire it after 90 days of inactivity. We keep limited delivery and verification records to deduplicate requests, troubleshoot delivery, and prevent abuse. Retainer keeps chats until you delete them or the workspace is permanently deleted. Record changes follow their own lifecycle.
 
 ## Delete your data
 

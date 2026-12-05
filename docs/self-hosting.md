@@ -1,8 +1,6 @@
 # Self-hosting
 
-Retainer is one Docker image and Postgres 18 or later; its migrations don't run
-on 17. The image runs the REST API, the MCP endpoint, the background workers
-and, optionally, the web app.
+Run Retainer as one Docker image with Postgres 18 or later. The image serves REST, MCP, workers, and the optional web app.
 
 ## Start it
 
@@ -14,22 +12,17 @@ curl localhost:8787/health
 # {"status":"ok","version":"0.1.0","database":"ok"}
 ```
 
-The container applies pending database migrations every time it starts, then
-starts the server. On first boot it creates a workspace named `Default` and
-prints an admin API key once:
+On startup, Retainer applies pending migrations, then starts the server. On first boot it creates `Default` and prints its admin API key once.
 
 ```sh
 docker compose -f docker/compose.yml logs retainer
 ```
 
-Save that key; Retainer stores only its hash. It acts as `user:admin` with
-every scope.
+Save the key. It authenticates as `user:admin` with every scope. Retainer stores only its hash.
 
 ## Workspaces and API keys
 
-Workspaces and keys are managed with the operator CLI inside the container. It
-connects to the database directly; there is no admin HTTP API, and no API key
-can create a workspace or another key.
+Manage workspaces and keys with the operator CLI inside the container. It connects directly to Postgres. API keys cannot create workspaces or other keys.
 
 ```sh
 alias retainer-ops='docker compose -f docker/compose.yml exec retainer retainer-ops'
@@ -90,25 +83,21 @@ when running from source.
 
 ## The web app
 
-The image serves the review and records app at `http://<host>:8787/app/`.
-Create a personal key for each reviewer with a `user` actor:
+Open the web app at `http://<host>:8787/app/`. Give each reviewer a personal key with a `user` actor.
 
 ```sh
 retainer-ops key create --workspace acme-clinic \
   --name "Dana (web)" --actor user:dana --scopes read,write,admin
 ```
 
-The key is entered once on the sign-in screen and kept in an HTTP-only,
-same-site cookie, never in browser storage. Outside localhost, serve Retainer
-over HTTPS; Secure cookies require it. Revoking the key ends access at once.
+Enter the key once. Retainer keeps it in an HTTP-only, same-site cookie. Use HTTPS beyond localhost so Secure cookies work. Revoking the key ends access immediately.
 
 In [accounts mode](#accounts-mode) people sign in with Google, Microsoft or a
 passkey instead, and each workspace has its own address, `/app/w/<slug>/`.
 
 ## The workspace agent
 
-The workspace agent (a chat in the web app and `retainer agent chat`) runs
-in a container of its own, added by an overlay:
+Add the agent overlay to run workspace chat and `retainer agent chat` in a separate container.
 
 ```sh
 ANTHROPIC_API_KEY=... \
@@ -117,12 +106,7 @@ RETAINER_MASTRA_PASSWORD=$(openssl rand -hex 16) \
 docker compose -f docker/compose.yml -f docker/compose.agent.yml up -d
 ```
 
-Put the three values in an `.env` file next to the Compose files to keep
-them. The agent's only database login is the `retainer_mastra` role, which
-reaches the `mastra` schema (its chats) and nothing else; it reads and writes
-Retainer's data through the API, with the person's access. The server
-forwards each chat's stream to it, so the web app keeps one origin. The agent
-calls Anthropic with your key; web search and fetch run at Anthropic.
+Save the three values in `.env` beside the Compose files. The agent’s `retainer_mastra` database role reaches only the `mastra` chat schema. It uses the API with the person’s permissions to read and write workspace data. The server proxies chat streams so the app keeps one origin. The agent uses your Anthropic key for model calls, web search, and fetch.
 
 ## Customer agent phone lines
 
@@ -160,11 +144,7 @@ retainer-ops number assign <+E.164> --provider-id <PN-SID> \
 retainer-ops number list
 ```
 
-The assigned number appears on the published agent's page. To retire or
-move it, use `retainer-ops number unassign <+E.164>` and update the webhook
-in Twilio Console as needed. Existing calls can finish. To limit total
-inbound phone usage per UTC day, set
-`RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES` (default `1200`).
+Find the number on the published agent’s page. To move or retire it, run `retainer-ops number unassign <+E.164>` and update Twilio’s webhook as needed. Active calls can finish. Cap inbound usage per UTC day with `RETAINER_CUSTOMER_DEPLOYMENT_CALL_MINUTES` (default `1200`).
 
 ### WhatsApp on a customer agent's number
 
@@ -187,10 +167,7 @@ writes each answer, and the API sends it through Twilio.
 retainer-ops number whatsapp <+E.164> --on
 ```
 
-Until then, WhatsApp messages and calls to the number get no answer. Each
-customer's messages are answered one at a time, in order. A conversation
-ends after an hour without a message and is logged as one event with its
-text and a short summary.
+Retainer answers after you register the assignment. It handles each customer’s messages in order, one at a time. After an hour of inactivity, it logs the conversation as one event with the text and a short summary.
 
 ### Public web links
 
@@ -220,8 +197,7 @@ the meeting becomes an event with its transcript
 [file storage](files.md) (`docker/compose.files.yml`); an admin turns it on
 in each workspace's settings.
 
-Without a speech key, recordings are stored, played and logged without a
-transcript. To write out the text, Retainer sends the audio to ElevenLabs:
+Without a speech key, you can play and log recordings. Add ElevenLabs to transcribe them.
 
 | Setting                          | Default   | Means                                                                                                                                                   |
 | -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -245,11 +221,7 @@ hours an organization transcribes a month.
 
 ## Accounts mode
 
-By default Retainer runs in key mode: everyone, people included, uses an API
-key. In accounts mode people sign in to the web app with Google, Microsoft or a
-passkey, and get a role in each workspace instead of a key. Agents keep using API keys,
-which workspace admins now create in the web app, or connect over OAuth with a
-person's sign-in, as Claude's web app does ([Connecting agents](agents.md#connecting-claudes-web-app-over-oauth)).
+Key mode is the default. In accounts mode, people sign in with Google, Microsoft, or a passkey and get workspace roles. Agents use API keys issued by workspace admins or [connect with a person’s OAuth sign-in](agents.md#connecting-claudes-web-app-over-oauth).
 
 Accounts mode is on when `RETAINER_AUTH_SECRET` is set, together with a Google
 OAuth client, a Microsoft Entra app, or both. The sign-in page shows a button
@@ -295,13 +267,9 @@ reaches the same person. An address the provider has not verified never
 reaches someone else's account: that sign-in is refused, and so is a second
 account from the same provider. Passkeys come after either.
 
-Sign-up is open: anyone with a Google or Microsoft account whose address is
-verified can sign in and create a workspace of their own, in an organization of
-their own. They see only what they create or are invited to.
+Anyone with a verified Google or Microsoft address can sign in and create a workspace in their own organization. They see only workspaces they create or join.
 
-Nothing limits how many workspaces or members an organization has unless you
-set a quota. Once full, creating a workspace or inviting someone more is
-refused with `limit_reached`; `none` removes a limit:
+Organizations have unlimited workspaces and members by default. At quota, workspace creation or invitations return `limit_reached`. Use `none` to remove a limit.
 
 ```sh
 retainer-ops org limit --org Acme --workspaces 3 --members 10
@@ -325,9 +293,7 @@ Everyone else gets a role in each workspace they are added to:
 | Editor | Also add and change records, comment and review                                          |
 | Admin  | Also change the workspace's structure, and manage people and agents                      |
 
-People invite others from **Settings** in the web app, which gives a link to
-send; Retainer sends no email. The CLI can do the same for people who have
-signed in once:
+Copy an invite link from **Settings** and send it yourself. The CLI can invite people who have already signed in.
 
 ```sh
 retainer-ops org create --name "Acme"
@@ -336,9 +302,7 @@ retainer-ops workspace move acme-clinic --org Acme
 retainer-ops member add --workspace acme-clinic --email ben@example.com --role editor
 ```
 
-Removing someone, or lowering their role, applies at their next request, and
-so do the apps they connected over OAuth. Keys they created keep working until
-an admin revokes them.
+Removing a member or lowering their role takes effect on the next request, including requests from their connected OAuth apps. Revoke any keys they created separately.
 
 Organization owners and admins delete a workspace from **Settings** by typing
 its name. It disappears at once: its keys, connected apps and members lose
@@ -354,23 +318,9 @@ retainer-ops workspace purge                # removes every workspace deleted ov
 
 ## Upgrading
 
-Pull the new release, rebuild and restart. Migrations run on start and are
-forward-only, so back up the database before upgrading. After them, the
-server adds the hidden system types the release defines to workspaces
-created before it, and logs each workspace it upgraded. It never adds template
-objects or fields to an existing workspace.
-It never re-creates what a workspace deleted. If a workspace's own object
-already uses a new built-in name, the log says so; rename that object and
-restart to add the built-in one.
+Back up Postgres, pull the release, rebuild, and restart. Startup runs forward-only migrations and adds missing built-in system types to older workspaces. It leaves deleted types deleted and skips template objects and fields. Check the upgrade log. If a custom object blocks a built-in name, rename it and restart.
 
-Run one version at a time: stop every Retainer container of the old version
-before the new one starts. A migration can change what the server writes,
-and an old server that keeps writing after it ran leaves rows the new one
-does not expect. For example, search text written by an older server is
-never rebuilt. With the single `retainer` container below, `up` does this.
-With separate API and worker containers or several replicas, stop all of
-them first, but not Postgres (for example
-`docker compose -f docker/compose.yml stop retainer`).
+Stop every old Retainer container before starting the new version. Old writers can leave incompatible data, including search text that Retainer never rebuilds. Compose `up` handles this for a single container. For separate API and workers or multiple replicas, stop all Retainer containers and leave Postgres up (for example, `docker compose -f docker/compose.yml stop retainer`).
 
 ```sh
 docker compose -f docker/compose.yml exec postgres \
@@ -380,12 +330,7 @@ git pull && docker compose -f docker/compose.yml up --build -d
 
 ### From Postgres 17
 
-The compose file used Postgres 17 before it moved to 18, and Postgres 18
-cannot open a 17 data directory. Postgres 18 also keeps its data under
-`/var/lib/postgresql/18/docker`, so the volume now mounts at
-`/var/lib/postgresql`. Move with `pg_dumpall`, not `pg_dump`: the server
-connects through the `retainer_app` and `retainer_control` roles, and only
-`pg_dumpall` carries roles. Dump before pulling, while Postgres 17 runs:
+Use `pg_dumpall` before pulling the release, while Postgres 17 is running. It preserves the `retainer_app` and `retainer_control` roles. Postgres 18 needs a fresh data directory and mounts its volume at `/var/lib/postgresql`, with data under `/var/lib/postgresql/18/docker`.
 
 ```sh
 docker compose -f docker/compose.yml exec -T postgres \
@@ -398,9 +343,7 @@ docker compose -f docker/compose.yml exec -T postgres \
 docker compose -f docker/compose.yml up --build -d
 ```
 
-The restore reports that role `retainer` and database `retainer` already
-exist; those two errors are expected. Any other error means the move did not
-finish: keep `retainer-pg17.sql` and do not start the `retainer` container.
+Expect two restore errors for the existing `retainer` role and database. On any other error, keep `retainer-pg17.sql` and leave Retainer stopped.
 
 ## Privacy requests
 
@@ -470,8 +413,7 @@ Before upgrading a workspace that already uses `calendarEntry` or
 `calendarEntries` for a custom object, rename that object in its Schema
 settings so the upgrade can add the built-in type.
 
-Optional [private file storage](files.md) uses a dedicated byte service and volume
-through `docker/compose.files.yml`, with signed transfers and durable deletion.
+Add `docker/compose.files.yml` for [private file storage](files.md), signed transfers, and durable deletion.
 
 For isolated functions that upload transcripts, add
 `docker/compose.extensions-files.yml` after the execution and file overlays.
@@ -504,8 +446,4 @@ extension overlays, the Retainer API service also runs WhatsApp maintenance.
 | `RETAINER_AGENT_WHATSAPP_LANGUAGE` | Its language code, defaults to `en_US` |
 | `RETAINER_AGENT_WHATSAPP_DIGEST_KEY` | A separate random secret of at least 32 characters |
 
-Members connect through **Settings → WhatsApp**. The channel uses the
-dedicated agent number and private agent chats. The workspace's WhatsApp
-Coexistence extension uses its own number and credentials. Before enabling
-the number, confirm Meta eligibility for your use case and markets, then run
-the [live acceptance checks](specs/whatsapp-agent-channel.md#delivery-and-acceptance).
+Members connect in **Settings → WhatsApp**. The workspace agent uses a dedicated number and private chats. WhatsApp Coexistence uses its own number and credentials. Check Meta eligibility for your markets and use case, then run the [live acceptance checks](specs/whatsapp-agent-channel.md#delivery-and-acceptance).

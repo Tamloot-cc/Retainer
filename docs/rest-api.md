@@ -1,8 +1,6 @@
 # REST API
 
-Everything an agent can do over MCP, and the review operations people use, is
-available over REST under `/v1`. The [TypeScript SDK](sdk.mdx) wraps every
-route.
+Use `/v1` for MCP capabilities and human review operations. The [TypeScript SDK](sdk.mdx) wraps the API.
 
 ## Authentication
 
@@ -12,31 +10,19 @@ Send an API key as a bearer token:
 curl https://retainer.tamloot.cc/v1/me -H "Authorization: Bearer rtn_…"
 ```
 
-The key decides the workspace and the actor every write is attributed to.
-Nothing in a request body can change either. See
-[Self-hosting](self-hosting.md#workspaces-and-api-keys) for scopes and actor
-types.
+The key sets the workspace and write actor. See [Self-hosting](self-hosting.md#workspaces-and-api-keys) for scopes and actor types.
 
-The web app authenticates with a session cookie instead (`POST` and
-`DELETE /auth/session`). Cookie-authenticated writes must send
-`X-Retainer-Client: web` and come from the configured origin. A bearer header
-always wins over a cookie.
+The web app uses a session cookie (`POST` and `DELETE /auth/session`). Cookie writes require `X-Retainer-Client: web` and the configured origin. A bearer header takes precedence.
 
 ### Accounts mode
 
-In [accounts mode](self-hosting.md#accounts-mode) people sign in with Google,
-Microsoft or a passkey, and one session reaches every workspace they have a role in. A
-request with the session cookie names its workspace by ID:
+In [accounts mode](self-hosting.md#accounts-mode), sign in with Google, Microsoft, or a passkey. A session reaches every workspace where you have a role. Select one by ID.
 
 ```http
 X-Retainer-Workspace: 0b9a3c52-1f4e-4d2a-9a43-7f3c2e8d1a10
 ```
 
-Without it the API answers `400`, and for a workspace the person has no role
-in, `404`, the same as one that does not exist. The person's role sets the
-scopes, and their writes are attributed to them as a `user` actor. A bearer
-request needs no header; one that names another workspace than its key's gets
-`400`. `/auth/session` does not exist in accounts mode.
+A missing workspace header returns `400`. Unknown or inaccessible workspaces return `404`. Your role sets scopes and writes use your `user` actor. Bearer requests can omit the header. A workspace that differs from the key returns `400`. Accounts mode has no `/auth/session`.
 
 `/account` holds the routes the web app uses for people: signing in
 (`/account/auth/…`), the person and where they have access (`GET /account`),
@@ -47,11 +33,7 @@ exception is `GET /account/providers`, which needs no session: it tells the
 sign-in page which providers are on, as `{ "providers": ["google", "microsoft"] }`.
 `GET /account` includes the same `providers`.
 
-Deleting a workspace (`DELETE /account/workspaces/:id` with its name as
-`{ "name": "…" }`, for an organization owner or admin) takes effect at once:
-every request to it gets `404`, and its keys and connected apps stop working.
-The data is removed for good 7 days later. Until then an operator can undo it
-with `retainer-ops workspace restore`.
+An organization owner or admin can call `DELETE /account/workspaces/:id` with `{ "name": "…" }`. Access, keys, and connected apps stop immediately. Requests return `404`. Data is erased after 7 days. Until then, restore it with `retainer-ops workspace restore`.
 
 ### OAuth
 
@@ -79,11 +61,7 @@ applies at the app's next request.
 
 ## Rate limits
 
-Each workspace may make a fixed number of requests a minute to `/v1` and
-`/mcp`, counted across all its keys and connections: 600 in accounts mode and
-no limit in key mode unless the operator sets `RETAINER_RATE_LIMIT_PER_MINUTE`.
-Past it the API answers `429` `rate_limited` with a `Retry-After` header in
-seconds, and `details.retryAfter` with the same number.
+Retainer counts `/v1` and `/mcp` requests across all keys and connections per workspace. Accounts mode defaults to 600 per minute. Key mode has no cap unless you set `RETAINER_RATE_LIMIT_PER_MINUTE`. On `429 rate_limited`, wait the seconds in `Retry-After` or `details.retryAfter`.
 
 ## Errors
 
@@ -112,30 +90,18 @@ error the same way.
 
 ## Pagination
 
-List routes take `limit` and `cursor` and return `nextCursor`, which is `null`
-on the last page. `GET /v1/review` pages each collection separately with
-`pendingAssertionsCursor`, `unresolvedParticipantsCursor`,
-`mergeSuggestionsCursor`, and `agentQuestionsCursor`, and returns `nextCursors` and `totals` for each.
-`GET /v1/events/:id/claims` does the same for assertions and facts with
-`assertionsCursor` and `factsCursor`.
+Pass `limit` and `cursor` to list routes. Stop when `nextCursor` is `null`.
+
+- `GET /v1/review` takes `pendingAssertionsCursor`, `unresolvedParticipantsCursor`, `mergeSuggestionsCursor`, and `agentQuestionsCursor`. It returns `nextCursors` and `totals` per collection.
+- `GET /v1/events/:id/claims` takes separate `assertionsCursor` and `factsCursor` values.
 
 ## Idempotency
 
-Creating a record, `remember`, merging and adding, editing or deleting a
-comment accept an `Idempotency-Key` header
-(1–200 characters). A retry with the same key and the same body returns the
-original response; the same key with a different body fails with 422
-`idempotency_key_reused`. Logging an event is idempotent through its
-`(channel, externalId)` instead: logging it again with the same `type`,
-`occurredAt`, title, summary and `fields` returns it with `created: false`
-(status 200 instead of 201), after adding any participants and `about`
-records it did not have yet (listed in `added`). Existing `no_match` and
-`phone_only` participants with the same handle and role are re-resolved in
-place: give the new person's `recordId`, or retry an email after creating its unique claim. Successful resolutions appear in
-`added.participants.matched`, keeping the original participant ID and position.
-Ambiguous participants require an explicit `recordId` among their current
-candidates; `deleted_record` rows stay for people review.
-`POST /v1/events/:id/links` uses the same behavior and `added` response shape.
+Use an `Idempotency-Key` of 1–200 characters for record creation, `remember`, merges, and comment writes. A retry with the same body returns the original response. A different body returns `422 idempotency_key_reused`.
+
+Event retries use `(channel, externalId)`. Keep `type`, `occurredAt`, title, summary, and `fields` identical. A match returns `200` and `created: false`, and lists new participants or `about` links in `added`.
+
+To resolve a `no_match` or `phone_only` participant, keep its handle and role and supply the new person’s `recordId`, or retry the email once it has a unique claim. A match keeps its original ID and position and appears in `added.participants.matched`. For ambiguous rows, supply a `recordId` from the current candidates. Leave `deleted_record` rows for human review. `POST /v1/events/:id/links` works the same way.
 
 A standalone app fetches its plan from `GET /v1/extensions/:id/bindings`
 with its installation credential. Record and event writes use a `bindings`
@@ -150,7 +116,7 @@ identity of a deleted event is a 409 `event_retracted`.
 
 ## Routes
 
-The [generated API reference](api/index.mdx) has request and response schemas and code examples for these operations.
+See the [generated API reference](api/index.mdx) for schemas and examples.
 
 | Route                                               | Scope            | Purpose                                                              |
 | --------------------------------------------------- | ---------------- | -------------------------------------------------------------------- |

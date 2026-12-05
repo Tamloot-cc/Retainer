@@ -3,7 +3,7 @@ title: Retainer CLI
 description: Sign in from your terminal, select a workspace, and review changes with the Retainer CLI.
 ---
 
-Use `retainer` to inspect workspaces, manage access, review proposed changes, and chat with a workspace agent from your terminal. The CLI signs in through your browser and uses your Retainer account's workspace and organization roles.
+Inspect workspaces, manage access, review changes, and chat from your terminal. Sign in through the browser to use your workspace and organization roles.
 
 <Callout title="Requires Node.js 24+ and a Retainer account">
 The CLI works with hosted Retainer and self-hosted servers running in accounts mode. Use [Retainer MCP](../mcp/index.mdx) for direct record work and [`retainer-ops`](../self-hosting.md) for server operations that connect directly to Postgres.
@@ -73,7 +73,7 @@ retainer login --server https://retainer.example.com
 
 </Tabs>
 
-The command prints a URL and a login ID, then returns. Open the URL in a browser on the same machine, sign in, and allow the connection. Use the printed ID to confirm when it finishes.
+Open the printed URL on the same machine. Sign in and allow the connection, then check it with the login ID.
 
 ```sh
 retainer wait <login-id>
@@ -91,7 +91,7 @@ retainer whoami
 retainer review --workspace sales
 ```
 
-Replace `sales` with the slug or ID from `retainer workspaces`. `retainer use` saves a default workspace for that server. Pass `--workspace` explicitly to target a different workspace or to make the target clear in a script. Run `retainer review` without a target to see the account-wide overview.
+Replace `sales` with your workspace slug or ID. `retainer use` saves a default per server. Pass `--workspace` to override it or make a script explicit. Run `retainer review` without a target for the account-wide overview.
 
 </Step>
 </Steps>

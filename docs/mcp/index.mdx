@@ -3,7 +3,7 @@ title: Connect through MCP
 description: Connect a Retainer workspace to Codex, Claude Code, or another MCP client.
 ---
 
-For hosted Retainer, open your workspace and paste its setup prompt into your agent. You can also add the hosted MCP server manually.
+Paste the workspace setup prompt into your agent, or add hosted Retainer manually.
 
 <Tabs items={['Codex', 'Claude Code']}>
 <Tab value="Codex">
@@ -26,7 +26,7 @@ If Claude Code needs authorization, use `/mcp` and choose **Retainer → Authent
 </Tab>
 </Tabs>
 
-Complete browser consent for the intended workspace. For self-hosting, use your own server's `/mcp` URL and see the [connection options](./connection-options.md) for API keys, OAuth, and stdio.
+Approve access to the intended workspace in your browser. For self-hosting, use your server’s `/mcp` URL. See [connection options](./connection-options.md) for OAuth, API keys, and stdio.
 
 ## Confirm it works
 
@@ -37,7 +37,7 @@ Call Retainer's describe_schema tool. Tell me the workspace name and ID,
 whether its schema is initialized, and which objects I can query.
 ```
 
-If it reports a different workspace, reconnect before writing. If the schema is empty, ask the agent to follow the `discover_schema` guide with you.
+Wrong workspace? Reconnect before writing. Empty schema? Ask the agent to walk you through `discover_schema`.
 
 <Cards>
   <Card title="Read and write a first record" href="/docs/mcp/first-workflow/" />
