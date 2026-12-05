@@ -55,9 +55,9 @@ export function More({ count: counted, children }: { count?: string; children: R
           <path d="m6 3.5 4.5 4.5L6 12.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <span className="group-open/more:hidden">
-          {count} smaller {count === 1 ? 'change' : 'changes'}
+          {count} more {count === 1 ? 'change' : 'changes'}
         </span>
-        <span className="hidden group-open/more:inline">Hide smaller changes</span>
+        <span className="hidden group-open/more:inline">Show less</span>
       </summary>
       <div className="text-sm [&_li]:my-1.5 [&_ul]:mt-2">{children}</div>
     </details>

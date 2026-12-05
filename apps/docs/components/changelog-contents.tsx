@@ -40,8 +40,7 @@ export function ChangelogContents({
         <div className="min-w-0">
           <h1 className="mb-2 text-3xl font-semibold tracking-tight">Changelog</h1>
           <p className="mb-6 max-w-[60ch] text-fd-muted-foreground">
-            What’s new in Retainer. Each day leads with the changes worth knowing about; smaller
-            fixes and polish are folded underneath.
+            What’s new in Retainer.
           </p>
           <details
             ref={mobile}
