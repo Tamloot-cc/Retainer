@@ -838,26 +838,29 @@ Decided on 2026-12-05:
   version and "Updated by Microsoft Store".
 - **Each version passes Microsoft's review** before people get it, so a fix
   takes longer to reach Windows than macOS.
-- **Open at login** may have to be declared in the package instead of set
-  by the app. The spike checks it.
 
-Two things are not known, and both are in the spike (§14.2):
+Known from Tamloot, whose Windows app ships only through the Store, with
+Recall's SDK inside (version 2.0.36):
 
-- **Whether Recall's SDK works inside a Store package.** Its programs,
-  detection and audio capture were written for an ordinary install.
+- **The SDK works inside a Store package.** Tamloot's package is built by
+  electron-builder's `appx` target, with the Store's identity name and
+  publisher, and is not signed before it is uploaded.
+- **The app can tell it is the Store build** (`process.windowsStore`), and
+  Tamloot turns its own updater off there.
+- **Nobody installed the direct download.** Tamloot stopped building its
+  ordinary installer for that reason. So the Store is the only Windows
+  build here too, with no fallback planned.
+
+Not known, and in the spike (§14.2):
+
 - **When the Store updates an app that is always running.** Microsoft's
   pages do not say. They do say a silent update needs the member's "Update
   apps automatically" setting on and a network that is not metered. If
   updates wait too long, the Store has an interface that lets an app ask
   for its update from inside, with the member's consent. That would bring
   the button to Windows, if a packaged desktop app may use it.
-
-If the SDK does not work inside a Store package, Windows falls back to an
-ordinary signed installer that updates itself as on macOS. That brings the
-cost back: a certificate from an authority is about $300 to $500 a year.
-Microsoft's cheaper signing service, about $10 a month, takes only
-organisations in the USA, Canada, the European Union and the United Kingdom
-with three years of tax history.
+- **Open at login inside the package.** Tamloot sets it the ordinary way.
+  Nothing records that it takes effect in the Store build.
 
 **On both systems, a required update.** When the server says the app is too
 old (`GET /recordings/config`), the app stops offering to take notes, says
@@ -1183,9 +1186,10 @@ the current SDK, on macOS 27 (Apple silicon) and Windows 11:
    where Recall says Accessibility is granted in a different place. And
    the notice (§5.2): that the app's own window shows above a call that
    fills the screen, on both systems.
-2. **Windows, all of it.** Tamloot shipped a Windows build, but nothing
-   records how the SDK behaved there. Detection of the Zoom app, the Teams
-   app, and Meet in Chrome and Edge.
+2. **Windows detection.** Tamloot ships a Windows build through the Store,
+   so the SDK runs there, but nothing records how well it detects.
+   Detection of the Zoom app, the Teams app, and Meet in Chrome and Edge,
+   with the SDK version this app uses.
 3. **What a window carries, and when**: how long the title and the address
    take to arrive for each call app, and what a call with no address gives
    the hold of §5.2 to go by.
@@ -1225,11 +1229,10 @@ At Recall, with a test key:
     that macOS keeps the permissions, and that one becoming ready during a
     recording does not disturb it. Tamloot never tested the last on a
     signed build.
-16. **The Microsoft Store package**, before any other Windows work: that
-    the SDK detects calls and records inside it, that the tray, the notice
-    window and opening at login work, that Microsoft's review accepts it,
-    and when an update reaches an app that is left running, including
-    during a recording.
+16. **The Microsoft Store package**: that the notice window and opening at
+    login work inside it, and when an update reaches an app that is left
+    running, including during a recording. That the SDK works inside a
+    Store package is known from Tamloot (§11.1).
 
 On Retainer's side, with the server pull request: that the join measures
 Recall's MP3.
