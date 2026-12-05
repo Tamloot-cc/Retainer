@@ -32,10 +32,7 @@ export function ChangelogTimeline({ entries }: { entries: ChangelogTimelineEntry
           </h2>
           <ol className="ms-3 border-s ps-6">
             {items.map((entry) => (
-              <li
-                key={entry.id}
-                className="pb-10 last:pb-0"
-              >
+              <li key={entry.id} className="pb-10 last:pb-0">
                 <time
                   dateTime={entry.date.toISOString().slice(0, 10)}
                   className="relative mb-2 inline-block text-xs font-medium text-fd-primary tabular-nums"
