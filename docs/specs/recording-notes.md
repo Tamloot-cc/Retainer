@@ -214,11 +214,14 @@ The run reads the recording's own turns (`recordings.turns`), not the
 event's full text. The event's text is cut at 256,000 characters, at the
 end of a turn, with a line that says where the rest is
 (`transcriptBody` in `recordings/log.ts`). Reading it would lose the end
-of a long meeting, which is where decisions are often made.
+of a long meeting, which is where decisions are often made. By the
+numbers below that cut is rare, and it does happen.
 
-- **Up to 1,000,000 characters of turns** are sent whole. That is far
-  more than a working day of talk, and it fits the model's input beside
-  the history.
+- **Up to 1,000,000 characters of turns** are sent whole. It fits the
+  model's input beside the history, and it is a loose limit on purpose.
+  In Tamloot's production transcripts the median is about 19,000
+  characters, nine in ten are under 64,000, and the longest is 154,000;
+  with a time on every line they are about twice as long.
 - **Beyond that**, the run keeps turns from the start and from the end,
   half the amount each, cut at the end of a turn, and leaves out the
   middle. The model is told what was left out, and the notes say that
@@ -362,24 +365,30 @@ The proxy holds it to `/v1/messages`, to that model and to that
 `max_tokens`, as it holds a routine's token. Usage is recorded in
 `ai_usage` with kind `notes`.
 
-**Time.** A model call has a ceiling of 300 seconds today, set in three
-places that agree: a token lasts 300 seconds at most, the proxy ends a
-call when its token ends (and at 330 seconds in any case, `model/proxy.ts`),
-and the hosted model function has the same ceiling. A longer token alone
-would change nothing.
+**Time.** These limits are about how long the model takes to answer,
+not about how long the recording is. A typical transcript should be
+answered in about a minute.
 
-This version stays inside that ceiling:
+They start loose and are tightened once real use shows how long calls
+take:
 
-| Limit                              | Value                                                         |
-| ---------------------------------- | ------------------------------------------------------------- |
-| The notes token                    | 300 seconds, as every model token                             |
-| The call, as the worker waits      | 270 seconds, then it is a failed attempt                      |
-| Saving the answer                  | The 30 seconds that remain                                    |
-| The worker's invocation, the lease | 600 seconds, for the context, the call and the writing (§9.3) |
+| Limit                                       | Value                    |
+| ------------------------------------------- | ------------------------ |
+| The call, as the worker waits               | 600 seconds (10 minutes) |
+| The notes token                             | 660 seconds              |
+| The worker's invocation and the row's lease | 900 seconds (15 minutes) |
 
-If the evaluation shows calls that need longer, the four limits are
-raised together: the token, the proxy, the hosted model function and
-the lease. One is never raised alone.
+A call that passes its limit is a failed attempt and is tried again
+(§9.2).
+
+Today every model call stops at about 300 seconds, in three places that
+agree: a token lasts 300 seconds at most (`extension-runtime/tokens.ts`),
+the proxy ends a call when its token ends and at 330 seconds in any case
+(`model/proxy.ts`), and the hosted model function has the same ceiling.
+A longer token alone would change nothing. So for a notes token the
+three are raised together, and other tokens keep their 300 seconds.
+Fifteen minutes is the longest a hosted function can run, which is why
+the worker's limit is that and the call's is below it.
 
 ### 6.2 The instruction
 
@@ -618,7 +627,7 @@ every other step, and does not count as an attempt.
 
 ### 9.3 One run, step by step
 
-1. A worker claims the row and holds its lease, 600 seconds.
+1. A worker claims the row and holds its lease, 900 seconds (§6.1).
 2. If `notes_answer` is empty: build the context (§4), run the two
    arithmetic steps for speakers (§7), make the call (§6.1) and check the
    answer (§6.3). Save the answer in `notes_answer` **together with the
@@ -661,7 +670,7 @@ service the pass that moves recordings along has 240 seconds for every
 due row of every workspace (`tick` in `worker/recordings.ts`), and one
 call can take minutes. Inside the pass, one long meeting would hold up
 every other recording. So the pass only starts the run, as its own
-invocation with its own 10-minute limit; the row's lease covers it. The
+invocation with its own 15-minute limit; the row's lease covers it. The
 hosted worker already starts extension and routine jobs this way
 (`worker/lambda-driver.ts`), and the run uses the same means. A
 self-hosted server runs it in its worker process, off the 5-second loop.
@@ -860,7 +869,7 @@ person reads the results. It counts:
 - the people created, and each one wrongly created;
 - the speakers named by each step of §7, against names people set;
 - how often the notes come back empty, and how long a call takes against
-  the 270 seconds it has (§6.1).
+  the 600 seconds it has (§6.1).
 
 ### 13.4 The state machine audit
 
@@ -885,9 +894,10 @@ The evaluation runs between 2 and 3, on a staging workspace.
 
 - **Self-hosted.** The run needs the model proxy's key. Without one, the
   notes section is not shown and nothing changes.
-- **Hosted.** The key is there for routines and the workspace agent. Two
-  things are new in `retainer-cloud`: permission to start a run as its own
-  invocation (§9.3), and the two caps.
+- **Hosted.** The key is there for routines and the workspace agent.
+  Three things are new in `retainer-cloud`: permission to start a run as
+  its own invocation (§9.3), a longer time limit on the model function
+  (§6.1), and the two caps.
 - **Caps.** For each workspace: 500 runs a day and 5,000 a month, read
   from `RETAINER_NOTES_RUNS_PER_DAY` and `RETAINER_NOTES_RUNS_PER_MONTH`.
   They are generous on purpose and exist to stop a runaway. A run that
@@ -899,9 +909,11 @@ None that need the product owner. Two things are settled by the work
 itself:
 
 1. **The numbers.** The amounts in §4.2, the effort and the choice
-   between the two models come out of the evaluation (§13.3).
-2. **The hosted wiring** for starting a run (§9.3) is checked against
-   `retainer-cloud` when it is built.
+   between the two models come out of the evaluation (§13.3). The time
+   limits in §6.1 start loose and are tightened from real use.
+2. **The hosted wiring** for starting a run (§9.3) and for a call longer
+   than 300 seconds (§6.1) is checked against `retainer-cloud` when it
+   is built.
 
 Left for later, each named where it comes up: tasks, writing the notes
 again on request, a signal that the notes are ready, two recordings of
