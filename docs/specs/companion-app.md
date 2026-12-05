@@ -114,6 +114,9 @@ Decided after the spec was reviewed, also on 2026-12-05:
 - **The notes use what the workspace already knows** about the people in
   the meeting, and the member's own memory for the member's own meeting
   (§9.6).
+- **The same run adds to memory** what it learned about the people in the
+  meeting. No routine is involved, and the event does not wait for the
+  notes (§9.6).
 - **Any meeting becomes a calendar entry**, not only one with a person the
   workspace already knows. It is a change to the calendar for the whole
   product, and the app assumes it too (§8.2).
@@ -635,9 +638,11 @@ panel:
 The page reads the recording (§9.3), and nothing else in the workspace. It
 changes nothing.
 
-Where there are no AI notes (the workspace turned them off, or writing
-them failed), the page opens on the transcript and says "No AI notes for
-this meeting". Where they come from is §9.6.
+The AI notes arrive a little after the meeting appears, because the event
+does not wait for them (§9.6). Until then the page says "Writing the
+notes" and shows the rest. Where there are none (the workspace turned them
+off, or writing them failed), the page opens on the transcript and says
+"No AI notes for this meeting".
 
 ## 9. Changes to the server
 
@@ -719,9 +724,9 @@ whichever client made it. It is built before this app and specified in
 recording.md, so the app only reads the result. Its requirements and open
 questions are in issue #308. What is decided:
 
-- **When.** After the transcript is ready and before the event is logged, a
-  worker asks a model for the notes, through the model proxy. It is the
-  same kind of step as transcription, outside the core.
+- **When.** The event is logged when the transcript is ready, as today,
+  and does not wait. Then a worker starts one model run, through the model
+  proxy. It is the same kind of step as transcription, outside the core.
 - **From what.** Three things:
   - This meeting: the transcript, the member's own notes (§6.3), the
     calendar entry, the people picked (§6.2) and the names Recall saw
@@ -732,24 +737,32 @@ questions are in issue #308. What is decided:
   - The member's own memory (`me`), for the member's own recording. It
     shapes how the notes are written and is never quoted or restated in
     them, because colleagues read the notes.
-- **What it writes.** One Markdown text about the meeting, and nothing
-  else. There is no fixed structure: the model is told to write the notes
-  it finds most useful for this meeting, and it chooses the headings. A
-  sales call, a planning meeting and a talk in a room get different notes.
-  The text is stored on the recording as it came, and no fields are read
-  out of it.
-- **What it never does.** It changes no record and creates no task. What a
-  meeting means for people, companies and tasks stays with agents and
-  routines, which now have the notes to read as well as the transcript. The
-  routine that recording.md §8.1 offers stays, for that part.
-- **It never holds up the event.** If the model fails, or the workspace's
-  model allowance is used up, the event is logged without notes, and they
-  can be asked for again later.
+- **The notes.** One Markdown text about the meeting. There is no fixed
+  structure: the model is told to write the notes it finds most useful for
+  this meeting, and it chooses the headings. A sales call, a planning
+  meeting and a talk in a room get different notes. The text is stored as
+  it came, in a notes field of the event. Turning Recording on asks to add
+  that field to the event type, or to use one it has.
+- **Memory.** The same run saves what it learned about the people in the
+  meeting as facts on their records, citing the event. Few, and none is
+  normal. So memory grows from recordings with no agent and no routine set
+  up. The routine that recording.md §8.1 offers goes away.
+- **Who each voice is**, where the run is sure. The member's own voice
+  comes from Recall's timeline (§7.3). Another voice is named when the
+  timeline, elimination or what is said makes it sure, and stays unnamed
+  otherwise.
+- **Best effort.** If part of the history cannot be read, the notes are
+  written from what was read. If the run fails, or the workspace's model
+  allowance is used up, the event stays as it is, and the run can be asked
+  for again later.
 - **It can be turned off** in the workspace's recording settings. A server
   with no model has no AI notes, as a server with no speech key has no
   transcripts.
-- **Its cost** is one model call for each recording, counted in the
-  workspace's model allowance.
+- **The model** is fixed in code. The run reads the last five meetings
+  with the same people, a number that is also a constant in code.
+
+So the app shows a meeting as soon as its event exists, and the AI notes
+appear on its page a little later (§8.3).
 
 What the instruction says, from what Tamloot's notes service learned in
 production:
@@ -772,14 +785,15 @@ production:
 
 Tamloot asks for its notes inside a larger structured answer, with tags,
 keywords and tasks beside them, and about 3 in 100 came back with the notes
-empty. Asking for the text alone removes that cause.
+empty. This run returns several things too, so the notes come first in its
+answer, an empty text counts as a failure, and the rate is measured.
 
 Tamloot also writes every set of notes with the history: its user's
 long-term memory, each contact's memory, and the notes of up to ten earlier
 sessions with that contact. The same model call adds to those memories.
-Here the history is read and nothing is added to it, as decided above. So
-the notes of earlier meetings are always read, or a workspace where no
-agent writes facts would gain nothing from its own past.
+The same is done here. Tamloot appends text to one memory per contact and
+never revises it; here each thing learned is a fact with a source, and one
+that changes a known fact replaces it.
 
 Reading `me` in a background job is new. Until now only an agent acting
 for a person read it, and a routine's run cannot
@@ -787,9 +801,11 @@ for a person read it, and a routine's run cannot
 step acts for that person.
 
 It changes a rule. Until now Retainer wrote no summary (recording.md §2),
-and the places a model may be called are named in `CLAUDE.md` and
-`ARCHITECTURE.md` 4.3. This adds one, kept narrow: text about the meeting
-only, marked as written by AI, never a change to a record.
+and every judgment about what a conversation means was left to an agent
+with its own model (`CLAUDE.md`, `ARCHITECTURE.md` 4.3). This adds a run
+of Retainer's own that judges a recording. It stays outside the core,
+writes notes and facts through the ordinary write rules as an agent, and
+marks the notes as written by AI.
 
 ## 10. Hosted only
 
