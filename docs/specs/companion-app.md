@@ -815,8 +815,9 @@ that changes a known fact replaces it.
 
 Reading `me` in a background job is new. Until now only an agent acting
 for a person read it, and a routine's run cannot
-(user-and-workspace-memory.md §4.3). A recording has one owner, so this
-step acts for that person.
+(user-and-workspace-memory.md §4.3). A recording is made by one member,
+so this step acts for that person, and for nobody else: a recording an
+admin took over after its maker left is processed without `me`.
 
 It changes a rule. Until now Retainer wrote no summary (recording.md §2),
 and every judgment about what a conversation means was left to an agent
