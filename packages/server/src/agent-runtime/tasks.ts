@@ -5,7 +5,12 @@ import {
   type AgentTaskRequest,
   agentTaskRequestSchema,
 } from '@retainer/shared';
-import { cancelRunTasks, cancelTask, cancelTurn } from '../db/agent-cancellation.js';
+import {
+  cancelRunTasks,
+  cancelTask,
+  cancelTurn,
+  lockRunningTurn,
+} from '../db/agent-cancellation.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -213,17 +218,20 @@ export async function deliverTask(
   tx: Tx,
   sessionId: string,
 ): Promise<{ jobToken: string; attempt: number } | null> {
-  // It may end the task (deliveries used up): its caller's locks come first.
-  await lockTaskCaller(tx, sessionId);
-  const [task] = await tx<TaskRow[]>`
-    select * from agent_tasks where session_id = ${sessionId}
-      and expires_at > clock_timestamp()
-      and ((state = 'queued' and available_at <= clock_timestamp())
-        or (state = 'running' and lease_until <= clock_timestamp()))
-    for update skip locked`;
-  if (!task) return null;
-  if (task.attempts >= TASK_ATTEMPTS) {
-    await completeTask(tx, sessionId, { status: 'failed', code: 'timed_out' });
+  // A normal delivery only reserves a task row. Claim acquires its caller's
+  // locks and checks authority before it can start work.
+  const due = tx`session_id = ${sessionId} and expires_at > clock_timestamp()
+    and ((state = 'queued' and available_at <= clock_timestamp())
+      or (state = 'running' and lease_until <= clock_timestamp()))`;
+  const [task] = await tx<TaskRow[]>`select * from agent_tasks
+    where ${due} and attempts < ${TASK_ATTEMPTS} for update skip locked`;
+  if (!task) {
+    const exhausted = tx`${due} and attempts >= ${TASK_ATTEMPTS}`;
+    const [candidate] = await tx`select 1 from agent_tasks where ${exhausted}`;
+    if (candidate && (await lockTaskForEnding(tx, sessionId))) {
+      const [still] = await tx`select 1 from agent_tasks where ${exhausted} for update skip locked`;
+      if (still) await completeTask(tx, sessionId, { status: 'failed', code: 'timed_out' });
+    }
     return null;
   }
   const { token, hash } = mintToken(JOB_TOKEN_PREFIX, task.workspace_id, sessionId);
@@ -260,7 +268,7 @@ export function taskDeadline(task: Pick<TaskRow, 'expires_at'>, notAfter?: Date)
  * can end a task takes these first, or the two deadlock. Returns the task's
  * workspace, or null when there is no such task.
  */
-export async function lockTaskCaller(tx: Tx, sessionId: string) {
+async function lockTaskCaller(tx: Tx, sessionId: string) {
   const [owner] = await tx<
     { workspace_id: string; routine_run_id: string | null; registration_id: string | null }[]
   >`
@@ -278,6 +286,17 @@ export async function lockTaskCaller(tx: Tx, sessionId: string) {
   return owner.workspace_id;
 }
 
+/** Caller, session, then turn. The caller takes the task row last if needed. */
+export async function lockTaskForEnding<T extends Record<string, unknown>>(
+  tx: Tx,
+  sessionId: string,
+) {
+  if (!(await lockTaskCaller(tx, sessionId))) return undefined;
+  const session = await lockSession<T>(tx, sessionId);
+  if (session) await lockRunningTurn(tx, sessionId);
+  return session;
+}
+
 /**
  * Ends a task, once (§9.2, step 3): its answer or error code goes where its
  * caller finds it, and the caller is woken once, in this transaction.
@@ -290,8 +309,7 @@ export async function lockTaskCaller(tx: Tx, sessionId: string) {
  * A task already ended, or whose caller no longer waits for it (cancelled,
  * expired), changes nothing: its answer is dropped.
  *
- * The caller has taken `lockTaskCaller` first, before any session, turn or
- * task row, as every path that ends a task does.
+ * The caller has taken `lockTaskForEnding` first, as every path that ends a task does.
  */
 export async function completeTask(tx: Tx, sessionId: string, result: TaskResult) {
   const [task] = await tx<TaskRow[]>`
@@ -391,12 +409,7 @@ export async function expireTasks(sql: Sql, workspace: string) {
   );
   for (const { session_id } of due)
     await inWorkspace(sql, workspace, async (tx) => {
-      // The order every path that ends a task shares: caller, session, turn,
-      // task. A claim renews the lease only under the session's lock, so
-      // once it is held a fresh read of the task is current; a close (which
-      // holds the turn, then the task) just finishes first.
-      await lockTaskCaller(tx, session_id);
-      await lockSession(tx, session_id);
+      if (!(await lockTaskForEnding(tx, session_id))) return;
       const [still] = await tx`
         select session_id from agent_tasks where session_id = ${session_id} and ${taskDue(tx)}`;
       if (!still) return;

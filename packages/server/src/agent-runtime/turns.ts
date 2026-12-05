@@ -237,35 +237,22 @@ export type CloseInput = {
  * `turn_stopping`. A running turn takes the runtime's status, if no newer
  * claim exists; a close from an older claim is refused.
  */
-export async function closeTurn(
-  sql: Sql,
-  token: string,
-  sessionId: string,
-  input: CloseInput,
-  /** Runs in the close's transaction; `closed` is whether this close ended the running turn. */
-  after?: (tx: Tx, closed: boolean, verified: VerifiedTurn) => Promise<void>,
-  /** Runs first in the close's transaction, before the turn is locked. */
-  before?: (tx: Tx) => Promise<unknown>,
-): Promise<{ status: TurnStatus }> {
-  return inWorkspace(sql, turnTokenWorkspace(token), async (tx) => {
-    await before?.(tx);
-    const verified = await verifyTurnToken(tx, token, sessionId, { lock: true });
-    const { turn } = verified;
-    if (turn.status === 'running' && !verified.current)
-      throw new AppError(409, 'stale', 'a newer turn replaced this one');
-    if (turn.status === 'running') {
-      await tx`update agent_turns set status = ${input.status}, error_code = ${input.errorCode},
+export async function closeTurn(tx: Tx, token: string, sessionId: string, input: CloseInput) {
+  const verified = await verifyTurnToken(tx, token, sessionId, { lock: true });
+  const { turn } = verified;
+  if (turn.status === 'running' && !verified.current)
+    throw new AppError(409, 'stale', 'a newer turn replaced this one');
+  if (turn.status === 'running') {
+    await tx`update agent_turns set status = ${input.status}, error_code = ${input.errorCode},
         duration_ms = ${input.durationMs}, finished_at = clock_timestamp(), stopped_at = clock_timestamp()
         where id = ${turn.id}`;
-    } else if (!turn.stopped_at) {
-      await tx`update agent_turns set stopped_at = clock_timestamp(),
+  } else if (!turn.stopped_at) {
+    await tx`update agent_turns set stopped_at = clock_timestamp(),
         duration_ms = coalesce(duration_ms, ${input.durationMs}) where id = ${turn.id}`;
-    }
-    await releaseLease(tx, turn);
-    const status = turn.status === 'running' ? input.status : turn.status;
-    await after?.(tx, turn.status === 'running', verified);
-    return { status };
-  });
+  }
+  await releaseLease(tx, turn);
+  const closed = turn.status === 'running';
+  return { status: closed ? input.status : turn.status, closed, verified };
 }
 
 /** The turn's state, for the runtime's poll (§6.5). */

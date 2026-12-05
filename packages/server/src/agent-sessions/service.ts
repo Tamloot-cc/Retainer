@@ -26,7 +26,7 @@ import { eraseAgentContent } from '../agent-runtime/erasure.js';
 import {
   completeTask,
   leaseTask,
-  lockTaskCaller,
+  lockTaskForEnding,
   type TaskRow,
   taskDeadline,
   taskFirstMessage,
@@ -718,9 +718,7 @@ export class AgentSessions {
     // and the claim is refused after it: throwing inside would roll the
     // ending back, and every redelivery would try again.
     const claimed = await inWorkspace(this.sql, workspaceId, async (tx) => {
-      // It may end the task: the caller's locks come before the session's.
-      await lockTaskCaller(tx, sessionId);
-      const session = await lockSession<SessionRow>(tx, sessionId);
+      const session = await lockTaskForEnding<SessionRow>(tx, sessionId);
       const [task] = await tx<TaskRow[]>`
         select * from agent_tasks where session_id = ${sessionId} for update`;
       if (
@@ -1151,7 +1149,7 @@ export class AgentSessions {
    * job out again.
    */
   close(token: string, sessionId: string, body: unknown) {
-    turnTokenWorkspace(token);
+    const workspace = turnTokenWorkspace(token);
     const input = parse(closeBody, body);
     if (input.answer !== undefined && input.status !== 'completed')
       throw new AppError(400, 'invalid_request', 'only a completed turn carries an answer');
@@ -1160,46 +1158,41 @@ export class AgentSessions {
       Buffer.byteLength(JSON.stringify(input.answer)) > AGENT_TASK_LIMITS.answerBytes
     )
       throw new AppError(413, 'quota_exceeded', "a task's answer exceeds 64 KiB");
-    return closeTurn(
-      this.sql,
-      token,
-      sessionId,
-      {
+    return inWorkspace(this.sql, workspace, async (tx) => {
+      await lockTaskForEnding(tx, sessionId);
+      const { status, closed, verified } = await closeTurn(tx, token, sessionId, {
         status: input.status as (typeof CLOSE_STATUSES)[number],
         errorCode: input.errorCode ?? null,
         durationMs: input.durationMs,
-      },
-      async (tx, closed, verified) => {
-        if (!closed) return;
+      });
+      if (closed) {
         if (verified.access.kind === 'whatsapp') {
           await tx`update agent_whatsapp_inbox set body = null, provider_message_id = null
             where turn_id = ${verified.turn.id}`;
-          return;
+        } else if (verified.access.kind === 'task') {
+          if (input.repaired)
+            await tx`update agent_tasks set repaired = true where session_id = ${sessionId}`;
+          await completeTask(
+            tx,
+            sessionId,
+            input.status === 'completed' && input.answer !== undefined
+              ? { status: 'completed', answer: input.answer }
+              : {
+                  status: 'failed',
+                  code:
+                    input.status === 'completed'
+                      ? 'invalid_output'
+                      : input.errorCode && TASK_CODES.has(input.errorCode)
+                        ? input.errorCode
+                        : TASK_CODES.has(input.status)
+                          ? input.status
+                          : 'failed',
+                },
+          );
         }
-        if (verified.access.kind !== 'task') return;
-        if (input.repaired)
-          await tx`update agent_tasks set repaired = true where session_id = ${sessionId}`;
-        await completeTask(
-          tx,
-          sessionId,
-          input.status === 'completed' && input.answer !== undefined
-            ? { status: 'completed', answer: input.answer }
-            : {
-                status: 'failed',
-                code:
-                  input.status === 'completed'
-                    ? 'invalid_output'
-                    : input.errorCode && TASK_CODES.has(input.errorCode)
-                      ? input.errorCode
-                      : TASK_CODES.has(input.status)
-                        ? input.status
-                        : 'failed',
-              },
-        );
-      },
-      // A task's close ends the task: its caller's locks come before the turn's.
-      (tx) => lockTaskCaller(tx, sessionId),
-    );
+      }
+      return { status };
+    });
   }
 }
 
