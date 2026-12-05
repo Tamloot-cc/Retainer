@@ -4,8 +4,8 @@ const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" fill=
   <title>Retainer logo</title>
   <desc>A pink circular ring with an opening at the upper right and a detached green square.</desc>
   <rect width="800" height="800" rx="160" fill="#000000"/>
-  <path fill="#FF35BB" d="M 528 128.67731389 A 300 300 0 1 0 665.32998323 260 L 549.74979132 260 A 205 205 0 1 1 528 239.87192626 Z"/>
-  <rect x="565" y="129" width="96" height="96" fill="#5CFF39"/>
+  <path fill="#ff35bb" d="M 528 128.67731389 A 300 300 0 1 0 665.32998323 260 L 549.74979132 260 A 205 205 0 1 1 528 239.87192626 Z"/>
+  <rect x="565" y="129" width="96" height="96" fill="#5cff39"/>
 </svg>`;
 
 export const SERVER_ICON = {

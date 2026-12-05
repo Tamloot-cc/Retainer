@@ -23,8 +23,10 @@ function color(tokens, name) {
 const black = color(darkColors, 'background');
 const pink = color(darkColors, 'brand-pink');
 const green = color(darkColors, 'logo-square');
-const ring =
-  'M 528 128.67731389 A 300 300 0 1 0 665.32998323 260 L 549.74979132 260 A 205 205 0 1 1 528 239.87192626 Z';
+const ring = readFileSync(new URL('packages/web/src/ui/brand.tsx', root), 'utf8').match(
+  /RING_PATH =\s*'([^']+)'/,
+)?.[1];
+if (!ring) throw new Error('Missing RING_PATH in packages/web/src/ui/brand.tsx');
 function svg(tile) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" fill="none">
   <title>Retainer logo</title>
