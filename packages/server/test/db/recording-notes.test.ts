@@ -103,7 +103,11 @@ describe('recording notes', () => {
     const { id, event, job } = await h.log();
     expect(job).toBeDefined();
     const before = await app.request(`/v1/events/${event}`, { key: h.keys.viewer });
-    expect(before.body.event.recording.notesStatus).toBe('pending');
+    expect(before.body.event.recording).toMatchObject({
+      notesStatus: 'pending',
+      calendarEntry: null,
+      durationMs: null,
+    });
     const { tokens } = await testRunTokens();
     const model = vi.fn(async () => {
       const events = [
@@ -666,5 +670,11 @@ describe('recording notes', () => {
     expect(
       (await app.request(`/v1/recordings/${logged.id}`, { key: h.keys.editor })).body.aiNotes,
     ).toEqual({ status: 'off' });
+    const loggedEvent = await app.request(`/v1/events/${logged.event}`, { key: h.keys.viewer });
+    expect(loggedEvent.body.event.recording).toMatchObject({
+      calendarEntry: null,
+      durationMs: null,
+    });
+    expect(loggedEvent.body.event.recording).not.toHaveProperty('notesStatus');
   });
 });

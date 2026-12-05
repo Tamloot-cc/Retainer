@@ -379,8 +379,9 @@ export async function eventDetails(
     tx<EventColumnsRow[]>`
       select e.record_id,${eventActivityTime(tx)} as occurred_at,e.channel,e.external_id,
         exists(select 1 from event_bodies b where b.workspace_id=e.workspace_id and b.event_id=e.record_id) as content,
-        (select json_strip_nulls(json_build_object('notesStatus',nullif(rec.notes_status,'off'),'id',rec.id,'durationMs',rec.duration_ms,'transcript',rec.transcript,
-          'partial',rec.partial,'calendarEntry',rec.calendar_entry,'audio',rec.audio_key is not null))
+        (select jsonb_build_object('id',rec.id,'durationMs',rec.duration_ms,'transcript',rec.transcript,
+          'partial',rec.partial,'calendarEntry',rec.calendar_entry,'audio',rec.audio_key is not null)
+          || case when rec.notes_status <> 'off' then jsonb_build_object('notesStatus',rec.notes_status) else '{}'::jsonb end
           from recordings rec where rec.workspace_id=e.workspace_id and rec.event_id=e.record_id limit 1) as recording,
         (select json_build_object('id',c.id,'agent',c.agent_id,'version',c.version_id,
           'line',c.line_id,'channel',c.channel,'direction',c.direction,'durationMs',
