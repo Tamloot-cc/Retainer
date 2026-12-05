@@ -366,8 +366,15 @@ The proxy holds it to `/v1/messages`, to that model and to that
 `ai_usage` with kind `notes`.
 
 **Time.** These limits are about how long the model takes to answer,
-not about how long the recording is. A typical transcript should be
-answered in about a minute.
+not about how long the recording is.
+
+What to expect, from Tamloot's production data of the last 30 days: its
+notes step takes 1.6 minutes at the median and 2.4 minutes for nine in
+ten, from the transcript being saved to the notes being stored.
+Transcription before it takes 2.7 minutes at the median. That is another
+model and another context, so it is a guide and not a measurement of
+this run. It says two things: a person waits a minute or two for notes
+after the event appears, and the limits below leave a wide margin.
 
 They start loose and are tightened once real use shows how long calls
 take:
