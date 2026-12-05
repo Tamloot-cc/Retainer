@@ -5,13 +5,18 @@ Agents use Retainer through MCP. The server hosts the MCP endpoint itself at
 `@retainer/mcp` bridge. Either way the tools are the same, because they are
 defined once, on the server.
 
-Create one API key per agent (see [Self-hosting](self-hosting.md#workspaces-and-api-keys)),
-with an `agent` actor. `read,write` is enough for most agents; add
-`schema:write` if the agent may add fields or apply a template. In
-[accounts mode](self-hosting.md#accounts-mode), workspace admins create keys
-in the web app under Settings, Agents, and apps that support OAuth, such as
-Claude's web app, can connect without a key
-([below](#connecting-claudes-web-app-over-oauth)).
+The examples use hosted Retainer at `https://retainer.tamloot.cc`. For your
+own server, use its origin instead.
+
+Apps that support OAuth, such as Claude's web app, Claude Code and Codex,
+connect with the person's own sign-in and need no key
+([below](#connecting-claudes-web-app-over-oauth)). For other agents, create
+one API key per agent with an `agent` actor. `read,write` is enough for most
+agents; add `schema:write` if the agent may add fields or apply a template.
+On hosted Retainer, and in [accounts mode](self-hosting.md#accounts-mode),
+workspace admins create keys in the web app under Settings, Agents. On a
+self-hosted server in key mode, create them with `retainer-ops` (see
+[Self-hosting](self-hosting.md#workspaces-and-api-keys)):
 
 ```sh
 retainer-ops key create --workspace acme --name "Inbox agent" \
@@ -20,11 +25,11 @@ retainer-ops key create --workspace acme --name "Inbox agent" \
 
 ## Over HTTP
 
-Point the client at `https://<your-host>/mcp` and send the key as a bearer
-token. In Claude Code:
+Point the client at `https://retainer.tamloot.cc/mcp` and send the key as a
+bearer token. In Claude Code:
 
 ```sh
-claude mcp add --transport http retainer https://retainer.example/mcp \
+claude mcp add --transport http retainer https://retainer.tamloot.cc/mcp \
   --header "Authorization: Bearer rtn_…"
 ```
 
@@ -33,9 +38,10 @@ way. The endpoint is stateless: each request is authenticated on its own.
 
 ## Connecting Claude's web app over OAuth
 
-In accounts mode, an app that speaks MCP OAuth connects with the person's own
-sign-in instead of a key. In Claude's web app, add a custom connector with the
-URL `https://<your-host>/mcp` and connect it. Claude opens Retainer in the
+On hosted Retainer, and on a self-hosted server in accounts mode, an app that
+speaks MCP OAuth connects with the person's own sign-in instead of a key. In
+Claude's web app, add a custom connector with the URL
+`https://retainer.tamloot.cc/mcp` and connect it. Claude opens Retainer in the
 browser, where the person:
 
 1. Signs in, if they are not already.
@@ -51,7 +57,7 @@ people or keys.
 
 A connection works in one workspace. To keep one for each workspace, add a
 connector per workspace with its pinned address,
-`https://<your-host>/mcp/w/<workspace ID>`. Signing in through a pinned
+`https://retainer.tamloot.cc/mcp/w/<workspace ID>`. Signing in through a pinned
 address offers only that workspace, and its connection works only there, so
 the agent can use both without either one switching. The `list_workspaces`
 tool lists the workspaces the person can reach, with each one's address, so
@@ -99,7 +105,7 @@ and the server's `/mcp` endpoint:
 
 | Variable           | Value                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------- |
-| `RETAINER_URL`     | The server's base URL, e.g. `https://retainer.example`. `/mcp` is added if missing. |
+| `RETAINER_URL`     | The server's base URL, e.g. `https://retainer.tamloot.cc`. `/mcp` is added if missing. |
 | `RETAINER_API_KEY` | The agent's API key.                                                                |
 
 A client configuration in the common `mcpServers` format (Claude Desktop and
@@ -112,7 +118,7 @@ others):
       "command": "npx",
       "args": ["-y", "@retainer/mcp"],
       "env": {
-        "RETAINER_URL": "https://retainer.example",
+        "RETAINER_URL": "https://retainer.tamloot.cc",
         "RETAINER_API_KEY": "rtn_…"
       }
     }
@@ -124,7 +130,7 @@ Or with Claude Code:
 
 ```sh
 claude mcp add retainer \
-  --env RETAINER_URL=https://retainer.example --env RETAINER_API_KEY=rtn_… \
+  --env RETAINER_URL=https://retainer.tamloot.cc --env RETAINER_API_KEY=rtn_… \
   -- npx -y @retainer/mcp
 ```
 
@@ -134,7 +140,7 @@ published), build it (`pnpm build`) and use
 
 The bridge writes diagnostics to stderr only. If the server rejects the key or
 cannot be reached, the client's request fails with a message saying which, for
-example `Retainer at https://retainer.example rejected the API key (401).
+example `Retainer at https://retainer.tamloot.cc rejected the API key (401).
 Check RETAINER_API_KEY.` `retainer-mcp --help` prints its usage and
 `--version` its version.
 

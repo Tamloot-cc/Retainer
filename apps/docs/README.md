@@ -38,15 +38,14 @@ pnpm exec biome format --write apps/docs/lib/api-schemas.json
 
 ## Publishing
 
-Set the GitHub Actions repository variable `RETAINER_DOCS_ORIGIN` to the
-public docs origin (for example, `https://docs.example.com`). The **Docs site**
-workflow uses it for absolute link preview and Markdown URLs in the
-`retainer-docs` artifact. Builds without the variable publish
-`retainer-docs-preview` with localhost URLs for local use.
+The docs are published at `https://docs.retainer.tamloot.cc`, which is also
+the default origin for absolute link preview and Markdown URLs. The GitHub
+Actions repository variable `RETAINER_DOCS_ORIGIN` holds it; the **Docs site**
+workflow then publishes the `retainer-docs` artifact. Without the variable it
+publishes `retainer-docs-preview`, still with the hosted origin.
 
-Serve the production artifact at the root of the configured origin with
-directory indexes enabled. For builds outside CI, supply
-`RETAINER_DOCS_ORIGIN` as an environment variable at build time.
+To publish a copy elsewhere, set `RETAINER_DOCS_ORIGIN` to that origin at
+build time and serve the output at its root with directory indexes enabled.
 
 ## Docs MCP
 

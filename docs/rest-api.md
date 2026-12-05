@@ -9,7 +9,7 @@ route.
 Send an API key as a bearer token:
 
 ```sh
-curl https://retainer.example/v1/me -H "Authorization: Bearer rtn_…"
+curl https://retainer.tamloot.cc/v1/me -H "Authorization: Bearer rtn_…"
 ```
 
 The key decides the workspace and the actor every write is attributed to.

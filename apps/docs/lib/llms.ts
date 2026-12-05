@@ -1,5 +1,6 @@
 import { renderPlaceholder } from 'fumadocs-core/mdx-plugins/remark-llms.runtime';
 import { llms } from 'fumadocs-core/source';
+import { docsOrigin } from './origin';
 import { source } from './source';
 
 /** Markdown exports are served under this prefix, e.g. /llms.mdx/docs/mcp.md. */
@@ -46,9 +47,14 @@ export const docsLlms = llms(source, {
   renderUrl: ({ url }) => (/^\/.*\.(md|txt)$/.test(url) ? `${markdownPrefix}${url}` : url),
 });
 
-/** Serve a file that the static export always generates. */
+/**
+ * Serve a file that the static export always generates. The index files are
+ * read outside the site, so their site links are made absolute.
+ */
 export async function serveLlms(path: string) {
   const response = await docsLlms.serve(path);
   if (!response) throw new Error(`Missing ${path} export`);
-  return response;
+  if (path !== '/llms.txt' && path !== '/llms-full.txt') return response;
+  const text = (await response.text()).replace(/\]\((\/[^)\s]*)\)/g, `](${docsOrigin}$1)`);
+  return new Response(text, { status: response.status, headers: response.headers });
 }

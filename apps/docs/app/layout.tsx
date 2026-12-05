@@ -2,10 +2,11 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { Provider } from '@/components/provider';
 import { siteName } from '@/lib/doc-page';
+import { docsOrigin } from '@/lib/origin';
 import './global.css';
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.RETAINER_DOCS_ORIGIN ?? 'http://localhost:3000'),
+  metadataBase: new URL(docsOrigin),
   title: {
     default: siteName,
     template: `%s | ${siteName}`,

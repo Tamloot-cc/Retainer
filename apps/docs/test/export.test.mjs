@@ -27,7 +27,7 @@ test('the docs link to the changelog and entries render newest first', async () 
 });
 
 test('the static export uses the docs origin for social images and Markdown', async () => {
-  const origin = process.env.RETAINER_DOCS_ORIGIN ?? 'http://localhost:3000';
+  const origin = process.env.RETAINER_DOCS_ORIGIN ?? 'https://docs.retainer.tamloot.cc';
   for (const slug of ['hosted', 'api/workspace/get-caller']) {
     const html = await readFile(`out/docs/${slug}/index.html`, 'utf8');
     const image = `/og/docs/${slug}/image.png`;

@@ -45,7 +45,7 @@ jobs:
       - run: pnpm test
       - name: Build and verify the static site
         env:
-          RETAINER_DOCS_ORIGIN: ${{ vars.RETAINER_DOCS_ORIGIN || 'http://localhost:3000' }}
+          RETAINER_DOCS_ORIGIN: ${{ vars.RETAINER_DOCS_ORIGIN || 'https://docs.retainer.tamloot.cc' }}
         run: |
           pnpm build
           pnpm test:export

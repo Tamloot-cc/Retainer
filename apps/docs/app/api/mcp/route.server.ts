@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 
 const handler = createMcpHandler(({ requestInfo }) => {
   const origin = new URL(
-    process.env.RETAINER_DOCS_ORIGIN ?? requestInfo?.url ?? 'http://localhost:3000',
+    process.env.RETAINER_DOCS_ORIGIN ?? requestInfo?.url ?? 'https://docs.retainer.tamloot.cc',
   ).origin;
   // Accept site links as clients see them: absolute, with a trailing slash, or as Markdown.
   const docsPath = (url: string) => {

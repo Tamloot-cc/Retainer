@@ -13,11 +13,11 @@ The client must be able to reach the server URL. Use HTTPS for connections beyon
 
 ## Claude on the web
 
-In accounts mode, add your server's `/mcp` URL as a custom connector. Sign in, select the workspace, and review what the connector can do. The connection only gets scopes the person granting it is allowed to use.
+Add `https://retainer.tamloot.cc/mcp` as a custom connector, or your own server's `/mcp` URL in accounts mode. Sign in, select the workspace, and review what the connector can do. The connection only gets scopes the person granting it is allowed to use.
 
 ## One connection per workspace
 
-Register `https://<your-host>/mcp/w/<workspace-id>` as a separate server for each workspace. This address pins consent and subsequent tool calls to that workspace. The `list_workspaces` tool returns the addresses available to the signed-in person.
+Register `https://retainer.tamloot.cc/mcp/w/<workspace-id>` (or your own server's origin) as a separate server for each workspace. This address pins consent and subsequent tool calls to that workspace. The `list_workspaces` tool returns the addresses available to the signed-in person.
 
 ## Clients that require stdio
 
