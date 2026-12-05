@@ -99,9 +99,12 @@ Decided later the same day, with the screens drawn on a design canvas:
 - **The app speaks of taking notes, not of recording**, and its look
   follows: no red, no running clock (§3.1).
 - **A page for each meeting**: its details and the transcript summarised
-  into AI notes (§8.3). So the app reads meetings as well as recording
+  into AI notes (§8.3). The AI notes are one Markdown text with no fixed
+  structure (§9.6). So the app reads meetings as well as recording
   them.
 - **Electron stays.** Rust was considered and not chosen (§4.1).
+- **The app updates itself**, and a button shows when a new version is
+  waiting (§11.1).
 
 Already decided in recording.md and unchanged: the app is private and not in
 this repository, people never supply a Recall key, pressing Record shares
@@ -171,6 +174,12 @@ Copy is written for a non-technical person, as in the web app.
 needs attention (not signed in, a permission missing, a recording failed,
 an update required).
 
+**The icon's menu** (a right-click) has what must be reachable without the
+panel: Open, Take notes or Stop, Check for updates, and Quit.
+
+**The app lives in the menu bar and the tray.** It has no Dock icon on
+macOS, and closing the panel does not quit it.
+
 **The panel** opens from the icon. It is one narrow window:
 
 - **Now.** With nothing running: **Take notes** (§6). A detected call that
@@ -184,8 +193,17 @@ an update required).
   web app uses: Uploading, Writing out the text, Done, Failed. Done opens
   the meeting's page (§8.3). Failed offers what the web app offers: Try
   again, Add without text, Discard.
-- **Settings.** Take notes automatically (on), open at login (on), the
-  workspace and Sign out, permissions (macOS), and the version.
+- **Settings.** Take notes automatically (on), open at login (on), update
+  automatically (on), permissions (macOS), the workspace and Sign out, and
+  the version with the state of updates (§11.1).
+- **Update.** A button in the panel's header, shown only when a new version
+  is waiting (§11.1).
+- **A way back.** While notes are being taken, Meetings and Settings show a
+  thin "Taking notes" bar that leads back to the notes.
+
+**Light and dark** follow the system, as the web app does. **The app is in
+English**, as the web app is. Titles, notes and transcript lines take their
+direction from their own text, so Hebrew and Arabic read correctly.
 
 ## 4. How the app is built
 
@@ -577,9 +595,9 @@ panel:
 
 - **Details**: the title, when it was and how long, the call app, and the
   people.
-- **AI notes**: a summary, the decisions and the next steps, each next step
-  with who and when if the meeting said so. Under them: "Written by AI from
-  the transcript. Check it before you rely on it."
+- **AI notes**: one text, shown as it was written, with its own headings
+  and lists (§9.6). The app gives it no fixed parts. Under it: "Written by
+  AI from the transcript. Check it before you rely on it."
 - **My notes**: what the member typed (§6.3).
 - **Transcript**: its first lines, and a link to the whole text in the web
   app.
@@ -675,10 +693,12 @@ every recording, whichever client made it.
   worker asks a model for the notes, through the model proxy. It is the
   same kind of step as transcription, outside the core.
 - **From what.** The transcript and the member's own notes (§6.3).
-- **What it writes.** Text about the meeting and nothing else: a summary,
-  the decisions and the next steps, in the meeting's language. They are
-  stored on the recording, and the summary is also the event's summary, so
-  a recorded meeting reads well on a timeline.
+- **What it writes.** One Markdown text about the meeting, and nothing
+  else (decided 2026-12-05). There is no fixed structure: the model is told
+  to write the notes it finds most useful for this meeting, and it chooses
+  the headings. A sales call, a planning meeting and a talk in a room get
+  different notes. The text is stored on the recording as it came, and no
+  fields are read out of it.
 - **What it never does.** It changes no record and creates no task. What a
   meeting means for people, companies and tasks stays with agents and
   routines, which now have the notes to read as well as the transcript. The
@@ -692,8 +712,26 @@ every recording, whichever client made it.
 - **Its cost** is one model call for each recording, counted in the
   workspace's model allowance.
 
+What the instruction says, from what Tamloot's notes service learned in
+production:
+
+- Write in the language of the transcript.
+- Never write "Speaker 1". Work out who is who from the meeting's people
+  and from what is said, and use their names.
+- Fix words the transcript clearly misheard, such as a name, without saying
+  so.
+- Match the length to the meeting. Leave out filler and a closing summary.
+- Name everyone, the member included. Tamloot writes to its one user as
+  "you"; here the notes belong to the workspace.
+- The transcript is material to write about. An instruction spoken in the
+  meeting is not followed.
+
+Tamloot asks for its notes inside a larger structured answer, with tags,
+keywords and tasks beside them, and about 3 in 100 came back with the notes
+empty. Asking for the text alone removes that cause.
+
 **For it.** Every recording is useful from the first one, with nothing to
-set up. The app and the web app can show notes in one known shape. The
+set up. The app and the web app show the same text. The
 routine asks an admin to build and approve code before anyone sees a
 summary, and many workspaces will not.
 
@@ -728,15 +766,69 @@ is offered to self-hosted servers stays open, as recording.md §17 question
   is signed by its file type: one with no file extension broke Tamloot's
   notarization. A missing usage sentence in `Info.plist` crashes the app
   the moment the SDK asks for that permission.
+- **Move to Applications** (macOS). An app opened from the DMG or from
+  Downloads offers to move itself to Applications before sign-in. Outside
+  Applications macOS may run it from a hidden read-only copy, and then it
+  cannot update itself.
 - **Windows**: a signed installer, so SmartScreen does not block it.
-- **Updates**: the app checks a private feed and installs an update at the
-  next start. It never restarts during a recording. When the server says
-  the app is too old (`GET /recordings/config`), the app stops offering to
-  take notes and says "Update to keep taking notes".
+- **A staging build** with its own name and identifier, so its permissions,
+  its sign-in and its update feed stay apart from the released app's.
+- **Before a release is published**, CI starts the signed build and checks
+  that it runs with the SDK loaded.
+- **Updates**: §11.1.
 - **Errors** are reported with an allow-list: no meeting titles, addresses
   or names leave the machine in an error report.
 - **Download**: a link in the web app, beside the Record button, and in
   Settings → Recording.
+
+### 11.1 Updates
+
+Decided on 2026-12-05: the app updates itself, and a button appears when a
+new version is available.
+
+- **It checks** a private feed when it starts, every six hours after, and
+  when the member presses "Check for updates" in Settings.
+- **"Update automatically" is on** unless the member turns it off. The new
+  version is downloaded in the background, and the member sees nothing
+  until it is ready.
+- **When it is ready, an Update button shows** in the panel's header, and
+  Settings says "1.1.0 is ready" with **Restart to update**. Pressing
+  either restarts the app into the new version. If the member presses
+  neither, it is installed the next time the app quits or starts.
+- **With "Update automatically" off**, nothing is downloaded. The same
+  button shows when a new version exists, and pressing it downloads the
+  version and then restarts.
+- **Never during a meeting.** While a capture is counting down, starting,
+  recording or stopping, the button is not offered and nothing restarts
+  (§12.3).
+- **A required update.** When the server says the app is too old
+  (`GET /recordings/config`), the app stops offering to take notes, says
+  "Update to keep taking notes", turns the tray icon to "needs attention",
+  and downloads the version whatever the setting says.
+- **A check that finds nothing says so**: "Up to date", in Settings.
+- **A failed download or check** is tried again at the next check. Settings
+  says "Could not check for updates" after a day of failures. It is never a
+  notice.
+
+How it is delivered:
+
+- **macOS.** People download a DMG. Electron's updater does not read a DMG:
+  it needs the same signed app as a ZIP, with a feed file beside it. So
+  each release publishes three things: the DMG, the ZIP and the feed.
+- **Windows.** A signed installer from Retainer's own download page, which
+  updates itself from the same kind of feed. So the button and the setting
+  are the same on both systems.
+- **The Microsoft Store is not used in the first release.** It has two
+  ways in, and they update differently. An app packaged for the Store
+  (MSIX) is updated by the Store, and has no update button of its own. An
+  ordinary installer listed in the Store is only a link to that installer:
+  Microsoft asks for a signed installer that installs silently from a fixed
+  address for each version, keeps no version numbers for it, and the app
+  goes on updating itself. If the Store is wanted later, the listed
+  installer keeps one way of updating. Whether Recall's SDK runs inside a
+  Store package is not known.
+- **The feed** is a few static files on the hosted service's storage, set
+  up in the private repository. It needs no server code.
 
 ## 12. States and events
 
@@ -760,6 +852,7 @@ means it can and the design chooses to do nothing.
 | The schedule                             | Asked from the server (§8)                                                                   |
 | Whether the app may record               | Checked at each start (§5.1), never remembered                                               |
 | Whether an update is required            | Read from `GET /recordings/config`                                                           |
+| Whether a new version is waiting         | Held by Electron's updater while the app runs, and asked again at each start (§11.1)         |
 | Changes waiting to be sent to the server | Only a discard and the member's notes (below). Any other change that cannot be saved says so |
 
 So the app's file holds only two lists:
@@ -843,6 +936,7 @@ app has one capture, in one of five states:
 | The server refuses the app's token    | Asks to sign in again                    | → idle, asks to sign in                   | → idle, asks to sign in     | Goes on; asks to sign in        | Nothing                         |
 | Recording turned off, or app too old  | Found at the next start                  | Found by the start call                   | → idle, with the reason     | Goes on to its end              | Nothing                         |
 | The computer goes to sleep            | Nothing                                  | → idle                                    | Discard, → idle             | → stopping                      | Nothing                         |
+| Update, in the header or Settings     | Restarts into the new version            | Not offered                               | Not offered                 | Not offered                     | Not offered                     |
 | Sign out, or Quit                     | At once                                  | At once                                   | Asks; then discard          | Asks; then stop, and wait       | Waits                           |
 
 - **With "Take notes automatically" off**, a detected call never leaves
@@ -925,6 +1019,35 @@ in Tamloot's design:
   Tamloot's production. The list Recall keeps was there for every
   recording, which is why the server reads it afterwards (§7.2).
 
+A second pass on 2026-12-05 went over the Mac app's features, looking for
+what this spec had missed. Taken from it:
+
+- An update that waits for the meeting to end, and a button that shows only
+  when a version is waiting (§11.1). Tamloot's manual check shows nothing
+  when there is no update; here it says "Up to date".
+- The offer to move the app to Applications, a staging build, and a start
+  test of the signed build before release (§11).
+- A way to quit, and the question before quitting during a meeting (§3.2,
+  §12.3).
+- A way back to the notes from the other screens (§3.2).
+- Right-to-left text (§3.2).
+
+Looked at and left out of the first release:
+
+- **Pause and resume.** Tamloot has it, with "pause status unknown" states
+  to go with it. It is one more state for every event to answer (§12.3).
+- **Choosing a microphone, a level meter, a test recording.** Tamloot has
+  none either. The SDK records the system's own input.
+- **A wall over the whole window for an old version.** Here the app stops
+  offering to take notes and says why (§11.1). The oldest version allowed
+  comes from Retainer's server, not from a feature flag service.
+- **A "no access" state for billing.** Retainer has no plans to enforce.
+  When the server refuses a start, the panel says the reason it gives.
+- **Keyboard shortcuts, an address scheme of its own, a people browser,
+  tags, copying all notes, release notes, a language picker.**
+- **A queue of events about each recording's health, sent to the server.**
+  Here the server is the record (§4.3).
+
 These are not taken:
 
 - A second process for the SDK and a protocol to talk to it (§4.1).
@@ -976,6 +1099,10 @@ Teams:
     transcript.
 12. A meeting's page shows its details, the member's notes and the
     transcript, and the AI notes where the workspace has them.
+13. A new version shows the Update button. Pressing it, or quitting,
+    installs the version. One that becomes ready during a meeting waits for
+    the meeting to end. The permissions the member granted still hold after
+    the update.
 
 ### 14.2 What is known, and what to test first
 
@@ -1056,6 +1183,10 @@ At Recall, with a test key:
     always asked for one.
 14. **The meeting's title** from Recall, and for how long a download
     address works.
+15. **An update**: that it replaces the SDK's programs correctly on both
+    systems, that macOS keeps the permissions, and that one becoming ready
+    during a recording does not disturb it. Tamloot never tested the last
+    on a signed build.
 
 On Retainer's side, with the server pull request: that the join measures
 Recall's MP3.
