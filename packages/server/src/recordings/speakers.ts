@@ -1,5 +1,5 @@
 import type { RecordingSpeaker } from '@retainer/shared';
-import { RECORDER_ACTOR_PREFIX } from '../db/recorder.js';
+import { recorderPersonName } from '../db/recorder.js';
 import type { Tx } from '../db/tx.js';
 import type { RecordingRow } from './types.js';
 
@@ -99,10 +99,6 @@ export function recallHostSpeaker(row: RecordingRow, turns: NonNullable<Recordin
   const speaker = speakerWithMostOverlap(turns, slices, row.duration_ms);
   if (!speaker || row.speakers[speaker]) return row.speakers;
   const actor = row.actor.name;
-  const name = (
-    actor.startsWith(RECORDER_ACTOR_PREFIX) ? actor.slice(RECORDER_ACTOR_PREFIX.length) : actor
-  )
-    .trim()
-    .slice(0, 200);
+  const name = recorderPersonName(actor).trim().slice(0, 200);
   return name ? { ...row.speakers, [speaker]: { name } } : row.speakers;
 }

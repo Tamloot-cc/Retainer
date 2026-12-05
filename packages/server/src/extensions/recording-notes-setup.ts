@@ -18,6 +18,14 @@ const NOTES_ID = 'fd503ffc-d58e-43ed-898f-775dba099ca1';
 const PERSON_ID = 'f6aa9b76-67c0-4289-8804-e670dfe8703b';
 const EMAIL_ID = '7d2ac5ba-8940-41a6-9ea2-e15a8b917c6a';
 const NAME_ID = '24729df0-9fe9-4772-86ca-7d10b8bf77b1';
+const EMAIL_FIELD = {
+  universalId: EMAIL_ID,
+  name: 'emails',
+  label: 'Emails',
+  type: 'emails',
+  isUnique: true,
+} as const;
+const NAME_FIELD = { universalId: NAME_ID, name: 'name', label: 'Name', type: 'text' } as const;
 
 const person: ExtensionBinding = {
   key: 'person',
@@ -35,10 +43,7 @@ const person: ExtensionBinding = {
     labelSingular: 'Person',
     labelPlural: 'People',
     labelField: 'name',
-    fields: [
-      { universalId: EMAIL_ID, name: 'emails', label: 'Emails', type: 'emails', isUnique: true },
-      { universalId: NAME_ID, name: 'name', label: 'Name', type: 'text' },
-    ],
+    fields: [EMAIL_FIELD, NAME_FIELD],
   },
   fields: [
     {
@@ -46,23 +51,20 @@ const person: ExtensionBinding = {
       label: 'Emails',
       types: ['emails'],
       required: true,
-      create: {
-        universalId: EMAIL_ID,
-        name: 'emails',
-        label: 'Emails',
-        type: 'emails',
-        isUnique: true,
-      },
+      create: EMAIL_FIELD,
     },
     {
       key: 'name',
       label: 'Name',
       types: ['text', 'full_name'],
       required: true,
-      create: { universalId: NAME_ID, name: 'name', label: 'Name', type: 'text' },
+      create: NAME_FIELD,
     },
   ],
 };
+
+// The reason on a saved choice; fitNotesPlan keeps those choices from the model.
+const SAVED_MAPPING = 'Uses the saved mapping.';
 
 export async function recordingNotesPlan(
   tx: Tx,
@@ -89,7 +91,7 @@ export async function recordingNotesPlan(
         field: match?.id ?? 'create',
         options: options.flatMap((f) => (f.id ? [{ id: f.id, label: f.label }] : [])),
         reason: saved
-          ? 'Uses the saved mapping.'
+          ? SAVED_MAPPING
           : matching
             ? 'Found a notes field on this event type.'
             : 'Adds an AI notes field to this event type.',
@@ -132,7 +134,7 @@ export async function recordingNotesPlan(
           ? { typeId: match.typeId, email, name, ...(company ? { company } : {}) }
           : 'create'),
     personReason: saved
-      ? 'Uses the saved mapping.'
+      ? SAVED_MAPPING
       : match
         ? 'Found a person type with a unique email.'
         : 'A Person type can store guests with a new email address.',
@@ -291,15 +293,14 @@ export function fitNotesPlan(plan: RecordingNotesPlan, answer: unknown): Recordi
     const choice = parsed.data.notes.find((item) => item.typeId === entry.typeId);
     if (
       !choice ||
-      entry.reason === 'Uses the saved mapping.' ||
+      entry.reason === SAVED_MAPPING ||
       (choice.field !== 'create' && !entry.options.some((field) => field.id === choice.field))
     )
       return entry;
     return { ...entry, field: choice.field, reason: choice.reason };
   });
   const choice = parsed.data.person;
-  if (plan.personReason === 'Uses the saved mapping.' || plan.person === null)
-    return { ...plan, fields };
+  if (plan.personReason === SAVED_MAPPING || plan.person === null) return { ...plan, fields };
   const candidate = plan.people.find((entry) => entry.typeId === choice.typeId);
   if (choice.typeId === 'create')
     return { ...plan, fields, person: 'create', personReason: choice.reason };

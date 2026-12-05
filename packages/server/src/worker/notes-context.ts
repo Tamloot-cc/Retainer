@@ -212,20 +212,17 @@ export async function buildNotesContext(sql: Sql, workspaceId: string, row: Reco
             entry.fields[name] = value;
             if (!fits()) delete entry.fields[name];
           }
-          for (const link of pack?.linkedRecords ?? []) {
-            entry.links.push(link);
-            if (!fits()) {
-              entry.links.pop();
-              break;
+          const fill = <T>(list: T[], items: readonly T[]) => {
+            for (const item of items) {
+              list.push(item);
+              if (!fits()) {
+                list.pop();
+                break;
+              }
             }
-          }
-          for (const event of pack?.recentEvents ?? []) {
-            entry.events.push(event);
-            if (!fits()) {
-              entry.events.pop();
-              break;
-            }
-          }
+          };
+          fill(entry.links, pack?.linkedRecords ?? []);
+          fill(entry.events, pack?.recentEvents ?? []);
           records.push(entry);
         } else if (
           link.unmatched_reason === 'no_match' &&

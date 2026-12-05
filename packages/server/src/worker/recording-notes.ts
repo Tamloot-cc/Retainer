@@ -1,7 +1,7 @@
 import type { RecordingNotesError, RecordingSpeaker } from '@retainer/shared';
 import { z } from 'zod';
 import type { Sql } from '../db/client.js';
-import { RECORDER_ACTOR_PREFIX } from '../db/recorder.js';
+import { recorderPersonName } from '../db/recorder.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { matchEmails } from '../memory/event-links.js';
@@ -250,11 +250,7 @@ export class RecordingNotesWorker {
               await tx`select 1 from records where id=${target} and deleted_at is null and private_to_user is null`;
             if (live) speakers[label] = { recordId: target };
           } else if (person === 'recorder' && row.actor.name)
-            speakers[label] = {
-              name: row.actor.name.startsWith(RECORDER_ACTOR_PREFIX)
-                ? row.actor.name.slice(RECORDER_ACTOR_PREFIX.length)
-                : row.actor.name,
-            };
+            speakers[label] = { name: recorderPersonName(row.actor.name) };
         }
         const record = await lockRecord(tx, job.workspaceId, event.id);
         const writes = new Map<FieldState, unknown>([[field, saved.answer.notes]]);
@@ -421,10 +417,15 @@ async function writeGuests(
       links[guest.guest] = result.id;
       if (result.created) created.push(result.id);
     } catch (error) {
-      if (!(error instanceof AppError) || error.status >= 500 || leftWorkspace(error)) throw error;
+      if (!skippable(error)) throw error;
     }
   }
   return { links, created };
+}
+
+/** A refused guest or fact write is skipped; server errors and lost access fail the job. */
+function skippable(error: unknown) {
+  return error instanceof AppError && error.status < 500 && !leftWorkspace(error);
 }
 
 async function writeFacts(
@@ -463,7 +464,7 @@ async function writeFacts(
       });
       if (id) ids.push(id);
     } catch (error) {
-      if (!(error instanceof AppError) || error.status >= 500 || leftWorkspace(error)) throw error;
+      if (!skippable(error)) throw error;
     }
   }
   return ids;

@@ -11,7 +11,7 @@ export type NotesSettingsRow = {
   notes_instructions: string | null;
 };
 
-export const emptyNotesSettings: NotesSettingsRow = {
+const emptyNotesSettings: NotesSettingsRow = {
   notes_enabled: false,
   notes_fields: {},
   person_type_id: null,
