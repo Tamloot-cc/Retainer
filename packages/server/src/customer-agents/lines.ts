@@ -302,10 +302,18 @@ export class CustomerLines {
   private async liveConversation(tx: Tx, line: string, from: string) {
     const [candidate] = await tx<{ id: string }[]>`select id from customer_conversations
       where line_id = ${line} and caller_number = ${from} and channel = 'text'
-        and status in ('waiting','ringing','open')`;
+        and not line_closed_to_ingress and status in ('waiting','ringing','open')`;
     if (!candidate) return undefined;
     const row = await lockConversation(tx, candidate.id);
-    return ['waiting', 'ringing', 'open'].includes(row.status) ? row : undefined;
+    if (row.line_closed_to_ingress || !['waiting', 'ringing', 'open'].includes(row.status))
+      return undefined;
+    const [activity] = await tx<{ recent: boolean }[]>`
+      select exists (select 1 from customer_messages
+        where conversation_id = ${row.id}
+          and received_at > clock_timestamp() - make_interval(secs => ${QUIET_MS / 1000})) as recent`;
+    if (activity?.recent) return row;
+    await tx`update customer_conversations set line_closed_to_ingress = true where id = ${row.id}`;
+    return undefined;
   }
 
   private async file(
@@ -318,16 +326,20 @@ export class CustomerLines {
     status: MessageStatus,
   ) {
     await tx`insert into customer_messages
-      (workspace_id, conversation_id, provider, provider_message_id, status, text, attachment)
-      values (${workspace}, ${conversation}, 'twilio', ${sid}, ${status}, ${text}, ${attachment})
+      (workspace_id, conversation_id, provider, provider_message_id, status, text, attachment, received_at)
+      values (${workspace}, ${conversation}, 'twilio', ${sid}, ${status}, ${text}, ${attachment},
+        clock_timestamp())
       on conflict (provider, provider_message_id) do nothing`;
   }
 
   /** Moves one conversation along: sends a stored reply, then hands out the next message. */
   async pump(workspace: string, conversation: string) {
     try {
-      await this.sendNext(workspace, conversation);
-      await this.dispatch(workspace, conversation);
+      let next: string | undefined = conversation;
+      while (next) {
+        await this.sendNext(workspace, next);
+        next = await this.dispatch(workspace, next);
+      }
     } catch (error) {
       log.warn(
         `Customer conversation ${conversation} could not move on: ${(error as Error).message}`,
@@ -336,16 +348,33 @@ export class CustomerLines {
   }
 
   private async dispatch(workspace: string, id: string) {
-    const admission = await inWorkspace(this.sql, workspace, async (tx) => {
+    const work = await inWorkspace(this.sql, workspace, async (tx) => {
       await lockSchemaShared(tx, workspace);
       const row = await lockConversation(tx, id);
       if (row.status !== 'waiting' || !isLineText(row)) return undefined;
+      // A predecessor may still have a reply to deliver. Its summary can run
+      // separately, but replies to this sender still go out in order.
+      const [predecessor] = await tx`select 1 from customer_conversations c
+        where c.line_id = ${row.line_id} and c.caller_number = ${row.caller_number}
+          and c.line_closed_to_ingress and c.status in ('waiting','ringing','open')
+          and (c.created_at, c.id) <
+            (select created_at, id from customer_conversations where id = ${row.id})
+          and exists (select 1 from customer_messages m where m.conversation_id = c.id
+            and m.status in ('queued','processing','reply_ready','sending'))
+        limit 1`;
+      if (predecessor) return undefined;
       for (;;) {
         // Only the oldest unfinished message may move: answers go out in order.
         const [next] = await tx<MessageRow[]>`select * from customer_messages
           where conversation_id = ${id} and status in ('queued','processing','reply_ready','sending')
           order by received_at, id limit 1 for update`;
-        if (!next || next.status !== 'queued' || next.due_at > new Date()) return undefined;
+        if (!next) {
+          const successor = row.line_closed_to_ingress
+            ? await this.waitingSuccessor(tx, row)
+            : undefined;
+          return successor ? { successor } : undefined;
+        }
+        if (next.status !== 'queued' || next.due_at > new Date()) return undefined;
         if (Date.now() - next.received_at.getTime() >= REPLY_WINDOW_MS) {
           await this.settle(tx, next.id, 'expired');
           continue;
@@ -373,10 +402,24 @@ export class CustomerLines {
         await tx`update customer_messages set status = 'processing', generation = generation + 1,
           response_attempts = response_attempts + 1, dispatched_at = now(), claimed_at = null,
           lease_until = now() + make_interval(secs => ${REPLY_SECONDS + 60}) where id = ${next.id}`;
-        return admission.token;
+        return { admission: admission.token };
       }
     });
-    if (admission) await this.deliver(id, admission);
+    if (work?.admission) await this.deliver(id, work.admission);
+    return work?.successor;
+  }
+
+  /** Wake the next waiting conversation when this one no longer has replies to deliver. */
+  private async waitingSuccessor(tx: Tx, row: ConversationRow) {
+    const [next] = await tx<{ id: string }[]>`select c.id from customer_conversations c
+      where c.line_id = ${row.line_id} and c.caller_number = ${row.caller_number}
+        and c.status = 'waiting' and c.channel = 'text'
+        and (c.created_at, c.id) >
+          (select created_at, id from customer_conversations where id = ${row.id})
+        and exists (select 1 from customer_messages m where m.conversation_id = c.id
+          and m.status in ('queued','processing','reply_ready','sending'))
+      order by c.created_at, c.id limit 1`;
+    return next?.id;
   }
 
   private async deliver(id: string, admission: string) {
@@ -544,6 +587,13 @@ export class CustomerLines {
         await lockSchemaShared(tx, workspace);
         const row = await lockConversation(tx, id);
         if (!['waiting', 'ringing', 'open'].includes(row.status)) return;
+        const [recent] = await tx`select 1 from customer_messages where conversation_id = ${id}
+          and received_at > clock_timestamp() - make_interval(secs => ${REPLY_WINDOW_MS / 1000 + 3600})
+          limit 1`;
+        if (recent) return;
+        const message = await this.processingMessage(tx, id);
+        if (message && (await this.mayHaveActed(tx, message)))
+          await this.settle(tx, message.id, 'uncertain');
         await tx`update customer_messages set lease_until = null,
           status = case when status = 'sending' then 'uncertain' else 'expired' end
           where conversation_id = ${id} and status in ('queued','processing','reply_ready','sending')`;
@@ -554,6 +604,21 @@ export class CustomerLines {
     }
   }
 
+  private async processingMessage(tx: Tx, id: string) {
+    const [message] = await tx<MessageRow[]>`select * from customer_messages
+      where conversation_id = ${id} and status = 'processing' for update`;
+    return message;
+  }
+
+  private async mayHaveActed(tx: Tx, message: MessageRow) {
+    // Only a job the runtime claimed can have started an action.
+    if (!message.claimed_at) return false;
+    const [effect] = await tx`select 1 from customer_action_calls
+      where conversation_id = ${message.conversation_id}
+        and effect in ('write','send','create') and created_at >= ${message.claimed_at}`;
+    return !!effect;
+  }
+
   /** A job that was never claimed, or whose runtime died, goes back to waiting. */
   private recover(workspace: string, id: string) {
     return inWorkspace(this.sql, workspace, async (tx) => {
@@ -562,15 +627,9 @@ export class CustomerLines {
         (row.status === 'ringing' && row.admission_expires_at <= new Date()) ||
         (row.status === 'open' && row.deadline.getTime() + 60_000 <= Date.now());
       if (!lost) return;
-      const [message] = await tx<MessageRow[]>`select * from customer_messages
-        where conversation_id = ${id} and status = 'processing' for update`;
+      const message = await this.processingMessage(tx, id);
       if (message) {
-        // Only a job the runtime claimed can have started an action.
-        const [effect] = message.claimed_at
-          ? await tx`select 1 from customer_action_calls where conversation_id = ${id}
-              and effect in ('write','send','create') and created_at >= ${message.claimed_at}`
-          : [];
-        if (effect) await this.settle(tx, message.id, 'uncertain');
+        if (await this.mayHaveActed(tx, message)) await this.settle(tx, message.id, 'uncertain');
         else
           await tx`update customer_messages set status = 'queued', lease_until = null,
             due_at = now() + interval '5 seconds' where id = ${message.id}`;
@@ -599,7 +658,7 @@ export class CustomerLines {
       }
       const admission = mintAdmission(workspace, id);
       await tx`update customer_conversations set status = 'ringing', admission_hash = ${admission.hash},
-        admission_expires_at = now() + interval '60 seconds',
+        admission_expires_at = now() + interval '60 seconds', line_closed_to_ingress = true,
         deadline = now() + make_interval(secs => ${CLOSE_SECONDS}), token_hash = null where id = ${id}`;
       return admission.token;
     });
@@ -613,12 +672,19 @@ export class CustomerLines {
  * sender's next conversation.
  */
 export async function closeLineConversation(tx: Tx, row: ConversationRow, result: CustomerFinish) {
+  const [queued] = await tx`select 1 from customer_messages
+      where conversation_id = ${row.id} and status = 'queued' limit 1`;
+  if (queued && row.line_closed_to_ingress) {
+    // A pre-upgrade close may already have accepted more messages. Drain those
+    // before ending this conversation, even if a successor has since opened.
+    await tx`update customer_conversations set status = 'waiting', admission_hash = null,
+      token_hash = null where id = ${row.id}`;
+    return null;
+  }
   const [ending] = await tx<{ id: string }[]>`update customer_conversations
       set status = 'ended', ended_at = now(), admission_hash = null, token_hash = null
       where id = ${row.id} and status in ('open','waiting','ringing') returning id`;
   if (!ending) return null;
-  const [queued] = await tx`select 1 from customer_messages
-      where conversation_id = ${row.id} and status = 'queued' limit 1`;
   if (queued) {
     const next = await openLineConversation(tx, row);
     await tx`update customer_messages set conversation_id = ${next}
@@ -652,9 +718,9 @@ async function openLineConversation(
 ) {
   const [created] = await tx<{ id: string }[]>`insert into customer_conversations
     (workspace_id, agent_id, version_id, line_id, channel, caller_number, status,
-     admission_expires_at, deadline, model, turns)
+     admission_expires_at, deadline, model, turns, created_at)
     values (${row.workspace_id}, ${row.agent_id}, ${row.version_id}, ${row.line_id}, 'text',
-      ${row.caller_number}, 'waiting', now(), now(), ${tx.json(jsonValue(row.model))}, 0)
+      ${row.caller_number}, 'waiting', now(), now(), ${tx.json(jsonValue(row.model))}, 0, clock_timestamp())
     returning id`;
   if (!created) throw new Error('Conversation insertion returned no row');
   return created.id;

@@ -93,6 +93,9 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
       (workspace_id, conversation_id, provider, provider_message_id, status, text, reply)
       values (${agent.workspace_id}, ${conversation?.id ?? null}, 'twilio',
         ${`SM${String(index).repeat(32)}`}, ${status}, 'When are you open?', 'Weekdays, 9 to 5.')`;
+  await retainer.owner`insert into customer_action_calls
+    (workspace_id, conversation_id, key, name, input, effect, result)
+    values (${agent.workspace_id}, ${conversation?.id ?? null}, 'one', 'book', '{}', 'write', '{"outcome":"unknown"}')`;
   await page.reload();
   await expect(page.getByText('WhatsApp', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Add web link' }).click();
@@ -100,14 +103,50 @@ test('tries the draft by typing and talking, then proposes and publishes it', as
   await expect(link).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible();
   await expect(page.getByText(/uncertain/i).first()).toBeVisible();
+  await expect(page.getByText('1 action outcome to check')).toBeVisible();
   const shots = process.env.RETAINER_SCREENSHOT_DIR;
   if (shots) await page.screenshot({ path: `${shots}/customer-agent-page.png`, fullPage: true });
   const href = await link.getAttribute('href');
   if (!href) throw new Error('Web link has no address');
+  await page.context().addCookies([{ name: 'test-session', value: 'fixture', url: retainer.url }]);
+  await page.route('https://challenges.cloudflare.com/turnstile/**', (route) =>
+    route.fulfill({
+      contentType: 'application/javascript',
+      body: `window.turnstile = {
+        render(_element, options) { queueMicrotask(() => options.callback('test-token')); return 'test'; },
+        reset() {},
+        remove() {},
+      };`,
+    }),
+  );
+  const attempts = { GET: 0, POST: 0 };
+  await page.route(/\/customer-agents\/lines\/[^/]+(?:\/start)?$/, async (route) => {
+    const request = route.request();
+    expect((await request.allHeaders()).cookie).toBeUndefined();
+    const method = request.method() === 'POST' ? 'POST' : 'GET';
+    if (++attempts[method] > 1) return route.continue();
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      headers: { 'retry-after': '1', 'x-retainer-maintenance': 'not-executed' },
+      body: JSON.stringify({ error: { code: 'maintenance' } }),
+    });
+  });
   await page.goto(new URL(href, retainer.url).href);
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Updating, back in a moment' }),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Help desk' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Talk' })).toBeVisible();
+  expect(attempts.GET).toBe(2);
   if (shots) await page.screenshot({ path: `${shots}/public-call-page.png` });
+  await page.getByRole('button', { name: 'Talk' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Updating, back in a moment' }),
+  ).toBeVisible();
+  await expect(page.getByText('Call connected')).toBeVisible();
+  expect(attempts.POST).toBe(2);
+  await page.getByRole('button', { name: 'End call' }).click();
 
   const [previews] = await retainer.owner<{ logged: number }[]>`
     select count(*) filter (where event_id is not null)::int as logged from customer_conversations

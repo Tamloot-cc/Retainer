@@ -336,7 +336,7 @@ it('retries a rate-limited send from the stored reply and never resends an uncle
   expect(sent).toHaveLength(1);
 });
 
-it('moves a message that arrives during the close into the next conversation', async () => {
+it('files a message that arrives during the close directly into the next conversation', async () => {
   const f = await fixture();
   await setCustomerNumberWhatsApp(db.owner, line, true);
   await message(f, 'Earlier');
@@ -348,6 +348,8 @@ it('moves a message that arrives during the close into the next conversation', a
   await f.drain();
   const rows = await conversations();
   expect(rows.map(({ status }) => status)).toEqual(['logged', 'waiting']);
+  expect(f.jobs).toHaveLength(0);
+  expect(f.sent).toHaveLength(2);
   const [moved] = await db.owner<{ conversation_id: string }[]>`
     select conversation_id from customer_messages where text = 'During the close'`;
   expect(moved?.conversation_id).toBe(rows[1]?.id);
@@ -355,6 +357,50 @@ it('moves a message that arrives during the close into the next conversation', a
   await f.drain();
   expect(f.sent.map(({ body }) => body)).toEqual(['Thanks, noted.', 'Thanks, noted.']);
 });
+
+it('opens one successor for concurrent arrivals after an hour, before maintenance closes the predecessor', async () => {
+  const f = await fixture();
+  await setCustomerNumberWhatsApp(db.owner, line, true);
+  await message(f, 'Earlier');
+  const [earlier] = await conversations();
+  await db.owner`update customer_messages set received_at = now() - interval '61 minutes'`;
+
+  await Promise.all([message(f, 'First return'), message(f, 'Second return')]);
+  const rows = await conversations();
+  expect(rows).toHaveLength(2);
+  expect(f.jobs.map(({ conversationId }) => conversationId)).toEqual([earlier?.id]);
+  const returned = await db.owner<{ conversation_id: string }[]>`
+    select conversation_id from customer_messages where text like '% return'`;
+  expect(returned).toEqual(Array.from({ length: 2 }, () => ({ conversation_id: rows[1]?.id })));
+
+  // Settling the last earlier reply wakes the successor without maintenance.
+  await f.drain();
+  expect((await messages()).map(({ status }) => status)).toEqual(['sent', 'sent', 'sent']);
+  await f.sweep();
+  await f.drain();
+  expect((await conversations())[0]?.status).toBe('logged');
+});
+
+it.each([
+  ['write', 'uncertain'],
+  ['read', 'expired'],
+])(
+  'retains uncertainty for stale WhatsApp work after a %s when the runtime is gone',
+  async (effect, expected) => {
+    const f = await fixture();
+    await setCustomerNumberWhatsApp(db.owner, line, true);
+    await message(f, 'Please act');
+    await db.owner`update customer_messages
+    set received_at = now() - interval '25 hours', claimed_at = now() - interval '25 hours'`;
+    await db.owner`insert into customer_action_calls
+    (workspace_id, conversation_id, key, name, input, effect)
+    select workspace_id, conversation_id, 'one', 'act', '{}', ${effect} from customer_messages`;
+
+    await new CustomerLines(f.sql, {}, {}).sweep(f.workspace.id);
+    expect((await messages())[0]?.status).toBe(expected);
+    expect((await conversations())[0]?.status).toBe('logged');
+  },
+);
 
 it('logs one missed conversation an hour for a paused agent and leaves it unanswered', async () => {
   const f = await fixture();

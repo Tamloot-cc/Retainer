@@ -336,6 +336,13 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
   const uncertain = conversation.messages?.uncertain ?? 0;
   const failed = conversation.messages?.failed ?? 0;
   const sent = conversation.messages?.sent ?? 0;
+  const {
+    done = 0,
+    refused = 0,
+    unknown = 0,
+    pending = 0,
+    pending_review: review = 0,
+  } = conversation.actions ?? {};
   return (
     <li className="flex flex-wrap items-center gap-2 py-2">
       <EntryTime at={conversation.started_at ?? conversation.created_at} />
@@ -348,6 +355,31 @@ function ConversationRow({ conversation }: { conversation: CustomerConversationI
         <Badge tone="pending">{uncertain} uncertain: an action or reply may have happened</Badge>
       )}
       {failed > 0 && <Badge tone="error">{failed} unanswered</Badge>}
+      {done > 0 && (
+        <Muted small>
+          {done} {done === 1 ? 'action' : 'actions'} completed
+        </Muted>
+      )}
+      {refused > 0 && (
+        <Muted small>
+          {refused} {refused === 1 ? 'action' : 'actions'} refused
+        </Muted>
+      )}
+      {pending > 0 && (
+        <Muted small>
+          {pending} {pending === 1 ? 'action' : 'actions'} pending
+        </Muted>
+      )}
+      {review > 0 && (
+        <Badge tone="pending">
+          {review} {review === 1 ? 'action' : 'actions'} awaiting review
+        </Badge>
+      )}
+      {unknown > 0 && (
+        <Badge tone="pending">
+          {unknown} action {unknown === 1 ? 'outcome' : 'outcomes'} to check
+        </Badge>
+      )}
       {conversation.event_id && (
         <Link className="underline" to="/e/$id" params={{ id: conversation.event_id }}>
           Open conversation

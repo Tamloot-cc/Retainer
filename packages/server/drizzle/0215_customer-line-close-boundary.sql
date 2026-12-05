@@ -1,0 +1,3 @@
+DROP INDEX "customer_conversations_line_sender_uq";--> statement-breakpoint
+ALTER TABLE "customer_conversations" ADD COLUMN "line_closed_to_ingress" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "customer_conversations_line_sender_uq" ON "customer_conversations" USING btree ("line_id","caller_number") WHERE "customer_conversations"."channel" = 'text' and "customer_conversations"."line_id" is not null and not "customer_conversations"."line_closed_to_ingress" and "customer_conversations"."status" in ('waiting','ringing','open');

@@ -20,6 +20,7 @@ export type ConversationRow = {
   agent_id: string | null;
   version_id: string | null;
   line_id: string | null;
+  line_closed_to_ingress: boolean;
   preview_by: Actor | null;
   preview_definition: CustomerAgentDefinition | null;
   tester_person_id: string | null;

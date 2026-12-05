@@ -4862,6 +4862,7 @@ export const customerConversations = pgTable(
     agentId: uuid('agent_id'),
     versionId: uuid('version_id'),
     lineId: uuid('line_id'),
+    lineClosedToIngress: boolean('line_closed_to_ingress').notNull().default(false),
     providerCallSid: text('provider_call_sid'),
     previewBy: jsonb('preview_by').$type<Actor>(),
     previewDefinition: jsonb('preview_definition'),
@@ -4922,13 +4923,13 @@ export const customerConversations = pgTable(
       .on(t.createdAt)
       .where(sql`${t.providerCallSid} is not null`),
     index('customer_conversations_line_idx').on(t.workspaceId, t.lineId),
-    // One message conversation is live per sender on a line (spec §5.4).
+    // One message conversation accepts new messages per sender on a line (spec §5.4).
     uniqueIndex('customer_conversations_line_sender_uq')
       .on(t.lineId, t.callerNumber)
       .where(
-        sql`${t.channel} = 'text' and ${t.lineId} is not null and ${t.status} in ('waiting','ringing','open')`,
+        sql`${t.channel} = 'text' and ${t.lineId} is not null and not ${t.lineClosedToIngress} and ${t.status} in ('waiting','ringing','open')`,
       ),
-    // Message maintenance scans each workspace's live message conversations.
+    // Message maintenance includes conversations that stopped accepting new messages.
     index('customer_conversations_live_lines_idx')
       .on(t.workspaceId, t.createdAt)
       .where(sql`${t.lineId} is not null and ${t.status} in ('waiting','ringing','open')`),

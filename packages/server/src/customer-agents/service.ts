@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Actor, CustomerAgentDefinition, CustomerModel } from '@retainer/shared';
 import { type Caller, canApproveDestructive } from '../caller.js';
+import type { VerifyCustomerChallenge } from '../config.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { admitStaff } from '../db/platform-admin.js';
@@ -91,12 +92,10 @@ export type CustomerAgentOptions = {
   accounts: boolean;
   twilio?: { accountSid: string; authToken: string };
   /** Cloudflare Turnstile for public web links; without it, no web links. */
-  turnstile?: {
-    siteKey: string;
-    secret: string;
-    /** Tests replace Cloudflare's check. */
-    verify?: (token: string, remoteIp: string | undefined) => Promise<boolean>;
-  };
+  turnstile?: { siteKey: string } & (
+    | { secret: string; verify?: VerifyCustomerChallenge }
+    | { verify: VerifyCustomerChallenge; secret?: never }
+  );
   voice?: { secret: string; origin: string; model: CustomerModel; voices?: readonly string[] };
   text?: { secret: string; model: CustomerModel; preview?: CustomerPreviewRunner };
   limits?: {
@@ -404,6 +403,15 @@ export class CustomerAgents {
           where conversation_id = any(${items.map(({ id }) => id)}::uuid[])
           group by conversation_id, status`
         : [];
+      const actions = items.length
+        ? await tx<{ conversation_id: string; outcome: string; count: number }[]>`
+          select conversation_id, coalesce(result->>'outcome', 'pending') as outcome,
+            count(*)::int as count
+          from customer_action_calls
+          where workspace_id = ${caller.workspaceId}
+            and conversation_id = any(${items.map(({ id }) => id)}::uuid[])
+          group by conversation_id, outcome`
+        : [];
       return {
         conversations: items.map(({ stamp: _, ...row }) => {
           const messages = Object.fromEntries(
@@ -414,6 +422,11 @@ export class CustomerAgents {
           return {
             ...row,
             ...(row.channel === 'text' && { messages }),
+            actions: Object.fromEntries(
+              actions
+                .filter(({ conversation_id }) => conversation_id === row.id)
+                .map(({ outcome, count }) => [outcome, count]),
+            ),
           };
         }),
         nextCursor,

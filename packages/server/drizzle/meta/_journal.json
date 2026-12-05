@@ -1506,6 +1506,13 @@
       "when": 1796425678150,
       "tag": "0214_platform_admin_access",
       "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1796470685272,
+      "tag": "0215_customer-line-close-boundary",
+      "breakpoints": true
     }
   ]
 }

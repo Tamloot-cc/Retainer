@@ -7,6 +7,7 @@ import {
   accountsConfig,
   accountsMode,
   CONTROL_ROLE,
+  customerApiConfig,
   loadConfig,
   ownerDatabaseUrl,
   publicOriginSchema,
@@ -14,6 +15,21 @@ import {
   signInProviders,
 } from './config.js';
 import { runtimeConnection } from './db/client.js';
+
+it('enables web links with either a local secret or a hosted verifier', () => {
+  const verify = async () => true;
+  const base = { DATABASE_URL: 'postgres://localhost/test' };
+  const site = { ...base, RETAINER_TURNSTILE_SITE_KEY: 'site' };
+  const local = loadConfig({ ...site, RETAINER_TURNSTILE_SECRET: 'local' });
+  expect(customerApiConfig(loadConfig(base), verify).turnstile).toBeUndefined();
+  expect(customerApiConfig(loadConfig(site)).turnstile).toBeUndefined();
+  expect(customerApiConfig(loadConfig(site), verify).turnstile).toEqual({
+    siteKey: 'site',
+    verify,
+  });
+  expect(customerApiConfig(local).turnstile).toEqual({ siteKey: 'site', secret: 'local' });
+  expect(customerApiConfig(local, verify).turnstile).toEqual({ siteKey: 'site', verify });
+});
 
 describe('immutable operator release files', () => {
   it('refuses a mismatched or missing release configuration before any runtime starts', () => {

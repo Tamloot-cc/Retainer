@@ -252,6 +252,8 @@ export type CustomerConversationItem = {
   started_at: string | null;
   ended_at: string | null;
   event_id: string | null;
+  /** Action counts by outcome, for calls and message conversations. */
+  actions?: Partial<Record<'done' | 'refused' | 'unknown' | 'pending' | 'pending_review', number>>;
   /** Message counts by status, for message conversations. */
   messages?: Partial<
     Record<

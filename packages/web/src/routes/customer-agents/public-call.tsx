@@ -1,5 +1,6 @@
 import type { CustomerTestAdmission } from '@retainer/sdk';
 import { useEffect, useRef, useState } from 'react';
+import { updatingFetch } from '../../api/maintenance.js';
 import { Button, Loading, Muted, Notice, Page } from '../../ui/index.js';
 import { browserCustomerCall } from './audio.js';
 
@@ -34,7 +35,7 @@ function loadTurnstile() {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await updatingFetch(path, {
     ...init,
     credentials: 'omit',
     headers: init?.body ? { 'content-type': 'application/json' } : {},
@@ -64,6 +65,7 @@ export function PublicCall({ slug }: { slug: string }) {
   const challenge = useRef<HTMLDivElement>(null);
   const widget = useRef<{ turnstile: Turnstile; id: string } | undefined>(undefined);
   const hangUp = useRef<(() => void) | undefined>(undefined);
+  const startRequest = useRef<AbortController | undefined>(undefined);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,6 +78,7 @@ export function PublicCall({ slug }: { slug: string }) {
     );
     return () => {
       controller.abort();
+      startRequest.current?.abort();
       hangUp.current?.();
     };
   }, [base]);
@@ -107,6 +110,8 @@ export function PublicCall({ slug }: { slug: string }) {
   const start = async () => {
     const used = token;
     if (!used) return;
+    const controller = new AbortController();
+    startRequest.current = controller;
     setError(undefined);
     setConnecting(true);
     // A token is good for one start; the next call needs a fresh check.
@@ -117,6 +122,7 @@ export function PublicCall({ slug }: { slug: string }) {
         () =>
           request<CustomerTestAdmission>(`${base}/start`, {
             method: 'POST',
+            signal: controller.signal,
             body: JSON.stringify({ turnstileToken: used }),
           }),
         (message) => {
@@ -126,9 +132,12 @@ export function PublicCall({ slug }: { slug: string }) {
       );
       setOpen(true);
     } catch (e) {
-      setError((e as Error).message);
+      if (!controller.signal.aborted) setError((e as Error).message);
     } finally {
-      setConnecting(false);
+      if (startRequest.current === controller) {
+        startRequest.current = undefined;
+        if (!controller.signal.aborted) setConnecting(false);
+      }
     }
   };
 
