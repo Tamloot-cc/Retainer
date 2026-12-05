@@ -6,18 +6,19 @@ is still theirs to decide.
 
 The companion is a small desktop app for macOS and Windows. It records the
 member's meetings into Retainer, and shows their meeting schedule and the
-notes of each meeting. It builds
-on [recording.md](recording.md), which already describes the server side of
-a desktop recording (its §14, the hand-over from Recall) and how private
-clients sign in (its §10.2). Neither is built yet.
+notes of each meeting. It builds on [recording.md](recording.md), which
+already describes the server side of a desktop recording (its §14, the
+hand-over from Recall) and how private clients sign in (its §10.2). Neither
+is built yet.
 
 If accepted, these documents change:
 
 - `recording.md`:
   - §2: the desktop app is no longer deferred, and it is built with
     Electron.
-  - §7 and §9: the member's own notes on a recording (here §6.3), and one
-    new route, to change a recording's details (here §9.3).
+  - §7 and §9: the member's own notes on a recording (here §6.3), one new
+    route to change a recording's details, and a recording that can be read
+    with its notes and transcript (here §9.3).
   - §2, §6.1 and §8.1, with the rule in `CLAUDE.md`: notes written by
     Retainer, only if the owner decides so (here §9.6).
   - §10.2: what a recorder token can read grows from "entries around now"
@@ -133,8 +134,8 @@ Proposed here:
 Not in the first release: text during the meeting, pause and resume, video,
 Outlook, self-hosted servers, switching workspace without signing in again,
 editing the calendar, editing a meeting's notes after it ends, a chat with
-the agent,
-and anything about a colleague who is recording the same meeting (§5.4).
+the agent, and anything about a colleague who is recording the same meeting
+(§5.4).
 
 ## 3. What the member sees
 
@@ -145,16 +146,17 @@ best for this, speaks only of taking notes and transcribing, and shows
 moving green bars while it listens. Circleback speaks of recording
 throughout. The owner chose Granola's manner.
 
-| The member reads           | Where                                              |
-| -------------------------- | -------------------------------------------------- |
-| Take notes                 | The button that starts by hand                     |
-| Taking notes               | The state while a recording runs, with moving bars |
-| Taking notes in 10 seconds | The notice, while it counts down                   |
-| Start now, Skip            | The notice's two buttons                           |
-| Stop                       | Ends it and keeps everything                       |
-| Discard                    | Ends it and keeps nothing                          |
-| Meetings                   | The list of the member's recordings                |
-| AI notes, My notes         | On a meeting's page                                |
+| The member reads           | Where                                               |
+| -------------------------- | --------------------------------------------------- |
+| Take notes                 | The button that starts by hand                      |
+| Taking notes               | The state while a recording runs, with moving bars  |
+| Taking notes in 10 seconds | The notice, while it counts down                    |
+| Start now, Skip            | The notice's two buttons                            |
+| Stop                       | Ends it and keeps everything                        |
+| Discard                    | Ends it and keeps nothing                           |
+| Meetings                   | The list of the member's recordings                 |
+| My notes                   | The member's own notes, while taking them and after |
+| AI notes                   | On a meeting's page                                 |
 
 - **No red.** The sign that the app is listening is a few moving bars in
   the app's green, in the panel, on the notice and in the tray icon. Red is
@@ -186,7 +188,7 @@ macOS, and closing the panel does not quit it.
 
 - **Now.** With nothing running: **Take notes** (§6). A detected call that
   is not being recorded shows here with **Take notes** too. While a
-  recording runs: its title, its meeting and people, **Your notes** (§6.3),
+  recording runs: its title, its meeting and people, **My notes** (§6.3),
   **Stop** and **Discard** (§5.2).
 - **Schedule.** Today, then the next six days, as the web app's Agenda
   lists them (§8). It is not shown while a recording runs: that screen is
@@ -396,8 +398,8 @@ The app matches the detected call to one of the member's calendar entries:
 With an entry, the title, participants and `about` come from it, as
 recording.md §7.1 already says. The app matches when it starts the
 recording, and once more when the call's address arrives if the member has
-not chosen a meeting by then. After that only the member changes it, in the
-Now panel while recording and afterwards (§6.2).
+not chosen a meeting by then. After that only the member changes it, while
+notes are being taken and afterwards (§6.2).
 
 ### 5.4 Already being recorded
 
@@ -415,17 +417,17 @@ call give the workspace two events, as recording.md §5.4 describes.
 - **One at a time.** The SDK records one source, and starting a second
   stops the first. So while a recording runs the app starts no other: a
   second detected call gets a small notice, "Another call started. Stop to
-  take notes on it", and Take notes is not offered. A call
-  that starts while the last recording is still ending waits for the SDK to
-  report the end.
+  take notes on it", and Take notes is not offered. A call that starts
+  while the last recording is still ending waits for the SDK to report the
+  end.
 - **Sleep ends a recording**, detected or by hand.
 - **A lost connection ends the recording.** The SDK sends the audio to
   Recall while it records and keeps nothing on the computer. After two
   minutes without a network it stops by itself, and it cannot record
   offline. What was sent becomes the recording. The app says "The
-  connection was lost, and notes stopped". If the call is still on
-  when the network returns and the SDK detects it again, the app counts down
-  again, and the meeting becomes two events.
+  connection was lost, and notes stopped". If the call is still on when the
+  network returns and the SDK detects it again, the app counts down again,
+  and the meeting becomes two events.
 - **A crash or a forced quit** loses what the SDK had not sent yet. The
   server's periodic check finds the recording (recording.md §14.2).
 
@@ -435,21 +437,22 @@ call give the workspace two events, as recording.md §5.4 describes.
 
 **Take notes** records the computer's whole sound and the microphone
 together, through the SDK's desktop audio recording. It is for a meeting in
-a room, a call in an app the SDK does not know, or a call the member chose
-not to record automatically.
+a room, or a call in an app the SDK does not know. A detected call that was
+skipped is not recorded this way: its row in Now starts it as a detected
+call (§12.4).
 
 - It starts and stops only by hand. The SDK cannot tell when such a meeting
   ends.
 - So it cannot run forever unnoticed: the tray icon shows it, the app asks
-  "Still taking notes?" after 90 minutes and each hour after, and it stops at
-  the longest recording the server allows or when the computer goes to
+  "Still taking notes?" after 90 minutes and each hour after, and it stops
+  at the longest recording the server allows or when the computer goes to
   sleep.
 - The flow is §5.1 from step 4, with no meeting address.
 
 ### 6.2 Choosing the meeting and the people
 
-For any recording, detected or by hand, the Now panel and the recording's
-row offer:
+For any recording, detected or by hand, the panel offers, while notes are
+being taken and from the recording's row until it becomes an event:
 
 - **Which meeting is this?** The member's entries for today, the ones on now
   first, and "None".
@@ -463,7 +466,7 @@ unless the member already set them.
 
 ### 6.3 The member's own notes
 
-While a recording runs, the panel has one text box, **Your notes**. The
+While a recording runs, the panel has one text box, **My notes**. The
 member types what they want to remember.
 
 - **Saved as they type.** The text is kept in the app's file and sent with
@@ -476,9 +479,8 @@ member types what they want to remember.
   first, and the AI notes are written with them in hand (§9.6).
 - **Shared like the transcript.** They are the workspace's once the event
   exists. The line under Stop says so (§3.1).
-- **Fixed once the event exists.** Until then the member can still change
-  them from the meeting's row. Afterwards the app shows them and does not
-  edit them.
+- **Fixed at Stop.** After Stop the app shows the notes and does not edit
+  them. What was typed and not yet sent is still sent.
 - Plain text, up to 20,000 characters.
 
 ## 7. What is kept from Recall
@@ -607,8 +609,8 @@ panel:
 - **Open in Retainer** opens the event, where the player, the speaker
   names and editing are.
 
-The page reads the recording, and nothing else in the workspace. It changes
-nothing.
+The page reads the recording (§9.3), and nothing else in the workspace. It
+changes nothing.
 
 Where there are no AI notes (the workspace has none, or writing them
 failed), the page opens on the transcript and says "No AI notes for this
@@ -665,6 +667,10 @@ admins, until the recording is `done`. Today these can change only when a
 client seals, and a desktop recording is sealed by Recall, not by the app.
 The web recorder gets the same route.
 
+`GET /v1/recordings/:id` also returns the member's notes, the AI notes
+where there are any (§9.6), and the transcript's text once the recording is
+`done`, to the recording's owner. The meeting's page reads only this.
+
 ### 9.4 The calendar query
 
 `POST /v1/calendar/query` gains `details: true`. Each entry then also
@@ -676,8 +682,9 @@ app's Agenda can use the same answer.
 ### 9.5 The hosted service
 
 In `retainer-cloud`: Recall's key and webhook secret, the route from the
-function that holds the keys to Recall (recording.md §17, question 3), and
-the app's client IDs. Retainer needs a Recall workspace of its own: Recall
+function that holds the keys to Recall (recording.md §17, question 3), the
+app's client IDs, and the storage for the macOS download and its update
+feed (§11.1). Retainer needs a Recall workspace of its own: Recall
 sends a workspace's deliveries to the addresses set in its dashboard, and
 no API manages them, so a workspace shared with Tamloot would mix the two
 products' deliveries.
@@ -690,6 +697,10 @@ the workspace agent and approves. A workspace that skips that step has
 transcripts and no notes. The question is wider than this app: it is about
 every recording, whichever client made it.
 
+Two things are separate here. The owner decided on 2026-12-05 what AI notes
+are: one Markdown text with no fixed structure. Whether Retainer itself
+writes them, as below, is still the owner's to decide (§15, question 4).
+
 **Proposed: writing the notes is a step of recording.**
 
 - **When.** After the transcript is ready and before the event is logged, a
@@ -697,7 +708,7 @@ every recording, whichever client made it.
   same kind of step as transcription, outside the core.
 - **From what.** The transcript and the member's own notes (§6.3).
 - **What it writes.** One Markdown text about the meeting, and nothing
-  else (decided 2026-12-05). There is no fixed structure: the model is told
+  else. There is no fixed structure: the model is told
   to write the notes it finds most useful for this meeting, and it chooses
   the headings. A sales call, a planning meeting and a talk in a room get
   different notes. The text is stored on the recording as it came, and no
@@ -734,9 +745,9 @@ keywords and tasks beside them, and about 3 in 100 came back with the notes
 empty. Asking for the text alone removes that cause.
 
 **For it.** Every recording is useful from the first one, with nothing to
-set up. The app and the web app show the same text. The
-routine asks an admin to build and approve code before anyone sees a
-summary, and many workspaces will not.
+set up. The app and the web app show the same text. The routine asks an
+admin to build and approve code before anyone sees a summary, and many
+workspaces will not.
 
 **Against it.** Retainer itself would write words a model chose. The rule
 in `CLAUDE.md` and `ARCHITECTURE.md` 4.3 names the places a model may be
@@ -772,9 +783,8 @@ is offered to self-hosted servers stays open, as recording.md §17 question
 - **Move to Applications** (macOS). The DMG opens a window with the app
   beside the Applications folder, to drag one into the other. An app that
   is still opened from the DMG or from Downloads offers to move itself to
-  Applications before sign-in. Outside
-  Applications macOS may run it from a hidden read-only copy, and then it
-  cannot update itself.
+  Applications before sign-in. Outside Applications macOS may run it from a
+  hidden read-only copy, and then it cannot update itself.
 - **Windows**: a package in the Microsoft Store (§11.1).
 - **A staging build** with its own name and identifier, so its permissions,
   its sign-in and its update feed stay apart from the released app's.
@@ -784,7 +794,8 @@ is offered to self-hosted servers stays open, as recording.md §17 question
 - **Errors** are reported with an allow-list: no meeting titles, addresses
   or names leave the machine in an error report.
 - **Download**: a link in the web app, beside the Record button, and in
-  Settings → Recording.
+  Settings → Recording. It gives the DMG on macOS and opens the Store's
+  page on Windows.
 
 ### 11.1 Updates
 
@@ -823,14 +834,14 @@ Decided on 2026-12-05:
   The feed is a few static files on the hosted service's storage, set up in
   the private repository. It needs no server code.
 - **Signing cannot be avoided here.** The app is signed with an Apple
-  Developer ID and notarized (§11). The Mac App Store is not a way around
-  it: its apps run in a sandbox, and the SDK needs Accessibility and the
-  system's audio.
+  Developer ID and notarized (§11). The Mac App Store is not planned: its
+  apps run in a sandbox, which is not expected to allow what the SDK does.
+  This was not checked with Recall.
 
 **Windows**
 
-- **The app is a Store package (MSIX).** Microsoft signs it again with its
-  own certificate when it is published, and registering as a developer
+- **The app is a Store package** (AppX or MSIX). Microsoft signs it again
+  with its own certificate when it is published, and registering as a developer
   costs nothing. People install it from the Store's page, which the web
   app's download link opens.
 - **The Store delivers updates.** The app has no updater, no "Update
@@ -890,16 +901,17 @@ means it can and the design chooses to do nothing.
 | The schedule                             | Asked from the server (§8)                                                                   |
 | Whether the app may record               | Checked at each start (§5.1), never remembered                                               |
 | Whether an update is required            | Read from `GET /recordings/config`                                                           |
-| Whether a new version is waiting         | Held by Electron's updater while the app runs, and asked again at each start (§11.1)         |
+| Whether a new version is waiting (macOS) | Held by Electron's updater while the app runs, and asked again at each start (§11.1)         |
+| The member's settings                    | A preferences file. Each setting is read when it is needed                                   |
 | Changes waiting to be sent to the server | Only a discard and the member's notes (below). Any other change that cannot be saved says so |
 
-So the app's file holds only two lists:
+So, beside the settings, the app's file holds only two lists:
 
 - **The captures it started.** For each: the app's own ID, the recording's
   ID, that the SDK reported it started, that the SDK finished with it, and
   that a discard is owed, each written once and never taken back. And the
   member's notes, with whether the server has the latest.
-- **The calls on hold** (§12.4), each with when it was stopped and when the
+- **The calls on hold** (§12.4), each with when it was held and when the
   SDK last said it closed.
 
 Two changes wait to be sent. A discard, because losing it would share a
@@ -974,6 +986,7 @@ app has one capture, in one of five states:
 | The server refuses the app's token        | Asks to sign in again                    | → idle, asks to sign in                   | → idle, asks to sign in     | Goes on; asks to sign in        | Nothing                         |
 | Recording turned off, or app too old      | Found at the next start                  | Found by the start call                   | → idle, with the reason     | Goes on to its end              | Nothing                         |
 | The computer goes to sleep                | Nothing                                  | → idle                                    | Discard, → idle             | → stopping                      | Nothing                         |
+| "Take notes automatically" is turned off  | Nothing                                  | → idle, and the notice closes             | Nothing                     | Nothing                         | Nothing                         |
 | Update, in the header or Settings (macOS) | Restarts into the new version            | Not offered                               | Not offered                 | Not offered                     | Not offered                     |
 | Sign out, or Quit                         | At once                                  | At once                                   | Asks; then discard          | Asks; then stop, and wait       | Waits                           |
 
@@ -1075,18 +1088,19 @@ Looked at and left out of the first release:
 - **Pause and resume.** Tamloot has it, with "pause status unknown" states
   to go with it. It is one more state for every event to answer (§12.3).
 - **Choosing a microphone, a level meter, a test recording.** Tamloot has
-  none either. The SDK records the system's own input.
+  none either.
 - **A wall over the whole window for an old version.** Here the app stops
   offering to take notes and says why (§11.1). The oldest version allowed
   comes from Retainer's server, not from a feature flag service.
-- **A "no access" state for billing.** Retainer has no plans to enforce.
-  When the server refuses a start, the panel says the reason it gives.
+- **A "no access" state for billing.** Retainer has no paid plans to
+  enforce. When the server refuses a start, the panel says the reason it
+  gives.
 - **Keyboard shortcuts, an address scheme of its own, a people browser,
   tags, copying all notes, release notes, a language picker.**
 - **A queue of events about each recording's health, sent to the server.**
   Here the server is the record (§4.3).
 
-These are not taken:
+And from Tamloot's design, these are not taken:
 
 - A second process for the SDK and a protocol to talk to it (§4.1).
 - The app's own model of sessions and failures, kept on the device and
@@ -1179,8 +1193,8 @@ some of them. They are read as evidence about Recall, not as a design.
 **To test in a spike, before the build.** On the computer, with Electron and
 the current SDK, on macOS 27 (Apple silicon) and Windows 11:
 
-1. **Packaging and permissions.** A signed and notarized Electron build
-   that starts the SDK and is granted its permissions, on both systems. And
+1. **Packaging and permissions.** A signed and notarized Electron build on
+   macOS that starts the SDK and is granted its permissions. And
    the permission panel (§4.4): that dragging the app into the
    Accessibility and Full Disk Access lists grants them, on macOS 27.3 too,
    where Recall says Accessibility is granted in a different place. And
