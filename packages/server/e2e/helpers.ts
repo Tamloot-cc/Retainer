@@ -19,7 +19,7 @@ export async function signOut(page: Page) {
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
 }
 
-export async function expandSidebarSection(page: Page, name: 'Browse records' | 'Workspace') {
+export async function expandSidebarSection(page: Page, name: 'Records' | 'Activity' | 'Workspace') {
   const trigger = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', {
     name,
     exact: true,
@@ -29,9 +29,15 @@ export async function expandSidebarSection(page: Page, name: 'Browse records' | 
 }
 
 export async function openRecordType(page: Page, name: string) {
-  await expandSidebarSection(page, 'Browse records');
-  const groups = page.getByRole('group', { name: /^(Records|Activity)$/ });
-  await groups.getByRole('link', { name, exact: true }).click();
+  // One menu at a time: in the icon rail, opening Activity closes Records.
+  await expandSidebarSection(page, 'Records');
+  const link = (group: 'Records' | 'Activity') =>
+    page.getByRole('group', { name: group }).getByRole('link', { name, exact: true });
+  const records = link('Records');
+  await expect(page.getByRole('group', { name: 'Records' })).toBeVisible();
+  if (await records.count()) return records.click();
+  await expandSidebarSection(page, 'Activity');
+  await link('Activity').click();
 }
 
 export async function openWorkspacePage(page: Page, name: string) {

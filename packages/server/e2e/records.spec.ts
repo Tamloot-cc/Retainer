@@ -491,7 +491,7 @@ test('shows API names, IDs, write paths and JSON in developer view, remembered p
     `"id": "${dana.id}"`,
   );
   // Event rows show how they are attached and their raw identity.
-  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Activity', exact: true }).click();
   await expect(page.getByText('via {"kind":"participant"}')).toBeVisible();
   await expect(page.getByText('externalId "zoom-42"')).toBeVisible();
   // An event names its own write path.

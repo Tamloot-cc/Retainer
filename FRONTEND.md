@@ -427,10 +427,12 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   Done, Failed), with the actions the server offers for each. A dot on the
   button marks one recording now, or one of the member's being processed or
   failed.
-- **Browse records** expands to show entity types under **Records** and
-  event types under **Activity**. Each type can be pinned to **Favorites**.
-  Pins start empty and are remembered in this browser per workspace and actor.
-  Object colors appear in Browse records and Favorites.
+- **Records** (entity types) and **Activity** (event types) are separate
+  menus that start collapsed. Each type in either can be pinned to
+  **Favorites**; the pin shows on hover or focus, always on touch and once
+  pinned. Pins start empty and are remembered in this browser per workspace
+  and actor. Object colors appear in Records, Activity and Favorites.
+  Sections are set apart by space, not lines.
   Installed apps with sidebar links appear under **Apps**.
 - **Workspace** starts collapsed and expands to show Routines (when available),
   Extensions, Schema, and Agent briefing (in Agent view). The account menu
@@ -440,7 +442,7 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   Command outside macOS. Keyboard shortcuts, Documentation, and Sign out
   follow the controls.
 - The sidebar collapses to an icon rail with its toggle or ⌘\, remembered
-  in `localStorage`. Browse records and Workspace open in anchored panels
+  in `localStorage`. Records, Activity and Workspace open in anchored panels
   in the rail. Below `md`, the top bar opens the sidebar as a drawer.
 - Every screen has a slim top bar with a breadcrumb and the screen's
   actions. The crumb before the title links to the page it names (a
