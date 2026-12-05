@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -62,6 +62,36 @@ describe('dedicated byte service with real local storage', () => {
     ).toBe(409);
     await expect(access(join(directory, `${objectKey}.metadata`))).rejects.toThrow();
   });
+  it('repairs a crash between linking the bytes and publishing the metadata on an exact retry', async () => {
+    const partial = 'd'.repeat(64);
+    await writeFile(join(directory, partial), bytes);
+    expect(await storage.head(partial)).toBeNull();
+
+    const different = Buffer.alloc(bytes.length);
+    const other = await storage.upload(partial, {
+      ...metadata,
+      sha256: createHash('sha256').update(different).digest('hex'),
+    });
+    expect(
+      (await fetch(other.url, { method: 'PUT', headers: other.headers, body: different })).status,
+    ).toBe(409);
+    expect(await storage.head(partial)).toBeNull();
+
+    const retry = await storage.upload(partial, metadata);
+    const statuses = await Promise.all(
+      Array.from(
+        { length: 2 },
+        async () =>
+          (await fetch(retry.url, { method: 'PUT', headers: retry.headers, body: bytes })).status,
+      ),
+    );
+    expect(statuses.sort()).toEqual([201, 409]);
+    expect(await storage.head(partial)).toMatchObject({
+      sha256: metadata.sha256,
+      mediaType: metadata.mediaType,
+    });
+  });
+
   it('rejects altered destinations, unsigned requests, unexpected bytes and expired tickets', async () => {
     const other = 'b'.repeat(64),
       upload = await storage.upload(other, metadata);
