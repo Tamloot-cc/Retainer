@@ -498,7 +498,7 @@ The evaluation compares it, and each step above, with names people set.
 ### 8.1 What the admin sees
 
 Settings → Recording gains a section, **AI notes**, shown when Recording
-is on and the server has a model:
+is on and the server can run notes (§14):
 
 - A switch, on by default when Recording is turned on.
 - **Where notes go**, and **where new people go**: one row each, with the
@@ -887,24 +887,101 @@ the saved answer, and checks that no interleaving calls the model twice
 for one answer, writes after the event is gone, or leaves `pending` with
 nothing due.
 
-### 13.5 Order of work
+### 13.5 The plan
 
-One piece of work, in as few pull requests as is sound:
+Two pull requests, one in each repository. A third is not planned.
 
-1. The setup (§8) and the columns (§9.1), with notes still off.
-2. The run: context, call, answer, writes, states (§4 to §7, §9, §10).
-3. The web app (§11.3) and the removal of the routine offer.
+**Pull request 1, in Retainer: the whole feature.**
 
-The evaluation runs between 2 and 3, on a staging workspace.
+It is one pull request because the parts are of no use alone. The setup
+without the run is a setting that does nothing. The run without the event
+page writes notes that nobody is told a model wrote. And the routine
+offer has to go at the moment the run arrives, or a workspace gets both.
+
+The work inside the branch, in this order, each step with its tests:
+
+1. **Data.** The migration: the new columns on `recordings` and
+   `recording_settings` (§8.4, §9.1). Creating a recording sets
+   `recorded_by`, and logging sets `title_fallback`.
+2. **Setup.** The two bindings, the suggested mapping with and without a
+   model, the settings routes, the schema change on save, and the
+   problems (§8, §11.1). The AI notes section in Settings → Recording.
+   The routine offer is removed.
+3. **The model path.** The notes token, the proxy's rules for it and its
+   longer time limit, the usage kind, and the two caps (§6.1, §14).
+4. **The run.** Building the context, the two arithmetic steps for
+   speakers, the call, checking and saving the answer, the one
+   transaction that writes, the states and retries, and acting for the
+   recorder (§4 to §7, §9, §10). The worker's step, and the entry point
+   the hosted service starts a run through (§9.3).
+5. **Reading it.** The notes on a recording in the API, and the event
+   page: the notes, their states, and what this meeting added (§11).
+6. **Documents.** The ones listed at the top of this spec, and this
+   spec's status.
+
+Before it merges:
+
+- **The state machine audit** (§13.4), after step 4.
+- **The evaluation** (§13.3), run from the branch on a local server with
+  a real model key. What it finds changes the instruction, the effort,
+  the model and the amounts in this same pull request, not in a later
+  one.
+- `pnpm test`, `pnpm test:web` and `pnpm test:docker`, which a change
+  to recording needs before it is pushed.
+- The review bots, then the full CI.
+
+It is safe to merge before the hosted service is ready, for two reasons:
+
+- A workspace gets no run until an admin has mapped a notes field. Every
+  existing recording and workspace stays as it is.
+- The AI notes section shows only where the server can run notes: it has
+  a model key, and, on the hosted service, the setting that says where a
+  run is started. Until pull request 2 sets it, hosted workspaces see no
+  change.
+
+**Pull request 2, in `retainer-cloud`: turning it on for the hosted
+service.**
+
+It has to be its own pull request, because it is another repository. It
+holds what §14 lists: permission to start a run as its own invocation,
+the longer time limit on the model function, the two caps, and the
+setting that makes notes available.
+
+It merges after pull request 1 has shipped, since it starts code that
+ships with it. Then one check on the hosted service: a real recording in
+a test workspace, from the upload to the notes, the facts and a new
+person, with the time of the call written down.
+
+**After both.** For the first weeks, watch three numbers: how often notes
+come back empty, how long calls take, and how many runs fail. Tighten the
+time limits from them (§6.1). This is a change of constants, made when
+the numbers ask for it.
+
+**If pull request 1 grows too large to review well**, it has one sound
+seam: steps 1 and 2 (the setup, with the section hidden) first, then
+steps 3 to 6. That is a fallback, not the plan.
+
+**Not in this plan**, because each belongs to other work:
+
+- The first step of naming the speakers (§7). It needs the meeting app's
+  timeline, which arrives with the companion app's hand-over
+  (companion-app.md §7.3). Until then the run uses the other two steps.
+- The member's own notes as part of the context (§4.1), which also
+  arrive with the companion app.
+- Any meeting becoming a calendar entry (issue #309). The run works the
+  same with or without it.
+- Everything listed as left for later in §15.
 
 ## 14. Hosted and self-hosted
 
 - **Self-hosted.** The run needs the model proxy's key. Without one, the
   notes section is not shown and nothing changes.
 - **Hosted.** The key is there for routines and the workspace agent.
-  Three things are new in `retainer-cloud`: permission to start a run as
+  Four things are new in `retainer-cloud`: permission to start a run as
   its own invocation (§9.3), a longer time limit on the model function
-  (§6.1), and the two caps.
+  (§6.1), the two caps, and the setting that says where a run is
+  started. Without that setting the server cannot run notes, the section
+  is not shown and no run starts, so the code can ship first (§13.5).
 - **Caps.** For each workspace: 500 runs a day and 5,000 a month, read
   from `RETAINER_NOTES_RUNS_PER_DAY` and `RETAINER_NOTES_RUNS_PER_MONTH`.
   They are generous on purpose and exist to stop a runaway. A run that
