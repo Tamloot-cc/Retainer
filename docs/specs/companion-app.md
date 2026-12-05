@@ -181,6 +181,15 @@ with Full Disk Access. Without it a Google Meet call "ends" whenever the
 browser leaves the screen, and the recording splits. The app checks whether
 it can read the address and asks for Full Disk Access only when it cannot.
 
+Two things Tamloot saw on SDK 2.0.29 shape how the app asks. The SDK does
+not answer a request for System audio that is already granted, so the app
+reads each permission's state from the SDK's status events and never waits
+for an answer. And a new grant of System audio takes effect only when the
+SDK's helper process starts again, so the app restarts the SDK after one.
+
+Record now (§6) needs no Accessibility (since SDK 2.0.23), so a member who
+refuses it can still record by hand.
+
 Windows needs no permission.
 
 ## 5. Recording a detected meeting
@@ -226,7 +235,13 @@ the text will be visible to the workspace. Here nobody presses Record, so:
   that meeting: the app does not start again when the same call reappears.
   The choice is kept for 15 minutes after the SDK says the meeting closed,
   because a call window that is briefly hidden can be reported as closed.
-- **Stop** ends the capture and keeps what was recorded.
+- **Stop** ends the capture and keeps what was recorded. It holds for the
+  meeting like Don't record: after a stop the SDK reports the call closed
+  and then detects it again as a new window, and the app must not start a
+  second recording of it.
+- **The hold is kept by the call's address**, or by its app and title when
+  it has none: a window's ID changes each time the SDK detects the call
+  again.
 - **After the meeting**, Discard stays available in the Recordings list
   until the event is logged, as in the web app. After that the member
   deletes the event.
@@ -259,6 +274,22 @@ another computer, the app does not start, and says "Already recording on
 A colleague recording the same meeting is out of scope (decided 2026-12-05).
 The app does not look for it and records as usual, so two members on one
 call give the workspace two events, as recording.md §5.4 describes.
+
+### 5.5 One recording at a time, and a lost connection
+
+- **One at a time.** The SDK records one source, and starting a second
+  stops the first. So while a recording runs the app starts no other: a
+  second detected call gets a notification, "Another call started. Stop the
+  current recording to record it", and Record now is not offered.
+- **A lost connection ends the recording.** The SDK sends the audio to
+  Recall while it records and keeps nothing on the computer. After two
+  minutes without a network it stops by itself, and it cannot record
+  offline. What was sent becomes the recording. The app says "The
+  connection was lost and the recording ended". If the call is still on
+  when the network returns and the SDK detects it again, the app records
+  again, and the meeting becomes two events.
+- **A crash or a forced quit** loses what the SDK had not sent yet. The
+  server's periodic check finds the recording (recording.md §14.2).
 
 ## 6. Recording by hand
 
@@ -330,15 +361,17 @@ the audio:
 - **Names are not participants.** Recall gives names, not emails or phone
   numbers, for a desktop recording. A name alone stays in `attendee_names`.
   Participants come from the calendar entry and from what the member picks.
-- **Two of Recall's "participants" are not people.** Its list can hold
-  "Host" (this computer's microphone) and "Guest" (everything the computer
-  played). They are left out of `attendee_names`.
-- **The member's own voice is named.** The Host is the member who recorded.
-  When the transcript is ready and the timeline has a Host, the speaker
-  label whose turns overlap the Host's speech most becomes the member in
-  `recordings.speakers`, if nobody set it. It is arithmetic on two lists of
-  times, with no model. Whether a detected call's timeline has a Host is
-  one of the checks in §13.2.
+- **The list is cleaned.** In Tamloot's production data the same person
+  appears under several IDs, a name can be blank or wrapped in invisible
+  direction marks (Hebrew names), and entries named "Host" or "Guest" are
+  not people. Names are trimmed, stripped of those marks and listed once,
+  and the two placeholders are left out.
+- **The member's own voice is named.** Recall marks the person at this
+  computer in the list (`is_host`, since SDK 2.0.45). When the transcript
+  is ready, the speaker label whose turns overlap that person's speech in
+  the timeline most becomes the member in `recordings.speakers`, if nobody
+  set it. It is arithmetic on two lists of times, with no model. It depends
+  on what the timeline file holds, which nobody has read yet (§13.2).
 - **The other names are not filled in.** The timeline is stored whole, and
   mapping the other labels to Recall's names waits until its accuracy is
   judged, as with the speech provider's own guess (recording.md §8.2).
@@ -433,6 +466,13 @@ recording.md §14 as written, with these additions:
   (§7.3), and names the member's own speaker.
 - The recording keeps which app started it: the app's version and the
   system, for support.
+- "Complete" from Recall does not mean there is audio. Tamloot saw it
+  arrive when Recall's own audio step had failed, with no audio address and
+  no later delivery. The job reads the audio's state from the recording at
+  Recall, and a failed one ends the recording `failed` with
+  `provider_failed`.
+- The audio is copied with a plain download. Recall's addresses refuse a
+  request that only asks for the file's headers.
 
 ### 9.3 Changing a recording's details
 
@@ -454,7 +494,10 @@ app's Agenda can use the same answer.
 
 In `retainer-cloud`: Recall's key and webhook secret, the route from the
 function that holds the keys to Recall (recording.md §17, question 3), and
-the app's client IDs.
+the app's client IDs. Retainer needs a Recall workspace of its own: Recall
+sends a workspace's deliveries to the addresses set in its dashboard, and
+no API manages them, so a workspace shared with Tamloot would mix the two
+products' deliveries.
 
 ## 10. Hosted only
 
@@ -471,6 +514,11 @@ is offered to self-hosted servers stays open, as recording.md §17 question
 - **macOS**: signed with a Developer ID and notarized. Recall requires both
   for a production app, and macOS ties the permissions a member granted to
   the signature, so permission work is tested on signed builds only.
+- **The SDK inside the app.** It adds about 120 MB of native programs. They
+  are kept outside Electron's archive (`asarUnpack`), and on macOS each one
+  is signed by its file type: one with no file extension broke Tamloot's
+  notarization. A missing usage sentence in `Info.plist` crashes the app
+  the moment the SDK asks for that permission.
 - **Windows**: a signed installer, so SmartScreen does not block it.
 - **Updates**: the app checks a private feed and installs an update at the
   next start. It never restarts during a recording. When the server says
@@ -495,6 +543,10 @@ in Tamloot's design:
 - An unsigned build cannot test permissions (§11).
 - Recall's webhook is a signal to go and ask, not the data
   (recording.md §14.2).
+- After a stop the SDK detects the same call again (§5.2).
+- Participants sent from the app while the call runs never arrived in
+  Tamloot's production. The list Recall keeps was there for every
+  recording, which is why the server reads it afterwards (§7.2).
 
 These are not taken:
 
@@ -533,29 +585,87 @@ Teams:
    know, and a conversation in the room.
 5. The member picks the meeting and the people on a manual recording, and
    the event has them.
-6. The names Recall saw are on the recording, and the member's own speaker
-   is named.
+6. The names Recall saw are on the recording, each once, and the member's
+   own speaker is named.
 7. Quitting the app in the middle of a call loses no more than the SDK had
    not yet sent, and the recording still becomes an event.
 8. The schedule matches the web app's Agenda for the same member.
 
-### 13.2 Check these first
+### 13.2 What is known, and what to test first
 
-Short tests, before the build, on what Recall's documentation does not say:
+Recall's documentation leaves questions open. Tamloot runs the same SDK and
+API in production, and its code and runbooks, read on 2026-12-05, answer
+some of them. They are read as evidence about Recall, not as a design.
 
-1. Audio only with `prepareDesktopAudioRecording` on macOS: that it
-   captures the computer's sound and the microphone with only the System
-   audio and Microphone permissions.
-2. What a detected window carries (its address, title and platform) and
-   when, for each call app on each system.
-3. The contents of Recall's participants and speaker timeline files for a
-   desktop recording, and for a recording made by hand.
-4. What the SDK does when the network drops in the middle of a call, and
-   what is lost.
-5. How long an upload token lasts, and what becomes of an upload that was
-   created and never started.
-6. That Recall's MP3 is accepted by the join and by the speech provider as
-   it is.
+**Known:**
+
+- **Audio only works.** Tamloot creates every upload with video off and MP3
+  on, with the System audio permission, and gives the MP3 to ElevenLabs'
+  `scribe_v3` as it is.
+- **A detected window** is sure to carry only an ID. Its title, address and
+  platform can be missing and arrive later, with `meeting-updated`. The
+  address can stay empty (Google Meet in Safari). Zoom and Teams give the
+  same platform for their app and for a browser.
+- **After a stop** the SDK reports the call closed, then detects it again
+  under a new window ID.
+- **Starting a second recording** stops the one under way.
+- **The audio is sent while recording**, and nothing is kept on the
+  computer. After two minutes offline the SDK stops recording.
+- **A start or a stop call** returning means only that the SDK took the
+  command. Whether the upload finished comes from Recall's webhooks.
+- **Webhooks** carry `svix-id`, `svix-timestamp` and `svix-signature`, with
+  one `v1,` signature, over the ID, the timestamp and the body. Svix waits
+  15 seconds for an answer and tries again for 24 hours.
+- **"Complete" can come without audio** (§9.2).
+- **The participants file** is a list of `{ id, name, is_host }`, with the
+  flaws §7.3 cleans.
+- **Deleting** is `DELETE /recording/{id}/`; "not found" means already
+  gone.
+
+**To test in a spike, before the build.** On the computer, with Electron and
+the current SDK, on macOS 27 (Apple silicon) and Windows 11:
+
+1. **Packaging.** A signed and notarized Electron build that starts the SDK
+   and is granted its permissions, on both systems.
+2. **Windows, all of it.** Tamloot shipped a Windows build, but nothing
+   records how the SDK behaved there. Detection of the Zoom app, the Teams
+   app, and Meet in Chrome and Edge.
+3. **What a window carries, and when**: how long the title and the address
+   take to arrive for each call app, and what a call with no address gives
+   the hold of §5.2 to go by.
+4. **Record now**: that it captures the microphone as well as the
+   computer's sound on both systems, with which permissions on macOS, and
+   from which macOS version (Recall says 14.2; Tamloot's notes say the
+   system service it uses came in 14.4).
+5. **A second call** while one is recording: what the SDK reports.
+6. **The network drops** for 30 seconds, then for 3 minutes: what is lost,
+   what the SDK reports, what Recall ends up with, and whether the call is
+   detected again when the network returns.
+7. **The app is force-quit** in the middle of a call: what Recall ends up
+   with, and whether it ever reports the upload complete or failed.
+
+At Recall, with a test key:
+
+8. **An upload that is created and never started**: its state, whether it
+   can be deleted, and how long its token works.
+9. **Deleting during a recording** (Don't record) and just after a stop,
+   while Recall is still processing.
+10. **The upload's settings**: that a one-day limit on the copy is accepted
+    for a desktop upload, that `metadata` comes back in the webhooks, and
+    that the recording's ID is known when the upload is created.
+11. **The webhooks in order**: which arrive for one recording, and how long
+    after "complete" the audio can be downloaded.
+12. **The speaker timeline and participant events files**: what they hold,
+    whether their times line up with the audio, and whether the person at
+    this computer is marked in a recording made by hand. Tamloot never
+    downloaded them.
+13. **The participants file with no realtime endpoint asked for.** Tamloot
+    always asked for one.
+14. **The meeting's title** from Recall, and for how long a download
+    address works.
+
+On Retainer's side, with the server pull request: that the join measures
+Recall's MP3.
 
 ## 14. Open questions
 
@@ -572,7 +682,7 @@ For the product owner:
 3. **The app's name**, and whose Apple and Windows signing identities it
    ships under.
 
-For the build: the checks in §13.2.
+For the build: the spike in §13.2.
 
 Sources: Recall.ai's Desktop SDK documentation, read on 2026-12-05:
 [overview](https://docs.recall.ai/docs/desktop-sdk),
