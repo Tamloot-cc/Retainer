@@ -4,6 +4,47 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
+## 1.0.0
+
+Before upgrading a self-hosted server, check that every installed extension
+and every release with pending cleanup supports 1.0.0. See
+[extension compatibility](https://github.com/Tamloot-cc/Retainer/blob/main/docs/specs/extensions.md#13-repository-layout-and-deployment).
+
+### Breaking changes
+
+- **Facts without event citations.** The API now returns an empty `sources`
+  array for a fact without event citations. It no longer returns an internal
+  note as a source or exposes the `internal` flag. Use `writtenBy` for the
+  fact's author. The upgrade removes the old synthetic notes.
+- **Extension lifecycle functions.** New extension releases can no longer
+  hand tasks to the workspace agent from configure, disconnect, or uninstall
+  functions.
+- **Gmail connections.** Gmail requires a Composio mailbox binding. Reconnect
+  old Nango mailboxes through Composio. The connections API no longer returns
+  `requiresGmailReconnect`.
+
+### Added
+
+- **Correct synced events from the CLI, SDK, or MCP.** Workspace admins can
+  change the title or summary of a synced event. Run
+  `retainer event correct <event> --file correction.json`. The correction
+  survives subsequent syncs.
+- **Meeting recording, transcripts, and notes.** Record from the web app or
+  Companion, or upload audio. Search speech as event content, name speakers, and
+  jump to the audio from a transcript. Admins can enable AI notes and configure
+  how Retainer remembers facts and links the people who took part.
+- **WhatsApp Business sync.** Connect a business number to capture new
+  one-to-one messages and reply from Retainer within WhatsApp's reply window.
+- **Customer agents.** Build and preview agents in chat, review their access,
+  and publish them for voice calls, WhatsApp, or public web links where
+  configured. Retainer saves customer conversations as events.
+- **The workspace agent on WhatsApp.** On configured self-hosted servers,
+  members can link a verified number and use the agent with their workspace
+  permissions.
+- **Facts on Home and more calendar imports.** Browse new shared facts in the
+  activity feed. Google Calendar can import meetings with guests who do not
+  yet have a workspace record, with a separate busy-time-only option.
+
 ## 0.2.0
 
 Before upgrading a self-hosted server, verify that every installed extension

@@ -9,6 +9,7 @@ import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import type { SchemaOperation } from '../../src/schema-engine/operations.js';
+import { VERSION } from '../../src/version.js';
 import * as migrationModule from '../../src/workspaces/binding-migration.js';
 import {
   bindingsMigrationPending,
@@ -32,7 +33,7 @@ const manifest = tamlootManifest({
   version: '2.0.0',
   packageDigest: 'a'.repeat(64),
   handlerDigest: 'b'.repeat(64),
-  serverRange: '>=0.1.0 <0.3.0',
+  serverRange: `=${VERSION}`,
 });
 const catalog = new ExtensionCatalog([
   { manifest, actorCeiling: 'integration', runtimeEnabled: true },
@@ -186,7 +187,7 @@ it('uses a captured output choice after the old mapping column is dropped', asyn
     version: '2.0.0',
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '>=0.1.0 <0.3.0',
+    serverRange: `=${VERSION}`,
   });
   const workspace = await createWorkspace(db.owner, {
     name: 'Old enrichment',

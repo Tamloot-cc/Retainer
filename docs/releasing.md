@@ -42,7 +42,8 @@ it). Every workspace package not marked `private` is published.
 3. Check locally, then merge to `main`:
 
    ```sh
-   pnpm release:check v0.2.0
+   release_tag="v$(node -p 'require("./packages/cli/package.json").version')"
+   pnpm release:check "$release_tag"
    pnpm build && node scripts/publish-npm.mjs --dry-run
    docker build -f docker/Dockerfile .
    ```
@@ -51,10 +52,14 @@ it). Every workspace package not marked `private` is published.
    manual run is always a dry run: it runs CI, packs the npm packages and
    builds the multi-architecture image without publishing anything. Only a
    tag push publishes.
-5. Tag `main` and push the tag:
+5. From the merged release commit on `main`, check the version again and push
+   its tag:
 
    ```sh
-   git tag v0.2.0 && git push origin v0.2.0
+   release_tag="v$(node -p 'require("./packages/cli/package.json").version')"
+   pnpm release:check "$release_tag" &&
+     git tag "$release_tag" HEAD &&
+     git push origin "refs/tags/$release_tag"
    ```
 
 The workflow checks versions, runs the full CI suite, publishes to npm with

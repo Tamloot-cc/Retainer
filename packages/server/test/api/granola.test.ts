@@ -12,6 +12,7 @@ import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { createFileServer, LocalFileStorage } from '../../src/file-storage/local.js';
+import { VERSION } from '../../src/version.js';
 import { Webhooks } from '../../src/webhooks/service.js';
 import { ExecutionRegistry } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
@@ -52,7 +53,7 @@ async function setup(enableWebhooks = false) {
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
     verifierDigest: 'c'.repeat(64),
-    serverRange: '>=0.1.0 <0.3.0',
+    serverRange: `=${VERSION}`,
   });
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },

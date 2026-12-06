@@ -22,10 +22,9 @@ export function extensionRelease(git, development) {
 
 // The reviewed server range first-party releases declare. Widen it only after
 // testing the releases on the new server line; a patch inside it needs no new
-// release. Moving to a new line (0.2.0) is the bridge: a release whose range
-// covers both lines, installed while the old server still runs, retained across
-// the upgrade. The packaged server must be inside the range.
-export const REVIEWED_SERVER_RANGE = '>=0.1.0 <0.3.0';
+// release. Existing hosted installs outside the range need a reviewed manifest
+// digest for the exact server version. The packaged server must be in range.
+export const REVIEWED_SERVER_RANGE = '>=1.0.0 <1.1.0';
 export function extensionServerRange(currentVersion, range = REVIEWED_SERVER_RANGE) {
   if (!satisfiesServerRange(currentVersion, range))
     throw new Error('first-party extension compatibility must be reviewed for this server version');

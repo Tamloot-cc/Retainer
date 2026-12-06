@@ -13,6 +13,7 @@ import { type ClaimedJob, ExtensionQueue } from '../../src/extension-runtime/que
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { answer, fakeAnthropic, type Received, type Upstream } from '../helpers/model.js';
@@ -151,7 +152,7 @@ async function setup(
   const manifest = enrichmentManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '>=0.1.0 <0.3.0',
+    serverRange: `=${VERSION}`,
   });
   const legacy = {
     ...manifest,
