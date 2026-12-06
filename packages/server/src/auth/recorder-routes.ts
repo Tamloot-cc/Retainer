@@ -5,6 +5,7 @@ import type { AppEnv } from '../http/response.js';
 const collection = new Set([
   'GET /v1/recorder/me',
   'DELETE /v1/recorder/session',
+  'GET /v1/recorder/people',
   'POST /v1/calendar/query',
   'GET /v1/recordings/config',
   'GET /v1/recordings/active',

@@ -66,6 +66,19 @@ export function plainPrefixQuery(tx: Tx, text: string): Fragment {
   return once(tx, asPrefix(tx, tx`plainto_tsquery('simple', ${folded(tx, text)})`));
 }
 
+/**
+ * Plain keywords matched as prefixes of the label only: weight A of
+ * `records.search` (`searchVector`), so the GIN index still serves it and
+ * no other searchable field can match.
+ */
+export function labelPrefixQuery(tx: Tx, text: string): Fragment {
+  const words = tx`plainto_tsquery('simple', ${folded(tx, text)})`;
+  return once(
+    tx,
+    tx`regexp_replace((${words})::text, '''(?:[^'']|'''')*''', '\\&:*A', 'g')::tsquery`,
+  );
+}
+
 /** The words of `text` as an exact phrase. */
 export function phraseQuery(tx: Tx, text: SearchText): Fragment {
   return tx`phraseto_tsquery('simple', ${folded(tx, text)})`;

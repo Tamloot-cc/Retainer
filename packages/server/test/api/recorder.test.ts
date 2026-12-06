@@ -1087,3 +1087,77 @@ it('does not park a cleanup when completion is delivered while its old provider 
   await polling;
   expect(upload.deleted).toBe(true);
 });
+
+it('finds people to add to a meeting, for recorder logins only, by name or email', async () => {
+  const { owner, workspace } = await setup();
+  const access = { cookie: owner.cookie, workspace };
+  const person = async (values: Record<string, unknown>) => {
+    const created = await api.v1('/v1/objects/person/records', {
+      ...access,
+      method: 'POST',
+      body: { values },
+    });
+    expect(created.status, await created.clone().text()).toBe(201);
+    return ((await created.json()) as { id: string }).id;
+  };
+  const dana = await person({ name: { first: 'Dana', last: 'Levi' }, emails: 'dana@acme.test' });
+  const danny = await person({ name: { first: 'Danny', last: 'Cohen' }, emails: 'dc@other.test' });
+  const noEmail = await person({ name: { first: 'Dan', last: 'Nomail' } });
+  const gone = await person({ name: { first: 'Dani', last: 'Gone' }, emails: 'gone@acme.test' });
+  expect((await api.v1(`/v1/records/${gone}`, { ...access, method: 'DELETE' })).status).toBe(200);
+
+  const denied = await api.v1('/v1/recorder/people?q=dan', access);
+  expect(denied.status).toBe(403);
+  const session = client((await login(owner, workspace)).access_token);
+  const find = async (q: string) => (await session.recorderPeople(q)).people;
+
+  // Unmapped, a person is any record with a unique email.
+  expect(await find('dan')).toEqual(
+    expect.arrayContaining([
+      { id: dana, name: 'Dana Levi', email: 'dana@acme.test' },
+      { id: danny, name: 'Danny Cohen', email: 'dc@other.test' },
+    ]),
+  );
+  expect((await find('dan')).map((p) => p.id).sort()).toEqual([dana, danny].sort());
+  expect(await find('dc@oth')).toEqual([
+    { id: danny, name: 'Danny Cohen', email: 'dc@other.test' },
+  ]);
+  expect(await find('levi dana')).toEqual([expect.objectContaining({ id: dana })]);
+  // Only the name and the email match: not the domain alone, and no other field.
+  expect(await find('acme')).toEqual([]);
+  const engineer = await person({
+    name: { first: 'Rivka', last: 'Stone' },
+    emails: 'rs@x.test',
+    jobTitle: 'Zookeeper',
+  });
+  expect(await find('zookeeper')).toEqual([]);
+  expect(await find('rivka')).toEqual([expect.objectContaining({ id: engineer })]);
+  expect(await find('%')).toEqual([]);
+  expect(await find('d_na@')).toEqual([]);
+  await expect(session.recorderPeople(' ')).rejects.toMatchObject({ status: 400 });
+
+  // Mapped by the recording settings, every record of that type counts.
+  const [type] = await db.owner<{ id: string }[]>`select id from object_types
+    where workspace_id=${workspace} and name_singular='person'`;
+  const fieldIds = await db.owner<{ id: string; name: string }[]>`select id,name from fields
+    where workspace_id=${workspace} and object_type_id=${type?.id ?? null} and name in ('name','emails')`;
+  const field = (name: string) => fieldIds.find((f) => f.name === name)?.id;
+  await db.owner`update recording_settings set person_type_id=${type?.id ?? null},
+    person_fields=${db.owner.json({ name: field('name') ?? null, email: field('emails') ?? null })}
+    where workspace_id=${workspace}`;
+  expect((await find('dan')).map((p) => p.id).sort()).toEqual([dana, danny, noEmail].sort());
+  expect(await find('nomail')).toEqual([{ id: noEmail, name: 'Dan Nomail', email: null }]);
+
+  // Someone else's private record stays hidden, and at most ten come back.
+  const other = await api.signIn({ name: 'Private owner' });
+  const fixture = (privateTo: string | null) => db.owner<{ id: string }[]>`
+    insert into records (workspace_id, object_type_id, label, private_to_user, created_by, updated_by, search)
+    select workspace_id, object_type_id, 'Danit Private', ${privateTo}, created_by, updated_by,
+      setweight(to_tsvector('simple', 'danit private'), 'A')
+    from records where id = ${dana} returning id`;
+  await fixture(other.userId);
+  const [shared] = await fixture(null);
+  expect(await find('danit')).toEqual([expect.objectContaining({ id: shared?.id })]);
+  for (let i = 0; i < 11; i++) await person({ name: { first: 'Common', last: `Name${i}` } });
+  expect(await find('common')).toHaveLength(10);
+});

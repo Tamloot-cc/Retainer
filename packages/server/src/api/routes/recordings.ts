@@ -91,6 +91,12 @@ export function recordingRoutes(
       ${caller.workspaceId}::uuid, ${caller.recorder.loginId}::uuid)`;
     return c.body(null, 204);
   });
+  app.get('/recorder/people', requireScope('read'), async (c) => {
+    if (!c.get('caller').recorder)
+      throw new AppError(403, 'forbidden', 'a recorder login is required');
+    const { q } = query(z.strictObject({ q: z.string().trim().min(1).max(200) }), c.req.query());
+    return c.json({ people: await recordings.people(c.get('caller'), q) });
+  });
   app.get('/recordings/config', requireScope('read'), async (c) =>
     c.json(await recordings.config(c.get('caller'))),
   );

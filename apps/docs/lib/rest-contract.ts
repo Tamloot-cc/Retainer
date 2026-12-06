@@ -1059,6 +1059,24 @@ endpoint({
 });
 endpoint({
   tag: 'Recordings',
+  method: 'get',
+  path: '/v1/recorder/people',
+  operationId: 'search-recorder-people',
+  summary: 'Find people to add to a meeting',
+  description:
+    'Searches by name (the record label), or by the start of an email, the person type the recording settings map, or any record with a unique email when none is mapped. Returns at most 10, each with its ID, name and one email.',
+  access: 'recorder',
+  security: [{ recorderBearer: [] }],
+  parameters: [
+    {
+      ...query('q', 'A name or the start of an email address.', stringLength(1, 200)),
+      required: true,
+    },
+  ],
+  response: { schema: ref('RecorderPeople') },
+});
+endpoint({
+  tag: 'Recordings',
   method: 'delete',
   path: '/v1/recorder/session',
   operationId: 'revoke-recorder-session',

@@ -3,6 +3,7 @@ import {
   LIVE_MEDIA_TYPES,
   type NameSpeakersInput,
   RECORDING_LIMITS,
+  type RecorderPerson,
   type RecordingConfig,
   type RecordingElsewhere,
   type RecordingNotes,
@@ -53,6 +54,7 @@ import {
   personMapping,
   readNotesSettings,
 } from './notes-settings.js';
+import { searchPeople } from './people.js';
 import { type RecallUploadAccess, recallRefSchema } from './recall.js';
 import { presentRecording, redactDiscardedRecall } from './rows.js';
 import { eventSpeakers, type SpeakerEntry } from './speakers.js';
@@ -879,6 +881,15 @@ export class Recordings {
     return withRead(this.sql, caller, async (tx) => {
       await recheckRecorder(tx, caller);
       return this.elsewhere(tx, caller, meeting, null);
+    });
+  }
+
+  /** People to add to a meeting, for a recorder login only (companion-app.md §6.2, §9.1). */
+  async people(caller: Caller, query: string): Promise<RecorderPerson[]> {
+    if (!caller.recorder) throw new AppError(403, 'forbidden', 'a recorder login is required');
+    return withRead(this.sql, caller, async (tx, schema) => {
+      await recheckRecorder(tx, caller);
+      return searchPeople(tx, caller.workspaceId, schema, await readNotesSettings(tx), query);
     });
   }
 

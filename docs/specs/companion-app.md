@@ -477,14 +477,26 @@ For any recording, detected or by hand, the panel offers, while notes are
 being taken and from the recording's row until it becomes an event:
 
 - **Which meeting is this?** The member's entries for today, the ones on now
-  first, and "None".
-- **Who was in it?** A search of the workspace's people, to add or remove
-  participants.
+  first, and "No calendar meeting". The one on now is chosen when it is the
+  only one; with two on at once, neither is. An entry that already has notes
+  says so. Without a connected, fresh calendar the choice is not shown.
+- **Who was in it?** The people as chips, and a search of the workspace's
+  people (§9.1) to add more. A typed email that matches nobody is added as
+  an address.
 
-Both save with the new details route (§9.3) and work until the recording
-becomes an event. After that the event is edited in the web app, like any
-event. Choosing an entry fills the title and the participants from it,
-unless the member already set them.
+There is no title to type (decided 2026-12-06). A recording with an entry
+takes the entry's title; one without takes the call's own title, or the
+fallback that the AI notes replace with a title of their own
+(recording-notes.md §5.2).
+
+Choosing an entry shows its guests as the chips. The app sends participants
+only when the member changed them: a list that is sent replaces the
+entry's guests on the recording, while one left out keeps following the
+entry. A recording cannot yet store "nobody" over an entry's guests: an
+empty list reads as one left out. So with everyone removed, the panel says
+the meeting's guests will be used, and sends no list. Both save with the new details route (§9.3) and work until the
+recording becomes an event. After that the event is edited in the web app,
+like any event.
 
 These people are who the AI notes name, and whose history the notes are
 written with (§9.6). A guest on the entry who has no record yet gets one
@@ -651,7 +663,9 @@ A recorder token reaches a little more than §10.2 lists:
 - the calendar query, for the caller's own calendar only, with details
   (§9.4);
 - a search of people by name or email, returning the name, the email and
-  the ID, for §6.2;
+  the ID, for §6.2: `GET /v1/recorder/people?q=`, at most 10. It searches
+  the person type the recording settings map (recording-notes.md), or any
+  record with a unique email when none is mapped, and reads no other field;
 - the workspace's name and the caller's own name, for the window.
 
 One sign-in is one workspace. To change workspace the member signs out and
