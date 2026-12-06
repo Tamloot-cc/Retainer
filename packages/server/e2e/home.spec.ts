@@ -72,19 +72,26 @@ test('Home combines conversations and grouped record updates, preserves filters,
   );
   if (process.env.RETAINER_CAPTURE_HOME)
     await page.screenshot({ path: '/tmp/retainer-home-desktop.png', animations: 'disabled' });
-  await page.getByRole('button', { name: 'Record updates', exact: true }).click();
+  await page.getByRole('button', { name: /^Show:/ }).click();
+  await page.getByRole('option', { name: 'All record changes', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Show: Record changes' })).toBeVisible();
   await expect(cards).toHaveCount(4);
   await page.getByLabel('Search activity').fill('Acme');
   await expect(cards).toHaveCount(3);
   await page.reload();
   await expect(cards).toHaveCount(3);
   await page.getByLabel('Search activity').fill('');
-  await page.getByRole('button', { name: 'Conversations & notes', exact: true }).click();
+  await page.getByRole('button', { name: /^Show:/ }).click();
+  await page.getByRole('option', { name: 'All conversations & notes', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(cards).toHaveCount(1);
   await cards.getByRole('button', { name: 'A next step with Acme' }).click();
   await expect(page.getByRole('dialog', { name: 'A next step with Acme' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Everything', exact: true }).click();
+  await page.getByRole('button', { name: /^Show:/ }).click();
+  await page.getByRole('option', { name: 'All activity', exact: true }).click();
+  await page.keyboard.press('Escape');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveClass('dark');
   if (process.env.RETAINER_CAPTURE_HOME)
@@ -94,12 +101,13 @@ test('Home combines conversations and grouped record updates, preserves filters,
   await expect(page.locator('html')).not.toHaveClass('dark');
   await page.mouse.move(0, 0);
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-  const categories = page.getByRole('navigation', { name: 'Sections' });
-  await categories.scrollIntoViewIfNeeded();
-  expect(await categories.evaluate((el) => el.scrollWidth)).toBe(
-    await categories.evaluate((el) => el.clientWidth),
+  const controls = page.getByRole('search', { name: 'Activity' });
+  await controls.scrollIntoViewIfNeeded();
+  expect(await controls.evaluate((el) => el.scrollWidth)).toBe(
+    await controls.evaluate((el) => el.clientWidth),
   );
-  await expect(categories.getByRole('button', { name: 'Record updates' })).toBeInViewport();
+  await expect(controls.getByRole('button', { name: 'Filter' })).toBeInViewport();
+  await expect(controls.getByLabel('Search activity')).toBeInViewport();
   expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(
     true,
   );

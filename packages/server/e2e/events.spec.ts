@@ -178,12 +178,14 @@ test('filters all activity by type, source, date and linked record, in the addre
     await page.getByRole('button', { name: 'Filter', exact: true }).click();
     await page.getByRole('option', { name: kind, exact: true }).click();
   };
-  await filter('Type');
+  await page.getByRole('button', { name: 'Show: All activity' }).click();
   await page.getByRole('option', { name: 'Memos' }).click();
   await page.keyboard.press('Escape');
   await expect(titles).toHaveText(['Acme budget note']);
   await expect(page).toHaveURL(/eventTypes=memo/);
-  await page.getByRole('button', { name: 'Remove filter Type' }).click();
+  await page.getByRole('button', { name: 'Show: Memos' }).click();
+  await page.getByRole('option', { name: 'All activity', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(titles).toHaveCount(3);
 
   await filter('Source');
@@ -192,7 +194,7 @@ test('filters all activity by type, source, date and linked record, in the addre
   await expect(titles).toHaveText(['Globex demo']);
   await page.getByRole('button', { name: 'Remove filter Source' }).click();
 
-  await filter('Date');
+  await filter('Date added');
   await page.getByRole('textbox', { name: 'From', exact: true }).fill('2100-01-01');
   await page.getByRole('textbox', { name: 'To', exact: true }).fill('2100-01-02');
   await page.getByRole('button', { name: 'Apply filter' }).click();

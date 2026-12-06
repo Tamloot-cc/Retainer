@@ -2,11 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   dayHeading,
   feedQuery,
+  feedScope,
   feedSearch,
   filterCount,
   groupByDay,
   parseFeedSearch,
+  pickScope,
   rangeText,
+  SCOPE_ALL,
+  SCOPE_EVENTS,
+  SCOPE_RECORDS,
+  scopeSelected,
+  scopeText,
 } from './activity-state.js';
 
 /** Local midnight of a day, as the feed computes it, in ISO. */
@@ -57,10 +64,16 @@ describe('feed filters in the address', () => {
     expect(feedSearch({ types: [] }).eventTypes).toBeUndefined();
   });
 
-  it('counts a date range and a type list once each', () => {
-    expect(filterCount({ types: [] })).toBe(0);
+  it('counts a date range once and leaves types to the scope', () => {
+    expect(filterCount({ types: ['a'] })).toBe(0);
     expect(
-      filterCount({ types: ['a', 'b'], from: '2026-11-01', to: '2026-11-02', linked: 'r' }),
+      filterCount({
+        types: ['a', 'b'],
+        channel: 'zoom',
+        from: '2026-11-01',
+        to: '2026-11-02',
+        linked: 'r',
+      }),
     ).toBe(3);
   });
 
@@ -69,6 +82,40 @@ describe('feed filters in the address', () => {
     expect(rangeText(undefined, '2026-11-05')).toMatch(/^until /);
     expect(rangeText('2026-11-01', '2026-11-05')).toContain(' – ');
     expect(rangeText('2026-11-01', '2026-11-01')).not.toContain('–');
+  });
+});
+
+describe('the feed scope', () => {
+  it('reads a half from the tab, and lets chosen types win over it', () => {
+    expect(feedScope(undefined, [])).toEqual({ mode: 'all', types: [] });
+    expect(feedScope('events', [])).toEqual({ mode: 'events', types: [] });
+    expect(feedScope('records', [])).toEqual({ mode: 'records', types: [] });
+    expect(feedScope('schema', [])).toEqual({ mode: 'all', types: [] });
+    expect(feedScope('events', ['company'])).toEqual({ mode: 'all', types: ['company'] });
+  });
+
+  it('switches between everything, a half and chosen types', () => {
+    const half = pickScope({ mode: 'all', types: [] }, SCOPE_EVENTS);
+    expect(half).toEqual({ mode: 'events', types: [] });
+    const one = pickScope(half, 'company');
+    expect(one).toEqual({ mode: 'all', types: ['company'] });
+    const two = pickScope(one, 'conversation');
+    expect(two.types).toEqual(['company', 'conversation']);
+    expect(pickScope(two, 'company').types).toEqual(['conversation']);
+    expect(pickScope(two, SCOPE_RECORDS)).toEqual({ mode: 'records', types: [] });
+    expect(pickScope(two, SCOPE_ALL)).toEqual({ mode: 'all', types: [] });
+  });
+
+  it('marks what is chosen and says it in words', () => {
+    const label = (t: string) => ({ company: 'Companies' })[t] ?? t;
+    expect(scopeSelected({ mode: 'all', types: [] })).toEqual([SCOPE_ALL]);
+    expect(scopeSelected({ mode: 'records', types: [] })).toEqual([SCOPE_RECORDS]);
+    expect(scopeSelected({ mode: 'all', types: ['company'] })).toEqual(['company']);
+    expect(scopeText({ mode: 'all', types: [] }, label)).toBe('All activity');
+    expect(scopeText({ mode: 'events', types: [] }, label)).toBe('Conversations & notes');
+    expect(scopeText({ mode: 'records', types: [] }, label)).toBe('Record changes');
+    expect(scopeText({ mode: 'all', types: ['company'] }, label)).toBe('Companies');
+    expect(scopeText({ mode: 'all', types: ['company', 'deal'] }, label)).toBe('2 types');
   });
 });
 

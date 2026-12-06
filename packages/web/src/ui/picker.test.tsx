@@ -41,6 +41,34 @@ describe('filterOptions', () => {
 });
 
 describe('OptionList', () => {
+  it('names each run of grouped options, and keys move past the headings', async () => {
+    const onPick = vi.fn();
+    render(
+      <OptionList
+        label="Show"
+        searchable={false}
+        options={[
+          { value: 'all', label: 'All' },
+          { value: 'a', label: 'Alpha', group: 'Letters' },
+          { value: 'b', label: 'Beta', group: 'Letters' },
+          { value: 'one', label: 'One', group: 'Numbers' },
+        ]}
+        onPick={onPick}
+      />,
+    );
+    const list = screen.getByRole('listbox', { name: 'Show' });
+    expect(list.textContent).toBe('AllLettersAlphaBetaNumbersOne');
+    expect(screen.getAllByRole('option')).toHaveLength(4);
+    const letters = screen.getByRole('group', { name: 'Letters' });
+    expect(Array.from(letters.querySelectorAll('[role=option]')).map((o) => o.textContent)).toEqual(
+      ['Alpha', 'Beta'],
+    );
+    expect(screen.getByRole('group', { name: 'Numbers' }).textContent).toBe('NumbersOne');
+    list.focus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+    expect(onPick).toHaveBeenCalledWith('one');
+  });
+
   it('filters as you type and picks the first match with Enter', async () => {
     const onPick = vi.fn();
     render(<OptionList label="Stage" options={OPTIONS} selected={[]} onPick={onPick} />);

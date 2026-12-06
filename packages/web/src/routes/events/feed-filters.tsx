@@ -1,5 +1,5 @@
 import type { FieldView } from '@retainer/shared';
-import { ListFilter } from 'lucide-react';
+import { ChevronDown, Layers, ListFilter, MessagesSquare, Shapes } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useWorkspace } from '../../api/client.js';
 import { FieldPicker } from '../../fields/common.js';
@@ -13,17 +13,23 @@ import {
   PanelBody,
   PanelHeader,
   Popover,
-  toggleValue,
 } from '../../ui/index.js';
 import { useApiName } from '../developer.js';
 import { sortObjects } from '../state.js';
-import type { FeedFilters } from './activity-state.js';
+import {
+  type FeedFilters,
+  type FeedScope,
+  SCOPE_ALL,
+  SCOPE_EVENTS,
+  SCOPE_RECORDS,
+  scopeSelected,
+  scopeText,
+} from './activity-state.js';
 
-type Step = 'type' | 'channel' | 'date' | 'linked';
+type Step = 'channel' | 'date' | 'linked';
 const STEPS: { value: Step; label: string }[] = [
-  { value: 'type', label: 'Type' },
   { value: 'channel', label: 'Source' },
-  { value: 'date', label: 'Date' },
+  { value: 'date', label: 'Date added' },
   { value: 'linked', label: 'Linked record' },
 ];
 
@@ -37,14 +43,12 @@ export function FeedFilterMenu({
   anyEntity: FieldView;
   onChange: (next: FeedFilters) => void;
 }) {
-  const { schema } = useWorkspace(),
-    apiName = useApiName();
+  const apiName = useApiName();
   const [open, setOpen] = useState(false),
     [step, setStep] = useState<Step | null>(null),
     [channel, setChannel] = useState(''),
     [from, setFrom] = useState(''),
     [to, setTo] = useState('');
-  const types = sortObjects(schema.objects);
   const linkedField = useMemo<FieldView>(
     () => ({
       ...anyEntity,
@@ -79,42 +83,19 @@ export function FeedFilterMenu({
         if (!next) setStep(null);
       }}
       trigger={
-        <Button variant="ghost" size="small" className="pointer-coarse:min-h-11">
-          <ListFilter size={14} />
-          Filter
+        <Button
+          variant="ghost"
+          size="small"
+          aria-label="Filter"
+          className="shrink-0 pointer-coarse:min-h-11"
+        >
+          <ListFilter size={14} aria-hidden />
+          {/* An icon alone on a phone, so the bar keeps to one line. */}
+          <span className="max-sm:hidden">Filter</span>
         </Button>
       }
     >
-      {step === 'type' ? (
-        <>
-          {header('Type')}
-          <OptionList
-            label="Record types"
-            multiple
-            searchable={types.length > 7}
-            options={types.map((t) => {
-              const name = apiName(t.nameSingular);
-              return {
-                value: t.nameSingular,
-                label: t.labelPlural,
-                ...(name
-                  ? {
-                      content: (
-                        <>
-                          {t.labelPlural}
-                          <ApiName>{name}</ApiName>
-                        </>
-                      ),
-                      keywords: name,
-                    }
-                  : {}),
-              };
-            })}
-            selected={filters.types}
-            onPick={(t) => onChange({ ...filters, types: toggleValue(filters.types, t) })}
-          />
-        </>
-      ) : step === 'channel' ? (
+      {step === 'channel' ? (
         <>
           {header('Source')}
           <PanelBody>
@@ -141,7 +122,7 @@ export function FeedFilterMenu({
         </>
       ) : step === 'date' ? (
         <>
-          {header('Date')}
+          {header('Date added')}
           <PanelBody>
             <Form
               autoFocus
@@ -192,6 +173,82 @@ export function FeedFilterMenu({
           onPick={(s) => choose(s as Step)}
         />
       )}
+    </Popover>
+  );
+}
+
+/**
+ * What kinds of activity the feed shows: everything, conversations and
+ * notes, record changes, or chosen types under those two headings.
+ */
+export function FeedScopeMenu({
+  scope,
+  onPick,
+}: {
+  scope: FeedScope;
+  onPick: (value: string) => void;
+}) {
+  const { schema } = useWorkspace(),
+    apiName = useApiName();
+  const types = sortObjects(schema.objects);
+  const option = (t: (typeof types)[number], group: string) => {
+    const name = apiName(t.nameSingular);
+    return {
+      value: t.nameSingular,
+      label: t.labelPlural,
+      group,
+      ...(name
+        ? {
+            content: (
+              <>
+                {t.labelPlural}
+                <ApiName>{name}</ApiName>
+              </>
+            ),
+            keywords: name,
+          }
+        : {}),
+    };
+  };
+  const events = 'Conversations & notes',
+    records = 'Record changes';
+  const options = [
+    { value: SCOPE_ALL, label: 'All activity' },
+    { value: SCOPE_EVENTS, label: `All ${events.toLowerCase()}`, group: events },
+    ...types.filter((t) => t.class === 'event').map((t) => option(t, events)),
+    { value: SCOPE_RECORDS, label: `All ${records.toLowerCase()}`, group: records },
+    ...types.filter((t) => t.class !== 'event').map((t) => option(t, records)),
+  ];
+  const Icon = scope.types.length ? Shapes : scope.mode === 'events' ? MessagesSquare : Layers;
+  const text = scopeText(
+    scope,
+    (t) => schema.objects.find((o) => o.nameSingular === t)?.labelPlural ?? t,
+  );
+  return (
+    <Popover
+      label="Show"
+      className="w-[min(92vw,20rem)]"
+      trigger={
+        <Button
+          variant="ghost"
+          size="small"
+          aria-label={`Show: ${text}`}
+          className="max-w-[60%] shrink-0 bg-muted pointer-coarse:min-h-11"
+        >
+          <Icon size={14} aria-hidden />
+          <span className="truncate">{text}</span>
+          <ChevronDown size={14} aria-hidden className="text-muted-foreground" />
+        </Button>
+      }
+    >
+      <OptionList
+        label="Show"
+        multiple
+        searchable={types.length > 7}
+        options={options}
+        selected={scopeSelected(scope)}
+        onPick={onPick}
+      />
     </Popover>
   );
 }

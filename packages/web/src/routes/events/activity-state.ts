@@ -82,9 +82,57 @@ export function feedQuery(filters: FeedFilters, limit = 30): WorkspaceFeedInput 
   };
 }
 
-/** How many filters are set; the event type list counts once. */
+/** How many filters are set besides the scope (what kinds of activity show). */
 export const filterCount = (f: FeedFilters) =>
-  (f.types.length ? 1 : 0) + (f.channel ? 1 : 0) + (f.from || f.to ? 1 : 0) + (f.linked ? 1 : 0);
+  (f.channel ? 1 : 0) + (f.from || f.to ? 1 : 0) + (f.linked ? 1 : 0);
+
+/**
+ * What kinds of activity the feed shows: everything, one of its two halves
+ * (conversations and notes, or changes to records), or chosen types. Types
+ * and a half never combine: the types already say which half they are in.
+ */
+export type FeedScope = { mode: 'all' | 'events' | 'records'; types: string[] };
+
+/** The scope option values that are not type names. */
+export const SCOPE_ALL = ':all',
+  SCOPE_EVENTS = ':events',
+  SCOPE_RECORDS = ':records';
+
+/** The scope from the address: `tab` holds the half, `eventTypes` the types. */
+export function feedScope(tab: string | undefined, types: string[]): FeedScope {
+  if (types.length) return { mode: 'all', types };
+  return { mode: tab === 'events' || tab === 'records' ? tab : 'all', types: [] };
+}
+
+/** The scope after picking an option in the scope menu. */
+export function pickScope(scope: FeedScope, value: string): FeedScope {
+  if (value === SCOPE_ALL) return { mode: 'all', types: [] };
+  if (value === SCOPE_EVENTS) return { mode: 'events', types: [] };
+  if (value === SCOPE_RECORDS) return { mode: 'records', types: [] };
+  const types = scope.types.includes(value)
+    ? scope.types.filter((t) => t !== value)
+    : [...scope.types, value];
+  return { mode: 'all', types };
+}
+
+/** The options the scope menu shows as chosen. */
+export function scopeSelected(scope: FeedScope): string[] {
+  if (scope.types.length) return scope.types;
+  return [
+    scope.mode === 'events' ? SCOPE_EVENTS : scope.mode === 'records' ? SCOPE_RECORDS : SCOPE_ALL,
+  ];
+}
+
+/** The scope in words, for the menu's button. */
+export function scopeText(scope: FeedScope, typeLabel: (type: string) => string): string {
+  if (scope.types.length === 1) return typeLabel(scope.types[0] as string);
+  if (scope.types.length) return `${scope.types.length} types`;
+  return scope.mode === 'events'
+    ? 'Conversations & notes'
+    : scope.mode === 'records'
+      ? 'Record changes'
+      : 'All activity';
+}
 
 /** "Nov 1 – Nov 5", "From Nov 1", "Until Nov 5": a date range in words. */
 export function rangeText(from: string | undefined, to: string | undefined): string {
