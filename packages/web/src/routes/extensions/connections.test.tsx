@@ -356,6 +356,17 @@ const authorization = {
 };
 
 describe('connecting with OAuth', () => {
+  it('explains broad Google Calendar sharing before connecting', async () => {
+    rows([]);
+    mountOAuth({
+      inst: { ...both, settings: { historyDays: 90 }, grantedUses: ['calendar_guests'] },
+      rel: { ...oauthRelease, manifest: { ...oauthRelease.manifest, name: 'google-calendar' } },
+    });
+    const notice = await screen.findByText(/including personal meetings/);
+    expect(notice.textContent).toContain('Teammates can see the title, time, guests');
+    expect(notice.textContent).toContain('Private and solo events share busy time only.');
+  });
+
   it("keeps today's tab when the server offers no OAuth", async () => {
     rows([]);
     mountOAuth({ inst: { ...installation, connectionMethods: ['key'] } });

@@ -14,6 +14,7 @@ sweepers, `forget`). The method is in
 | `routines/` | `routines.status`, `routine_versions`, `routine_runs`, `routine_run_results` | 2 bugs, fixed; 3 suspected |
 | `extension-jobs/` | `extension_jobs`, attempts, leases, generation fencing, agent tasks | 4 bugs, fixed; 3 suspected |
 | `sources/` | `source_items`, `source_tasks`, `webhook_bindings` | TLC: none (each guard checked by a mutant, `Mut*`); case matrix: 1 bug, fixed |
+| `calendar-copies/` | Provider copies, redaction, scan fencing and late guest links | TLC: no invariant failures with guards; case matrix found source redaction and fencing gaps, fixed |
 
 ## Bugs found and fixed
 

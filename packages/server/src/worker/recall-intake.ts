@@ -177,7 +177,8 @@ export class RecallIntake {
             return;
           }
           if (fresh.status !== 'sealed' || String(fresh.fence) !== String(row.fence)) return;
-          await tx`update recordings set title=coalesce(title,${metadata.title}),
+          await tx`update recordings set
+            title=coalesce(title,case when calendar_entry is null then ${metadata.title}::text end),
             attendee_names=${tx.json(cleanNames([...fresh.attendee_names, ...metadata.names]))},
             provider_speaker_timeline=${tx.json(metadata.timeline)}
             where id=${row.id}`;

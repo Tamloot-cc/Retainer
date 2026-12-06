@@ -25,7 +25,7 @@ it('publishes a member connection and sync schedules without CRM bindings', () =
   expect(manifest).toMatchObject({
     name: 'google-calendar',
     connection: 'member',
-    calendar: { qualify: 'participants' },
+    calendar: { qualify: 'guests' },
   });
   expect(manifest.bindings).toBeUndefined();
 });
@@ -68,4 +68,22 @@ it('sends only busy-time metadata for private events, and addresses sparse cance
   expect(
     normalizeGoogleEvent({ id: 'event1', status: 'cancelled' }, calendar, 'UTC', window),
   ).toMatchObject({ change: 'cancel', sourceItemId: 'event1' });
+});
+
+it('keeps a human guest when the invitation exceeds the copy limit', () => {
+  const attendees = Array.from({ length: 205 }, (_, i) => ({
+    email: `room-${i}@example.test`,
+    resource: true,
+  }));
+  const guest = { email: 'late-in-list@example.test' };
+  const copy = normalizeGoogleEvent(
+    { ...event, attendees: [...attendees, guest] },
+    calendar,
+    'UTC',
+    window,
+  );
+  expect(copy.change).toBe('entry');
+  if (copy.change !== 'entry') throw new Error('expected a meeting copy');
+  expect(copy.entry.participants).toHaveLength(200);
+  expect(copy.entry.participants[1]).toMatchObject(guest);
 });

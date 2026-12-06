@@ -45,6 +45,7 @@ import {
   mergeRecords,
   mergeSuggestedRecords,
 } from './merge.js';
+import { MAX_MERGE_HOPS } from './participant-matches.js';
 import { EVENT_QUERY_OBJECT, type QueryInput, queryEvents, queryRecords } from './query.js';
 import { getRecord, type PresentedRecord } from './read.js';
 import { acceptAssertion, type DecisionResult, rejectAssertion } from './review.js';
@@ -54,7 +55,6 @@ import {
   type FieldWriteStatus,
   insertRecord,
   lockRecord,
-  MAX_MERGE_HOPS,
   markDeleted,
   objectOf,
   type ReviewedDeletion,

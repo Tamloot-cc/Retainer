@@ -56,7 +56,7 @@ export async function memberSources(sql: Sql, caller: Caller): Promise<MemberCal
 
 /**
  * Saves the owner's choices. A source switched off, or from import to busy,
- * is withdrawn at once; a source switched on makes the calendar sync again
+ * is redacted at once; a source switched on makes the calendar sync again
  * before its free time is trusted.
  */
 export async function saveSources(
@@ -90,27 +90,28 @@ export async function saveSources(
       mode: input.modes[source.key] ?? source.mode,
     }));
     if (!changes.length) return { revision: calendar.sources_revision, sources };
-    const rank = { off: 0, busy: 1, import: 2 } as const;
-    const shrunk = changes.filter(({ row, mode }) => rank[mode] < rank[row.mode]).map((c) => c.row);
+    const shrunk = changes.filter(({ mode }) => mode !== 'import');
     if (shrunk.length) {
-      const primary = shrunk.some((row) => row.is_primary);
-      const keys = shrunk.filter((row) => !row.is_primary).map((row) => row.key);
+      const primary = shrunk.find(({ row }) => row.is_primary);
+      const other = shrunk.filter(({ row }) => !row.is_primary);
+      const keys = other.map(({ row }) => row.key);
+      const busyKeys = other.filter(({ mode }) => mode === 'busy').map(({ row }) => row.key);
       await detachCopies(
         tx,
         context,
         id,
         Number(calendar.observation),
-        tx`(${primary} and source is null or source=any(${keys}::text[]))`,
+        tx`(${!!primary} and c.source is null or c.source=any(${keys}::text[]))`,
+        tx`(${primary?.mode === 'busy'} and c.source is null or c.source=any(${busyKeys}::text[])) is true`,
       );
     }
     await tx`update calendar_sources s set mode=v.mode
       from unnest(${changes.map(({ row }) => row.key)}::text[],${changes.map(({ mode }) => mode)}::text[]) as v(key,mode)
       where s.calendar_id=${id} and s.key=v.key`;
     const resync = changes.some(({ mode }) => mode !== 'off');
-    if (resync)
-      // A scan begun under the old choices must not mark the new ones as covered.
-      await tx`update calendar_observations set closed_at=clock_timestamp()
-        where calendar_id=${id} and closed_at is null`;
+    // A scan begun under the old choices cannot publish under the new revision.
+    await tx`update calendar_observations set closed_at=clock_timestamp()
+      where calendar_id=${id} and closed_at is null`;
     const [saved] = await tx<{ sources_revision: number }[]>`
       update calendars set sources_revision=sources_revision+1,
         state=case when ${resync} and state='active' then 'syncing' else state end

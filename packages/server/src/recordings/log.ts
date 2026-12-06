@@ -1,4 +1,4 @@
-import { EVENT_CONTENT_MAX, type RecordingParticipant, type RecordingTurn } from '@retainer/shared';
+import { EVENT_CONTENT_MAX, type RecordingTurn } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
@@ -7,6 +7,7 @@ import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent } from '../memory/events.js';
 import { withWrite } from '../records/service.js';
 import { logCallRecording } from './customer-call.js';
+import { entryDefaults } from './entry-defaults.js';
 import { move } from './moves.js';
 import { enqueueNotes } from './notes-settings.js';
 import { eventTypeProblem, readSettings } from './service.js';
@@ -65,29 +66,6 @@ function defaultTitle(startedAt: Date): string {
   return `Recording ${startedAt.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-/** What the calendar entry gives a recording that sent none of its own (§7.1). */
-async function entryDefaults(tx: Tx, entry: string | null) {
-  if (!entry) return null;
-  const [record] = await tx<{ label: string | null }[]>`
-    select r.label from records r join calendar_entries c on c.record_id=r.id
-    where r.id=${entry} and r.deleted_at is null`;
-  if (!record) return null;
-  const links = await tx<{ link: string; handle: string | null; record_id: string | null }[]>`
-    select link,handle,record_id from event_links where event_id=${entry} order by position`;
-  return {
-    title: record.label,
-    participants: links
-      .filter((l) => l.link === 'participant' && (l.handle || l.record_id))
-      .map(
-        (l): RecordingParticipant => ({
-          ...(l.handle ? { handle: l.handle } : {}),
-          ...(l.record_id ? { recordId: l.record_id } : {}),
-        }),
-      ),
-    about: links.filter((l) => l.link === 'about' && l.record_id).map((l) => l.record_id as string),
-  };
-}
-
 export type LogOutcome = 'logged' | 'cannot_log' | 'owner_left' | 'moved';
 
 /**
@@ -129,7 +107,7 @@ export async function logRecording(
       const [locked] = await tx<(RecordingRow & { writer: boolean })[]>`
         select r.*,retainer_recording_writer(r.workspace_id,r.owner) as writer
         from recordings r where r.id=${id} for update`;
-      if (!locked || locked.status !== 'joined' || String(locked.fence) !== fence) return 'moved';
+      if (locked?.status !== 'joined' || String(locked.fence) !== fence) return 'moved';
       // Checked again in the transaction that writes, so access removed
       // since the first check is seen.
       if (!locked.writer) return 'owner_left';
@@ -141,7 +119,13 @@ export async function logRecording(
       const entry = await entryDefaults(tx, locked.calendar_entry);
       const participants = locked.participants.length
         ? locked.participants
-        : (entry?.participants ?? []);
+        : (entry?.participants.map((person) =>
+            // An imported handle should match again at log time, even if its
+            // former CRM record was deleted while the recording was open.
+            entry.managed && person.handle
+              ? { handle: person.handle, ...(person.role ? { role: person.role } : {}) }
+              : person,
+          ) ?? []);
       const about = locked.about.length ? locked.about : (entry?.about ?? []);
       const title = locked.title ?? entry?.title ?? null;
       // An event may not be in the future (§7).
@@ -150,16 +134,21 @@ export async function logRecording(
       let event: Awaited<ReturnType<typeof logEvent>>;
       try {
         event = await tx.savepoint((sp) =>
-          logEvent(sp as unknown as Tx, context, {
-            type: object.name,
-            channel: RECORDING_CHANNEL,
-            externalId: locked.id,
-            occurredAt: occurredAt.toISOString(),
-            title: title ?? defaultTitle(locked.started_at),
-            fields: {},
-            participants,
-            about,
-          }),
+          logEvent(
+            sp as unknown as Tx,
+            context,
+            {
+              type: object.name,
+              channel: RECORDING_CHANNEL,
+              externalId: locked.id,
+              occurredAt: occurredAt.toISOString(),
+              title: title ?? defaultTitle(locked.started_at),
+              fields: {},
+              participants,
+              about,
+            },
+            { sharedEmailMatchesOnly: entry?.managed && !locked.participants.length },
+          ),
         );
       } catch (error) {
         // The type changed under it (a required field, a deleted participant
@@ -184,6 +173,7 @@ export async function logRecording(
           : [];
       const moved = await move(tx, id, 'joined', 'done', {
         event_id: event.id,
+        title,
         title_fallback: fallback,
         fallback_title_assertion_id: claim?.id ?? locked.fallback_title_assertion_id,
       });

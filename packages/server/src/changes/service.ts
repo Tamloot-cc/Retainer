@@ -1,4 +1,5 @@
 import type { ExtensionManifest } from '@retainer/extension';
+import { CALENDAR_ENTRY_TYPE_ID } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import { changeCursor, changePosition, overtaken, retainedFloor } from '../db/change-cursor.js';
 import type { Sql } from '../db/client.js';
@@ -73,6 +74,23 @@ export class Changes {
         >`select id,object_type_id from records where id=any(${named}::uuid[]) and private_to_user is null and deleted_at is null and merged_into_id is null and object_type_id=any(${schema.visibleObjectIds}::uuid[])`
       : [];
     const visible = new Set(records.map((r) => r.id));
+    const calendarType = schema.objectsByUniversalId.get(CALENDAR_ENTRY_TYPE_ID)?.id;
+    const calendarRecords = rows.flatMap((row) =>
+      row.record_id && row.object_type_id === calendarType ? [row.record_id] : [],
+    );
+    const calendarLinks = calendarRecords.length
+      ? await tx<{ id: string; target: string | null }[]>`
+        select m.record_id as id,l.record_id as target from calendar_meetings m
+        left join event_links l on l.event_id=m.record_id and (l.link='about' or not m.private)
+        where m.record_id=any(${calendarRecords}::uuid[])`
+      : [];
+    const currentCalendarLinks = new Map<string, Set<string>>();
+    for (const { id, target } of calendarLinks) {
+      const current = currentCalendarLinks.get(id) ?? new Set<string>();
+      if (target) current.add(target);
+      currentCalendarLinks.set(id, current);
+    }
+
     // Tombstones and schema changes outlive their record or object type.
     const outlives = (r: ChangeRow) =>
       ['delete', 'merge', 'retract', 'schema'].includes(r.operation);
@@ -95,7 +113,11 @@ export class Changes {
         changedKeys: r.field_keys,
         originInstallationId: r.origin_installation_id,
         cause: r.cause,
-        relatedRecordIds: r.related_record_ids.filter((id) => visible.has(id)),
+        relatedRecordIds: r.related_record_ids.filter(
+          (id) =>
+            visible.has(id) &&
+            (!r.record_id || currentCalendarLinks.get(r.record_id)?.has(id) !== false),
+        ),
         mergedIntoId: r.merged_into_id && visible.has(r.merged_into_id) ? r.merged_into_id : null,
       }));
     return changes;

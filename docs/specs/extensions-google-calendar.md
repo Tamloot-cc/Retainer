@@ -111,12 +111,11 @@ exchanges it, using `GET …/runtime/oauth-client`. Then `connect`:
 3. Stores the tokens in the `oauthTokens` connection secret, and queues the
    first full sync (§6.1).
 
-Before the member goes to Google, the Connections tab says what is shared:
-"Meetings on the calendars you choose with people in this workspace, from the
-last {historyDays} days and the year ahead: title, time, guests, location,
-meeting link and description. Workspace members and agents with access to
-the corresponding Retainer entries can see those details. For private
-events and your other events, only the times you are busy are shared."
+Before opening Google, the Connections tab explains the sync window and
+sharing. Teammates can see the title, time, guests, location, meeting link
+and description for meetings with guests, including personal meetings.
+Private and solo events share busy time only. The sources page explains
+how to choose busy time only for a whole calendar.
 
 ### 3.4 Tokens, reconnect and disconnect
 
@@ -196,16 +195,19 @@ copies keep the bare event ID. Copies from a `busy` source are sent as
   event becomes private so core can retract its contribution (§5.3 of the
   Calendar spec).
 
-A Person or an email added later can turn a non-private busy block into an
-entry at the next daily reconciliation (§6.2), within 24 hours.
+An unknown guest becomes a linked participant when a shared record claims
+their email uniquely. Linking happens in core without a Google sync.
 
 ## 5. Into the core calendar
 
-The release declares `calendar: { qualify: 'participants' }`
-(calendars.md §5.1). A meeting becomes an entry when a guest or its
-organizer matches a record by email, as event participants do; anything
-else is a busy block. The extension declares no bindings and creates no
-objects, and it writes no other records.
+The release declares `calendar: { qualify: 'guests' }` and asks the
+workspace admin to approve the `calendar_guests` grant. Importing a calendar
+shares meeting details with teammates, including personal meetings with
+guests. Private and solo items share busy time only. The first pass after
+adopting the grant rescans the configured window of connected calendars
+without requiring members to reconnect (calendars.md §5.1). A meeting
+becomes an entry when it has a guest besides the calendar's owner and
+resources. The extension declares no bindings and creates no objects.
 
 Entries from Google are managed (calendars.md §5.2): `source` is
 `google-calendar`, and nobody edits their time, status or guests in
@@ -249,11 +251,10 @@ copies from calendars no longer chosen.
 ### 6.2 Reconciliation, daily
 
 A second `schedule` function rescans the whole window as a core scan
-(calendars.md §5.6). It catches three things the sync token misses:
+(calendars.md §5.6). It catches two things the sync token misses:
 
 - Occurrences of a recurring meeting that have just come inside the future
   bound. They have not changed, so incremental sync never reports them.
-- Busy blocks that now qualify because a Person or email was added.
 - Events Google no longer returns. Closing the scan withdraws them.
 
 ### 6.3 Limits and health
@@ -484,7 +485,7 @@ calendars.md; these test Google's side.
 - **Tokens.** An expired access token is refreshed and written back; a
   revoked grant shows **Needs reconnect** and stops the schedules.
   Disconnect deletes the tokens and calls no revoke endpoint.
-- **What is sent.** A meeting with a known Person becomes an entry with
+- **What is sent.** A meeting with a guest, including an unknown guest, becomes an entry with
   location and links, and no object is created; a dentist appointment
   becomes a busy block; a private meeting with a known Person sends only
   busy data; a working location event is not sent. A declined meeting frees

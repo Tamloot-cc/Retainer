@@ -4,7 +4,6 @@ import type { Sql } from '../db/client.js';
 import { recorderPersonName } from '../db/recorder.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { matchEmails } from '../memory/event-links.js';
 import { addEventLinks, currentFact } from '../memory/events.js';
 import { planRemember, rememberFact } from '../memory/facts.js';
 import { lockPerson } from '../memory/profiles.js';
@@ -16,6 +15,7 @@ import {
   readNotesSettings,
 } from '../recordings/notes-settings.js';
 import type { RecordingRow } from '../recordings/types.js';
+import { matchEmails } from '../records/participant-matches.js';
 import { withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { insertRecord, lockRecord, type WriteContext, writeFields } from '../records/write.js';

@@ -207,7 +207,9 @@ export function normalizeGoogleEvent(
   ) {
     return { ...identity, change: 'busy_only', startsAt, endsAt, showAs };
   }
-  const guests = (input.attendees ?? []).slice(0, 199).flatMap((attendee) => {
+  const organizerAttendee = input.attendees?.find((attendee) => attendee.organizer);
+  const ownEmail = origin.source?.toLowerCase() ?? self?.email?.toLowerCase();
+  const guests = (input.attendees ?? []).flatMap((attendee) => {
     const email = validEmail(attendee.email);
     return email && email.toLowerCase() !== organizer.toLowerCase()
       ? [
@@ -221,6 +223,9 @@ export function normalizeGoogleEvent(
         ]
       : [];
   });
+  // Rooms and the calendar's own address go last, so the cap drops them first.
+  const sortsLast = (guest: (typeof guests)[number]) =>
+    Number(!!guest.resource || guest.email.toLowerCase() === ownEmail);
   return calendarCopySchema.parse({
     ...identity,
     change: 'entry',
@@ -249,11 +254,10 @@ export function normalizeGoogleEvent(
         {
           email: organizer,
           role: 'organizer',
-          response: response(
-            input.attendees?.find((attendee) => attendee.organizer)?.responseStatus,
-          ),
+          response: response(organizerAttendee?.responseStatus),
+          resource: input.organizer?.resource ?? organizerAttendee?.resource,
         },
-        ...guests,
+        ...guests.sort((a, b) => sortsLast(a) - sortsLast(b)).slice(0, 199),
       ],
     },
   });

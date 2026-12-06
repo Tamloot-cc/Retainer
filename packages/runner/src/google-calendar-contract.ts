@@ -104,7 +104,7 @@ export function googleCalendarManifest(build: {
     packageDigest: build.packageDigest,
     serverRange: build.serverRange,
     description:
-      'Share meetings with workspace contacts and busy times from your primary Google Calendar.',
+      'Share titles, guests, times and meeting details with teammates for all meetings with guests, including personal meetings. Private events and calendars set to block booking share busy times only.',
     runtimeVersion: 'node24',
     protocolVersion: 1,
     execution: 'hosted',
@@ -113,7 +113,7 @@ export function googleCalendarManifest(build: {
     connection: 'member',
     createPeople: 'never',
     onSourceDelete: 'retract',
-    calendar: { qualify: 'participants' },
+    calendar: { qualify: 'guests' },
     settings: {
       [verifier]: generated('Google sign-in verifier'),
       [code]: generated('Google sign-in code'),

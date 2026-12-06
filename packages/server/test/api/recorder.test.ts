@@ -449,10 +449,12 @@ it('reads only the authenticated member schedule and exposes only their readable
   await setWorkspaceMember(db.owner, { workspace, email, role: 'viewer' });
   const session = client((await login(owner, workspace)).access_token);
   const access = { cookie: owner.cookie, workspace };
-  const from = '2030-04-03T00:00:00.000Z';
-  const to = '2030-04-04T00:00:00.000Z';
-  const startsAt = '2030-04-03T10:00:00.000Z';
-  const endsAt = '2030-04-03T11:00:00.000Z';
+  const now = Date.now();
+  const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+  const from = at(-60),
+    to = at(240);
+  const startsAt = at(-10),
+    endsAt = at(45);
   const actor = db.owner.json({ type: 'user', id: owner.userId });
   const installation = randomUUID();
   const registration = GOOGLE_CALENDAR_REGISTRATION_ID;
@@ -485,7 +487,7 @@ it('reads only the authenticated member schedule and exposes only their readable
   const room = randomUUID();
   await db.owner`insert into calendars (id,workspace_id,kind,name,installation_id,resource_key,state)
     values (${room},${workspace},'resource','Room',${installation},'room','active')`;
-  const title = 'Schedule fixture';
+  const title = 'First meeting with a new guest';
   const conferenceLink = 'https://meet.example.test/room';
   const entryResponse = await api.v1('/v1/objects/calendarEntry/records', {
     ...access,
@@ -508,7 +510,7 @@ it('reads only the authenticated member schedule and exposes only their readable
         ${db.owner.json({ entry: { participants: [{ email: guest.email, role: guest.role }] } })}),
       (${workspace},${ownCalendar},'frozen-copy','meeting',1,now(),'frozen',
         ${db.owner.json({ entry: { participants: [guest] } })})`;
-  const busy = { start: '2030-04-03T12:00:00.000Z', end: '2030-04-03T13:00:00.000Z' };
+  const busy = { start: at(60), end: at(120) };
   await db.owner`insert into calendar_busy (workspace_id,calendar_id,source_item_id,starts_at,ends_at)
     values (${workspace},${ownCalendar},'private-copy',${busy.start},${busy.end})`;
 
@@ -552,32 +554,77 @@ it('reads only the authenticated member schedule and exposes only their readable
     'entries',
   );
 
-  const [ownRecording, otherRecording] = [randomUUID(), randomUUID()];
+  const otherRecording = randomUUID();
   const colleagueActor = db.owner.json({ type: 'user', id: member.userId });
   await db.owner`insert into recordings
     (id,workspace_id,owner,actor,client_recording_id,source,started_at,calendar_entry,media_type,storage_id)
     values (${otherRecording},${workspace},${member.userId},${colleagueActor},${otherRecording},'desktop',now(),${entryId},'audio/mpeg','local-v1')`;
   expect((await calendar())?.entries?.[0]).not.toHaveProperty('recordingId');
-  await db.owner`insert into recordings
-    (id,workspace_id,owner,actor,client_recording_id,source,started_at,calendar_entry,media_type,storage_id)
-    values (${ownRecording},${workspace},${owner.userId},${actor},${ownRecording},'desktop',now(),${entryId},'audio/mpeg','local-v1')`;
-  const pending = (await calendar())?.entries?.[0];
-  expect(pending?.recordingId).toBe(ownRecording);
-  expect(pending).not.toHaveProperty('eventId');
-  expect(await session.recording(ownRecording)).toMatchObject({ id: ownRecording, mine: true });
-  const logged = await api.v1('/v1/events', {
+  const offered = (await calendar())?.entries?.[0];
+  const started = await session.startRecording({
+    ...capture(conferenceLink),
+    calendarEntry: offered?.id,
+  });
+  const ownRecording = started.recording.id;
+  expect(started.recording).toMatchObject({
+    title,
+    calendarEntry: entryId,
+    mine: true,
+    participants: [{ handle: guest.email, role: 'guest' }],
+  });
+  expect((await calendar())?.entries?.[0]).toMatchObject({ recordingId: ownRecording });
+  expect((await calendar())?.entries?.[0]).not.toHaveProperty('eventId');
+
+  const override = await session.startRecording({
+    ...capture(conferenceLink),
+    calendarEntry: entryId,
+    title: 'User title',
+    participants: [{ handle: 'selected@example.test' }],
+  });
+  expect(override.recording).toMatchObject({
+    title: 'User title',
+    participants: [{ handle: 'selected@example.test' }],
+  });
+  await session.discardRecording(override.recording.id);
+
+  const contact = await api.v1('/v1/objects/person/records', {
     ...access,
     method: 'POST',
-    body: {
-      type: 'conversation',
-      channel: 'recording',
-      occurredAt: new Date().toISOString(),
+    body: { values: { name: guest.name, emails: guest.email } },
+  });
+  expect(contact.status).toBe(201);
+  const { id: contactId } = (await contact.json()) as { id: string };
+  expect((await session.recording(ownRecording)).participants).toMatchObject([
+    { handle: guest.email, recordId: contactId },
+  ]);
+  const removed = await api.v1(`/v1/records/${contactId}`, { ...access, method: 'DELETE' });
+  expect(removed.status).toBe(200);
+
+  const upload = findUpload(started.uploadToken);
+  await session.finishRecording(ownRecording);
+  upload.state = 'complete';
+  expect((await webhook(upload)).status).toBe(200);
+  await worker.tick();
+  await db.owner`update recordings set due_at=now() where id=${ownRecording}`;
+  await worker.tick();
+  const finished = await session.recording(ownRecording);
+  expect(finished).toMatchObject({
+    status: 'done',
+    title,
+    calendarEntry: entryId,
+    participants: [{ handle: guest.email, role: 'guest' }],
+    eventId: expect.any(String),
+  });
+  const eventId = finished.eventId as string;
+  const logged = await api.v1(`/v1/records/${eventId}`, access);
+  expect(logged.status, await logged.clone().text()).toBe(200);
+  expect(await logged.json()).toMatchObject({
+    event: {
       title,
+      participants: { unmatched: [expect.objectContaining({ handle: guest.email })] },
+      recording: { id: ownRecording, calendarEntry: entryId },
     },
   });
-  expect(logged.status, await logged.clone().text()).toBe(201);
-  const { id: eventId } = (await logged.json()) as { id: string };
-  await db.owner`update recordings set status='done',event_id=${eventId} where id=${ownRecording}`;
   expect((await calendar())?.entries?.[0]).toMatchObject({ recordingId: ownRecording, eventId });
   const deleted = await api.v1(`/v1/events/${eventId}`, { ...access, method: 'DELETE' });
   expect(deleted.status, await deleted.clone().text()).toBe(200);

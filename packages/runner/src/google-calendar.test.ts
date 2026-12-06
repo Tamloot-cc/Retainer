@@ -209,6 +209,7 @@ it('finishes a resumed incremental sync and still reconciles the full window', a
     generation: 1,
     from: window.from,
     covered: window,
+    guestScan: 'complete',
     syncToken: 'incremental-sync',
     pending: { token: 3, window, full: false, page: 'resumed-page' },
   };

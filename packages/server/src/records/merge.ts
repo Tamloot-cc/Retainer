@@ -3,7 +3,7 @@ import type { MergeResult, MergeSuggestionDecision } from '@retainer/shared';
 import { FieldValueError, MULTI_VALUE_TYPES } from '@retainer/shared';
 import { z } from 'zod';
 import { recheckElevation } from '../db/cli.js';
-import type { Tx } from '../db/tx.js';
+import { lockCalendarParticipants, type Tx } from '../db/tx.js';
 import { AppError, notFound, requireUser } from '../errors.js';
 import { moveEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import { moveRoutineRecord } from '../routine-runtime/merge.js';
@@ -154,6 +154,9 @@ export async function mergeRecords(
     };
   }
 
+  // Calendar projection resolves participants under this lock before taking
+  // a shared record lock. Take it before the merge's exclusive record locks.
+  await lockCalendarParticipants(tx, workspaceId);
   const pair = [a, b].sort() as [string, string];
   const locked = await lockRecordsForUpdate(tx, workspaceId, pair);
   for (const id of pair) await context.changes?.capture(tx, id);

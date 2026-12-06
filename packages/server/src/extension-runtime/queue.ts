@@ -1399,7 +1399,8 @@ export class ExtensionQueue {
       }
       if (status !== 'succeeded') return false;
       if (job.trigger_kind === 'connect') {
-        if (this.manifest(installation).source) {
+        const manifest = this.manifest(installation);
+        if (manifest.source) {
           const [verified] =
             await tx`select 1 from source_bindings where installation_id=${installation.id} and connection_id=${job.connection_id} and generation=${installation.generation}`;
           if (!verified) {
@@ -1408,7 +1409,8 @@ export class ExtensionQueue {
             return false;
           }
         }
-        if (this.manifest(installation).calendar?.qualify === 'participants') {
+        const qualify = manifest.calendar?.qualify;
+        if (qualify === 'participants' || qualify === 'guests') {
           const [calendar] =
             await tx`select 1 from calendars where connection_id=${job.connection_id} and state<>'disconnected'`;
           if (!calendar) {

@@ -35,6 +35,7 @@ import { log } from '../log.js';
 import { normalizeParticipants } from '../memory/event-links.js';
 import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
+import { entryDefaults, loggedDefaults } from './entry-defaults.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
 import { canAddWithoutText, hasAudio, move, NOW, retryTarget, wakeRecall } from './moves.js';
 import type { NotesQuota } from './notes-quota.js';
@@ -202,8 +203,18 @@ export class Recordings {
   ): Promise<RecordingView> {
     const owner = ownerOf(caller);
     const admin = isAdmin(caller);
+    const defaults =
+      row.calendar_entry && (row.title === null || !row.participants.length)
+        ? row.event_id
+          ? await loggedDefaults(tx, row.event_id)
+          : await entryDefaults(tx, row.calendar_entry)
+        : null;
     const recording = presentRecording(
-      row,
+      {
+        ...row,
+        title: row.title ?? defaults?.title ?? null,
+        participants: row.participants.length ? row.participants : (defaults?.participants ?? []),
+      },
       row.status === 'open' && row.intake === 'parts' ? await this.parts(tx, row.id) : [],
       {
         owner,

@@ -1087,6 +1087,11 @@ export const eventLinks = pgTable(
     tenantFk('event_links_event_fk', [t.workspaceId, t.eventId], [records.workspaceId, records.id]),
     index('event_links_event_idx').on(t.eventId, t.position),
     index('event_links_record_idx').on(t.workspaceId, t.recordId, t.link),
+    index('event_links_unmatched_handle_idx')
+      .on(t.workspaceId, t.handle)
+      .where(
+        sql`${t.link} = 'participant' and ${t.recordId} is null and ${t.unmatchedReason} = 'no_match'`,
+      ),
     index('event_links_deleted_record_idx')
       .on(t.workspaceId)
       .where(sql`${t.unmatchedReason} = 'deleted_record'`),

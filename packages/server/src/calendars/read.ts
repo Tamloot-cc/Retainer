@@ -168,6 +168,7 @@ export async function queryCalendarInTransaction(
               on cancellation.workspace_id=copy.workspace_id and cancellation.meeting_key=copy.meeting_key
               and cancellation.state='cancelled'
             where copy.calendar_id=b.calendar_id and copy.source_item_id=b.source_item_id
+              and copy.state<>'cancelled'
           )
       union all
       select l.calendar_id,e.starts_at,e.ends_at,l.record_id from calendar_entry_calendars l

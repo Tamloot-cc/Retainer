@@ -91,6 +91,8 @@ export function MemberConnectionPanel({
   // methods only decide which connect actions are shown (spec 4.8, 6.2).
   const gmail = release.manifest.name === 'gmail';
   const calendar = release.manifest.name === 'google-calendar';
+  const shareAllMeetings =
+    calendar && installation.grantedUses?.includes('calendar_guests') === true;
   const oauthRelease = !!release.manifest.oauth,
     oauth = oauthRelease && !!installation.connectionMethods?.includes('oauth'),
     keyMethod =
@@ -237,11 +239,13 @@ export function MemberConnectionPanel({
             </>
           ) : connections.data ? (
             <>
-              <Muted>
-                {human
-                  ? 'Connect your own account to share its data with this workspace.'
-                  : 'A person must connect their account. Sign in with a user key or a person’s session.'}
-              </Muted>
+              {human && oauth && calendar ? null : (
+                <Muted>
+                  {human
+                    ? 'Connect your own account to share its data with this workspace.'
+                    : 'A person must connect their account. Sign in with a user key or a person’s session.'}
+                </Muted>
+              )}
               {human && gmail ? (
                 <GmailAuthorization
                   key={JSON.stringify([installation.id, installation.settings.historyDays])}
@@ -252,11 +256,15 @@ export function MemberConnectionPanel({
               ) : null}
               {human && oauth && calendar ? (
                 <Muted>
-                  Meetings with people in this workspace are shared from the calendars you choose
-                  (your primary calendar to start), from the last{' '}
-                  {installation.settings.historyDays ?? 90} days through the year ahead. Shared
-                  details include the title, time, guests, location, meeting link and description.
-                  For private events and other events, teammates see only when you’re busy.
+                  Teammates can see the title, time, guests, location, meeting link and description
+                  for{' '}
+                  {shareAllMeetings
+                    ? 'meetings with guests, including personal meetings'
+                    : 'meetings with a guest already saved in this workspace'}{' '}
+                  on calendars you choose to import. Sync starts with your primary calendar and
+                  covers the past {installation.settings.historyDays ?? 90} days through the year
+                  ahead. Private and {shareAllMeetings ? 'solo' : 'other'} events share busy time
+                  only. You can also use a whole calendar to block booking times only.
                 </Muted>
               ) : null}
               {human && oauth ? (
@@ -283,7 +291,7 @@ export function MemberConnectionPanel({
             </>
           ) : null}
           {calendar && human && own?.state === 'active' ? (
-            <CalendarSourcesPicker connection={own.id} />
+            <CalendarSourcesPicker connection={own.id} shareAllMeetings={shareAllMeetings} />
           ) : null}
           {!enabled ? (
             <Muted>

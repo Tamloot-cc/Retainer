@@ -3,7 +3,6 @@ import {
   type ExecutionResult,
   type Invocation,
   isRetryLater,
-  RetryLater,
   retryLaterResult,
 } from '@retainer/extension';
 import { RetainerApiError, RetainerClient } from '@retainer/sdk';
@@ -59,6 +58,8 @@ const stateSchema = z.object({
   from: z.iso.datetime(),
   timeZone: z.string().default('UTC'),
   covered: windowSchema.optional(),
+  /** Tracks the one-time full scan under the guest-sharing grant. */
+  guestScan: z.enum(['pending', 'complete']).optional(),
   /** Written before calendar sources: the primary calendar's sync token. */
   syncToken: z.string().optional(),
   /** Each chosen calendar's sync token, by source key. */
@@ -378,6 +379,13 @@ async function sync(
     });
     if (result.revision !== undefined) revision = result.revision;
   };
+  // Old connections can have both a cursor and a partly completed scan under
+  // the old grant. Start a fresh observation and checkpoint it before sending copies.
+  if (!state.guestScan) {
+    state.guestScan = 'pending';
+    delete state.pending;
+    state.reconcileRequested = true;
+  }
   const reconcile = invocation.functionId === GOOGLE_CALENDAR.reconcile;
   let listed: { revision: number; sources: CalendarSource[] } | undefined;
   if (reconcile) state.reconcileRequested = true;
@@ -434,15 +442,23 @@ async function sync(
     const source = pending.sources[pending.index];
     if (!source) {
       // Every chosen calendar is read (or none is chosen): the pass is complete.
-      await sdk.completeCalendarObservation(state.calendar, {
+      const { completed } = await sdk.completeCalendarObservation(state.calendar, {
         token: pending.token,
         generation: state.generation,
       });
+      if (!completed) {
+        // A newer pass closed this observation, or the member changed their choices.
+        pending = await begin(true);
+        continue;
+      }
       state.syncTokens = pending.tokens;
       state.sourcesRevision = pending.revision;
       state.covered = pending.window;
       delete state.pending;
-      if (pending.full) delete state.reconcileRequested;
+      if (pending.full) {
+        delete state.reconcileRequested;
+        state.guestScan = 'complete';
+      }
       if (!state.reconcileRequested) {
         await checkpoint();
         return;

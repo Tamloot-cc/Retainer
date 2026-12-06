@@ -16,7 +16,13 @@ const modesOf = (sources: CalendarSource[]): Modes =>
  * Which of the member's Google calendars sync, and how (calendars spec 5.7).
  * Import meetings implies Block booking times.
  */
-export function CalendarSourcesPicker({ connection }: { connection: string }) {
+export function CalendarSourcesPicker({
+  connection,
+  shareAllMeetings = true,
+}: {
+  connection: string;
+  shareAllMeetings?: boolean;
+}) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = [session.workspace.id, 'calendar-sources'];
@@ -41,6 +47,7 @@ export function CalendarSourcesPicker({ connection }: { connection: string }) {
     <SourcesTable
       key={`${calendar.id}:${calendar.revision}`}
       calendar={calendar}
+      shareAllMeetings={shareAllMeetings}
       editable={canMutate(session)}
       draft={draft}
       conflicted={conflicted}
@@ -61,6 +68,7 @@ export function CalendarSourcesPicker({ connection }: { connection: string }) {
 
 function SourcesTable({
   calendar,
+  shareAllMeetings,
   editable,
   draft,
   conflicted,
@@ -69,6 +77,7 @@ function SourcesTable({
   onSaved,
 }: {
   calendar: { id: string; listed: boolean; revision: number; sources: CalendarSource[] };
+  shareAllMeetings: boolean;
   /** Saving can withdraw meetings, a write; a read-only role sees the choices only. */
   editable: boolean;
   /** Unsaved edits, kept over a reload; a calendar no longer listed drops out. */
@@ -105,6 +114,14 @@ function SourcesTable({
   };
   return (
     <div className="space-y-3">
+      <Muted>
+        Import meetings shares the title, time, guests and other details with teammates for{' '}
+        {shareAllMeetings
+          ? 'meetings with guests, including personal meetings'
+          : 'meetings with a guest already saved in this workspace'}
+        . Private and {shareAllMeetings ? 'solo' : 'other'} events share busy time only. Select only
+        Block booking times to share busy time for a whole calendar.
+      </Muted>
       {!calendar.listed ? (
         <Notice>
           Reconnect Google Calendar to choose which of your calendars sync. Until then, only your
@@ -175,9 +192,8 @@ function SourcesTable({
           </span>
         ) : (
           <Muted small>
-            Meetings with people in this workspace are shared from imported calendars. Blocked
-            calendars share only when you're busy. Unticking hides a calendar's meetings at once;
-            new choices sync within five minutes.
+            Unticking takes a calendar’s meetings off your schedule immediately. New choices sync
+            within five minutes.
           </Muted>
         )}
         {editable ? (

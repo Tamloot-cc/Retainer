@@ -198,3 +198,8 @@ export async function lockCalendarMeetings(tx: Tx, workspace: string, keys: read
     await tx`select pg_advisory_xact_lock(21059::int, hashtext(${`${workspace}:${key}`}))`;
   }
 }
+
+/** Orders shared email claims and managed calendar participant replacement. */
+export async function lockCalendarParticipants(tx: Tx, workspace: string) {
+  await tx`select pg_advisory_xact_lock(21060::int, hashtext(${workspace}))`;
+}
