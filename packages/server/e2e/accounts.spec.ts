@@ -109,8 +109,20 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   await expect(settingsSections.getByRole('button', { name: 'Connections' })).toBeVisible();
   await expect(settingsSections.getByRole('button', { name: 'Organization' })).not.toBeVisible();
   await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Workspace name')).toHaveValue('Ana Sales');
+  const workspaceName = page.getByLabel('Workspace name');
+  await expect(workspaceName).toHaveValue('Ana Sales');
+  await expect(
+    page.getByText('Renaming keeps the workspace address, so links and agents keep working.'),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Delete workspace' })).toBeVisible();
+  const settingsAddress = page.url();
+  await workspaceName.fill('Ana Sales Team');
+  await Promise.all([
+    page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() }),
+    page.getByRole('button', { name: 'Save', exact: true }).click(),
+  ]);
+  await expect(workspaceName).toHaveValue('Ana Sales Team');
+  await expect(page).toHaveURL(settingsAddress);
 });
 
 test('an invited person accepts with the link and gets the role they were given', async ({

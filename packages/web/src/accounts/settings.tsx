@@ -781,7 +781,10 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
   }
   return (
     <>
-      <SettingsSection title="Workspace name">
+      <SettingsSection
+        title="Workspace name"
+        description="Renaming keeps the workspace address, so links and agents keep working."
+      >
         <form onSubmit={(e) => void rename(e)}>
           <Stack>
             <div className="flex w-full max-w-md items-center gap-2">
