@@ -872,9 +872,10 @@ Decided on 2026-12-05:
   Settings says "1.1.0 is ready" with **Restart to update**. Pressing
   either restarts the app into the new version. If the member presses
   neither, it is installed the next time the app quits or starts.
-- **With "Update automatically" off**, nothing is downloaded. The same
-  button shows when a new version exists, and pressing it downloads the
-  version and then restarts.
+- **With "Update automatically" off**, an optional version waits for the
+  member to press Update. Pressing it downloads the version and restarts
+  when capture is idle. A version the signed-in workspace requires downloads
+  automatically while that requirement applies.
 - **Never during a meeting.** While a capture is counting down, starting,
   recording or stopping, the button is not offered and nothing restarts
   (§12.3).
@@ -930,8 +931,9 @@ Not known, and in the spike (§14.2):
 **On both systems, a required update.** When the server says the app is too
 old (`GET /recordings/config`), the app stops offering to take notes, says
 "Update to keep taking notes" and turns the tray icon to "needs attention".
-On macOS it downloads the version whatever the setting says. On Windows the
-message has a button that opens the app's page in the Store.
+On macOS it downloads the version while the signed-in workspace requires it,
+even with automatic updates off. On Windows the message offers to open the
+app's listing if the package supplies a valid Store product ID.
 
 ### 11.2 The name and the accounts
 
@@ -962,8 +964,7 @@ under the accounts Tamloot already has.
 Most recording bugs live between two writers that move one thing through
 its life, or in a state nobody decided about. So the design keeps few things
 that have a life of their own, gives each one owner, and writes down what
-every event does in every state. Four things have states. Everything else
-is worked out when it is needed.
+every event does in every state.
 
 In the tables, "—" means the event cannot reach that state, and "Nothing"
 means it can and the design chooses to do nothing.
@@ -978,12 +979,11 @@ means it can and the design chooses to do nothing.
 | Which meeting a call is                  | Worked out when recording starts (§5.3) and saved on the recording                           |
 | The schedule                             | Asked from the server (§8)                                                                   |
 | Whether the app may record               | Checked at each start (§5.1), never remembered                                               |
-| Whether an update is required            | Read from `GET /recordings/config`                                                           |
-| Whether a new version is waiting (macOS) | Held by Electron's updater while the app runs, and asked again at each start (§11.1)         |
+| Whether an update is required            | Derived from polled `GET /recordings/config`. Capture preflight checks a fresh response without changing the polled value (§12.6). |
 | The member's settings                    | A preferences file. Each setting is read when it is needed                                   |
 | Changes waiting to be sent to the server | Only a discard and the member's notes (below). Any other change that cannot be saved says so |
 
-So, beside the settings, the app's file holds only two lists:
+The app keeps two lists for capture recovery:
 
 - **The captures it started.** For each: the app's own ID, the recording's
   ID, that the SDK reported it started, that the SDK finished with it, and
@@ -1145,6 +1145,54 @@ Signing in leads to signed in from either of the others, a refusal leads to
 "must sign in again", and Sign out leads to signed out from anywhere. Only
 "signed in" lets a recording start. §12.3 says what each change does to a
 capture under way.
+
+### 12.6 Updating
+
+On macOS the app's main process owns feed checks, download policy, and the
+request to restart. Squirrel owns a staged app and installs it on quit.
+On Windows the Store owns checks, downloads, and package replacement.
+
+The required-version flag applies after sign-in and onboarding when the role
+allows recording and the workspace makes it available. A configured minimum
+requires an update if the installed version is lower or either version is
+invalid. Sign-out, a workspace switch, or losing recording access clears the
+flag. A fresh config can block capture before create even if the next poll
+has yet to update the banner and download policy. An active capture keeps its
+owner.
+
+| macOS check event | Waiting | Checking | Quitting |
+| --- | --- | --- | --- |
+| Launch, six-hour check, resume when due, manual check, or required with no known version | → checking unless a transfer or native stage is in flight | Nothing | Nothing |
+| Feed answers | — | → waiting. Adopt the answer unless a version is staged. With no version, show Up to date. | Ignore |
+| Feed fails | — | → waiting. Keep any known version and start the failure timer if needed. | Ignore |
+| Ordinary Quit or update restart starts | → quitting. Stop polling. | → quitting. Stop polling and ignore the pending check. | Nothing |
+
+| macOS delivery event | No version | Available | ZIP downloading | Native staging | Ready |
+| --- | --- | --- | --- | --- | --- |
+| Feed answers | Adopt the result. Start ZIP if automatic or required. | Replace or clear the available version. Start ZIP if automatic or required. | — | — | Keep the staged version |
+| Automatic setting or requirement changes | Check if newly required | Start ZIP if automatic or required and no check is in flight | Cancel an optional download if automatic is off and the member did not request it. Once cancel settles, apply the current policy again. | Keep the handoff with Squirrel | Keep the staged version |
+| Member presses Update | — | When idle and no check is in flight, request restart and start ZIP | — | — | When idle and no check is in flight, request restart |
+| ZIP success before its 15-minute deadline | — | — | → native staging if cancellation has not been requested | — | — |
+| ZIP failure or deadline | — | — | → available. Clear the restart request. A failed transfer waits for a later check. | — | — |
+| Squirrel succeeds or fails, or the five-minute wait expires | — | — | — | Success → ready. Failure or timeout → available and clear the restart request. | — |
+| Capture becomes busy or idle | Nothing | Nothing | Keep any restart request for later | Keep any restart request for later | Restart for a pending request when idle. Recheck idle and close capture admission before teardown. |
+| Ordinary Quit or update restart starts | Stop admitting work | Stop admitting work | Abort and ignore the reply | Squirrel owns the handoff. Ignore the reply. | Use normal capture and journal teardown. Squirrel installs the staged version. |
+
+The app saves the first genuine check or transfer failure. A successful
+stage clears it, as does a successful check with no version or no automatic
+or required download. After a day of failures the app shows the status in
+Settings. Aborted transfers do not start the timer.
+
+| Windows event | No required update | Required update |
+| --- | --- | --- |
+| Poll applies the workspace's config and recording access | Set the flag if the workspace requires a higher version | Clear the flag if the minimum is met or recording access no longer applies |
+| Member starts capture | Preflight checks the fresh config before create | Block Start. An active capture keeps its owner. |
+| Member opens the Store listing | — | Offer the button in the update banner if the package supplies a valid product ID |
+| Store replaces the package | Recheck on launch | Recheck the installed version on launch |
+
+The Companion repository's `docs/tla/companion/README.md` details the
+supporting capture, helper, journal, hold, and updater states and lists the
+remaining signed-device and Store acceptance checks.
 
 ## 13. What Tamloot taught
 
