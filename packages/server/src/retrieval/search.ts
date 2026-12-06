@@ -167,8 +167,7 @@ async function searchFacts(
 /**
  * Live events of visible types, by their searchable fields (title and
  * summary at least) or their full text (1.3). A thread shows as its newest
- * event, found by the text of any of its messages. Internal notes are left
- * out: their text is the fact's, found (or hidden) with the fact itself.
+ * event, found by the text of any of its messages.
  * Matches on the title or summary rank above matches on the full text only.
  */
 async function searchEvents(

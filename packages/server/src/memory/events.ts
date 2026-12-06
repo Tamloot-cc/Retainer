@@ -60,11 +60,6 @@ import {
 /** How far past the server's clock `occurredAt` may be, for clock skew. */
 const FUTURE_SKEW = '10 minutes';
 
-/**
- * The channel of the internal notes `remember` creates for uncited facts
- * (6.4). Public logging rejects it, so no logged event can pass for one.
- */
-export const NOTE_CHANNEL = 'retainer';
 export const CUSTOMER_AGENT_CHANNEL = 'customer_agent';
 
 export const logEventInputSchema = z
@@ -75,9 +70,6 @@ export const logEventInputSchema = z
       .trim()
       .min(1)
       .max(100)
-      .refine((channel) => channel !== NOTE_CHANNEL, {
-        message: `channel "${NOTE_CHANNEL}" is reserved for the notes remember creates`,
-      })
       .refine((channel) => channel !== CUSTOMER_AGENT_CHANNEL, {
         message: 'customer_agent is reserved for customer conversations',
       }),
@@ -454,8 +446,8 @@ export type CitedSource = { id: string; occurredAt: Date };
  * Deleting an event locks it `FOR UPDATE`, so a write citing it either
  * commits before the deletion (which then retracts its claims) or sees it
  * deleted. Take this before any record lock. Only a live event record of a
- * visible type in this workspace can be a source: an entity record, the
- * hidden internal notes and other workspaces' records cannot.
+ * visible type in this workspace can be a source: an entity record and
+ * other workspaces' records cannot.
  */
 export async function lockSource(
   tx: Tx,
@@ -569,11 +561,21 @@ export async function retractEventClaims(
 
 /**
  * A current fact, as `f` (2.1, 5; personal memory 4.9): not retracted,
- * superseded, replaced or ended, and resting on at least one live event.
+ * superseded, replaced or ended, and supported (2.1).
  */
 export function currentFact(tx: Tx): Fragment {
   return tx`f.deleted_at is null and f.superseded_by is null and f.replaced_at is null
-    and f.valid_to is null and exists (${liveFactSource(tx, tx`f.id`)})`;
+    and f.valid_to is null and ${supportedFact(tx, tx`f.id`)}`;
+}
+
+/**
+ * A fact is supported while it rests on at least one live event, or when it
+ * never cited one: then its actor is the source, as for a field write (2.1).
+ * A fact whose cited events were all deleted is not supported.
+ */
+export function supportedFact(tx: Tx, factId: Fragment): Fragment {
+  return tx`(exists (${liveFactSource(tx, factId)})
+    or not exists (select 1 from fact_sources s where s.fact_id = ${factId}))`;
 }
 
 /** `select … from` a fact's live sources: events not deleted (2.1). */
@@ -604,7 +606,7 @@ export function currentActivityEvidence(tx: Tx, event: Fragment): Fragment {
 
 /**
  * The live, visible event a claim cites, as callers see it (6.4), from a
- * row that left-joined it: null when it is gone or hidden (an internal note).
+ * row that left-joined it: null when it is gone or hidden.
  */
 export function presentSource(
   schema: CompiledSchema,
@@ -633,7 +635,7 @@ const VIA_RANK = { participant: 1, about: 2, field: 3, rollup: 4 } as const;
  * is about it, or one of the event's own relation fields points at it. One
  * row per event, with the attachment that wins by precedence; among several
  * relation fields, the one with the smallest field ID. Live events of
- * visible types only, never internal notes.
+ * visible types only.
  */
 export function directAttachments(
   tx: Tx,

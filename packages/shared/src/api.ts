@@ -392,12 +392,10 @@ export type PresentedFact = FactPlace & {
   sources: FactSource[];
 };
 /**
- * What a fact rests on: an event, with the quote the agent chose, or the
- * internal note `remember` created when it was given no source (6.4).
+ * An event a fact rests on, with the quote the agent chose. A fact with no
+ * sources rests on its author (`writtenBy`).
  */
-export type FactSource =
-  | { event: string; internal?: never; quote: string | null }
-  | { event: null; internal: true; quote: null };
+export type FactSource = { event: string; quote: string | null };
 export type UnmatchedReason = 'no_match' | 'phone_only' | 'deleted_record' | 'ambiguous';
 export type MatchedParticipant = {
   response?: import('./calendars.js').CalendarResponse;
@@ -909,10 +907,8 @@ export type ContextFact = {
   content: string;
   validFrom: string;
   writtenBy: Actor;
-  /** Live events the fact rests on. */
+  /** Live events the fact rests on; none when it rests on its author. */
   sources: string[];
-  /** Set when the fact rests on a note `remember` created, which has no readable ID. */
-  internal?: true;
 };
 export type ContextPack = {
   upcoming?: CalendarEntryReference[];

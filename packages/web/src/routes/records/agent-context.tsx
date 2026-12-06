@@ -266,8 +266,8 @@ export function AgentContextView({
                     title={<ActorBadge actor={fact.writtenBy} />}
                     time={<EntryTime at={fact.validFrom} label="Valid from" />}
                     footer={
-                      fact.internal ? (
-                        <Muted small>Internal note</Muted>
+                      fact.sources.length === 0 ? (
+                        <Muted small>No source event</Muted>
                       ) : (
                         fact.sources.map((source) => (
                           <SourceEventLink

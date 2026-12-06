@@ -383,10 +383,7 @@ const factPlace = z.union([
   z.object({ record: id }).meta({ not: { required: ['profile'] } }),
   z.object({ profile }).meta({ not: { required: ['record'] } }),
 ]);
-const factSource = z.union([
-  z.object({ event: id, quote: text.nullable() }),
-  z.object({ event: z.null(), internal: z.literal(true), quote: z.null() }),
-]);
+const factSource = z.object({ event: id, quote: text.nullable() });
 const factFields = {
   id,
   content: text,
@@ -548,7 +545,6 @@ const contextFact = z.object({
   validFrom: timestamp,
   writtenBy: actorSchema,
   sources: z.array(id),
-  internal: z.literal(true).optional(),
 });
 
 const diffObject = z.object({

@@ -199,9 +199,9 @@ export async function withRead<T>(
 }
 
 /**
- * An object by singular or plural API name. The hidden internal-note type
- * (6.4) is not in `objectsByName`, so every route that names an object
- * resolves it as not found.
+ * An object by singular or plural API name. Hidden profile types are not in
+ * `objectsByName`, so every route that names an object resolves them as not
+ * found.
  */
 export function requireObject(schema: CompiledSchema, name: string): CompiledObject {
   const object = objectNamed(schema, name);

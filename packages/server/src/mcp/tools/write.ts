@@ -89,7 +89,7 @@ const rememberInput = z.strictObject({
   ),
   source: rememberInputSchema.shape.source.describe(
     'The event id (from log_event) the fact comes from; the fact is valid from that ' +
-      "event's date. Without it, the fact rests on an internal note Retainer keeps for it.",
+      "event's date. Without it, the fact rests on you as its author, valid from now.",
   ),
   quote: rememberInputSchema.shape.quote.describe(
     'Optional short quote from the source that supports the fact. Needs source.',
@@ -241,8 +241,8 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
         'Stores one plain-language fact about a record that does not fit a field, e.g. ' +
         '"Legal review at Acme usually takes two weeks." Cite the event it came from as ' +
         'source (from log_event), with an optional short quote; the fact is then valid from ' +
-        "that event's date. Without source, Retainer keeps an internal note for it, shown " +
-        'as an internal source. One fact per call; field values belong in upsert_record. ' +
+        "that event's date. Without source, the fact has no sources and rests on you as " +
+        'its author. One fact per call; field values belong in upsert_record. ' +
         'record "workspace" or "me" stores what is not about a record (get_guide("memory")). ' +
         'When a fact changes or sits on the wrong record, pass supersedes; you cannot delete one.',
       inputSchema: rememberInput,

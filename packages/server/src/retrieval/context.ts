@@ -222,17 +222,12 @@ async function currentFacts(
     limit ${limit}`;
   return {
     items: rows.map((row) => {
-      // An internal note has no ID a caller can read (6.4): it is marked.
-      const internal = row.sources.some((s) => schema.objectsById.get(s.type)?.hidden);
       return {
         id: row.id,
         content: row.content,
         validFrom: row.valid_from.toISOString(),
         writtenBy: row.actor,
-        sources: row.sources
-          .filter((s) => !schema.objectsById.get(s.type)?.hidden)
-          .map((s) => s.id),
-        ...(internal ? { internal: true as const } : {}),
+        sources: row.sources.map((s) => s.id),
       };
     }),
     total: Number(rows[0]?.total ?? 0),
@@ -243,8 +238,6 @@ async function currentFacts(
  * The record's event history (7.1, 7.2), newest first, each event once with
  * how it is attached (`via`: participant, about, one of the event's own
  * relation fields, then rolled up from a record pointing at this one).
- * Internal notes are never listed: their text is the fact's, already in
- * `facts`.
  */
 async function recentEvents(
   tx: Tx,

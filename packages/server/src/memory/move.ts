@@ -225,7 +225,7 @@ async function lockEvents(
   for (const id of wanted) {
     const row = rows.get(id);
     const object = row && schema.objectsById.get(row.object_type_id);
-    // The hidden internal notes, and inactive types, are not found, as on every route.
+    // Hidden and inactive types are not found, as on every route.
     if (!row || !object || object.hidden || object.state.status !== 'active') {
       throw notFound('event', { id });
     }

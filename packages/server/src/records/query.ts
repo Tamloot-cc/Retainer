@@ -626,7 +626,7 @@ async function pageOf<T extends PresentedRecord>(
 
 /**
  * `query_records` with `object: "event"` and `POST /v1/events/query` (7.1):
- * events of every visible event type, never the hidden internal notes.
+ * events of every visible event type.
  * Filters and sorts take only what every event type shares; a type's own
  * fields, such as a conversation's medium, are returned but not filterable.
  */

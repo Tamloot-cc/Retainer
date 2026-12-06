@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { calendarAttachments, calendarReference, entryColumns } from '../calendars/attachments.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { eventHistory, liveFactSource, presentSource, viaOf } from '../memory/events.js';
+import { eventHistory, presentSource, supportedFact, viaOf } from '../memory/events.js';
 import type { Profile } from '../memory/profiles.js';
 import { factsPage } from '../reads/review.js';
 import { findLiveRecord } from '../records/read.js';
@@ -252,7 +252,7 @@ export async function timelinePage(
         null::int as rank, null::uuid as field_id, null::uuid as via_record_id
       from facts f
       where f.record_id = ${record.id} and f.workspace_id = ${workspaceId}
-        and f.deleted_at is null and exists (${liveFactSource(tx, tx`f.id`)}) and ${where}
+        and f.deleted_at is null and ${supportedFact(tx, tx`f.id`)} and ${where}
       order by f.valid_from desc, f.id desc limit ${limit + 1})`);
   }
   if (branches.length === 0) return { ...place(record.id), items: [], nextCursor: null };

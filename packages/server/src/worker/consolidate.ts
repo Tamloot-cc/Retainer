@@ -2,7 +2,7 @@ import type { LinksValue } from '@retainer/shared';
 import type { Fragment } from 'postgres';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx, tryLockConsolidator } from '../db/tx.js';
-import { liveFactSource } from '../memory/events.js';
+import { supportedFact } from '../memory/events.js';
 import { duplicateUrlKey } from '../records/derive.js';
 
 /**
@@ -97,16 +97,19 @@ async function duplicatePairs(
   return tx<{ id: string; canonical: string }[]>`
     with current as (
       select f.id, f.record_id, f.created_at, f.valid_from, f.valid_to,
-        lower(regexp_replace(btrim(f.content), '\\s+', ' ', 'g')) as norm
+        lower(regexp_replace(btrim(f.content), '\\s+', ' ', 'g')) as norm,
+        exists (select 1 from fact_sources s where s.fact_id = f.id) as cites
       from facts f
       join records r on r.id = f.record_id and r.deleted_at is null
       where f.workspace_id = ${workspaceId} and f.deleted_at is null and f.superseded_by is null
         and f.replaced_at is null and ${scope}
-        and exists (${liveFactSource(tx, tx`f.id`)})
+        and ${supportedFact(tx, tx`f.id`)}
     ),
     grouped as (
       select id, first_value(id) over (
-        partition by record_id, norm, valid_from, valid_to order by created_at, id) as canonical
+        partition by record_id, norm, valid_from, valid_to
+        -- A fact that cites nothing never loses its support, so it is kept.
+        order by cites, created_at, id) as canonical
       from current
     )
     select id, canonical from grouped where id <> canonical order by canonical, id`;
@@ -145,7 +148,10 @@ async function supersedeDuplicateFacts(
     select distinct ${workspaceId}::uuid, p.canonical, s.source_record_id, s.quote
     from unnest(${duplicates}::uuid[], ${canonicals}::uuid[]) as p(id, canonical)
     join fact_sources s on s.fact_id = p.id and s.source_record_id is not null
-    where not exists (
+    -- A fact that cites nothing rests on its actor; citations would make it
+    -- depend on events it never needed (2.1).
+    where exists (select 1 from fact_sources own where own.fact_id = p.canonical)
+      and not exists (
       select 1 from fact_sources c
       where c.fact_id = p.canonical and c.source_record_id = s.source_record_id
         and c.quote is not distinct from s.quote)`;

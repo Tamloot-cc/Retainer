@@ -40,7 +40,7 @@ const positionSchema = z.object({
 });
 
 function sharedActivityRecord(tx: Tx, workspaceId: string, typeIds: readonly string[]) {
-  // Personal profiles/internal notes are excluded even when the caller can read them.
+  // Personal profiles are excluded even when the caller can read them.
   return tx`r.workspace_id = ${workspaceId} and r.deleted_at is null
     and ${currentActivityEvidence(tx, tx`r.id`)}
     and r.private_to_user is null and r.object_type_id = any(${[...typeIds]}::uuid[])`;

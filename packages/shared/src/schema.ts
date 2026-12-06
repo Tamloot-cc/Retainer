@@ -34,13 +34,6 @@ export const CORE_ROLES = ['title', 'summary'] as const;
 export type CoreRole = (typeof CORE_ROLES)[number];
 
 /**
- * The hidden, protected event type of the notes `remember` creates for
- * facts that cite no source (6.4). Describe, queries, views, search and
- * record routes treat it as absent; the fact represents the note.
- */
-export const INTERNAL_NOTE_TYPE_ID = '6d2e9a41-c7f3-4b80-9e15-0a3c8d7f2b56';
-
-/**
  * The hidden, protected entity types that hold workspace memory and personal
  * memory (personal and workspace memory spec 4.1). Each has facts only.
  * Agents name their records with the aliases in `PROFILE_ALIASES`.
@@ -70,10 +63,7 @@ export const PROFILE_TYPE_IDS: ReadonlySet<string> = new Set([
  * Types no client names or lists: describe, queries, views, search and
  * record routes treat them as absent (6.4, personal memory spec 4.1).
  */
-export const HIDDEN_TYPE_IDS: ReadonlySet<string> = new Set([
-  INTERNAL_NOTE_TYPE_ID,
-  ...PROFILE_TYPE_IDS,
-]);
+export const HIDDEN_TYPE_IDS: ReadonlySet<string> = new Set(PROFILE_TYPE_IDS);
 
 /**
  * Built-in columns of every event record, beside its fields. Filterable and
