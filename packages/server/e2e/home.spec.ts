@@ -168,7 +168,8 @@ test('the Home feed and sidebar scroll independently of the document', async ({
   const navRight = await nav.evaluate((el) => el.getBoundingClientRect().right);
   const dividerLeft = await divider.evaluate((el) => el.getBoundingClientRect().left);
   expect(navRight).toBeLessThanOrEqual(dividerLeft);
-  await nav.getByRole('button', { name: 'Browse records' }).click();
+  await nav.getByRole('button', { name: 'Records', exact: true }).click();
+  await nav.getByRole('button', { name: 'Activity', exact: true }).click();
   await nav.hover();
   await page.mouse.wheel(0, 1200);
   await expect.poll(() => nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
@@ -232,8 +233,8 @@ test('Extensions and record glyphs animate from their row including in the colla
   await expect.poll(() => extensionGlyph.innerHTML(), { intervals: [16] }).not.toBe(extensionFrame);
 
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-  await nav.getByRole('button', { name: 'Browse records' }).click();
-  const records = page.getByRole('dialog', { name: 'Browse records' });
+  await nav.getByRole('button', { name: 'Records', exact: true }).click();
+  const records = page.getByRole('dialog', { name: 'Records' });
   const people = records.getByRole('link', { name: 'People' });
   const personGlyph = people.locator('[data-useanimations] svg');
   await expect(personGlyph).toBeVisible();
@@ -277,7 +278,7 @@ test('pins a record type to the sidebar and restores it after reload', async ({
 }) => {
   await signIn(page, r.url, r.keys.user);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  const browse = nav.getByRole('button', { name: 'Browse records' });
+  const browse = nav.getByRole('button', { name: 'Records', exact: true });
   const favorites = nav.getByRole('group', { name: 'Favorites' });
   const pin = nav.getByRole('button', { name: 'Pin People to Favorites' });
 
@@ -287,6 +288,11 @@ test('pins a record type to the sidebar and restores it after reload', async ({
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const pinGlyph = pin.locator('[data-useanimations] svg');
   await expect(pinGlyph).toBeVisible();
+  // An unpinned pin shows only while its row is hovered or focused.
+  const dealsPin = nav.getByRole('button', { name: 'Pin Deals to Favorites' });
+  await expect(dealsPin).toHaveCSS('opacity', '0');
+  await dealsPin.focus();
+  await expect(dealsPin).toHaveCSS('opacity', '1');
   const unpinnedFrame = await pinGlyph.innerHTML();
   await pin.press('Space');
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
@@ -357,8 +363,12 @@ test.describe('touch navigation', () => {
     await opener.tap();
     await expect(close).toBeFocused();
     await expect(close).toHaveCSS('height', '44px');
-    await drawer.getByRole('button', { name: 'Browse records' }).tap();
+    await drawer.getByRole('button', { name: 'Records', exact: true }).tap();
     await expect(drawer.getByRole('link', { name: 'People' })).toHaveCSS('height', '44px');
+    await expect(drawer.getByRole('button', { name: 'Pin People to Favorites' })).toHaveCSS(
+      'opacity',
+      '1',
+    );
     await expect(page.getByRole('main')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(opener).toBeFocused();
@@ -392,7 +402,7 @@ test.describe('touch navigation', () => {
     await page.keyboard.press('Escape');
 
     await opener.tap();
-    await drawer.getByRole('button', { name: 'Browse records' }).tap();
+    await drawer.getByRole('button', { name: 'Records', exact: true }).tap();
     await drawer.getByRole('link', { name: 'People' }).tap();
     await expect(drawer).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'People', exact: true })).toBeVisible();

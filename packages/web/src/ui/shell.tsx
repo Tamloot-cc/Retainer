@@ -12,6 +12,7 @@ import {
   useState,
 } from 'react';
 import UseAnimations, { type Animation, type EventProps } from 'react-useanimations';
+import activityAnimation from 'react-useanimations/lib/activity';
 import barChartAnimation from 'react-useanimations/lib/barChart';
 import bookmarkAnimation from 'react-useanimations/lib/bookmark';
 import bookOpenAnimation from 'react-useanimations/lib/bookOpen';
@@ -30,6 +31,7 @@ import editAnimation from 'react-useanimations/lib/edit';
 import fileTextAnimation from 'react-useanimations/lib/fileText';
 import folderAnimation from 'react-useanimations/lib/folder';
 import workflowAnimation from 'react-useanimations/lib/gitBranch';
+import headphonesAnimation from 'react-useanimations/lib/headphones';
 import homeAnimation from 'react-useanimations/lib/home';
 import inboxAnimation from 'react-useanimations/lib/inbox';
 import workspaceAnimation from 'react-useanimations/lib/layers';
@@ -112,7 +114,7 @@ type ShellProps = {
     manageHref?: string;
     email: string;
   };
-  /** Entities and events are grouped in the record browser. */
+  /** Entities are listed under Records, events under Activity. */
   objects: ShellObject[];
   inboxCount?: number;
   routinesAvailable?: boolean;
@@ -424,11 +426,23 @@ function Sidebar({
   const favoriteObjects = favorites
     .map((name) => objects.find((object) => object.name === name))
     .filter((object) => object !== undefined);
+  const recordSections = [
+    {
+      label: 'Records',
+      icon: folderAnimation,
+      entries: objects.filter((object) => object.class === 'entity'),
+    },
+    {
+      label: 'Activity',
+      icon: activityAnimation,
+      entries: objects.filter((object) => object.class === 'event'),
+    },
+  ].filter((section) => section.entries.length);
   return (
     <>
       <div
         className={cn(
-          'flex h-12 shrink-0 items-center gap-2 border-b border-border',
+          'flex h-12 shrink-0 items-center gap-2',
           collapsed ? 'justify-center' : 'px-3',
         )}
       >
@@ -603,25 +617,26 @@ function Sidebar({
             ))}
           </NavGroup>
         ) : null}
-        {objects.length ? (
+        {recordSections.map(({ label, icon, entries }, index) => (
           <NavDisclosure
-            key={collapsed ? 'record-panel' : 'record-disclosure'}
-            label="Browse records"
-            icon={folderAnimation}
+            key={`${label}-${collapsed ? 'panel' : 'disclosure'}`}
+            label={label}
+            icon={icon}
             collapsed={collapsed}
-            separated={!favoriteObjects.length}
+            separated={index === 0}
             onNavigate={onNavigate}
           >
             {(navigate) => (
-              <RecordBrowser
-                objects={objects}
+              <PinnableTypes
+                label={label}
+                objects={entries}
                 favorites={favorites}
                 onToggleFavorite={onToggleFavorite}
                 onNavigate={navigate}
               />
             )}
           </NavDisclosure>
-        ) : null}
+        ))}
         {apps?.length ? (
           <NavGroup label="Apps" collapsed={collapsed}>
             {apps.map((app) => (
@@ -649,7 +664,7 @@ function Sidebar({
               ) : null}
               <NavLink
                 to="/customer-agents"
-                icon={workflowAnimation}
+                icon={headphonesAnimation}
                 label="Customer agents"
                 onNavigate={navigate}
               />
@@ -674,7 +689,7 @@ function Sidebar({
       </nav>
       <div
         className={cn(
-          'flex shrink-0 items-center gap-2 border-t border-border p-2 md:h-[var(--workspace-footer-height)]',
+          'flex shrink-0 items-center gap-2 p-2 md:h-[var(--workspace-footer-height)]',
           collapsed ? 'justify-center' : '',
         )}
       >
@@ -830,7 +845,7 @@ function NavDisclosure({
     />
   );
   return (
-    <div className={cn('shrink-0', separated && 'mt-2 border-t border-border pt-2')}>
+    <div className={cn('shrink-0', separated && 'mt-4')}>
       {collapsed ? (
         <Popover
           trigger={trigger}
@@ -860,9 +875,7 @@ function NavDisclosure({
           {trigger}
           <div id={id} hidden={!open}>
             {open ? (
-              <div className="ml-3 flex flex-col border-l border-border pl-1">
-                {children(onNavigate)}
-              </div>
+              <div className="flex flex-col gap-0.5 pt-0.5 pl-4">{children(onNavigate)}</div>
             ) : null}
           </div>
         </>
@@ -891,7 +904,10 @@ function NavDisclosureTrigger({
           {icon}
           <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{label}</span>
           {collapsed ? null : (
-            <ChevronRight size={14} className="shrink-0 group-aria-expanded:rotate-90" />
+            <ChevronRight
+              size={14}
+              className="shrink-0 opacity-60 transition-transform group-aria-expanded:rotate-90 motion-reduce:transition-none"
+            />
           )}
         </button>
       )}
@@ -899,53 +915,49 @@ function NavDisclosureTrigger({
   );
 }
 
-function RecordBrowser({
+function PinnableTypes({
+  label,
   objects,
   favorites,
   onToggleFavorite,
   onNavigate,
 }: {
+  label: string;
   objects: ShellObject[];
   favorites: string[];
   onToggleFavorite: (name: string) => void;
   onNavigate?: () => void;
 }) {
-  const groups = [
-    { label: 'Records', entries: objects.filter((object) => object.class === 'entity') },
-    { label: 'Activity', entries: objects.filter((object) => object.class === 'event') },
-  ];
-
-  return groups.map(({ label, entries }) =>
-    entries.length ? (
-      <NavGroup key={label} label={label}>
-        {entries.map((object) => {
-          const pinned = favorites.includes(object.name);
-          return (
-            <div key={object.name} className="flex items-center gap-1">
-              <ObjectLink object={object} className="min-w-0 flex-1" onNavigate={onNavigate} />
-              <SidebarItemIcon
-                icon={bookmarkAnimation}
-                active={pinned}
-                size={14}
-                render={(icon, events) => (
-                  <button
-                    {...events}
-                    type="button"
-                    aria-label={`Pin ${object.label} to Favorites`}
-                    aria-pressed={pinned}
-                    title={pinned ? 'Remove from Favorites' : 'Pin to Favorites'}
-                    onClick={() => onToggleFavorite(object.name)}
-                    className="group flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:text-accent pointer-coarse:size-11"
-                  >
-                    {icon}
-                  </button>
-                )}
-              />
-            </div>
-          );
-        })}
-      </NavGroup>
-    ) : null,
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls; these are links.
+    <div role="group" aria-label={label} className="flex flex-col gap-0.5">
+      {objects.map((object) => {
+        const pinned = favorites.includes(object.name);
+        return (
+          <div key={object.name} className="group/row flex items-center gap-1">
+            <ObjectLink object={object} className="min-w-0 flex-1" onNavigate={onNavigate} />
+            <SidebarItemIcon
+              icon={bookmarkAnimation}
+              active={pinned}
+              size={14}
+              render={(icon, events) => (
+                <button
+                  {...events}
+                  type="button"
+                  aria-label={`Pin ${object.label} to Favorites`}
+                  aria-pressed={pinned}
+                  title={pinned ? 'Remove from Favorites' : 'Pin to Favorites'}
+                  onClick={() => onToggleFavorite(object.name)}
+                  className="group flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 hover:bg-hover hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 aria-pressed:text-accent aria-pressed:opacity-100 any-pointer-coarse:size-11 any-pointer-coarse:opacity-100"
+                >
+                  {icon}
+                </button>
+              )}
+            />
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -974,21 +986,21 @@ function ObjectLink({
   );
 }
 
-/** A labeled group of sidebar links; in the icon rail, its name becomes a divider. */
+/** A labeled group of sidebar links; the icon rail only keeps a gap for it. */
 function NavGroup({
   label,
-  collapsed = false,
+  collapsed,
   children,
 }: {
   label: string;
-  collapsed?: boolean;
+  collapsed: boolean;
   children: ReactNode;
 }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls; these are links.
     <div role="group" aria-label={label} className="flex flex-col gap-0.5">
       {collapsed ? (
-        <div aria-hidden className="mx-2 my-2 border-t border-border" />
+        <div aria-hidden className="h-4 shrink-0" />
       ) : (
         <p aria-hidden className="px-2 pb-1 pt-4 text-[11px] font-medium text-muted-foreground">
           {label}

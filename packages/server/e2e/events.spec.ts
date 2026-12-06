@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { expandSidebarSection, signIn } from './helpers.js';
+import { expandSidebarSection, openRecordType, signIn } from './helpers.js';
 
 test('deletes an event and refreshes the affected memory', async ({ page, retainer: r }) => {
   const record = (await r.request('/objects/person/records', { values: { name: 'Dana Levi' } }))
@@ -58,23 +58,23 @@ test('groups the sidebar into Records and Activity, and explains what event list
       about: [acme.id],
     });
   await signIn(page, r.url, r.keys.user);
-  await expandSidebarSection(page, 'Browse records');
+  await expandSidebarSection(page, 'Records');
+  await expandSidebarSection(page, 'Activity');
   const records = page.getByRole('group', { name: 'Records' });
   const activity = page.getByRole('group', { name: 'Activity' });
   await expect(records.getByRole('link', { name: 'People', exact: true })).toBeVisible();
   await expect(records.getByRole('link', { name: 'Conversations' })).toHaveCount(0);
   await expect(activity.getByRole('link')).toHaveText(['Conversations']);
-  // The icon rail keeps both groups in a popover.
+  // The icon rail opens each menu in a popover.
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible();
-  const browse = page.getByRole('button', { name: 'Browse records' });
+  const browse = page.getByRole('button', { name: 'Records', exact: true });
   await browse.press('Enter');
   await expect(records.getByRole('link').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(browse).toBeFocused();
-  await browse.press('Enter');
-  await activity.getByRole('link', { name: 'Conversations' }).click();
-  await expect(page.getByRole('dialog', { name: 'Browse records' })).toHaveCount(0);
+  await openRecordType(page, 'Conversations');
+  await expect(page.getByRole('dialog', { name: 'Activity' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Expand sidebar' }).click();
   const grid = page.getByRole('region', { name: 'Conversations' });
   // Newest first, with when, medium, who, what about and where from.

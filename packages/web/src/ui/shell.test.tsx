@@ -77,7 +77,7 @@ function shell(
 
 afterEach(() => localStorage.clear());
 
-function openSection(name: 'Browse records' | 'Workspace') {
+function openSection(name: 'Records' | 'Activity' | 'Workspace') {
   const button = screen.getByRole('button', { name });
   expect(button.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(button);
@@ -122,7 +122,7 @@ describe('the sidebar', () => {
     expect(within(record).getByText('Processing')).toBeTruthy();
   });
 
-  it('keeps daily destinations visible and groups records and activity behind Browse records', () => {
+  it('keeps daily destinations visible and keeps records and activity in their own menus', () => {
     shell(false, { agent: true });
     const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
     expect(nav.getByRole('button', { name: 'Search' })).toBeTruthy();
@@ -135,7 +135,9 @@ describe('the sidebar', () => {
     ]);
     expect(screen.queryByRole('group', { name: 'Records' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Activity' })).toBeNull();
-    openSection('Browse records');
+    openSection('Records');
+    expect(screen.queryByRole('group', { name: 'Activity' })).toBeNull();
+    openSection('Activity');
     const records = within(screen.getByRole('group', { name: 'Records' }));
     expect(records.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Companies',
@@ -152,7 +154,8 @@ describe('the sidebar', () => {
   it('pins both record and activity types, persists them by scope, and lets users unpin', () => {
     shell(false);
     expect(screen.queryByRole('group', { name: 'Favorites' })).toBeNull();
-    openSection('Browse records');
+    openSection('Records');
+    openSection('Activity');
     fireEvent.click(screen.getByRole('button', { name: 'Pin People to Favorites' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pin Conversations to Favorites' }));
     const favorites = () => within(screen.getByRole('group', { name: 'Favorites' }));
@@ -187,7 +190,7 @@ describe('the sidebar', () => {
     expect(favorites().getByRole('link', { name: 'People' })).toBeTruthy();
     cleanup();
     shell(false);
-    openSection('Browse records');
+    openSection('Records');
     const pin = screen.getByRole('button', { name: 'Pin People to Favorites' });
     expect(pin.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(pin);
@@ -236,13 +239,14 @@ describe('the sidebar', () => {
     shell(true);
     expect(screen.getByRole('link', { name: 'Home' })).toBeTruthy();
     expect(screen.queryByRole('separator')).toBeNull();
-    openSection('Browse records');
-    const browser = within(screen.getByRole('dialog', { name: 'Browse records' }));
-    expect(browser.getByRole('group', { name: 'Records' })).toBeTruthy();
-    expect(browser.getByRole('group', { name: 'Activity' })).toBeTruthy();
-    expect(document.activeElement).toBe(browser.getByRole('link', { name: 'Companies' }));
-    fireEvent.click(browser.getByRole('link', { name: 'People' }));
-    expect(screen.queryByRole('dialog', { name: 'Browse records' })).toBeNull();
+    openSection('Records');
+    const records = within(screen.getByRole('dialog', { name: 'Records' }));
+    expect(document.activeElement).toBe(records.getByRole('link', { name: 'Companies' }));
+    fireEvent.click(records.getByRole('link', { name: 'People' }));
+    expect(screen.queryByRole('dialog', { name: 'Records' })).toBeNull();
+    openSection('Activity');
+    const activity = within(screen.getByRole('dialog', { name: 'Activity' }));
+    fireEvent.click(activity.getByRole('link', { name: 'Notes' }));
     openSection('Workspace');
     expect(screen.getByRole('dialog', { name: 'Workspace' })).toBeTruthy();
   });

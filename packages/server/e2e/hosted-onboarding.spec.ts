@@ -107,7 +107,7 @@ test('web first: copy the exact workspace, verify over MCP, and wait for the app
   await expect(copy).toBeVisible();
   const setupUrl = page.url();
   await expect(page.getByRole('heading', { name: 'My workspace' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Browse records' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Records', exact: true })).toHaveCount(0);
   await capture(page, 'retainer-workspace-setup');
   await page.getByRole('button', { name: 'Rename workspace' }).click();
   await page.getByRole('textbox', { name: 'Workspace name' }).fill('Project workspace');
@@ -188,9 +188,9 @@ test('web first: copy the exact workspace, verify over MCP, and wait for the app
   });
   await expect(copy).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schema change needs approval' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Browse records' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Records', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expandSidebarSection(page, 'Browse records');
+  await expandSidebarSection(page, 'Records');
   await expect(page.getByRole('group', { name: 'Records' }).getByText('Projects')).toBeVisible();
   await expect(copy).toHaveCount(0);
   expect(page.url()).toBe(setupUrl);
@@ -255,7 +255,7 @@ test('hosted sign-up can copy Starter when creating the workspace', async ({
   await page.goto(`${a.url}/app/`);
   await page.getByLabel('Template').selectOption('starter');
   await page.getByRole('button', { name: 'Create workspace' }).click();
-  await expandSidebarSection(page, 'Browse records');
+  await expandSidebarSection(page, 'Records');
   await expect(page.getByRole('group', { name: 'Records' }).getByText('People')).toBeVisible();
   const [workspace] = await a.owner`select id, templates, initialized_at from workspaces`;
   expect(workspace?.templates).toMatchObject([{ name: 'starter', version: 1 }]);
@@ -310,7 +310,7 @@ test('accepting a team invitation keeps the pending OAuth request and the team s
     objects: expect.arrayContaining([expect.objectContaining({ nameSingular: 'person' })]),
   });
   await page.goto(`${a.url}/app/`);
-  await expandSidebarSection(page, 'Browse records');
+  await expandSidebarSection(page, 'Records');
   await expect(page.getByRole('group', { name: 'Records' }).getByText('People')).toBeVisible();
   expect(await a.owner`select id from workspaces`).toHaveLength(1);
 });
