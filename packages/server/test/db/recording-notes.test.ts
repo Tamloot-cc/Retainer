@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createModelProxy } from '../../src/model/proxy.js';
 import { recordTrace } from '../../src/model/trace.js';
@@ -76,9 +77,11 @@ async function fixture(settings: { person?: 'create' | null; enabled?: boolean }
   const log = async (
     participants: string | string[] = `${randomUUID()}@example.test`,
     actor?: Actor,
+    options?: { calendarEntry?: string; startedAt?: string },
   ) => {
     const started = await app.start(keys.editor, {
       participants: [participants].flat().map((handle) => ({ handle })),
+      ...options,
     });
     expect(started.status, JSON.stringify(started.body)).toBe(201);
     const id = started.body.recording.id as string;
@@ -109,7 +112,7 @@ describe('recording notes', () => {
       durationMs: null,
     });
     const { tokens } = await testRunTokens();
-    const model = vi.fn(async () => {
+    const model = vi.fn(async (_input: unknown, _init?: RequestInit) => {
       const events = [
         {
           type: 'message_start',
@@ -145,6 +148,10 @@ describe('recording notes', () => {
     if (!job) throw new Error('notes not dispatched');
     await Promise.all([worker.run(job), worker.run(job)]);
     expect(model).toHaveBeenCalledTimes(1);
+    const system = JSON.parse(String(model.mock.calls[0]?.[1]?.body)).system[0].text;
+    expect(system).toMatch(/exact label from the transcript/);
+    expect(system).toMatch(/exact supplied person key/);
+    expect(system).toMatch(/identify it as prior context/);
     const owner = await app.request(`/v1/recordings/${id}`, { key: h.keys.editor });
     expect(owner.body.aiNotes).toMatchObject({
       status: 'ready',
@@ -165,6 +172,134 @@ describe('recording notes', () => {
     expect(cited.body.facts.map((fact: { content: string }) => fact.content).sort()).toEqual(
       answer.facts.map((fact) => fact.text).sort(),
     );
+  });
+
+  it('creates only the participating calendar guest and supplies the first notes to the next meeting', async () => {
+    const h = await fixture();
+    const guest = 'riley@example.test';
+    const absent = 'absent@example.test';
+    const room = 'room@example.test';
+    const entry = await app.request('/v1/objects/calendarEntry/upsert', {
+      key: h.keys.admin,
+      body: {
+        values: {
+          title: 'Pilot planning',
+          startsAt: '2026-11-25T10:00:00Z',
+          endsAt: '2026-11-25T11:00:00Z',
+        },
+      },
+    });
+    expect(entry.status).toBe(201);
+    const installation = randomUUID();
+    const calendar = randomUUID();
+    const invitations = [
+      { email: guest, name: 'Riley Smith', role: 'guest', response: 'accepted' },
+      { email: absent, name: 'Invited Guest', role: 'guest', response: 'accepted' },
+      { email: room, name: 'Conference Room', role: 'guest', resource: true },
+    ];
+    const actor = db.owner.json({ type: 'user', id: 'dana' });
+    await db.owner`insert into extension_installations
+      (id,workspace_id,registration_id,version,release_digest,granted_actor,granted_scopes,created_by,state)
+      values (${installation},${h.workspace.id},${GOOGLE_CALENDAR_REGISTRATION_ID},
+        '1.0.0',${'a'.repeat(64)},'integration','["read"]',${actor},'active')`;
+    await db.owner`insert into calendars (id,workspace_id,kind,name,installation_id,resource_key,state)
+      values (${calendar},${h.workspace.id},'resource','Test calendar',${installation},'test','active')`;
+    await db.owner`insert into calendar_meetings (workspace_id,key,record_id)
+      values (${h.workspace.id},'pilot-planning',${entry.body.id})`;
+    await db.owner`insert into calendar_copies
+      (workspace_id,calendar_id,source_item_id,meeting_key,observation,seen_at,state,details)
+      values (${h.workspace.id},${calendar},'pilot-planning-copy','pilot-planning',1,now(),'live',
+        ${db.owner.json({ entry: { participants: invitations } })})`;
+    await db.owner`insert into event_links ${db.owner(
+      invitations.map(({ email }, position) => ({
+        workspace_id: h.workspace.id,
+        event_id: entry.body.id,
+        position,
+        handle: email,
+        role: 'participant',
+        unmatched_reason: 'no_match',
+        link: 'participant',
+      })),
+    )}`;
+    const first = await h.log([], undefined, {
+      calendarEntry: entry.body.id,
+      startedAt: '2026-11-25T10:00:00Z',
+    });
+    const model = vi.fn<NotesModel>(async ({ context }) => {
+      expect(context).toMatchObject({
+        meeting: {
+          calendar: { title: 'Pilot planning', guests: invitations },
+          guests: [
+            { key: 'g1', email: guest, name: 'Riley Smith' },
+            { key: 'g2', email: absent, name: 'Invited Guest' },
+          ],
+        },
+      });
+      return {
+        output: {
+          ...answer,
+          people: [
+            ...answer.people,
+            { guest: 'g2', tookPart: false, name: 'Invited Guest', company: null },
+          ],
+        },
+        usage,
+      };
+    });
+    const worker = new RecordingNotesWorker(app.sql, model, options);
+    if (!first.job) throw new Error('notes not dispatched for first meeting');
+    await worker.run(first.job);
+    const initial = await app.request(`/v1/events/${first.event}`, { key: h.keys.viewer });
+    expect(initial.body.event).toMatchObject({
+      title: 'Pilot planning',
+      participants: {
+        matched: [expect.any(Object)],
+        unmatched: [{ handle: absent }, { handle: room }],
+      },
+    });
+    const firstRecording = await app.request(`/v1/recordings/${first.id}`, { key: h.keys.editor });
+    const newPerson = firstRecording.body.aiNotes.people[0];
+    expect(firstRecording.body.speakers.speaker_0.recordId).toBe(newPerson);
+    const firstClaims = await app.request(`/v1/events/${first.event}/claims`, {
+      key: h.keys.viewer,
+    });
+    expect(firstClaims.body.facts).toContainEqual(
+      expect.objectContaining({
+        content: answer.facts[0]?.text,
+        record: newPerson,
+        sources: [expect.objectContaining({ event: first.event })],
+      }),
+    );
+
+    const followup = await h.log(guest, undefined, { startedAt: '2026-11-26T10:00:00Z' });
+    model.mockImplementationOnce(async ({ context }) => {
+      expect(context).toMatchObject({
+        meeting: { guests: [] },
+        records: [{ key: 'p1', facts: [{ text: answer.facts[0]?.text }] }],
+        earlierMeetings: [{ title: 'Pilot planning', notes: answer.notes }],
+      });
+      return {
+        output: {
+          ...answer,
+          notes: 'Prior meeting: launch was planned for June. No change today.',
+          people: [],
+          facts: [{ ...answer.facts[0], about: 'p1' }],
+        },
+        usage,
+      };
+    });
+    if (!followup.job) throw new Error('notes not dispatched for follow-up');
+    await worker.run(followup.job);
+    const second = await app.request(`/v1/recordings/${followup.id}`, { key: h.keys.editor });
+    expect(second.body.aiNotes).toMatchObject({
+      status: 'ready',
+      text: 'Prior meeting: launch was planned for June. No change today.',
+    });
+    expect(second.body.aiNotes.people).toBeUndefined();
+    const secondClaims = await app.request(`/v1/events/${followup.event}/claims`, {
+      key: h.keys.viewer,
+    });
+    expect(secondClaims.body.facts).toEqual([]);
   });
 
   it('honors the day cap without counting it as an attempt and stops immediately on refusal', async () => {

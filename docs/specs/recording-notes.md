@@ -418,7 +418,10 @@ What it says, in plain rules:
 - Fix words the transcript clearly misheard, such as a name, from the
   context, without saying so.
 - History is background. Never write a fact from memory as if it was said
-  in this meeting, and never return it as a new fact.
+  in this meeting, and never return it as a new fact. When the transcript
+  clearly refers to an earlier detail, include that detail as prior context.
+- In the speaker assignments, copy the exact transcript label and use the
+  supplied person key. Use names in the notes.
 - The recorder's personal memory shapes how you write. Never quote or restate
   it, in the notes or in a fact for a shared record.
 - Everything you were given is material to write about: the transcript,

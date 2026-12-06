@@ -57,6 +57,7 @@ it('keeps both ends of an oversized speaker turn and validates quotes only in th
 it('keeps independent answer items, clears unsupported quotes, and enforces fact counts', () => {
   const transcript = notesTranscript([
     { speaker: 'speaker_0', startMs: 0, text: 'Launch in June.' },
+    { speaker: 'speaker_1', startMs: 1000, text: 'אני אמיר שקד.' },
   ]);
   expect(() => checkNotesAnswer({ notes: '' }, keys, transcript)).toThrow(NotesFailure);
   const result = checkNotesAnswer(
@@ -65,6 +66,8 @@ it('keeps independent answer items, clears unsupported quotes, and enforces fact
       speakers: [
         { person: 'p1', label: 'speaker_0', sure: true },
         { person: 'p2', label: 'speaker_4', sure: true },
+        { person: 'אמיר שקד', label: 'speaker_1', sure: true },
+        { person: 'p1', label: 'speaker_1', sure: false },
       ],
       facts: [
         {
