@@ -877,7 +877,7 @@ Decided on 2026-12-05:
   when capture is idle. A required version still downloads (below).
 - **Never during a meeting.** While a capture is counting down, starting,
   recording or stopping, the button is not offered and nothing restarts
-  (§12.3).
+  (§12.3). The button also stays hidden during a feed check or download.
 - **A check that finds nothing says so**: "Up to date", in Settings.
 - **A failed download or check** is tried again at the next check. Settings
   says "Could not check for updates" after a day of failures. It is never a
@@ -1072,7 +1072,7 @@ app has one capture, in one of five states:
 | Recording turned off, or app too old      | Found at the next start                  | Found by the start call                   | → idle, with the reason     | Goes on to its end              | Nothing                         |
 | The computer goes to sleep                | Nothing                                  | → idle                                    | Discard, → idle             | → stopping                      | Nothing                         |
 | "Take notes automatically" is turned off  | Nothing                                  | → idle, and the notice closes             | Nothing                     | Nothing                         | Nothing                         |
-| Update, in the header or Settings (macOS) | Restarts into the new version            | Not offered                               | Not offered                 | Not offered                     | Not offered                     |
+| Update, in the header or Settings (macOS) | If offered, requests the update (§12.6)  | Not offered                               | Not offered                 | Not offered                     | Not offered                     |
 | Sign out, or Quit                         | At once                                  | At once                                   | Asks; then discard          | Asks; then stop, and wait       | Waits                           |
 
 - **With "Take notes automatically" off**, a detected call never leaves
@@ -1166,7 +1166,7 @@ owner.
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------- |
 | Launch, six-hour check, resume when due, manual check, or required with no known version | → checking unless a transfer or native stage is in flight | Nothing                                                                                   | Nothing  |
 | Feed answers                                                                             | —                                                         | → waiting. Adopt the answer unless a version is staged. With no version, show Up to date. | Ignored  |
-| Feed fails                                                                               | —                                                         | → waiting. Keep any known version and start the failure timer if needed.                  | Ignored  |
+| Feed fails                                                                               | —                                                         | → waiting. Keep any known version and start the failure timer if needed. Retry on the next scheduled or manual check. | Ignored  |
 | Ordinary Quit or update restart starts                                                   | → quitting. Stop polling.                                 | → quitting. Stop polling and ignore the pending check.                                    | Nothing  |
 
 | macOS delivery event                                        | No version                                            | Available                                                                   | ZIP downloading                                                                                                                         | Native staging                                                                 | Ready                                                                                              |
@@ -1176,7 +1176,7 @@ owner.
 | Member presses Update                                       | —                                                     | When idle and no check is in flight, request restart and start ZIP          | —                                                                                                                                       | —                                                                              | When idle and no check is in flight, request restart                                               |
 | ZIP success before its 15-minute deadline                   | —                                                     | —                                                                           | → native staging if cancellation has not been requested                                                                                 | —                                                                              | —                                                                                                  |
 | ZIP failure or deadline                                     | —                                                     | —                                                                           | → available. Clear the restart request. A failed transfer waits for a later check.                                                      | —                                                                              | —                                                                                                  |
-| Squirrel succeeds or fails, or the five-minute wait expires | —                                                     | —                                                                           | —                                                                                                                                       | Success → ready. Failure or timeout → available and clear the restart request. | —                                                                                                  |
+| Squirrel succeeds or fails, or the five-minute wait expires | Ignore an old reply                                   | Ignore an old reply                                                         | Ignore an old reply                                                                                                                     | Success → ready. Failure or timeout → available and clear the restart request. | Ignore an old reply                                                                                |
 | Capture becomes busy or idle                                | Nothing                                               | Nothing                                                                     | Keep any restart request for later                                                                                                      | Keep any restart request for later                                             | Restart for a pending request when idle. Recheck idle and close capture admission before teardown. |
 | Ordinary Quit or update restart starts                      | Stop admitting work                                   | Stop admitting work                                                         | Abort and ignore the reply                                                                                                              | Squirrel owns the handoff. Ignore the reply.                                   | Use normal capture and journal teardown. Squirrel installs the staged version.                     |
 
@@ -1185,6 +1185,18 @@ stage clears it. So does a successful check that finds no version, or
 finds an optional version while automatic updates are off. After a day of
 failures Settings says "Could not check for updates" (§11.1). Aborted
 transfers do not start the timer.
+
+The Update and Restart to update buttons require an idle capture and an
+available or staged version. They are hidden during a feed check, download,
+or quit. The main process drops a press that arrives after the button's
+conditions have changed.
+
+If a feed check is already running when a workspace first requires a known
+version, a successful check applies the new policy. A failed check leaves
+capture blocked and can be retried immediately in Settings. Otherwise the
+app retries on schedule. If the five-minute stage wait expires, Squirrel
+still owns the handoff. A late success can install on ordinary quit without
+the app having shown the update as Ready.
 
 | Windows event                                            | No required update                                      | Required update                                                                  |
 | -------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
