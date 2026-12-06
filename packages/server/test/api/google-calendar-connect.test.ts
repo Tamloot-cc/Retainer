@@ -16,6 +16,7 @@ import { requireObject } from '../../src/records/service.js';
 import { prepareValues } from '../../src/records/values.js';
 import { type LockedRecord, writeFields } from '../../src/records/write.js';
 import { getSchema } from '../../src/schema/compiled.js';
+import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { testRunTokens } from '../helpers/model.js';
@@ -128,7 +129,7 @@ async function setup(google: ReturnType<typeof fakeGoogle>, { legacy = false } =
     version: '0.1.0',
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
-    serverRange: '>=0.1.0 <0.3.0',
+    serverRange: `=${VERSION}`,
   });
   const previous = {
     ...manifest,

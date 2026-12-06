@@ -24,6 +24,7 @@ import { RunTokens } from '../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { parseOAuthClients } from '../src/extensions/oauth-clients.js';
 import { createFileServer, LocalFileStorage } from '../src/file-storage/local.js';
+import { VERSION } from '../src/version.js';
 import { consolidateWorkspace } from '../src/worker/consolidate.js';
 import { RecordingMaintenance } from '../src/worker/recordings.js';
 import { RoutineExecutor } from '../src/worker/routines.js';
@@ -524,7 +525,7 @@ export const test = base.extend<
       ? tamlootManifest({
           packageDigest: 'a'.repeat(64),
           handlerDigest: 'b'.repeat(64),
-          serverRange: '>=0.1.0 <0.3.0',
+          serverRange: `=${VERSION}`,
         })
       : undefined;
     const catalog = tamloot

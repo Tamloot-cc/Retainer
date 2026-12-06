@@ -268,22 +268,22 @@ install job then fails setup (`setup_failed`, or `disabled` for an upgrade), whi
 admin can retry.
 
 First-party compatibility is reviewed in `scripts/extension-release.mjs` as a bounded
-server semver range (`REVIEWED_SERVER_RANGE`, now `>=0.1.0 <0.3.0`), like Twenty's
+server semver range (`REVIEWED_SERVER_RANGE`), like Twenty's
 `engines.twenty`. Artifact generation refuses a package version outside it, and the
 manifest contract refuses a range without an upper bound in every alternative, so a
 release never claims servers nobody reviewed. A server patch inside the range needs
 no new extension release: installed releases keep their digests and stay available.
-Moving to a new server line requires a bridge. Test both server lines before
-widening the range. Publish the bridge on the old server and upgrade every
-referenced installation there before deploying the new server. The current range
-bridges the 0.1 and 0.2 server lines.
-Disabled installations and live cleanup also count as references. Releases built
-with the earlier exact `serverVersions` list stay valid as an exact set, so their
-digests do not change; they still need a bridge release for any version outside
-their list. Prerelease server builds (for example `0.2.0-rc.1`) match no release
-range or list, so their extension catalog is empty by design. Retaining old bytes does not establish compatibility, and an
-incompatible adapter requires an explicit migration/removal plan. Hosted preflight
-keeps refusing a server rollout with unsupported pins.
+Before moving to a new server line, verify compatibility for each referenced
+release, including disabled installations and outstanding cleanup. You can
+publish a release tested on both server lines and upgrade the installations
+before deploying the server. An installed release can also stay pinned if its
+exact digest is reviewed for the new server version. Hosted 1.0.0 uses that
+path for the reviewed 0.2 installations. A later server patch needs to review
+those pins for its exact version or move the installations to compatible releases.
+Releases built with the earlier `serverVersions` list retain their exact list
+and original digest. Prerelease server builds match no release range or list.
+An incompatible adapter requires a migration or removal plan. Hosted preflight
+refuses a server rollout with unsupported pins.
 
 Migration `0095_record_change_schema_operation` (schema-level changes) adds
 two CHECK constraints to `record_changes` and validates them over existing
