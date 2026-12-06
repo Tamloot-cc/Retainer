@@ -4,15 +4,17 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api, WorkspaceContext } from '../api/client.js';
+import { router } from '../routes/extensions/test-router.js';
 import { AccountContext, type AccountState } from './context.js';
 import { SettingsPage } from './settings.js';
 
-const route = vi.hoisted(() => ({ tab: '' }));
-vi.mock('../routes/state.js', async (original) => ({
-  ...(await original<typeof import('../routes/state.js')>()),
-  useView: () => ({ search: route, setSearch: vi.fn() }),
-}));
-afterEach(() => vi.restoreAllMocks());
+vi.mock('@tanstack/react-router', async (original) =>
+  (await import('../routes/extensions/test-router.js')).mockRouter(original),
+);
+afterEach(() => {
+  vi.restoreAllMocks();
+  router.reset();
+});
 
 const available = {
   available: true,
@@ -25,7 +27,7 @@ const available = {
 } satisfies AgentWhatsAppStatus;
 
 function openSettings(role: WorkspaceRole, tab: string, whatsapp: AgentWhatsAppStatus) {
-  route.tab = tab;
+  router.search = { tab };
   const user = { id: 'dana', name: 'Dana', email: 'dana@example.test' };
   const state: AccountState = {
     account: { user, organizations: [], invitations: [], providers: [] },
@@ -99,7 +101,7 @@ it('opens WhatsApp for an editor following the old WhatsApp link', async () => {
     'page',
   );
   expect(screen.queryByRole('heading', { name: 'API keys' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: /^Connected apps$/ })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Connected apps' })).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Member connections' })).toBeNull();
   expect(account.keys).not.toHaveBeenCalled();
   expect(account.workspaceConnections).not.toHaveBeenCalled();

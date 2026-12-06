@@ -133,9 +133,7 @@ export function SettingsPage() {
             value: 'connections' as const,
             label: 'Connections',
             hint: admin
-              ? whatsappStatus
-                ? 'WhatsApp, API keys and connected apps'
-                : 'API keys and connected apps'
+              ? `${whatsappStatus ? 'WhatsApp, ' : ''}API keys and connected apps`
               : 'Chat privately with your workspace agent on WhatsApp',
           },
         ]
@@ -189,7 +187,9 @@ export function SettingsPage() {
               <Panel title="API keys">
                 <WorkspaceKeys state={state} />
               </Panel>
-              <WorkspaceConnectedApps workspaceId={state.workspace.id} />
+              <Panel title="Connected apps">
+                <WorkspaceConnectedApps workspaceId={state.workspace.id} />
+              </Panel>
             </>
           ) : null}
         </Stack>
@@ -524,7 +524,7 @@ function Invitations({
 }
 
 // ---------------------------------------------------------------------------
-// Agents
+// Connections
 // ---------------------------------------------------------------------------
 
 function WorkspaceKeys({ state }: { state: AccountState }) {
@@ -620,23 +620,21 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
 function WorkspaceConnectedApps({ workspaceId }: { workspaceId: string }) {
   const pinnedAddress = pinnedMcpAddress(window.location.origin, workspaceId);
   return (
-    <Panel title="Connected apps">
-      <Stack>
-        <Muted small>
-          Apps people connected by signing in, such as Claude. Each works as the person who
-          connected it, and never does more than they can here.
-        </Muted>
-        <ConnectedApps workspaceId={workspaceId} />
-        <Muted small>
-          To connect an app to this workspace only, give it this address instead of{' '}
-          {window.location.origin}/mcp. It won't ask which workspace to use.
-        </Muted>
-        <div className="flex flex-wrap items-center gap-2">
-          <Code>{pinnedAddress}</Code>
-          <CopyButton value={pinnedAddress} label="Copy address" />
-        </div>
-      </Stack>
-    </Panel>
+    <Stack>
+      <Muted small>
+        Apps people connected by signing in, such as Claude. Each works as the person who connected
+        it, and never does more than they can here.
+      </Muted>
+      <ConnectedApps workspaceId={workspaceId} />
+      <Muted small>
+        To connect an app to this workspace only, give it this address instead of{' '}
+        {window.location.origin}/mcp. It won't ask which workspace to use.
+      </Muted>
+      <div className="flex flex-wrap items-center gap-2">
+        <Code>{pinnedAddress}</Code>
+        <CopyButton value={pinnedAddress} label="Copy address" />
+      </div>
+    </Stack>
   );
 }
 
@@ -766,7 +764,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
     }
   }
   return (
-    <Stack>
+    <>
       <Panel title="Name">
         <form onSubmit={(e) => void rename(e)}>
           <Stack>
@@ -799,7 +797,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
         </Panel>
       ) : null}
       {canDelete ? <DeleteWorkspace state={state} /> : null}
-    </Stack>
+    </>
   );
 }
 
