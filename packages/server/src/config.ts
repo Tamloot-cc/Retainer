@@ -413,6 +413,7 @@ const configSchema = z
       .positive()
       .default(DEFAULT_NOTES_QUOTA.perMonth),
     RETAINER_NOTES_FUNCTION: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    RETAINER_NOTES_MODEL_FUNCTION: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
     RETAINER_WEBHOOK_RATE_LIMIT: z.coerce.number().int().min(1).max(10000).default(100),
     /** New change-trigger jobs per installation per minute; the excess waits (extensions §9.4). */
     RETAINER_TRIGGER_ENQUEUES_PER_MINUTE: z.coerce.number().int().min(1).max(100000).default(500),

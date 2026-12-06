@@ -63,7 +63,7 @@ export function remoteNotesDispatch(target: string) {
   };
 }
 
-export function notesPlanModelFrom(config: Config, tokens?: RunTokens) {
+export function notesPlanModelFrom(config: Config, tokens?: RunTokens, transport?: typeof fetch) {
   const origin = notesModelOrigin(config);
   if (
     !origin ||
@@ -105,11 +105,13 @@ export function notesPlanModelFrom(config: Config, tokens?: RunTokens) {
       },
     },
   };
-  const model = httpNotesModel(origin, tokens, config.RETAINER_NOTES_MODEL, {
-    instructions,
-    schema,
-    maxTokens: NOTES_PLAN_MAX_TOKENS,
-  });
+  const model = httpNotesModel(
+    origin,
+    tokens,
+    config.RETAINER_NOTES_MODEL,
+    { instructions, schema, maxTokens: NOTES_PLAN_MAX_TOKENS },
+    transport,
+  );
   return async (workspaceId: string, context: unknown) =>
     (
       await model(
