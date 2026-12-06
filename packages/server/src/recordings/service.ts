@@ -54,7 +54,7 @@ import {
   readNotesSettings,
 } from './notes-settings.js';
 import { type RecallUploadAccess, recallRefSchema } from './recall.js';
-import { presentRecording } from './rows.js';
+import { presentRecording, redactDiscardedRecall } from './rows.js';
 import { eventSpeakers, type SpeakerEntry } from './speakers.js';
 import type { PartRow, RecordingRow } from './types.js';
 
@@ -205,16 +205,15 @@ export class Recordings {
 
   private async view(
     tx: Tx,
-    row: RecordingRow,
+    stored: RecordingRow,
     caller: Caller,
     includeNotesText = false,
   ): Promise<RecordingView> {
+    const row = redactDiscardedRecall(stored);
     const owner = ownerOf(caller);
     const admin = isAdmin(caller);
     const defaults =
-      !(row.intake === 'recall' && row.status === 'discarded') &&
-      row.calendar_entry &&
-      (row.title === null || !row.participants.length)
+      row.calendar_entry && (row.title === null || !row.participants.length)
         ? row.event_id
           ? await loggedDefaults(tx, row.event_id)
           : await entryDefaults(tx, row.calendar_entry)
@@ -375,23 +374,21 @@ export class Recordings {
         await recheckRecorder(tx, caller, true);
         // The same client ID returns the same recording, whatever changed
         // since: a start whose answer was lost must find its recording.
-        const [existing] = await tx<RecordingRow[]>`select * from recordings
+        const [stored] = await tx<RecordingRow[]>`select * from recordings
           where owner=${owner} and client_recording_id=${input.clientRecordingId}`;
+        const existing = stored && redactDiscardedRecall(stored);
         if (existing && existing.intake !== input.intake)
           throw new AppError(409, 'recording_id_conflict', 'this capture ID is already in use');
         if (existing)
           return {
             recording: await this.view(tx, existing, caller),
             created: false,
-            alsoRecording:
-              existing.status === 'discarded' && existing.intake === 'recall'
-                ? []
-                : await this.elsewhere(
-                    tx,
-                    caller,
-                    { calendarEntry: existing.calendar_entry, url: existing.meeting?.url ?? null },
-                    existing.id,
-                  ),
+            alsoRecording: await this.elsewhere(
+              tx,
+              caller,
+              { calendarEntry: existing.calendar_entry, url: existing.meeting?.url ?? null },
+              existing.id,
+            ),
           };
         const settings = await readSettings(tx);
         if (!settings.enabled)

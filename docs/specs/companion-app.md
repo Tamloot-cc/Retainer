@@ -1106,8 +1106,9 @@ app has one capture, in one of five states:
   A matching start while stopping is recorded and Stop is sent again.
 - **On sign-out or quit**, the journal flush waits on an in-flight
   reservation before sending its discard. A failed request leaves the
-  discard journaled for replay. Sign-out keeps the session while a discard
-  or a notes update is still owed.
+  discard journaled for replay. If work is still owed, the member can keep
+  the session open or explicitly sign out and retry the unsent changes on
+  the next authorized sign-in.
 
 What must always hold:
 

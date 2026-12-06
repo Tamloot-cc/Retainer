@@ -82,7 +82,7 @@ type Patch = Partial<{
   language: string | null;
   provider_speaker_names: Record<string, string> | null;
   provider_speaker_timeline: RecordingRow['provider_speaker_timeline'];
-  attendee_names: RecordingRow['attendee_names'];
+  attendee_names: string[];
   participants: RecordingRow['participants'];
   about: RecordingRow['about'];
   meeting: RecordingRow['meeting'];
