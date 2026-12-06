@@ -170,6 +170,8 @@ beforeAll(async () => {
   bytes = await startByteService();
   const secrets = [secret, nextSecret].map((key) => `whsec_${key.toString('base64')}`);
   api = startAccountsApp(db, {
+    // Hosted control gives the account and Better Auth pools one connection each.
+    controlPoolMax: 1,
     fileStorage: bytes.storage,
     recordings: { ...limits, recall, recallWebhookSecrets: secrets, transcription: true },
   });
