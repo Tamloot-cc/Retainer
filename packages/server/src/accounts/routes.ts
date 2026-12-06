@@ -65,7 +65,7 @@ import {
   resolveStaffWorkspace,
   staffDirectory,
 } from './platform-admin.js';
-import { ensureRecorderClient, recorderConsent, recordRecorderLogin } from './recorder.js';
+import { ensureRecorderClient, recorderConsent } from './recorder.js';
 
 /**
  * /account (accounts spec 4.5): Better Auth's routes, and the routes people
@@ -666,9 +666,7 @@ export function createAccountsApp(deps: AccountsDeps) {
           'Recorder consent belongs to the selected workspace.',
         );
       return connections.recordConsent(sql, c.get('person'), workspaceId, () =>
-        recordRecorderLogin(sql, workspaceId, body.recorderSchedule === true, (id) =>
-          deps.auth.forWorkspace(request, id),
-        ),
+        deps.auth.recordRecorderConsent(request, workspaceId, body.recorderSchedule === true),
       );
     }
     // An app sign-in never shows this page; nothing else may ask for identity.

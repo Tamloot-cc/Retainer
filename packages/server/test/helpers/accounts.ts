@@ -81,6 +81,7 @@ export function startAccountsApp(
     /** False runs with Microsoft alone. */
     google?: boolean;
     hostedOnboarding?: boolean;
+    controlPoolMax?: number;
     platformAdmin?: boolean;
     extensionCatalog?: ExtensionCatalog;
     fileStorage?: FileStorage;
@@ -120,8 +121,8 @@ export function startAccountsApp(
     config,
     ...(options.hostedOnboarding ? { hostedOnboarding: true } : {}),
     ...(options.platformAdmin ? { platformAdmin: true } : {}),
-    sql: db.connect({ role: CONTROL_ROLE, max: 4 }),
-    authSql: db.connect({ role: CONTROL_ROLE, max: 4 }),
+    sql: db.connect({ role: CONTROL_ROLE, max: options.controlPoolMax ?? 4 }),
+    authSql: db.connect({ role: CONTROL_ROLE, max: options.controlPoolMax ?? 4 }),
     clientIp: () => '192.0.2.1',
     rateLimit: false,
     ...(options.fetchClientMetadata

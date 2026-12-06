@@ -59,6 +59,7 @@ import { AGENT_OAUTH_SCOPES, APP_SIGN_IN_SCOPES, isAppSignInScopes } from './ext
 import { microsoftAccountKey, microsoftProvider } from './microsoft.js';
 import { authorizePasskeyRegistration, proofSchema } from './passkey-changes.js';
 import { linkPinnedResource, pinnedRequest } from './pinned.js';
+import { recordRecorderLogin } from './recorder.js';
 
 /**
  * Better Auth (accounts spec A2, 4.4, 4.11, 4.12). Only this module imports
@@ -184,6 +185,11 @@ export type Auth = {
    * checked that the person can reach the workspace.
    */
   forWorkspace: (request: Request, workspaceId: string) => Promise<Response>;
+  recordRecorderConsent: (
+    request: Request,
+    workspaceId: string,
+    schedule: boolean,
+  ) => Promise<Response>;
   validOAuthQuery: (query: string) => Promise<boolean>;
   /** RFC 8414 metadata for the authorization server. */
   authServerMetadata: (request: Request) => Promise<Response>;
@@ -193,14 +199,19 @@ export type Auth = {
 
 export function createAuth(options: AuthOptions): Auth {
   const auth = betterAuthFor(options);
+  const forWorkspace = (request: Request, workspaceId: string) =>
+    pickedWorkspace.run(workspaceId, () => auth.handler(request));
   return {
     handler: (request) => handle(auth, request),
     getSession: async (headers) => {
       const found = await auth.api.getSession({ headers });
       return found ? { user: found.user, session: found.session } : null;
     },
-    forWorkspace: (request, workspaceId) =>
-      pickedWorkspace.run(workspaceId, () => auth.handler(request)),
+    forWorkspace,
+    // The account pool still holds the organization lock. Commit the reference
+    // on the auth pool so Better Auth's consent can reference it.
+    recordRecorderConsent: (request, workspaceId, schedule) =>
+      recordRecorderLogin(options.sql, workspaceId, schedule, (id) => forWorkspace(request, id)),
     validOAuthQuery: (query) => verifyOAuthQueryParams(query, options.config.secret),
     authServerMetadata: oauthProviderAuthServerMetadata(auth),
     providers: signInProviders(options.config),
