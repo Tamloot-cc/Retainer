@@ -83,14 +83,14 @@ test('Home combines conversations and grouped record updates, preserves filters,
   await expect(cards).toHaveCount(3);
   await page.getByLabel('Search activity').fill('');
   await page.getByRole('button', { name: /^Show:/ }).click();
-  await page.getByRole('option', { name: 'All conversations & notes', exact: true }).click();
+  await page.getByRole('option', { name: 'All events', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(cards).toHaveCount(1);
   await cards.getByRole('button', { name: 'A next step with Acme' }).click();
   await expect(page.getByRole('dialog', { name: 'A next step with Acme' })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Show:/ }).click();
-  await page.getByRole('option', { name: 'All activity', exact: true }).click();
+  await page.getByRole('option', { name: 'Everything', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveClass('dark');
@@ -177,7 +177,7 @@ test('the Home feed and sidebar scroll independently of the document', async ({
   const dividerLeft = await divider.evaluate((el) => el.getBoundingClientRect().left);
   expect(navRight).toBeLessThanOrEqual(dividerLeft);
   await nav.getByRole('button', { name: 'Records', exact: true }).click();
-  await nav.getByRole('button', { name: 'Activity', exact: true }).click();
+  await nav.getByRole('button', { name: 'Events', exact: true }).click();
   await nav.hover();
   await page.mouse.wheel(0, 1200);
   await expect.poll(() => nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);

@@ -77,7 +77,7 @@ function shell(
 
 afterEach(() => localStorage.clear());
 
-function openSection(name: 'Records' | 'Activity' | 'Workspace') {
+function openSection(name: 'Records' | 'Events' | 'Workspace') {
   const button = screen.getByRole('button', { name });
   expect(button.getAttribute('aria-expanded')).toBe('false');
   fireEvent.click(button);
@@ -134,16 +134,16 @@ describe('the sidebar', () => {
       'Review inbox',
     ]);
     expect(screen.queryByRole('group', { name: 'Records' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Activity' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Events' })).toBeNull();
     openSection('Records');
-    expect(screen.queryByRole('group', { name: 'Activity' })).toBeNull();
-    openSection('Activity');
+    expect(screen.queryByRole('group', { name: 'Events' })).toBeNull();
+    openSection('Events');
     const records = within(screen.getByRole('group', { name: 'Records' }));
     expect(records.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Companies',
       'People',
     ]);
-    const activity = within(screen.getByRole('group', { name: 'Activity' }));
+    const activity = within(screen.getByRole('group', { name: 'Events' }));
     expect(activity.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Conversations',
       'Notes',
@@ -155,7 +155,7 @@ describe('the sidebar', () => {
     shell(false);
     expect(screen.queryByRole('group', { name: 'Favorites' })).toBeNull();
     openSection('Records');
-    openSection('Activity');
+    openSection('Events');
     fireEvent.click(screen.getByRole('button', { name: 'Pin People to Favorites' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pin Conversations to Favorites' }));
     const favorites = () => within(screen.getByRole('group', { name: 'Favorites' }));
@@ -165,7 +165,7 @@ describe('the sidebar', () => {
         .map((link) => link.textContent),
     ).toEqual(['People', 'Conversations']);
 
-    const activity = within(screen.getByRole('group', { name: 'Activity' }));
+    const activity = within(screen.getByRole('group', { name: 'Events' }));
     expect(
       activity
         .getByRole('link', { name: 'Conversations' })
@@ -244,8 +244,8 @@ describe('the sidebar', () => {
     expect(document.activeElement).toBe(records.getByRole('link', { name: 'Companies' }));
     fireEvent.click(records.getByRole('link', { name: 'People' }));
     expect(screen.queryByRole('dialog', { name: 'Records' })).toBeNull();
-    openSection('Activity');
-    const activity = within(screen.getByRole('dialog', { name: 'Activity' }));
+    openSection('Events');
+    const activity = within(screen.getByRole('dialog', { name: 'Events' }));
     fireEvent.click(activity.getByRole('link', { name: 'Notes' }));
     openSection('Workspace');
     expect(screen.getByRole('dialog', { name: 'Workspace' })).toBeTruthy();

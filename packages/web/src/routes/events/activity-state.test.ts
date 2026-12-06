@@ -122,8 +122,8 @@ describe('the feed scope', () => {
     expect(scopeSelected(none)).toEqual([modeOption('all')]);
     expect(scopeSelected({ mode: 'records', types: [] })).toEqual([modeOption('records')]);
     expect(scopeSelected({ mode: 'all', types: ['company'] })).toEqual(['company']);
-    expect(scopeText(none, label)).toBe('All activity');
-    expect(scopeText({ mode: 'events', types: [] }, label)).toBe('Conversations & notes');
+    expect(scopeText(none, label)).toBe('Everything');
+    expect(scopeText({ mode: 'events', types: [] }, label)).toBe('Events');
     expect(scopeText({ mode: 'records', types: [] }, label)).toBe('Record changes');
     expect(scopeText({ mode: 'all', types: ['company'] }, label)).toBe('Companies');
     expect(scopeText({ mode: 'all', types: ['company', 'deal'] }, label)).toBe('2 types');

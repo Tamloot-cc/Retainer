@@ -427,7 +427,7 @@ One route for every object. Source: `POST /v1/objects/:object/query`.
   Done, Failed), with the actions the server offers for each. A dot on the
   button marks one recording now, or one of the member's being processed or
   failed.
-- **Records** (entity types) and **Activity** (event types) are separate
+- **Records** (entity types) and **Events** (event types) are separate
   menus that start collapsed. Each type in either can be pinned to
   **Favorites**; the pin shows on hover or focus, always on touch and once
   pinned. Pins start empty and are remembered in this browser per workspace
@@ -547,8 +547,10 @@ entity field writes; it never turns record changes into stored events.
   of assertion ranking timestamps. It is nullable for historical assertions:
   grouped update cards start with writes after this migration; existing
   records and conversations retain their original creation times.
-- Everything, Conversations & notes, and Record updates tabs. URL state:
-  `tab`, `q` (Postgres full-text over the current record), `eventTypes`
+- One control bar: a Show menu (Everything; Events, all or chosen types;
+  Record changes, all or chosen types), the active filter chips, search,
+  and Filter (Source, Date added, Linked record). URL state: `tab` (the
+  half), `q` (Postgres full-text over the current record), `eventTypes`
   (entity or event type names), `channel`, inclusive local days `from`/`to`,
   and `linked`. Source filters match events or evidence cited by updates;
   records created without a source channel do not match a Source filter.
@@ -568,7 +570,7 @@ personalization are deferred until there is a stable grouping contract.
 Source: `GET /v1/records/:id`, its provenance (9.1), facts and events.
 An ID that was merged loads the surviving record and says so. The header's
 breadcrumb (and the side sheet's) starts with a quiet class label before
-the object's name: "Record · Company" or "Activity · Conversation". On the
+the object's name: "Record · Company" or "Event · Conversation". On the
 page, the label links to the object's list.
 
 Three areas:
@@ -720,7 +722,7 @@ changes are waiting:
   (`?field=`): definition, select options, the relation's target,
   cardinality, other side (linked) and delete behaviour, and each flag in
   words. Entities are listed under **Records** and event types apart under
-  **Activity**, with an "Event" badge and their built-in columns
+  **Events**, with an "Event" badge and their built-in columns
   (`occurredAt`, `channel` shown as Source, `externalId`); their protected
   title and summary fields are marked. Under the objects, a "Built-in" list holds facts
   (`builtIns` from `GET /v1/schema`): each shows its description, its fields

@@ -114,7 +114,7 @@ type ShellProps = {
     manageHref?: string;
     email: string;
   };
-  /** Entities are listed under Records, events under Activity. */
+  /** Entities are listed under Records, events under Events. */
   objects: ShellObject[];
   inboxCount?: number;
   routinesAvailable?: boolean;
@@ -433,7 +433,7 @@ function Sidebar({
       entries: objects.filter((object) => object.class === 'entity'),
     },
     {
-      label: 'Activity',
+      label: 'Events',
       icon: activityAnimation,
       entries: objects.filter((object) => object.class === 'event'),
     },

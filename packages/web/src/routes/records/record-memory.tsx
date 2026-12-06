@@ -109,7 +109,7 @@ type MemoryTab = { value: keyof typeof TAB_HINTS; label: string; count?: number 
  * cites it and how its fields changed; an event has no activity of its own (5.1).
  * `remember` can still store a fact on an event, so an event that has some keeps
  * a Facts tab: memory stays reachable, and the usual event doesn't show the tab.
- * The events tab keeps `events` in the address, where people read it as Activity.
+ * The events tab keeps `events` in the address, where people read it as Events.
  */
 export function memoryTabs({
   isEvent,
@@ -146,7 +146,7 @@ export function memoryTabs({
       : [
           comments,
           { value: 'facts', label: 'Facts', ...counted(counts?.facts) },
-          { value: 'events', label: 'Activity' },
+          { value: 'events', label: 'Events' },
           ...(calendar ? [{ value: 'calendar' as const, label: 'Calendar' }] : []),
           { value: 'history', label: 'History' },
           { value: 'linked', label: 'Linked', ...counted(counts?.linked) },
@@ -414,7 +414,7 @@ function ActivityPanel({ record }: { record: PresentedRecord }) {
         />
       ) : null}
       {items.length ? (
-        <EntryList label="Activity">
+        <EntryList label="Events">
           {items.map((e) => (
             <Entry
               key={e.id}

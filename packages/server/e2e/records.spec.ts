@@ -398,7 +398,7 @@ test('shows Linked even on an entity with no relations', async ({ page, retainer
   await expect(sections.getByRole('button')).toHaveText([
     'Comments',
     'Facts',
-    'Activity',
+    'Events',
     'Calendar',
     'History',
     'Linked',
@@ -442,13 +442,13 @@ test('the record sheet keeps long text inside it, and its tabs still as they cha
       overflow: await scroller.evaluate((el) => el.scrollWidth - el.clientWidth),
     });
     // Scrolled down a long tab, every other tab starts right under the row.
-    await nav.getByRole('button', { name: 'Activity' }).click();
-    await expect(sheet.getByRole('list', { name: 'Activity' })).toBeVisible();
+    await nav.getByRole('button', { name: 'Events' }).click();
+    await expect(sheet.getByRole('list', { name: 'Events' })).toBeVisible();
     await scroller.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
     const stuck = (await place()).top;
-    for (const tab of [/^Comments/, /^Facts/, 'History', /^Linked/, 'Activity']) {
+    for (const tab of [/^Comments/, /^Facts/, 'History', /^Linked/, 'Events']) {
       await nav.getByRole('button', { name: tab }).click();
       await page.waitForLoadState('networkidle');
       const now = await place();
@@ -491,7 +491,7 @@ test('shows API names, IDs, write paths and JSON in developer view, remembered p
     `"id": "${dana.id}"`,
   );
   // Event rows show how they are attached and their raw identity.
-  await page.getByRole('main').getByRole('button', { name: 'Activity', exact: true }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Events', exact: true }).click();
   await expect(page.getByText('via {"kind":"participant"}')).toBeVisible();
   await expect(page.getByText('externalId "zoom-42"')).toBeVisible();
   // An event names its own write path.

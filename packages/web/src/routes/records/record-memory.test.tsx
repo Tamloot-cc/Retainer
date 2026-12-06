@@ -75,7 +75,7 @@ describe('which tabs a record has', () => {
     expect(labels(memoryTabs(entity))).toEqual([
       'Comments',
       'Facts',
-      'Activity',
+      'Events',
       'History',
       'Linked',
     ]);
@@ -124,7 +124,7 @@ describe('which tabs a record has', () => {
     expect(tabs.map((t) => [t.label, t.count])).toEqual([
       ['Comments', 2],
       ['Facts', undefined],
-      ['Activity', undefined],
+      ['Events', undefined],
       ['History', undefined],
       ['Linked', 3],
     ]);
@@ -194,7 +194,7 @@ describe('MemoryTabs', () => {
       'page',
     );
     expect(screen.queryByRole('button', { name: 'Facts' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Activity' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Events' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Linked' })).toBeNull();
   });
 

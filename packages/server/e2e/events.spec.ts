@@ -59,9 +59,9 @@ test('groups the sidebar into Records and Activity, and explains what event list
     });
   await signIn(page, r.url, r.keys.user);
   await expandSidebarSection(page, 'Records');
-  await expandSidebarSection(page, 'Activity');
+  await expandSidebarSection(page, 'Events');
   const records = page.getByRole('group', { name: 'Records' });
-  const activity = page.getByRole('group', { name: 'Activity' });
+  const activity = page.getByRole('group', { name: 'Events' });
   await expect(records.getByRole('link', { name: 'People', exact: true })).toBeVisible();
   await expect(records.getByRole('link', { name: 'Conversations' })).toHaveCount(0);
   await expect(activity.getByRole('link')).toHaveText(['Conversations']);
@@ -74,7 +74,7 @@ test('groups the sidebar into Records and Activity, and explains what event list
   await page.keyboard.press('Escape');
   await expect(browse).toBeFocused();
   await openRecordType(page, 'Conversations');
-  await expect(page.getByRole('dialog', { name: 'Activity' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Events' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Expand sidebar' }).click();
   const grid = page.getByRole('region', { name: 'Conversations' });
   // Newest first, with when, medium, who, what about and where from.
@@ -178,13 +178,13 @@ test('filters all activity by type, source, date and linked record, in the addre
     await page.getByRole('button', { name: 'Filter', exact: true }).click();
     await page.getByRole('option', { name: kind, exact: true }).click();
   };
-  await page.getByRole('button', { name: 'Show: All activity' }).click();
+  await page.getByRole('button', { name: 'Show: Everything' }).click();
   await page.getByRole('option', { name: 'Memos' }).click();
   await page.keyboard.press('Escape');
   await expect(titles).toHaveText(['Acme budget note']);
   await expect(page).toHaveURL(/eventTypes=memo/);
   await page.getByRole('button', { name: 'Show: Memos' }).click();
-  await page.getByRole('option', { name: 'All activity', exact: true }).click();
+  await page.getByRole('option', { name: 'Everything', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(titles).toHaveCount(3);
 
@@ -214,7 +214,7 @@ test('filters all activity by type, source, date and linked record, in the addre
   await expect(titles).toHaveText(['Acme budget note', 'Acme intro']);
   await titles.first().click();
   const sheet = page.getByRole('dialog', { name: 'Acme budget note' });
-  await expect(sheet.getByText('Activity · Memo')).toBeVisible();
+  await expect(sheet.getByText('Event · Memo')).toBeVisible();
   await expect(page).toHaveURL(/record=/);
   await page.keyboard.press('Escape');
   await expect(titles.first()).toBeFocused();
@@ -282,7 +282,7 @@ test('an event page has comments, claims and history, and no memory of its own',
   await expect(sections.getByRole('button')).toHaveText([
     /^Comments/,
     /^Facts/,
-    'Activity',
+    'Events',
     'Calendar',
     'History',
     'Linked',

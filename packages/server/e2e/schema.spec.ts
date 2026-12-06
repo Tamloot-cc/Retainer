@@ -97,7 +97,7 @@ test('lists facts as a built-in and event types beside objects, and shows what a
   await expect(page.getByText('upsert_record', { exact: true })).toBeVisible();
   await expect(page.getByText('log_event', { exact: true })).toBeVisible();
   await page
-    .getByRole('navigation', { name: 'Activity' })
+    .getByRole('navigation', { name: 'Events' })
     .getByRole('button', { name: /^Conversations/ })
     .click();
   await expect(page.getByRole('heading', { name: 'Conversations', exact: true })).toBeVisible();
@@ -105,7 +105,7 @@ test('lists facts as a built-in and event types beside objects, and shows what a
   await page.goto(`${r.url}/app/e/${meeting.id}`);
   await expect(page.getByRole('heading', { name: 'Pilot review' })).toBeVisible();
   await expect(page.getByText('Conversation · Source: calendar', { exact: false })).toBeVisible();
-  await expect(page.getByText('Activity · Conversation')).toBeVisible();
+  await expect(page.getByText('Event · Conversation')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Acme Pilot Co' })).toBeVisible();
 });
 

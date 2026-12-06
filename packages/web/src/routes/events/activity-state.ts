@@ -12,8 +12,8 @@ export type FeedMode = 'all' | 'events' | 'records';
 
 /** The words for each half, on the Show button and as the menu's headings. */
 export const MODE_LABEL: Record<FeedMode, string> = {
-  all: 'All activity',
-  events: 'Conversations & notes',
+  all: 'Everything',
+  events: 'Events',
   records: 'Record changes',
 };
 

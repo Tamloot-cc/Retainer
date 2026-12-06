@@ -131,7 +131,7 @@ export function ObjectsTab() {
                   >
                     {[
                       { label: 'Records', items: entities },
-                      { label: 'Activity', items: eventTypes },
+                      { label: 'Events', items: eventTypes },
                       { label: 'Built-in', items: builtIns },
                     ].map(({ label, items }) =>
                       items.length ? (
@@ -160,7 +160,7 @@ export function ObjectsTab() {
                   <NavList label="Records">{entities.map(navItem)}</NavList>
                 ) : null}
                 {eventTypes.length ? (
-                  <NavList label="Activity">{eventTypes.map(navItem)}</NavList>
+                  <NavList label="Events">{eventTypes.map(navItem)}</NavList>
                 ) : null}
                 {builtIns.length ? (
                   <NavList label="Built-in">
@@ -219,7 +219,7 @@ function ClassIntro() {
           people create and edit them here.
         </Muted>
       </Panel>
-      <Panel title="Activity">
+      <Panel title="Events">
         <Muted>
           Events are what happened: conversations, notes and anything else with a time. Each has a
           source, participants and the records it is about, and is the evidence values and facts

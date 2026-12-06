@@ -48,11 +48,9 @@ export type ViewSearch = {
 };
 /** How a record is named on screen. */
 export const recordTitle = (r: { label: string | null }) => r.label || 'Untitled record';
-/** "Record · Company" or "Activity · Conversation": a record's class, then its object. */
+/** "Record · Company" or "Event · Conversation": a record's class, then its object. */
 export const classLabel = (object: Pick<ObjectView, 'class' | 'labelSingular'> | undefined) =>
-  object
-    ? `${object.class === 'event' ? 'Activity' : 'Record'} · ${object.labelSingular}`
-    : undefined;
+  object ? `${object.class === 'event' ? 'Event' : 'Record'} · ${object.labelSingular}` : undefined;
 /** How an event is named on screen. */
 export const eventTitle = (e: { title: string | null }) => e.title || 'Untitled event';
 /** The object (or event type) by its singular API name. */
