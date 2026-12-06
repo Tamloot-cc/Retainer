@@ -177,9 +177,10 @@ person otherwise.
 - **Settings** (`/app/w/<slug>/settings`) and **Your account** (`/app/account`)
   follow the accounts spec 5.1. Screens show only what the person can do; the
   server checks every action again. Organization owners and admins delete the
-  workspace from Settings, Workspace, by typing its name. Connected
-  apps are listed under Settings, Agents (all of them for an admin, otherwise
-  the person's own) and under Your account, each with Disconnect.
+  workspace from Settings, Workspace, by typing its name. That tab also lists
+  workspace members. Settings, Connections shows the workspace agent's WhatsApp
+  connection when offered, plus API keys and connected apps for workspace
+  admins. Your account lists the signed-in person's connected apps.
 - **Settings, Recording** (admins; in key mode an admin key's Settings page
   shows the same panel): Record meetings on or off, with where the audio goes
   to be written out (or that this server stores it without text), the event

@@ -54,8 +54,7 @@ export function AgentWhatsAppSettings({
   const helpId = `${fieldId}-help`;
   return (
     <Stack>
-      <section className="space-y-3">
-        <h2 className="font-semibold">Workspace agent on WhatsApp</h2>
+      <div className="space-y-3">
         {status.replaced ? (
           <Notice>Your WhatsApp number was connected to another Retainer account.</Notice>
         ) : null}
@@ -188,7 +187,7 @@ export function AgentWhatsAppSettings({
           </Button>
         )}
         {mutation.error ? <Notice error>{mutation.error.message}</Notice> : null}
-      </section>
+      </div>
       {workspace.role === 'admin' ? (
         <WhatsAppMembers workspaceId={workspace.id} refresh={refresh} />
       ) : null}
@@ -228,7 +227,7 @@ function WhatsAppMembers({
     ) ?? [];
   return (
     <section className="space-y-3">
-      <h2 className="font-semibold">Member connections</h2>
+      <h3 className="text-sm font-medium">Member connections</h3>
       {channels.error || members.error ? (
         <Notice error>{(channels.error ?? members.error)?.message}</Notice>
       ) : null}

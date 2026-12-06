@@ -4,7 +4,7 @@ import { expect, test } from './accounts-fixtures.js';
 
 // An address pinned to one workspace (accounts spec 4.7): Claude connects to
 // /mcp/w/<ID>, the consent page offers only that workspace, and the token
-// works at that address alone. Settings, Agents shows each workspace's
+// works at that address alone. Settings, Connections shows each workspace's
 // address. Claude's site is stubbed: no internet.
 
 const DANA = { sub: 'google-dana-pinned', email: 'dana@example.test', name: 'Dana Cohen' };
@@ -28,8 +28,8 @@ test('a person connects Claude through a pinned address, to that workspace only'
   if (!sales || !support) throw new Error('workspaces were not created');
   const pinned = `${a.url}/mcp/w/${support.id}`;
 
-  // Settings, Agents gives the workspace's own address to copy.
-  await page.goto(`${a.url}/app/w/${support.slug}/settings?tab=agents`);
+  // Settings, Connections gives the workspace's own address to copy.
+  await page.goto(`${a.url}/app/w/${support.slug}/settings?tab=connections`);
   await expect(page.getByText(pinned)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy address' })).toBeVisible();
 

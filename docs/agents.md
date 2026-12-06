@@ -4,7 +4,7 @@ Connect to `/mcp` over Streamable HTTP. For stdio-only clients, use `@retainer/m
 
 Replace `https://retainer.tamloot.cc` with your server origin when self-hosting.
 
-[Use OAuth](#connecting-claudes-web-app-over-oauth) for Claude on the web, Claude Code, or Codex. Otherwise, give each agent its own key and `agent` actor. Start with `read,write`. Add `schema:write` for fields or templates. Admins create keys in **Settings → Agents** in [accounts mode](self-hosting.md#accounts-mode), or with [`retainer-ops`](self-hosting.md#workspaces-and-api-keys) in key mode.
+[Use OAuth](#connecting-claudes-web-app-over-oauth) for Claude on the web, Claude Code, or Codex. Otherwise, give each agent its own key and `agent` actor. Start with `read,write`. Add `schema:write` for fields or templates. Admins create keys in **Settings → Connections** in [accounts mode](self-hosting.md#accounts-mode), or with [`retainer-ops`](self-hosting.md#workspaces-and-api-keys) in key mode.
 
 ```sh
 retainer-ops key create --workspace acme --name "Inbox agent" \
@@ -37,7 +37,7 @@ Claude writes as the `agent` actor “Claude for <name>”. It gets only the req
 
 Add one connector per workspace at `https://retainer.tamloot.cc/mcp/w/<workspace ID>`. Each pinned URL offers only that workspace at consent and keeps subsequent requests there. Use `list_workspaces` to find URLs. The unpinned `/mcp` asks you to pick a workspace.
 
-Review connected apps in **Your account**, or in **Settings → Agents** as an admin. Disconnecting apps, membership removal, role changes, and workspace deletion take effect on the next request. Dynamic registration uses the same rules. Claude identifies itself with a client metadata document.
+Review connected apps in **Your account**, or in **Settings → Connections** as an admin. Disconnecting apps, membership removal, role changes, and workspace deletion take effect on the next request. Dynamic registration uses the same rules. Claude identifies itself with a client metadata document.
 
 ## The Claude Code plugin
 

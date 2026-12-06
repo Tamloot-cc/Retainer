@@ -476,4 +476,4 @@ extension overlays, the Retainer API service also runs WhatsApp maintenance.
 | `RETAINER_AGENT_WHATSAPP_LANGUAGE` | Its language code, defaults to `en_US` |
 | `RETAINER_AGENT_WHATSAPP_DIGEST_KEY` | A separate random secret of at least 32 characters |
 
-Members connect in **Settings → WhatsApp**. The workspace agent uses a dedicated number and private chats. WhatsApp Coexistence uses its own number and credentials. Check Meta eligibility for your markets and use case, then run the [live acceptance checks](specs/whatsapp-agent-channel.md#delivery-and-acceptance).
+Members connect in **Settings → Connections**. The workspace agent uses a dedicated number and private chats. WhatsApp Coexistence uses its own number and credentials. Check Meta eligibility for your markets and use case, then run the [live acceptance checks](specs/whatsapp-agent-channel.md#delivery-and-acceptance).

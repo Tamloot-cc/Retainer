@@ -58,14 +58,13 @@ import { WorkspaceTemplateField } from './workspace-template.js';
 
 /** `/app/w/<slug>/settings`: people, agents and the workspace (accounts spec 5.1). */
 
-type Tab =
-  | 'members'
-  | 'memory'
-  | 'agents'
-  | 'whatsapp'
-  | 'recording'
-  | 'workspace'
-  | 'organization';
+type Tab = 'workspace' | 'memory' | 'connections' | 'recording' | 'organization';
+
+const legacyTabs = new Map<string, Tab>([
+  ['members', 'workspace'],
+  ['agents', 'connections'],
+  ['whatsapp', 'connections'],
+]);
 
 export function SettingsPage() {
   const state = useAccount();
@@ -114,44 +113,39 @@ export function SettingsPage() {
   const showOrganization =
     !!organization.data &&
     (organization.data.members.length > 1 || organization.data.workspaces.length > 1);
+  const whatsappStatus = whatsapp.data?.available ? whatsapp.data : undefined;
   const tabs: { value: Tab; label: string; hint: string }[] = [
     {
-      value: 'members',
-      label: 'Members',
-      hint: 'Who has access to this workspace, and their roles',
+      value: 'workspace',
+      label: 'Workspace',
+      hint: admin
+        ? 'Members, roles and workspace settings'
+        : 'Who has access to this workspace, and their roles',
     },
     {
       value: 'memory',
       label: 'Memory',
       hint: 'What agents remember about this workspace and about you',
     },
-    ...(whatsapp.data?.available
+    ...(admin || whatsappStatus
       ? [
           {
-            value: 'whatsapp' as const,
-            label: 'WhatsApp',
-            hint: 'Chat privately with your workspace agent',
+            value: 'connections' as const,
+            label: 'Connections',
+            hint: admin
+              ? whatsappStatus
+                ? 'WhatsApp, API keys and connected apps'
+                : 'API keys and connected apps'
+              : 'Chat privately with your workspace agent on WhatsApp',
           },
         ]
       : []),
     ...(admin
       ? ([
           {
-            value: 'agents',
-            label: 'Agents',
-            hint: 'API keys and apps people connected, such as Claude',
-          },
-          {
             value: 'recording',
             label: 'Recording',
             hint: 'Recording meetings, and how long their audio is kept',
-          },
-          {
-            value: 'workspace',
-            label: 'Workspace',
-            hint: managesOrganization
-              ? "This workspace's name and time zone, and deleting it"
-              : "This workspace's name and time zone",
           },
         ] as const)
       : []),
@@ -165,22 +159,42 @@ export function SettingsPage() {
         ] as const)
       : []),
   ];
-  const tab = tabs.find((t) => t.value === search.tab)?.value ?? 'members';
+  const requestedTab = search.tab && (legacyTabs.get(search.tab) ?? search.tab);
+  const tab = tabs.find((t) => t.value === requestedTab)?.value ?? 'workspace';
   return (
     <Page title="Settings" description={state.workspace.name}>
       <Tabs items={tabs} value={tab} onChange={(v) => void setSearch({ tab: v })} sticky />
-      {tab === 'members' ? (
-        <MembersTab state={state} />
+      {tab === 'workspace' ? (
+        <Stack>
+          <Panel title="Members">
+            <WorkspaceMembers state={state} />
+          </Panel>
+          {admin ? <WorkspacePreferences state={state} /> : null}
+        </Stack>
       ) : tab === 'memory' ? (
         <MemoryTab />
-      ) : tab === 'agents' ? (
-        <AgentsTab state={state} />
-      ) : tab === 'whatsapp' && whatsapp.data?.available ? (
-        <AgentWhatsAppSettings key={state.workspace.id} state={state} status={whatsapp.data} />
+      ) : tab === 'connections' ? (
+        <Stack>
+          {whatsappStatus ? (
+            <Panel title="Workspace agent on WhatsApp">
+              <AgentWhatsAppSettings
+                key={state.workspace.id}
+                state={state}
+                status={whatsappStatus}
+              />
+            </Panel>
+          ) : null}
+          {admin ? (
+            <>
+              <Panel title="API keys">
+                <WorkspaceKeys state={state} />
+              </Panel>
+              <WorkspaceConnectedApps workspaceId={state.workspace.id} />
+            </>
+          ) : null}
+        </Stack>
       ) : tab === 'recording' ? (
         <RecordingSettingsPanel canEdit={admin} />
-      ) : tab === 'workspace' ? (
-        <WorkspaceTab state={state} />
       ) : (
         <OrganizationTab state={state} />
       )}
@@ -192,7 +206,7 @@ export function SettingsPage() {
 // Members
 // ---------------------------------------------------------------------------
 
-function MembersTab({ state }: { state: AccountState }) {
+function WorkspaceMembers({ state }: { state: AccountState }) {
   const client = useQueryClient();
   const key = ['account', 'members', state.workspace.id];
   const members = useQuery({
@@ -513,7 +527,7 @@ function Invitations({
 // Agents
 // ---------------------------------------------------------------------------
 
-function AgentsTab({ state }: { state: AccountState }) {
+function WorkspaceKeys({ state }: { state: AccountState }) {
   const client = useQueryClient();
   const key = ['account', 'keys', state.workspace.id];
   const keys = useQuery({ queryKey: key, queryFn: () => accountApi.keys(state.workspace.id) });
@@ -521,7 +535,6 @@ function AgentsTab({ state }: { state: AccountState }) {
     [revoking, setRevoking] = useState<WorkspaceKey | null>(null);
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const active = keys.data?.keys.filter((k) => !k.revokedAt) ?? [];
-  const pinnedAddress = pinnedMcpAddress(window.location.origin, state.workspace.id);
   return (
     <Stack>
       <div className="flex flex-wrap items-center gap-2">
@@ -541,7 +554,7 @@ function AgentsTab({ state }: { state: AccountState }) {
           <Notice>Loading keys…</Notice>
         )
       ) : active.length === 0 ? (
-        <Empty title="No API keys yet" description="Create one to connect an agent." />
+        <Empty title="No API keys yet" description="Create one to connect an agent." quiet />
       ) : (
         <Table headers={[{ label: 'Name' }, { label: 'Can' }, { label: 'Created' }, { label: '' }]}>
           {active.map((k) => (
@@ -600,24 +613,30 @@ function AgentsTab({ state }: { state: AccountState }) {
           Revoke
         </Button>
       </Dialog>
-      <Panel title="Connected apps">
-        <Stack>
-          <Muted small>
-            Apps people connected by signing in, such as Claude. Each works as the person who
-            connected it, and never does more than they can here.
-          </Muted>
-          <ConnectedApps workspaceId={state.workspace.id} />
-          <Muted small>
-            To connect an app to this workspace only, give it this address instead of{' '}
-            {window.location.origin}/mcp. It won't ask which workspace to use.
-          </Muted>
-          <div className="flex items-center gap-2">
-            <Code>{pinnedAddress}</Code>
-            <CopyButton value={pinnedAddress} label="Copy address" />
-          </div>
-        </Stack>
-      </Panel>
     </Stack>
+  );
+}
+
+function WorkspaceConnectedApps({ workspaceId }: { workspaceId: string }) {
+  const pinnedAddress = pinnedMcpAddress(window.location.origin, workspaceId);
+  return (
+    <Panel title="Connected apps">
+      <Stack>
+        <Muted small>
+          Apps people connected by signing in, such as Claude. Each works as the person who
+          connected it, and never does more than they can here.
+        </Muted>
+        <ConnectedApps workspaceId={workspaceId} />
+        <Muted small>
+          To connect an app to this workspace only, give it this address instead of{' '}
+          {window.location.origin}/mcp. It won't ask which workspace to use.
+        </Muted>
+        <div className="flex flex-wrap items-center gap-2">
+          <Code>{pinnedAddress}</Code>
+          <CopyButton value={pinnedAddress} label="Copy address" />
+        </div>
+      </Stack>
+    </Panel>
   );
 }
 
@@ -730,7 +749,7 @@ function Instructions({ title, children }: { title: string; children: string }) 
 // Workspace
 // ---------------------------------------------------------------------------
 
-function WorkspaceTab({ state }: { state: AccountState }) {
+function WorkspacePreferences({ state }: { state: AccountState }) {
   const { session } = useWorkspace();
   const [error, setError] = useState('');
   const canDelete = !!state.organization.role && isOrganizationManager(state.organization.role);
