@@ -91,14 +91,17 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
   });
 
   it('keeps focus on the retention choice while its save is pending', async () => {
-    const pending = Promise.withResolvers<void>();
-    const update = renderAs({}, undefined, pending.promise);
+    let finishSave = () => {};
+    const pending = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    const update = renderAs({}, undefined, pending);
     const choice = await screen.findByRole('button', { name: '30 days' });
     await userEvent.click(choice);
     expect(document.activeElement).toBe(choice);
     await userEvent.keyboard('{Enter}');
     expect(update).toHaveBeenCalledOnce();
-    pending.resolve();
+    finishSave();
     await waitFor(() => expect(choice.getAttribute('aria-pressed')).toBe('true'));
   });
 

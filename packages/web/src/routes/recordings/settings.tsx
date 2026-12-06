@@ -110,7 +110,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
               onChange={(eventType) => change({ eventType })}
             />
           </FormField>
-          <div className="space-y-1.5">
+          <div className="flex flex-col gap-1.5">
             <p className="text-sm font-medium">Keep audio</p>
             {canEdit ? (
               <Segmented
