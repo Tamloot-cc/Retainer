@@ -3,17 +3,20 @@ import type {
   ObjectView,
   RecordReference,
   SchemaDescription,
+  SourceEventCorrection,
   UnmatchedReason,
   Via,
 } from '@retainer/shared';
+import { MAX_TEXT } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { CornerDownRight, X } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
   Button,
+  Dialog,
   Form,
   FormField,
   Input,
@@ -23,6 +26,7 @@ import {
   PropertyList,
   Row,
   Stack,
+  Textarea,
 } from '../../ui/index.js';
 import { newChat } from '../agent/first-message.js';
 import { useApiName } from '../developer.js';
@@ -173,7 +177,7 @@ export function EventDetailsView({
   event: EventDetails;
   editable: boolean;
 }) {
-  const { session } = useWorkspace(),
+  const { session, staff } = useWorkspace(),
     client = useQueryClient(),
     apiName = useApiName();
   const editable = allowEditing && !event.source && !event.content;
@@ -222,6 +226,16 @@ export function EventDetailsView({
             </>
           ) : null}
         </Notice>
+      ) : null}
+      {event.source?.current && !staff && canMutate(session, 'admin') ? (
+        <div>
+          <SyncedEventCorrection
+            key={id}
+            eventId={id}
+            title={event.title}
+            summary={event.summary}
+          />
+        </div>
       ) : null}
       {error ? <Notice error>{error}</Notice> : null}
       {event.recording ? (
@@ -435,6 +449,111 @@ export function AddAbout({
         </Button>
       </Row>
     </Stack>
+  );
+}
+
+function SyncedEventCorrection({
+  eventId,
+  title,
+  summary,
+}: Pick<EventDetails, 'title' | 'summary'> & { eventId: string }) {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const labelId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [original, setOriginal] = useState<{ title: string; summary: string } | null>(null);
+  const save = useMutation({
+    mutationFn: (input: SourceEventCorrection) => api.correctSourceEvent(eventId, input),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: [session.workspace.id] });
+      setOriginal(null);
+    },
+  });
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!original || save.isPending) return;
+    const fields = new FormData(event.currentTarget);
+    const nextTitle = String(fields.get('title') ?? '').trim();
+    const nextSummary = String(fields.get('summary') ?? '');
+    const patch: SourceEventCorrection = {};
+    if (nextTitle !== original.title.trim()) patch.title = nextTitle || null;
+    if (nextSummary !== original.summary) patch.summary = nextSummary || null;
+    if (Object.keys(patch).length) save.mutate(patch);
+    else setOriginal(null);
+  }
+
+  return (
+    <>
+      <Button
+        ref={trigger}
+        variant="outline"
+        size="small"
+        onClick={() => {
+          save.reset();
+          setOriginal({ title: title ?? '', summary: summary?.replace(/\r\n?/g, '\n') ?? '' });
+        }}
+      >
+        Correct synced event
+      </Button>
+      <Dialog
+        open={original !== null}
+        title="Correct synced event"
+        description="Corrections stay in place after syncing. Empty a field to restore its source value."
+        closeDisabled={save.isPending}
+        onOpenChange={(open) => {
+          if (!open && !save.isPending) setOriginal(null);
+        }}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          document.getElementById(`${labelId}-title`)?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          trigger.current?.focus();
+        }}
+      >
+        {original ? (
+          <form onSubmit={submit}>
+            <Stack>
+              <label
+                htmlFor={`${labelId}-title`}
+                className="flex flex-col gap-1.5 text-sm font-medium"
+              >
+                Title
+                <Input
+                  id={`${labelId}-title`}
+                  name="title"
+                  maxLength={500}
+                  defaultValue={original.title}
+                  readOnly={save.isPending}
+                />
+              </label>
+              <label
+                htmlFor={`${labelId}-summary`}
+                className="flex flex-col gap-1.5 text-sm font-medium"
+              >
+                Summary
+                <Textarea
+                  id={`${labelId}-summary`}
+                  name="summary"
+                  maxLength={MAX_TEXT}
+                  defaultValue={original.summary}
+                  readOnly={save.isPending}
+                  prose
+                />
+              </label>
+              {save.error ? <Notice error>{save.error.message}</Notice> : null}
+              <div className="flex justify-end">
+                <Button type="submit" disabled={save.isPending}>
+                  {save.isPending ? 'Saving…' : 'Save correction'}
+                </Button>
+              </div>
+            </Stack>
+          </form>
+        ) : null}
+      </Dialog>
+    </>
   );
 }
 

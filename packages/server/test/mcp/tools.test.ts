@@ -45,6 +45,7 @@ const TOOLS = [
   'check_customer_agent',
   'check_dashboard',
   'check_view',
+  'correct_synced_event',
   'create_file_upload',
   'describe_schema',
   'download_file',

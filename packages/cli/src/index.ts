@@ -67,6 +67,7 @@ const fileCommands = new Set([
   'record update',
   'record upsert',
   'event log',
+  'event correct',
   'event link',
   'memory remember',
   'routine validate',
@@ -577,6 +578,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
       return wrap(await api.eventContent(first(), options.after));
     case 'event log':
       return wrap(await api.logEvent(await readInput()));
+    case 'event correct':
+      return wrap(await api.correctSourceEvent(first(), await readInput()));
     case 'event link':
       return wrap(await api.addEventLinks(first(), await readInput()));
     case 'memory list':

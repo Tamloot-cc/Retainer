@@ -47,6 +47,8 @@ export type WriteContext = {
 export type WriteOptions = {
   /** Reserved for the calendar copy projector. */
   calendarProjection?: boolean;
+  /** Reserved for the managed source correction service. */
+  sourceCorrection?: boolean;
   /** The event record the values come from; kept as provenance. */
   sourceRecordId?: string | null;
   /**
@@ -283,11 +285,22 @@ export async function writeFields(
     }
   }
   const [managed] = await tx`select 1 from source_revisions where event_id=${record.id}`;
-  if (managed)
+  if (
+    managed &&
+    !(
+      options.sourceCorrection &&
+      context.actor.type === 'user' &&
+      [...writes.keys()].every(
+        (field) => field === object.core?.title || field === object.core?.summary,
+      )
+    )
+  )
     throw new AppError(
       409,
       'immutable_source_revision',
-      'managed evidence is immutable; import a new source revision',
+      'Synced events are read-only here. A workspace admin can use Correct synced event in the web app, ' +
+        'correct_synced_event in MCP, or retainer event correct in the CLI. ' +
+        'For other changes, edit the original in the source app if supported and let the integration sync it.',
     );
   if (options.expectedUpdatedAt !== undefined) {
     // Compared by the database, at its microsecond precision: a JavaScript

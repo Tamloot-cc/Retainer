@@ -1,3 +1,4 @@
+import { sourceEventCorrectionSchema } from '@retainer/shared';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { missingScope, requireScope } from '../../auth/middleware.js';
@@ -27,6 +28,7 @@ import {
 } from '../../memory/service.js';
 import { queryInputSchema } from '../../records/query.js';
 import { findEvents } from '../../records/service.js';
+import { correctSourceEvent } from '../../sources/corrections.js';
 
 /** Events and facts (6.2, 6.4), on the same services as the MCP tools. */
 export function memoryRoutes(app: Hono<AppEnv>, sql: Sql) {
@@ -52,6 +54,17 @@ export function memoryRoutes(app: Hono<AppEnv>, sql: Sql) {
 
   app.get('/events/:id', requireScope('read'), async (c) =>
     c.json(await readEvent(sql, c.get('caller'), idParam(c))),
+  );
+
+  app.post('/events/:id/correction', requireScope('admin'), async (c) =>
+    c.json(
+      await correctSourceEvent(
+        sql,
+        c.get('caller'),
+        idParam(c),
+        await readBody(c, sourceEventCorrectionSchema),
+      ),
+    ),
   );
 
   // The full text behind an event (an email's body, a transcript), or its thread's.

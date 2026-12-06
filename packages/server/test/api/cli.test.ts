@@ -183,6 +183,63 @@ it('enables build tools in new CLI chats and keeps the tools on legacy chats pin
   });
 });
 
+it('requires admin elevation for CLI synced corrections and records who approved them', async () => {
+  const t = await fixture();
+  const editor = await fixture('editor');
+  const userHeaders = { ...t.userHeaders, 'x-retainer-workspace': t.workspace.id };
+  const event = await t.request(
+    '/v1/events',
+    'POST',
+    {
+      type: 'conversation',
+      channel: 'source:test',
+      occurredAt: '2026-11-10T10:00:00Z',
+      title: 'Original title',
+    },
+    userHeaders,
+  );
+  expect(event.status).toBe(201);
+  const { id } = (await event.json()) as { id: string };
+  const accountId = randomUUID(),
+    itemId = randomUUID();
+  await db.owner`insert into source_accounts (id, workspace_id, registration_id, provider, namespace, identity)
+    values (${accountId}, ${t.workspace.id}, ${randomUUID()}, 'test', 'test', 'test')`;
+  await db.owner`insert into source_items (id, workspace_id, account_id, external_id, state)
+    values (${itemId}, ${t.workspace.id}, ${accountId}, 'test', 'live')`;
+  await db.owner`insert into source_revisions (workspace_id, item_id, event_id, content_digest)
+    values (${t.workspace.id}, ${itemId}, ${id}, 'test')`;
+
+  const path = `/v1/events/${id}/correction`;
+  const body = { title: 'Corrected by admin' };
+  expect((await editor.request(path, 'POST', body)).status).toBe(403);
+  expect(await (await t.request(path, 'POST', body)).json()).toMatchObject({
+    error: { code: 'elevation_required' },
+  });
+  const approval = await t.request('/account/cli/approvals', 'POST', {
+    workspaceId: t.workspace.id,
+  });
+  const approvalId = ((await approval.json()) as { id: string }).id;
+  expect(
+    (
+      await t.request(
+        `/account/cli/approvals/${approvalId}/decide`,
+        'POST',
+        {
+          allow: true,
+        },
+        t.userHeaders,
+      )
+    ).status,
+  ).toBe(200);
+
+  const corrected = await t.request(path, 'POST', body);
+  expect(corrected.status).toBe(200);
+  expect(await corrected.json()).toMatchObject({ eventId: id, ...body });
+  const [row] = await db.owner`select actor from field_assertions
+    where record_id = ${id} and not is_initial and status = 'active'`;
+  expect(row?.actor).toMatchObject({ type: 'user', id: t.person.userId, via: 'Retainer CLI' });
+});
+
 it('attributes elevated CLI data writes to the login and rejects a downgrade while waiting on a record', async () => {
   const t = await fixture('editor');
   const records = '/v1/objects/company/records';

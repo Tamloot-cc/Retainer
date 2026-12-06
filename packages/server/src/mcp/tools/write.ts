@@ -1,5 +1,10 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { nameSpeakersSchema, PROFILE_ALIASES } from '@retainer/shared';
+import {
+  nameSpeakersSchema,
+  PROFILE_ALIASES,
+  sourceEventCorrectionFields,
+  sourceEventCorrectionSchema,
+} from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
@@ -16,6 +21,7 @@ import { moveEventsInputSchema } from '../../memory/move.js';
 import { logEventFor, moveEventsFor, remember } from '../../memory/service.js';
 import { nameEventSpeakers } from '../../recordings/service.js';
 import { requestSchemaChange, schemaChangeRequestSchema } from '../../schema-engine/service.js';
+import { correctSourceEvent } from '../../sources/corrections.js';
 import { run } from '../shared.js';
 
 const logEventInput = z.strictObject({
@@ -147,8 +153,9 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
         'the call fails, unless ifMissing is "create"; so "update Dana\'s address" can never ' +
         'create a second Dana by mistake.\n\n' +
         'Values learned from a conversation should cite it: log it with log_event first ' +
-        'and pass its id as source. Events are created only with log_event; an existing ' +
-        "event's fields can be corrected here.\n\n" +
+        'and pass its id as source. An event logged with log_event can be corrected here. ' +
+        'Synced events are read-only here. Ask a workspace admin to use Correct synced event in the web app ' +
+        'to change their title or summary.\n\n' +
         'The response reports each field: "applied" (it is now the value), "pending_review" ' +
         '(a person set a different value; yours waits for their approval, so say so) or ' +
         '"superseded" (kept in history; a newer or higher-precedence value stands). ' +
@@ -165,13 +172,32 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
       title: 'Create or update several records',
       description:
         'Use this to save several records at once, each with the same inputs and rules as ' +
-        'upsert_record. Results come back per item in input order, including field outcomes ' +
+        'upsert_record. Synced events are read-only here. Ask a workspace admin to use Correct synced event in the web app ' +
+        'to change their title or summary. Results come back per item in input order, including field outcomes ' +
         'or an error. Other items still run if one fails. For creates without id or match, ' +
         'give each item its own idempotencyKey so the batch can be retried without duplicates.',
       inputSchema: upsertRecordsInput,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
     ({ items }) => run(caller, 'write', () => upsertRecords(sql, caller, items)),
+  );
+
+  server.registerTool(
+    'correct_synced_event',
+    {
+      title: 'Correct a synced event',
+      description:
+        'Requires a workspace admin using a user credential. Correct the title or summary of the current synced event. ' +
+        'Corrections carry forward to later source revisions and the original values remain in history. ' +
+        'Pass null to clear a correction and restore the current source value. Omit a field to leave it alone. ' +
+        'Tamloot AI notes are included in the summary.',
+      inputSchema: z.strictObject({ event: z.uuid(), ...sourceEventCorrectionFields.shape }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    ({ event, ...input }) =>
+      run(caller, 'admin', () =>
+        correctSourceEvent(sql, caller, event, sourceEventCorrectionSchema.parse(input)),
+      ),
   );
 
   server.registerTool(

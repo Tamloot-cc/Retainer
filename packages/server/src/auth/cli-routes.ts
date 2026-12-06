@@ -14,7 +14,7 @@ const v1ReadPosts = new RegExp(
   `^/v1/(builds|routine-actions|record-actions|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check|routines/(?:validate|preview))$`,
 );
 const v1Decisions = new RegExp(
-  `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|routines/${id}/(?:versions/${id}/reject|pause|resume)|extensions/${id}/(?:disable|uninstall))$`,
+  `^/v1/(assertions/${id}/(?:accept|reject)|review/merges/${id}/(?:merge|dismiss)|schema/changes/${id}/(?:approve|reject)|routines/${id}/(?:versions/${id}/reject|pause|resume)|extensions/${id}/(?:disable|uninstall)|events/${id}/correction)$`,
 );
 const v1WritePosts = new RegExp(
   `^/v1/(routines(?:/${id}/(?:run|enrollments))?|enrollments/${id}/stop|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,

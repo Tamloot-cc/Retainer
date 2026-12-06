@@ -1170,6 +1170,13 @@ revision. Human-authored values without that source are untouched; derived claim
 that cite the old evidence follow the documented retraction semantics even if a
 human previously accepted them. Surface this in history.
 
+A workspace admin can correct the current event's title or summary. Each
+correction is a separate, user-attributed assertion. Sync carries the active
+corrections to the new event under the source-item lock. The provider
+assertions and revision receipts are retained. Clearing a correction makes
+the current provider value effective again. A correction does not advance the
+provider revision or automatically rewrite downstream claims.
+
 Default activity/context presents the current revision once; explicit history
 shows prior revisions and supersession, with old citations still resolving.
 `occurredAt` is when the meeting happened, not its edit time. Participant changes
