@@ -43,8 +43,8 @@ function once(tx: Tx, query: Fragment): Fragment {
  * with inner quotes doubled, so the pattern matches whole lexemes and never
  * an operator.
  */
-function asPrefix(tx: Tx, query: Fragment): Fragment {
-  return tx`regexp_replace((${query})::text, '''(?:[^'']|'''')*''', '\\&:*', 'g')::tsquery`;
+function asPrefix(tx: Tx, query: Fragment, weights = ''): Fragment {
+  return tx`regexp_replace((${query})::text, '''(?:[^'']|'''')*''', ${`\\&:*${weights}`}, 'g')::tsquery`;
 }
 
 function webQuery(tx: Tx, text: string): Fragment {
@@ -64,6 +64,15 @@ export function prefixQuery(tx: Tx, text: string): Fragment {
 /** Plain keywords, all required, each matched as a prefix (`query_records` search). */
 export function plainPrefixQuery(tx: Tx, text: string): Fragment {
   return once(tx, asPrefix(tx, tx`plainto_tsquery('simple', ${folded(tx, text)})`));
+}
+
+/**
+ * Plain keywords matched as prefixes of the label only: weight A of
+ * `records.search` (`searchVector`), so the GIN index still serves it and
+ * no other searchable field can match.
+ */
+export function labelPrefixQuery(tx: Tx, text: string): Fragment {
+  return once(tx, asPrefix(tx, tx`plainto_tsquery('simple', ${folded(tx, text)})`, 'A'));
 }
 
 /** The words of `text` as an exact phrase. */

@@ -41,6 +41,7 @@ import {
   RECALL_REGIONS,
   RECORDING_SOURCES,
   type RecorderIdentityView,
+  type RecorderPeopleView,
   type RecordingConfig,
   type RecordingNotes,
   type RecordingNotesPlan,
@@ -1016,6 +1017,17 @@ const responses = {
       googleCalendarInstallationId: id.optional(),
       person: z.object({ id, name: text }),
       canRecord: z.boolean(),
+    }),
+  ),
+  RecorderPeople: response<RecorderPeopleView>()(
+    z.object({
+      people: z.array(
+        z.object({
+          id,
+          name: text.nullable(),
+          email: text.nullable().describe('One unique email of the record, if it has one.'),
+        }),
+      ),
     }),
   ),
   Recording: recording,

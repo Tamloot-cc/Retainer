@@ -1084,6 +1084,14 @@ export class RetainerClient {
   recorderIdentity(signal?: AbortSignal) {
     return this.get<import('@retainer/shared').RecorderIdentityView>('/v1/recorder/me', {}, signal);
   }
+  /** People to add to a meeting, by name or the start of an email; recorder logins only. */
+  recorderPeople(q: string, signal?: AbortSignal) {
+    return this.get<import('@retainer/shared').RecorderPeopleView>(
+      '/v1/recorder/people',
+      { q },
+      signal,
+    );
+  }
   revokeRecorderSession() {
     return this.send<void>('DELETE', '/v1/recorder/session');
   }

@@ -136,8 +136,9 @@ export function builtInNames(object: CompiledObject): string[] {
 const invalidFilter = (message: string, details?: Record<string, unknown>) =>
   new AppError(422, 'invalid_filter', message, details);
 
-/** Escapes LIKE wildcards in user text. */
-const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+/** User text with its LIKE wildcards escaped, so they match only themselves. */
+export const likeLiteral = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
+const likePattern = (text: string) => `%${likeLiteral(text)}%`;
 
 /** The SQL type a field's value is compared as. */
 export function typed(tx: Tx, field: FieldState): Fragment {
