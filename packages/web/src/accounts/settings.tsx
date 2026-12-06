@@ -25,6 +25,7 @@ import {
   Code,
   CopyButton,
   Dialog,
+  Disclosure,
   Input,
   Label,
   Muted,
@@ -201,6 +202,23 @@ export function SettingsPage() {
 // Members
 // ---------------------------------------------------------------------------
 
+function RoleGuide({ scope }: { scope: 'workspace' | 'organization' }) {
+  const descriptions =
+    scope === 'workspace' ? WORKSPACE_ROLE_DESCRIPTIONS : ORGANIZATION_ROLE_DESCRIPTIONS;
+  return (
+    <Disclosure summary={`What ${scope} roles can do`}>
+      <dl className="space-y-2 px-3 pb-3 text-sm">
+        {Object.entries(descriptions).map(([role, description]) => (
+          <div className="sm:grid sm:grid-cols-[5rem_1fr] sm:gap-2" key={role}>
+            <dt className="font-medium">{capital(role)}</dt>
+            <dd className="text-muted-foreground">{description}</dd>
+          </div>
+        ))}
+      </dl>
+    </Disclosure>
+  );
+}
+
 function WorkspaceMembers({ state }: { state: AccountState }) {
   const client = useQueryClient();
   const key = ['account', 'members', state.workspace.id];
@@ -304,6 +322,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
           );
         })}
       </Table>
+      <RoleGuide scope="workspace" />
       {!manager ? (
         <p className="text-sm text-muted-foreground">
           To invite someone new, ask{' '}
@@ -979,6 +998,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
             );
           })}
         </Table>
+        <RoleGuide scope="organization" />
         {org.invitations.length ? (
           <Invitations
             invitations={org.invitations}

@@ -125,7 +125,16 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
       { enabled: true, fields: {}, person: null, instructions: null, problems: [] },
     );
     await userEvent.click(await screen.findByRole('switch', { name: /Record meetings/ }));
-    await userEvent.selectOptions(await screen.findByLabelText('Where new people go'), 'none');
+    const people = await screen.findByLabelText('Where new people go');
+    const notes = screen.getByLabelText('Where notes go for Conversation');
+    expect(notes.getAttribute('aria-describedby')).toBe(
+      screen.getByText('Adds an AI notes field.').id,
+    );
+    expect(people.getAttribute('aria-describedby')).toBe(
+      screen.getByText('Creates a Person type.').id,
+    );
+    await userEvent.selectOptions(people, 'none');
+    expect(screen.queryByText('Creates a Person type.')).toBeNull();
     await userEvent.type(screen.getByLabelText('Instructions for notes'), 'Focus on decisions.');
     await userEvent.click(screen.getByRole('button', { name: 'Save AI notes' }));
     await waitFor(() =>

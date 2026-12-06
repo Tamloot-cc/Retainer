@@ -187,6 +187,16 @@ test('an invited person accepts with the link and gets the role they were given'
   await expect(page.getByRole('button', { name: 'Role for Ben Editor' })).toContainText('Viewer');
   await ben.goto(workspaceUrl);
   await expect(ben.getByRole('button', { name: 'Account: Ben Editor' })).toContainText('Viewer');
+  await ben.goto(`${workspaceUrl}settings`);
+  await expect(ben.getByRole('row', { name: /Ben Editor/ })).toContainText('Viewer');
+  const workspaceRoles = ben.getByText('What workspace roles can do', { exact: true });
+  await workspaceRoles.press('Enter');
+  await expect(ben.getByText('Can see everything in this workspace')).toBeVisible();
+  await page.getByRole('button', { name: 'Organization', exact: true }).click();
+  await page.getByText('What organization roles can do', { exact: true }).click();
+  await expect(
+    page.getByText('Admin in every workspace, creates workspaces and invites people'),
+  ).toBeVisible();
   await benContext.close();
 });
 

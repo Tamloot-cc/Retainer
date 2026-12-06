@@ -95,6 +95,7 @@ export function NotesSettings({
                   <SettingsSelect
                     key={entry.typeId}
                     label={`Where notes go for ${entry.label}`}
+                    description={fields[entry.typeId] === undefined ? entry.reason : undefined}
                     name={`notes-${entry.typeId}`}
                     value={fields[entry.typeId] ?? entry.field}
                     disabled={saving}
@@ -112,6 +113,7 @@ export function NotesSettings({
                 ))}
                 <SettingsSelect
                   label="Where new people go"
+                  description={draftPerson === undefined ? plan.data.personReason : undefined}
                   name="person-type"
                   disabled={saving}
                   value={typeof person === 'string' ? person : (person?.typeId ?? 'none')}
