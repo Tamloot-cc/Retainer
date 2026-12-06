@@ -140,7 +140,7 @@ function publisherPresentation<T extends string>(
 
 export function resolveBindingPlan(
   state: SchemaState,
-  manifest: ExtensionManifest,
+  manifest: Pick<ExtensionManifest, 'name' | 'bindings'>,
   choices: ExtensionBindingChoices | undefined,
   prior: StoredBindingPlan | null | undefined,
   createPeople: StoredBindingPlan['createPeople'],

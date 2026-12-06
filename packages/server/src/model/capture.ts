@@ -30,7 +30,9 @@ export type CapturedPayload = z.infer<typeof capturedPayloadSchema>;
 export const ownerOf = (claims: ModelClaims) =>
   claims.kind === 'routine'
     ? { kind: 'routine' as const, id: claims.runId }
-    : { kind: 'extension' as const, id: claims.jobId };
+    : claims.kind === 'notes'
+      ? { kind: 'notes' as const, id: claims.recordingId ?? claims.workspaceId }
+      : { kind: 'extension' as const, id: claims.jobId };
 
 const credentialText =
   /(?:\bBearer\s+[A-Za-z0-9._~-]+|\bsk-ant-|\brt_(?:model|routine)_|\bgh[pousr]_|\bAKIA[A-Z0-9]{12})/i;

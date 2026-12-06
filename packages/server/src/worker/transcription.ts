@@ -118,7 +118,7 @@ export class Transcription implements RecordingTranscriber {
     private readonly sql: Sql,
     private readonly storage: FileStorage,
     private readonly speech: SpeechClient,
-    private readonly options: { send?: 'address' | 'bytes' } = {},
+    private readonly options: { send?: 'address' | 'bytes'; notes?: boolean } = {},
   ) {}
 
   private release(tx: Tx, id: string, seconds: number) {
@@ -195,7 +195,7 @@ export class Transcription implements RecordingTranscriber {
       if (fresh.status === 'done') {
         // Logged without text earlier: the body is stored now, as its first (§7).
         const [updated] = await tx<RecordingRow[]>`select * from recordings where id=${row.id}`;
-        if (updated) await storeLateTranscript(tx, workspace, updated);
+        if (updated) await storeLateTranscript(tx, workspace, updated, this.options.notes);
       }
     });
   }

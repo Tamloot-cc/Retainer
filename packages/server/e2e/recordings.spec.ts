@@ -8,6 +8,7 @@ import { signIn } from './helpers.js';
  */
 test.use({
   fileStorage: true,
+  recordingNotes: true,
   launchOptions: {
     args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
   },
@@ -110,4 +111,72 @@ test('finishes a recording saved on this device after Recording is turned off', 
   await expect
     .poll(async () => (await r.request(`/recordings/${id}`, undefined, r.keys.user)).status)
     .toBe('sealed');
+});
+
+test('maps AI notes in Settings and renders pending, failed and ready notes above the transcript', async ({
+  page,
+  retainer: r,
+}) => {
+  await r.request(
+    '/recordings/settings',
+    { enabled: true, eventType: 'conversation' },
+    r.keys.user,
+    'PUT',
+  );
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(new URL('settings', page.url()).href);
+  await expect(page.getByRole('heading', { name: 'AI notes' })).toBeVisible();
+  const setup = page.getByText('Save AI notes settings to start writing notes for Conversations.');
+  await expect(setup).toBeVisible();
+  await page.getByLabel('Where new people go').selectOption('none');
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/v1/recordings/settings') && response.request().method() === 'PUT',
+  );
+  await page.getByRole('button', { name: 'Save AI notes' }).click();
+  expect((await saved).ok()).toBe(true);
+  await expect(setup).toHaveCount(0);
+  const settings = await r.request('/recordings/settings', undefined, r.keys.user);
+  const fieldId = settings.notes.fields[settings.eventType.id];
+  expect(fieldId).toBeTruthy();
+
+  const event = await r.request(
+    '/events',
+    {
+      type: 'conversation',
+      channel: 'recording',
+      title: 'Launch planning',
+      occurredAt: new Date(Date.now() - 60_000).toISOString(),
+      fields: { aiNotes: '## Decision\nLaunch in June.' },
+    },
+    r.keys.user,
+    'POST',
+  );
+  const started = await r.request(
+    '/recordings',
+    {
+      clientRecordingId: 'notes-browser-test',
+      source: 'web',
+      mediaType: 'audio/webm',
+      startedAt: new Date().toISOString(),
+    },
+    r.keys.user,
+    'POST',
+  );
+  const id = started.recording.id;
+  await r.owner`update recordings set status='done',event_id=${event.id},notes_status='pending',
+    transcript='ready',turns='[{"speaker":"speaker_0","startMs":0,"text":"Launch in June."}]'
+    where id=${id}`;
+  await page.goto(`${r.url}/app/e/${event.id}`);
+  await expect(page.getByRole('status').filter({ hasText: 'Writing the notes' })).toBeVisible();
+  await r.owner`update recordings set notes_status='failed',notes_error='model' where id=${id}`;
+  await page.reload();
+  await expect(page.getByText('Notes could not be written.')).toBeVisible();
+  await r.owner`update recordings set notes_status='ready',notes_error=null,notes_field_id=${fieldId} where id=${id}`;
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Decision' })).toBeVisible();
+  await expect(
+    page.getByText('Written by AI from the transcript. Check it before you rely on it.'),
+  ).toBeVisible();
+  await expect(page.getByText('Launch in June.', { exact: true }).first()).toBeVisible();
 });

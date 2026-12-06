@@ -319,9 +319,13 @@ export class RecallIntake {
         ?.trim()
         .slice(0, 500) ?? null;
     const hosts = new Set(parsedPeople.filter((p) => p.is_host === true).map((p) => p.id));
+    const namesByParticipant = new Map(parsedPeople.map((person) => [person.id, person.name]));
     const slices = parsedTurns.flatMap((item) => {
       const startMs = Math.round(item.start_timestamp.relative * 1000);
       const endMs = Math.round(item.end_timestamp.relative * 1000);
+      const [name] = cleanNames([
+        item.participant.name ?? namesByParticipant.get(item.participant.id),
+      ]);
       return endMs > startMs && endMs <= RECORDING_LIMITS.durationMs
         ? [
             {
@@ -329,6 +333,7 @@ export class RecallIntake {
               startMs,
               endMs,
               host: item.participant.is_host === true || hosts.has(item.participant.id),
+              ...(name ? { name } : {}),
             },
           ]
         : [];

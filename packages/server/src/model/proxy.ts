@@ -1,6 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { bearerToken } from '../auth/middleware.js';
-import type { ModelClaims, RunTokens, VerifiedModelToken } from '../extension-runtime/tokens.js';
+import {
+  type ModelClaims,
+  NOTES_MODEL_SECONDS,
+  type RunTokens,
+  type VerifiedModelToken,
+} from '../extension-runtime/tokens.js';
 import { readCapped } from '../http/request.js';
 import {
   allowedPath,
@@ -107,11 +112,11 @@ export function createModelProxy(options: ModelProxyOptions) {
     const url = new URL(request.url);
     const route = allowedPath(request.method, path, url.searchParams);
     if ('status' in route) return anthropicError(route.status, route.type, route.message);
-    if (claims.kind === 'routine' && path !== '/v1/messages')
+    if (claims.kind !== 'model' && path !== '/v1/messages')
       return anthropicError(
         404,
         'not_found_error',
-        `${request.method} ${path} is not available with a routine's model token`,
+        `${request.method} ${path} is not available with ${claims.kind === 'routine' ? "a routine's" : 'a recording notes'} model token`,
       );
     const beta = refusedBeta(request.headers.get('anthropic-beta'));
     if (beta) return anthropicError(beta.status, beta.type, beta.message);
@@ -135,7 +140,7 @@ export function createModelProxy(options: ModelProxyOptions) {
       }
       const refused = refusedBody(parsed);
       if (refused) return anthropicError(refused.status, refused.type, refused.message);
-      const narrowed = claims.kind === 'routine' ? refusedRoutineBody(parsed, claims) : undefined;
+      const narrowed = claims.kind !== 'model' ? refusedRoutineBody(parsed, claims) : undefined;
       if (narrowed) return anthropicError(narrowed.status, narrowed.type, narrowed.message);
       const message = parsed as { stream?: unknown; model?: unknown };
       streamed = message.stream === true;
@@ -159,7 +164,11 @@ export function createModelProxy(options: ModelProxyOptions) {
       () => abort.abort(),
       Math.max(
         0,
-        Math.min(options.timeoutMs ?? UPSTREAM_TIMEOUT_MS, claims.expiresAt * 1000 - Date.now()),
+        Math.min(
+          options.timeoutMs ??
+            (claims.kind === 'notes' ? NOTES_MODEL_SECONDS * 1000 : UPSTREAM_TIMEOUT_MS),
+          claims.expiresAt * 1000 - Date.now(),
+        ),
       ),
     );
     const metered = request.method === 'POST' && path === '/v1/messages';

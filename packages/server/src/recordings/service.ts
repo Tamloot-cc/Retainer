@@ -5,6 +5,8 @@ import {
   RECORDING_LIMITS,
   type RecordingConfig,
   type RecordingElsewhere,
+  type RecordingNotes,
+  type RecordingNotesSettingsInput,
   type RecordingPartInput,
   type RecordingPartTransfer,
   type RecordingPlayback,
@@ -35,6 +37,13 @@ import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
 import { canAddWithoutText, hasAudio, move, NOW, retryTarget, wakeRecall } from './moves.js';
+import type { NotesQuota } from './notes-quota.js';
+import {
+  configuredNotesField,
+  type NotesSettingsRow,
+  personMapping,
+  readNotesSettings,
+} from './notes-settings.js';
 import { type RecallClient, recallRefSchema } from './recall.js';
 import { presentRecording } from './rows.js';
 import { eventSpeakers, type SpeakerEntry } from './speakers.js';
@@ -80,6 +89,8 @@ export type RecordingOptions = {
   provider?: string;
   recall?: RecallClient | undefined;
   recallWebhookSecrets?: readonly string[] | undefined;
+  notes?: boolean;
+  notesQuota?: NotesQuota;
 };
 
 export const unavailable = () =>
@@ -183,10 +194,15 @@ export class Recordings {
     >`select index,bytes,sha256,object_key from recording_parts where recording_id=${id} order by index`;
   }
 
-  private async view(tx: Tx, row: RecordingRow, caller: Caller): Promise<RecordingView> {
+  private async view(
+    tx: Tx,
+    row: RecordingRow,
+    caller: Caller,
+    includeNotesText = false,
+  ): Promise<RecordingView> {
     const owner = ownerOf(caller);
     const admin = isAdmin(caller);
-    return presentRecording(
+    const recording = presentRecording(
       row,
       row.status === 'open' && row.intake === 'parts' ? await this.parts(tx, row.id) : [],
       {
@@ -197,6 +213,9 @@ export class Recordings {
           (caller.scopes.includes('write') || caller.scopes.includes('admin')),
       },
     );
+    if (includeNotesText && row.notes_status === 'ready' && owner === row.owner)
+      recording.aiNotes = await this.readNotes(tx, row);
+    return recording;
   }
 
   /** The row, locked, if the caller is its owner (or, with `admin`, a workspace admin). */
@@ -363,10 +382,12 @@ export class Recordings {
           url: input.meeting?.url ?? null,
         };
         if ((await recordingUsage(tx)) >= this.options.quotaBytes) throw this.quotaExceeded();
-        const [row] = await tx<RecordingRow[]>`insert into recordings(workspace_id,owner,actor,
+        const [row] = await tx<
+          RecordingRow[]
+        >`insert into recordings(workspace_id,owner,recorded_by,actor,
             client_recording_id,source,intake,media_type,storage_id,started_at,title,participants,
             attendee_names,about,meeting,calendar_entry,due_at,app_version,app_platform)
-          values(${caller.workspaceId},${owner},${tx.json(caller.actor)},${input.clientRecordingId},
+          values(${caller.workspaceId},${owner},${caller.userId ?? caller.connectedBy ?? null},${tx.json(caller.actor)},${input.clientRecordingId},
             ${input.source},${input.intake},${input.mediaType},${storage.id},${new Date(input.startedAt)},
             ${input.title ?? null},${tx.json(input.participants ?? [])},
             ${tx.json(input.attendeeNames ?? [])},${tx.json(input.about ?? [])},
@@ -796,7 +817,32 @@ export class Recordings {
 
   async get(caller: Caller, id: string): Promise<RecordingView> {
     return withRead(this.sql, caller, async (tx, schema) =>
-      this.view(tx, await this.visible(tx, caller, schema, id), caller),
+      this.view(tx, await this.visible(tx, caller, schema, id), caller, true),
+    );
+  }
+
+  private async readNotes(tx: Tx, row: RecordingRow): Promise<RecordingNotes> {
+    const notes: RecordingNotes = {
+      status: row.notes_status,
+      ...(row.notes_error ? { error: row.notes_error } : {}),
+    };
+    if (row.notes_status !== 'ready') return notes;
+    const [event] = await tx<{ text: string | null }[]>`select e.data->>f.key as text
+      from records e join fields f on f.id=${row.notes_field_id} and f.object_type_id=e.object_type_id
+      where e.id=${row.event_id} and e.deleted_at is null and f.status='active' and f.type='text'`;
+    if (event?.text != null) notes.text = event.text;
+    const people = row.notes_run?.people ?? [];
+    if (people.length) {
+      const rows = await tx<{ id: string }[]>`select id from records where id=any(${people}::uuid[])
+        and deleted_at is null and private_to_user is null`;
+      notes.people = rows.map((person) => person.id);
+    }
+    return notes;
+  }
+
+  async notes(caller: Caller, id: string) {
+    return withRead(this.sql, caller, async (tx, schema) =>
+      this.readNotes(tx, await this.visible(tx, caller, schema, id)),
     );
   }
 
@@ -923,14 +969,41 @@ export class Recordings {
 
   async settings(caller: Caller): Promise<RecordingSettings> {
     return withRead(this.sql, caller, async (tx, schema) =>
-      this.presentSettings(await readSettings(tx), schema),
+      this.presentSettings(await readSettings(tx), schema, await readNotesSettings(tx)),
     );
   }
 
-  private presentSettings(row: SettingsRow, schema: CompiledSchema): RecordingSettings {
+  private presentSettings(
+    row: SettingsRow,
+    schema: CompiledSchema,
+    notes: NotesSettingsRow,
+  ): RecordingSettings {
+    const person = personMapping(notes, schema);
+    const problems = Object.entries(notes.notes_fields).flatMap(([type]) => {
+      if (configuredNotesField(schema, notes, type)) return [];
+      const label = schema.objectsById.get(type)?.state.labelSingular ?? 'A recording event type';
+      return [`${label} needs an optional text field for AI notes.`];
+    });
+    if (notes.person_type_id && !person)
+      problems.push('Choose a person type with a name and a unique email to create new people.');
     const object = row.event_type_id ? schema.objectsById.get(row.event_type_id) : undefined;
+    if (notes.notes_enabled && object && !notes.notes_fields[object.id])
+      problems.push(
+        `Save AI notes settings to start writing notes for ${object.state.labelPlural}.`,
+      );
     return {
       enabled: row.enabled,
+      ...(this.options.notes
+        ? {
+            notes: {
+              enabled: notes.notes_enabled,
+              fields: notes.notes_fields,
+              person,
+              problems,
+              instructions: notes.notes_instructions,
+            },
+          }
+        : {}),
       eventType: object
         ? { id: object.id, name: object.name, label: object.state.labelSingular }
         : null,
@@ -942,11 +1015,26 @@ export class Recordings {
   }
 
   /** Turning Recording on, its event type and how long audio is kept (§6.3, §7, §11). Admins only. */
-  async updateSettings(caller: Caller, input: RecordingSettingsInput): Promise<RecordingSettings> {
+  async updateSettings(
+    caller: Caller,
+    input: RecordingSettingsInput,
+    applyNotes?: (
+      tx: Tx,
+      schema: CompiledSchema,
+      eventTypeId: string | null,
+      notes: RecordingNotesSettingsInput,
+    ) => Promise<CompiledSchema>,
+  ): Promise<RecordingSettings> {
     const admin = caller.staff
       ? canApproveDestructive(caller.actor, caller.scopes)
       : isAdmin(caller);
     if (!admin) throw forbidden('only a workspace admin changes Recording settings');
+    if (input.notes && (!this.options.notes || !applyNotes))
+      throw new AppError(
+        503,
+        'notes_unavailable',
+        'AI recording notes are not available on this server',
+      );
     return withWrite(
       this.sql,
       caller,
@@ -982,15 +1070,23 @@ export class Recordings {
           input.keepAudioDays === undefined ? current.keep_audio_days : input.keepAudioDays;
         const [row] = await tx<
           SettingsRow[]
-        >`insert into recording_settings(workspace_id,enabled,event_type_id,keep_audio_days,updated_by)
-          values(${caller.workspaceId},${input.enabled},${eventTypeId},${keep},${tx.json(caller.actor)})
+        >`insert into recording_settings(workspace_id,enabled,event_type_id,keep_audio_days,updated_by,notes_enabled)
+          values(${caller.workspaceId},${input.enabled},${eventTypeId},${keep},${tx.json(caller.actor)},
+            ${!!this.options.notes && input.enabled})
           on conflict(workspace_id) do update set enabled=excluded.enabled,event_type_id=excluded.event_type_id,
-            keep_audio_days=excluded.keep_audio_days,updated_by=excluded.updated_by,updated_at=clock_timestamp()
+            keep_audio_days=excluded.keep_audio_days,updated_by=excluded.updated_by,updated_at=clock_timestamp(),
+            notes_enabled=case when not recording_settings.enabled and excluded.enabled
+              and recording_settings.notes_fields='{}'::jsonb then excluded.notes_enabled
+              else recording_settings.notes_enabled end
           returning enabled,event_type_id,keep_audio_days`;
         if (!row) throw new Error('settings upsert returned no row');
-        return this.presentSettings(row, context.schema);
+        const schema =
+          input.notes && applyNotes
+            ? await applyNotes(tx, context.schema, eventTypeId, input.notes)
+            : context.schema;
+        return this.presentSettings(row, schema, await readNotesSettings(tx));
       },
-      { asPerson: false },
+      { asPerson: false, ...(input.notes ? { schema: 'exclusive' } : {}) },
     );
   }
 

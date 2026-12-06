@@ -66,7 +66,24 @@ const routineModelClaims = z.strictObject({
   model: z.string().min(1).max(200),
   maxTokens: z.number().int().positive().max(4096),
 });
-const modelClaims = z.discriminatedUnion('kind', [extensionModelClaims, routineModelClaims]);
+export const NOTES_MODEL_SECONDS = 660;
+export const NOTES_PLAN_MAX_TOKENS = 2048;
+const notesModelClaims = z
+  .strictObject({
+    kind: z.literal('notes'),
+    workspaceId: z.uuid(),
+    recordingId: z.uuid().nullable(),
+    attempt: z.number().int().positive(),
+    model: z.string().min(1).max(200),
+    maxTokens: z.number().int().positive().max(16000),
+  })
+  .refine((claims) => claims.recordingId !== null || claims.maxTokens <= NOTES_PLAN_MAX_TOKENS);
+const modelClaims = z.discriminatedUnion('kind', [
+  extensionModelClaims,
+  routineModelClaims,
+  notesModelClaims,
+]);
+export type NotesModelClaims = z.infer<typeof notesModelClaims>;
 /** Who a model call is for, taken from its token and never from the request. */
 export type ModelClaims = z.infer<typeof modelClaims>;
 export type ExtensionModelClaims = z.infer<typeof extensionModelClaims>;
@@ -246,6 +263,25 @@ export class RunTokens {
       .sign(key);
     return modelPrefix + token;
   }
+  async issueNotesModel(claims: NotesModelClaims) {
+    const setupKey = claims.recordingId === null ? this.options.routineModelSigningKey : undefined;
+    const key = setupKey ?? this.options.signingKey;
+    if (!key) throw new Error('notes model signing key is unavailable');
+    const token = await new SignJWT({ model: notesModelClaims.parse(claims) })
+      .setProtectedHeader({
+        alg: 'EdDSA',
+        typ: setupKey ? routineModelTokenType : modelTokenType,
+        kid: this.options.keyId,
+      })
+      .setIssuer(this.options.issuer)
+      .setAudience(setupKey ? routineModelAudience : modelAudience)
+      .setIssuedAt()
+      .setExpirationTime(claims.recordingId === null ? '60s' : `${NOTES_MODEL_SECONDS}s`)
+      .setJti(randomUUID())
+      .sign(key);
+    return modelPrefix + token;
+  }
+
   /** A speech token for one attempt, for five minutes (recording spec §6.2). */
   async issueSpeech(claims: SpeechClaims) {
     const key = this.options.signingKey;
@@ -360,22 +396,28 @@ export class RunTokens {
         algorithms: ['EdDSA'],
         issuer: this.options.issuer,
         audience: usingRoutineKey ? routineModelAudience : modelAudience,
-        maxTokenAge: '5m',
+        maxTokenAge: NOTES_MODEL_SECONDS,
         clockTolerance: graceSeconds,
         requiredClaims: ['iat', 'exp', 'jti'],
       });
+      const claims = modelClaims.parse(payload.model);
+      const setup = claims.kind === 'notes' && claims.recordingId === null;
+      const lifetime = setup ? 60 : claims.kind === 'notes' ? NOTES_MODEL_SECONDS : 300;
       if (
         protectedHeader.typ !== (usingRoutineKey ? routineModelTokenType : modelTokenType) ||
         protectedHeader.kid !== this.options.keyId ||
         typeof payload.iat !== 'number' ||
         typeof payload.exp !== 'number' ||
-        payload.exp - payload.iat > 300
+        payload.exp - payload.iat > lifetime ||
+        Math.floor(Date.now() / 1000) - payload.iat > lifetime + graceSeconds
       )
         throw new Error('invalid model token header or lifetime');
-      const claims = modelClaims.parse(payload.model);
-      // Dedicated credentials only authorize routine calls. The shared run key
-      // still signs routine model tokens on self-hosted installations.
-      if ((usingRoutineKey || routineKey) && usingRoutineKey !== (claims.kind === 'routine'))
+      // The hosted API can sign routine calls and the short, bounded notes
+      // setup call. Processing a recording requires the separate run key.
+      if (
+        (usingRoutineKey || routineKey) &&
+        usingRoutineKey !== (claims.kind === 'routine' || setup)
+      )
         throw new Error('model claims do not match the signing key');
       return { ...claims, expiresAt: payload.exp };
     } catch {

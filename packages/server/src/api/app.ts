@@ -16,7 +16,7 @@ import { admitRecorderRoutes } from '../auth/recorder-routes.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
-import { type Config, publicOriginSchema } from '../config.js';
+import { type Config, DEFAULT_NOTES_QUOTA, publicOriginSchema } from '../config.js';
 import { CustomerActions } from '../customer-agents/actions.js';
 import { CustomerConversations } from '../customer-agents/conversation.js';
 import { CustomerLines } from '../customer-agents/lines.js';
@@ -101,6 +101,13 @@ export function recordingOptions(
       | 'RETAINER_RECALL_WEBHOOK_PREVIOUS_SECRET'
       | 'RETAINER_SPEECH_API_KEY'
       | 'RETAINER_SPEECH_ORIGIN'
+      | 'RETAINER_MODEL_API_KEY'
+      | 'RETAINER_MODEL_ORIGIN'
+      | 'RETAINER_EXTENSION_DRIVER'
+      | 'RETAINER_EXTENSION_RUN_PRIVATE_KEY'
+      | 'RETAINER_NOTES_FUNCTION'
+      | 'RETAINER_NOTES_RUNS_PER_DAY'
+      | 'RETAINER_NOTES_RUNS_PER_MONTH'
       | 'RETAINER_EXTENSION_RUN_PUBLIC_KEY'
       | 'RETAINER_EXTENSION_API_ORIGIN'
       | 'RETAINER_PUBLIC_ORIGIN'
@@ -108,6 +115,21 @@ export function recordingOptions(
   > = {},
 ): RecordingOptions {
   return {
+    notes:
+      config.RETAINER_NOTES_FUNCTION || config.RETAINER_EXTENSION_DRIVER === 'lambda'
+        ? !!(config.RETAINER_NOTES_FUNCTION && config.RETAINER_MODEL_ORIGIN)
+        : !!(
+            config.RETAINER_MODEL_API_KEY &&
+            config.RETAINER_EXTENSION_RUN_PUBLIC_KEY &&
+            config.RETAINER_EXTENSION_RUN_PRIVATE_KEY &&
+            (config.RETAINER_MODEL_ORIGIN ||
+              config.RETAINER_EXTENSION_API_ORIGIN ||
+              config.RETAINER_PUBLIC_ORIGIN)
+          ),
+    notesQuota: {
+      perDay: config.RETAINER_NOTES_RUNS_PER_DAY ?? DEFAULT_NOTES_QUOTA.perDay,
+      perMonth: config.RETAINER_NOTES_RUNS_PER_MONTH ?? DEFAULT_NOTES_QUOTA.perMonth,
+    },
     maxBytes: config.RETAINER_RECORDING_MAX_BYTES ?? 314572800,
     quotaBytes: config.RETAINER_RECORDING_QUOTA_BYTES ?? 10737418240,
     // What this process can check of what the transcribe job needs: a
@@ -137,6 +159,7 @@ export type AppDeps = {
   fileQuota?: number | undefined;
   /** Recording (recording spec §9, §13): limits, and whether this server transcribes. */
   recordings?: RecordingOptions;
+  notesPlanModel?: import('../extensions/recording-notes-setup.js').NotesPlanModel;
   /** A pool connected as the runtime role, so RLS applies to every query. */
   sql: Sql;
   extensionCatalog?: ExtensionCatalog;
@@ -458,7 +481,7 @@ export function createApp(deps: AppDeps) {
   if (!deps.restricted)
     whatsappRoutes(v1, deps.sql, extensions, publicOrigin, deps.routines?.wake, whatsappProvider);
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
-  recordingRoutes(v1, deps.sql, deps.fileStorage, recordings);
+  recordingRoutes(v1, deps.sql, deps.fileStorage, recordings, deps.notesPlanModel);
   if (routines && deps.runTokens) {
     routineActionRoutes(
       v1,

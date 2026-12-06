@@ -172,6 +172,7 @@ key.
 | MCP OAuth token                            | `Caller.connectedBy`              |
 | API key with `acts_for_user` set           | That user                         |
 | API key without it, or any key in key mode | Not set: no `me`                  |
+| Recording notes job                       | The original recorder, while they are a member and still own the recording |
 | Consolidator and other background jobs     | Not set: they see no private rows |
 
 `api_keys` gets `acts_for_user uuid null`. In the web app, creating an agent

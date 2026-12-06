@@ -30,7 +30,8 @@ const port = await freePort(),
   origin = `http://127.0.0.1:${port}`;
 const keypair = generateKeyPairSync('ed25519'),
   webhookSecret = randomBytes(24).toString('hex'),
-  speechKey = `xi_${randomBytes(16).toString('hex')}`;
+  speechKey = `xi_${randomBytes(16).toString('hex')}`,
+  modelKey = `fake_${randomBytes(16).toString('hex')}`;
 const environment = {
   ...process.env,
   RETAINER_PUBLIC_ORIGIN: origin,
@@ -39,6 +40,8 @@ const environment = {
   RETAINER_RECORDING_MAX_BYTES: String(1024 ** 3),
   // Transcription (recording spec §6) against a fake provider on this host.
   RETAINER_SPEECH_API_KEY: speechKey,
+  RETAINER_MODEL_API_KEY: modelKey,
+  RETAINER_MODEL_UPSTREAM_ORIGIN: `http://host.docker.internal:${speechPort}/`,
   RETAINER_SPEECH_WEBHOOK_SECRET: webhookSecret,
   RETAINER_SPEECH_WEBHOOK_ID: 'wh_compose',
   RETAINER_SPEECH_UPSTREAM_ORIGIN: `http://host.docker.internal:${speechPort}/`,
@@ -52,13 +55,65 @@ const environment = {
  * delivery to Retainer's hook, serves the result and takes the delete.
  */
 const speech = { started: [], fetched: [], deleted: [], deliveries: [] };
+let notesCalls = 0;
 const fakeSpeech = createHttpServer(async (req, res) => {
   try {
+    const url = new URL(req.url ?? '/', 'http://fake');
+    if (req.method === 'POST' && url.pathname === '/v1/messages') {
+      assert.equal(req.headers['x-api-key'], modelKey);
+      const message = await new Request('http://fake', {
+        method: 'POST',
+        body: req,
+        duplex: 'half',
+      }).json();
+      const setup = message.max_tokens === 2048;
+      const context = JSON.parse(message.messages[0].content);
+      const answer = setup
+        ? {
+            notes: [
+              {
+                typeId: context.fields[0].typeId,
+                field: 'create',
+                reason: 'The event type has no notes field.',
+              },
+            ],
+            person: {
+              typeId: 'create',
+              email: '',
+              name: '',
+              company: '',
+              reason: 'Create a person type for guests.',
+            },
+          }
+        : {
+            notes: '## Recording check\nThe Compose recording was transcribed.',
+            title: null,
+            summary: 'The Compose recording was transcribed.',
+            speakers: [],
+            people: [],
+            facts: [],
+          };
+      if (!setup) {
+        notesCalls++;
+        assert.match(context.transcript, /Hello Compose\./);
+      }
+      const events = [
+        { type: 'message_start', message: { model: message.model, usage: { input_tokens: 20 } } },
+        {
+          type: 'content_block_delta',
+          delta: { type: 'text_delta', text: JSON.stringify(answer) },
+        },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 10 } },
+        { type: 'message_stop' },
+      ];
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''));
+      return;
+    }
     if (req.headers['xi-api-key'] !== speechKey) {
       res.writeHead(401).end();
       return;
     }
-    const url = new URL(req.url ?? '/', 'http://fake');
     if (req.method === 'POST' && url.pathname === '/v1/speech-to-text') {
       const form = await new Request('http://fake', {
         method: 'POST',
@@ -286,6 +341,16 @@ try {
   // Recording (recording spec §5): parts straight to the byte service, the
   // join by the storage worker, the event, and playback with byte ranges.
   await sdk.updateRecordingSettings({ enabled: true, eventType: 'conversation' });
+  const plan = await sdk.recordingNotesPlan();
+  assert.equal(plan.fields[0]?.reason, 'The event type has no notes field.');
+  await sdk.updateRecordingSettings({
+    enabled: true,
+    notes: {
+      enabled: true,
+      fields: { [plan.fields[0].typeId]: plan.fields[0].field },
+      person: null,
+    },
+  });
   const started = await sdk.startRecording({
     clientRecordingId: randomUUID(),
     source: 'web',
@@ -336,6 +401,15 @@ try {
   assert.equal(transcript.turns[0]?.text, 'Hello Compose.');
   for (let n = 0; n < 60 && !speech.deleted.includes(speech.started[0]); n++) await delay(500);
   assert.ok(speech.deleted.includes(speech.started[0]), "the provider's copy must be deleted");
+  let notes;
+  for (let n = 0; n < 60; n++) {
+    notes = await sdk.recordingNotes(started.recording.id);
+    if (notes.status === 'ready' || notes.status === 'failed') break;
+    await delay(500);
+  }
+  assert.equal(notes?.status, 'ready');
+  assert.match(notes.text, /The Compose recording was transcribed/);
+  assert.equal(notesCalls, 1, 'the recording is sent to the model once');
   const playback = await sdk.recordingPlayback(started.recording.id);
   const ranged = await fetch(playback.url, {
     headers: { range: `bytes=${half}-${webm.length - 1}` },
@@ -355,6 +429,7 @@ try {
       recordingJoinedAndPlayed: true,
       recordingMeasured: true,
       recordingTranscribed: true,
+      recordingNotes: true,
     }),
   );
 } finally {

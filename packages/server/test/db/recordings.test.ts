@@ -128,6 +128,66 @@ describe('status moves (§4.1)', () => {
   });
 });
 
+describe('recording notes storage (recording notes spec §8.4, §9.1)', () => {
+  it('defaults recordings and workspace settings to notes off', async () => {
+    const h = await setup();
+    const id = await h.insert();
+    const [recording] =
+      await db.owner`select notes_status, notes_error, notes_attempts, notes_answer,
+      notes_run, notes_field_id, recorded_by, title_fallback from recordings where id=${id}`;
+    expect(recording).toEqual({
+      notes_status: 'off',
+      notes_error: null,
+      notes_attempts: 0,
+      notes_answer: null,
+      notes_run: null,
+      notes_field_id: null,
+      recorded_by: null,
+      title_fallback: false,
+    });
+    const put = await h.app.request('/v1/recordings/settings', {
+      key: h.keys.admin,
+      method: 'PUT',
+      body: { enabled: true, eventType: 'conversation' },
+    });
+    expect(put.status).toBe(200);
+    const [settings] = await db.owner`select notes_enabled, notes_fields, person_type_id,
+      person_fields, notes_instructions from recording_settings where workspace_id=${h.workspace.id}`;
+    expect(settings).toEqual({
+      notes_enabled: false,
+      notes_fields: {},
+      person_type_id: null,
+      person_fields: {},
+      notes_instructions: null,
+    });
+  });
+
+  it('allows notes states only for logged recordings and requires an error exactly on failure', async () => {
+    const h = await setup();
+    await expect(h.insert({ notes_status: 'pending' })).rejects.toThrow(/recordings_notes/);
+    const event = await h.app.request('/v1/events', {
+      key: h.keys.admin,
+      body: {
+        type: 'conversation',
+        channel: 'recording',
+        title: 'Review',
+        occurredAt: '2026-11-01T10:00:00Z',
+      },
+    });
+    expect(event.status).toBe(201);
+    const logged = { status: 'done', event_id: event.body.id };
+    await expect(h.insert({ ...logged, notes_status: 'failed' })).rejects.toThrow(
+      /recordings_notes_error/,
+    );
+    await expect(
+      h.insert({ ...logged, notes_status: 'pending', notes_error: 'model' }),
+    ).rejects.toThrow(/recordings_notes_error/);
+    await expect(
+      h.insert({ ...logged, notes_status: 'failed', notes_error: 'model' }),
+    ).resolves.toEqual(expect.any(String));
+  });
+});
+
 describe('erasure (§11)', () => {
   it('queues every part and the audio when the workspace is deleted', async () => {
     const h = await setup();
@@ -203,11 +263,10 @@ describe('functions (§4.2)', () => {
       executor<{ s: number }[]>`select retainer_recordings_overdue() as s`.then(([r]) => r?.s);
     const hours = 3 * 3600;
     // Every other recording in this file was due minutes ago at most.
-    const id = await h.insert({
-      status: 'sealed',
-      due_at: new Date(Date.now() - hours * 1000),
-      lease_until: new Date(Date.now() + 60_000),
-    });
+    const id = await h.insert({ status: 'sealed' });
+    // The overdue function uses Postgres's clock, which can differ from the host's.
+    await db.owner`update recordings set due_at=now()-${hours}*interval '1 second',
+      lease_until=now()+interval '1 minute' where id=${id}`;
     // A job a worker holds is not waiting.
     expect(await overdue()).toBeLessThan(hours - 60);
     await db.owner`update recordings set lease_until=now()-interval '1 second' where id=${id}`;

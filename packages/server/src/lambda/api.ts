@@ -13,6 +13,7 @@ import {
 import { createApiSql, type Sql } from '../db/client.js';
 import { extensionServices } from '../extension-control/configuration.js';
 import { setLogLevel } from '../log.js';
+import { notesPlanModelFrom } from '../worker/notes-configuration.js';
 import { hostedWhatsApp } from './agent-whatsapp.js';
 import { hostedCustomerEgress } from './customer-egress.js';
 import { lambdaCustomerPreview } from './customer-preview.js';
@@ -42,6 +43,7 @@ export function createApiHandler(
     | 'fileStorage'
     | 'fileQuota'
     | 'recordings'
+    | 'notesPlanModel'
     | 'speechWebhookSecret'
   > = {},
   routinesAvailable = false,
@@ -97,6 +99,9 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
           fileStorage: extensions.fileStorage,
           fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
           recordings: recordingOptions(config),
+          ...(config.RETAINER_NOTES_FUNCTION
+            ? { notesPlanModel: notesPlanModelFrom(config, extensions.tokens) }
+            : {}),
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           extensionCatalog: extensions.catalog,
           extensionActivation: extensions.activationReady,

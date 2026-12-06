@@ -167,7 +167,9 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/review/merges/:id/merge`                   | `write`, user    | Accept a merge suggestion and choose the surviving record            |
 | `POST /v1/review/merges/:id/dismiss`                 | `write`, user    | Dismiss a merge suggestion                                           |
 | `GET /v1/recordings/config` · `/settings`         | `read`           | What the server supports for recordings; the workspace's settings   |
-| `PUT /v1/recordings/settings`                       | `admin`          | Turn recording on or off; its event type and Keep audio              |
+| `PUT /v1/recordings/settings`                       | `admin`          | Set recording, retention and AI notes mappings                       |
+| `POST /v1/recordings/settings/notes-plan`           | `admin`          | Preview notes fields and the optional person mapping                 |
+| `GET /v1/recordings/:id/notes`                      | `read`           | Read notes and newly created people for a visible recording          |
 | `POST` · `GET /v1/recordings`                       | `write` · `read` | Start one, or list yours (`?all=true` admin, `?outstanding=true`)    |
 | `POST /v1/recordings/:id/parts` · `/seal`           | `write`          | An upload address for one part; fix the parts and the duration       |
 | `POST /v1/recordings/:id/finish` · `/retry` · `/log` | `write`         | Finish now, Try again, Add without text                              |
@@ -562,3 +564,19 @@ to a closed question returns `not_open`.
 
 `POST /v1/routines/preview` accepts `sampleInput` for the first dry run of
 an enrollment. Its enrollment effects appear as reported calls.
+
+
+### Recording notes
+
+The recording settings response includes `notes` when the server can run
+notes. The admin can set `enabled`, a `fields` map from event type IDs to
+optional text field IDs (or `"create"`), `person` (a mapping with `typeId`,
+`email`, `name` and optional `company`, `"create"`, or `null`), and
+`instructions`. The plan route previews choices and reasons without
+changing the schema. Saving applies any requested additions.
+
+Recording reads report `aiNotes.status` (off, pending, ready, or failed) and
+`aiNotes.error` on failure. When ready, the owner also sees `aiNotes.text` in
+the single-recording response. Anyone with read access to the live event can read
+its notes from the recording's notes route. The transcript route continues
+to return timed turns and speaker names.

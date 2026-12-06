@@ -8,6 +8,7 @@ import { logEvent } from '../memory/events.js';
 import { withWrite } from '../records/service.js';
 import { logCallRecording } from './customer-call.js';
 import { move } from './moves.js';
+import { enqueueNotes } from './notes-settings.js';
 import { eventTypeProblem, readSettings } from './service.js';
 import { speakerLabel } from './speakers.js';
 import type { RecordingRow } from './types.js';
@@ -99,6 +100,7 @@ export async function logRecording(
   workspaceId: string,
   id: string,
   fence: string,
+  notes = false,
 ): Promise<LogOutcome> {
   const fail = (error: 'owner_left' | 'cannot_log') =>
     inWorkspace(sql, workspaceId, async (tx) => {
@@ -115,7 +117,8 @@ export async function logRecording(
     return row ?? null;
   });
   if (!row) return 'moved';
-  if (row.source === 'call') return logCallRecording(sql, workspaceId, id, transcriptBody, fence);
+  if (row.source === 'call')
+    return logCallRecording(sql, workspaceId, id, transcriptBody, fence, notes);
   // The event is logged later, by a job: the owner must still be able to write (§7).
   if (!row.writer) return fail('owner_left');
   const caller: Caller = { workspaceId, actor: row.actor, scopes: ['read', 'write'] };
@@ -140,24 +143,24 @@ export async function logRecording(
         ? locked.participants
         : (entry?.participants ?? []);
       const about = locked.about.length ? locked.about : (entry?.about ?? []);
+      const title = locked.title ?? entry?.title ?? null;
       // An event may not be in the future (§7).
       const [now] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
       const occurredAt = now && locked.started_at > now.now ? now.now : locked.started_at;
-      let eventId: string;
+      let event: Awaited<ReturnType<typeof logEvent>>;
       try {
-        eventId = await tx.savepoint(async (sp) => {
-          const result = await logEvent(sp as unknown as Tx, context, {
+        event = await tx.savepoint((sp) =>
+          logEvent(sp as unknown as Tx, context, {
             type: object.name,
             channel: RECORDING_CHANNEL,
             externalId: locked.id,
             occurredAt: occurredAt.toISOString(),
-            title: locked.title ?? entry?.title ?? defaultTitle(locked.started_at),
+            title: title ?? defaultTitle(locked.started_at),
             fields: {},
             participants,
             about,
-          });
-          return result.id;
-        });
+          }),
+        );
       } catch (error) {
         // The type changed under it (a required field, a deleted participant
         // record): Settings shows it and Try again logs it once fixed.
@@ -167,12 +170,24 @@ export async function logRecording(
       const body = recordingBody(locked);
       if (body)
         await storeEventBody(tx, workspaceId, {
-          eventId,
+          eventId: event.id,
           threadId: null,
           occurredAt,
           body,
         });
-      const moved = await move(tx, id, 'joined', 'done', { event_id: eventId });
+      const fallback = event.created ? title === null : locked.title_fallback;
+      const [claim] =
+        event.created && fallback
+          ? await tx<{ id: string }[]>`
+        select id from field_assertions where record_id=${event.id}
+          and field_id=${object.core?.title.id ?? null} and is_initial and status='active'`
+          : [];
+      const moved = await move(tx, id, 'joined', 'done', {
+        event_id: event.id,
+        title_fallback: fallback,
+        fallback_title_assertion_id: claim?.id ?? locked.fallback_title_assertion_id,
+      });
+      if (moved && notes) await enqueueNotes(tx, id, event.id);
       return moved ? 'logged' : 'moved';
     },
     { asPerson: false },
@@ -185,7 +200,12 @@ export async function logRecording(
  * Stores the transcript of a recording logged without text, as its event's
  * first body (§7). Nothing is replaced, and nothing announces it.
  */
-export async function storeLateTranscript(tx: Tx, workspaceId: string, row: RecordingRow) {
+export async function storeLateTranscript(
+  tx: Tx,
+  workspaceId: string,
+  row: RecordingRow,
+  notes = false,
+) {
   if (!row.event_id || !row.turns?.length) return;
   const [event] = await tx<{ occurred_at: Date }[]>`
     select occurred_at from event_records where record_id=${row.event_id}`;
@@ -201,4 +221,5 @@ export async function storeLateTranscript(tx: Tx, workspaceId: string, row: Reco
     },
     row.notes.trim() ? recordingBody({ ...row, turns: null }) : undefined,
   );
+  if (notes) await enqueueNotes(tx, row.id, row.event_id);
 }

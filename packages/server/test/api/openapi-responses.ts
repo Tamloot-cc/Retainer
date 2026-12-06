@@ -42,6 +42,8 @@ import {
   RECORDING_SOURCES,
   type RecorderIdentityView,
   type RecordingConfig,
+  type RecordingNotes,
+  type RecordingNotesPlan,
   type RecordingPartTransfer,
   type RecordingPlayback,
   type RecordingSettings,
@@ -159,6 +161,22 @@ const participants = response<Participants>()(
   z.object({ matched: z.array(matched), unmatched: z.array(unmatched) }),
 );
 const addedLinks = response<AddedLinks>()(z.object({ participants, about: z.array(id) }));
+const recordingNotesStatus = z.enum(['off', 'pending', 'ready', 'failed']);
+const recordingNotes = response<RecordingNotes>()(
+  z.object({
+    status: recordingNotesStatus,
+    error: z.enum(['model', 'empty', 'too_long', 'refused', 'write']).optional(),
+    text: text.optional(),
+    people: z.array(id).optional(),
+  }),
+);
+const recordingPerson = z
+  .union([
+    z.literal('create'),
+    z.object({ typeId: id, email: id, name: id, company: id.optional() }),
+  ])
+  .nullable();
+const recordingOption = z.object({ id, label: text });
 const eventDetails = response<EventDetails>()(
   z.object({
     occurredAt: timestamp,
@@ -203,6 +221,7 @@ const eventDetails = response<EventDetails>()(
       .object({
         id,
         durationMs: z.number().int().nullable(),
+        notesStatus: recordingNotesStatus.optional(),
         transcript: z.enum(['pending', 'ready', 'failed', 'off']),
         partial: z.boolean(),
         calendarEntry: id.nullable(),
@@ -236,6 +255,7 @@ const recording = response<RecordingView>()(
       .nullable(),
     source: z.enum([...RECORDING_SOURCES, 'call']),
     intake: z.enum(['parts', 'recall']),
+    aiNotes: recordingNotes.optional(),
     transcript: z.enum(['pending', 'ready', 'failed', 'off']),
     startedAt: timestamp,
     durationMs: z.number().int().nullable(),
@@ -1064,8 +1084,42 @@ const responses = {
       minimumClientVersion: text,
     }),
   ),
+  RecordingNotes: recordingNotes,
+  RecordingNotesPlan: response<RecordingNotesPlan>()(
+    z.object({
+      fields: z.array(
+        z.object({
+          typeId: id,
+          label: text,
+          field: text,
+          reason: text,
+          options: z.array(recordingOption),
+        }),
+      ),
+      person: recordingPerson,
+      personReason: text,
+      people: z.array(
+        z.object({
+          typeId: id,
+          label: text,
+          emails: z.array(recordingOption),
+          names: z.array(recordingOption),
+          companies: z.array(recordingOption),
+        }),
+      ),
+    }),
+  ),
   RecordingSettings: response<RecordingSettings>()(
     z.object({
+      notes: z
+        .object({
+          enabled: z.boolean(),
+          fields: z.record(text, id),
+          person: recordingPerson,
+          instructions: text.nullable(),
+          problems: z.array(text),
+        })
+        .optional(),
       enabled: z.boolean(),
       eventType: z.object({ id, name: text, label: text }).nullable(),
       eventTypeProblem: z.enum(['missing', 'required_fields']).nullable(),

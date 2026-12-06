@@ -26,6 +26,7 @@ import {
 } from '../../ui/index.js';
 import { newChat } from '../agent/first-message.js';
 import { useApiName } from '../developer.js';
+import { EventNotes } from '../recordings/event-notes.js';
 import { EventRecording } from '../recordings/event-recording.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import {
@@ -224,7 +225,17 @@ export function EventDetailsView({
       ) : null}
       {error ? <Notice error>{error}</Notice> : null}
       {event.recording ? (
-        <EventRecording recording={event.recording} canEdit={canMutate(session)} />
+        <>
+          {event.recording.notesStatus ? (
+            <EventNotes
+              id={event.recording.id}
+              eventId={id}
+              status={event.recording.notesStatus}
+              canEdit={canMutate(session)}
+            />
+          ) : null}
+          <EventRecording recording={event.recording} canEdit={canMutate(session)} />
+        </>
       ) : event.content ? (
         <EventContent eventId={id} />
       ) : null}

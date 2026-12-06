@@ -155,8 +155,36 @@ export const nameSpeakersSchema = z.strictObject({
 });
 export type NameSpeakersInput = z.infer<typeof nameSpeakersSchema>;
 
+export const recordingNotesSettingsSchema = z.strictObject({
+  enabled: z.boolean(),
+  fields: z.record(z.uuid(), z.union([z.uuid(), z.literal('create')])).optional(),
+  person: z
+    .union([
+      z.literal('create'),
+      z.strictObject({
+        typeId: z.uuid(),
+        email: z.uuid(),
+        name: z.uuid(),
+        company: z.uuid().optional(),
+      }),
+    ])
+    .nullable()
+    .optional(),
+  instructions: z.string().trim().max(2000).nullable().optional(),
+});
+export type RecordingNotesSettingsInput = z.infer<typeof recordingNotesSettingsSchema>;
+export type RecordingNotesStatus = 'off' | 'pending' | 'ready' | 'failed';
+export type RecordingNotesError = 'model' | 'empty' | 'too_long' | 'refused' | 'write';
+export type RecordingNotes = {
+  status: RecordingNotesStatus;
+  error?: RecordingNotesError;
+  text?: string;
+  people?: string[];
+};
+
 export const recordingSettingsSchema = z.strictObject({
   enabled: z.boolean(),
+  notes: recordingNotesSettingsSchema.optional(),
   /** The event type recordings become: its API name or its ID. */
   eventType: z.string().trim().min(1).max(100).nullable().optional(),
   /** Days after the recording its audio is erased; null keeps it. */
@@ -167,7 +195,33 @@ export const recordingSettingsSchema = z.strictObject({
 });
 export type RecordingSettingsInput = z.infer<typeof recordingSettingsSchema>;
 
+export type RecordingNotesPlan = {
+  fields: {
+    typeId: string;
+    label: string;
+    field: string;
+    reason: string;
+    options: { id: string; label: string }[];
+  }[];
+  person: Exclude<RecordingNotesSettingsInput['person'], undefined>;
+  personReason: string;
+  people: {
+    typeId: string;
+    label: string;
+    emails: { id: string; label: string }[];
+    names: { id: string; label: string }[];
+    companies: { id: string; label: string }[];
+  }[];
+};
+
 export type RecordingSettings = {
+  notes?: {
+    enabled: boolean;
+    fields: Record<string, string>;
+    person: Exclude<RecordingNotesSettingsInput['person'], undefined>;
+    instructions: string | null;
+    problems: string[];
+  };
   enabled: boolean;
   eventType: { id: string; name: string; label: string } | null;
   /** Set when the chosen type was deleted or now needs another field (§7). */
@@ -188,6 +242,7 @@ export type RecordingView = {
   source: RecordingSource;
   intake: 'parts' | 'recall';
   transcript: RecordingTranscriptState;
+  aiNotes?: RecordingNotes;
   startedAt: string;
   durationMs: number | null;
   title: string | null;

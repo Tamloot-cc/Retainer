@@ -8,6 +8,13 @@ export const RECORDER_SCOPE = 'recorder';
 /** The actor name a recorder login writes as, before the person's name. */
 export const RECORDER_ACTOR_PREFIX = 'Retainer Companion for ';
 
+/** The person's name from a Companion actor name, or the name unchanged. */
+export function recorderPersonName(actorName: string) {
+  return actorName.startsWith(RECORDER_ACTOR_PREFIX)
+    ? actorName.slice(RECORDER_ACTOR_PREFIX.length)
+    : actorName;
+}
+
 export type RecorderIdentity = { loginId: string; userId: string };
 
 export async function recorderAccess(sql: Sql | Tx, identity: RecorderIdentity, workspace: string) {

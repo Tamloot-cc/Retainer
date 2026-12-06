@@ -1534,6 +1534,20 @@
       "when": 1796510230257,
       "tag": "0218_companion-schedule-consent",
       "breakpoints": true
+    },
+    {
+      "idx": 219,
+      "version": "7",
+      "when": 1796513307803,
+      "tag": "0219_recording_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 220,
+      "version": "7",
+      "when": 1796513309934,
+      "tag": "0220_recording_notes_security",
+      "breakpoints": true
     }
   ]
 }

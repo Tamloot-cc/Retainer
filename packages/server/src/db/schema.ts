@@ -3116,15 +3116,19 @@ export const aiUsage = pgTable(
     /** The stream ended before its final event, so the output count is too low. */
     partial: boolean('partial').notNull(),
     customerConversationId: uuid('customer_conversation_id'),
+    recordingId: uuid('recording_id'),
     createdAt: createdAt(),
   },
   (t) => [
     index('ai_usage_installation_idx').on(t.workspaceId, t.installationId, t.createdAt),
     index('ai_usage_created_idx').on(t.createdAt),
-    check('ai_usage_kind', sql`${t.kind} in ('model', 'agent', 'routine', 'customer_agent')`),
+    check(
+      'ai_usage_kind',
+      sql`${t.kind} in ('model', 'agent', 'routine', 'customer_agent', 'notes')`,
+    ),
     check(
       'ai_usage_caller',
-      sql`(${t.kind} = 'customer_agent' and ${t.customerConversationId} is not null) or (${t.kind} = 'routine' and ${t.routineRunId} is not null) or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null) or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null and ${t.releaseDigest} is not null and ${t.functionId} is not null and ${t.jobId} is not null)`,
+      sql`(${t.kind} = 'notes') or (${t.kind} = 'customer_agent' and ${t.customerConversationId} is not null) or (${t.kind} = 'routine' and ${t.routineRunId} is not null) or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null) or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null and ${t.releaseDigest} is not null and ${t.functionId} is not null and ${t.jobId} is not null)`,
     ),
     uniqueIndex('ai_usage_agent_step_uq')
       .on(t.agentSessionId, t.agentStepId)
@@ -3171,7 +3175,7 @@ export const modelCalls = pgTable(
     primaryKey({ columns: [t.workspaceId, t.id] }),
     index('model_calls_retention_idx').on(t.startedAt),
     index('model_calls_owner_idx').on(t.workspaceId, t.ownerKind, t.ownerId, t.startedAt),
-    check('model_calls_owner_kind', sql`${t.ownerKind} in ('routine', 'extension')`),
+    check('model_calls_owner_kind', sql`${t.ownerKind} in ('routine', 'extension', 'notes')`),
     check(
       'model_calls_outcome',
       sql`${t.outcome} in ('started', 'completed', 'provider_error', 'transport_error', 'stream_interrupted')`,
@@ -4516,8 +4520,10 @@ export const recordings = pgTable(
   {
     id: id(),
     workspaceId: workspaceId(),
-    /** Who recorded: a user ID, or `key:<actor id>` for a person's own key in key mode. */
+    /** Current owner: a user ID, `key:<actor id>` in key mode, or `agent:<id>` for a customer call. */
     owner: text('owner').notNull(),
+    /** Original member, if any. An admin taking ownership on retry does not change it. */
+    recordedBy: uuid('recorded_by'),
     /** The actor the credential that started the recording gave (§7). */
     actor: jsonb('actor').$type<Actor>().notNull(),
     clientRecordingId: text('client_recording_id').notNull(),
@@ -4538,9 +4544,20 @@ export const recordings = pgTable(
     leaseUntil: timestamptz('lease_until'),
     fence: bigint('fence', { mode: 'number' }).notNull().default(0),
     transcript: text('transcript').$type<RecordingTranscript>().notNull().default('pending'),
+    notesStatus: text('notes_status').notNull().default('off'),
+    notesError: text('notes_error'),
+    notesAttempts: integer('notes_attempts').notNull().default(0),
+    /** Validated model answer and the keys supplied to the model, until the answer is written. */
+    notesAnswer: jsonb('notes_answer'),
+    notesRun: jsonb('notes_run'),
+    notesStartedFence: bigint('notes_started_fence', { mode: 'number' }),
+    /** Claims made by logging are identifiable even if someone re-enters the same title. */
+    fallbackTitleAssertionId: uuid('fallback_title_assertion_id'),
+    notesFieldId: uuid('notes_field_id'),
     startedAt: timestamptz('started_at').notNull(),
     durationMs: integer('duration_ms'),
     title: text('title'),
+    titleFallback: boolean('title_fallback').notNull().default(false),
     participants: jsonb('participants').$type<RecordingParticipant[]>().notNull().default([]),
     attendeeNames: jsonb('attendee_names').$type<string[]>().notNull().default([]),
     about: jsonb('about').$type<string[]>().notNull().default([]),
@@ -4586,7 +4603,7 @@ export const recordings = pgTable(
     index('recordings_due_idx')
       .on(t.dueAt)
       .where(
-        sql`${t.status} in ('open','sealed','joined') or (${t.status}='done' and ${t.transcript}='pending')`,
+        sql`${t.status} in ('open','sealed','joined') or (${t.status}='done' and (${t.transcript}='pending' or ${t.notesStatus}='pending'))`,
       ),
     index('recordings_owner_idx').on(t.workspaceId, t.owner, t.createdAt),
     index('recordings_event_idx').on(t.workspaceId, t.eventId),
@@ -4606,6 +4623,15 @@ export const recordings = pgTable(
     ),
     check('recordings_transcript', sql`${t.transcript} in ('pending','ready','failed','off')`),
     check('recordings_done', sql`(${t.status}='done') = (${t.eventId} is not null)`),
+    check(
+      'recordings_notes',
+      sql`${t.notesStatus}='off' or (${t.status}='done' and ${t.notesStatus} in ('pending','ready','failed'))`,
+    ),
+    check(
+      'recordings_notes_error',
+      sql`(${t.notesStatus}='failed') = (${t.notesError} is not null) and (${t.notesError} is null or ${t.notesError} in ('model','empty','too_long','refused','write'))`,
+    ),
+    check('recordings_notes_attempts', sql`${t.notesAttempts}>=0`),
     tenantPolicy('recordings_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -4729,6 +4755,15 @@ export const recordingSettings = pgTable(
     eventTypeId: uuid('event_type_id'),
     /** Days after the recording the audio is erased; null keeps it forever. */
     keepAudioDays: integer('keep_audio_days'),
+    notesEnabled: boolean('notes_enabled').notNull().default(false),
+    /** Event type ID to notes field ID. */
+    notesFields: jsonb('notes_fields').$type<Record<string, string>>().notNull().default({}),
+    personTypeId: uuid('person_type_id'),
+    personFields: jsonb('person_fields')
+      .$type<Partial<Record<'email' | 'name' | 'company', string>>>()
+      .notNull()
+      .default({}),
+    notesInstructions: text('notes_instructions'),
     updatedBy: jsonb('updated_by').$type<Actor>(),
     updatedAt: updatedAt(),
   },
@@ -4737,7 +4772,23 @@ export const recordingSettings = pgTable(
       'recording_settings_keep',
       sql`${t.keepAudioDays} is null or ${t.keepAudioDays} in (30,90)`,
     ),
+    check('recording_settings_notes_instructions', sql`char_length(${t.notesInstructions})<=2000`),
     tenantPolicy('recording_settings_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** Calls reserved before invoking the notes model, including interrupted calls. */
+export const recordingNotesDays = pgTable(
+  'recording_notes_days',
+  {
+    workspaceId: workspaceId(),
+    day: date('day').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.day] }),
+    check('recording_notes_days_count', sql`${t.count} >= 0`),
+    tenantPolicy('recording_notes_days_workspace', t.workspaceId),
   ],
 ).enableRLS();
 

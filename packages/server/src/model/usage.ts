@@ -186,6 +186,15 @@ export async function recordUsage(sql: Sql, claims: ModelClaims, report: UsageRe
           on conflict (id) do nothing`;
         return;
       }
+      if (claims.kind === 'notes') {
+        await tx`insert into ai_usage(id,workspace_id,kind,recording_id,attempt,model,input_tokens,
+          output_tokens,cache_read_tokens,cache_write_tokens,usage,provider_request_id,partial,created_at)
+          values(${report.id},${claims.workspaceId},'notes',${claims.recordingId},${claims.attempt},
+            ${report.model},${report.inputTokens},${report.outputTokens},${report.cacheReadTokens},${report.cacheWriteTokens},
+            ${tx.json(report.usage)},${report.providerRequestId},${report.partial},${report.at})
+          on conflict (id) do nothing`;
+        return;
+      }
       await tx`insert into ai_usage(id,workspace_id,kind,installation_id,registration_id,release_digest,
         function_id,job_id,attempt,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,
         usage,provider_request_id,partial,created_at)

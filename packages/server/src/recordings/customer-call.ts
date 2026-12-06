@@ -4,6 +4,7 @@ import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { type CustomerEventRow, logCustomerEvent } from '../memory/customer-event.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { move } from './moves.js';
+import { enqueueNotes } from './notes-settings.js';
 import type { RecordingRow } from './types.js';
 
 type CallEvent = CustomerEventRow & {
@@ -17,6 +18,7 @@ export async function logCallRecording(
   id: string,
   transcriptBody: (turns: NonNullable<RecordingRow['turns']>, id: string) => string,
   fence?: string,
+  notes = false,
 ) {
   return inWorkspace(sql, workspace, async (tx) => {
     await lockSchemaShared(tx, workspace);
@@ -69,6 +71,7 @@ export async function logCallRecording(
         transcript: ready ? row.transcript : 'failed',
         error: null,
       });
+      if (notes) await enqueueNotes(tx, id, eventId);
     }
     return 'logged' as const;
   });
