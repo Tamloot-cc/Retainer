@@ -426,17 +426,26 @@ export async function addLinks(
     participants: readonly NormalizedParticipant[];
     about: readonly string[];
     resolveHandles?: boolean;
+    sharedEmailMatchesOnly?: boolean;
     preserveAbout?: boolean;
   },
 ): Promise<{ rows: LinkRow[]; changed: LinkRow[] }> {
   const emailMatches =
     input.resolveHandles === false
       ? new Map<string, EmailMatch>()
-      : await matchEmails(tx, workspaceId, schema, [
-          ...new Set(
-            input.participants.flatMap((p) => (p.handle?.kind === 'email' ? [p.handle.value] : [])),
-          ),
-        ]);
+      : await matchEmails(
+          tx,
+          workspaceId,
+          schema,
+          [
+            ...new Set(
+              input.participants.flatMap((p) =>
+                p.handle?.kind === 'email' ? [p.handle.value] : [],
+              ),
+            ),
+          ],
+          input.sharedEmailMatchesOnly,
+        );
   const records = await lockLinkTargets(tx, workspaceId, schema, [
     ...input.participants.flatMap((p) => (p.recordId ? [p.recordId] : [])),
     ...input.about,

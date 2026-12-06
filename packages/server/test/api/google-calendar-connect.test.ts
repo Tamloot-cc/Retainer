@@ -5,14 +5,21 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { executeGoogleCalendar } from '../../../runner/src/google-calendar.js';
 import { googleCalendarManifest } from '../../../runner/src/google-calendar-contract.js';
 import { GOOGLE_CALENDAR } from '../../../runner/src/google-calendar-ids.js';
+import { projectMeeting } from '../../src/calendars/provider.js';
+import { inWorkspace, lockCalendarMeetings } from '../../src/db/tx.js';
 import { type ClaimedJob, ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { SecretBroker, SecretCipher } from '../../src/extension-runtime/secrets.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { parseOAuthClients } from '../../src/extensions/oauth-clients.js';
+import { requireObject } from '../../src/records/service.js';
+import { prepareValues } from '../../src/records/values.js';
+import { insertRecord, writeFields } from '../../src/records/write.js';
+import { getSchema } from '../../src/schema/compiled.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { testRunTokens } from '../helpers/model.js';
+import { addPerson as addUser } from '../helpers/people.js';
 
 // The whole round trip: the real API and Postgres, the real Calendar bundle,
 // and a local stand-in for Google's token endpoint and Calendar API.
@@ -289,6 +296,7 @@ async function setup(google: ReturnType<typeof fakeGoogle>, { legacy = false } =
   return {
     app,
     id,
+    queue,
     workspace: workspace.id,
     keys,
     upgrade: async () => {
@@ -388,6 +396,27 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     expect(await h.calendar()).toMatchObject({ freshness: 'fresh', connected: true });
   });
 
+  it('requires a guest-qualified connection to register a member calendar', async () => {
+    const h = await setup(fakeGoogle({ primary: { name: 'Primary', events: [] } }));
+    const connectionId = await h.connect();
+    const [connect] = await db.owner`select id from extension_jobs
+      where connection_id=${connectionId} and trigger_kind='connect'`;
+    if (!connect) throw new Error('connect job missing');
+    const job = await h.queue.claim(h.workspace, connect.id, 'google-calendar');
+    if (!job) throw new Error('connect job could not be claimed');
+
+    await h.queue.complete(job, { status: 'succeeded' });
+
+    const [connection] =
+      await db.owner`select state,last_error from extension_connections where id=${connectionId}`;
+    expect(connection).toEqual({
+      state: 'setup_failed',
+      last_error: 'source_verification_required',
+    });
+    const [finished] = await db.owner`select status,code from extension_jobs where id=${job.jobId}`;
+    expect(finished).toEqual({ status: 'failed', code: 'source_verification_required' });
+  });
+
   it('rescans a connected legacy calendar after approving the broader grant, without reconnecting', async () => {
     const google = fakeGoogle({ primary: { name: 'Dana', events: meetings(2) } });
     const h = await setup(google, { legacy: true });
@@ -478,6 +507,10 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     const timeline = await h.app.request(`/v1/records/${id}/timeline`, { key: h.keys.member });
     expect(timeline.status).toBe(200);
     expect(JSON.stringify(timeline.body)).toContain(entry);
+    const feed = await h.app.request('/v1/changes?limit=100', { key: h.keys.admin });
+    expect(feed.body.changes).toContainEqual(
+      expect.objectContaining({ recordId: entry, operation: 'links', relatedRecordIds: [id] }),
+    );
     const privateCopies =
       await db.owner`select meeting_key,details,authority,response from calendar_copies
       where workspace_id=${h.workspace} and state in ('busy','private')`;
@@ -489,6 +522,48 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
         response: null,
       })),
     );
+  });
+
+  it('keeps a private email claim out of a shared meeting even when the claim is visible to the projector', async () => {
+    const email = 'personal-contact@example.test';
+    const google = fakeGoogle({
+      primary: { name: 'Dana', events: meetings(1, 'Visit', () => email) },
+    });
+    const h = await setup(google);
+    const user = await addUser(db, 'Calendar member');
+    await h.connect();
+    await h.drain();
+    const [meeting] = await db.owner<{ key: string; record_id: string }[]>`
+      select key,record_id from calendar_meetings where workspace_id=${h.workspace}`;
+    if (!meeting) throw new Error('calendar meeting missing');
+
+    await inWorkspace(
+      h.app.sql,
+      h.workspace,
+      async (tx) => {
+        await lockCalendarMeetings(tx, h.workspace, [meeting.key]);
+        const context = {
+          workspaceId: h.workspace,
+          actor: { type: 'user' as const, id: user.id },
+          schema: await getSchema(tx, h.workspace),
+          confidenceThreshold: 0,
+        };
+        const object = requireObject(context.schema, 'person');
+        const person = await insertRecord(tx, context, object, user.id);
+        const values = prepareValues(object, { name: 'Private contact', emails: email }, 'create');
+        await writeFields(tx, context, object, person, values);
+        expect(
+          await tx`select 1 from record_identifiers
+          where record_id=${person.id} and value=${email} and is_claim`,
+        ).toHaveLength(1);
+        await projectMeeting(tx, context, meeting.key);
+      },
+      user.id,
+    );
+
+    const [link] = await db.owner`select record_id,unmatched_reason from event_links
+      where event_id=${meeting.record_id} and handle=${email}`;
+    expect(link).toEqual({ record_id: null, unmatched_reason: 'no_match' });
   });
 
   it.each([true, false])(

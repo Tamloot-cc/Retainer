@@ -134,16 +134,21 @@ export async function logRecording(
       let event: Awaited<ReturnType<typeof logEvent>>;
       try {
         event = await tx.savepoint((sp) =>
-          logEvent(sp as unknown as Tx, context, {
-            type: object.name,
-            channel: RECORDING_CHANNEL,
-            externalId: locked.id,
-            occurredAt: occurredAt.toISOString(),
-            title: title ?? defaultTitle(locked.started_at),
-            fields: {},
-            participants,
-            about,
-          }),
+          logEvent(
+            sp as unknown as Tx,
+            context,
+            {
+              type: object.name,
+              channel: RECORDING_CHANNEL,
+              externalId: locked.id,
+              occurredAt: occurredAt.toISOString(),
+              title: title ?? defaultTitle(locked.started_at),
+              fields: {},
+              participants,
+              about,
+            },
+            { sharedEmailMatchesOnly: entry?.managed && !locked.participants.length },
+          ),
         );
       } catch (error) {
         // The type changed under it (a required field, a deleted participant

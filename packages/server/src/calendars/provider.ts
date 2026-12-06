@@ -111,6 +111,7 @@ async function replaceParticipants(tx: Tx, context: WriteContext, id: string, co
           .map(([handle, person]) => ({ handle, role: person.role })),
       ),
       about: [],
+      sharedEmailMatchesOnly: true,
       preserveAbout: true,
     },
   );
@@ -321,7 +322,7 @@ async function qualifiesForMember(
   const emails = otherGuestEmails(owner, copy);
   if (grant === 'guests') return emails.length > 0;
   // Old releases keep the scope their workspace approved.
-  const matched = await matchEmails(tx, context.workspaceId, context.schema, emails);
+  const matched = await matchEmails(tx, context.workspaceId, context.schema, emails, true);
   const live = await lockLinkTargets(
     tx,
     context.workspaceId,

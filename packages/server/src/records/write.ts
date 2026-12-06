@@ -597,7 +597,7 @@ async function replaceIdentifiers(
  */
 async function claimIdentifiers(
   tx: Tx,
-  { workspaceId, schema }: WriteContext,
+  { workspaceId, schema, changes }: WriteContext,
   recordId: string,
   field: FieldState,
   value: unknown,
@@ -643,14 +643,23 @@ async function claimIdentifiers(
       return ids?.length === 1 && ids[0] === recordId;
     });
     if (resolved.length) {
-      await tx`update event_links l set record_id=${recordId},unmatched_reason=null
-        from calendar_meetings m join records entry
-          on entry.workspace_id=m.workspace_id and entry.id=m.record_id
-        where l.workspace_id=${workspaceId} and m.workspace_id=l.workspace_id
-          and l.event_id=entry.id and entry.deleted_at is null
+      const links = await tx<{ id: string; event_id: string }[]>`
+        select l.id,l.event_id from event_links l
+        join calendar_meetings m on m.workspace_id=l.workspace_id and m.record_id=l.event_id
+        join records entry on entry.workspace_id=m.workspace_id and entry.id=m.record_id
+        where l.workspace_id=${workspaceId} and entry.deleted_at is null
           and not m.private and not m.suppressed
           and l.link='participant' and l.record_id is null and l.unmatched_reason='no_match'
           and l.handle=any(${resolved}::text[])`;
+      if (links.length) {
+        if (changes) {
+          for (const id of new Set(links.map((link) => link.event_id))) {
+            await changes.capture(tx, id);
+          }
+        }
+        await tx`update event_links set record_id=${recordId},unmatched_reason=null
+          where id=any(${links.map((link) => link.id)}::uuid[]) and record_id is null`;
+      }
     }
   }
   if (added.length) {

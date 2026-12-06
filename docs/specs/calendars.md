@@ -111,8 +111,10 @@ email address with an unmatched reason. When a shared live entity first
 claims that address uniquely, an unresolved managed entry gets its link in
 the same transaction as the winning email assertion. A copy arriving
 concurrently shares a workspace lock with email claim additions: either the
-copy sees the claim or the claim sees the unresolved link. A participant
-whose match is ambiguous or points to a deleted record keeps that reason.
+copy sees the claim or the claim sees the unresolved link. A late link
+adds a `links` change for the calendar entry when the claim commits. A
+participant whose match is ambiguous or points to a deleted record keeps
+that reason.
 Personal records do not become participants of shared entries.
 The link routes (`POST /v1/events/:id/links`
 and the routes that remove a participant or an `about` record) accept an

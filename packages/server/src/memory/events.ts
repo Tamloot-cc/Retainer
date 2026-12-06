@@ -175,6 +175,7 @@ export async function logEvent(
   input: LogEventInput,
   options: {
     resolveHandles?: boolean;
+    sharedEmailMatchesOnly?: boolean;
     beforeInsert?: (object: CompiledObject) => Promise<void>;
   } = {},
 ): Promise<LogEventResult> {
@@ -217,7 +218,12 @@ export async function logEvent(
         schema,
         existing.record_id,
         stored,
-        { participants, about: input.about, resolveHandles: options.resolveHandles },
+        {
+          participants,
+          about: input.about,
+          resolveHandles: options.resolveHandles,
+          sharedEmailMatchesOnly: options.sharedEmailMatchesOnly,
+        },
       );
       const links = await presentLinks(tx, workspaceId, schema, rows, changed);
       return {
@@ -247,6 +253,7 @@ export async function logEvent(
     participants,
     about: input.about,
     resolveHandles: options.resolveHandles,
+    sharedEmailMatchesOnly: options.sharedEmailMatchesOnly,
   });
   const links = await presentLinks(tx, workspaceId, schema, rows);
   return {
