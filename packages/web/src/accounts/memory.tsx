@@ -21,12 +21,11 @@ export function MemoryTab() {
           recordId="workspace"
           canRetract={canMutate(session)}
           words={words('workspace')}
-          compactEmpty
         />
       </SettingsSection>
       {session.person ? (
         <SettingsSection title="About you" description="Visible only to you and your agents.">
-          <FactsPanel recordId="me" canRetract words={words('me')} compactEmpty />
+          <FactsPanel recordId="me" canRetract words={words('me')} />
         </SettingsSection>
       ) : null}
     </Stack>
@@ -35,13 +34,10 @@ export function MemoryTab() {
 
 const words = (profile: ProfileAlias): FactsWords => ({
   list: profile === 'me' ? 'About you' : 'About this workspace',
-  empty: {
-    title: 'Nothing yet',
-    description:
-      profile === 'me'
-        ? 'Agents that work for you add what they learn about you here.'
-        : 'Agents add what they learn about this team here.',
-  },
+  empty:
+    profile === 'me'
+      ? 'Agents that work for you add what they learn about you here.'
+      : 'Agents add what they learn about this team here.',
   retract: 'Remove',
   confirm: { title: 'Remove this?', description: 'Agents stop seeing it at once.' },
   done: 'Removed.',

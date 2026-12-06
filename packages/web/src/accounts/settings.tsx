@@ -764,7 +764,6 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
           <Stack>
             <div className="flex w-full max-w-md items-center gap-2">
               <Input
-                id="workspace-name"
                 name="name"
                 aria-label="Workspace name"
                 required
@@ -907,13 +906,7 @@ function OrganizationTab({ state }: { state: AccountState }) {
               run(accountApi.renameOrganization(org.id, name));
             }}
           >
-            <Input
-              id="organization-name"
-              name="name"
-              aria-label="Organization name"
-              required
-              defaultValue={org.name}
-            />
+            <Input name="name" aria-label="Organization name" required defaultValue={org.name} />
             <Button type="submit">Save</Button>
           </form>
         ) : (

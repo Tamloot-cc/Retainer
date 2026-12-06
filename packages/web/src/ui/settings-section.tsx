@@ -4,13 +4,11 @@ import { Muted } from './index.js';
 
 export function SettingsSection({
   title,
-  titleId,
   description,
   actions,
   children,
 }: {
   title: string;
-  titleId?: string;
   description?: string;
   actions?: ReactNode;
   children?: ReactNode;
@@ -19,9 +17,7 @@ export function SettingsSection({
     <section className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 space-y-0.5">
-          <h2 id={titleId} className="text-sm font-semibold">
-            {title}
-          </h2>
+          <h2 className="text-sm font-semibold">{title}</h2>
           {description ? (
             <p>
               <Muted>{description}</Muted>

@@ -62,7 +62,7 @@ export function AgentWhatsAppSettings({
           <Notice>A workspace admin disabled your WhatsApp connection here.</Notice>
         ) : status.connected ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p role="status" className="min-w-0 wrap-anywhere text-sm">
+            <p role="status" className="min-w-0 wrap-anywhere">
               <span className="font-medium">Connected to {workspace.name}</span>
               {status.masked ? <Muted> · {status.masked}</Muted> : null}
             </p>

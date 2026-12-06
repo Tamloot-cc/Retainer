@@ -516,7 +516,6 @@ export function Tabs({
   useImperativeHandle(ref, () => bar.current as HTMLElement);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the current tab, read from the DOM, is what changed.
   useLayoutEffect(() => {
-    if (wrap) return;
     const nav = row.current;
     const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!nav || !current) return;
@@ -524,7 +523,7 @@ export function Tabs({
     const right = left + current.offsetWidth;
     if (left < nav.scrollLeft) nav.scrollLeft = left;
     else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth;
-  }, [value, wrap]);
+  }, [value]);
   const current = items.find((i) => i.value === value);
   return (
     <div
@@ -538,8 +537,8 @@ export function Tabs({
         ref={row}
         aria-label="Sections"
         className={cn(
-          'flex min-w-0 flex-1 gap-x-1',
-          wrap ? 'flex-wrap gap-y-1' : 'overflow-x-auto [scrollbar-width:none]',
+          'flex min-w-0 flex-1 gap-1',
+          wrap ? 'flex-wrap' : 'overflow-x-auto [scrollbar-width:none]',
         )}
       >
         {items.map((i) => (

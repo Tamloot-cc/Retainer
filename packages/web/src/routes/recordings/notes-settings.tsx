@@ -49,9 +49,9 @@ export function NotesSettings({
   }
 
   return (
-    <SettingsSection title="AI notes" titleId={id}>
+    <SettingsSection title="AI notes">
       <form
-        aria-labelledby={id}
+        aria-label="AI notes"
         method="post"
         onSubmit={(event) => {
           event.preventDefault();
