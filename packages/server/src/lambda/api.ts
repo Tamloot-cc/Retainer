@@ -20,6 +20,7 @@ import { lambdaCustomerPreview } from './customer-preview.js';
 import { clientIpOf, requireEdge } from './edge.js';
 import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
+import { lambdaNotesPlanTransport } from './notes-plan.js';
 import { withHttpWriter } from './writer-admission.js';
 
 /**
@@ -99,8 +100,14 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
           fileStorage: extensions.fileStorage,
           fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
           recordings: recordingOptions(config),
-          ...(config.RETAINER_NOTES_FUNCTION
-            ? { notesPlanModel: notesPlanModelFrom(config, extensions.tokens) }
+          ...(config.RETAINER_NOTES_FUNCTION && config.RETAINER_NOTES_MODEL_FUNCTION
+            ? {
+                notesPlanModel: notesPlanModelFrom(
+                  config,
+                  extensions.tokens,
+                  lambdaNotesPlanTransport(config.RETAINER_NOTES_MODEL_FUNCTION),
+                ),
+              }
             : {}),
           speechWebhookSecret: config.RETAINER_SPEECH_WEBHOOK_SECRET,
           extensionCatalog: extensions.catalog,
