@@ -64,6 +64,8 @@ Considered:
 
 - New workspaces start empty apart from the hidden types (the internal note
   and the memory types). Hosted and self-hosted behave the same.
+  _Amended 2026-12-06: the internal note is removed; the hidden types are
+  the two memory types._
   `schema_from_scratch` goes away.
 - Person, Company, Task and Conversation become the `starter` template. A
   template is a one-time copy, applied only to an empty workspace. Afterwards,

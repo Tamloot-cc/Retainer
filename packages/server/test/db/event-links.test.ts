@@ -1,4 +1,4 @@
-import { type Actor, INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
+import type { Actor } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -72,14 +72,6 @@ const linksOf = async (id: string) => {
   if (!event) throw new Error(`${id} is not an event`);
   return event;
 };
-
-/** The internal notes `remember` wrote about a record; callers never see their IDs. */
-const internalNotesAbout = (recordId: string) =>
-  db.owner<{ id: string }[]>`
-    select r.id from records r
-    join object_types o on o.id = r.object_type_id
-    join event_links l on l.event_id = r.id
-    where l.record_id = ${recordId} and o.universal_id = ${INTERNAL_NOTE_TYPE_ID}`;
 
 const count = async (query: Promise<{ count: number }[]>) => (await query)[0]?.count ?? 0;
 
@@ -678,22 +670,6 @@ describe('about records (1.3)', () => {
     expect(merged.participants.matched.map((p) => p.recordId)).toEqual([c.id]);
     expect((await linksOf(attended.id)).about).toEqual([a.id]);
   });
-
-  it('links a note from remember as about its record', async () => {
-    const dana = await person();
-    await remember(app, as(AGENT), dana.id, { text: 'Likes tea' });
-    const [note] = await internalNotesAbout(dana.id);
-    expect(
-      await db.owner`
-        select record_id, link, handle, role from event_links where event_id = ${note?.id as string}`,
-    ).toEqual([{ record_id: dana.id, link: 'about', handle: null, role: null }]);
-    // The note is not an event any caller can list.
-    const context = await contextFor(app, as(AGENT), dana.id, { tokenBudget: 2000 });
-    expect(context.recentEvents).toEqual([]);
-    expect(context.facts).toEqual([
-      expect.objectContaining({ content: 'Likes tea', internal: true }),
-    ]);
-  });
 });
 
 describe('adding and removing links by route (1.3)', () => {
@@ -775,7 +751,7 @@ describe('querying events (7.1)', () => {
     const call2 = await log({ channel, type: 'conversation', occurredAt: at(20) });
     const retracted = await log({ channel, type: 'conversation', occurredAt: at(21) });
     await retractEventFor(app, as(USER), retracted.id);
-    await remember(app, as(AGENT), acme.id, { text: 'A note, not an event' });
+    await remember(app, as(AGENT), acme.id, { text: 'A fact, not an event' });
 
     const calls = await query('conversation', { filter: { channel }, sort: newest });
     expect(ids(calls)).toEqual([call2.id, call1.id]);
@@ -799,10 +775,9 @@ describe('querying events (7.1)', () => {
     expect(ids(aboutAcme)).toEqual([call1.id]);
     expect(aboutAcme.records[0]?.event?.about).toEqual([acme.id]);
     expect(ids(await query('note', { linked: { record: acme.id } }))).toEqual([note.id]);
-    // Across types, newest first; the internal note remember wrote about Acme is never listed.
+    // Across types, newest first; the fact remembered about Acme is no event.
     expect(ids(await query('event', { linked: { record: acme.id } }))).toEqual([note.id, call1.id]);
     expect(ids(await query('events', { filter: { channel, type: 'note' } }))).toEqual([note.id]);
-    await expect(query('internalNote', {})).rejects.toMatchObject({ status: 404 });
 
     const withDana = await query('note', { linked: { record: dana.id, link: 'participant' } });
     expect(ids(withDana)).toEqual([note.id]);

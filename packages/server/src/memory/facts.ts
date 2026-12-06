@@ -5,7 +5,6 @@ import { AppError, invalid, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { textVector } from '../records/search-sql.js';
 import { lockRecord, objectOf, resolveRecordId, type WriteContext } from '../records/write.js';
-import type { CompiledSchema } from '../schema/compiled.js';
 import { type CitedSource, currentFact, lockSource } from './events.js';
 import {
   lockPerson,

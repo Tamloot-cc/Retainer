@@ -82,9 +82,9 @@ export const STARTER_EVENT_OPERATIONS: SchemaOperation[] = [
 ];
 
 /**
- * The hidden, protected types (6.4, personal memory spec 4.1): the event
- * type of the notes `remember` creates for facts with no source, and the
- * two profile types. No client operation names them and nothing lists them.
+ * The types every workspace has: the calendar entry type and the two hidden,
+ * protected profile types (personal memory spec 4.1), which no client
+ * operation names and nothing lists.
  */
 export const INTERNAL_OPERATIONS: SchemaOperation[] = [
   {

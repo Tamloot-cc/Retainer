@@ -14,7 +14,7 @@ import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { parseOAuthClients } from '../../src/extensions/oauth-clients.js';
 import { requireObject } from '../../src/records/service.js';
 import { prepareValues } from '../../src/records/values.js';
-import { insertRecord, writeFields } from '../../src/records/write.js';
+import { type LockedRecord, writeFields } from '../../src/records/write.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
@@ -549,7 +549,13 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
           confidenceThreshold: 0,
         };
         const object = requireObject(context.schema, 'person');
-        const person = await insertRecord(tx, context, object, user.id);
+        // Only personal memory makes private records; insert one by hand.
+        const [person] = await tx<LockedRecord[]>`
+          insert into records (workspace_id, object_type_id, created_by, updated_by, private_to_user)
+          values (${context.workspaceId}, ${object.id}, ${tx.json(context.actor)},
+            ${tx.json(context.actor)}, ${user.id})
+          returning id, object_type_id, data, deleted_at, merged_into_id`;
+        if (!person) throw new Error('private record missing');
         const values = prepareValues(object, { name: 'Private contact', emails: email }, 'create');
         await writeFields(tx, context, object, person, values);
         expect(

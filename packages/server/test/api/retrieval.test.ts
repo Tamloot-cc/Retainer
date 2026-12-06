@@ -284,7 +284,7 @@ describe('POST /v1/search', () => {
     ]);
   });
 
-  it('never lists internal notes: their text is found with the fact', async () => {
+  it('finds an unsourced fact by its text, with no event for it', async () => {
     const tag = word();
     const dana = await create('person', { name: word() });
     const fact = await rememberFact(dana, `Uncited ${tag} detail`);
@@ -294,7 +294,7 @@ describe('POST /v1/search', () => {
       facts: [expect.objectContaining({ id: fact, record: dana })],
       events: [],
     });
-    // Once the fact is retracted, nothing finds the note's text.
+    // Once the fact is retracted, nothing finds its text.
     await t.request(`/v1/facts/${fact}`, { key: keys.agent, method: 'DELETE' });
     expect((await search({ query: tag })).body).toEqual({ records: [], facts: [], events: [] });
   });
@@ -305,15 +305,6 @@ describe('POST /v1/search', () => {
     const res = await search({ query: tag }, otherKey);
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ records: [], facts: [], events: [] });
-  });
-
-  it('reserves the channel of remember notes, so no logged event is hidden as one', async () => {
-    const res = await t.request('/v1/events', {
-      key: keys.agent,
-      body: { type: 'note', channel: 'retainer', occurredAt: '2026-10-29T14:00:00+02:00' },
-    });
-    expect(res.status).toBe(400);
-    expect(JSON.stringify(res.body)).toContain('reserved');
   });
 
   it('validates the body and needs a key', async () => {
@@ -379,7 +370,7 @@ describe('GET /v1/records/:id/context', () => {
       participants: [{ handle: email }],
     });
     const sso = await rememberFact(noa, 'Needs SSO before agreeing to a pilot', demo);
-    // Uncited: its internal note is not listed under recentEvents, and has no readable ID.
+    // Uncited: it cites nothing and logs no event under recentEvents.
     const budget = await rememberFact(noa, 'Budget is approved for Q1');
 
     const res = await context(noa);
@@ -446,7 +437,6 @@ describe('GET /v1/records/:id/context', () => {
         validFrom: expect.any(String),
         writtenBy: { type: 'agent', id: 'inbox' },
         sources: [],
-        internal: true,
       },
       {
         id: sso,
@@ -529,7 +519,7 @@ describe('GET /v1/records/:id/context', () => {
       { occurredAt: '2026-10-03T09:00:00Z', fields: { account: acme } },
       key,
     );
-    // The fact's internal note is about acme, yet never listed as an event.
+    // An unsourced fact about acme logs no event.
     const fact = await rememberFact(acme, 'Pays annually', undefined, key);
 
     const recent = async (id: string) =>
@@ -547,9 +537,7 @@ describe('GET /v1/records/:id/context', () => {
     ]);
     const pack = (await context(acme, '', key)).body;
     expect(pack.omitted.recentEvents).toBe(0);
-    expect(pack.facts).toEqual([
-      expect.objectContaining({ id: fact, sources: [], internal: true }),
-    ]);
+    expect(pack.facts).toEqual([expect.objectContaining({ id: fact, sources: [] })]);
 
     // `linked` on the event type's query sees the same attachments.
     const linked = async (link?: string) =>

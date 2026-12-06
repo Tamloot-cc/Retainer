@@ -6782,38 +6782,18 @@
             "sources": {
               "type": "array",
               "items": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "event": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "quote": {
-                        "type": ["string", "null"]
-                      }
-                    },
-                    "required": ["event", "quote"]
+                "type": "object",
+                "properties": {
+                  "event": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "event": {
-                        "type": "null"
-                      },
-                      "internal": {
-                        "type": "boolean",
-                        "const": true
-                      },
-                      "quote": {
-                        "type": "null"
-                      }
-                    },
-                    "required": ["event", "internal", "quote"]
+                  "quote": {
+                    "type": ["string", "null"]
                   }
-                ]
+                },
+                "required": ["event", "quote"]
               }
             },
             "status": {
@@ -6944,38 +6924,18 @@
             "sources": {
               "type": "array",
               "items": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "event": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "quote": {
-                        "type": ["string", "null"]
-                      }
-                    },
-                    "required": ["event", "quote"]
+                "type": "object",
+                "properties": {
+                  "event": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "event": {
-                        "type": "null"
-                      },
-                      "internal": {
-                        "type": "boolean",
-                        "const": true
-                      },
-                      "quote": {
-                        "type": "null"
-                      }
-                    },
-                    "required": ["event", "internal", "quote"]
+                  "quote": {
+                    "type": ["string", "null"]
                   }
-                ]
+                },
+                "required": ["event", "quote"]
               }
             },
             "status": {
@@ -8861,38 +8821,18 @@
             "sources": {
               "type": "array",
               "items": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "event": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "quote": {
-                        "type": ["string", "null"]
-                      }
-                    },
-                    "required": ["event", "quote"]
+                "type": "object",
+                "properties": {
+                  "event": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "event": {
-                        "type": "null"
-                      },
-                      "internal": {
-                        "type": "boolean",
-                        "const": true
-                      },
-                      "quote": {
-                        "type": "null"
-                      }
-                    },
-                    "required": ["event", "internal", "quote"]
+                  "quote": {
+                    "type": ["string", "null"]
                   }
-                ]
+                },
+                "required": ["event", "quote"]
               }
             }
           },
@@ -9731,10 +9671,6 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 }
-              },
-              "internal": {
-                "type": "boolean",
-                "const": true
               }
             },
             "required": ["id", "content", "validFrom", "writtenBy", "sources"]
@@ -9937,10 +9873,6 @@
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 }
-              },
-              "internal": {
-                "type": "boolean",
-                "const": true
               }
             },
             "required": ["id", "content", "validFrom", "writtenBy", "sources"]

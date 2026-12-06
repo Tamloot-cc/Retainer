@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Changes, readHead } from '../../src/changes/service.js';
 import { requireObject, withRead, withWrite } from '../../src/records/service.js';
 import { prepareValues } from '../../src/records/values.js';
-import { insertRecord, writeFields } from '../../src/records/write.js';
+import { insertRecord, type LockedRecord, writeFields } from '../../src/records/write.js';
 import { ChangeMaintenance } from '../../src/worker/changes.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -557,8 +557,15 @@ describe('commit-ordered minimal record changes with real Postgres', () => {
       db.owner,
       { workspaceId: h.workspace.id, actor: { type: 'user', id: 'admin' }, scopes: ['admin'] },
       async (tx, context) => {
+        // Only personal memory makes private records; insert one by hand.
         const object = requireObject(context.schema, 'person'),
-          record = await insertRecord(tx, context, object, user.id);
+          [record] = await tx<LockedRecord[]>`
+            insert into records (workspace_id, object_type_id, created_by, updated_by, private_to_user)
+            values (${context.workspaceId}, ${object.id}, ${tx.json(context.actor)},
+              ${tx.json(context.actor)}, ${user.id})
+            returning id, object_type_id, data, deleted_at, merged_into_id`;
+        if (!record) throw new Error('private record missing');
+        context.changes?.created(record.id);
         await writeFields(
           tx,
           context,

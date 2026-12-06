@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { type Actor, INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
+import type { Actor } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -86,8 +86,8 @@ describe('correcting a fact', () => {
       superseded_by: corrected.fact.id,
       replaced_at: expect.any(Date),
     });
-    // A correction without a source gets its own note, private like the fact.
-    expect(corrected.fact.sources).toEqual([{ event: null, internal: true, quote: null }]);
+    // A correction without a source cites nothing, and is private like the fact.
+    expect(corrected.fact.sources).toEqual([]);
     expect((await row(corrected.fact.id))?.private_to_user).toBe(t.dana.id);
     const history = await timelineFor(app, dana, 'me', { limit: 50 });
     expect(history.items).toContainEqual(
@@ -258,7 +258,7 @@ describe('moving a fact', () => {
     expect((await row(movedB.fact.id))?.replaced_at).toBeNull();
   });
 
-  it("copies an internal note with the destination's privacy and attachment", async () => {
+  it('moves an unsourced fact out of me citing nothing, published', async () => {
     const acme = await company();
     const viewer = await keyCaller(db, app, t.workspaceId, { worksFor: t.viewer });
     const personal = await remember(app, viewer, 'me', { text: 'Acme wants invoices by mail' });
@@ -266,27 +266,27 @@ describe('moving a fact', () => {
       text: personal.fact.content,
       supersedes: personal.fact.id,
     });
-    const [note] = await db.owner<
-      { id: string; private_to_user: string | null; about: string; type: string }[]
-    >`
-      select r.id, r.private_to_user, l.record_id as about, o.universal_id as type
-      from fact_sources s join records r on r.id = s.source_record_id
-      join object_types o on o.id = r.object_type_id
-      join event_links l on l.event_id = r.id and l.link = 'about'
-      where s.fact_id = ${moved.fact.id}`;
-    expect(note).toMatchObject({
-      private_to_user: null,
-      about: acme.id,
-      type: INTERNAL_NOTE_TYPE_ID,
-    });
-    const [old] = await db.owner<{ id: string }[]>`
-      select source_record_id as id from fact_sources where fact_id = ${personal.fact.id}`;
-    expect(note?.id).not.toBe(old?.id);
+    expect(moved.fact).toMatchObject({ record: acme.id, sources: [] });
+    expect(moved.fact.validFrom).toBe(personal.fact.validFrom);
+    expect(await row(moved.fact.id)).toMatchObject({ private_to_user: null });
+    expect(await row(personal.fact.id)).toMatchObject({ superseded_by: moved.fact.id });
+    expect(await db.owner`select 1 from fact_sources where fact_id = ${moved.fact.id}`).toEqual([]);
 
     expect(await current(agent, acme.id)).toEqual(['Acme wants invoices by mail']);
-    expect((await factsOf(app, agent, acme.id, 10)).facts[0]?.sources).toEqual([
-      { event: null, internal: true, quote: null },
-    ]);
+    expect((await factsOf(app, agent, acme.id, 10)).facts[0]?.sources).toEqual([]);
+  });
+
+  it('moves an unsourced fact between records citing nothing', async () => {
+    const wrong = await company();
+    const right = await company();
+    const fact = await remember(app, agent, wrong.id, { text: 'Pays by wire' });
+    const moved = await remember(app, agent, right.id, {
+      text: fact.fact.content,
+      supersedes: fact.fact.id,
+    });
+    expect(moved.fact).toMatchObject({ record: right.id, sources: [] });
+    expect(await current(agent, wrong.id)).toEqual([]);
+    expect(await current(agent, right.id)).toEqual(['Pays by wire']);
   });
 
   it('refuses a changed text or an explicit source', async () => {

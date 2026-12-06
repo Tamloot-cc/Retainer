@@ -101,6 +101,41 @@ describe('fact dedupe (4.2)', () => {
     });
   });
 
+  it('keeps an unsourced duplicate as canonical, without copying citations onto it', async () => {
+    const ws = await newWorkspace();
+    const dana = await createRecord(app, caller(ws), 'person', { emails: email() });
+    const source = await call(ws);
+    // The sourced fact is older, yet the one that cites nothing is kept: it
+    // never loses its support (2.1).
+    const sourced = await remember(app, caller(ws), dana.id, {
+      text: 'Renewal is due in March',
+      source: source.id,
+      quote: 'March renewal',
+    });
+    const unsourced = await remember(app, caller(ws), dana.id, {
+      text: 'Renewal is due in March',
+    });
+    // Duplicates share their validity; align the unsourced one with the event.
+    await db.owner`update facts set valid_from = ${sourced.fact.validFrom}
+      where id = ${unsourced.fact.id}`;
+
+    expect(await consolidateWorkspace(app, ws)).toMatchObject({ supersededFacts: 1 });
+    const [superseded] = await db.owner<{ superseded_by: string | null }[]>`
+      select superseded_by from facts where id = ${sourced.fact.id}`;
+    expect(superseded?.superseded_by).toBe(unsourced.fact.id);
+    expect(await db.owner`select 1 from fact_sources where fact_id = ${unsourced.fact.id}`).toEqual(
+      [],
+    );
+    const facts = (await factsOf(app, caller(ws), dana.id, 10)).facts;
+    expect(facts.map((f) => [f.id, f.sources])).toEqual([[unsourced.fact.id, []]]);
+
+    // Deleting the event leaves it current.
+    await deleteRecord(app, caller(ws, USER), source.id);
+    expect((await factsOf(app, caller(ws), dana.id, 10)).facts.map((f) => f.id)).toEqual([
+      unsourced.fact.id,
+    ]);
+  });
+
   it('finds duplicates a later merge brings together, comparing only changed records', async () => {
     const ws = await newWorkspace();
     // Records with facts but no field values: a merge moves facts only.

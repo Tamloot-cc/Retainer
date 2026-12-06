@@ -170,12 +170,13 @@ describe('upgrading workspaces to the internal definitions', () => {
       body: { values: { name: 'Noa Levi', emails: 'noa@example.com' } },
     });
     expect(person.status).toBe(201);
-    // remember without a source writes an internal note.
+    // remember without a source needs no event type: the fact cites nothing.
     const fact = await api.request(`/v1/records/${person.body.id}/facts`, {
       key,
       body: { text: 'Prefers calls in the morning.' },
     });
     expect(fact.status).toBe(201);
+    expect(fact.body.fact.sources).toEqual([]);
 
     expect(await changesOf(workspaceId)).toEqual([
       {

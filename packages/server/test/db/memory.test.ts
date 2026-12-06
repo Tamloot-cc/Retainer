@@ -1,4 +1,4 @@
-import { type Actor, INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
+import type { Actor } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -93,17 +93,6 @@ async function assertions(recordId: string) {
     }[]
   >`select value, status, observed_at, source_record_id from field_assertions
     where record_id = ${recordId} order by created_at`;
-}
-
-/** The internal note a fact without a source cites; callers never see its ID. */
-async function internalNoteOf(factId: string): Promise<string> {
-  const [row] = await db.owner<{ id: string }[]>`
-    select s.source_record_id as id from fact_sources s
-    join records r on r.id = s.source_record_id
-    join object_types o on o.id = r.object_type_id
-    where s.fact_id = ${factId} and o.universal_id = ${INTERNAL_NOTE_TYPE_ID}`;
-  if (!row) throw new Error(`fact ${factId} cites no internal note`);
-  return row.id;
 }
 
 const expectDataMatchesAssertions = (id: string) => expectDataCache(app, workspaceId, id);
@@ -291,27 +280,27 @@ describe('log_event: participant matching (4.1)', () => {
     });
   });
 
-  it('rejects the channel reserved for internal notes (6.4)', () => {
+  it('accepts the channel retainer, which remember no longer reserves', async () => {
     const input = {
       type: 'note',
       channel: 'retainer',
       occurredAt: '2026-10-29T14:00:00+02:00',
-      summary: 'Pretends to be a remembered fact',
+      summary: 'Logged from Retainer',
     };
-    const parsed = logEventInputSchema.safeParse(input);
-    expect(parsed.success).toBe(false);
-    expect(parsed.error?.issues).toEqual([
-      expect.objectContaining({ path: ['channel'], message: expect.stringContaining('reserved') }),
-    ]);
-    expect(logEventInputSchema.safeParse({ ...input, channel: 'notes-app' }).success).toBe(true);
+    expect(logEventInputSchema.safeParse(input).success).toBe(true);
+    const logged = await log({ channel: 'retainer' });
+    expect(logged).toMatchObject({ created: true });
+    const [row] = await db.owner<{ channel: string }[]>`
+      select channel from event_records where record_id = ${logged.id}`;
+    expect(row?.channel).toBe('retainer');
   });
 
-  it('logs only event types, never an entity or the hidden note type', async () => {
+  it('logs only event types, never an entity or a hidden type', async () => {
     await expect(log({ type: 'person' })).rejects.toMatchObject({
       status: 422,
       code: 'not_an_event_type',
     });
-    for (const type of ['internalNote', 'interaction']) {
+    for (const type of ['workspaceProfile', 'interaction']) {
       await expect(log({ type })).rejects.toMatchObject({ status: 404 });
     }
     // The plural API name works too.
@@ -1061,43 +1050,24 @@ describe('remember (6.2, rule 2.6)', () => {
     expect(row?.search).toContain("'legal'");
   });
 
-  it('creates an internal note for a fact without a source, valid from the write time', async () => {
+  it('cites nothing for a fact without a source, valid from the write time', async () => {
     const dana = await person();
     const before = Date.now();
     const result = await remember(app, as(AGENT), dana.id, { text: 'Prefers WhatsApp.' });
     expect(result).toEqual({ fact: expect.any(Object) });
-    expect(result.fact.sources).toEqual([{ event: null, internal: true, quote: null }]);
-    expect(new Date(result.fact.validFrom).getTime()).toBeGreaterThanOrEqual(before - 5_000);
-
-    const noteId = await internalNoteOf(result.fact.id);
-    const [note] = await db.owner<
-      { channel: string; external_id: string | null; occurred_at: Date; summary: unknown }[]
-    >`select e.channel, e.external_id, e.occurred_at, a.value as summary
-      from event_records e join field_assertions a on a.record_id = e.record_id and a.is_initial
-      where e.record_id = ${noteId}`;
-    expect(note).toEqual({
-      channel: 'retainer',
-      external_id: null,
-      occurred_at: new Date(result.fact.validFrom),
-      summary: 'Prefers WhatsApp.',
-    });
-    expect(
-      await db.owner`select record_id, link, handle from event_links where event_id = ${noteId}`,
-    ).toEqual([{ record_id: dana.id, link: 'about', handle: null }]);
-
-    // The note is hidden: no read, edit, delete or citation reaches it.
-    await expect(readEvent(app, as(AGENT), noteId)).rejects.toMatchObject({ status: 404 });
-    await expect(readRecord(app, as(AGENT), noteId)).rejects.toMatchObject({ status: 404 });
-    await expect(retractEventFor(app, as(AGENT), noteId)).rejects.toMatchObject({ status: 404 });
-    await expect(
-      patchRecord(app, as(AGENT), noteId, { values: { summary: 'Rewritten' } }),
-    ).rejects.toMatchObject({ status: 404 });
-    await expect(
-      patchRecord(app, as(AGENT), dana.id, { values: { jobTitle: 'X' }, source: noteId }),
-    ).rejects.toMatchObject({ status: 422, code: 'invalid_source' });
-    await expect(
-      remember(app, as(AGENT), dana.id, { text: 'Cites a note', source: noteId }),
-    ).rejects.toMatchObject({ status: 422, code: 'invalid_source' });
+    expect(result.fact.sources).toEqual([]);
+    expect(result.fact).not.toHaveProperty('internal');
+    const validFrom = new Date(result.fact.validFrom).getTime();
+    expect(validFrom).toBeGreaterThanOrEqual(before - 5_000);
+    expect(validFrom).toBeLessThanOrEqual(Date.now() + 5_000);
+    // No citation and no event: the fact rests on its actor (2.1).
+    expect(await db.owner`select 1 from fact_sources where fact_id = ${result.fact.id}`).toEqual(
+      [],
+    );
+    expect(await db.owner`select 1 from event_links where record_id = ${dana.id}`).toEqual([]);
+    // It is current.
+    const listed = await factsOf(app, as(AGENT2), dana.id, 100);
+    expect(listed.facts).toEqual([result.fact]);
   });
 
   it('rejects a quote without a source, a deleted record and a deleted source', async () => {
@@ -1144,19 +1114,16 @@ describe('remember (6.2, rule 2.6)', () => {
     ).rejects.toMatchObject({ status: 422, code: 'idempotency_key_reused' });
   });
 
-  it('replays a note fact without creating a second note', async () => {
+  it('replays an unsourced fact without writing a second one', async () => {
     const dana = await person();
     const results = await Promise.all(
       Array.from({ length: 4 }, () =>
-        remember(app, as(AGENT), dana.id, { text: 'Note once.' }, 'note-key-1'),
+        remember(app, as(AGENT), dana.id, { text: 'Fact once.' }, 'unsourced-key-1'),
       ),
     );
     expect(new Set(results.map((r) => r.fact.id)).size).toBe(1);
-    const notes = await db.owner`
-      select r.id from records r join event_links l on l.event_id = r.id
-      join object_types o on o.id = r.object_type_id
-      where l.record_id = ${dana.id} and o.universal_id = ${INTERNAL_NOTE_TYPE_ID}`;
-    expect(notes).toHaveLength(1);
+    for (const result of results) expect(result).toEqual(results[0]);
+    expect(await db.owner`select id from facts where record_id = ${dana.id}`).toHaveLength(1);
   });
 });
 
@@ -1202,12 +1169,31 @@ describe('listing and retracting facts', () => {
     expect(after.facts).toEqual([{ ...b.fact, sources: [{ event: newer.id, quote: null }] }]);
   });
 
-  it('lists a fact resting on an internal note as internal, without its ID', async () => {
+  it('lists an unsourced fact with no sources', async () => {
     const dana = await person();
     const { fact } = await remember(app, as(AGENT), dana.id, { text: 'Prefers mornings.' });
     const listed = await factsOf(app, as(AGENT2), dana.id, 100);
     expect(listed.facts).toEqual([fact]);
-    expect(listed.facts[0]?.sources).toEqual([{ event: null, internal: true, quote: null }]);
+    expect(listed.facts[0]?.sources).toEqual([]);
+  });
+
+  it('keeps an unsourced fact current when a sourced one loses its only event', async () => {
+    const dana = await person();
+    const call = await log();
+    const sourced = await remember(app, as(AGENT), dana.id, {
+      text: 'Said so on the call.',
+      source: call.id,
+    });
+    const unsourced = await remember(app, as(AGENT), dana.id, { text: 'Rests on its actor.' });
+    expect((await factsOf(app, as(AGENT), dana.id, 100)).facts.map((f) => f.id)).toEqual([
+      unsourced.fact.id,
+      sourced.fact.id,
+    ]);
+
+    const retracted = await retractEventFor(app, as(AGENT), call.id);
+    expect(retracted.hiddenFactIds).toEqual([sourced.fact.id]);
+    // The sourced fact lost its support (2.1); the unsourced one never needed any.
+    expect((await factsOf(app, as(AGENT), dana.id, 100)).facts).toEqual([unsourced.fact]);
   });
 
   it("hides a deleted record's facts and cannot read another workspace's", async () => {

@@ -14,6 +14,12 @@ Status: **built**, November 8, 2026. Deviations from this spec:
   ([remove-forget.md](remove-forget.md)). "Clear all" is gone, leaving a
   workspace no longer deletes personal memory (M8), and the erasure
   function in 4.6 is gone. The sections below say what stays.
+- December 6, 2026: internal notes were removed. A fact without a source
+  cites no event and rests on its actor, as a field write without a source
+  does (ARCHITECTURE rule 2.1); migration 0222 removed existing notes.
+  `remember("me", …)` without a source writes a private fact that cites
+  nothing, and a move copies only live event citations. Amendments in M9,
+  4.1, 4.2, 4.5, 4.9 and 6 say what changed.
 
 This spec amends [ARCHITECTURE.md](../../ARCHITECTURE.md) sections 1.3
 (memory), 2 (write rules), 6.2 (MCP), 7.2 (per-record access) and 7.3
@@ -82,7 +88,7 @@ its own home.
 | M6  | An agent acts for a person when its credential names one: an OAuth token (the person who connected the app), a session (the person), or an API key created with "works for me". Everything else has no `me`.                        |
 | M7  | Personal memory is **per workspace**, never across workspaces, so nothing learned in one client's workspace can surface in another's.                                                                                               |
 | M8  | When a person leaves a workspace, their personal profile there **stays**, private to them, and they see it again if they are added back. Keys that work for them are revoked.                                                       |
-| M9  | Private facts may cite shared events. Nothing shared can cite a private fact or a private internal note.                                                                                                                            |
+| M9  | Private facts may cite shared events. Nothing shared can cite a private fact or a private internal note. _Amended 2026-12-06: internal notes are removed (4.5)._                                                                    |
 | M10 | Key mode has no people, so it has workspace memory only. `me` fails with `422 no_person`.                                                                                                                                           |
 | M11 | The server instructions tell agents to load `me` and `workspace` at the start of a session, and the guides tell them what belongs where (5).                                                                                        |
 | M12 | `remember` takes an optional `supersedes`: the new fact replaces an old one, which stays in history. The new fact may be on another record, which is how a fact moves. Agents still cannot delete a fact.                           |
@@ -92,7 +98,9 @@ its own home.
 ### 4.1 Profile types (M1–M3)
 
 Two new hidden object types join the internal-note type (ARCHITECTURE 1.3),
-each with a fixed universal ID in `@retainer/shared`:
+each with a fixed universal ID in `@retainer/shared`. _Amended 2026-12-06:
+the internal-note type is removed; the profile types are the only hidden
+types._
 
 | Type               | Class    | Records                              | Visible to                        |
 | ------------------ | -------- | ------------------------------------ | --------------------------------- |
@@ -130,6 +138,9 @@ personal profile or of the internal notes `remember` creates for it:
 - `event_records`, `event_links` (the internal notes and their `about` link)
 - `idempotency_keys` (stored responses to writes that read or change private
   facts, including moves from `me` to a shared record)
+
+_Amended 2026-12-06: internal notes are removed, so no `field_assertions`,
+`event_records` or `event_links` rows are private for them._
 
 It is null for everything else. The server sets it, never a client. It is
 copied onto each row rather than read through a join, so the policy is one
@@ -220,6 +231,12 @@ cannot open.
 `person: true | false` for the same.
 
 ### 4.5 Citations (M9)
+
+_Amended 2026-12-06: internal notes are removed. `remember("me", …)` or
+`remember("workspace", …)` without a source writes a fact that cites no
+event and rests on its actor. A personal one is private like any personal
+fact. A shared fact still cannot cite a private fact. The bullets below that
+mention internal notes are history._
 
 - A personal fact may cite any shared event. Its `fact_sources` row is
   private; the event is not.
@@ -314,7 +331,9 @@ Rules:
 | Two writes supersede the same fact at once                                             | One wins; the other gets `409 fact_not_current`                                        |
 
 The old fact's row is locked `FOR UPDATE` and its current status includes
-`replaced_at is null` and at least one live source. A move locks both records
+`replaced_at is null` and at least one live source. _Amended 2026-12-06:
+or no cited event at all; a fact that cites nothing is current until it is
+retracted, superseded, replaced or ended._ A move locks both records
 in sorted ID order, as multi-record writes do (rule 2.5). Source locks still
 precede record locks, as in existing writes, so moves must collect and lock
 inherited sources before locking records and re-check eligibility afterward.
@@ -331,11 +350,14 @@ a note whose `about` link still belongs to the old record. A move from `me`
 to shared memory explicitly publishes that copy, which survives removing
 the original personal fact. The new fact records the moving actor; the
 old fact retains its author and sources in history.
+_Amended 2026-12-06: there are no internal-note sources. A fact that cites
+no event moves citing no event._
 
 **Correcting supplies new evidence.** On the same record, `source` and
 `quote` retain their normal meaning. Without `source`, the correction gets
 its own internal note, private if it is in `me` (4.5). To change both content
-and location, correct first, then move the resulting fact.
+and location, correct first, then move the resulting fact. _Amended
+2026-12-06: without `source`, the correction cites no event._
 
 Agents get no tool to delete a fact. Removing one without a replacement hides
 data, which stays a person's decision: the web app's "Remove", or
@@ -403,6 +425,8 @@ The server instructions gain one paragraph, and `get_guide` gains a short
   source retraction affects the replacement. Internal-note copies have the
   destination's privacy and attachment; published copies survive removing
   the personal original. Changed-text or explicit-source moves fail.
+  _Amended 2026-12-06: instead, a fact that cites no event moves citing
+  none and stays current._
 
 ## 7. Decided after review (November 8, 2026)
 

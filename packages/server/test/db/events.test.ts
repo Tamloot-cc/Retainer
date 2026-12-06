@@ -247,39 +247,39 @@ describe('sources', () => {
   });
 });
 
-describe('the internal-note type (6.4)', () => {
-  it('is absent from describe, queries, views, aggregates and writes', async () => {
+describe('hidden types and notes', () => {
+  it('keeps the hidden profile types out of describe, queries, views, aggregates and writes', async () => {
     const acme = await company('Noted Inc');
     await remember(app, as(AGENT), acme.id, { text: 'Prefers email' });
 
     const described = await describeSchema(app, as(AGENT));
-    expect(JSON.stringify(described)).not.toMatch(/internalNote/);
+    expect(JSON.stringify(described)).not.toMatch(/workspaceProfile|memberProfile/);
 
     const notFound = { status: 404 };
-    await expect(findRecords(app, as(AGENT), 'internalNote', { limit: 50 })).rejects.toMatchObject(
-      notFound,
-    );
-    await expect(findRecords(app, as(AGENT), 'internalNotes', { limit: 50 })).rejects.toMatchObject(
-      notFound,
-    );
+    for (const name of ['workspaceProfile', 'workspaceProfiles', 'memberProfile']) {
+      await expect(findRecords(app, as(AGENT), name, { limit: 50 })).rejects.toMatchObject(
+        notFound,
+      );
+    }
     await expect(
-      aggregate(app, as(AGENT), 'internalNote', { aggregates: [] }),
+      aggregate(app, as(AGENT), 'workspaceProfile', { aggregates: [] }),
     ).rejects.toMatchObject(notFound);
     await expect(
-      createView(app, as(USER), 'internalNote', {
-        name: 'Notes',
+      createView(app, as(USER), 'workspaceProfile', {
+        name: 'Profiles',
         kind: 'table',
         visibility: 'workspace',
       }),
     ).rejects.toMatchObject(notFound);
     await expect(
-      upsertRecord(app, as(AGENT), 'internalNote', {
-        values: { summary: 'x' },
+      upsertRecord(app, as(AGENT), 'memberProfile', {
+        values: {},
         ifMissing: 'create',
       }),
     ).rejects.toMatchObject(notFound);
 
-    // Neither the record's event history nor the user-visible note type shows it.
+    // A fact without a source logs no event: neither the record's event
+    // history nor the user-visible note type shows one.
     const history = await withRead(app, as(AGENT), (tx, schema) =>
       attachedEventPage(tx, schema, workspaceId, acme.id, 10),
     );

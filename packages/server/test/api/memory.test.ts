@@ -60,13 +60,6 @@ const logCall = (body: Record<string, unknown> = {}, key = keys.agent) =>
     },
   });
 
-/** The internal note `remember` created for a fact with no source, read as the owner. */
-const internalNoteOf = async (factId: string) => {
-  const [row] = await db.owner<{ source_record_id: string }[]>`
-    select source_record_id from fact_sources where fact_id = ${factId}`;
-  return row?.source_record_id as string;
-};
-
 describe('POST /v1/events', () => {
   it.each([false, true])(
     'rematches a first-contact participant over MCP (recordId: %s)',
@@ -216,10 +209,17 @@ describe('POST /v1/events', () => {
     const entity = await logCall({ type: 'person' });
     expect(entity.status).toBe(422);
     expect(entity.body.error.code).toBe('not_an_event_type');
-    // The hidden internal-note type is not an event type a caller can log.
-    const internal = await logCall({ type: 'internalNote' });
-    expect(internal.status).toBe(404);
-    expect(unknown.body.error.details.eventTypes).not.toContain('internalNote');
+    // A hidden profile type is not an event type a caller can log.
+    const hidden = await logCall({ type: 'workspaceProfile' });
+    expect(hidden.status).toBe(404);
+    expect(unknown.body.error.details.eventTypes).not.toContain('workspaceProfile');
+  });
+
+  it('accepts the channel retainer, which remember no longer reserves', async () => {
+    const res = await logCall({ type: 'note', channel: 'retainer' });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const read = await t.request(`/v1/events/${res.body.id}`, { key: keys.reader });
+    expect(read.body.event).toMatchObject({ channel: 'retainer' });
   });
 
   it('takes the type’s other fields under fields, and title and summary only at the top level', async () => {
@@ -548,8 +548,8 @@ describe('POST /v1/objects/:event/query', () => {
 });
 
 describe('POST /v1/events/query (7.1)', () => {
-  it('returns events of every type in one page, filters the shared columns, never internal notes', async () => {
-    // Its own workspace, with a third event type and an internal note.
+  it('returns events of every type in one page, filters the shared columns, no remembered facts', async () => {
+    // Its own workspace, with a third event type and an unsourced fact.
     const own = await t.setupWorkspace(
       { name: `Events query ${++n}` },
       {
@@ -612,7 +612,7 @@ describe('POST /v1/events/query (7.1)', () => {
       title: 'Invoice 7',
       fields: { amount: 120 },
     });
-    // remember without a source creates a hidden internal note.
+    // remember without a source logs no event.
     const fact = await t.request(`/v1/records/${team8}/facts`, {
       key,
       body: { text: 'Team8 pays annually.' },
@@ -677,7 +677,7 @@ describe('POST /v1/events/query (7.1)', () => {
       code: 'invalid_filter',
       details: { field: 'medium', allowed: expect.arrayContaining(['type', 'channel']) },
     });
-    const unknownType = await query({ filter: { type: 'internalNote' } });
+    const unknownType = await query({ filter: { type: 'workspaceProfile' } });
     expect(unknownType.status).toBe(422);
     expect(unknownType.body.error.details.allowed.sort()).toEqual([
       'conversation',
@@ -911,7 +911,7 @@ describe('facts', () => {
     expect(after.body.facts).toEqual([]);
   });
 
-  it('cites an internal note for a fact without a source, never exposing its ID', async () => {
+  it('cites nothing for a fact without a source', async () => {
     const dana = await createPerson();
     const created = await t.request(`/v1/records/${dana.id}/facts`, {
       key: keys.agent,
@@ -919,9 +919,10 @@ describe('facts', () => {
     });
     expect(created.status).toBe(201);
     expect(Object.keys(created.body)).toEqual(['fact']);
-    expect(created.body.fact.sources).toEqual([{ event: null, internal: true, quote: null }]);
+    expect(created.body.fact.sources).toEqual([]);
+    expect(created.body.fact).not.toHaveProperty('internal');
     const listed = await t.request(`/v1/records/${dana.id}/facts`, { key: keys.reader });
-    expect(listed.body.facts[0].sources).toEqual([{ event: null, internal: true, quote: null }]);
+    expect(listed.body.facts).toEqual([created.body.fact]);
   });
 
   it('replays a POST with the same Idempotency-Key and rejects reuse with another body', async () => {
@@ -934,12 +935,11 @@ describe('facts', () => {
       });
     const [a, b] = await Promise.all([post('Prefers mornings.'), post('Prefers mornings.')]);
     expect(a.body).toEqual(b.body);
-    expect(a.body.fact.sources).toEqual([{ event: null, internal: true, quote: null }]);
-    // One fact and one note, not two.
-    const [notes] = await db.owner<{ count: string }[]>`
-      select count(*) from fact_sources where fact_id in (
-        select id from facts where record_id = ${dana.id})`;
-    expect(Number(notes?.count)).toBe(1);
+    expect(a.body.fact.sources).toEqual([]);
+    // One fact, not two.
+    const [facts] = await db.owner<{ count: string }[]>`
+      select count(*) from facts where record_id = ${dana.id}`;
+    expect(Number(facts?.count)).toBe(1);
     const reused = await post('Prefers evenings.');
     expect(reused.status).toBe(422);
     expect(reused.body.error.code).toBe('idempotency_key_reused');
@@ -973,78 +973,6 @@ describe('facts', () => {
       method: 'DELETE',
     });
     expect(missing.status).toBe(404);
-  });
-});
-
-describe('internal notes', () => {
-  it('are invisible to every record and event route', async () => {
-    const dana = await createPerson();
-    const created = await t.request(`/v1/records/${dana.id}/facts`, {
-      key: keys.agent,
-      body: { text: 'Hidden note text.' },
-    });
-    const note = await internalNoteOf(created.body.fact.id);
-    expect(note).toEqual(expect.any(String));
-
-    const requests: [string, string, unknown?][] = [
-      ['GET', `/v1/records/${note}`],
-      ['GET', `/v1/records/${note}?include=provenance`],
-      ['PATCH', `/v1/records/${note}`, { values: { summary: 'Edited' } }],
-      ['DELETE', `/v1/records/${note}`],
-      ['GET', `/v1/records/${note}/assertions`],
-      ['GET', `/v1/records/${note}/facts`],
-      ['GET', `/v1/records/${note}/events`],
-      ['GET', `/v1/records/${note}/context`],
-      ['GET', `/v1/records/${note}/timeline`],
-      ['GET', `/v1/records/${note}/delete-impact`],
-      ['GET', `/v1/events/${note}`],
-      ['GET', `/v1/events/${note}/claims`],
-      ['DELETE', `/v1/events/${note}`],
-      ['POST', `/v1/events/${note}/links`, { about: [dana.id] }],
-      ['POST', `/v1/records/${note}/facts`, { text: 'About the note' }],
-      ['POST', '/v1/objects/internalNote/query', {}],
-      ['POST', '/v1/objects/internalNotes/query', {}],
-      ['POST', '/v1/objects/internalNote/aggregate', {}],
-      ['POST', '/v1/objects/internalNote/records', { values: {} }],
-      ['POST', '/v1/objects/internalNote/upsert', { id: note, values: { summary: 'Edited' } }],
-    ];
-    for (const [method, path, body] of requests) {
-      const res = await t.request(path, {
-        key: keys.user,
-        method,
-        ...(body === undefined ? {} : { body }),
-      });
-      expect(res.status, `${method} ${path}`).toBe(404);
-    }
-
-    // Nor can a write cite it as a source.
-    const cited = await t.request(`/v1/records/${dana.id}`, {
-      key: keys.agent,
-      method: 'PATCH',
-      body: { values: { jobTitle: 'CTO' }, source: note },
-    });
-    expect(cited.status).toBe(422);
-    expect(cited.body.error.code).toBe('invalid_source');
-
-    const schema = await t.request('/v1/schema', { key: keys.reader });
-    expect(schema.body.objects.map((o: { nameSingular: string }) => o.nameSingular)).not.toContain(
-      'internalNote',
-    );
-
-    // The note and the fact are untouched by all of the above.
-    const facts = await t.request(`/v1/records/${dana.id}/facts`, { key: keys.reader });
-    expect(facts.body.facts.map((f: { content: string }) => f.content)).toEqual([
-      'Hidden note text.',
-    ]);
-    const [row] = await db.owner<{ deleted_at: Date | null }[]>`
-      select deleted_at from records where id = ${note}`;
-    expect(row?.deleted_at).toBeNull();
-  });
-
-  it('reserves the channel of internal notes', async () => {
-    const res = await logCall({ type: 'note', channel: 'retainer' });
-    expect(res.status).toBe(400);
-    expect(JSON.stringify(res.body)).toContain('reserved');
   });
 });
 

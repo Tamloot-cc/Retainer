@@ -56,9 +56,9 @@ Every schema row carries:
 
 #### Protection
 
-Server code depends on the hidden types (the internal-note event type and
-the workspace and member profiles) and on the core `title` and `summary`
-fields of every event type. The schema engine protects those elements.
+Server code depends on the hidden types (the workspace and member
+profiles) and on the core `title` and `summary` fields of every event
+type. The schema engine protects those elements.
 Protected objects cannot be deleted, and protected fields cannot be deleted
 or reshaped. Names, labels and descriptions can change under the usual
 approval rules. Protection does not freeze record values. `describe_schema`
@@ -238,7 +238,7 @@ install can add them later as an opt-in.
 | `event_links`               | The records linked to an event, in the order logged. `link = 'participant'`: who took part, as a normalized `handle` (email or phone) and/or a `record_id`, a free-text `role`, and an `unmatched_reason` when no record was matched. `link = 'about'`: a record it concerns (only `record_id`)                |
 | `field_assertions`          | A claimed value for one field of one record: value, actor, source event (`source_record_id`), `is_initial`, confidence, `observed_at` (when the claim was true at the source), `status` (`active`, `superseded`, `pending_review`, `rejected`, `retracted`)                                                    |
 | `facts`                     | Plain-language claims about a record: `content`, `kind` (`stated` or `inferred`), confidence, `valid_from` / `valid_to` (when it was true in the world), `superseded_by`                                                                                                                                       |
-| `fact_sources`              | What a fact rests on: an event (`source_record_id`, with an optional quote the agent chose) or other facts (for inferences)                                                                                                                                                                                    |
+| `fact_sources`              | What a fact rests on: an event (`source_record_id`, with an optional quote the agent chose) or other facts (for inferences). A fact with no rows rests on its actor                                                                                                                                            |
 | `event_moves`               | Each move of events to another event type: the actor, the two types, the event IDs and the field mapping, by ID and name, never values. Only ever added to                                                                                                                                                     |
 
 `field_assertions.write_at` records transaction time for grouped Home feed
@@ -248,8 +248,8 @@ The feed is a read projection, not a new stored event type; see
 [FRONTEND.md 5.3c](FRONTEND.md#53c-home--app).
 
 `field_assertions.observed_at` and `facts.valid_from` come from the source
-(rules 2.2 and 2.6); `valid_from` has no `now()` default, so backfilled
-facts do not appear newly true. No v1 write path creates `inferred` facts,
+(rules 2.2 and 2.6), or the write time when nothing is cited; `valid_from`
+has no `now()` default, so backfilled facts do not appear newly true. No v1 write path creates `inferred` facts,
 premise-fact sources or `valid_to`; those columns are reserved.
 
 Retainer stores what the agent chose to record, not the conversation itself.
@@ -386,8 +386,8 @@ newest first.
 
 `query_records` with the reserved object name `event` (and
 `POST /v1/events/query`) queries events of every visible event type at
-once, newest first by default; internal notes are never included. It
-filters and sorts on what every event type shares: `occurredAt`, `channel`,
+once, newest first by default. It filters and sorts on what every event
+type shares: `occurredAt`, `channel`,
 `externalId`, `id`, `createdAt` and `updatedAt`, and filters on `type`
 (event type API names, with `eq`, `neq` and `in`), with `search` over the records'
 searchable text (the core title and summary, and any searchable fields of
@@ -471,24 +471,18 @@ logged event by ID, with the same matching. Removing one
 `/about/:recordId`) is a person's decision, like other changes that hide
 data: an agent's key gets 403.
 
-#### Internal notes
+#### Facts without a source
 
-Every fact cites an event (rule 2.1). When `remember` gets no `source`, it
-logs an internal note: the fact's text as its summary, the record as its
-one `about` link, channel `retainer` (which `log_event` rejects). Internal
-notes are records of their own hidden, protected event type with a fixed
-universal ID, not of a workspace's own `note` type, so hiding them is one
-check in object resolution rather than one on every path: `describe_schema`
-omits the type; query, view, search, record and write routes resolve it as
-not found; context packs and event lists never include it. Its records
-change only through `remember` and the fact lifecycle. A fact
-presents such a source as `{ event: null, internal: true }` instead of an ID
-callers cannot read. Events a workspace logs as a `note` type are ordinary
+A fact cites zero or more events (rule 2.1). When `remember` gets no
+`source`, the fact cites nothing: like a field write without a source, it
+rests on its actor (`writtenBy`) and is valid from the write time. Its
+`sources` list is empty. Deleting an event never hides such a fact, since
+it depends on none. Events a workspace logs as a `note` type are ordinary
 events.
 
 #### Workspace and personal memory
 
-Two more hidden, protected types with fixed universal IDs hold what is not
+Two hidden, protected types with fixed universal IDs hold what is not
 about a CRM record ([personal memory spec](docs/specs/user-and-workspace-memory.md)).
 Both are entities with no fields; their records hold facts only.
 
@@ -579,8 +573,8 @@ assertions belong to:
   old type carried that information when the source was logged, so a
   re-log of the source as the new type with that value matches the moved
   event (retries compare initial values, above).
-- **Refusals.** Moving between an event type and itself, an entity, or the
-  hidden internal-note type (it resolves as not found); a required target
+- **Refusals.** Moving between an event type and itself, an entity, or a
+  hidden type (it resolves as not found); a required target
   field left empty on any event (`invalid_values`); a moved value of a
   unique field another record claims (`unique_conflict`, rather than the
   silent review rule 2.4 uses for retractions); and records whose active or
@@ -742,9 +736,12 @@ running its reads with the viewer's credential in the browser. See the
 
 1. **Nothing is written without an actor and, for derived data, a source.**
    A field write may cite an event as its source (`source` on
-   `upsert_record`); without one, the actor is the source. Every fact cites
-   an event: the agent passes one, or `remember` creates an internal note
-   for it (1.3). A source must be a live event record of a visible type in
+   `upsert_record`); without one, the actor is the source. A fact cites
+   zero or more events the same way: the agent passes `source` to
+   `remember`, or the fact rests on its actor (1.3). A fact is current
+   while it is not retracted, superseded, replaced or ended, and is
+   supported: it cites no event, or at least one of its cited events is
+   live. A source must be a live event record of a visible type in
    the same workspace: an entity is refused (`invalid_source`), a deleted
    event too (`source_retracted`), and so is a source revision a later import
    replaced (`source_superseded`; extensions spec §10).
@@ -801,11 +798,12 @@ running its reads with the viewer's credential in the browser. See the
 6. **Facts are never deleted by the system, only superseded.** Two times are
    kept apart: `valid_from` / `valid_to` say when a fact was true in the
    world; `created_at` says when it was recorded. `valid_from` is the cited
-   event's `occurred_at`, or the write time for the internal note that
-   `remember` creates; v1 takes no separate effective date. Supersession
+   event's `occurred_at`, or the write time for a fact that cites no
+   event; v1 takes no separate effective date. Supersession
    records a correction and preserves provenance. An agent supersedes a fact
    itself with `remember`'s `supersedes`: on the same record the new fact
-   corrects it, elsewhere it moves it (and copies its citations). The
+   corrects it, elsewhere it moves it (and copies its live event
+   citations; a fact that cites nothing moves citing nothing). The
    replaced fact gets `superseded_by` and `replaced_at`. Facts move between
    records the caller can see; a private fact never moves to a shared place,
    and a fact never moves between two people. A person can retract a
@@ -834,9 +832,10 @@ of an event's participants and `about`. Deleting an event
 (`DELETE /v1/events/:id`, or `DELETE /v1/records/:id` on one) also retracts
 the claims that cite it and recomputes field winners, and returns how far
 that reached; the event's own initial values are not retracted. Facts with
-other live sources may remain; a fact with no live source is hidden on
-read. Deleting an event type deletes its records through the same
-lifecycle, in the same transaction.
+other live sources may remain; a fact whose cited events are all deleted
+is hidden on read. A fact that never cited an event is not affected.
+Deleting an event type deletes its records through the same lifecycle, in
+the same transaction.
 A write citing an event (including accepting a pending claim from it)
 locks it `FOR KEY SHARE` before locking any record, and deletion locks it
 `FOR UPDATE` before locking the affected records, so a claim either commits before the deletion (and is retracted
@@ -1135,10 +1134,12 @@ How this is built:
   `compared_until`.
 - **Exact duplicate facts.** Duplicates are current facts of the same live
   record with equal text after trimming, collapsing whitespace and
-  lowercasing, and equal `valid_from` and `valid_to`. The oldest is the
-  canonical fact. It gains each duplicate's source links; the duplicates
-  keep theirs and get `superseded_by`. The facts are locked and the groups
-  found again before writing, so a fact retracted meanwhile is skipped.
+  lowercasing, and equal `valid_from` and `valid_to`. A fact that cites no
+  event is the canonical fact if there is one, since it never loses its
+  support; otherwise the oldest is. A canonical fact that cites events gains
+  each duplicate's source links; one that cites none gains none. The
+  duplicates keep theirs and get `superseded_by`. The facts are locked and
+  the groups found again before writing, so a fact retracted meanwhile is skipped.
 - **Merge suggestions.** Two live records of the same object are suggested
   when they share an email, phone or normalized full URL identity
   (`shared email`, `shared phone`, `shared domain`), or when their labels
@@ -1405,7 +1406,7 @@ side-effect audit and a read-only transaction for each supported path.
 `builtIns` lists facts, apart from `objects`, so a person reading the
 schema sees that the workspace keeps them and no client mistakes them for
 something `upsert_record` writes. Event types are objects of class `event`
-(1.3); the internal-note type is never listed. `valueFormats` says how to
+(1.3); the hidden profile types are never listed. `valueFormats` says how to
 write a value of each field type the objects use, from `FIELD_VALUE_FORMATS`
 in `@retainer/shared`, whose object keys come from the schemas the validator
 parses with; an invalid composite value's error repeats it as `expected`.
@@ -1504,9 +1505,7 @@ Upgrades stop the old version first (`docs/self-hosting.md`).
    for people typing in the web app and for agents alike.
 2. The server runs one query each on entity records, events and facts.
    Workspace and liveness filters (and, for facts, "current, not
-   superseded") apply before ranking and limit. The internal notes
-   `remember` creates are left out: their text is the fact's, so it is found
-   with the fact, or hidden with it once the fact is retracted.
+   superseded") apply before ranking and limit.
 3. Each list is ranked with `ts_rank_cd`, using length normalization so long
    texts do not outrank short, precise matches. Hits that match the words as
    typed rank above hits that only match a longer word, since `ts_rank_cd`
@@ -1714,8 +1713,8 @@ errors name the field and the allowed values, or a composite field's
 expected format, so the agent can retry.
 
 `remember(record, text, source?, quote?)` writes one `stated` fact at once,
-citing `source` (an event ID) with an optional quote. Without `source`, it
-creates an internal note for the fact to cite (1.3).
+citing `source` (an event ID) with an optional quote. Without `source`, the
+fact cites nothing and rests on its actor (1.3).
 
 `upsert_record` accepts an optional `source` (an event ID). Values from a
 conversation should cite it, so they carry the event's date as
@@ -1847,9 +1846,8 @@ includes events.
 ```
 
 `validFrom` is the cited event's `occurred_at` (rule 2.6). Without
-`source`, the fact rests on an internal note (1.3), `validFrom` is the
-write time, and its source is presented as
-`{ "event": null, "internal": true, "quote": null }`. A `quote` needs a `source`. A retry with the
+`source`, the fact rests on its actor (1.3), `validFrom` is the write
+time, and `sources` is empty. A `quote` needs a `source`. A retry with the
 same idempotency key returns the same response.
 `GET /v1/records/:id/facts` returns `{ record, facts, nextCursor }` with facts
 in this shape, newest `validFrom` first, listing only live sources. It pages
@@ -1897,10 +1895,10 @@ A context pack is assembled by fixed rules (5):
   stated fact. The budget applies to the sections after it.
 - The other sections take one item per round until the budget is spent:
   linked records, current facts (not superseded or retracted,
-  newest `validFrom` first; a fact resting only on an internal note is
-  marked `internal: true`), and recent events in the record's history
-  (attached directly or rolled up, newest first, each once with `via`, 1.3,
-  without internal notes, whose text is already a fact). Items
+  newest `validFrom` first; a fact that cites no event has empty
+  `sources`), and recent events in the record's history
+  (attached directly or rolled up, newest first, each once with `via`,
+  1.3). Items
   are never cut mid-text; a section stops at the last whole item that fits.
 - `omitted` counts the items left out of each section, so the agent knows
   to read more with `search` or the REST routes.
@@ -1922,7 +1920,7 @@ source tables at read time:
 | -------------- | ------------------------------------------------------------------------------------ | ------------------------ |
 | `event`        | The record's event history: direct and rolled-up events, each once with `via` (1.3)  | The event's `occurredAt` |
 | `field_change` | Each `active` or `superseded` assertion for one of its active fields                 | `observedAt`             |
-| `fact`         | Its facts, current, superseded or ended; never retracted or resting on no live event | `validFrom`              |
+| `fact`         | Its facts, current, superseded or ended; never retracted or with every cited event deleted | `validFrom`              |
 
 A `field_change` is a value someone asserted, not proof the record ever
 held it: `superseded` only means another assertion won later, or won
@@ -1931,8 +1929,8 @@ value the record holds now), the actor, confidence and the event it cites,
 and the asserted value, never a diff. For a set that is the whole asserted
 membership. A client wanting "added" or "removed" compares against the
 winning value at that time, which the API does not claim to know. Pending
-and rejected assertions stay in review and the assertion routes. Internal
-notes never appear as events; a fact resting on one says `internal: true`.
+and rejected assertions stay in review and the assertion routes. A fact
+that cites no event has empty `sources`.
 
 Items are ordered by `at` descending, then kind (`event`, `field_change`,
 `fact`), then ID descending. Each kind is read by keyset from its own table,

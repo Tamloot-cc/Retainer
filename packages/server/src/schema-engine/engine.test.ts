@@ -1,4 +1,3 @@
-import { INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import type { SchemaState } from '../schema/types.js';
 import { STARTER_EVENT_TYPE_IDS } from '../templates/base.js';
@@ -275,7 +274,6 @@ describe('protection', () => {
     const state = applyValid(base, [...STARTER_EVENT_OPERATIONS, ...INTERNAL_OPERATIONS], 'system');
     expect(state.objects.filter((o) => o.isProtected).map((o) => o.nameSingular)).toEqual([
       'calendarEntry',
-      'internalNote',
       'workspaceProfile',
       'memberProfile',
     ]);
@@ -539,16 +537,13 @@ describe('event types', () => {
     },
   } as SchemaOperation;
 
-  it('seeds the base event types and the internal-note type with fixed universal IDs', () => {
+  it('seeds the base event types with fixed universal IDs', () => {
     const events = seeded.objects.filter((o) => o.class === 'event');
     expect(Object.fromEntries(events.map((o) => [o.nameSingular, o.universalId]))).toEqual({
       conversation: STARTER_EVENT_TYPE_IDS.conversation,
-      internalNote: INTERNAL_NOTE_TYPE_ID,
     });
-    // Base event types can be deleted when unused; the internal one cannot.
-    expect(events.filter((o) => o.isProtected).map((o) => o.nameSingular)).toEqual([
-      'internalNote',
-    ]);
+    // Base event types can be deleted when unused.
+    expect(events.filter((o) => o.isProtected)).toEqual([]);
     expect(base.objects.every((o) => o.class === 'entity')).toBe(true);
   });
 
@@ -649,18 +644,18 @@ describe('event types', () => {
     }
   });
 
-  it('hides the internal-note type from name lookups', () => {
+  it('hides the profile types from name lookups', () => {
     expect(
       issuesOf(seeded, [
         {
           op: 'create_field',
-          object: 'internalNote',
+          object: 'workspaceProfile',
           field: { name: 'extra', type: 'text' },
         } as SchemaOperation,
       ])
         .map((i) => i.message)
         .join(' '),
-    ).toMatch(/internalNote/);
+    ).toMatch(/workspaceProfile/);
   });
 });
 
@@ -703,6 +698,10 @@ describe('validate', () => {
     ['fact', 'facts', 'remember'],
   ])('points an object named %s at the built-in feature', (singular, plural, tool) => {
     for (const message of createObject(singular, plural)) expect(message).toContain(tool);
+  });
+
+  it('lets a workspace name an object internalNote, which remember no longer uses', () => {
+    expect(createObject('internalNote', 'internalNotes')).toEqual([]);
   });
 
   it('rejects duplicate field names', () => {
