@@ -24,6 +24,28 @@ export function canMove(from: RecordingStatus, to: RecordingStatus): boolean {
   return MOVES[from].includes(to);
 }
 
+// A Recall discard keeps the replay identity and provider cleanup reference.
+export function recallDiscardedContent() {
+  return {
+    title: null,
+    meeting: null,
+    calendar_entry: null,
+    participants: [],
+    attendee_names: [],
+    about: [],
+    notes: '',
+    duration_ms: null,
+    audio_bytes: null,
+    audio_sha256: null,
+    transcript: 'off',
+    turns: null,
+    speakers: {},
+    provider_speaker_names: null,
+    provider_speaker_timeline: null,
+    language: null,
+  } satisfies Partial<RecordingRow>;
+}
+
 /** Where Try again returns a recording, by the step that failed (§4.1). */
 export function retryTarget(error: RecordingError): 'sealed' | 'joined' {
   return error === 'missing_parts' || error === 'join_failed' || error === 'provider_failed'
@@ -61,6 +83,11 @@ type Patch = Partial<{
   provider_speaker_names: Record<string, string> | null;
   provider_speaker_timeline: RecordingRow['provider_speaker_timeline'];
   attendee_names: string[];
+  participants: RecordingRow['participants'];
+  about: RecordingRow['about'];
+  meeting: RecordingRow['meeting'];
+  calendar_entry: string | null;
+  speakers: RecordingRow['speakers'];
   notes: string;
   title: string | null;
 }>;
@@ -94,6 +121,10 @@ export async function move(
     'provider_speaker_names',
     'provider_speaker_timeline',
     'attendee_names',
+    'participants',
+    'about',
+    'meeting',
+    'speakers',
   ])
     if (values[key] !== undefined && values[key] !== null)
       values[key] = tx.json(values[key] as Parameters<Tx['json']>[0]);

@@ -37,7 +37,15 @@ import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { entryDefaults, loggedDefaults } from './entry-defaults.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
-import { canAddWithoutText, hasAudio, move, NOW, retryTarget, wakeRecall } from './moves.js';
+import {
+  canAddWithoutText,
+  hasAudio,
+  move,
+  NOW,
+  recallDiscardedContent,
+  retryTarget,
+  wakeRecall,
+} from './moves.js';
 import type { NotesQuota } from './notes-quota.js';
 import {
   configuredNotesField,
@@ -46,7 +54,7 @@ import {
   readNotesSettings,
 } from './notes-settings.js';
 import { type RecallUploadAccess, recallRefSchema } from './recall.js';
-import { presentRecording } from './rows.js';
+import { presentRecording, redactDiscardedRecall } from './rows.js';
 import { eventSpeakers, type SpeakerEntry } from './speakers.js';
 import type { PartRow, RecordingRow } from './types.js';
 
@@ -197,10 +205,11 @@ export class Recordings {
 
   private async view(
     tx: Tx,
-    row: RecordingRow,
+    stored: RecordingRow,
     caller: Caller,
     includeNotesText = false,
   ): Promise<RecordingView> {
+    const row = redactDiscardedRecall(stored);
     const owner = ownerOf(caller);
     const admin = isAdmin(caller);
     const defaults =
@@ -365,8 +374,9 @@ export class Recordings {
         await recheckRecorder(tx, caller, true);
         // The same client ID returns the same recording, whatever changed
         // since: a start whose answer was lost must find its recording.
-        const [existing] = await tx<RecordingRow[]>`select * from recordings
+        const [stored] = await tx<RecordingRow[]>`select * from recordings
           where owner=${owner} and client_recording_id=${input.clientRecordingId}`;
+        const existing = stored && redactDiscardedRecall(stored);
         if (existing && existing.intake !== input.intake)
           throw new AppError(409, 'recording_id_conflict', 'this capture ID is already in use');
         if (existing)
@@ -1156,7 +1166,7 @@ export async function discardRow(tx: Tx, row: RecordingRow): Promise<RecordingRo
     turns: null,
     provider_speaker_names: null,
     notes: '',
-    ...(row.intake === 'recall' ? { provider_speaker_timeline: null, attendee_names: [] } : {}),
+    ...(row.intake === 'recall' ? recallDiscardedContent() : {}),
     attempt_id: null,
   });
   if (!moved) throw new AppError(409, 'recording_moved', 'the recording moved on; look again');

@@ -1,10 +1,21 @@
 import type { RecordingView } from '@retainer/shared';
-import { canAddWithoutText, hasAudio } from './moves.js';
+import { canAddWithoutText, hasAudio, recallDiscardedContent } from './moves.js';
 import type { PartRow, RecordingRow } from './types.js';
 
 /** Who a recording belongs to, as `recordings.owner` stores it. */
 export function ownerName(row: Pick<RecordingRow, 'actor'>): string | null {
   return row.actor.name ?? null;
+}
+
+/**
+ * Clear meeting content before building a discarded Recall API response.
+ * Older rows may still hold those details. The replay identity and the
+ * provider cleanup reference remain available.
+ */
+export function redactDiscardedRecall(row: RecordingRow): RecordingRow {
+  return row.status === 'discarded' && row.intake === 'recall'
+    ? { ...row, ...recallDiscardedContent(), audio_erased_at: null }
+    : row;
 }
 
 /** A recording as the API shows it to `viewer` (§9); `manage` is the owner or an admin. */
