@@ -203,7 +203,7 @@ describe('workspace Home feed', () => {
     expect((await feed({}, keys.writeOnly)).status).toBe(403);
     await t.request(`/v1/records/${id}`, { key: keys.user, method: 'DELETE' });
     expect((await feed({ linked: id })).body.items).toEqual([]);
-    // Workspace memory is stored on hidden profiles/internal notes, never Home cards.
+    // Workspace memory is stored on a hidden profile, never Home cards.
     await t.request('/v1/records/workspace/facts', { key: keys.user, body: { text: tag } });
     expect((await feed({ query: tag })).body.items).toEqual([]);
   });
@@ -309,5 +309,124 @@ describe('workspace Home feed', () => {
       cursor = response.body.nextCursor;
     } while (cursor);
     expect(seen).toEqual([...ids].sort().reverse());
+  });
+});
+
+describe('facts on the Home feed', () => {
+  const remember = async (
+    record: string,
+    body: Record<string, unknown>,
+    key = keys.agent,
+  ): Promise<string> => {
+    const response = await t.request(`/v1/records/${record}/facts`, { key, body });
+    expect(response.status).toBe(201);
+    return response.body.fact.id as string;
+  };
+  const logCall = async (title: string, channel = 'zoom') => {
+    const response = await t.request('/v1/events', {
+      key: keys.user,
+      body: { type: 'conversation', title, channel, occurredAt: '2026-11-03T10:00:00Z' },
+    });
+    expect(response.status).toBe(201);
+    return response.body.id as string;
+  };
+  const factItems = (page: WorkspaceFeedPage) => page.items.filter((item) => item.kind === 'fact');
+
+  it('shows a current fact with the agent that wrote it and the events it cites, or none', async () => {
+    const tag = word(),
+      id = await create(tag);
+    const call = await logCall(`${tag} call`);
+    const cited = await remember(id, {
+      text: 'Budget review is on the 15th',
+      source: call,
+      quote: 'the 15th',
+    });
+    const unsourced = await remember(id, { text: 'Prefers email over calls' });
+    const items = factItems((await feed({ linked: id })).body);
+    expect(items.map((item) => item.id)).toEqual([unsourced, cited]);
+    expect(items[0]).toMatchObject({
+      actor: { type: 'agent', id: 'sales' },
+      record: { id },
+      changes: [],
+      fact: { id: unsourced, content: 'Prefers email over calls', sources: [] },
+    });
+    expect(items[1]?.fact).toEqual({
+      id: cited,
+      content: 'Budget review is on the 15th',
+      sources: [
+        {
+          id: call,
+          type: 'conversation',
+          title: `${tag} call`,
+          occurredAt: '2026-11-03T10:00:00.000Z',
+          quote: 'the 15th',
+        },
+      ],
+    });
+  });
+
+  it('lists facts alone in the facts mode and never in events or record changes', async () => {
+    const tag = word(),
+      id = await create(tag);
+    const fact = await remember(id, { text: `${tag} likes tea` });
+    const kinds = async (mode: string) =>
+      (await feed({ linked: id, mode })).body.items.map((item) => item.kind);
+    expect(await kinds('facts')).toEqual(['fact']);
+    expect(await kinds('records')).toEqual(['record_created']);
+    expect(await kinds('events')).toEqual([]);
+    expect(await kinds('all')).toEqual(['fact', 'record_created']);
+    expect((await feed({ linked: id, mode: 'facts' })).body.items[0]?.id).toBe(fact);
+  });
+
+  it('finds facts by their text or their record, and by the channel of an event they cite', async () => {
+    const tag = word(),
+      id = await create(`${tag} Lee`);
+    const fact = word();
+    const call = await logCall('Kickoff', 'teams');
+    const cited = await remember(id, { text: `Mentions ${fact}`, source: call });
+    const unsourced = await remember(id, { text: 'Unrelated note' });
+    const ids = async (body: Record<string, unknown>) => {
+      const response = await feed({ mode: 'facts', ...body });
+      expect(response.body).toMatchObject({ items: expect.any(Array) });
+      return factItems(response.body).map((item) => item.id);
+    };
+    expect(await ids({ query: fact })).toEqual([cited]);
+    expect(await ids({ query: tag })).toEqual([unsourced, cited]);
+    expect(await ids({ linked: id, channel: 'teams' })).toEqual([cited]);
+  });
+
+  it('drops facts that were retracted, replaced, lost their events or are not shared', async () => {
+    const tag = word(),
+      id = await create(tag);
+    const call = await logCall(`${tag} call`);
+    const fromCall = await remember(id, { text: 'From the call', source: call });
+    const retracted = await remember(id, { text: 'Retracted soon' });
+    const old = await remember(id, { text: 'Old title' });
+    const corrected = await remember(id, { text: 'New title', supersedes: old });
+    expect(
+      (await t.request(`/v1/facts/${retracted}`, { key: keys.user, method: 'DELETE' })).status,
+    ).toBe(200);
+    const shown = async () =>
+      factItems((await feed({ linked: id })).body).map((item) => item.fact?.content);
+    expect(await shown()).toEqual(expect.arrayContaining(['New title', 'From the call']));
+    expect(await shown()).not.toContain('Old title');
+    expect(await shown()).not.toContain('Retracted soon');
+    expect(corrected).not.toBe(old);
+    expect(fromCall).toBeTruthy();
+
+    // Deleting the only event a fact cites takes the fact off Home.
+    expect(
+      (await t.request(`/v1/events/${call}`, { key: keys.user, method: 'DELETE' })).status,
+    ).toBe(200);
+    expect(await shown()).not.toContain('From the call');
+
+    // Workspace memory is never a Home card; personal memory is private, so never shared.
+    const memory = word();
+    const written = await t.request('/v1/records/workspace/facts', {
+      key: keys.user,
+      body: { text: `${memory} ours` },
+    });
+    expect(written.status).toBe(201);
+    expect(factItems((await feed({ query: memory, mode: 'facts' })).body)).toEqual([]);
   });
 });

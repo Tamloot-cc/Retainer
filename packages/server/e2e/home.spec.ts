@@ -115,6 +115,49 @@ test('Home combines conversations and grouped record updates, preserves filters,
     await page.screenshot({ path: '/tmp/retainer-home-mobile.png', animations: 'disabled' });
 });
 
+test('Home shows what agents remembered, with the conversation it came from', async ({
+  page,
+  retainer: r,
+}) => {
+  const acme = (
+    await r.request('/objects/company/records', { values: { name: 'Acme Labs' } }, r.keys.user)
+  ).record;
+  const call = await r.request(
+    '/events',
+    {
+      type: 'conversation',
+      channel: 'zoom',
+      occurredAt: '2026-11-03T10:00:00Z',
+      title: 'Budget call with Acme',
+      about: [acme.id],
+    },
+    r.keys.user,
+  );
+  await r.request(
+    `/records/${acme.id}/facts`,
+    { text: 'Budget review is on the 15th', source: call.id, quote: 'review on the 15th' },
+    r.keys.agent,
+  );
+  await r.request(`/records/${acme.id}/facts`, { text: 'Prefers email over calls' }, r.keys.agent);
+  await signIn(page, r.url, r.keys.user);
+  const cards = page.getByRole('article');
+  await expect(cards.filter({ hasText: 'Company · Fact' })).toHaveCount(2);
+  await page.getByRole('button', { name: /^Show:/ }).click();
+  await page.getByRole('option', { name: 'Facts', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Show: Facts' })).toBeVisible();
+  await expect(page).toHaveURL(/tab=facts/);
+  await expect(cards).toHaveCount(2);
+  const cited = cards.filter({ hasText: 'Budget review is on the 15th' });
+  await expect(cited).toContainText('Acme Labs');
+  await expect(cited).toContainText('review on the 15th');
+  await expect(cited.getByRole('link', { name: /Budget call with Acme/ })).toBeVisible();
+  const unsourced = cards.filter({ hasText: 'Prefers email over calls' });
+  await expect(unsourced.getByText('From', { exact: true })).toHaveCount(0);
+  if (process.env.RETAINER_CAPTURE_HOME)
+    await page.screenshot({ path: '/tmp/retainer-home-facts.png', animations: 'disabled' });
+});
+
 test('a person can cancel or revert an Updated card from Home', async ({ page, retainer: r }) => {
   const { record } = await r.request('/objects/person/records', {
     values: { name: 'Dana Cohen', jobTitle: 'Founder' },

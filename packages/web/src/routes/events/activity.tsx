@@ -1,10 +1,16 @@
-import type { RecordReference, WorkspaceFeedInput, WorkspaceFeedItem } from '@retainer/shared';
+import type {
+  FeedFact,
+  RecordReference,
+  WorkspaceFeedInput,
+  WorkspaceFeedItem,
+} from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type MouseEvent, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
+import { EntryQuote } from '../../ui/entry.js';
 import {
   HomeCard,
   HomeChange,
@@ -27,6 +33,7 @@ import {
   Notice,
   Page,
   Row,
+  Stack,
 } from '../../ui/index.js';
 import { RecordSheet } from '../records/record-view.js';
 import {
@@ -211,24 +218,33 @@ export function ActivityPage() {
         ) : null}
         {days.map(({ day, items }) => (
           <HomeDay key={day} heading={dayHeading(day)}>
-            {items.map((item) => (
-              <ActivityCard
-                key={item.id}
-                item={item}
-                references={references}
-                onOpen={() => void setSearch({ record: item.record.id })}
-                onRevert={
-                  item.canRevert
-                    ? (event) => {
-                        revertTrigger.current = event.currentTarget;
-                        revert.reset();
-                        setReverted(false);
-                        setRevertTarget(item);
-                      }
-                    : undefined
-                }
-              />
-            ))}
+            {items.map((item) =>
+              item.fact ? (
+                <FactCard
+                  key={item.id}
+                  item={item}
+                  fact={item.fact}
+                  onOpen={() => void setSearch({ record: item.record.id })}
+                />
+              ) : (
+                <ActivityCard
+                  key={item.id}
+                  item={item}
+                  references={references}
+                  onOpen={() => void setSearch({ record: item.record.id })}
+                  onRevert={
+                    item.canRevert
+                      ? (event) => {
+                          revertTrigger.current = event.currentTarget;
+                          revert.reset();
+                          setReverted(false);
+                          setRevertTarget(item);
+                        }
+                      : undefined
+                  }
+                />
+              ),
+            )}
           </HomeDay>
         ))}
         {feed.hasNextPage ? (
@@ -294,6 +310,68 @@ function LinkedChip({ id, onRemove }: { id: string; onRemove: () => void }) {
   );
 }
 
+/** A fact an agent or person remembered about a record, with the events it came from. */
+function FactCard({
+  item,
+  fact,
+  onOpen,
+}: {
+  item: WorkspaceFeedItem;
+  fact: FeedFact;
+  onOpen: () => void;
+}) {
+  const { schema } = useWorkspace();
+  const record = item.record;
+  const object = objectByName(schema, record.object);
+  const label = record.event ? eventTitle(record.event) : recordTitle(record);
+  return (
+    <HomeCard
+      record={record}
+      label={label}
+      type={`${object?.labelSingular ?? 'Record'} · Fact`}
+      time={<FeedTime at={item.at} />}
+      title={
+        <HomeTitle onClick={onOpen} recordId={record.id}>
+          {label}
+        </HomeTitle>
+      }
+      footer={
+        <>
+          <ActorBadge actor={item.actor} />
+          <Link to="/r/$id" params={{ id: record.id }}>
+            Open {record.event ? 'conversation' : 'record'}
+          </Link>
+        </>
+      }
+    >
+      <HomeSummary>{fact.content}</HomeSummary>
+      {fact.sources.map((source) => (
+        <Stack key={source.id} gap="small">
+          <Row>
+            <Muted small>From</Muted>
+            <EventLink id={source.id}>
+              {eventTitle(source)} ·{' '}
+              {new Date(source.occurredAt).toLocaleDateString(undefined, {
+                month: 'short',
+                day: 'numeric',
+              })}
+            </EventLink>
+          </Row>
+          {source.quote ? <EntryQuote>{source.quote}</EntryQuote> : null}
+        </Stack>
+      ))}
+    </HomeCard>
+  );
+}
+
+function FeedTime({ at }: { at: string }) {
+  return (
+    <time dateTime={at} title={new Date(at).toLocaleString()}>
+      {new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+    </time>
+  );
+}
+
 function ActivityCard({
   item,
   references,
@@ -335,11 +413,7 @@ function ActivityCard({
           ? (object?.labelSingular ?? 'Event')
           : `${object?.labelSingular ?? 'Record'} · ${item.kind === 'record_created' ? 'Added' : 'Updated'}`
       }
-      time={
-        <time dateTime={item.at} title={new Date(item.at).toLocaleString()}>
-          {new Date(item.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-        </time>
-      }
+      time={<FeedTime at={item.at} />}
       title={
         <HomeTitle onClick={onOpen} recordId={record.id}>
           {label}
