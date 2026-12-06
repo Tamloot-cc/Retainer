@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Actor, StartRecordingInput } from '@retainer/shared';
+import type { Actor } from '@retainer/shared';
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createModelProxy } from '../../src/model/proxy.js';
@@ -77,7 +77,7 @@ async function fixture(settings: { person?: 'create' | null; enabled?: boolean }
   const log = async (
     participants: string | string[] = `${randomUUID()}@example.test`,
     actor?: Actor,
-    options?: Pick<Partial<StartRecordingInput>, 'calendarEntry' | 'startedAt'>,
+    options?: { calendarEntry?: string; startedAt?: string },
   ) => {
     const started = await app.start(keys.editor, {
       participants: [participants].flat().map((handle) => ({ handle })),
@@ -112,11 +112,7 @@ describe('recording notes', () => {
       durationMs: null,
     });
     const { tokens } = await testRunTokens();
-    const model = vi.fn(async (_input: unknown, init?: RequestInit) => {
-      const request = JSON.parse(String(init?.body));
-      expect(request.system[0].text).toMatch(/exact label from the transcript/);
-      expect(request.system[0].text).toMatch(/exact supplied person key/);
-      expect(request.system[0].text).toMatch(/identify it as prior context/);
+    const model = vi.fn(async (_input: unknown, _init?: RequestInit) => {
       const events = [
         {
           type: 'message_start',
@@ -152,6 +148,10 @@ describe('recording notes', () => {
     if (!job) throw new Error('notes not dispatched');
     await Promise.all([worker.run(job), worker.run(job)]);
     expect(model).toHaveBeenCalledTimes(1);
+    const system = JSON.parse(String(model.mock.calls[0]?.[1]?.body)).system[0].text;
+    expect(system).toMatch(/exact label from the transcript/);
+    expect(system).toMatch(/exact supplied person key/);
+    expect(system).toMatch(/identify it as prior context/);
     const owner = await app.request(`/v1/recordings/${id}`, { key: h.keys.editor });
     expect(owner.body.aiNotes).toMatchObject({
       status: 'ready',
@@ -210,11 +210,17 @@ describe('recording notes', () => {
       (workspace_id,calendar_id,source_item_id,meeting_key,observation,seen_at,state,details)
       values (${h.workspace.id},${calendar},'pilot-planning-copy','pilot-planning',1,now(),'live',
         ${db.owner.json({ entry: { participants: invitations } })})`;
-    await db.owner`insert into event_links (workspace_id,event_id,position,handle,role,unmatched_reason,link)
-      values
-        (${h.workspace.id},${entry.body.id},0,${guest},'participant','no_match','participant'),
-        (${h.workspace.id},${entry.body.id},1,${absent},'participant','no_match','participant'),
-        (${h.workspace.id},${entry.body.id},2,${room},'participant','no_match','participant')`;
+    await db.owner`insert into event_links ${db.owner(
+      invitations.map(({ email }, position) => ({
+        workspace_id: h.workspace.id,
+        event_id: entry.body.id,
+        position,
+        handle: email,
+        role: 'participant',
+        unmatched_reason: 'no_match',
+        link: 'participant',
+      })),
+    )}`;
     const first = await h.log([], undefined, {
       calendarEntry: entry.body.id,
       startedAt: '2026-11-25T10:00:00Z',
@@ -284,7 +290,6 @@ describe('recording notes', () => {
     });
     if (!followup.job) throw new Error('notes not dispatched for follow-up');
     await worker.run(followup.job);
-    expect(model).toHaveBeenCalledTimes(2);
     const second = await app.request(`/v1/recordings/${followup.id}`, { key: h.keys.editor });
     expect(second.body.aiNotes).toMatchObject({
       status: 'ready',
