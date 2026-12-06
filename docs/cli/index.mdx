@@ -5,7 +5,7 @@ description: Sign in from your terminal, select a workspace, and review changes 
 
 Inspect workspaces, manage access, review changes, and chat from your terminal. Sign in through the browser to use your workspace and organization roles.
 
-<Callout title="Requires Node.js 24+ and a Retainer account">
+<Callout title="Requires a Retainer account">
 The CLI works with hosted Retainer and self-hosted servers running in accounts mode. Use [Retainer MCP](../mcp/index.mdx) for direct record work and [`retainer-ops`](../self-hosting.md) for server operations that connect directly to Postgres.
 </Callout>
 
@@ -16,6 +16,8 @@ The CLI works with hosted Retainer and self-hosted servers running in accounts m
 
 ### Install the CLI
 
+Homebrew installs Node.js for you. The other options require Node.js 24+.
+
 <Tabs items={['Homebrew', 'npm', 'pnpm', 'bun']}>
 
 <Tab value="Homebrew">
@@ -24,7 +26,7 @@ The CLI works with hosted Retainer and self-hosted servers running in accounts m
 brew install tamloot-cc/retainer/retainer
 ```
 
-Homebrew installs Node.js as a dependency. To update the CLI, run `brew upgrade tamloot-cc/retainer/retainer`.
+To update the CLI, run `brew upgrade tamloot-cc/retainer/retainer`.
 
 </Tab>
 
