@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { generateKeyPair } from 'jose';
 import { beforeAll, expect, it } from 'vitest';
-import { inWorkspace, lockCalendarMeetings } from '../../src/db/tx.js';
+import { inWorkspace, lockCalendarMeetings, lockCalendarParticipants } from '../../src/db/tx.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
@@ -334,6 +334,67 @@ it('serializes two member copies and scrubs the redacted copy from the surviving
       },
     },
   });
+  const duplicate = await app.request('/v1/objects/person/records', {
+    key: keys.admin,
+    body: { values: { name: 'Duplicate guest' } },
+  });
+  expect(duplicate.status).toBe(201);
+  const later = await observe(b);
+  const participantGate = await holdLock(db, (tx) => lockCalendarParticipants(tx, workspace.id));
+  let merge: ReturnType<typeof app.request> | undefined;
+  let replay: ReturnType<typeof send> | undefined;
+  try {
+    merge = app.request(`/v1/records/${known.body.id}/merge`, {
+      key: keys.admin,
+      body: { recordId: duplicate.body.id, values: { emails: 'known@example.test' } },
+    });
+    await lockWaiters(db, 1);
+    // The blocked merge must not already hold either entity exclusively.
+    await db.owner`select id from records where id=${known.body.id} for key share nowait`;
+    replay = send(b, later, {
+      ...shared,
+      entry: {
+        ...shared.entry,
+        title: 'Shared title',
+        participants: [
+          { email: organizer, role: 'organizer' },
+          { email: 'known@example.test', role: 'guest' },
+        ],
+      },
+    });
+    await lockWaiters(db, 2);
+  } finally {
+    await participantGate.release();
+    await Promise.all([merge, replay]);
+  }
+  expect((await merge)?.status).toBe(200);
+  expect((await replay)?.status).toBe(200);
+  const newGuest = await app.request('/v1/objects/person/records', {
+    key: keys.admin,
+    body: { values: { name: 'New guest', emails: 'new@example.test' } },
+  });
+  expect(newGuest.status).toBe(201);
+  const annotation = await app.request('/v1/objects/person/records', {
+    key: keys.admin,
+    body: { values: { name: 'Author of the agenda' } },
+  });
+  const linked = await app.request(`/v1/events/${entry}/links`, {
+    key: keys.admin,
+    body: { about: [annotation.body.id] },
+  });
+  expect(linked.status).toBe(200);
+  async function changeRelatedIds() {
+    const feed = await app.request('/v1/changes?limit=100', { key: keys.admin });
+    expect(feed.status).toBe(200);
+    return new Set(
+      feed.body.changes
+        .filter((change: { recordId: string }) => change.recordId === entry)
+        .flatMap((change: { relatedRecordIds: string[] }) => change.relatedRecordIds),
+    );
+  }
+  expect(await changeRelatedIds()).toEqual(
+    new Set([known.body.id, newGuest.body.id, annotation.body.id]),
+  );
   const privacy = await send(a, await observe(a), {
     change: 'busy_only',
     sourceItemId: uid,
@@ -349,4 +410,102 @@ it('serializes two member copies and scrubs the redacted copy from the surviving
     (select count(*)::int from calendar_busy where calendar_id=${a.calendar}) as busy,
     (select count(*)::int from field_assertions where record_id=${entry} and value='"Organizer-only wording"'::jsonb) as old_details`;
   expect(row).toEqual({ occupations: 1, busy: 1, old_details: 0 });
+  expect(await changeRelatedIds()).toEqual(new Set([known.body.id, annotation.body.id]));
+  const soloPrivacy = await send(b, await observe(b), {
+    change: 'busy_only',
+    sourceItemId: uid,
+    ...timing,
+    showAs: 'busy',
+  });
+  expect(soloPrivacy.status).toBe(200);
+  expect((await read()).status).toBe(404);
+  expect(await changeRelatedIds()).toEqual(new Set([annotation.body.id]));
+});
+
+it('blocks a private restoration without losing the prior cancellation fence', async () => {
+  const owner = randomUUID(),
+    attendee = randomUUID();
+  const { workspace, keys } = await app.setupWorkspace(
+    { name: 'Restored private appointment' },
+    { admin: { actor: { type: 'user', id: owner }, scopes: ['admin'] } },
+  );
+  const { installation, queue } = await installCalendar(
+    workspace.id,
+    keys.admin,
+    guestsRelease.version,
+  );
+  const organizer = 'owner@example.test';
+  const member = await memberCalendar(workspace.id, installation, queue, owner, organizer);
+  const guest = await memberCalendar(
+    workspace.id,
+    installation,
+    queue,
+    attendee,
+    'guest@example.test',
+  );
+  const startsAt = '2030-04-03T10:00:00Z',
+    endsAt = '2030-04-03T11:00:00Z';
+  const initial = {
+    change: 'entry',
+    sourceItemId: 'restored',
+    key: { organizer, uid: 'restored' },
+    entry: {
+      startsAt,
+      endsAt,
+      allDay: false,
+      status: 'confirmed',
+      showAs: 'busy',
+      title: 'Former details',
+      participants: [
+        { email: organizer, role: 'organizer' },
+        { email: 'guest@example.test', role: 'guest' },
+      ],
+    },
+  };
+  async function send(source: typeof member, copy: object) {
+    const res = await app.request('/v1/calendar/observations', {
+      key: source.token,
+      body: {
+        calendar: source.calendar,
+        generation: source.generation,
+      },
+    });
+    expect(res.status).toBe(200);
+    const sent = await app.request('/v1/calendar/copies', {
+      key: source.token,
+      body: {
+        ...res.body,
+        copies: [{ ...copy, calendar: source.calendar, sourceItemId: 'restored' }],
+      },
+    });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    return sent.body;
+  }
+  const published = await send(member, { ...initial, self: { organizer: true } });
+  const entry = published.entries.restored;
+  await send(member, { change: 'cancel' });
+  await send(member, { change: 'busy_only', startsAt, endsAt, showAs: 'busy' });
+  expect((await app.request(`/v1/records/${entry}`, { key: keys.admin })).status).toBe(404);
+  const span = { from: '2030-04-03T00:00:00Z', to: '2030-04-04T00:00:00Z' };
+  const query = async () => {
+    const reply = await app.request('/v1/calendar/query', {
+      key: keys.admin,
+      body: { ...span, members: [owner, attendee] },
+    });
+    expect(reply.status).toBe(200);
+    return reply.body.calendars as { owner: string; entries: unknown[]; busy: unknown[] }[];
+  };
+  await send(guest, initial);
+  expect((await app.request(`/v1/records/${entry}`, { key: keys.admin })).status).toBe(404);
+  const calendars = await query();
+  expect(calendars.find((calendar) => calendar.owner === owner)).toMatchObject({
+    entries: [],
+    busy: [{ start: '2030-04-03T10:00:00.000Z', end: '2030-04-03T11:00:00.000Z' }],
+  });
+  expect(calendars.find((calendar) => calendar.owner === attendee)).toMatchObject({
+    entries: [],
+    busy: [],
+  });
+  await send(member, { change: 'cancel' });
+  expect((await query()).find((calendar) => calendar.owner === owner)?.busy).toEqual([]);
 });

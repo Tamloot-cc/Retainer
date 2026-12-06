@@ -566,9 +566,39 @@ it('reads only the authenticated member schedule and exposes only their readable
     calendarEntry: offered?.id,
   });
   const ownRecording = started.recording.id;
-  expect(started.recording).toMatchObject({ title, calendarEntry: entryId, mine: true });
+  expect(started.recording).toMatchObject({
+    title,
+    calendarEntry: entryId,
+    mine: true,
+    participants: [{ handle: guest.email, role: 'guest' }],
+  });
   expect((await calendar())?.entries?.[0]).toMatchObject({ recordingId: ownRecording });
   expect((await calendar())?.entries?.[0]).not.toHaveProperty('eventId');
+
+  const override = await session.startRecording({
+    ...capture(conferenceLink),
+    calendarEntry: entryId,
+    title: 'User title',
+    participants: [{ handle: 'selected@example.test' }],
+  });
+  expect(override.recording).toMatchObject({
+    title: 'User title',
+    participants: [{ handle: 'selected@example.test' }],
+  });
+  await session.discardRecording(override.recording.id);
+
+  const contact = await api.v1('/v1/objects/person/records', {
+    ...access,
+    method: 'POST',
+    body: { values: { name: guest.name, emails: guest.email } },
+  });
+  expect(contact.status).toBe(201);
+  const { id: contactId } = (await contact.json()) as { id: string };
+  expect((await session.recording(ownRecording)).participants).toMatchObject([
+    { handle: guest.email, recordId: contactId },
+  ]);
+  const removed = await api.v1(`/v1/records/${contactId}`, { ...access, method: 'DELETE' });
+  expect(removed.status).toBe(200);
 
   const upload = findUpload(started.uploadToken);
   await session.finishRecording(ownRecording);
@@ -582,6 +612,7 @@ it('reads only the authenticated member schedule and exposes only their readable
     status: 'done',
     title,
     calendarEntry: entryId,
+    participants: [{ handle: guest.email, role: 'guest' }],
     eventId: expect.any(String),
   });
   const eventId = finished.eventId as string;

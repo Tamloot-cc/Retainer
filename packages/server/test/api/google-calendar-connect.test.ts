@@ -653,6 +653,58 @@ describe('Connect Google Calendar through the real API, Postgres and bundle', ()
     expect(await h.busy()).toBe(3);
   });
 
+  it('links a guest when a conflicting email candidate falls back to the previous claim', async () => {
+    const x = 'recovered@example.test',
+      y = 'conflict@example.test',
+      z = 'current@example.test';
+    const google = fakeGoogle({
+      primary: { name: 'Dana', events: meetings(1, 'Recovery', () => x) },
+    });
+    const h = await setup(google);
+    const source = async (offset: number) => {
+      const res = await h.app.request('/v1/events', {
+        key: h.keys.admin,
+        body: {
+          type: 'conversation',
+          channel: 'calendar-test',
+          title: `Source ${offset}`,
+          occurredAt: new Date(Date.now() - offset * DAY).toISOString(),
+        },
+      });
+      expect(res.status).toBe(201);
+      return res.body.id as string;
+    };
+    const person = await h.app.request('/v1/objects/person/records', {
+      key: h.keys.admin,
+      body: { values: { name: 'Contact', emails: x }, source: await source(3) },
+    });
+    expect(person.status).toBe(201);
+    const patch = (emails: unknown, evidence: string) =>
+      h.app.request(`/v1/records/${person.body.id}`, {
+        key: h.keys.admin,
+        method: 'PATCH',
+        body: { values: { emails }, source: evidence },
+      });
+    expect((await patch({ primary: x, additional: [y] }, await source(2))).status).toBe(200);
+    const recent = await source(1);
+    expect((await patch(z, recent)).status).toBe(200);
+    await h.addPerson(y);
+    await h.connect();
+    await h.drain();
+    const link = async () =>
+      (
+        await db.owner`select record_id,unmatched_reason from event_links
+      where workspace_id=${h.workspace} and handle=${x}`
+      )[0];
+    expect(await link()).toEqual({ record_id: null, unmatched_reason: 'no_match' });
+    const retracted = await h.app.request(`/v1/events/${recent}`, {
+      key: h.keys.admin,
+      method: 'DELETE',
+    });
+    expect(retracted.status).toBe(200);
+    expect(await link()).toEqual({ record_id: person.body.id, unmatched_reason: null });
+  });
+
   it('restarts a scan fenced by turning a source off', async () => {
     const google = fakeGoogle({
       primary: { name: 'Dana', events: meetings(1) },

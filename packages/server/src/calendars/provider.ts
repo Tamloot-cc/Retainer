@@ -141,7 +141,7 @@ export async function projectMeeting(tx: Tx, context: WriteContext, key: string,
     : [];
   if (redact && current && !meeting?.private) {
     // Old assertions can contain a copy's details even when another copy wins now.
-    await context.changes?.capture(tx, current.id);
+    await context.changes?.redactCalendarParticipants(tx, current.id);
     await tx`delete from field_assertions where record_id=${current.id}`;
     await tx`update records set data='{}',label=null,search=''::tsvector where id=${current.id}`;
     current.data = {};
@@ -175,6 +175,10 @@ export async function projectMeeting(tx: Tx, context: WriteContext, key: string,
     }
     return;
   }
+  // An attendee replay cannot republish a redacted cancellation. The
+  // organizer must restore the shared item before it becomes readable again.
+  if (meeting?.private && cancelled) return;
+
   const object = context.schema.objectsByUniversalId.get(CALENDAR_ENTRY_TYPE_ID);
   if (!object) throw new Error('workspace has no calendar entry type');
 
@@ -385,8 +389,8 @@ export async function detachCopies(
   toBusy = tx`false`,
 ) {
   const matched = tx`c.calendar_id=${calendar} and ${condition}
-    and (c.state in ('live','busy','private','unmatched')
-      or ((${toBusy}) and c.state in ('frozen','withdrawn','cancelled')))`;
+    and (c.state in ('live','busy','private','unmatched','cancelled')
+      or ((${toBusy}) and c.state in ('frozen','withdrawn')))`;
   const rows = await tx<{ meeting_key: string | null; redact: boolean }[]>`
     select c.meeting_key,(${toBusy}) as redact from calendar_copies c where ${matched}`;
   const keys = new Map<string, boolean>();
@@ -764,16 +768,22 @@ export class CalendarProvider {
               normalizeEmail(copy.key.organizer) === calendar.owner_email));
         const authoritativeCancel =
           copy.change === 'cancel' && previous?.authority && previous.meeting_key;
-        // The cancelling copy remains authoritative through withdrawals and scans.
-        if (
+        const retainsCancellation =
           previous?.state === 'cancelled' &&
-          !(live && authority && incomingKey === previous.meeting_key)
-        ) {
+          !(live && authority && incomingKey === previous.meeting_key);
+        // A private restoration can block this member's time while the old
+        // shared cancellation still fences the other copies of the meeting.
+        const redactedRestoration =
+          retainsCancellation &&
+          (copy.change === 'busy_only' || (copy.change === 'entry' && !live));
+        if (retainsCancellation && !redactedRestoration) {
           fence.push(copy.sourceItemId);
+          if (copy.change === 'withdraw' || copy.change === 'cancel') clear.push(copy.sourceItemId);
           continue;
         }
-        const state =
-          copy.change === 'busy_only'
+        const state = redactedRestoration
+          ? 'cancelled'
+          : copy.change === 'busy_only'
             ? mode === 'busy'
               ? 'busy'
               : 'private'
@@ -786,8 +796,12 @@ export class CalendarProvider {
                   : previous?.meeting_key && grant.qualify === 'participants'
                     ? 'unmatched'
                     : 'busy';
-        const redacted = state === 'busy' || state === 'private';
-        const key = live ? incomingKey : redacted ? null : (previous?.meeting_key ?? null);
+        const redacted = state === 'busy' || state === 'private' || redactedRestoration;
+        const key = live
+          ? incomingKey
+          : redacted && !redactedRestoration
+            ? null
+            : (previous?.meeting_key ?? null);
         const details =
           live && copy.change === 'entry'
             ? {
@@ -815,7 +829,7 @@ export class CalendarProvider {
           starts_at: timed?.startsAt ?? null,
           ends_at: timed?.endsAt ?? null,
           state,
-          authority: Boolean(authoritativeCancel || (live && authority)),
+          authority: Boolean(redactedRestoration || authoritativeCancel || (live && authority)),
           response: live && copy.change === 'entry' ? (copy.self?.response ?? null) : null,
           details: details ? tx.json(jsonValue(details)) : null,
         });

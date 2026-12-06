@@ -34,13 +34,20 @@ type Snapshot = {
     role: string | null;
   }[];
 };
-type Entry = { before: Snapshot | null; operation?: ChangeOperation; reviewKeys: Set<string> };
+type Entry = {
+  before: Snapshot | null;
+  operation?: ChangeOperation;
+  reviewKeys: Set<string>;
+  redactCalendarParticipants?: boolean;
+};
 const values = (snapshot: Snapshot) => ({ ...snapshot.data, ...snapshot.relations });
-const related = (snapshot: Snapshot | null) =>
+const related = (snapshot: Snapshot | null, hideParticipants = false) =>
   snapshot
     ? [
         ...Object.values(snapshot.relations).flat(),
-        ...snapshot.participants.flatMap((p) => (p.record_id ? [p.record_id] : [])),
+        ...snapshot.participants.flatMap((p) =>
+          p.record_id && !(hideParticipants && p.link === 'participant') ? [p.record_id] : [],
+        ),
         ...snapshot.incoming,
         ...(snapshot.merged_into_id ? [snapshot.merged_into_id] : []),
       ]
@@ -180,6 +187,11 @@ export class ChangeCollector {
     }
     if (operation) entry.operation = operation;
   }
+  async redactCalendarParticipants(tx: Tx, id: string) {
+    await this.capture(tx, id);
+    const entry = this.entries.get(id);
+    if (entry) entry.redactCalendarParticipants = true;
+  }
   /** The record a merge in this transaction merged away: every change it makes carries it. */
   private mergedFrom: string | null = null;
   /** Marks this transaction's changes as made by a merge, which is not a routine trigger. */
@@ -282,7 +294,7 @@ export class ChangeCollector {
         field_keys: [...new Set([...fieldKeys, ...entry.reviewKeys])].sort(),
         related_record_ids: (['update', 'review'].includes(operation) && !relationChanged
           ? []
-          : [...new Set([...related(prior), ...related(current)])]
+          : [...new Set([...related(prior, entry.redactCalendarParticipants), ...related(current)])]
         ).sort(),
         origin_installation_id: this.origin,
         cause: this.cause,

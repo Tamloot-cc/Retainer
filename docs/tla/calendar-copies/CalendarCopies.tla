@@ -3,10 +3,10 @@ EXTENDS Naturals, FiniteSets, TLC
 
 CONSTANTS Ordered, LinkLock
 Members == {1, 2}
-Tokens == 1..2
+Tokens == 1..3
 Contributors == {"live", "frozen"}
-Hidden == {"busy", "private"}
-Commands == {"live", "busy", "private", "withdrawn", "cancelled", "unmatched", "frozen"}
+Hidden == {"busy", "private", "cancelledPrivate"}
+Commands == {"live", "busy", "private", "withdrawn", "cancelled", "cancelledPrivate", "unmatched", "frozen"}
 EmptyWork == [member |-> 0, action |-> "", token |-> 0, phase |-> "idle", matched |-> FALSE]
 
 VARIABLES copies, clocks, highest, history, link, claimed, work, person
@@ -25,9 +25,12 @@ Init ==
 Begin(m, action, token) ==
   /\ work = EmptyWork
   /\ IF Ordered THEN token > clocks[m] ELSE TRUE
-  /\ copies[m] # "cancelled" \/ action = "live"
+  /\ IF copies[m] \in {"cancelled", "cancelledPrivate"}
+       THEN action \in {"live", "cancelledPrivate"}
+       ELSE action # "cancelledPrivate"
   /\ action \in {"live", "busy", "private", "withdrawn"} \/
        (action = "cancelled" /\ m = 1 /\ copies[m] \in Contributors) \/
+       (action = "cancelledPrivate" /\ copies[m] \in {"cancelled", "cancelledPrivate"}) \/
        (action \in {"frozen", "unmatched"} /\ copies[m] = "live")
   /\ work' = [member |-> m, action |-> action, token |-> token, phase |-> "read", matched |-> FALSE]
   /\ UNCHANGED <<copies, clocks, highest, history, link, claimed, person>>

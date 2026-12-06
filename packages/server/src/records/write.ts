@@ -473,13 +473,23 @@ export async function recomputeFields(
       // has made but not yet committed is waited for, not missed.
       winner = undefined;
       for (const candidate of ranked) {
-        const holder = await claimIdentifiers(tx, context, record.id, field, candidate.value);
-        if (!holder) {
+        try {
+          // A rejected multi-value candidate may have written some claims.
+          // Roll them back before computing which claims the winner adds.
+          await tx.savepoint(async (sp) => {
+            const holder = await claimIdentifiers(
+              sp as unknown as Tx,
+              context,
+              record.id,
+              field,
+              candidate.value,
+            );
+            if (holder) throw new UniqueConflictError(field, holder.value, holder.recordId);
+          });
           winner = candidate;
           break;
-        }
-        if (onUniqueConflict === 'refuse') {
-          throw new UniqueConflictError(field, holder.value, holder.recordId);
+        } catch (error) {
+          if (!(error instanceof UniqueConflictError) || onUniqueConflict === 'refuse') throw error;
         }
         await tx`update field_assertions set status = 'pending_review',
             review_reason = 'unique_conflict'
@@ -589,9 +599,7 @@ async function replaceIdentifiers(
 
 /**
  * Replaces a field's identifier rows, returning the first claim another
- * record holds instead of throwing. ON CONFLICT DO NOTHING leaves the
- * transaction usable, and the next call starts by deleting this field's
- * rows, so a caller can try another value.
+ * record holds. The caller rolls back a partial attempt before retrying.
  */
 async function claimIdentifiers(
   tx: Tx,

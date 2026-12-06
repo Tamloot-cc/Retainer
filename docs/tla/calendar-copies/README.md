@@ -13,7 +13,7 @@ copy's public data after the first copy stops contributing.
 | `busy`, `private` | Cleared | None | Interval for a blocking item |
 | `unmatched` | Retained | None | Legacy busy interval or none |
 | `withdrawn` | Optional fence | None | None |
-| `cancelled` | Required, authoritative fence | None | None across the meeting |
+| `cancelled` | Required, authoritative fence | None | None across the shared meeting. A redacted restoration can block time locally |
 
 The database check limits state names. Ingestion supplies the row shapes;
 `unmatched` represents a detached source or a legacy release that lost its
@@ -31,7 +31,7 @@ public copy without replacing its record ID.
 | Busy/private | Live | Busy/private | Withdrawn | Withdrawn | Withdrawn | Busy | Remove busy interval |
 | Detached | Live | Busy/private, redact | Withdrawn | Withdrawn | Detached | Busy, redact | Remove busy interval |
 | Withdrawn | Live | Busy/private, redact if previously imported | Withdrawn | Withdrawn | Withdrawn | Keep withdrawn, redact history | Withdrawn |
-| Cancelled | Live only with same key and authority | Keep cancellation fence | Keep cancellation fence | Keep cancellation fence | Cancelled | Keep fence, redact history | Cancelled |
+| Cancelled | Live only with same key and authority | Keep cancellation fence, redact and store any restored busy interval | Keep cancellation fence, clear any restored interval | Keep cancellation fence | Cancelled | Keep fence, redact history | Cancelled |
 
 `calendars/provider.ts` locks the calendar row before checking the run
 generation, observation and provider update clock. Copy writers and source
@@ -65,14 +65,16 @@ and the runner restarts a pass when its completion is fenced.
 meeting, one unresolved address, and a CRM claim. It splits the copy
 transaction into locked reads and atomic publication, and the CRM claim
 into a link snapshot and publication. The model bounds each calendar to
-two observation tokens and abstracts source revisions and provider clocks
+three observation tokens and abstracts source revisions and provider clocks
 to an ordering fence. It checks monotonic observations, valid copy
 shapes, redaction, and both orders of linking. PostgreSQL tests exercise
 the real statements, including cancellation, claims queued in both
 orders, source modes, two-calendar projection and token fencing.
 
-TLC checked 3,952 distinct states. `MutOrder` allows an earlier token to
+`MutOrder` allows an earlier token to
 overwrite a later observation and violates `OrderSound`. `MutLinkLock`
 allows the provider to read before the claim commits and the CRM writer
 to miss the unpublished link. Both can commit and leave the guest
 unmatched, violating `NoLostLink`.
+
+TLC checked 19,780 distinct states after adding the redacted-restoration transition.
