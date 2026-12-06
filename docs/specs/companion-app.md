@@ -880,8 +880,8 @@ Decided on 2026-12-05:
   (§12.3). The button also stays hidden during a feed check or download.
 - **A check that finds nothing says so**: "Up to date", in Settings.
 - **A failed download or check** is tried again at the next check. Settings
-  says "Could not check for updates" after a day of failures. It is never a
-  notice.
+  can say "Could not check for updates" after a day of failures (§12.6).
+  It is never a notice.
 - **What a release publishes.** People download a DMG. Electron's updater
   does not read a DMG: it needs the same signed app as a ZIP, with a feed
   file beside it. So each release publishes the DMG, the ZIP and the feed.
@@ -1181,10 +1181,12 @@ owner.
 | Ordinary Quit or update restart starts                      | Stop admitting work                                   | Stop admitting work                                                         | Abort and ignore the reply                                                                                                              | Squirrel owns the handoff. Ignore the reply.                                   | Use normal capture and journal teardown. Squirrel installs the staged version.                     |
 
 The app saves the first genuine check or transfer failure. A successful
-stage clears it. So does a successful check that finds no version, or
-finds an optional version while automatic updates are off. After a day of
-failures Settings says "Could not check for updates" (§11.1). Aborted
-transfers do not start the timer.
+stage clears it. A successful check also clears it if there is no known
+version afterwards or neither automatic nor required downloading applies.
+Aborted transfers do not start the timer. Settings gives a staged version
+priority over an optional version awaiting a manual download. If neither
+applies and a saved failure is a day old, it says "Could not check for
+updates" (§11.1).
 
 The Update and Restart to update buttons require an idle capture and an
 available or staged version. They are hidden during a feed check, download,
