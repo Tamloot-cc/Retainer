@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isoDateTimeSchema } from './values.js';
+import { isoDateTimeSchema, MAX_TEXT } from './values.js';
 
 /** The longest full text an event may carry (an email's body, a transcript), in characters. */
 export const EVENT_CONTENT_MAX = 256_000;
@@ -21,6 +21,24 @@ export type SourceSyncStatus = {
   activeScan: (SourceScan & { generation: number; startedAt: string }) | null;
   pendingItems: number;
   failedItems: number;
+};
+
+export const sourceEventCorrectionFields = z.strictObject({
+  title: z.string().trim().min(1).max(500).nullable().optional(),
+  summary: z.string().max(MAX_TEXT).nullable().optional(),
+});
+
+export const sourceEventCorrectionSchema = sourceEventCorrectionFields.refine(
+  ({ title, summary }) => title !== undefined || summary !== undefined,
+  { message: 'Supply a title or summary correction' },
+);
+export type SourceEventCorrection = z.infer<typeof sourceEventCorrectionSchema>;
+
+export type SourceEventCorrectionResult = {
+  eventId: string;
+  sourceItemId: string;
+  title: string | null;
+  summary: string | null;
 };
 
 /** Managed imports use the release’s binding and field keys. */

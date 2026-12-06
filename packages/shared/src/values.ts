@@ -32,7 +32,7 @@ export class FieldValueError extends Error {
   }
 }
 
-const MAX_TEXT = 100_000;
+export const MAX_TEXT = 100_000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * Years a date or date-time may fall in. Postgres has no year 0 and parses

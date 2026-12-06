@@ -15,6 +15,7 @@ Start with `describe_schema` for workspace objects, fields, and views. Your clie
 | Prepare approved routine work | `prepare_routine_run`, `prepare_enrollment` |
 | Preview destructive record changes | `preview_record_action`, `preview_bulk_delete` |
 | Write records and their evidence | `upsert_record`, `upsert_records`, `log_event`, `remember` |
+| Correct a synced event | `correct_synced_event` (workspace admin with a user credential) |
 | Upload and download files | `create_file_upload`, `finalize_file`, `get_file`, `download_file` |
 | Name the speakers of a recorded meeting | `name_speakers` (after reading it with `get_event_content`) |
 | Update the schema | `propose_schema_change`, `move_events` |

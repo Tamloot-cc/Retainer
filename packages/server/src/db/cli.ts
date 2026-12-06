@@ -35,19 +35,20 @@ export async function recheckCliDataWrite(
   tx: Tx,
   workspaceId: string,
   cli: CliDecision | undefined,
+  requiredRole: 'admin' | 'editor' = 'editor',
 ) {
   if (!cli) return;
   await lockMemberShared(tx, workspaceId, cli.userId);
   const [approval] = await tx<{ deadline: string | null }[]>`
     select retainer_cli_elevation_deadline(${cli.userId}::uuid, ${cli.loginId}::uuid,
-      ${cli.elevationId ?? null}::uuid, 'editor')::text as deadline`;
+      ${cli.elevationId ?? null}::uuid, ${requiredRole})::text as deadline`;
   const deadline = approval?.deadline;
   if (!deadline) throw elevationRequired();
   validateAtCommit(tx, async () => {
     const [current] = await tx<{ allowed: boolean }[]>`
       select clock_timestamp() < ${deadline}::timestamptz and exists(
         select 1 from retainer_cli_access(${cli.userId}::uuid, 'retainer-cli', ${cli.loginId}::uuid, ${workspaceId}::uuid)
-        where role in ('editor','admin')
+        where role in ('admin', ${requiredRole})
       ) as allowed`;
     if (!current?.allowed) throw elevationRequired();
   });

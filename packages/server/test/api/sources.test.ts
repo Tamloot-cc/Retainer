@@ -11,7 +11,7 @@ import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { createFileServer, LocalFileStorage } from '../../src/file-storage/local.js';
 import { startTestApp } from '../helpers/app.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { bindingStamp, extensionFixture, testCompanyBinding } from '../helpers/extensions.js';
 import { setupGmailEvidence } from '../helpers/gmail-evidence.js';
 import { sourceTestBindings } from '../helpers/source-bindings.js';
@@ -683,6 +683,187 @@ describe('managed source evidence with real RLS Postgres', () => {
     ).toBe('immutable_source_revision');
     await h.queue.complete(source.run, { status: 'succeeded' });
   });
+  it('applies auditable admin corrections and carries them through re-sync', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const notes = 'Imported notes. '.repeat(1500);
+    const correctedNotes = notes.replace('Imported', 'Corrected');
+    const initial = { ...h.event('Imported title'), summary: notes };
+    const imported = await h.sync(source.key, source.itemId, '1', null, initial);
+    expect(imported.status).toBe(200);
+    const first = imported.body;
+    const path = (id: string) => `/v1/events/${id}/correction`;
+    const read = async (id: string) =>
+      (await h.app.request(`/v1/events/${id}`, { key: h.keys.agent })).body.event;
+    const patch = (id: string, body: unknown) =>
+      h.app.request(path(id), { key: h.keys.admin, body });
+
+    expect(
+      (
+        await h.app.request(path(first.eventId), {
+          key: h.keys.agent,
+          body: { title: 'Forbidden' },
+        })
+      ).status,
+    ).toBe(403);
+    expect((await patch(first.eventId, { occurredAt: '2026-11-11T10:00:00Z' })).status).toBe(400);
+    expect((await patch(first.eventId, {})).status).toBe(400);
+
+    expect((await patch(first.eventId, { summary: notes })).status).toBe(200);
+    expect(
+      await db.owner`select id from field_assertions
+      where record_id = ${first.eventId} and not is_initial`,
+    ).toHaveLength(0);
+
+    const mcp = await h.app.mcpClient(h.keys.admin);
+    try {
+      const corrected = await mcp.call('correct_synced_event', {
+        event: first.eventId,
+        title: 'TeamEight planning',
+        summary: correctedNotes,
+      });
+      expect(corrected.isError).toBe(false);
+      expect(corrected.body).toMatchObject({
+        eventId: first.eventId,
+        sourceItemId: source.itemId,
+        title: 'TeamEight planning',
+        summary: correctedNotes,
+      });
+    } finally {
+      await mcp.close();
+    }
+    expect((await patch(first.eventId, { title: 'TeamEight planning' })).status).toBe(200);
+    const claims = (event: string) => db.owner`
+      select value, is_initial, actor->>'id' as author, status
+      from field_assertions where record_id = ${event} order by value`;
+    expect(await claims(first.eventId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          value: 'Imported title',
+          is_initial: true,
+          status: 'superseded',
+        }),
+        { value: 'TeamEight planning', is_initial: false, author: 'admin', status: 'active' },
+      ]),
+    );
+    expect(
+      (await claims(first.eventId)).filter((c) => c.value === 'TeamEight planning'),
+    ).toHaveLength(1);
+    expect((await h.sync(source.key, source.itemId, '1', null, initial)).body.unchanged).toBe(true);
+
+    const synced = await h.sync(source.key, source.itemId, '2', first.revisionId, {
+      ...h.event('Updated provider title'),
+      summary: 'Updated provider notes',
+    });
+    expect(synced.status).toBe(200);
+    const next = synced.body;
+    expect(next.eventId).not.toBe(first.eventId);
+    expect(await read(next.eventId)).toMatchObject({
+      title: 'TeamEight planning',
+      summary: correctedNotes,
+    });
+    expect((await patch(first.eventId, { title: 'Stale correction' })).body.error).toMatchObject({
+      code: 'source_superseded',
+      details: { currentEventId: next.eventId },
+    });
+    const search = await h.app.request('/v1/search', {
+      key: h.keys.agent,
+      body: { query: 'TeamEight' },
+    });
+    expect(search.body.events).toEqual([
+      expect.objectContaining({ id: next.eventId, title: 'TeamEight planning' }),
+    ]);
+
+    const cleared = await patch(next.eventId, { title: null });
+    expect(cleared.body).toMatchObject({
+      title: 'Updated provider title',
+      summary: correctedNotes,
+    });
+    expect(await claims(next.eventId)).toEqual(
+      expect.arrayContaining([
+        {
+          value: 'Updated provider title',
+          is_initial: true,
+          author: expect.any(String),
+          status: 'active',
+        },
+        { value: 'TeamEight planning', is_initial: false, author: 'admin', status: 'retracted' },
+      ]),
+    );
+    const third = await h.sync(
+      source.key,
+      source.itemId,
+      '3',
+      next.revisionId,
+      h.event('Provider v3'),
+    );
+    expect(third.status).toBe(200);
+    expect(await read(third.body.eventId)).toMatchObject({
+      title: 'Provider v3',
+      summary: correctedNotes,
+    });
+    expect((await patch(third.body.eventId, { summary: null })).body.summary).toBeNull();
+    await h.queue.complete(source.run, { status: 'succeeded' });
+  });
+
+  it('checks a correction credential again after waiting on the source item', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const first = (await h.sync(source.key, source.itemId, '1', null)).body;
+    const hash = createHash('sha256').update(h.keys.admin).digest('hex');
+    const held = await holdLock(
+      db,
+      (tx) => tx`select id from source_items where id = ${source.itemId} for update`,
+      (tx) => tx`update api_keys set scopes = array['write']::text[] where hash = ${hash}`,
+    );
+    const pending = h.app.request(`/v1/events/${first.eventId}/correction`, {
+      key: h.keys.admin,
+      body: { title: 'Forbidden correction' },
+    });
+    try {
+      await lockWaiters(db, 1);
+    } finally {
+      await held.release();
+    }
+    const result = await pending;
+    expect(result.status).toBe(403);
+    expect(result.body.error.message).toBe('This action needs current workspace admin access');
+    expect(
+      await db.owner`select id from field_assertions
+      where record_id = ${first.eventId} and not is_initial`,
+    ).toHaveLength(0);
+    await h.queue.complete(source.run, { status: 'succeeded' });
+  });
+
+  it('serializes a correction with a provider revision arriving at the same time', async () => {
+    const h = await setup(),
+      source = await h.item();
+    const first = (await h.sync(source.key, source.itemId, '1', null)).body;
+    const correct = (eventId: string) =>
+      h.app.request(`/v1/events/${eventId}/correction`, {
+        key: h.keys.admin,
+        body: { title: 'Corrected concurrently' },
+      });
+    const [correction, sync] = await Promise.all([
+      correct(first.eventId),
+      h.sync(source.key, source.itemId, '2', first.revisionId, h.event('New provider title')),
+    ]);
+    expect(sync.status).toBe(200);
+    const current = sync.body.eventId;
+    if (correction.status === 409) {
+      expect(correction.body.error).toMatchObject({
+        code: 'source_superseded',
+        details: { currentEventId: current },
+      });
+      expect((await correct(current)).status).toBe(200);
+    } else {
+      expect(correction.status).toBe(200);
+    }
+    const latest = await h.app.request(`/v1/events/${current}`, { key: h.keys.agent });
+    expect(latest.body.event.title).toBe('Corrected concurrently');
+    await h.queue.complete(source.run, { status: 'succeeded' });
+  });
+
   it('serializes competing edits and explicitly ignores older comparable provider versions', async () => {
     const h = await setup(),
       s = await h.item();

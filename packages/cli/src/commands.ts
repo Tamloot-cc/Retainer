@@ -198,7 +198,7 @@ export const commandGroups = [
       [
         'record update',
         '<id> --file <path|->',
-        'Workspace · elevation',
+        'Workspace · elevation (synced events use event correct)',
         'record update <record> --file patch.json',
       ],
       ['record delete', '<id>', 'Workspace · confirm in the web app', 'record delete <record>'],
@@ -215,6 +215,12 @@ export const commandGroups = [
         'records delete-impact --record <record>',
       ],
       ['events query', '[--file <path|->]', 'Workspace · read', 'events query --file filter.json'],
+      [
+        'event correct',
+        '<id> --file <path|->',
+        'Workspace admin · elevation',
+        'event correct <event> --file correction.json',
+      ],
       ['event show', '<id>', 'Workspace · read', 'event show <event>'],
       ['event content', '<id> [--after <id>]', 'Workspace · read', 'event content <event>'],
       ['event log', '--file <path|->', 'Workspace · elevation', 'event log --file event.json'],

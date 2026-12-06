@@ -155,6 +155,7 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/events/query`                             | `read`           | Filter, sort and page events of every event type at once             |
 | `POST /v1/events/move`                              | `admin`, user    | Move events to another event type; `schema:write` for a dry run      |
 | `GET` · `DELETE /v1/events/:id`                     | `read` · `write` | Read an event, or delete it and retract what cites it                |
+| `POST /v1/events/:id/correction`                    | `admin`, user    | Correct or restore a synced event’s title or summary                |
 | `POST /v1/events/:id/links`                         | `write`          | Add participants and `about` records; idempotent                     |
 | `DELETE /v1/events/:id/participants/:participantId` | `write`, user    | Remove one participant                                               |
 | `DELETE /v1/events/:id/about/:recordId`             | `write`, user    | Remove a record from the event's `about` list                        |
@@ -315,7 +316,8 @@ identity; `medium` is what kind of conversation it was, and can be corrected
 later like any field.
 They are logged with `POST /v1/events` and never created through
 `POST /v1/objects/:object/records` (422 `use_log_event`), but an existing
-event's fields can be corrected like any record's. Query them with
+event logged directly can be corrected like any record. Synced events use the
+correction endpoint below. Query events with
 `POST /v1/objects/:object/query` on their type, which also filters and
 sorts by the built-in `occurredAt`, `channel` and `externalId`, and takes
 `linked`: the events attached to one record, as a participant, `about` it,
@@ -325,6 +327,21 @@ survivor. An event's participants and `about` name entities
 only: an event in `about`, or the event itself, is a 422 `invalid_link`, and
 an event as a participant a 422 `invalid_participants`. Links to events made
 before this rule still read and can be removed.
+
+In the web app, workspace admins can open the current synced event and
+select **Correct synced event**. For API clients, use the current event ID with
+`POST /v1/events/:id/correction`, the MCP tool `correct_synced_event`, or
+`retainer event correct <event> --file correction.json` after an admin elevates in
+the CLI. Supply a JSON object with `title`, `summary`, or both. Tamloot imports
+AI notes into `summary`. Omit a field to keep it as it is, or pass `null` to
+restore the current source value for that field. Submitting the current source
+value also clears a correction. A superseded event ID returns
+409 `source_superseded` and includes the current event ID when one exists.
+
+The correction is attributed to the admin and continues to apply if the
+integration imports another version. Original values remain in assertion
+history. The correction updates the event in search and context. Existing
+records and facts derived from the event may need individual updates.
 
 Comments are plain text people write on any record, entity or event. Only a
 key whose actor is a `user` can add one; any other gets 403, whatever its

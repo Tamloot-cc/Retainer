@@ -101,24 +101,35 @@ export async function lockPerson(
 }
 
 /** Authorize a browser confirmation using the credential’s current workspace access. */
-export async function recheckBrowserWrite(tx: Tx, caller: Caller) {
-  if (caller.staff && caller.actor.type === 'user') return admitStaff(tx, caller);
+export async function recheckBrowserWrite(
+  tx: Tx,
+  caller: Caller,
+  requiredRole: 'editor' | 'admin' = 'editor',
+) {
+  if (requiredRole === 'editor' && caller.staff && caller.actor.type === 'user')
+    return admitStaff(tx, caller);
   const check = caller.person?.check;
   if (caller.userId && check?.kind === 'session') {
     await lockMemberShared(tx, caller.workspaceId, caller.userId);
     const [current] = await tx<{ role: string | null }[]>`
       select role from retainer_session_access(${check.token}, ${caller.workspaceId})`;
-    if (current?.role === 'editor' || current?.role === 'admin') return;
+    if (current?.role === 'admin' || current?.role === requiredRole) return;
   } else if (caller.apiKey && caller.actor.type === 'user') {
     const [current] = await tx<{ workspace_id: string; scopes: string[] }[]>`
       select workspace_id, scopes from retainer_lookup_api_key(${caller.apiKey.hash})`;
     if (
       current?.workspace_id === caller.workspaceId &&
-      current.scopes.some((scope) => scope === 'write' || scope === 'admin')
+      current.scopes.some(
+        (scope) => scope === 'admin' || (requiredRole === 'editor' && scope === 'write'),
+      )
     )
       return;
   }
-  throw forbidden('This action needs current write access');
+  throw forbidden(
+    requiredRole === 'admin'
+      ? 'This action needs current workspace admin access'
+      : 'This action needs current write access',
+  );
 }
 
 async function findProfile(

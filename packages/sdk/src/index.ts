@@ -1007,6 +1007,14 @@ export class RetainerClient {
   logEvent(input: LogEventInput) {
     return this.post<LogEventResult>('/v1/events', input);
   }
+  /** Apply or clear an admin correction on the current revision of a synced event. */
+  correctSourceEvent(id: string, input: import('@retainer/shared').SourceEventCorrection) {
+    return this.post<import('@retainer/shared').SourceEventCorrectionResult>(
+      `/v1/events/${encodeURIComponent(id)}/correction`,
+      input,
+    );
+  }
+
   /**
    * Moves events to another event type, keeping their IDs, identities, links
    * and the claims that cite them (`POST /v1/events/move`). Moving needs a

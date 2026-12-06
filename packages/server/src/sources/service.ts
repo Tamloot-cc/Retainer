@@ -44,6 +44,7 @@ import {
   sourceTaskBatchSchema,
   sourceUnavailableSchema,
 } from './contract.js';
+import { carrySourceEventCorrections } from './corrections.js';
 import { compareRevision, resolveSourcePolicy, type SourcePolicy } from './policy.js';
 import { reserveSourceItem } from './reserve.js';
 import { reconcileTasks, taskSchema } from './tasks.js';
@@ -990,6 +991,7 @@ export class Sources {
           >`insert into source_revisions(workspace_id,item_id,event_id,content_digest,provider_revision,previous_event_id)
           values(${caller.workspaceId},${item.id},${event.id},${normalized.digest},${input.providerRevision ?? null},${current?.event_id ?? null}) returning id`;
           if (!revision) throw new Error('source revision insert returned no row');
+          if (current) await carrySourceEventCorrections(tx, context, current.event_id, event.id);
           const invalidated = current
             ? await retractEventClaims(tx, context, [current.event_id])
             : emptyInvalidation();
