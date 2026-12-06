@@ -1,5 +1,5 @@
 import type { RecordingView } from '@retainer/shared';
-import { canAddWithoutText, hasAudio } from './moves.js';
+import { canAddWithoutText, hasAudio, recallDiscardedContent } from './moves.js';
 import type { PartRow, RecordingRow } from './types.js';
 
 /** Who a recording belongs to, as `recordings.owner` stores it. */
@@ -13,6 +13,10 @@ export function presentRecording(
   parts: readonly PartRow[],
   viewer: { owner: string | null; admin: boolean; manage: boolean },
 ): RecordingView {
+  // Rows discarded by earlier versions may still contain meeting details.
+  if (row.status === 'discarded' && row.intake === 'recall') {
+    row = { ...row, ...recallDiscardedContent(), audio_erased_at: null };
+  }
   const open = row.status === 'open';
   const retryFailed =
     row.status === 'failed' &&

@@ -989,8 +989,14 @@ So, beside the settings, the app's file holds only two lists:
   ID, that the SDK reported it started, that the SDK finished with it, and
   that a discard is owed, each written once and never taken back. And the
   member's notes, with whether the server has the latest.
-- **The calls on hold** (§12.4), each with when it was held and when the
-  SDK last said it closed.
+- **The calls on hold** (§12.4), each with its identity and the end of the
+  grace period when the call is no longer detected.
+
+An active Discard also writes a recovery copy of its hold into the capture
+journal, in the same write as the discard intent. The copy uses a hashed
+address or app identity. It is removed only after the hold file has been
+written. If the server confirms the discard first, Retainer drops the other
+capture content and keeps the hold recovery copy until it is saved.
 
 Two changes wait to be sent. A discard, because losing it would share a
 meeting the member refused. And the member's notes, because they are the
@@ -1078,8 +1084,9 @@ app has one capture, in one of five states:
   nothing to discard.
 - **"→ idle" after recording** means the app is done with the capture. The
   server has the recording, and the Meetings list shows it.
-- **Discard writes first.** The discard is saved in the app's file before
-  the SDK is told to stop, and it is sent until the server confirms.
+- **Discard writes first.** The discard and its hold recovery copy are
+  saved before the SDK is told to stop, and the app retries the discard
+  until the server confirms or says the recording already became an event.
 - **A refused token does not stop a recording.** The SDK sends the audio
   with the upload's own token, and the server already has the recording.
 - **Sign out and Quit** ask "Stop taking notes?" when a capture is under
@@ -1092,6 +1099,15 @@ app has one capture, in one of five states:
   call first, which returns the same recording for the same ID.
 - **The SDK failing three times in a row** turns the tray icon to "needs
   attention".
+- **Starting** includes preparing a manual source, waiting on the server,
+  then waiting for the SDK's first event. Before SDK dispatch, cancellation
+  frees the local capture and reconciles any late server reservation. After
+  dispatch, Stop keeps ownership until the SDK ends or its helper exits.
+  A matching start while stopping is recorded and Stop is sent again.
+- **On sign-out or quit**, the journal flush waits on an in-flight
+  reservation before sending its discard. A failed request leaves the
+  discard journaled for replay. Sign-out keeps the session while a discard
+  or a notes update is still owed.
 
 What must always hold:
 
@@ -1113,7 +1129,7 @@ the address is not known. Two states.
 | Skip, Stop or Discard on it                 | → held                | Nothing                                          |
 | The call is detected again                  | Counted down, as §5.1 | No notice; shown in Now with Take notes          |
 | A call in the same app, with no address yet | —                     | Taken as the held call until its address differs |
-| The member presses Take notes on it         | —                     | → not held, and it starts                        |
+| The member presses Take notes on it         | Manual start          | Starts. Releases only the hold identified by that call's SDK window or known address. A tentative app match stays held. |
 | The SDK says it closed                      | Nothing               | A 15-minute clock starts                         |
 | It is detected again before the clock ends  | —                     | The clock is cleared                             |
 | The clock ends                              | —                     | → not held                                       |

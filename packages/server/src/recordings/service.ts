@@ -37,7 +37,15 @@ import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { entryDefaults, loggedDefaults } from './entry-defaults.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
-import { canAddWithoutText, hasAudio, move, NOW, retryTarget, wakeRecall } from './moves.js';
+import {
+  canAddWithoutText,
+  hasAudio,
+  move,
+  NOW,
+  recallDiscardedContent,
+  retryTarget,
+  wakeRecall,
+} from './moves.js';
 import type { NotesQuota } from './notes-quota.js';
 import {
   configuredNotesField,
@@ -204,7 +212,9 @@ export class Recordings {
     const owner = ownerOf(caller);
     const admin = isAdmin(caller);
     const defaults =
-      row.calendar_entry && (row.title === null || !row.participants.length)
+      !(row.intake === 'recall' && row.status === 'discarded') &&
+      row.calendar_entry &&
+      (row.title === null || !row.participants.length)
         ? row.event_id
           ? await loggedDefaults(tx, row.event_id)
           : await entryDefaults(tx, row.calendar_entry)
@@ -373,12 +383,15 @@ export class Recordings {
           return {
             recording: await this.view(tx, existing, caller),
             created: false,
-            alsoRecording: await this.elsewhere(
-              tx,
-              caller,
-              { calendarEntry: existing.calendar_entry, url: existing.meeting?.url ?? null },
-              existing.id,
-            ),
+            alsoRecording:
+              existing.status === 'discarded' && existing.intake === 'recall'
+                ? []
+                : await this.elsewhere(
+                    tx,
+                    caller,
+                    { calendarEntry: existing.calendar_entry, url: existing.meeting?.url ?? null },
+                    existing.id,
+                  ),
           };
         const settings = await readSettings(tx);
         if (!settings.enabled)
@@ -1156,7 +1169,7 @@ export async function discardRow(tx: Tx, row: RecordingRow): Promise<RecordingRo
     turns: null,
     provider_speaker_names: null,
     notes: '',
-    ...(row.intake === 'recall' ? { provider_speaker_timeline: null, attendee_names: [] } : {}),
+    ...(row.intake === 'recall' ? recallDiscardedContent() : {}),
     attempt_id: null,
   });
   if (!moved) throw new AppError(409, 'recording_moved', 'the recording moved on; look again');

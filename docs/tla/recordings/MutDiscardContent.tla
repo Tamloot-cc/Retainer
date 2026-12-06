@@ -1,0 +1,3 @@
+---- MODULE MutDiscardContent ----
+EXTENDS RecallContent
+====

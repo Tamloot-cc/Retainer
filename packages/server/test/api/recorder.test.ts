@@ -588,6 +588,11 @@ it('reads only the authenticated member schedule and exposes only their readable
     participants: [{ handle: 'selected@example.test' }],
   });
   await session.discardRecording(override.recording.id);
+  expect(await session.recording(override.recording.id)).toMatchObject({
+    title: null,
+    calendarEntry: null,
+    participants: [],
+  });
 
   const contact = await api.v1('/v1/objects/person/records', {
     ...access,
@@ -814,7 +819,13 @@ it('keeps a delivery that races a stale poll and reports complete-without-audio 
 it('discards while local copy holds the lease, erases the reserved target, and deletes Recall after completion', async () => {
   const { owner, workspace } = await setup();
   const session = client((await login(owner, workspace)).access_token);
-  const created = await session.startRecording(capture());
+  const input = {
+    ...capture(),
+    title: 'A private meeting',
+    participants: [{ handle: 'guest@example.test' }],
+  };
+  const created = await session.startRecording(input);
+  await session.updateRecording(created.recording.id, { notes: 'Private draft' });
   const upload = findUpload(created.uploadToken);
   const id = created.recording.id;
   const early = await session.startRecording(capture());
@@ -854,11 +865,64 @@ it('discards while local copy holds the lease, erases the reserved target, and d
   expect(upload.deleted).toBe(true);
   expect(earlyUpload.deleted).toBe(true);
   expect(await bytes.storage.head(key)).toBeNull();
-  expect(await session.recording(id)).toMatchObject({ status: 'discarded', eventId: null });
-  expect(await session.discardRecording(id)).toMatchObject({ status: 'discarded' });
+  const tombstone = {
+    status: 'discarded',
+    eventId: null,
+    title: null,
+    meeting: null,
+    participants: [],
+    attendeeNames: [],
+    notes: '',
+    audio: null,
+  };
+  expect(await session.recording(id)).toMatchObject(tombstone);
+  expect(await session.discardRecording(id)).toMatchObject(tombstone);
+  expect(await session.startRecording(input)).toMatchObject({
+    created: false,
+    recording: tombstone,
+  });
+  expect(
+    await db.owner`select title, meeting, participants, notes from recordings where id=${id}`,
+  ).toEqual([{ title: null, meeting: null, participants: [], notes: '' }]);
+  // Older deployments left meeting fields on the retained replay row.
+  await db.owner`update recordings set title='Old private title',meeting=${db.owner.json(input.meeting)},
+    participants=${db.owner.json(input.participants)} where id=${id}`;
+  expect(await session.recording(id)).toMatchObject(tombstone);
+  const another = await session.startRecording(capture());
+  expect(
+    (await session.activeRecordings({ meetingUrl: input.meeting.url })).recordings,
+  ).toMatchObject([{ id: another.recording.id }]);
+  const allocated = uploads.size;
+  const replay = await session.startRecording(input);
+  expect(replay).toMatchObject({ created: false, recording: tombstone, alsoRecording: [] });
+  expect(replay.uploadToken).toBeUndefined();
+  expect(uploads.size).toBe(allocated);
+
   expect(await db.owner`select record_id from event_records where external_id=${id}`).toHaveLength(
     0,
   );
+});
+
+it('scrubs expired Recall reservations when the worker gives up waiting for audio', async () => {
+  const { owner, workspace } = await setup();
+  const session = client((await login(owner, workspace)).access_token);
+  const input = { ...capture(), title: 'Private expired reservation' };
+  const { recording } = await session.startRecording(input);
+  await db.owner`update recordings set due_at=now(),created_at=now()-interval '25 hours',
+    attendee_names='["Private attendee"]',notes='Private draft' where id=${recording.id}`;
+  await worker.tick();
+  expect(await session.recording(recording.id)).toMatchObject({
+    status: 'discarded',
+    title: null,
+    attendeeNames: [],
+    meeting: null,
+    notes: '',
+    calendarEntry: null,
+    transcript: 'off',
+  });
+  expect(
+    await db.owner`select title,meeting,attendee_names from recordings where id=${recording.id}`,
+  ).toEqual([{ title: null, meeting: null, attendee_names: [] }]);
 });
 
 it('leaves the new copy attached when the old lease holder finishes after its replacement', async () => {

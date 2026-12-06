@@ -91,3 +91,68 @@ allocation with that ID and the region, without logging the token. A
 placeholder whose provider ID was lost has no automatic reconciliation and
 receives no audio. If a parked upload receives audio and its completion
 delivery is missed, Recall's timed media retention is the fallback.
+
+## Companion release audit after Retainer #318
+
+Source baseline: `6da30fd7`. The hosted deploy logged this revision as
+shipped in retainer-cloud run 47625308832, and the read-only health endpoint
+reported an available database. Local tests use isolated Postgres clones,
+fixture Recall and speech services, and fixture storage.
+
+The table above describes the shared row. These additional states and
+transitions matter at the API and hosted boundaries:
+
+| State or obligation | Entry and owner | Exit and races |
+| --- | --- | --- |
+| No recording ID | Companion client ID belongs to the authenticated workspace and recorder | Start reserves the row under the workspace budget lock. Concurrent replays look up that row under the same lock, then serialize on the recording row for provider allocation. |
+| Reserved, provider create in flight | Start holds the recording row across the bounded provider call; Lambda #317 invokes a private allocation function in the hosted environment | The token is returned only after storing the provider reference. A rollback can lose the reference to an unused placeholder. A discard or worker claim waits or skips the locked row. |
+| Recorder consent | #318 opens a distinct auth pool for Better Auth inside consent work; the recorder grant pins login, person, audience and workspace | Recorder resource bearer validation, transaction membership recheck, revocation, and refresh are separate from provider upload credentials. Existing upload credentials remain independent of account expiry. |
+| Open and unleased, leased, or reclaimable | Pending/complete/failed are external observations; only a matching row fence moves the row | A delivery wakes open work and increments `recall_wake`. A normal release and the worker error release both preserve a newer wake. A claimed reservation that acquired an upload ID before apply is checked again. |
+| Sealed with no target, a reserved target, or a target owned by an expired lease | The attempt writes its unique object key under the budget and row locks before issuing a signed PUT | Successful copy is fenced by row status, fence and key. A replacement or discard queues the old key. A stale copy cannot attach. The storage tombstone rejects late writes. |
+| Joined and still editable | Notes/details writers and the event logger both lock the recording | Edit first and the logger sees it. Log first and PATCH refuses instead of mutating the event. Discard first and the logger cannot create one. Log first and Discard returns the event-deletion path. |
+| Discarded replay row | Discard or the expiry worker clears content within the same transaction that transitions the row and queues erasure | No further edit, copy attach, event creation, or new provider allocation. The original ID, ownership, timestamps and provider cleanup reference permit safe replay and erasure. |
+| Provider deletion due, claimed, retry-delayed or parked | SQL trigger writes an obligation on join, discard, terminal provider failure or recording deletion during purge | Confirmed missing or terminal upload with a successful/missing media DELETE clears the queue row. Transport failure/refusal retains it. A signed upload delivery wakes parked work and outvotes an in-flight decision to park. |
+
+The discard-versus-copy integration test forces a provider copy to pause
+after reserving its target. The baseline retained title, meeting URL,
+participants and byte count in the discarded row. Direct GET, repeat DELETE
+and create replay exposed the discarded meeting even after audio erasure.
+The fix clears Recall meeting content on transition and redacts historical
+discarded rows on the API read path. Resume of an old client ID never issues
+another upload. Historical rows still need a separate data cleanup if there
+is a requirement to erase residual fields already held in Postgres.
+
+Rechecked the server models with the repository TLC runner. The `MutWake`
+lost-signal trace is reported by `NoStaleCommit`.
+
+| Model | Result |
+| --- | --- |
+| RecallIntake | Passed, 12,255 distinct states, depth 20 |
+| CleanupWake | Passed, 12 distinct states, depth 5 |
+| RecallContent | Passed, 7 distinct states, depth 4 |
+| MutDiscardContent | `DiscardRedacts`, depth 3 |
+| MutDiscard | `NoStaleCommit`, depth 11 |
+| MutFence | `NoStaleCommit`, depth 12 |
+| MutTombstone | `NoResurrection`, depth 11 |
+| MutWake | `NoStaleCommit`, depth 6 |
+| MutCleanupWake | `DeliveryPreserved`, depth 5 |
+
+The separate recording-notes model also passed with 1,792 distinct states,
+depth 17. Disabling answer reuse or the fence guard independently violated
+`QueuedAnswer` at depth 11. Its guards matter after event and transcript
+publication, when Companion #2 can read notes. Discard before logging never
+enters that worker's pending state.
+
+The bounded models do not establish vendor durability, deployed S3
+conditional-write behavior, or delivery liveness. Normal sound capture,
+mixed-channel integrity and the limits of Recall's graceful shutdown belong
+to signed-device acceptance. The desktop models and their source traces live
+in the Companion repository. Updater install/relaunch belongs to that audit.
+
+
+`RecallContent` specifies the atomic redaction and event snapshot transitions.
+`RecallIntake` checks copy-commit fences and storage races. The Postgres
+tests cover the combined behavior through the API, including lookup of
+historical rows and expiry through the worker. The older parts intake has
+separate discard semantics and still retains some meeting fields on its
+replay row.
