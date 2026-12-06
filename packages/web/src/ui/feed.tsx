@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
-import { ArrowRight, Inbox } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowRight, Inbox, Search } from 'lucide-react';
+import type { InputHTMLAttributes, ReactNode } from 'react';
 import { RecordAvatar } from './identity.js';
 
 /** A calm introduction and a shortcut to the work that needs a person. */
@@ -118,11 +118,42 @@ export function HomeChange({ label, children }: { label: string; children: React
   );
 }
 
-/** Search can shrink while the filter action stays visible on narrow screens. */
-export function HomeTools({ children }: { children: ReactNode }) {
+/**
+ * The feed's one control bar: what to show, the filters set, search, and the
+ * Filter menu. Filters wrap onto a second line on narrow screens; search keeps
+ * the rest of the line.
+ */
+export function HomeControls({ children }: { children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pointer-coarse:[&>input]:min-h-11">
+    <search
+      aria-label="Activity"
+      className="flex flex-wrap items-center gap-1.5 rounded-lg border border-input bg-card p-1.5 shadow-xs has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring"
+    >
       {children}
+    </search>
+  );
+}
+
+/**
+ * The bar's search box, borderless since the bar draws the border, with the
+ * action that follows it (the Filter menu): they wrap as one, so the action
+ * never sits alone on a line.
+ */
+export function HomeSearch({
+  after,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { after?: ReactNode }) {
+  return (
+    <div className="flex min-w-48 flex-1 items-center">
+      <label className="flex h-8 min-w-0 flex-1 items-center gap-2 px-1.5 pointer-coarse:h-11">
+        <Search size={14} aria-hidden className="shrink-0 text-muted-foreground" />
+        <input
+          type="search"
+          {...props}
+          className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+        />
+      </label>
+      {after}
     </div>
   );
 }

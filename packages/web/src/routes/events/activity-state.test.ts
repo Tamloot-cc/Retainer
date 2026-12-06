@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   dayHeading,
+  type FeedFilters,
   feedQuery,
   feedSearch,
   filterCount,
   groupByDay,
+  modeOption,
+  narrowed,
   parseFeedSearch,
+  pickScope,
   rangeText,
+  scopeSelected,
+  scopeText,
 } from './activity-state.js';
 
 /** Local midnight of a day, as the feed computes it, in ISO. */
@@ -26,27 +32,34 @@ describe('feed filters in the address', () => {
         linked: ' 0b1c2d3e-4f50-4a61-8b72-9c83d4e5f607 ',
       }),
     ).toEqual({
+      mode: 'all',
       types: ['conversation', 'note'],
       channel: 'gmail',
       from: '2026-11-01',
       linked: '0b1c2d3e-4f50-4a61-8b72-9c83d4e5f607',
     });
-    expect(parseFeedSearch({ channel: '   ', from: 'yesterday' })).toEqual({ types: [] });
+    expect(parseFeedSearch({ channel: '   ', from: 'yesterday' })).toEqual({
+      mode: 'all',
+      types: [],
+    });
     // A type the schema no longer has (renamed or deleted) is dropped too.
     expect(parseFeedSearch({ eventTypes: 'meeting,note' }, ['conversation', 'note'])).toEqual({
+      mode: 'all',
       types: ['note'],
     });
     // A linked value that is not a record ID would fail the whole query; it is dropped.
-    expect(parseFeedSearch({ linked: 'acme' })).toEqual({ types: [] });
+    expect(parseFeedSearch({ linked: 'acme' })).toEqual({ mode: 'all', types: [] });
     // UUID-shaped is not enough: the server validates RFC 9562 versions and variants.
     expect(parseFeedSearch({ linked: '12345678-1234-1234-1234-123456789012' })).toEqual({
+      mode: 'all',
       types: [],
     });
   });
 
   it('writes them back, clearing what is unset', () => {
-    const filters = { types: ['note'], channel: 'web', to: '2026-11-05' };
+    const filters: FeedFilters = { mode: 'all', types: ['note'], channel: 'web', to: '2026-11-05' };
     expect(feedSearch(filters)).toEqual({
+      tab: undefined,
       eventTypes: 'note',
       channel: 'web',
       from: undefined,
@@ -54,13 +67,21 @@ describe('feed filters in the address', () => {
       linked: undefined,
     });
     expect(parseFeedSearch(feedSearch(filters))).toEqual(filters);
-    expect(feedSearch({ types: [] }).eventTypes).toBeUndefined();
+    expect(feedSearch({ mode: 'all', types: [] }).eventTypes).toBeUndefined();
+    expect(feedSearch({ mode: 'records', types: [] }).tab).toBe('records');
   });
 
-  it('counts a date range and a type list once each', () => {
-    expect(filterCount({ types: [] })).toBe(0);
+  it('counts a date range once and leaves types to the scope', () => {
+    expect(filterCount({ mode: 'events', types: ['a'] })).toBe(0);
     expect(
-      filterCount({ types: ['a', 'b'], from: '2026-11-01', to: '2026-11-02', linked: 'r' }),
+      filterCount({
+        mode: 'all',
+        types: ['a', 'b'],
+        channel: 'zoom',
+        from: '2026-11-01',
+        to: '2026-11-02',
+        linked: 'r',
+      }),
     ).toBe(3);
   });
 
@@ -72,28 +93,71 @@ describe('feed filters in the address', () => {
   });
 });
 
+describe('the feed scope', () => {
+  const none: FeedFilters = { mode: 'all', types: [] };
+  it('reads a half from the tab, and lets chosen types win over it', () => {
+    expect(parseFeedSearch({ tab: 'events' }).mode).toBe('events');
+    expect(parseFeedSearch({ tab: 'records' }).mode).toBe('records');
+    expect(parseFeedSearch({ tab: 'schema' }).mode).toBe('all');
+    expect(parseFeedSearch({ tab: 'events', eventTypes: 'company' })).toEqual({
+      mode: 'all',
+      types: ['company'],
+    });
+  });
+
+  it('switches between everything, a half and chosen types, keeping other filters', () => {
+    const half = pickScope({ ...none, channel: 'zoom' }, modeOption('events'));
+    expect(half).toEqual({ mode: 'events', types: [], channel: 'zoom' });
+    const one = pickScope(half, 'company');
+    expect(one).toEqual({ mode: 'all', types: ['company'], channel: 'zoom' });
+    const two = pickScope(one, 'conversation');
+    expect(two.types).toEqual(['company', 'conversation']);
+    expect(pickScope(two, 'company').types).toEqual(['conversation']);
+    expect(pickScope(two, modeOption('records'))).toMatchObject({ mode: 'records', types: [] });
+    expect(pickScope(two, modeOption('all'))).toMatchObject({ mode: 'all', types: [] });
+  });
+
+  it('marks what is chosen, says it in words, and knows when the feed is narrowed', () => {
+    const label = (t: string) => ({ company: 'Companies' })[t] ?? t;
+    expect(scopeSelected(none)).toEqual([modeOption('all')]);
+    expect(scopeSelected({ mode: 'records', types: [] })).toEqual([modeOption('records')]);
+    expect(scopeSelected({ mode: 'all', types: ['company'] })).toEqual(['company']);
+    expect(scopeText(none, label)).toBe('All activity');
+    expect(scopeText({ mode: 'events', types: [] }, label)).toBe('Conversations & notes');
+    expect(scopeText({ mode: 'records', types: [] }, label)).toBe('Record changes');
+    expect(scopeText({ mode: 'all', types: ['company'] }, label)).toBe('Companies');
+    expect(scopeText({ mode: 'all', types: ['company', 'deal'] }, label)).toBe('2 types');
+    expect(narrowed(none)).toBe(false);
+    expect(narrowed({ mode: 'events', types: [] })).toBe(true);
+    expect(narrowed({ mode: 'all', types: ['deal'] })).toBe(true);
+    expect(narrowed({ ...none, channel: 'zoom' })).toBe(true);
+  });
+});
+
 describe('the feed query', () => {
   it('reads all record and event types with a bounded page', () => {
-    expect(feedQuery({ types: [] })).toEqual({ limit: 30 });
-    expect(feedQuery({ types: ['person', 'conversation'] }).types).toEqual([
+    expect(feedQuery({ mode: 'all', types: [] })).toEqual({ limit: 30, mode: 'all' });
+    expect(feedQuery({ mode: 'records', types: [] }).mode).toBe('records');
+    expect(feedQuery({ mode: 'all', types: ['person', 'conversation'] }).types).toEqual([
       'person',
       'conversation',
     ]);
   });
 
   it('runs an added-time range from local midnight to midnight after the last day', () => {
-    expect(feedQuery({ types: [], channel: 'zoom', from: '2026-11-01', to: '2026-11-05' })).toEqual(
-      {
-        limit: 30,
-        channel: 'zoom',
-        from: midnight(2026, 11, 1),
-        to: midnight(2026, 11, 6),
-      },
-    );
+    expect(
+      feedQuery({ mode: 'all', types: [], channel: 'zoom', from: '2026-11-01', to: '2026-11-05' }),
+    ).toEqual({
+      limit: 30,
+      mode: 'all',
+      channel: 'zoom',
+      from: midnight(2026, 11, 1),
+      to: midnight(2026, 11, 6),
+    });
   });
 
   it('finds a record and its linked conversations', () => {
-    expect(feedQuery({ types: [], linked: 'c1' }).linked).toBe('c1');
+    expect(feedQuery({ mode: 'all', types: [], linked: 'c1' }).linked).toBe('c1');
   });
 });
 

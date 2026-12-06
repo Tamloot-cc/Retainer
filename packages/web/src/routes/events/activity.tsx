@@ -8,11 +8,12 @@ import { ActorBadge } from '../../provenance/index.js';
 import {
   HomeCard,
   HomeChange,
+  HomeControls,
   HomeDay,
   HomeScroll,
+  HomeSearch,
   HomeSummary,
   HomeTitle,
-  HomeTools,
   HomeWelcome,
 } from '../../ui/feed.js';
 import {
@@ -22,20 +23,16 @@ import {
   Empty,
   EventLink,
   FilterChip,
-  Input,
   Muted,
   Notice,
   Page,
   Row,
-  Stack,
-  Tabs,
 } from '../../ui/index.js';
 import { RecordSheet } from '../records/record-view.js';
 import {
   byCursor,
   eventTitle,
   objectByName,
-  objectLabel,
   QueryError,
   recordTitle,
   useDebounced,
@@ -46,13 +43,14 @@ import {
   dayHeading,
   feedQuery,
   feedSearch,
-  filterCount,
   groupByDay,
+  narrowed,
   parseFeedSearch,
+  pickScope,
   rangeText,
 } from './activity-state.js';
 import { eventColumnField, ParticipantsCell } from './event-list.js';
-import { FeedFilterMenu } from './feed-filters.js';
+import { FeedFilterMenu, FeedScopeMenu } from './feed-filters.js';
 
 export function ActivityPage() {
   const { session, schema } = useWorkspace();
@@ -79,10 +77,8 @@ export function ActivityPage() {
     search,
     schema.objects.map((o) => o.nameSingular),
   );
-  const mode = search.tab === 'events' || search.tab === 'records' ? search.tab : 'all';
   const query = useDebounced(search.q?.trim() ?? '');
   const input: WorkspaceFeedInput = {
-    mode,
     ...feedQuery(filters),
     ...(query ? { query } : {}),
   };
@@ -127,71 +123,51 @@ export function ActivityPage() {
   const newer = latest.data?.items[0];
   const hasNew = feed.data && newer && newer.id !== first?.id && (!first || newer.at >= first.at);
   const anyEntity = eventColumnField(schema, 'about');
-  const count = filterCount(filters);
   return (
     <Page layout="fill" title="Home">
       <HomeScroll>
         <HomeWelcome reviewCount={reviewCount} />
-        <Stack gap="small">
-          <Tabs
-            wrapLabels
-            items={[
-              { value: 'all', label: 'Everything' },
-              { value: 'events', label: 'Conversations & notes' },
-              { value: 'records', label: 'Record updates' },
-            ]}
-            value={mode}
-            onChange={(tab) =>
-              void setSearch({ tab: tab === 'all' ? undefined : tab, record: undefined })
+        <HomeControls>
+          <FeedScopeMenu
+            filters={filters}
+            onPick={(value) =>
+              void setSearch({ ...feedSearch(pickScope(filters, value)), record: undefined })
             }
           />
-          <HomeTools>
-            <Input
-              aria-label="Search activity"
-              placeholder="Search your workspace activity…"
-              value={search.q ?? ''}
-              onChange={(e) =>
-                void setSearch({ q: e.target.value || undefined }, { replace: true })
-              }
+          {filters.channel ? (
+            <FilterChip
+              field="Source"
+              value={filters.channel}
+              onRemove={() => void setSearch({ channel: undefined })}
             />
-            <FeedFilterMenu
-              filters={filters}
-              anyEntity={anyEntity}
-              onChange={(next) => void setSearch({ ...feedSearch(next), record: undefined })}
-            />
-          </HomeTools>
-          {count ? (
-            <Row>
-              {filters.types.length ? (
-                <FilterChip
-                  field="Type"
-                  value={filters.types.map((t) => objectLabel(schema, t)).join(', ')}
-                  onRemove={() => void setSearch({ eventTypes: undefined })}
-                />
-              ) : null}
-              {filters.channel ? (
-                <FilterChip
-                  field="Source"
-                  value={filters.channel}
-                  onRemove={() => void setSearch({ channel: undefined })}
-                />
-              ) : null}
-              {filters.from || filters.to ? (
-                <FilterChip
-                  field="Added"
-                  value={rangeText(filters.from, filters.to)}
-                  onRemove={() => void setSearch({ from: undefined, to: undefined })}
-                />
-              ) : null}
-              {filters.linked ? (
-                <LinkedChip
-                  id={filters.linked}
-                  onRemove={() => void setSearch({ linked: undefined })}
-                />
-              ) : null}
-            </Row>
           ) : null}
-        </Stack>
+          {filters.from || filters.to ? (
+            <FilterChip
+              field="Added"
+              value={rangeText(filters.from, filters.to)}
+              onRemove={() => void setSearch({ from: undefined, to: undefined })}
+            />
+          ) : null}
+          {filters.linked ? (
+            <LinkedChip
+              id={filters.linked}
+              onRemove={() => void setSearch({ linked: undefined })}
+            />
+          ) : null}
+          <HomeSearch
+            aria-label="Search activity"
+            placeholder="Search activity…"
+            value={search.q ?? ''}
+            onChange={(e) => void setSearch({ q: e.target.value || undefined }, { replace: true })}
+            after={
+              <FeedFilterMenu
+                filters={filters}
+                anyEntity={anyEntity}
+                onChange={(next) => void setSearch({ ...feedSearch(next), record: undefined })}
+              />
+            }
+          />
+        </HomeControls>
         {hasNew ? (
           <Button
             onClick={() =>
@@ -222,12 +198,12 @@ export function ActivityPage() {
         {feed.data && !days.length ? (
           <Empty
             title={
-              count || search.q
+              narrowed(filters) || search.q
                 ? 'No activity matches your search'
                 : 'Your workspace story starts here'
             }
             description={
-              count || search.q
+              narrowed(filters) || search.q
                 ? 'Try another search or remove a filter.'
                 : 'New records, conversations, and updates from your agents will appear here.'
             }

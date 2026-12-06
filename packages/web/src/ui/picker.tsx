@@ -2,6 +2,7 @@ import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Check, ChevronDown, type LucideIcon, Search } from 'lucide-react';
 import {
   type AriaAttributes,
+  Fragment,
   type KeyboardEvent,
   type ReactNode,
   useEffect,
@@ -23,6 +24,8 @@ export type PickerOption = {
   hint?: string;
   /** Listed only while the search box is empty, e.g. "No company". */
   unsearched?: boolean;
+  /** A heading shown above the first of a run of options with the same group. */
+  group?: string;
 };
 
 const fold = (s: string) =>
@@ -39,6 +42,17 @@ export function filterOptions(options: PickerOption[], search: string): PickerOp
     const text = fold(`${o.label} ${o.keywords ?? ''}`);
     return words.every((w) => text.includes(w));
   });
+}
+
+/** Options split into runs that share a group (or have none), keeping their indexes. */
+function runs(options: PickerOption[]) {
+  const out: { key: number; group?: string; items: { option: PickerOption; i: number }[] }[] = [];
+  options.forEach((option, i) => {
+    const last = out[out.length - 1];
+    if (last && last.group === option.group) last.items.push({ option, i });
+    else out.push({ key: i, group: option.group, items: [{ option, i }] });
+  });
+  return out;
 }
 
 /** `values` with `value` added, or taken out if it was there. */
@@ -186,36 +200,52 @@ export function OptionList({
         onKeyDown={searchable ? undefined : onKeyDown}
         className="flex max-h-64 min-h-0 flex-col overflow-y-auto overscroll-contain p-1 outline-none"
       >
-        {shown.map((option, i) => {
-          const isSelected = selected.includes(option.value);
-          return (
-            // biome-ignore lint/a11y/useFocusableInteractive lint/a11y/useKeyWithClickEvents: focus stays in the search box (or the list), which points at the highlighted option with aria-activedescendant and handles the keys.
-            <div
-              key={option.value}
-              id={`${id}-${i}`}
-              role="option"
-              aria-selected={isSelected}
-              data-active={i === current || undefined}
-              onPointerMove={() => {
-                if (i !== current) setActive(i);
-              }}
-              // Keep focus in the search box.
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => pick(option)}
-              className="flex min-h-8 shrink-0 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm data-active:bg-hover"
-            >
-              {multiple ? <CheckSquare checked={isSelected} /> : null}
-              <span className="flex min-w-0 flex-1 items-center truncate">
-                {option.content ?? option.label}
-              </span>
-              {option.hint ? (
-                <span aria-hidden className="shrink-0 truncate text-xs text-muted-foreground">
-                  {option.hint}
+        {runs(shown).map((run) => {
+          const items = run.items.map(({ option, i }) => {
+            const isSelected = selected.includes(option.value);
+            return (
+              // biome-ignore lint/a11y/useFocusableInteractive lint/a11y/useKeyWithClickEvents: focus stays in the search box (or the list), which points at the highlighted option with aria-activedescendant and handles the keys.
+              <div
+                key={option.value}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={isSelected}
+                data-active={i === current || undefined}
+                onPointerMove={() => {
+                  if (i !== current) setActive(i);
+                }}
+                // Keep focus in the search box.
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => pick(option)}
+                className="flex min-h-8 shrink-0 cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1 text-sm data-active:bg-hover"
+              >
+                {multiple ? <CheckSquare checked={isSelected} /> : null}
+                <span className="flex min-w-0 flex-1 items-center truncate">
+                  {option.content ?? option.label}
                 </span>
-              ) : null}
-              {!multiple && isSelected ? (
-                <Check size={14} aria-hidden className="shrink-0 text-accent" />
-              ) : null}
+                {option.hint ? (
+                  <span aria-hidden className="shrink-0 truncate text-xs text-muted-foreground">
+                    {option.hint}
+                  </span>
+                ) : null}
+                {!multiple && isSelected ? (
+                  <Check size={14} aria-hidden className="shrink-0 text-accent" />
+                ) : null}
+              </div>
+            );
+          });
+          if (!run.group) return <Fragment key={run.key}>{items}</Fragment>;
+          const headingId = `${id}-group-${run.key}`;
+          return (
+            // biome-ignore lint/a11y/useSemanticElements: a listbox holds options and option groups; a fieldset is for form controls.
+            <div key={run.key} role="group" aria-labelledby={headingId} className="flex flex-col">
+              <div
+                id={headingId}
+                className="px-2 pt-2.5 pb-1 text-xs font-medium text-muted-foreground"
+              >
+                {run.group}
+              </div>
+              {items}
             </div>
           );
         })}
