@@ -4,11 +4,15 @@ import { z } from 'zod';
 import type { Config } from '../config.js';
 
 const status = z.object({ code: z.string() });
-const uploadSchema = z.object({
+export const recallUploadSchema = z.object({
   id: z.uuid(),
   status,
   recording_id: z.uuid().nullish(),
   upload_token: z.string().min(1).max(4096).optional(),
+});
+export const recallAllocationSchema = z.object({
+  uploadId: z.uuid(),
+  token: z.string().min(1).max(4096),
 });
 const artifact = z
   .object({
@@ -40,6 +44,9 @@ const recordingSchema = z.object({
 export const recallRefSchema = z.object({ uploadId: z.uuid(), region: z.enum(RECALL_REGIONS) });
 
 export type RecallRecording = z.infer<typeof recordingSchema>;
+
+/** What the API needs to start a capture or recover its unused upload token. */
+export type RecallUploadAccess = Pick<RecallClient, 'region' | 'create' | 'upload'>;
 
 export class RecallClient {
   private readonly origin: string;
@@ -73,7 +80,7 @@ export class RecallClient {
         ],
       },
     });
-    const upload = uploadSchema.parse(await recallJson(response));
+    const upload = recallUploadSchema.parse(await recallJson(response));
     if (!upload.upload_token) throw new Error('Recall did not return an upload token');
     return { uploadId: upload.id, token: upload.upload_token };
   }
@@ -81,7 +88,7 @@ export class RecallClient {
   async upload(id: string, signal?: AbortSignal) {
     const response = await this.request(`sdk_upload/${id}/`, 'GET', signal);
     if (response.status === 404) return null;
-    const upload = uploadSchema.parse(await recallJson(response));
+    const upload = recallUploadSchema.parse(await recallJson(response));
     if (upload.id !== id) throw new Error('Recall returned a different upload');
     return upload;
   }

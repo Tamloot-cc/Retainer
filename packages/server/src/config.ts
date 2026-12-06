@@ -365,6 +365,14 @@ const configSchema = z
       emptyToUndefined,
       publicOriginSchema.default('https://api.elevenlabs.io/'),
     ),
+    /** Hosted: upload allocation and retrieval through the private Lambda API endpoint. */
+    RETAINER_RECALL_UPLOAD_FUNCTION: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{1,64}$/)
+        .optional(),
+    ),
     RETAINER_RECALL_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
     RETAINER_RECALL_REGION: z.preprocess(emptyToUndefined, z.enum(RECALL_REGIONS).optional()),
     RETAINER_RECALL_WEBHOOK_SECRET: recallWebhookSecret,

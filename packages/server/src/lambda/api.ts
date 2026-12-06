@@ -21,6 +21,7 @@ import { clientIpOf, requireEdge } from './edge.js';
 import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
 import { lambdaNotesPlanTransport } from './notes-plan.js';
+import { hostedRecallUpload } from './recall-upload.js';
 import { withHttpWriter } from './writer-admission.js';
 
 /**
@@ -93,13 +94,17 @@ export const handler = async (event: LambdaEvent, context: LambdaContext) => {
       const config = loadConfig(),
         sql = createApiSql(config, { max: config.RETAINER_DB_POOL_MAX });
       const extensions = await extensionServices(config);
+      const recall = hostedRecallUpload(
+        config.RETAINER_RECALL_UPLOAD_FUNCTION,
+        config.RETAINER_RECALL_REGION,
+      );
       return createApiHandler(
         config,
         sql,
         {
           fileStorage: extensions.fileStorage,
           fileQuota: config.RETAINER_FILE_QUOTA_BYTES,
-          recordings: recordingOptions(config),
+          recordings: { ...recordingOptions(config), ...(recall && { recall }) },
           ...(config.RETAINER_NOTES_FUNCTION && config.RETAINER_NOTES_MODEL_FUNCTION
             ? {
                 notesPlanModel: notesPlanModelFrom(
