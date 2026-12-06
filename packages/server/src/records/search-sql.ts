@@ -43,8 +43,8 @@ function once(tx: Tx, query: Fragment): Fragment {
  * with inner quotes doubled, so the pattern matches whole lexemes and never
  * an operator.
  */
-function asPrefix(tx: Tx, query: Fragment): Fragment {
-  return tx`regexp_replace((${query})::text, '''(?:[^'']|'''')*''', '\\&:*', 'g')::tsquery`;
+function asPrefix(tx: Tx, query: Fragment, weights = ''): Fragment {
+  return tx`regexp_replace((${query})::text, '''(?:[^'']|'''')*''', ${`\\&:*${weights}`}, 'g')::tsquery`;
 }
 
 function webQuery(tx: Tx, text: string): Fragment {
@@ -72,11 +72,7 @@ export function plainPrefixQuery(tx: Tx, text: string): Fragment {
  * no other searchable field can match.
  */
 export function labelPrefixQuery(tx: Tx, text: string): Fragment {
-  const words = tx`plainto_tsquery('simple', ${folded(tx, text)})`;
-  return once(
-    tx,
-    tx`regexp_replace((${words})::text, '''(?:[^'']|'''')*''', '\\&:*A', 'g')::tsquery`,
-  );
+  return once(tx, asPrefix(tx, tx`plainto_tsquery('simple', ${folded(tx, text)})`, 'A'));
 }
 
 /** The words of `text` as an exact phrase. */

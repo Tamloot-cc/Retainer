@@ -886,7 +886,6 @@ export class Recordings {
 
   /** People to add to a meeting, for a recorder login only (companion-app.md §6.2, §9.1). */
   async people(caller: Caller, query: string): Promise<RecorderPerson[]> {
-    if (!caller.recorder) throw new AppError(403, 'forbidden', 'a recorder login is required');
     return withRead(this.sql, caller, async (tx, schema) => {
       await recheckRecorder(tx, caller);
       return searchPeople(tx, caller.workspaceId, schema, await readNotesSettings(tx), query);

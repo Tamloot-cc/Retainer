@@ -1112,13 +1112,14 @@ it('finds people to add to a meeting, for recorder logins only, by name or email
   const find = async (q: string) => (await session.recorderPeople(q)).people;
 
   // Unmapped, a person is any record with a unique email.
-  expect(await find('dan')).toEqual(
-    expect.arrayContaining([
+  const byId = <T extends { id: string }>(people: T[]) =>
+    [...people].sort((x, y) => x.id.localeCompare(y.id));
+  expect(byId(await find('dan'))).toEqual(
+    byId([
       { id: dana, name: 'Dana Levi', email: 'dana@acme.test' },
       { id: danny, name: 'Danny Cohen', email: 'dc@other.test' },
     ]),
   );
-  expect((await find('dan')).map((p) => p.id).sort()).toEqual([dana, danny].sort());
   expect(await find('dc@oth')).toEqual([
     { id: danny, name: 'Danny Cohen', email: 'dc@other.test' },
   ]);

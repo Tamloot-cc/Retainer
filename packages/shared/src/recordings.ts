@@ -129,7 +129,6 @@ export type RecorderIdentityView = {
 /** A person a recorder can add to a meeting (companion-app.md §6.2): the record, its name and email. */
 export type RecorderPerson = { id: string; name: string | null; email: string | null };
 export type RecorderPeopleView = { people: RecorderPerson[] };
-export const RECORDER_PEOPLE_LIMIT = 10;
 
 export const recordingPartSchema = z.strictObject({
   index: z

@@ -1,11 +1,12 @@
-import { RECORDER_PEOPLE_LIMIT, type RecorderPerson } from '@retainer/shared';
+import { normalizeEmail, type RecorderPerson } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
+import { likeLiteral } from '../records/query.js';
 import { labelPrefixQuery } from '../records/search-sql.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { type NotesSettingsRow, personMapping } from './notes-settings.js';
 
-/** `like` wildcards in what was typed match only themselves. */
-const literal = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
+/** The most people one search returns (companion-app.md §9.1). */
+const LIMIT = 10;
 
 /**
  * The people a recorder can add to a meeting (companion-app.md §6.2), by
@@ -26,32 +27,29 @@ export async function searchPeople(
   const mapped = personMapping(settings, schema);
   const types = mapped ? [mapped.typeId] : schema.entityTypeIds;
   if (types.length === 0) return [];
-  const emailField = mapped?.email ?? null;
   const name = labelPrefixQuery(tx, query);
-  const address = `${literal(query.trim().toLowerCase())}%`;
+  const address = `${likeLiteral(normalizeEmail(query))}%`;
+  // A person's addresses: the mapped email field's, or any unique email.
+  const email = tx`i.kind='email' and i.is_claim ${mapped ? tx`and i.field_id=${mapped.email}` : tx``}`;
   const claims = tx`select i.value from record_identifiers i
-    where i.workspace_id=r.workspace_id and i.record_id=r.id and i.kind='email' and i.is_claim
-      and (${emailField}::uuid is null or i.field_id=${emailField})`;
+    where i.workspace_id=r.workspace_id and i.record_id=r.id and ${email}`;
   // Each branch is found on its own index: names on the records' search
   // index, addresses on the workspace's email identifiers.
-  const rows = await tx<{ id: string; label: string | null; email: string | null }[]>`
+  return tx<RecorderPerson[]>`
     with hits as (
       select r.id from records r
       where r.workspace_id=${workspaceId} and r.object_type_id=any(${types}::uuid[])
-        and r.search @@ ${name}
+        and r.search @@ ${name} ${mapped ? tx`` : tx`and exists(${claims})`}
       union
       select i.record_id from record_identifiers i
-      where i.workspace_id=${workspaceId} and i.kind='email' and i.value like ${address}
-        and i.is_claim and (${emailField}::uuid is null or i.field_id=${emailField})
+      where i.workspace_id=${workspaceId} and i.value like ${address} and ${email}
     )
-    select r.id, r.label,
+    select r.id, r.label as name,
       (${claims} order by (i.value like ${address}) desc, i.created_at, i.value limit 1) as email
     from hits h join records r on r.id=h.id and r.workspace_id=${workspaceId}
     where r.deleted_at is null and r.merged_into_id is null
       and r.object_type_id=any(${types}::uuid[])
-      and (${!!mapped} or exists(${claims}))
     order by (r.search @@ ${name}) desc, ts_rank_cd(r.search, ${name}) desc,
       lower(r.label) nulls last, r.id
-    limit ${RECORDER_PEOPLE_LIMIT}`;
-  return rows.map((row) => ({ id: row.id, name: row.label, email: row.email }));
+    limit ${LIMIT}`;
 }
