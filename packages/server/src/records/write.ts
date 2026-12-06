@@ -8,7 +8,7 @@ import { isUuid } from '../db/ids.js';
 import type { StaffBinding } from '../db/platform-admin.js';
 import type { AssertionStatus, ReviewReason } from '../db/schema.js';
 import { preciseTimestamp } from '../db/timestamps.js';
-import { jsonValue, type Tx } from '../db/tx.js';
+import { jsonValue, lockCalendarParticipants, type Tx } from '../db/tx.js';
 import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
 import { attachFileReferences, validateFileReferences } from '../files/references.js';
@@ -17,6 +17,7 @@ import { stopDeletedEnrollments } from '../routine-runtime/enrollment-lifecycle.
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
 import { identifiersFor, searchTextOf } from './derive.js';
+import { MAX_MERGE_HOPS, matchEmails } from './participant-matches.js';
 import { searchVector } from './search-sql.js';
 import { pruneHiddenViewGroups } from './view-groups.js';
 import { compareAssertions, pickWinner, type RankedAssertion, reviewReason } from './winner.js';
@@ -121,7 +122,7 @@ const hasIdentifiers = (field: FieldState) =>
  * Merges flatten chains (4.2), so a merged ID is one hop from its survivor;
  * the limit only stops a corrupt cycle.
  */
-export const MAX_MERGE_HOPS = 16;
+export { MAX_MERGE_HOPS };
 
 /** Follows `merged_into_id` to the surviving record (4.2). */
 export async function resolveRecordId(tx: Tx, workspaceId: string, id: string): Promise<string> {
@@ -416,7 +417,7 @@ async function applyWinners(
     else delete data[field.key];
 
     if (hasIdentifiers(field) && !identifiersDone.has(field)) {
-      await replaceIdentifiers(tx, context.workspaceId, record.id, field, winner?.value ?? null);
+      await replaceIdentifiers(tx, context, record.id, field, winner?.value ?? null);
     }
   }
 
@@ -472,13 +473,7 @@ export async function recomputeFields(
       // has made but not yet committed is waited for, not missed.
       winner = undefined;
       for (const candidate of ranked) {
-        const holder = await claimIdentifiers(
-          tx,
-          context.workspaceId,
-          record.id,
-          field,
-          candidate.value,
-        );
+        const holder = await claimIdentifiers(tx, context, record.id, field, candidate.value);
         if (!holder) {
           winner = candidate;
           break;
@@ -490,7 +485,7 @@ export async function recomputeFields(
             review_reason = 'unique_conflict'
           where id = ${candidate.id}`;
       }
-      if (!winner) await claimIdentifiers(tx, context.workspaceId, record.id, field, null);
+      if (!winner) await claimIdentifiers(tx, context, record.id, field, null);
       claimed.add(field);
     }
     const winnerId = winner?.id;
@@ -583,12 +578,12 @@ export async function closeSuggestionsFor(
  */
 async function replaceIdentifiers(
   tx: Tx,
-  workspaceId: string,
+  context: WriteContext,
   recordId: string,
   field: FieldState,
   value: unknown,
 ): Promise<void> {
-  const conflict = await claimIdentifiers(tx, workspaceId, recordId, field, value);
+  const conflict = await claimIdentifiers(tx, context, recordId, field, value);
   if (conflict) throw new UniqueConflictError(field, conflict.value, conflict.recordId);
 }
 
@@ -600,7 +595,7 @@ async function replaceIdentifiers(
  */
 async function claimIdentifiers(
   tx: Tx,
-  workspaceId: string,
+  { workspaceId, schema }: WriteContext,
   recordId: string,
   field: FieldState,
   value: unknown,
@@ -614,6 +609,9 @@ async function claimIdentifiers(
     ? await tx<{ value: string }[]>`select distinct value from record_identifiers
         where record_id=${recordId} and field_id=${fieldId} and kind='email' and value=any(${emails}::text[])`
     : [];
+  const known = new Set(prior.map((entry) => entry.value));
+  const added = emails.filter((email) => !known.has(email));
+  if (field.isUnique && added.length) await lockCalendarParticipants(tx, workspaceId);
   await tx`delete from record_identifiers where record_id = ${recordId} and field_id = ${fieldId}`;
   for (const identifier of identifiers) {
     if (!field.isUnique) {
@@ -636,8 +634,23 @@ async function claimIdentifiers(
       return { value: identifier.value, recordId: holder?.record_id ?? 'unknown' };
     }
   }
-  const known = new Set(prior.map((entry) => entry.value));
-  const added = emails.filter((email) => !known.has(email));
+  if (field.isUnique && added.length) {
+    const matches = await matchEmails(tx, workspaceId, schema, added, true);
+    const resolved = added.filter((email) => {
+      const ids = matches.get(email)?.live;
+      return ids?.length === 1 && ids[0] === recordId;
+    });
+    if (resolved.length) {
+      await tx`update event_links l set record_id=${recordId},unmatched_reason=null
+        from calendar_meetings m join records entry
+          on entry.workspace_id=m.workspace_id and entry.id=m.record_id
+        where l.workspace_id=${workspaceId} and m.workspace_id=l.workspace_id
+          and l.event_id=entry.id and entry.deleted_at is null
+          and not m.private and not m.suppressed
+          and l.link='participant' and l.record_id is null and l.unmatched_reason='no_match'
+          and l.handle=any(${resolved}::text[])`;
+    }
+  }
   if (added.length) {
     await tx`insert into gmail_contact_additions(workspace_id,record_id,email,history_days)
       select r.workspace_id,r.id,e.email,(i.settings->>'historyDays')::numeric::int

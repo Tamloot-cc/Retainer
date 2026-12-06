@@ -38,7 +38,12 @@ export type SidebarIcon = (typeof SIDEBAR_ICONS)[number];
 export const SIDEBAR_INSTALLATION_PARAM = 'retainer_installation';
 /** Capabilities a function may declare in `uses`; open for later ones (model calls spec 11). */
 const FUNCTION_USES = ['model', 'agent'] as const;
-export const EXTENSION_USES = [...FUNCTION_USES, 'calendar_participants', 'calendar_all'] as const;
+export const EXTENSION_USES = [
+  ...FUNCTION_USES,
+  'calendar_participants',
+  'calendar_guests',
+  'calendar_all',
+] as const;
 export type ExtensionUse = (typeof EXTENSION_USES)[number];
 /**
  * What approving `model` means, in plain words, wherever access is shown
@@ -444,7 +449,7 @@ const manifestSchema = z.strictObject({
   connection: z.enum(['workspace', 'member']),
   createPeople: z.enum(['never', 'contacted_first', 'everyone']),
   onSourceDelete: sourceDeletePolicies,
-  calendar: z.strictObject({ qualify: z.enum(['participants', 'all']) }).optional(),
+  calendar: z.strictObject({ qualify: z.enum(['participants', 'guests', 'all']) }).optional(),
   /** Reviewed, release-pinned ingestion authority; provider code attests only through setup. */
   source: z
     .strictObject({
@@ -732,8 +737,7 @@ export function releaseUses(
   const uses: ExtensionUse[] = FUNCTION_USES.filter((use) =>
     manifest.functions.some((fn) => fn.uses?.includes(use)),
   );
-  if (manifest.calendar)
-    uses.push(manifest.calendar.qualify === 'all' ? 'calendar_all' : 'calendar_participants');
+  if (manifest.calendar) uses.push(`calendar_${manifest.calendar.qualify}`);
   return uses;
 }
 /** Tamloot can install with manual mappings when only its configure hook needs a model. */

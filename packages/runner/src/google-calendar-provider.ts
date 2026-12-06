@@ -207,7 +207,9 @@ export function normalizeGoogleEvent(
   ) {
     return { ...identity, change: 'busy_only', startsAt, endsAt, showAs };
   }
-  const guests = (input.attendees ?? []).slice(0, 199).flatMap((attendee) => {
+  const organizerAttendee = input.attendees?.find((attendee) => attendee.organizer);
+  const ownEmail = origin.source?.toLowerCase() ?? self?.email?.toLowerCase();
+  const guests = (input.attendees ?? []).flatMap((attendee) => {
     const email = validEmail(attendee.email);
     return email && email.toLowerCase() !== organizer.toLowerCase()
       ? [
@@ -249,11 +251,16 @@ export function normalizeGoogleEvent(
         {
           email: organizer,
           role: 'organizer',
-          response: response(
-            input.attendees?.find((attendee) => attendee.organizer)?.responseStatus,
-          ),
+          response: response(organizerAttendee?.responseStatus),
+          resource: input.organizer?.resource ?? organizerAttendee?.resource,
         },
-        ...guests,
+        ...guests
+          .sort(
+            (a, b) =>
+              Number(!!a.resource || a.email.toLowerCase() === ownEmail) -
+              Number(!!b.resource || b.email.toLowerCase() === ownEmail),
+          )
+          .slice(0, 199),
       ],
     },
   });

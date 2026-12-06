@@ -62,6 +62,7 @@ type Patch = Partial<{
   provider_speaker_timeline: RecordingRow['provider_speaker_timeline'];
   attendee_names: string[];
   notes: string;
+  title: string | null;
 }>;
 
 /**

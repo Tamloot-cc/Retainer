@@ -18,7 +18,11 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   accounts,
 }) => {
   const me = { email: 'anna-calendar@example.test', name: 'Anna Calendar' };
-  const teammate = { email: 'eli-calendar@example.test', name: 'Eli Calendar' };
+  const teammate = {
+    sub: 'eli-calendar',
+    email: 'eli-calendar@example.test',
+    name: 'Eli Calendar',
+  };
   const mayaProfile = { email: 'maya-calendar@example.test', name: 'Maya Calendar' };
   const samProfile = { email: 'sam-calendar@example.test', name: 'Sam Calendar' };
   const teammates = [teammate, mayaProfile, samProfile];
@@ -79,6 +83,8 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   nextSunday.setUTCHours(0, 0, 0, 0);
   nextSunday.setUTCDate(nextSunday.getUTCDate() + 7 - nextSunday.getUTCDay());
   const teammateZone = 'Asia/Jerusalem';
+  const newGuest = 'first-visit@example.test';
+  const joinUrl = 'https://meet.google.com/first-visit';
   const seed = { hour: 14, stale: false, busyDay: false, allDay: false };
   for (const item of [
     { ...seed, member: owner.userId, profile: me, title: 'Customer kickoff', allDay: true },
@@ -114,10 +120,14 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
         title: item.title,
         startsAt: hours(item.hour),
         endsAt: hours(item.hour + 1),
+        ...(item.allDay && { conferenceLink: joinUrl }),
       },
     );
     await sql`insert into calendar_entry_calendars(workspace_id,calendar_id,record_id)
       values (${workspace.id},${calendar},${entry.id})`;
+    if (item.allDay)
+      await sql`insert into event_links (workspace_id,event_id,position,handle,role,unmatched_reason,link)
+        values (${workspace.id},${entry.id},0,${newGuest},'guest','no_match','participant')`;
     if (item.busyDay) {
       await Promise.all(
         Array.from({ length: 12 }, async (_, offset) => {
@@ -186,6 +196,8 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await kickoff.press('Enter');
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'Customer kickoff' })).toBeVisible();
+  await expect(sheet.getByText(newGuest, { exact: true })).toBeVisible();
+  await expect(sheet.getByRole('link', { name: 'Join meeting' })).toHaveAttribute('href', joinUrl);
   await expect(sheet.getByRole('button', { name: 'Comments', exact: true })).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Edit Title', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -227,4 +239,22 @@ test('shows shared meetings, private busy time and stale teammate calendars', as
   await expect(sheet.getByRole('heading', { name: 'Customer kickoff' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(more).toBeFocused();
+
+  const teammateContext = await browser.newContext();
+  try {
+    await accounts.signIn(teammateContext, teammate);
+    const teammatePage = await teammateContext.newPage();
+    await teammatePage.clock.setFixedTime(today);
+    await teammatePage.goto(`${accounts.url}/app/w/${workspace.slug}/calendar`);
+    await teammatePage.getByLabel('Add teammate calendar').selectOption(owner.userId);
+    await teammatePage.getByRole('button', { name: /Customer kickoff/ }).click();
+    const shared = teammatePage.getByRole('dialog');
+    await expect(shared.getByText(newGuest, { exact: true })).toBeVisible();
+    await expect(shared.getByRole('link', { name: 'Join meeting' })).toHaveAttribute(
+      'href',
+      joinUrl,
+    );
+  } finally {
+    await teammateContext.close();
+  }
 });

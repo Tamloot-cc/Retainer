@@ -593,34 +593,17 @@ asking more often.
 
 ### 8.2 Any meeting becomes an entry
 
-Decided on 2026-12-05. It is a change to the calendar for the whole product
-(calendars.md §5.3), built before this app and tracked in issue #309. The
-app has no calendar code of its own: it shows what the server gives it.
+Companion reads the member's consented schedule from Retainer
+([calendars.md §5.3](calendars.md#53-which-copies-become-entries)).
+Meetings with another guest are entries even when the workspace has never
+met them. Companion shows the same meeting details the workspace calendar
+shares, and can link a capture using that entry's ID. The recording
+inherits the entry title and participant handles when the client omits
+them. Meetings with coworkers and personal guests are shared too.
 
-**Until now** a meeting became a calendar entry only when one of its guests
-was already a record in the workspace. Every other item was kept as busy
-time: its hours, with no title, guests or link. For this app that rule bit
-twice. A first call with someone new showed as "Busy" in the schedule. And
-a recording of that call found no entry, so it got no participants from the
-calendar, although the invitation named them.
-
-**From now on** any meeting becomes an entry, whether or not the workspace
-knows its guests.
-
-- **Guests the workspace does not know** are kept on the entry as addresses
-  that match no record yet, the way an event keeps an unmatched
-  participant. So a recording of the meeting knows who was invited.
-- **Still busy time**: an item the member marked private in Google, and
-  every calendar the member set to "Block booking times only".
-- **An item with nobody else on it** (focus time, a dentist) stays busy
-  time. That is how "meeting" is read here: an item with at least one guest
-  beside the member. The owner can widen it (§15).
-- **What it changes for teammates.** They now see the title and guests of
-  every meeting a member has with someone else, including a personal one,
-  unless it is marked private in Google.
-
-It reaches beyond this app: the web app's Calendar page, the timelines of
-people and companies, and what agents read all show more meetings.
+A private event, solo item, or item from a calendar set to block booking
+times only can appear as Busy. It exposes no title, guests or join link
+for Companion to use.
 
 ### 8.3 A meeting's page
 

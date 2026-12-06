@@ -68,12 +68,21 @@ function defaultTitle(startedAt: Date): string {
 /** What the calendar entry gives a recording that sent none of its own (§7.1). */
 async function entryDefaults(tx: Tx, entry: string | null) {
   if (!entry) return null;
-  const [record] = await tx<{ label: string | null }[]>`
-    select r.label from records r join calendar_entries c on c.record_id=r.id
+  const [record] = await tx<
+    {
+      label: string | null;
+      links: { link: string; handle: string | null; record_id: string | null }[];
+    }[]
+  >`
+    select r.label,coalesce((
+      select json_agg(json_build_object('link',l.link,'handle',l.handle,'record_id',l.record_id)
+        order by l.position)
+      from event_links l where l.event_id=r.id
+    ),'[]'::json) as links
+    from records r join calendar_entries c on c.record_id=r.id
     where r.id=${entry} and r.deleted_at is null`;
   if (!record) return null;
-  const links = await tx<{ link: string; handle: string | null; record_id: string | null }[]>`
-    select link,handle,record_id from event_links where event_id=${entry} order by position`;
+  const { links } = record;
   return {
     title: record.label,
     participants: links
@@ -129,7 +138,7 @@ export async function logRecording(
       const [locked] = await tx<(RecordingRow & { writer: boolean })[]>`
         select r.*,retainer_recording_writer(r.workspace_id,r.owner) as writer
         from recordings r where r.id=${id} for update`;
-      if (!locked || locked.status !== 'joined' || String(locked.fence) !== fence) return 'moved';
+      if (locked?.status !== 'joined' || String(locked.fence) !== fence) return 'moved';
       // Checked again in the transaction that writes, so access removed
       // since the first check is seen.
       if (!locked.writer) return 'owner_left';
@@ -184,6 +193,7 @@ export async function logRecording(
           : [];
       const moved = await move(tx, id, 'joined', 'done', {
         event_id: event.id,
+        title,
         title_fallback: fallback,
         fallback_title_assertion_id: claim?.id ?? locked.fallback_title_assertion_id,
       });

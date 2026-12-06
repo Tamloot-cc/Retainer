@@ -1,0 +1,1 @@
+CREATE INDEX "event_links_unmatched_handle_idx" ON "event_links" USING btree ("workspace_id","handle") WHERE "event_links"."link" = 'participant' and "event_links"."record_id" is null and "event_links"."unmatched_reason" = 'no_match';

@@ -202,8 +202,14 @@ export class Recordings {
   ): Promise<RecordingView> {
     const owner = ownerOf(caller);
     const admin = isAdmin(caller);
+    const [entry] =
+      row.title === null && row.calendar_entry
+        ? await tx<{ label: string | null }[]>`select r.label from records r
+          join calendar_entries c on c.record_id=r.id
+          where r.id=${row.calendar_entry} and r.deleted_at is null`
+        : [];
     const recording = presentRecording(
-      row,
+      entry ? { ...row, title: entry.label } : row,
       row.status === 'open' && row.intake === 'parts' ? await this.parts(tx, row.id) : [],
       {
         owner,

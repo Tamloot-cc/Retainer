@@ -64,6 +64,9 @@ describe('calendar picker', () => {
     const primaryBlock = await screen.findByRole('checkbox', {
       name: 'Block booking times from dana@example.test',
     });
+    expect(screen.getByText(/including personal meetings/).textContent).toContain(
+      'Select only Block booking times to share busy time for a whole calendar.',
+    );
     expect((primaryBlock as HTMLInputElement).checked).toBe(true);
     expect((primaryBlock as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText('עדי עם הילדים').getAttribute('dir')).toBe('auto');

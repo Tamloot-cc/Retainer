@@ -588,9 +588,15 @@ A calendar entry is a meeting that is planned; the event is the meeting that
 happened. A recording of a scheduled meeting names its entry, at the start
 or when it is sealed. The web recorder and the private clients offer the
 entries the member takes part in that are on now.
+The offer includes first meetings with guests unknown to Retainer. Private
+events, solo items and busy-only sources offer no entry or meeting details.
+Companion uses its consented member schedule and sends the entry's ID.
+
 
 - The title, participants and `about` come from the entry where the client
-  sent none.
+  sent none, including unresolved guest addresses. A linked entry's title
+  takes precedence over Recall's detected title. An explicit recording
+  title takes precedence over the entry.
 - The event's details carry the entry's ID, the entry's page shows the
   recorded meeting, and the event page links back.
 - The link lives on the recording. The event model gets no new kind of

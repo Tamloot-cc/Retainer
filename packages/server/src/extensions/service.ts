@@ -1207,7 +1207,13 @@ export class Extensions {
         (!existing || existing.state === 'uninstalled' || !existing.granted_uses.includes('model'))
           ? [modelNotice]
           : []),
-        ...(manifest.calendar ? ['Writes meetings and busy times to the workspace calendar.'] : []),
+        ...(manifest.calendar?.qualify === 'guests'
+          ? [
+              'Teammates can see the title, time, guests, location, meeting link and description of meetings with guests, including personal meetings. Private events and calendars used only to block booking share busy time only.',
+            ]
+          : manifest.calendar
+            ? ['Writes meetings and busy times to the workspace calendar.']
+            : []),
         // Approving the installation covers sign-in for the workspace's members.
         ...(manifest.sidebarLink
           ? ['Members can open this app signed in with their Retainer account.']

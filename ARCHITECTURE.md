@@ -617,8 +617,11 @@ in the same transaction. Entry participants and about links use `event_links`.
 
 Providers use workspace-scoped calendars, observations and copies. Core
 reconciles qualifying copies by organizer, iCalendar UID and occurrence.
-Private observations keep intervals and ordering metadata. Availability is
-complete only when every requested schedule has fresh coverage of the range.
+Member meetings with another guest contribute entries, including first
+meetings with no CRM match. A shared unique email claim links an unresolved
+managed participant in the same transaction. Solo items, private items and
+busy-only sources retain intervals and sync ordering metadata. Availability
+is complete only when every requested schedule has fresh coverage of the range.
 The [Calendars design](docs/specs/calendars.md) describes provider reconciliation
 and the REST and MCP contracts.
 
