@@ -239,11 +239,13 @@ export function MemberConnectionPanel({
             </>
           ) : connections.data ? (
             <>
-              <Muted>
-                {human
-                  ? 'Connect your own account to share its data with this workspace.'
-                  : 'A person must connect their account. Sign in with a user key or a person’s session.'}
-              </Muted>
+              {human && oauth && calendar ? null : (
+                <Muted>
+                  {human
+                    ? 'Connect your own account to share its data with this workspace.'
+                    : 'A person must connect their account. Sign in with a user key or a person’s session.'}
+                </Muted>
+              )}
               {human && gmail ? (
                 <GmailAuthorization
                   key={JSON.stringify([installation.id, installation.settings.historyDays])}

@@ -192,9 +192,8 @@ function SourcesTable({
           </span>
         ) : (
           <Muted small>
-            Meetings with people in this workspace are shared from imported calendars. Blocked
-            calendars share only when you're busy. Unticking hides a calendar's meetings at once;
-            new choices sync within five minutes.
+            Unticking takes a calendar’s meetings off your schedule immediately. New choices sync
+            within five minutes.
           </Muted>
         )}
         {editable ? (
