@@ -176,7 +176,7 @@ describe('record timeline', () => {
     expect(items[0]).toMatchObject({ relationReferences: { [p3]: { id: p3, object: 'person' } } });
   });
 
-  it('includes superseded and ended facts, never retracted or source-less ones', async () => {
+  it('includes superseded and ended facts, never retracted ones or ones whose events are gone', async () => {
     const d = await deal();
     const kept = await remember(app, as(AGENT), d.id, { text: 'Budget is 50k' });
     const dup = await remember(app, as(AGENT), d.id, { text: 'Budget is about 50k' });
@@ -196,8 +196,9 @@ describe('record timeline', () => {
       ]),
     );
     expect(facts.map((f) => f.id)).not.toContain(sourced.fact.id);
-    // Facts resting on an internal note say so, and the note is no event.
-    expect(facts[0]).toMatchObject({ sources: [{ event: null, internal: true }] });
+    // Facts without a source cite nothing, and remember logs no event for them.
+    expect(facts[0]).toMatchObject({ sources: [] });
+    expect(facts[0]).not.toHaveProperty('internal');
     const events = (await timeline(d.id, { types: ['event'] })).items;
     expect(events).toEqual([]);
   });

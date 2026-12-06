@@ -7,15 +7,17 @@ import { DAY } from '../views/views-state.js';
 // The activity feed's state (5.2): its filters live in the URL only, and
 // its activity is read by day.
 
-/** Which half of the feed shows: everything, conversations and notes, or record changes. */
-export type FeedMode = 'all' | 'events' | 'records';
+/** Which part of the feed shows: everything, events, record changes, or facts. */
+export type FeedMode = 'all' | 'events' | 'records' | 'facts';
 
 /** The words for each half, on the Show button and as the menu's headings. */
 export const MODE_LABEL: Record<FeedMode, string> = {
   all: 'Everything',
   events: 'Events',
   records: 'Record changes',
+  facts: 'Facts',
 };
+const MODES = Object.keys(MODE_LABEL) as FeedMode[];
 
 /**
  * What the feed shows: every filter is optional, and they are ANDed. The
@@ -58,7 +60,7 @@ export function parseFeedSearch(
   const types = list(search.eventTypes)
     .map((t) => t.trim())
     .filter((t, i, all) => t && all.indexOf(t) === i && (!eventTypes || eventTypes.includes(t)));
-  const half = search.tab === 'events' || search.tab === 'records' ? search.tab : 'all';
+  const half = MODES.find((mode) => mode !== 'all' && mode === search.tab) ?? 'all';
   const filters: FeedFilters = { mode: types.length ? 'all' : half, types };
   const channel = nonEmpty(search.channel),
     from = validDay(search.from),
@@ -111,7 +113,6 @@ export const narrowed = (f: FeedFilters) =>
 
 /** The Show menu's option for each half; type names never start with a colon. */
 export const modeOption = (mode: FeedMode) => `:${mode}`;
-const MODES = Object.keys(MODE_LABEL) as FeedMode[];
 
 /** The filters after picking an option in the Show menu: a half, or a type to toggle. */
 export function pickScope(filters: FeedFilters, value: string): FeedFilters {

@@ -1,4 +1,4 @@
-import { type Actor, INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
+import { type Actor, WORKSPACE_PROFILE_TYPE_ID } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
@@ -664,21 +664,20 @@ describe('unique values', () => {
 });
 
 describe('what can move', () => {
-  it('never moves into or out of the hidden internal-note type, or between entities', async () => {
+  it('never moves into or out of a hidden profile type, or between entities', async () => {
     const w = await workspace();
     const acme = await createRecord(app, w.as(AGENT), 'company', { name: 'Acme' });
-    const fact = await remember(app, w.as(AGENT), acme.id, { text: 'Prefers email.' });
-    const [note] = await db.owner<{ id: string; name: string }[]>`
-      select s.source_record_id as id, o.name_singular as name from fact_sources s
-      join records r on r.id = s.source_record_id join object_types o on o.id = r.object_type_id
-      where s.fact_id = ${fact.fact.id} and o.universal_id = ${INTERNAL_NOTE_TYPE_ID}`;
-    expect(note).toBeDefined();
+    const [profile] = await db.owner<{ id: string; name: string }[]>`
+      select r.id, o.name_singular as name from records r
+      join object_types o on o.id = r.object_type_id
+      where r.workspace_id = ${w.id} and o.universal_id = ${WORKSPACE_PROFILE_TYPE_ID}`;
+    expect(profile).toBeDefined();
     const meeting = await w.log();
 
     const cases: [Partial<MoveEventsInput>, string][] = [
-      [{ from: note?.name as string }, 'not_found'],
-      [{ to: note?.name as string }, 'not_found'],
-      [{ events: [note?.id as string] }, 'not_found'],
+      [{ from: profile?.name as string }, 'not_found'],
+      [{ to: profile?.name as string }, 'not_found'],
+      [{ events: [profile?.id as string] }, 'not_found'],
       [{ from: 'person' }, 'not_an_event_type'],
       [{ to: 'company' }, 'not_an_event_type'],
       [{ from: 'conversation', to: 'meeting', events: [meeting.id] }, 'wrong_event_type'],
@@ -688,7 +687,7 @@ describe('what can move', () => {
       const error = await failure(w.move(input));
       expect(error.code, JSON.stringify(input)).toBe(code);
     }
-    expect(await w.typeOf(note?.id as string)).toBe(note?.name);
+    expect(await w.typeOf(profile?.id as string)).toBe(profile?.name);
 
     await deleteRecord(app, w.as(ADMIN), meeting.id);
     expect((await failure(w.move({ events: [meeting.id] }))).code).toBe('event_deleted');

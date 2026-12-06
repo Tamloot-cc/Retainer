@@ -863,7 +863,7 @@ export const records = pgTable(
     updatedAt: updatedAt(),
     deletedAt: deletedAt(),
     /**
-     * The person a personal profile or its internal notes are private to
+     * The person a personal profile and its facts are private to
      * (personal memory spec 4.2); null for every shared record. Deleting the
      * person deletes them.
      */

@@ -1,4 +1,3 @@
-import { INTERNAL_NOTE_TYPE_ID } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
 import { CALENDAR_FIELDS } from '../calendars/fields.js';
 import type { SchemaState } from '../schema/types.js';
@@ -74,19 +73,17 @@ const named = (state: SchemaState, name: string) =>
   state.objects.find((o) => o.nameSingular === name && o.status === 'active');
 
 describe('planUpgrade', () => {
-  it('adds the event types, the internal-note type and the profile types a pre-events workspace lacks', () => {
+  it('adds the event types and the profile types a pre-events workspace lacks', () => {
     const { operations, conflicts, upgraded } = upgrade(legacy, SEED_OPERATIONS);
     expect(conflicts).toEqual([]);
     expect(created(operations)).toEqual([
       'conversation',
       'calendarEntry',
-      'internalNote',
       'workspaceProfile',
       'memberProfile',
     ]);
     expect(upgraded.objects.filter((o) => o.class === 'event').map((o) => o.universalId)).toEqual([
       STARTER_EVENT_TYPE_IDS.conversation,
-      INTERNAL_NOTE_TYPE_ID,
     ]);
     // Core fields get the IDs a new workspace gets.
     const ids = (state: SchemaState) =>
@@ -196,12 +193,7 @@ describe('planUpgrade', () => {
     expect(conflicts).toEqual([
       { element: 'conversation', message: expect.stringContaining('already used') },
     ]);
-    expect(created(operations)).toEqual([
-      'calendarEntry',
-      'internalNote',
-      'workspaceProfile',
-      'memberProfile',
-    ]);
+    expect(created(operations)).toEqual(['calendarEntry', 'workspaceProfile', 'memberProfile']);
   });
 
   it('adds a missing template field to an existing object, but not to a deleted one', () => {
@@ -284,7 +276,6 @@ describe('protection on upgrade', () => {
     ).toEqual([
       ['protect_object', 'calendarEntry'],
       ...CALENDAR_FIELDS.map((field) => ['protect_field', `calendarEntry.${field.name}`]),
-      ['protect_object', 'internalNote'],
       ['protect_object', 'workspaceProfile'],
       ['protect_object', 'memberProfile'],
     ]);

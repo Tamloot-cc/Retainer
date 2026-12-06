@@ -4,16 +4,8 @@ import type { Tx } from '../db/tx.js';
 import { AppError, invalid, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { textVector } from '../records/search-sql.js';
-import {
-  insertRecord,
-  lockRecord,
-  objectOf,
-  resolveRecordId,
-  type WriteContext,
-  writeFields,
-} from '../records/write.js';
-import type { CompiledSchema } from '../schema/compiled.js';
-import { type CitedSource, currentFact, lockSource, NOTE_CHANNEL } from './events.js';
+import { lockRecord, objectOf, resolveRecordId, type WriteContext } from '../records/write.js';
+import { type CitedSource, currentFact, lockSource } from './events.js';
 import {
   lockPerson,
   type Profile,
@@ -23,10 +15,11 @@ import {
 } from './profiles.js';
 
 /**
- * Facts (1.3): plain-language claims about a record, each citing the event
- * it rests on (rule 2.1). Valid from the source's `occurred_at` (rule 2.6).
- * A fact is current while it is not retracted or superseded and at least
- * one of its sources is live (2.1).
+ * Facts (1.3): plain-language claims about a record. A fact cites the events
+ * it rests on, or none: then its actor is the source (rule 2.1). Valid from
+ * the source's `occurred_at`, or the write time (rule 2.6). A fact is current
+ * while it is not retracted or superseded and is supported: it cites no
+ * event, or at least one of its cited events is live (2.1).
  */
 
 export const rememberInputSchema = z.strictObject({
@@ -122,43 +115,6 @@ export async function planRemember(
   return { target, destination, old, private: isPrivate };
 }
 
-/**
- * Creates the internal note `remember` cites when it is given no source
- * (6.4): an event of the hidden internal-note type, with channel `retainer`,
- * the fact's text as its summary and the record as its one `about` link.
- * Nothing but this lifecycle reads, edits or deletes it. A note for
- * personal memory is private to its person (personal memory 4.5); a moved
- * fact's note is copied with its original time (4.9).
- */
-async function createInternalNote(
-  tx: Tx,
-  context: WriteContext,
-  recordId: string,
-  text: string,
-  { privateTo = null, occurredAt }: { privateTo?: string | null; occurredAt?: Date } = {},
-): Promise<CitedSource> {
-  const object = context.schema.internalNote;
-  if (!object?.core) {
-    throw new AppError(500, 'internal', 'this workspace has no internal-note type');
-  }
-  const note = await insertRecord(tx, context, object, privateTo);
-  const [created] = await tx<{ occurred_at: Date }[]>`
-    insert into event_records (workspace_id, record_id, occurred_at, channel)
-    values (${context.workspaceId}, ${note.id},
-      ${occurredAt ? tx`${occurredAt}` : tx`clock_timestamp()`}, ${NOTE_CHANNEL})
-    returning occurred_at`;
-  const noteTime = (created as { occurred_at: Date }).occurred_at;
-  await writeFields(tx, context, object, note, new Map([[object.core.summary, text]]), {
-    sourceRecordId: note.id,
-    observedAt: noteTime,
-    isInitial: true,
-  });
-  await tx`
-    insert into event_links (workspace_id, event_id, position, record_id, link)
-    values (${context.workspaceId}, ${note.id}, 0, ${recordId}, 'about')`;
-  return { id: note.id, occurredAt: noteTime };
-}
-
 /** The record a fact is written to: a locked record of the workspace's types, or a profile. */
 type Destination = { id: string; profile: Profile | null };
 
@@ -189,7 +145,8 @@ async function insertFact(
   values: {
     content: string;
     kind: 'stated' | 'inferred';
-    validFrom: Date;
+    /** Without one, the write time. */
+    validFrom?: Date;
     validTo?: Date | null;
   },
 ): Promise<FactRow> {
@@ -197,7 +154,7 @@ async function insertFact(
     insert into facts
       (workspace_id, record_id, content, kind, valid_from, valid_to, search, actor)
     values (${context.workspaceId}, ${recordId}, ${values.content}, ${values.kind},
-      ${values.validFrom}, ${values.validTo ?? null}, ${textVector(tx, values.content)},
+      ${values.validFrom ?? tx`clock_timestamp()`}, ${values.validTo ?? null}, ${textVector(tx, values.content)},
       ${tx.json(context.actor)})
     returning id, record_id, content, kind, valid_from, valid_to, actor`;
   return inserted as FactRow;
@@ -206,8 +163,8 @@ async function insertFact(
 /**
  * Writes one `stated` fact about a record or a profile (6.2). With `source`,
  * the fact cites that event and is valid from its `occurred_at`. Without
- * one, an internal note is created for it to cite, and it is valid from the
- * write time. Lock order matches deletion: the source, then the record. With
+ * one, it cites nothing, rests on its actor, and is valid from the write
+ * time. Lock order matches deletion: the source, then the record. With
  * `supersedes`, the new fact replaces that one (4.9).
  */
 export async function rememberFact(
@@ -228,7 +185,7 @@ export async function rememberFact(
   return { fact: presentFact(fact, sources, destination.profile?.alias) };
 }
 
-/** Inserts a stated fact and its one source: the cited event, or a new internal note. */
+/** Inserts a stated fact and the event it cites, if any. */
 async function writeStatedFact(
   tx: Tx,
   context: WriteContext,
@@ -236,27 +193,16 @@ async function writeStatedFact(
   input: RememberInput,
   cited: CitedSource | undefined,
 ): Promise<{ fact: FactRow; sources: FactSource[] }> {
-  const source =
-    cited ??
-    (await createInternalNote(tx, context, destination.id, input.text, {
-      privateTo: destination.profile?.privateTo ?? null,
-    }));
   const fact = await insertFact(tx, context, destination.id, {
     content: input.text,
     kind: 'stated',
-    validFrom: source.occurredAt,
+    ...(cited ? { validFrom: cited.occurredAt } : {}),
   });
+  if (!cited) return { fact, sources: [] };
   await tx`
     insert into fact_sources (workspace_id, fact_id, source_record_id, quote)
-    values (${context.workspaceId}, ${fact.id}, ${source.id}, ${input.quote ?? null})`;
-  return {
-    fact,
-    sources: [
-      cited
-        ? { event: source.id, quote: input.quote ?? null }
-        : { event: null, internal: true, quote: null },
-    ],
-  };
+    values (${context.workspaceId}, ${fact.id}, ${cited.id}, ${input.quote ?? null})`;
+  return { fact, sources: [{ event: cited.id, quote: input.quote ?? null }] };
 }
 
 /** A fact `supersedes` names; `forUpdate` locks it. */
@@ -288,18 +234,19 @@ const notCurrent = (id: string) =>
     { id },
   );
 
-/** A live source of a fact: an event, or an internal note with its text and time. */
-type LiveSource = {
-  source_record_id: string;
-  object_type_id: string;
-  occurred_at: Date;
-  quote: string | null;
-  data: Record<string, unknown>;
-};
+/** A live event a fact cites. */
+type LiveSource = { source_record_id: string; quote: string | null };
+
+/** Whether a fact cites any event, live or not. */
+async function citesEvents(tx: Tx, factId: string): Promise<boolean> {
+  const [row] = await tx<{ cites: boolean }[]>`
+    select exists (select 1 from fact_sources where fact_id = ${factId}) as cites`;
+  return row?.cites ?? false;
+}
 
 async function liveSourcesOf(tx: Tx, factId: string): Promise<LiveSource[]> {
   return tx<LiveSource[]>`
-    select s.source_record_id, src.object_type_id, e.occurred_at, s.quote, src.data
+    select s.source_record_id, s.quote
     from fact_sources s
     join records src on src.id = s.source_record_id and src.deleted_at is null
     join event_records e on e.record_id = src.id
@@ -313,10 +260,10 @@ const MOVE_ATTEMPTS = 3;
 /**
  * `remember` with `supersedes` (4.9). On the fact's own record it corrects
  * the fact: `source` and `quote` keep their meaning, and without a source
- * the correction gets its own internal note. On another record it moves
- * the fact there, with the same text and the same evidence: every live
- * event citation and its quote is copied, an internal note is copied with
- * the destination's privacy, and the validity dates are kept. Either way
+ * the correction cites nothing. On another record it moves the fact there,
+ * with the same text and the same evidence: every live event citation and
+ * its quote is copied (none for a fact that cites nothing), and the
+ * validity dates are kept. Either way
  * the old fact gets `superseded_by` and a permanent `replaced_at`, and
  * stays in history.
  *
@@ -421,7 +368,8 @@ async function supersedeFact(
       continue;
     }
     const live = await liveSourcesOf(tx, old.id);
-    if (live.length === 0) throw notCurrent(first.id);
+    // Every event it cited was deleted: it lost its support (2.1).
+    if (live.length === 0 && (await citesEvents(tx, old.id))) throw notCurrent(first.id);
     if (moving && live.some((s) => !sourceIds.includes(s.source_record_id))) {
       retry();
       continue;
@@ -446,12 +394,9 @@ async function supersedeFact(
 
 /**
  * A moved fact on its new record (4.9): same text, kind and validity, the
- * moving actor, and every live citation. An event citation is copied with
- * its quote, so retracting the event affects the copy exactly as it would
- * the original. An internal note is copied for the destination,
- * with the same text and time and the destination's privacy, so a shared
- * fact never cites a private note or a note about another record. A move
- * out of `me` publishes that copy.
+ * moving actor, and every live event citation with its quote, so retracting
+ * an event affects the copy exactly as it would the original. A fact that
+ * cites nothing moves citing nothing.
  */
 async function copyFact(
   tx: Tx,
@@ -466,32 +411,15 @@ async function copyFact(
     validFrom: old.valid_from,
     validTo: old.valid_to,
   });
-  const sources: FactSource[] = [];
-  const summary = context.schema.internalNote?.core?.summary;
   for (const source of live) {
-    const note = context.schema.objectsById.get(source.object_type_id)?.hidden;
-    let sourceId = source.source_record_id;
-    if (note) {
-      const text = summary ? source.data[summary.key] : undefined;
-      const copy = await createInternalNote(
-        tx,
-        context,
-        destination.id,
-        typeof text === 'string' && text.length > 0 ? text : old.content,
-        { privateTo: destination.profile?.privateTo ?? null, occurredAt: source.occurred_at },
-      );
-      sourceId = copy.id;
-    }
     await tx`
       insert into fact_sources (workspace_id, fact_id, source_record_id, quote)
-      values (${context.workspaceId}, ${fact.id}, ${sourceId}, ${note ? null : source.quote})`;
-    sources.push(
-      note
-        ? { event: null, internal: true, quote: null }
-        : { event: source.source_record_id, quote: source.quote },
-    );
+      values (${context.workspaceId}, ${fact.id}, ${source.source_record_id}, ${source.quote})`;
   }
-  return { fact, sources };
+  return {
+    fact,
+    sources: live.map((s) => ({ event: s.source_record_id, quote: s.quote })),
+  };
 }
 
 export function presentFact(
@@ -513,34 +441,21 @@ export function presentFact(
   };
 }
 
-/**
- * The live sources of facts, in order of occurrence, presented: an event's
- * ID and quote, or an internal note marked as such, never its ID (6.4).
- */
+/** The live events facts cite, in order of occurrence, each with its quote. */
 export async function factSources(
   tx: Tx,
-  schema: CompiledSchema,
   factIds: readonly string[],
 ): Promise<Map<string, FactSource[]>> {
   const sources = new Map<string, FactSource[]>(factIds.map((id) => [id, []]));
   if (factIds.length === 0) return sources;
-  const rows = await tx<
-    { fact_id: string; source_record_id: string; object_type_id: string; quote: string | null }[]
-  >`
-    select s.fact_id, s.source_record_id, src.object_type_id, s.quote from fact_sources s
+  const rows = await tx<{ fact_id: string; source_record_id: string; quote: string | null }[]>`
+    select s.fact_id, s.source_record_id, s.quote from fact_sources s
     join records src on src.id = s.source_record_id and src.deleted_at is null
     join event_records e on e.record_id = src.id
     where s.fact_id = any(${[...factIds]}::uuid[])
     order by e.occurred_at, s.id`;
   for (const row of rows) {
-    const internal = schema.objectsById.get(row.object_type_id)?.hidden;
-    sources
-      .get(row.fact_id)
-      ?.push(
-        internal
-          ? { event: null, internal: true, quote: null }
-          : { event: row.source_record_id, quote: row.quote },
-      );
+    sources.get(row.fact_id)?.push({ event: row.source_record_id, quote: row.quote });
   }
   return sources;
 }
@@ -549,8 +464,7 @@ export type FactList = FactPlace & { facts: PresentedFact[] };
 
 /**
  * A live record's current facts, newest `validFrom` first: not retracted,
- * not superseded or replaced, and resting on at least one live event (2.1,
- * 5). Only live sources are listed. `workspace` and `me` list a profile's
+ * not superseded or replaced, and supported (2.1, 5). Only live sources are listed. `workspace` and `me` list a profile's
  * facts; `me` before anything was written to it has none.
  */
 export async function listFacts(
@@ -590,7 +504,6 @@ export async function listFacts(
     : [];
   const sources = await factSources(
     tx,
-    schema,
     rows.map((r) => r.id),
   );
   const alias = target.kind === 'profile' ? target.profile.alias : undefined;

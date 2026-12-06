@@ -33,20 +33,20 @@ export function ActorBadge({ actor }: { actor: Actor }) {
     </IdentityTag>
   );
 }
-/** What a fact rests on: the internal note, or each source event with its quote. */
+/** What a fact rests on: each source event with its quote, or its author alone. */
 export function FactSources({ sources }: { sources: FactSource[] }) {
-  return sources.map((s) =>
-    s.internal ? (
-      <Muted key="internal" small>
-        Internal note
+  if (!sources.length)
+    return (
+      <Muted key="none" small>
+        No source event
       </Muted>
-    ) : (
-      <Stack key={s.event} gap="small">
-        <EventLink id={s.event}>Source event</EventLink>
-        {s.quote ? <EntryQuote>{s.quote}</EntryQuote> : null}
-      </Stack>
-    ),
-  );
+    );
+  return sources.map((s) => (
+    <Stack key={s.event} gap="small">
+      <EventLink id={s.event}>Source event</EventLink>
+      {s.quote ? <EntryQuote>{s.quote}</EntryQuote> : null}
+    </Stack>
+  ));
 }
 export function AssertionSource({ assertion }: { assertion: AssertionView }) {
   const { schema } = useWorkspace();

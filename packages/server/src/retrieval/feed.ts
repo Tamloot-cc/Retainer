@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  type FeedFact,
   isoDateTimeSchema,
   type WorkspaceFeedItem,
   type WorkspaceFeedPage,
@@ -10,7 +11,7 @@ import type { Sql } from '../db/client.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, requireUser } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
-import { currentActivityEvidence } from '../memory/events.js';
+import { currentActivityEvidence, currentFact, presentSource } from '../memory/events.js';
 import { presentRecords, type RecordRow, recordColumns } from '../records/read.js';
 import { relationReferences } from '../records/references.js';
 import { withRead, withWrite } from '../records/service.js';
@@ -19,7 +20,7 @@ import type { CompiledSchema } from '../schema/compiled.js';
 import { presentValues } from './timeline.js';
 
 export const feedInputSchema = z.strictObject({
-  mode: z.enum(['all', 'events', 'records']).default('all'),
+  mode: z.enum(['all', 'events', 'records', 'facts']).default('all'),
   types: z.array(z.string().min(1)).max(100).optional(),
   query: z.string().trim().max(200).optional(),
   channel: z.string().min(1).max(200).optional(),
@@ -40,7 +41,7 @@ const positionSchema = z.object({
 });
 
 function sharedActivityRecord(tx: Tx, workspaceId: string, typeIds: readonly string[]) {
-  // Personal profiles/internal notes are excluded even when the caller can read them.
+  // Personal profiles are excluded even when the caller can read them.
   return tx`r.workspace_id = ${workspaceId} and r.deleted_at is null
     and ${currentActivityEvidence(tx, tx`r.id`)}
     and r.private_to_user is null and r.object_type_id = any(${[...typeIds]}::uuid[])`;
@@ -175,6 +176,14 @@ export async function workspaceFeed(
     const query = input.query
       ? tx`r.search @@ websearch_to_tsquery('simple', ${input.query})`
       : tx`true`;
+    // A fact is found by its own text or by the record it is about.
+    const factQuery = input.query
+      ? tx`(f.search @@ websearch_to_tsquery('simple', ${input.query}) or ${query})`
+      : tx`true`;
+    const factSource = input.channel
+      ? tx`exists (select 1 from fact_sources cited
+          where cited.fact_id=f.id and ${sourceFilter(tx`cited.source_record_id`)})`
+      : tx`true`;
     const rows = await tx<
       {
         id: string;
@@ -199,9 +208,15 @@ export async function workspaceFeed(
           a.write_at, a.actor, array_agg(a.id order by a.id), array_agg(distinct a.field_id)
         from field_assertions a join records r on r.id=a.record_id
         where ${visible} and ${linked} and ${query} and ${sourceFilter(tx`a.source_record_id`)}
-          and ${input.mode} <> 'events'
+          and ${input.mode} in ('all', 'records')
           and ${displayedUpdates(tx, schema)}
         group by r.id, a.write_at, a.actor, a.source_record_id
+        union all
+        select f.id, r.id, 'fact', f.created_at, f.actor, array[]::uuid[], array[]::uuid[]
+        from facts f join records r on r.id=f.record_id
+        where ${visible} and ${linked} and ${factQuery} and ${factSource}
+          and ${input.mode} in ('all', 'facts')
+          and f.private_to_user is null and ${currentFact(tx)}
       )
       select *, at::text as stamp from activity
       where ${input.from ? tx`at >= ${input.from}::timestamptz` : tx`true`}
@@ -216,7 +231,7 @@ export async function workspaceFeed(
     const canWrite =
       caller.actor.type === 'user' &&
       (caller.scopes.includes('write') || caller.scopes.includes('admin'));
-    const [records, changes, readOnlyFields] = await Promise.all([
+    const [records, changes, readOnlyFields, facts] = await Promise.all([
       presentRecords(tx, schema, recordRows),
       presentValues(
         tx,
@@ -226,6 +241,11 @@ export async function workspaceFeed(
       canWrite
         ? readOnlyFieldsFor(tx, caller, [...new Set(page.flatMap((row) => row.field_ids))])
         : new Set<string>(),
+      feedFacts(
+        tx,
+        schema,
+        page.flatMap((row) => (row.kind === 'fact' ? [row.id] : [])),
+      ),
     ]);
     const byId = new Map(records.map((record) => [record.id, record]));
     const items = page.flatMap((row): WorkspaceFeedItem[] => {
@@ -243,6 +263,7 @@ export async function workspaceFeed(
           actor: row.actor,
           record,
           changes: cardChanges,
+          ...(row.kind === 'fact' ? { fact: facts.get(row.id) } : {}),
           ...(canWrite &&
           row.kind === 'record_updated' &&
           cardChanges.length === row.assertion_ids.length &&
@@ -264,4 +285,44 @@ export async function workspaceFeed(
           : null,
     };
   });
+}
+
+/** Home's fact items: each fact's text and the live, shared, visible events it cites, oldest first. */
+async function feedFacts(
+  tx: Tx,
+  schema: CompiledSchema,
+  ids: string[],
+): Promise<Map<string, FeedFact>> {
+  if (ids.length === 0) return new Map();
+  const [facts, sources] = await Promise.all([
+    tx<{ id: string; content: string }[]>`
+      select id, content from facts where id = any(${ids}::uuid[])`,
+    tx<
+      {
+        fact_id: string;
+        quote: string | null;
+        source_record_id: string;
+        source_type: string;
+        source_data: Record<string, unknown>;
+        occurred_at: Date;
+      }[]
+    >`
+      select s.fact_id, s.quote, s.source_record_id, src.object_type_id as source_type,
+        src.data as source_data, e.occurred_at
+      from fact_sources s
+      join records src on src.id = s.source_record_id and src.deleted_at is null
+        and src.private_to_user is null
+        and src.object_type_id = any(${schema.visibleObjectIds}::uuid[])
+      join event_records e on e.record_id = src.id
+      where s.fact_id = any(${ids}::uuid[])
+      order by e.occurred_at, s.id`,
+  ]);
+  const result = new Map<string, FeedFact>(
+    facts.map((fact) => [fact.id, { id: fact.id, content: fact.content, sources: [] }]),
+  );
+  for (const row of sources) {
+    const source = presentSource(schema, row);
+    if (source) result.get(row.fact_id)?.sources.push({ ...source, quote: row.quote });
+  }
+  return result;
 }

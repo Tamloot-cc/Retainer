@@ -1,6 +1,5 @@
 import {
   CALENDAR_ENTRY_TYPE_ID,
-  INTERNAL_NOTE_TYPE_ID,
   MEMBER_PROFILE_TYPE_ID,
   WORKSPACE_PROFILE_TYPE_ID,
 } from '@retainer/shared';
@@ -29,8 +28,6 @@ export const STARTER_EVENT_FIELD_IDS = {
   conversationMedium: '6475aaeb-54ab-4e7c-8e43-d1a4469a12a0',
   conversationTranscript: 'fe832d36-cccb-48e4-8423-942e793741f9',
 } as const;
-
-export { INTERNAL_NOTE_TYPE_ID };
 
 /**
  * The event type in the Starter template. Meetings, calls, emails
@@ -85,9 +82,9 @@ export const STARTER_EVENT_OPERATIONS: SchemaOperation[] = [
 ];
 
 /**
- * The hidden, protected types (6.4, personal memory spec 4.1): the event
- * type of the notes `remember` creates for facts with no source, and the
- * two profile types. No client operation names them and nothing lists them.
+ * The types every workspace has: the calendar entry type and the two hidden,
+ * protected profile types (personal memory spec 4.1), which no client
+ * operation names and nothing lists.
  */
 export const INTERNAL_OPERATIONS: SchemaOperation[] = [
   {
@@ -102,19 +99,6 @@ export const INTERNAL_OPERATIONS: SchemaOperation[] = [
       description: 'A meeting or another scheduled commitment.',
       labelField: 'title',
       fields: CALENDAR_FIELDS,
-    },
-  },
-  {
-    op: 'create_object',
-    object: {
-      universalId: INTERNAL_NOTE_TYPE_ID,
-      class: 'event',
-      nameSingular: 'internalNote',
-      namePlural: 'internalNotes',
-      labelSingular: 'Internal note',
-      labelPlural: 'Internal notes',
-      description: 'A note remember created for a fact that cites no source.',
-      fields: [],
     },
   },
   // Workspace memory and personal memory (personal memory spec 4.1): hidden,

@@ -154,14 +154,14 @@ describe('workspace memory', () => {
     const written = await remember(app, writer, 'workspace', {
       text: 'We sell a 12-month plan; we never discount more than 15%.',
     });
-    expect(written.fact).toMatchObject({ profile: 'workspace', sources: [{ internal: true }] });
+    expect(written.fact).toMatchObject({ profile: 'workspace', sources: [] });
     expect(written.fact).not.toHaveProperty('record');
 
     for (const reader of [await session(t.viewer), await agentFor(t.eli), await agent()]) {
       const pack = await contextFor(app, reader, 'workspace', { tokenBudget: 2000 });
       expect(pack).toMatchObject({ profile: 'workspace', label: 'Sales' });
       expect(pack.facts).toContainEqual(
-        expect.objectContaining({ id: written.fact.id, writtenBy: writer.actor, internal: true }),
+        expect.objectContaining({ id: written.fact.id, writtenBy: writer.actor, sources: [] }),
       );
     }
     const timeline = await timelineFor(app, await agent(), 'workspace', { limit: 50 });
@@ -183,15 +183,15 @@ describe('personal memory', () => {
     const fact = await remember(app, key, 'me', { text: 'Prefers short follow-ups.' });
     expect(fact.fact).toMatchObject({ profile: 'me', content: 'Prefers short follow-ups.' });
     expect(await profileOf(person.id)).toBeDefined();
-    // The profile, the fact, its source and the note's rows are all private.
+    // The profile and the fact are private; the fact cites nothing and logs no event.
     const rows = await privateRows(person.id);
     expect(rows).toMatchObject({
-      records: 2,
+      records: 1,
       facts: 1,
-      fact_sources: 1,
-      event_records: 1,
-      event_links: 1,
-      field_assertions: 1,
+      fact_sources: 0,
+      event_records: 0,
+      event_links: 0,
+      field_assertions: 0,
     });
 
     // The same person signed in sees it; nobody else does.
@@ -432,7 +432,7 @@ describe('concurrency', () => {
       if (move.status === 'fulfilled') {
         // The move committed first: its published copy stays with Acme.
         expect(shared.facts.map((f) => f.content)).toEqual([fact.fact.content]);
-        expect(shared.facts[0]?.sources).toEqual([{ event: null, internal: true, quote: null }]);
+        expect(shared.facts[0]?.sources).toEqual([]);
       } else {
         expect(move.reason).toMatchObject({ status: 403 });
         expect(shared.facts).toEqual([]);
@@ -634,13 +634,12 @@ describe('retries', () => {
 });
 
 describe('citations', () => {
-  it('never lets a shared fact cite a private note or fact, even the caller’s own', async () => {
+  it('never lets a shared fact cite a private profile or fact, even the caller’s own', async () => {
     const key = await agentFor(t.dana);
     const noted = await remember(app, key, 'me', { text: 'My own private note' });
-    const [note] = await db.owner<{ id: string }[]>`
-      select source_record_id as id from fact_sources where fact_id = ${noted.fact.id}`;
+    const profile = (await profileOf(t.dana.id)) as string;
     const acme = await company(key);
-    for (const source of [note?.id as string, noted.fact.id]) {
+    for (const source of [profile, noted.fact.id]) {
       await expect(
         remember(app, key, acme.id, { text: 'Cites private', source }),
       ).rejects.toMatchObject({ status: 422, code: 'invalid_source' });

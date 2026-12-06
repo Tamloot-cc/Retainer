@@ -547,13 +547,19 @@ entity field writes; it never turns record changes into stored events.
   of assertion ranking timestamps. It is nullable for historical assertions:
   grouped update cards start with writes after this migration; existing
   records and conversations retain their original creation times.
-- One control bar: a Show menu (Everything; Events, all or chosen types;
-  Record changes, all or chosen types), the active filter chips, search,
-  and Filter (Source, Date added, Linked record). URL state: `tab` (the
-  half), `q` (Postgres full-text over the current record), `eventTypes`
+- One control bar: a Show menu (Everything; Facts; Events, all or chosen
+  types; Record changes, all or chosen types), the active filter chips,
+  search, and Filter (Source, Date added, Linked record). URL state: `tab`
+  (`events`, `records` or `facts`), `q` (Postgres full-text over the current
+  record, and over a fact's text), `eventTypes`
   (entity or event type names), `channel`, inclusive local days `from`/`to`,
   and `linked`. Source filters match events or evidence cited by updates;
   records created without a source channel do not match a Source filter.
+- A **Fact** card ("Company · Fact") shows a current, shared fact when it
+  was remembered: its text, who wrote it, and each live event it cites with
+  the quote. A fact with no sources shows only its author. Retracted,
+  replaced and private facts, facts whose cited events were all deleted,
+  and workspace memory never appear.
 - Clicking the title opens its record in the side sheet (`?record=`).
   A review banner links to the dedicated inbox and counts pending values,
   suggested merges, unresolved participants and schema proposals.
@@ -612,8 +618,8 @@ Three areas:
     confirming. Agents and read-only keys read and see no box. Comments are
     in no other list.
   - _Facts_: `GET /v1/records/:id/facts`. Content, `validFrom`, writer, and
-    each source with its quote; a fact resting on an internal note says so,
-    without a link. Retract (`DELETE /v1/facts/:id`) asks for confirmation.
+    each source with its quote; a fact with no sources says "No source
+    event". Retract (`DELETE /v1/facts/:id`) asks for confirmation.
   - _Activity_ (`?tab=events`): `GET /v1/records/:id/events`, newest first (9.1). Type badge,
     title, date, how the event is attached (participant, about, through one
     of its fields, or rolled up from a record pointing at this one, linked),

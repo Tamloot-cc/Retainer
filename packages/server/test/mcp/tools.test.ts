@@ -1190,11 +1190,20 @@ describe('the memory workflow (4.1): log_event, then cite it', () => {
       },
     });
 
-    // Without a source the fact rests on an internal note, which has no
-    // readable ID (6.4).
-    const note = await agent.call('remember', { record: dana.id, text: 'Prefers WhatsApp.' });
-    expect(Object.keys(note.body)).toEqual(['fact']);
-    expect(note.body.fact.sources).toEqual([{ event: null, internal: true, quote: null }]);
+    // Without a source the fact cites nothing and rests on its author,
+    // valid from the write time (2.1, 2.6).
+    const before = Date.now();
+    const unsourced = await agent.call('remember', { record: dana.id, text: 'Prefers WhatsApp.' });
+    expect(Object.keys(unsourced.body)).toEqual(['fact']);
+    expect(unsourced.body.fact.sources).toEqual([]);
+    expect(Date.parse(unsourced.body.fact.validFrom)).toBeGreaterThanOrEqual(before - 1000);
+    const listed = await agent.call('list_facts', { record: dana.id });
+    expect(listed.body.facts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: unsourced.body.fact.id, sources: [] }),
+      ]),
+    );
+    expect(listed.body.facts.every((f: object) => !('internal' in f))).toBe(true);
   });
 
   it('pages record facts with the same cursor as REST', async () => {
@@ -1227,8 +1236,9 @@ describe('the memory workflow (4.1): log_event, then cite it', () => {
     for (const result of results) expect(result.body).toEqual(results[0]?.body);
     const pack = await agent.call('get_context', { record: dana.id });
     expect(pack.body.facts).toEqual([
-      expect.objectContaining({ content: 'Budget approved for Q1.', internal: true }),
+      expect.objectContaining({ content: 'Budget approved for Q1.', sources: [] }),
     ]);
+    expect(pack.body.facts[0]).not.toHaveProperty('internal');
   });
 
   it('needs the write scope to log or remember', async () => {
@@ -1392,7 +1402,7 @@ describe('events are records (6.2, 7.1)', () => {
     expect(retry.body).toMatchObject({ id: logged.body.id, created: false });
   });
 
-  it('refuses an unknown or entity type, and the reserved channel', async () => {
+  it('refuses an unknown or entity type, and a reserved channel', async () => {
     const base = { channel: 'zoom', occurredAt: '2026-10-05T09:00:00Z' };
     const entity = await agent.call('log_event', { ...base, type: 'person' });
     expect(entity.body.error).toMatchObject({ code: 'not_an_event_type' });
@@ -1404,10 +1414,21 @@ describe('events are records (6.2, 7.1)', () => {
     const reserved = await agent.call('log_event', {
       ...base,
       type: 'conversation',
-      channel: 'retainer',
+      channel: 'customer_agent',
     });
     expect(reserved.isError).toBe(true);
     expect(JSON.stringify(reserved.body)).toContain('reserved');
+  });
+
+  it('accepts the channel retainer, which remember no longer reserves', async () => {
+    const logged = await agent.call('log_event', {
+      type: 'conversation',
+      channel: 'retainer',
+      occurredAt: '2026-10-05T09:00:00Z',
+      title: 'Logged from Retainer',
+    });
+    expect(logged.isError).toBeFalsy();
+    expect(logged.body).toMatchObject({ id: expect.any(String), created: true });
   });
 });
 

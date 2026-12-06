@@ -321,8 +321,7 @@ sorts by the built-in `occurredAt`, `channel` and `externalId`, and takes
 `linked`: the events attached to one record, as a participant, `about` it,
 or through one of the event type's own relation fields, narrowed by `link`
 (`participant`, `about` or `field`). Merged record IDs resolve to their
-survivor. The notes `remember` creates for facts without a source are
-internal and never listed. An event's participants and `about` name entities
+survivor. An event's participants and `about` name entities
 only: an event in `about`, or the event itself, is a 422 `invalid_link`, and
 an event as a participant a 422 `invalid_participants`. Links to events made
 before this rule still read and can be removed.
@@ -368,8 +367,7 @@ summary, and `linked` works as above; rollups are not included. A type's own
 fields, such as `medium`, come back on each event but are filterable only
 with that type's own query. Each event carries `type` beside its fields and
 `event` details, and `include: ["relationReferences"]` adds labels for
-relation values, participants and `about` records. Internal notes are
-never listed.
+relation values, participants and `about` records.
 
 ```json
 {
@@ -423,8 +421,8 @@ cites the events and blocks their identity for good.
   since retracting the claim that replaced one would restore it. Clear the
   current values; if earlier ones remain, replace the field with one that can
   point at both types. A deleted field never blocks a move.
-- Moving into or out of the hidden internal-note type is impossible: it
-  resolves as not found, as everywhere.
+- Moving into or out of a hidden type is impossible: it resolves as not
+  found, as everywhere.
 
 Moving needs a `user` key with the `admin` scope, like approving a schema
 change: an agent's key is not a person's approval, whatever its scope. With

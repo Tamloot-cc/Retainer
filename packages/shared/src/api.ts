@@ -392,12 +392,10 @@ export type PresentedFact = FactPlace & {
   sources: FactSource[];
 };
 /**
- * What a fact rests on: an event, with the quote the agent chose, or the
- * internal note `remember` created when it was given no source (6.4).
+ * An event a fact rests on, with the quote the agent chose. A fact with no
+ * sources rests on its author (`writtenBy`).
  */
-export type FactSource =
-  | { event: string; internal?: never; quote: string | null }
-  | { event: null; internal: true; quote: null };
+export type FactSource = { event: string; quote: string | null };
 export type UnmatchedReason = 'no_match' | 'phone_only' | 'deleted_record' | 'ambiguous';
 export type MatchedParticipant = {
   response?: import('./calendars.js').CalendarResponse;
@@ -909,10 +907,8 @@ export type ContextFact = {
   content: string;
   validFrom: string;
   writtenBy: Actor;
-  /** Live events the fact rests on. */
+  /** Live events the fact rests on; none when it rests on its author. */
   sources: string[];
-  /** Set when the fact rests on a note `remember` created, which has no readable ID. */
-  internal?: true;
 };
 export type ContextPack = {
   upcoming?: CalendarEntryReference[];
@@ -1273,7 +1269,7 @@ export type FileView = Omit<FileUploadInput, 'sourceItemId'> & { id: string };
 
 /** Human-facing workspace catch-up feed. Times are when activity was added. */
 export type WorkspaceFeedInput = {
-  mode?: 'all' | 'events' | 'records';
+  mode?: 'all' | 'events' | 'records' | 'facts';
   types?: string[];
   query?: string;
   channel?: string;
@@ -1285,14 +1281,23 @@ export type WorkspaceFeedInput = {
 };
 export type WorkspaceFeedItem = {
   id: string;
-  kind: 'event' | 'record_created' | 'record_updated';
+  kind: 'event' | 'record_created' | 'record_updated' | 'fact';
   at: string;
   actor: Actor;
+  /** The record the item is about; for a fact, the record it was remembered about. */
   record: PresentedRecord;
   /** Assertions from one transaction and source, not before/after diffs. */
   changes: Extract<TimelineItem, { kind: 'field_change' }>[];
+  /** A `fact` item: what was remembered, and the live events it cites (none when it rests on `actor`). */
+  fact?: FeedFact;
   /** A writable person can retract all of the assertions on this update card. */
   canRevert?: true;
+};
+/** A current fact on Home, with each live event it cites and the quote taken from it. */
+export type FeedFact = {
+  id: string;
+  content: string;
+  sources: (SourceReference & { quote: string | null })[];
 };
 export type WorkspaceFeedPage = {
   items: WorkspaceFeedItem[];

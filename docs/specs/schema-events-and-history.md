@@ -5,7 +5,8 @@ Status: **implemented** in PR #26, November 5, 2026. Written November 4, 2026.
 and the [comments spec](comments.md). Section 10 lists what stays deferred.
 `forget` and its erasure rules were removed on November 29, 2026
 ([remove-forget.md](remove-forget.md)); the test plan in section 12 keeps
-them as history.
+them as history. Internal notes were removed on December 6, 2026 (6.4);
+sections 10 to 12 keep them as history.
 
 This is the consolidated spec for event types, record history and the
 priorities identified by the
@@ -92,6 +93,7 @@ an event core role on fields (`title` or `summary`). Clients cannot assign or
 clear protection or core roles.
 
 - Protect person, company, task and the internal-note event type.
+  _Amended 2026-12-06: the internal-note type is removed (6.4)._
 - Protect `task.status`, `task.dueDate` and each event type's core fields.
 - Protected objects cannot be deleted. Their API names and display labels may
   change because server code resolves them through universal IDs.
@@ -282,6 +284,7 @@ The base template adds meeting, call, email, message and note event types
 with universal IDs. None of them is protected; unused ones can be deleted
 under normal object deletion rules (5.3). The engine also creates a hidden,
 protected internal-note event type in every workspace for `remember` (6.4).
+_Amended 2026-12-06: no longer; see 6.4._
 Industry templates may add types and custom fields such as duration or
 payment amount.
 
@@ -355,6 +358,8 @@ Replace assertion and fact interaction-source references with
 `source_record_id`. Sources must be live event records in the same workspace;
 an entity record cannot be a source. Source time continues to determine
 `observed_at` and fact `valid_from` under the existing rules.
+
+_Amended 2026-12-06: internal notes are removed. A fact without a source cites no event and rests on its actor, as a field write without a source does ([ARCHITECTURE.md](../../ARCHITECTURE.md) 1.3, rule 2.1). The `retainer` channel is no longer reserved, and migration 0222 removed existing notes._
 
 Facts still require event evidence. Without `source`, `remember` creates an
 internal note with reserved channel `retainer`, the fact text as summary and
@@ -478,7 +483,7 @@ web timeline tab. Assemble it from source tables at read time:
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | `event`        | Directly attached (participant, about, the event's own relation field) and rolled-up events, each with `via` (7.1); never internal notes | Event `occurred_at`     |
 | `field_change` | Subject record's eligible assertions (`active`, `superseded`)                                                                            | Assertion `observed_at` |
-| `fact`         | Subject record's facts, including superseded facts but excluding retracted/source-less facts                                             | Fact `valid_from`       |
+| `fact`         | Subject record's facts, including superseded facts but excluding retracted facts and facts whose cited events were all deleted           | Fact `valid_from`       |
 
 `field_change` means an asserted value in the record's history. It does not
 prove that the assertion was ever the winner. Existing `superseded` status

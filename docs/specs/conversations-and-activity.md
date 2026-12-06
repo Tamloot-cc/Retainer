@@ -4,7 +4,10 @@ Status: **implemented** November 5, 2026. Open question 2 (7) is resolved:
 events can be moved between types (`POST /v1/events/move`, `move_events`).
 Open questions 1, 3 and 4 remain open. **Amended** by the
 [comments spec](comments.md): D1 and 4.1 (`note` left the base template),
-D7 and 5.4 (Write a note is gone; people write comments).
+D7 and 5.4 (Write a note is gone; people write comments). _Amended
+2026-12-06: internal notes are removed; a fact without a source cites no
+event ([merged spec](schema-events-and-history.md) 6.4). Mentions of them
+below are history._
 The SDK method is `queryEvents` (the client has no namespaces), and the
 events query's `search` uses the records' search index: the core title and
 summary, plus any searchable fields of the type.
@@ -137,7 +140,8 @@ Add `POST /v1/events/query` and accept `object: "event"` in `query_records`.
 `event` is already a reserved object name, so the meaning is unambiguous.
 
 - It returns events of every visible event type, newest first by default.
-  Internal notes are never included.
+  Internal notes are never included. _Amended 2026-12-06: there are no
+  internal notes any more._
 - It filters and sorts on what every event type shares: `occurredAt`,
   `channel`, `externalId`, `type` (event type API name, `eq` and `in`), and
   `search` over the core title and summary.

@@ -98,6 +98,8 @@ describe('the feed scope', () => {
   it('reads a half from the tab, and lets chosen types win over it', () => {
     expect(parseFeedSearch({ tab: 'events' }).mode).toBe('events');
     expect(parseFeedSearch({ tab: 'records' }).mode).toBe('records');
+    expect(parseFeedSearch({ tab: 'facts' }).mode).toBe('facts');
+    expect(feedSearch({ mode: 'facts', types: [] }).tab).toBe('facts');
     expect(parseFeedSearch({ tab: 'schema' }).mode).toBe('all');
     expect(parseFeedSearch({ tab: 'events', eventTypes: 'company' })).toEqual({
       mode: 'all',
@@ -115,6 +117,7 @@ describe('the feed scope', () => {
     expect(pickScope(two, 'company').types).toEqual(['conversation']);
     expect(pickScope(two, modeOption('records'))).toMatchObject({ mode: 'records', types: [] });
     expect(pickScope(two, modeOption('all'))).toMatchObject({ mode: 'all', types: [] });
+    expect(pickScope(two, modeOption('facts'))).toMatchObject({ mode: 'facts', types: [] });
   });
 
   it('marks what is chosen, says it in words, and knows when the feed is narrowed', () => {
@@ -125,6 +128,7 @@ describe('the feed scope', () => {
     expect(scopeText(none, label)).toBe('Everything');
     expect(scopeText({ mode: 'events', types: [] }, label)).toBe('Events');
     expect(scopeText({ mode: 'records', types: [] }, label)).toBe('Record changes');
+    expect(scopeText({ mode: 'facts', types: [] }, label)).toBe('Facts');
     expect(scopeText({ mode: 'all', types: ['company'] }, label)).toBe('Companies');
     expect(scopeText({ mode: 'all', types: ['company', 'deal'] }, label)).toBe('2 types');
     expect(narrowed(none)).toBe(false);

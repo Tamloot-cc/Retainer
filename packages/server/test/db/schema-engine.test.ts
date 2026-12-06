@@ -6,12 +6,16 @@ import type { ApiKeyScope } from '../../src/db/schema.js';
 import { inWorkspace, lockSchemaExclusive } from '../../src/db/tx.js';
 import { getWorkspace } from '../../src/db/workspaces.js';
 import { AppError } from '../../src/errors.js';
-import { logEventFor } from '../../src/memory/service.js';
+import { factsOf, logEventFor, remember } from '../../src/memory/service.js';
 import { createRecord, readRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { loadSchemaState } from '../../src/schema/load.js';
 import { SchemaValidationError } from '../../src/schema/types.js';
-import { decideSchemaChange, runSchemaChange } from '../../src/schema-engine/engine.js';
+import {
+  decideSchemaChange,
+  runSchemaChange,
+  SYSTEM_ACTOR,
+} from '../../src/schema-engine/engine.js';
 import type { SchemaOperation } from '../../src/schema-engine/operations.js';
 import { applyTemplate } from '../../src/templates/apply.js';
 import { STARTER_OBJECT_IDS } from '../../src/templates/index.js';
@@ -73,7 +77,7 @@ describe('workspace creation', () => {
     const schema = await inWorkspace(app, workspace.id, (tx) => getSchema(tx, workspace.id));
     expect(schema.visibleObjectIds).toEqual([schema.objectsByName.get('calendarEntry')?.id]);
     expect(schema.objectsByName.get('calendarEntry')?.state.isProtected).toBe(true);
-    expect(schema.internalNote).toBeDefined();
+    expect(schema.objectsByName.has('internalNote')).toBe(false);
     const changes = await db.owner`select status, requested_by from schema_changes
       where workspace_id = ${workspace.id}`;
     expect(changes).toEqual([
@@ -101,6 +105,101 @@ describe('workspace creation', () => {
       false,
     );
     expect((await getWorkspace(db.owner, other.id)).schemaVersion).toBe(other.schemaVersion);
+  });
+
+  it('removes old internal notes, leaving the facts that cited them citing nothing', async () => {
+    const affected = await newWorkspace('starter');
+    const other = await newWorkspace('starter');
+    // An internal-note type as releases before 0222 seeded it.
+    await inWorkspace(db.owner, affected.id, (tx) =>
+      runSchemaChange(tx, {
+        workspaceId: affected.id,
+        actor: SYSTEM_ACTOR,
+        scopes: [],
+        owner: 'system',
+        trusted: true,
+        operations: [
+          {
+            op: 'create_object',
+            object: {
+              universalId: '6d2e9a41-c7f3-4b80-9e15-0a3c8d7f2b56',
+              class: 'event',
+              nameSingular: 'internalNote',
+              namePlural: 'internalNotes',
+              labelSingular: 'Internal note',
+              labelPlural: 'Internal notes',
+              fields: [],
+            },
+          },
+        ],
+      }),
+    );
+    const caller = {
+      workspaceId: affected.id,
+      actor: agent,
+      scopes: ['read', 'write'] as ApiKeyScope[],
+    };
+    const dana = await createRecord(app, caller, 'person', { emails: 'dana@notes.test' });
+    const event = (type: string, channel: string) =>
+      logEventFor(app, caller, {
+        type,
+        channel,
+        occurredAt: '2026-10-01T10:00:00Z',
+        summary: 'Prefers email.',
+        fields: {},
+        participants: [],
+        about: [dana.id],
+      });
+    const note = await event('internalNote', 'retainer');
+    const call = await event('conversation', 'zoom');
+    const fromNote = await remember(app, caller, dana.id, {
+      text: 'Prefers email.',
+      source: note.id,
+    });
+    const fromCall = await remember(app, caller, dana.id, {
+      text: 'Renews in March.',
+      source: call.id,
+      quote: 'we renew in March',
+    });
+    expect(fromNote.fact.sources).toEqual([{ event: note.id, quote: null }]);
+    expect(
+      await db.owner`select position from record_changes where record_id = ${note.id}`,
+    ).not.toEqual([]);
+    const before = await getWorkspace(db.owner, affected.id);
+    const otherBefore = await getWorkspace(db.owner, other.id);
+
+    const sql = await readFile(
+      new URL('../../drizzle/0222_remove_internal_notes.sql', import.meta.url),
+      'utf8',
+    );
+    await db.owner.unsafe(sql);
+
+    expect(
+      await db.owner`select id from object_types
+        where universal_id = '6d2e9a41-c7f3-4b80-9e15-0a3c8d7f2b56'`,
+    ).toEqual([]);
+    expect(await db.owner`select id from records where id = ${note.id}`).toEqual([]);
+    expect(
+      await db.owner`select position from record_changes where record_id = ${note.id}`,
+    ).toEqual([]);
+    expect(await db.owner`select id from fact_sources where fact_id = ${fromNote.fact.id}`).toEqual(
+      [],
+    );
+    // The note's fact now rests on its actor and stays current; the other keeps its citation.
+    const listed = await factsOf(app, caller, dana.id, 100);
+    expect(listed.facts).toEqual(
+      expect.arrayContaining([
+        { ...fromNote.fact, sources: [] },
+        { ...fromCall.fact, sources: [{ event: call.id, quote: 'we renew in March' }] },
+      ]),
+    );
+    expect(listed.facts).toHaveLength(2);
+    expect((await getWorkspace(db.owner, affected.id)).schemaVersion).toBe(
+      before.schemaVersion + 1,
+    );
+    expect((await getWorkspace(db.owner, other.id)).schemaVersion).toBe(otherBefore.schemaVersion);
+    const schema = await inWorkspace(app, affected.id, (tx) => getSchema(tx, affected.id));
+    expect(schema.objectsByName.has('internalNote')).toBe(false);
   });
 
   it('applies a template and records it', async () => {
@@ -418,7 +517,7 @@ describe('templates', () => {
 });
 
 describe('event types', () => {
-  it('copies the starter event type, and hides the internal-note type from the schema', async () => {
+  it('copies the starter event type, and no other', async () => {
     const { id } = await newWorkspace('starter');
     const schema = await inWorkspace(app, id, (tx) => getSchema(tx, id));
     const events = [...schema.objectsByName.values()].filter((o) => o.isEvent);
@@ -430,8 +529,8 @@ describe('event types', () => {
       isFilterable: true,
       isProtected: false,
     });
-    expect(schema.internalNote).toBeDefined();
-    expect(schema.visibleObjectIds).not.toContain(schema.internalNote?.id);
+    // Visible: only the hidden profile types are left out of the schema.
+    expect(schema.visibleObjectIds).toContain(schema.objectsByName.get('conversation')?.id);
   });
 
   it('creates an event type with class "event" and its core fields', async () => {

@@ -1530,7 +1530,7 @@ it.each([
     },
   ],
   [
-    'hidden notes through a fact write',
+    'a fact write, which creates no record',
     async () => {
       const h = await standaloneCreationAudit();
       const seed = await h.app.request('/v1/objects/company/records', {
@@ -1542,9 +1542,7 @@ it.each([
         body: { text: 'An update under the ordinary facts scope.' },
       });
       expect(remembered.status, JSON.stringify(remembered.body)).toBe(201);
-      const [note] = await db.owner`select e.channel from fact_sources f
-      join event_records e on e.record_id=f.source_record_id where f.fact_id=${remembered.body.fact.id}`;
-      expect(note?.channel).toBe('retainer');
+      expect(remembered.body.fact.sources).toEqual([]);
     },
   ],
 ] as const)('audits creation authorization on %s', async (_path, test) => test());

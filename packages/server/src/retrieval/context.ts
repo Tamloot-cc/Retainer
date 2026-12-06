@@ -65,7 +65,7 @@ export async function contextPack(
   const [fields, linked, facts, events, upcoming] = await Promise.all([
     currentFields(tx, workspaceId, schema, record.id, record.fields),
     linkedRecordPage(tx, { workspaceId, schema, recordId: record.id }, { limit: rows }),
-    currentFacts(tx, workspaceId, schema, record.id, rows),
+    currentFacts(tx, workspaceId, record.id, rows),
     recentEvents(tx, workspaceId, schema, record.id, rows),
     recordCalendar(tx, schema, workspaceId, record.id, { limit: 5, period: 'upcoming' }),
   ]);
@@ -128,9 +128,7 @@ export async function profileContextPack(
   const rows = Math.floor(budgetChars / MIN_ITEM_CHARS) + 1;
   const [label, facts] = await Promise.all([
     profileLabel(tx, context, profile),
-    profile.id
-      ? currentFacts(tx, context.workspaceId, context.schema, profile.id, rows)
-      : { items: [], total: 0 },
+    profile.id ? currentFacts(tx, context.workspaceId, profile.id, rows) : { items: [], total: 0 },
   ]);
   const frame: ProfileContextPack = {
     profile: profile.alias,
@@ -192,7 +190,6 @@ async function currentFields(
 async function currentFacts(
   tx: Tx,
   workspaceId: string,
-  schema: CompiledSchema,
   recordId: string,
   limit: number,
 ): Promise<Section<ContextFact>> {
@@ -222,17 +219,12 @@ async function currentFacts(
     limit ${limit}`;
   return {
     items: rows.map((row) => {
-      // An internal note has no ID a caller can read (6.4): it is marked.
-      const internal = row.sources.some((s) => schema.objectsById.get(s.type)?.hidden);
       return {
         id: row.id,
         content: row.content,
         validFrom: row.valid_from.toISOString(),
         writtenBy: row.actor,
-        sources: row.sources
-          .filter((s) => !schema.objectsById.get(s.type)?.hidden)
-          .map((s) => s.id),
-        ...(internal ? { internal: true as const } : {}),
+        sources: row.sources.map((s) => s.id),
       };
     }),
     total: Number(rows[0]?.total ?? 0),
@@ -243,8 +235,6 @@ async function currentFacts(
  * The record's event history (7.1, 7.2), newest first, each event once with
  * how it is attached (`via`: participant, about, one of the event's own
  * relation fields, then rolled up from a record pointing at this one).
- * Internal notes are never listed: their text is the fact's, already in
- * `facts`.
  */
 async function recentEvents(
   tx: Tx,

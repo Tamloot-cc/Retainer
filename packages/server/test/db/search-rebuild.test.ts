@@ -79,7 +79,7 @@ beforeAll(async () => {
       about: [],
     });
     await remember(app, as(AGENT), jose.id, { text: 'Prefers crème brûlée', source: call.id });
-    // An uncited fact also logs an internal note event with no title.
+    // An uncited fact logs no event.
     await remember(app, as(AGENT), jose.id, { text: 'Lives in Malmö' });
     mergedIds.push((await mergeRecord(app, as(USER), jose.id, { recordId: twin.id })).mergedId);
   }
@@ -91,16 +91,16 @@ describe('rebuilding search text after migration 0010 (5.1)', () => {
     for (const id of mergedIds) expect(written[`records:${id}`]).toBeNull();
 
     await runMigration();
-    // Three records, two events and each workspace's profile, in both workspaces.
-    expect(await nothingStale()).toBe(10);
+    // Two records, one event and each workspace's profile, in both workspaces.
+    expect(await nothingStale()).toBe(8);
     // Facts are already rewritten by the migration.
     expect(Object.entries(await vectors()).filter(([key]) => !key.startsWith('records:'))).toEqual(
       Object.entries(written).filter(([key]) => !key.startsWith('records:')),
     );
 
     // Four records per workspace (a company, a person, the call and the
-    // internal note) in batches of two: two full batches, then an empty one.
-    expect(await rebuildSearchText(db.connect({ max: 1 }), { batch: 2 })).toBe(10);
+    // profile) in batches of two: two full batches, then an empty one.
+    expect(await rebuildSearchText(db.connect({ max: 1 }), { batch: 2 })).toBe(8);
     expect(await vectors()).toEqual(written);
     expect(await rebuildSearchText(db.connect({ max: 1 }))).toBe(0);
   });
@@ -120,7 +120,7 @@ describe('rebuilding search text after migration 0010 (5.1)', () => {
     const runs = await Promise.all(
       Array.from({ length: 3 }, () => rebuildSearchText(db.connect({ max: 1 }), { batch: 1 })),
     );
-    expect(runs.reduce((sum, n) => sum + n, 0)).toBe(10);
+    expect(runs.reduce((sum, n) => sum + n, 0)).toBe(8);
     expect(await nothingStale()).toBe(0);
     expect(await vectors()).toEqual(written);
   });

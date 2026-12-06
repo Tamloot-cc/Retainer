@@ -148,8 +148,8 @@ export async function presentRecords(
 
 /**
  * One live record. A merged ID resolves to the surviving record (4.2); a
- * deleted record, and a record of the hidden internal-note type (6.4), are
- * not found.
+ * deleted record, and a record of a hidden profile type (personal memory
+ * spec 4.1), are not found.
  */
 export async function getRecord(
   tx: Tx,

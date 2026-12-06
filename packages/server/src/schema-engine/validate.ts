@@ -30,10 +30,6 @@ export const RESERVED_OBJECT_NAMES: ReadonlyMap<string, string> = new Map([
       'create your own event type with class "event"',
   ),
   ...reserved(
-    ['internalNote', 'internalNotes'],
-    'it names the notes remember creates for facts with no source',
-  ),
-  ...reserved(
     ['workspaceProfile', 'workspaceProfiles', 'memberProfile', 'memberProfiles'],
     'workspace and personal memory are built in: remember facts with record "workspace" ' +
       '(how the business works) or "me" (the person you work for) instead of creating an object',

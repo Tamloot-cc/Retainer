@@ -193,7 +193,7 @@ export async function factsPage(
     and ${after(tx, tx`f.valid_from`, tx`f.id`, cursor, true)} order by f.valid_from desc, f.id desc limit ${limit + 1}`;
   const result = page(rows, limit);
   const ids = result.items.map((r) => r.id);
-  const sources = await factSources(tx, schema, ids);
+  const sources = await factSources(tx, ids);
   return {
     facts: result.items.map((r) => ({
       id: r.id,

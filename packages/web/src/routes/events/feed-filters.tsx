@@ -1,5 +1,5 @@
 import type { FieldView } from '@retainer/shared';
-import { ChevronDown, Layers, ListFilter, MessagesSquare, Shapes } from 'lucide-react';
+import { ChevronDown, Layers, Lightbulb, ListFilter, MessagesSquare, Shapes } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useWorkspace } from '../../api/client.js';
 import { FieldPicker } from '../../fields/common.js';
@@ -211,12 +211,15 @@ export function FeedScopeMenu({
   const { events, records } = MODE_LABEL;
   const options = [
     { value: modeOption('all'), label: MODE_LABEL.all },
+    { value: modeOption('facts'), label: MODE_LABEL.facts },
     { value: modeOption('events'), label: `All ${events.toLowerCase()}`, group: events },
     ...types.filter((t) => t.class === 'event').map((t) => option(t, events)),
     { value: modeOption('records'), label: `All ${records.toLowerCase()}`, group: records },
     ...types.filter((t) => t.class !== 'event').map((t) => option(t, records)),
   ];
-  const Icon = filters.types.length ? Shapes : filters.mode === 'events' ? MessagesSquare : Layers;
+  const Icon = filters.types.length
+    ? Shapes
+    : { all: Layers, events: MessagesSquare, records: Layers, facts: Lightbulb }[filters.mode];
   const text = scopeText(filters, (t) => objectByName(schema, t)?.labelPlural ?? t);
   return (
     <Popover

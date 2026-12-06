@@ -190,6 +190,8 @@ every workspace table. Comments sit outside the evidence model:
 - **New workspaces:** they get company, person, task and `conversation`, plus the
   hidden internal note, which is system plumbing, not part of the schema
   people see.
+  _Amended 2026-12-06: the internal note is removed; a fact without a
+  source cites no event._
 - **Existing workspaces:** they keep their `note` type and its events, because upgrades
   only add. `note` was never a protected object, so an admin can move its
   events (`move_events`) and delete the type when they choose to.

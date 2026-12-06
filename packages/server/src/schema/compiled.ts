@@ -1,6 +1,5 @@
 import {
   HIDDEN_TYPE_IDS,
-  INTERNAL_NOTE_TYPE_ID,
   MEMBER_PROFILE_TYPE_ID,
   type ProfileAlias,
   WORKSPACE_PROFILE_TYPE_ID,
@@ -24,8 +23,7 @@ export type CompiledObject = {
   /** An event type: its records carry `event_records` and links (1.3). */
   isEvent: boolean;
   /**
-   * The internal-note type (6.4) and the profile types (personal memory
-   * spec 4.1). Hidden objects are left out of `objectsByName`, so every
+   * The profile types (personal memory spec 4.1). Hidden objects are left out of `objectsByName`, so every
    * route that resolves an object by name treats them as absent; record
    * routes check `hidden` through `objectOf`.
    */
@@ -58,8 +56,6 @@ export type CompiledSchema = {
   eventRelationFieldIds: string[];
   /** Owning relation fields of active entities with `rollUpEvents` on (7.2). */
   rollUpFieldIds: string[];
-  /** The hidden internal-note type, once seeded. */
-  internalNote: CompiledObject | undefined;
   /** The hidden profile types (personal memory spec 4.1), once seeded. */
   workspaceProfile: CompiledObject | undefined;
   memberProfile: CompiledObject | undefined;
@@ -78,7 +74,6 @@ export function compileSchema(state: SchemaState, version: number): CompiledSche
     entityTypeIds: [],
     eventRelationFieldIds: [],
     rollUpFieldIds: [],
-    internalNote: undefined,
     workspaceProfile: undefined,
     memberProfile: undefined,
   };
@@ -119,7 +114,6 @@ export function compileSchema(state: SchemaState, version: number): CompiledSche
         else if (field.settings.rollUpEvents) compiled.rollUpFieldIds.push(field.id as string);
       }
     }
-    if (object.universalId === INTERNAL_NOTE_TYPE_ID) compiled.internalNote = entry;
     if (profile === 'workspace') compiled.workspaceProfile = entry;
     if (profile === 'me') compiled.memberProfile = entry;
     compiled.objectsById.set(object.id, entry);

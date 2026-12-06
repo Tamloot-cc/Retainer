@@ -1,7 +1,7 @@
 # Upgrading workspace definitions
 
-Retainer upgrades the hidden internal types that source-free facts and
-workspace and personal memory use. New workspaces seed the same definitions.
+Retainer upgrades the hidden internal types that workspace and personal
+memory use. New workspaces seed the same definitions.
 A workspace chooses its visible objects, event types and fields. A template
 is a one-time copy. Its version in `workspaces.templates` records what was
 copied.

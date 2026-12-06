@@ -158,10 +158,8 @@ export async function lockRecord(tx: Tx, workspaceId: string, id: string): Promi
 }
 
 /**
- * The object of a record a caller writes. The hidden internal-note type
- * (6.4) resolves as not found: its records change only through `remember`
- * and the fact and privacy lifecycle. A profile (personal memory spec 4.4)
- * is refused with the tools that take it.
+ * The object of a record a caller writes. A profile (personal memory spec
+ * 4.4) is refused with the tools that take it.
  */
 export function objectOf(
   schema: CompiledSchema,
@@ -685,13 +683,11 @@ export async function insertRecord(
   tx: Tx,
   context: WriteContext,
   object: CompiledObject,
-  /** The person an internal note of personal memory is private to (personal memory 4.5). */
-  privateTo: string | null = null,
 ): Promise<LockedRecord> {
   const [row] = await tx<LockedRecord[]>`
-    insert into records (workspace_id, object_type_id, created_by, updated_by, private_to_user)
+    insert into records (workspace_id, object_type_id, created_by, updated_by)
     values (${context.workspaceId}, ${object.id}, ${tx.json(context.actor)},
-      ${tx.json(context.actor)}, ${privateTo})
+      ${tx.json(context.actor)})
     returning id, object_type_id, data, deleted_at, merged_into_id`;
   if (row) context.changes?.created(row.id);
   return row as LockedRecord;
