@@ -113,8 +113,7 @@ export async function recheckBrowserWrite(
     await lockMemberShared(tx, caller.workspaceId, caller.userId);
     const [current] = await tx<{ role: string | null }[]>`
       select role from retainer_session_access(${check.token}, ${caller.workspaceId})`;
-    if (current?.role === 'admin' || (requiredRole === 'editor' && current?.role === 'editor'))
-      return;
+    if (current?.role === 'admin' || current?.role === requiredRole) return;
   } else if (caller.apiKey && caller.actor.type === 'user') {
     const [current] = await tx<{ workspace_id: string; scopes: string[] }[]>`
       select workspace_id, scopes from retainer_lookup_api_key(${caller.apiKey.hash})`;

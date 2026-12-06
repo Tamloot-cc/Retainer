@@ -48,7 +48,7 @@ export async function recheckCliDataWrite(
     const [current] = await tx<{ allowed: boolean }[]>`
       select clock_timestamp() < ${deadline}::timestamptz and exists(
         select 1 from retainer_cli_access(${cli.userId}::uuid, 'retainer-cli', ${cli.loginId}::uuid, ${workspaceId}::uuid)
-        where role = 'admin' or (${requiredRole} = 'editor' and role = 'editor')
+        where role in ('admin', ${requiredRole})
       ) as allowed`;
     if (!current?.allowed) throw elevationRequired();
   });

@@ -24,6 +24,10 @@ import { requestSchemaChange, schemaChangeRequestSchema } from '../../schema-eng
 import { correctSourceEvent } from '../../sources/corrections.js';
 import { run } from '../shared.js';
 
+const syncedEventsReadOnly =
+  'Synced events are read-only here. Ask a workspace admin to use Correct synced event in the web app ' +
+  'to change their title or summary.';
+
 const logEventInput = z.strictObject({
   ...logEventInputSchema.shape,
   type: logEventInputSchema.shape.type.describe(
@@ -154,8 +158,7 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
         'create a second Dana by mistake.\n\n' +
         'Values learned from a conversation should cite it: log it with log_event first ' +
         'and pass its id as source. An event logged with log_event can be corrected here. ' +
-        'Synced events are read-only here. Ask a workspace admin to use Correct synced event in the web app ' +
-        'to change their title or summary.\n\n' +
+        `${syncedEventsReadOnly}\n\n` +
         'The response reports each field: "applied" (it is now the value), "pending_review" ' +
         '(a person set a different value; yours waits for their approval, so say so) or ' +
         '"superseded" (kept in history; a newer or higher-precedence value stands). ' +
@@ -172,8 +175,7 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
       title: 'Create or update several records',
       description:
         'Use this to save several records at once, each with the same inputs and rules as ' +
-        'upsert_record. Synced events are read-only here. Ask a workspace admin to use Correct synced event in the web app ' +
-        'to change their title or summary. Results come back per item in input order, including field outcomes ' +
+        `upsert_record. ${syncedEventsReadOnly} Results come back per item in input order, including field outcomes ` +
         'or an error. Other items still run if one fails. For creates without id or match, ' +
         'give each item its own idempotencyKey so the batch can be retried without duplicates.',
       inputSchema: upsertRecordsInput,

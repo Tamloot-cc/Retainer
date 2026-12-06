@@ -10,7 +10,8 @@ import { normalizeFieldValue } from '../records/values.js';
 import {
   lockRecord,
   objectOf,
-  recomputeFields,
+  type RemovedClaim,
+  releaseAndRecompute,
   type WriteContext,
   writeFields,
 } from '../records/write.js';
@@ -18,6 +19,14 @@ import { eventText } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 
 const roles = ['title', 'summary'] as const;
+
+async function lockSyncedEvent(tx: Tx, context: WriteContext, eventId: string) {
+  const record = await lockRecord(tx, context.workspaceId, eventId);
+  const object = objectOf(context.schema, record);
+  const core = object.core;
+  if (!core) throw notFound('synced event', { eventId });
+  return { record, object, core };
+}
 
 /** A managed event's original assertions are initial. Its only non-initial
  * text assertions are workspace admin corrections. */
@@ -53,10 +62,7 @@ export async function correctSourceEvent(
           },
         );
 
-      const record = await lockRecord(tx, context.workspaceId, current.event_id);
-      const object = objectOf(context.schema, record);
-      const core = object.core;
-      if (!core) throw notFound('synced event', { eventId });
+      const { record, object, core } = await lockSyncedEvent(tx, context, current.event_id);
       if (caller.cli) await recheckCliDataWrite(tx, caller.workspaceId, caller.cli, 'admin');
       else await recheckBrowserWrite(tx, caller, 'admin');
 
@@ -75,18 +81,22 @@ export async function correctSourceEvent(
           normalized === null ||
           normalized === initial.find((row) => row.field_id === fieldId)?.value
         ) {
-          const rows = await tx<{ id: string }[]>`
-            update field_assertions set status = 'retracted',
-              reviewed_by = ${tx.json(context.actor)}, reviewed_at = clock_timestamp()
-            where record_id = ${record.id} and field_id = ${fieldId} and not is_initial
-              and status in ('active', 'superseded')
-            returning id`;
-          if (rows.length) cleared.push(fieldId);
+          cleared.push(fieldId);
         } else if (record.data[field.key] !== normalized) {
           writes.set(field, normalized);
         }
       }
-      if (cleared.length) await recomputeFields(tx, context, object, record, cleared);
+      if (cleared.length) {
+        const removed = await tx<RemovedClaim[]>`
+          update field_assertions a set status = 'retracted',
+            reviewed_by = ${tx.json(context.actor)}, reviewed_at = clock_timestamp()
+          from (select id, status from field_assertions
+            where record_id = ${record.id} and field_id = any(${cleared}::uuid[]) and not is_initial
+              and status in ('active', 'superseded')) old
+          where a.id = old.id
+          returning a.record_id, a.field_id, old.status`;
+        await releaseAndRecompute(tx, context, [record], removed);
+      }
       if (writes.size)
         await writeFields(tx, context, object, record, writes, {
           sourceCorrection: true,
@@ -115,10 +125,7 @@ export async function carrySourceEventCorrections(
     where a.record_id = ${previous} and not a.is_initial and a.status = 'active'
       and f.core_role in ('title', 'summary')`;
   if (!corrections.length) return;
-  const record = await lockRecord(tx, context.workspaceId, next);
-  const object = objectOf(context.schema, record);
-  const core = object.core;
-  if (!core) throw notFound('synced event', { eventId: next });
+  const { record, object, core } = await lockSyncedEvent(tx, context, next);
   for (const correction of corrections) {
     await writeFields(
       tx,
