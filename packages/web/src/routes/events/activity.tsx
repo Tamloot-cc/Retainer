@@ -32,7 +32,6 @@ import { RecordSheet } from '../records/record-view.js';
 import {
   byCursor,
   eventTitle,
-  joined,
   objectByName,
   QueryError,
   recordTitle,
@@ -43,10 +42,9 @@ import {
 import {
   dayHeading,
   feedQuery,
-  feedScope,
   feedSearch,
-  filterCount,
   groupByDay,
+  narrowed,
   parseFeedSearch,
   pickScope,
   rangeText,
@@ -79,10 +77,8 @@ export function ActivityPage() {
     search,
     schema.objects.map((o) => o.nameSingular),
   );
-  const scope = feedScope(search.tab, filters.types);
   const query = useDebounced(search.q?.trim() ?? '');
   const input: WorkspaceFeedInput = {
-    mode: scope.mode,
     ...feedQuery(filters),
     ...(query ? { query } : {}),
   };
@@ -127,22 +123,16 @@ export function ActivityPage() {
   const newer = latest.data?.items[0];
   const hasNew = feed.data && newer && newer.id !== first?.id && (!first || newer.at >= first.at);
   const anyEntity = eventColumnField(schema, 'about');
-  const count = filterCount(filters);
   return (
     <Page layout="fill" title="Home">
       <HomeScroll>
         <HomeWelcome reviewCount={reviewCount} />
         <HomeControls>
           <FeedScopeMenu
-            scope={scope}
-            onPick={(value) => {
-              const next = pickScope(scope, value);
-              void setSearch({
-                tab: next.mode === 'all' ? undefined : next.mode,
-                eventTypes: joined(next.types),
-                record: undefined,
-              });
-            }}
+            filters={filters}
+            onPick={(value) =>
+              void setSearch({ ...feedSearch(pickScope(filters, value)), record: undefined })
+            }
           />
           {filters.channel ? (
             <FilterChip
@@ -208,12 +198,12 @@ export function ActivityPage() {
         {feed.data && !days.length ? (
           <Empty
             title={
-              count || search.q || filters.types.length || scope.mode !== 'all'
+              narrowed(filters) || search.q
                 ? 'No activity matches your search'
                 : 'Your workspace story starts here'
             }
             description={
-              count || search.q || filters.types.length || scope.mode !== 'all'
+              narrowed(filters) || search.q
                 ? 'Try another search or remove a filter.'
                 : 'New records, conversations, and updates from your agents will appear here.'
             }

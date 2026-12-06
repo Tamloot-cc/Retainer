@@ -1,13 +1,29 @@
 import { isRecordId, type WorkspaceFeedInput } from '@retainer/shared';
 import { addDays, format, isValid, parse } from 'date-fns';
+import { toggleValue } from '../../ui/picker.js';
 import { joined, list, type ViewSearch } from '../state.js';
 import { DAY } from '../views/views-state.js';
 
 // The activity feed's state (5.2): its filters live in the URL only, and
 // its activity is read by day.
 
-/** What the feed shows: every filter is optional, and they are ANDed. */
+/** Which half of the feed shows: everything, conversations and notes, or record changes. */
+export type FeedMode = 'all' | 'events' | 'records';
+
+/** The words for each half, on the Show button and as the menu's headings. */
+export const MODE_LABEL: Record<FeedMode, string> = {
+  all: 'All activity',
+  events: 'Conversations & notes',
+  records: 'Record changes',
+};
+
+/**
+ * What the feed shows: every filter is optional, and they are ANDed. The
+ * scope is a half (`mode`) or chosen `types`, never both: the types already
+ * say which half they are in.
+ */
 export type FeedFilters = {
+  mode: FeedMode;
   /** Entity or event type API names; none means every type. */
   types: string[];
   /** One source (`channel`). */
@@ -36,13 +52,14 @@ const recordId = (raw: string | undefined) => {
  * since the server rejects an unknown type.
  */
 export function parseFeedSearch(
-  search: Pick<ViewSearch, 'eventTypes' | 'channel' | 'from' | 'to' | 'linked'>,
+  search: Pick<ViewSearch, 'tab' | 'eventTypes' | 'channel' | 'from' | 'to' | 'linked'>,
   eventTypes?: readonly string[],
 ): FeedFilters {
   const types = list(search.eventTypes)
     .map((t) => t.trim())
     .filter((t, i, all) => t && all.indexOf(t) === i && (!eventTypes || eventTypes.includes(t)));
-  const filters: FeedFilters = { types };
+  const half = search.tab === 'events' || search.tab === 'records' ? search.tab : 'all';
+  const filters: FeedFilters = { mode: types.length ? 'all' : half, types };
   const channel = nonEmpty(search.channel),
     from = validDay(search.from),
     to = validDay(search.to),
@@ -57,8 +74,9 @@ export function parseFeedSearch(
 /** The address parameters for some filters; an absent one clears its parameter. */
 export function feedSearch(
   filters: FeedFilters,
-): Pick<ViewSearch, 'eventTypes' | 'channel' | 'from' | 'to' | 'linked'> {
+): Pick<ViewSearch, 'tab' | 'eventTypes' | 'channel' | 'from' | 'to' | 'linked'> {
   return {
+    tab: filters.mode === 'all' ? undefined : filters.mode,
     eventTypes: joined(filters.types),
     channel: filters.channel,
     from: filters.from,
@@ -74,6 +92,7 @@ const startOf = (day: string) => parse(day, DAY, new Date());
 export function feedQuery(filters: FeedFilters, limit = 30): WorkspaceFeedInput {
   return {
     limit,
+    mode: filters.mode,
     ...(filters.types.length ? { types: filters.types } : {}),
     ...(filters.channel ? { channel: filters.channel } : {}),
     ...(filters.from ? { from: startOf(filters.from).toISOString() } : {}),
@@ -86,52 +105,30 @@ export function feedQuery(filters: FeedFilters, limit = 30): WorkspaceFeedInput 
 export const filterCount = (f: FeedFilters) =>
   (f.channel ? 1 : 0) + (f.from || f.to ? 1 : 0) + (f.linked ? 1 : 0);
 
-/**
- * What kinds of activity the feed shows: everything, one of its two halves
- * (conversations and notes, or changes to records), or chosen types. Types
- * and a half never combine: the types already say which half they are in.
- */
-export type FeedScope = { mode: 'all' | 'events' | 'records'; types: string[] };
+/** Whether the feed shows less than all activity. */
+export const narrowed = (f: FeedFilters) =>
+  filterCount(f) > 0 || f.types.length > 0 || f.mode !== 'all';
 
-/** The scope option values that are not type names. */
-export const SCOPE_ALL = ':all',
-  SCOPE_EVENTS = ':events',
-  SCOPE_RECORDS = ':records';
+/** The Show menu's option for each half; type names never start with a colon. */
+export const modeOption = (mode: FeedMode) => `:${mode}`;
+const MODES = Object.keys(MODE_LABEL) as FeedMode[];
 
-/** The scope from the address: `tab` holds the half, `eventTypes` the types. */
-export function feedScope(tab: string | undefined, types: string[]): FeedScope {
-  if (types.length) return { mode: 'all', types };
-  return { mode: tab === 'events' || tab === 'records' ? tab : 'all', types: [] };
+/** The filters after picking an option in the Show menu: a half, or a type to toggle. */
+export function pickScope(filters: FeedFilters, value: string): FeedFilters {
+  const mode = MODES.find((m) => modeOption(m) === value);
+  return mode
+    ? { ...filters, mode, types: [] }
+    : { ...filters, mode: 'all', types: toggleValue(filters.types, value) };
 }
 
-/** The scope after picking an option in the scope menu. */
-export function pickScope(scope: FeedScope, value: string): FeedScope {
-  if (value === SCOPE_ALL) return { mode: 'all', types: [] };
-  if (value === SCOPE_EVENTS) return { mode: 'events', types: [] };
-  if (value === SCOPE_RECORDS) return { mode: 'records', types: [] };
-  const types = scope.types.includes(value)
-    ? scope.types.filter((t) => t !== value)
-    : [...scope.types, value];
-  return { mode: 'all', types };
-}
+/** The options the Show menu marks as chosen. */
+export const scopeSelected = (f: FeedFilters) => (f.types.length ? f.types : [modeOption(f.mode)]);
 
-/** The options the scope menu shows as chosen. */
-export function scopeSelected(scope: FeedScope): string[] {
-  if (scope.types.length) return scope.types;
-  return [
-    scope.mode === 'events' ? SCOPE_EVENTS : scope.mode === 'records' ? SCOPE_RECORDS : SCOPE_ALL,
-  ];
-}
-
-/** The scope in words, for the menu's button. */
-export function scopeText(scope: FeedScope, typeLabel: (type: string) => string): string {
-  if (scope.types.length === 1) return typeLabel(scope.types[0] as string);
-  if (scope.types.length) return `${scope.types.length} types`;
-  return scope.mode === 'events'
-    ? 'Conversations & notes'
-    : scope.mode === 'records'
-      ? 'Record changes'
-      : 'All activity';
+/** The scope in words, for the Show button. */
+export function scopeText(f: FeedFilters, typeLabel: (type: string) => string): string {
+  if (f.types.length === 1) return typeLabel(f.types[0] as string);
+  if (f.types.length) return `${f.types.length} types`;
+  return MODE_LABEL[f.mode];
 }
 
 /** "Nov 1 – Nov 5", "From Nov 1", "Until Nov 5": a date range in words. */

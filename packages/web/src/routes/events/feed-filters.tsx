@@ -15,13 +15,11 @@ import {
   Popover,
 } from '../../ui/index.js';
 import { useApiName } from '../developer.js';
-import { sortObjects } from '../state.js';
+import { objectByName, sortObjects } from '../state.js';
 import {
   type FeedFilters,
-  type FeedScope,
-  SCOPE_ALL,
-  SCOPE_EVENTS,
-  SCOPE_RECORDS,
+  MODE_LABEL,
+  modeOption,
   scopeSelected,
   scopeText,
 } from './activity-state.js';
@@ -182,10 +180,10 @@ export function FeedFilterMenu({
  * notes, record changes, or chosen types under those two headings.
  */
 export function FeedScopeMenu({
-  scope,
+  filters,
   onPick,
 }: {
-  scope: FeedScope;
+  filters: FeedFilters;
   onPick: (value: string) => void;
 }) {
   const { schema } = useWorkspace(),
@@ -210,20 +208,16 @@ export function FeedScopeMenu({
         : {}),
     };
   };
-  const events = 'Conversations & notes',
-    records = 'Record changes';
+  const { events, records } = MODE_LABEL;
   const options = [
-    { value: SCOPE_ALL, label: 'All activity' },
-    { value: SCOPE_EVENTS, label: `All ${events.toLowerCase()}`, group: events },
+    { value: modeOption('all'), label: MODE_LABEL.all },
+    { value: modeOption('events'), label: `All ${events.toLowerCase()}`, group: events },
     ...types.filter((t) => t.class === 'event').map((t) => option(t, events)),
-    { value: SCOPE_RECORDS, label: `All ${records.toLowerCase()}`, group: records },
+    { value: modeOption('records'), label: `All ${records.toLowerCase()}`, group: records },
     ...types.filter((t) => t.class !== 'event').map((t) => option(t, records)),
   ];
-  const Icon = scope.types.length ? Shapes : scope.mode === 'events' ? MessagesSquare : Layers;
-  const text = scopeText(
-    scope,
-    (t) => schema.objects.find((o) => o.nameSingular === t)?.labelPlural ?? t,
-  );
+  const Icon = filters.types.length ? Shapes : filters.mode === 'events' ? MessagesSquare : Layers;
+  const text = scopeText(filters, (t) => objectByName(schema, t)?.labelPlural ?? t);
   return (
     <Popover
       label="Show"
@@ -246,7 +240,7 @@ export function FeedScopeMenu({
         multiple
         searchable={types.length > 7}
         options={options}
-        selected={scopeSelected(scope)}
+        selected={scopeSelected(filters)}
         onPick={onPick}
       />
     </Popover>

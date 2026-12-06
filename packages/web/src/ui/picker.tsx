@@ -237,6 +237,7 @@ export function OptionList({
           if (!run.group) return <Fragment key={run.key}>{items}</Fragment>;
           const headingId = `${id}-group-${run.key}`;
           return (
+            // biome-ignore lint/a11y/useSemanticElements: a listbox holds options and option groups; a fieldset is for form controls.
             <div key={run.key} role="group" aria-labelledby={headingId} className="flex flex-col">
               <div
                 id={headingId}
