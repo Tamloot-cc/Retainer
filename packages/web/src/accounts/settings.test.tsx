@@ -111,7 +111,7 @@ it('opens WhatsApp for an editor following the old WhatsApp link', async () => {
 it('falls back to Workspace when an editor cannot use Connections', async () => {
   openSettings('editor', 'connections', { available: false });
 
-  await screen.findByText('Only you have access so far.');
+  await screen.findByRole('row', { name: /Dana.*dana@example.test/ });
   expect(screen.getByRole('button', { name: 'Workspace' }).getAttribute('aria-current')).toBe(
     'page',
   );

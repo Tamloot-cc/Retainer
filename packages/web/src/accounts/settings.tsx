@@ -25,13 +25,12 @@ import {
   Code,
   CopyButton,
   Dialog,
-  Empty,
   Input,
   Label,
   Muted,
   Notice,
   Page,
-  Panel,
+  Row,
   Segmented,
   SelectMenu,
   Stack,
@@ -40,6 +39,7 @@ import {
   Td,
   Tr,
 } from '../ui/index.js';
+import { SettingsSection } from '../ui/settings-section.js';
 import { ConnectedApps } from './connections.js';
 import { type AccountState, useAccount } from './context.js';
 import {
@@ -49,7 +49,6 @@ import {
   keyAccessWords,
   organizationRoleOptions,
   providerNames,
-  roleLegend,
   WORKSPACE_ROLE_OPTIONS,
 } from './format.js';
 import { MemoryTab } from './memory.js';
@@ -102,9 +101,9 @@ export function SettingsPage() {
           <MemoryTab />
           <RecordingSettingsPanel canEdit />
           {session.routinesAvailable ? (
-            <Panel title="Time zone">
+            <SettingsSection title="Time zone">
               <TimeZoneSetting />
-            </Panel>
+            </SettingsSection>
           ) : null}
         </Stack>
       </Page>
@@ -161,12 +160,10 @@ export function SettingsPage() {
   const tab = tabs.find((t) => t.value === requestedTab)?.value ?? 'workspace';
   return (
     <Page title="Settings" description={state.workspace.name}>
-      <Tabs items={tabs} value={tab} onChange={(v) => void setSearch({ tab: v })} sticky />
+      <Tabs items={tabs} value={tab} onChange={(v) => void setSearch({ tab: v })} sticky wrap />
       {tab === 'workspace' ? (
         <Stack>
-          <Panel title="Members">
-            <WorkspaceMembers state={state} />
-          </Panel>
+          <WorkspaceMembers state={state} />
           {admin ? <WorkspacePreferences state={state} /> : null}
         </Stack>
       ) : tab === 'memory' ? (
@@ -174,22 +171,20 @@ export function SettingsPage() {
       ) : tab === 'connections' ? (
         <Stack>
           {whatsappStatus ? (
-            <Panel title="Workspace agent on WhatsApp">
+            <SettingsSection title="Workspace agent on WhatsApp">
               <AgentWhatsAppSettings
                 key={state.workspace.id}
                 state={state}
                 status={whatsappStatus}
               />
-            </Panel>
+            </SettingsSection>
           ) : null}
           {admin ? (
             <>
-              <Panel title="API keys">
-                <WorkspaceKeys state={state} />
-              </Panel>
-              <Panel title="Connected apps">
+              <WorkspaceKeys state={state} />
+              <SettingsSection title="Connected apps">
                 <WorkspaceConnectedApps workspaceId={state.workspace.id} />
-              </Panel>
+              </SettingsSection>
             </>
           ) : null}
         </Stack>
@@ -225,38 +220,43 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
     onError: (e) => setError(e.message),
   });
   if (!members.data)
-    return failedToLoad(members) ? (
-      <QueryError error={members.error} retry={() => void members.refetch()} />
-    ) : (
-      <Notice>Loading members…</Notice>
+    return (
+      <SettingsSection title="Members">
+        {failedToLoad(members) ? (
+          <QueryError error={members.error} retry={() => void members.refetch()} />
+        ) : (
+          <Notice>Loading members…</Notice>
+        )}
+      </SettingsSection>
     );
   const admin = members.data.role === 'admin';
   const manager = !!state.organization.role && isOrganizationManager(state.organization.role);
   const askable = members.data.members.filter((m) => isOrganizationManager(m.organizationRole));
   return (
-    <Stack>
-      <div className="flex flex-wrap items-center gap-2">
-        <Muted small>
-          {members.data.members.length === 1
-            ? 'Only you have access so far.'
-            : `${members.data.members.length} people have access.`}
-        </Muted>
-        <span className="flex-1" />
-        {admin && members.data.candidates.length ? (
-          <Button onClick={() => setAdding(true)}>Add someone</Button>
-        ) : null}
-        {manager ? (
-          <Button variant="primary" onClick={() => setInviting(true)}>
-            Invite
-          </Button>
-        ) : null}
-      </div>
+    <SettingsSection
+      title="Members"
+      actions={
+        <Row>
+          {admin && members.data.candidates.length ? (
+            <Button onClick={() => setAdding(true)}>Add someone</Button>
+          ) : null}
+          {manager ? (
+            <Button variant="primary" onClick={() => setInviting(true)}>
+              Invite
+            </Button>
+          ) : null}
+        </Row>
+      }
+    >
       {error ? (
         <Notice error onDismiss={() => setError('')}>
           {error}
         </Notice>
       ) : null}
-      <Table headers={[{ label: 'Person' }, { label: 'Role' }, { label: 'Joined' }, { label: '' }]}>
+      <Table
+        label="Workspace members"
+        headers={[{ label: 'Person' }, { label: 'Role' }, { label: 'Joined' }, { label: '' }]}
+      >
         {members.data.members.map((m) => {
           const throughOrganization = isOrganizationManager(m.organizationRole);
           const you = m.userId === state.account.user.id;
@@ -305,12 +305,11 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
         })}
       </Table>
       {!manager ? (
-        <Muted small>
+        <p className="text-sm text-muted-foreground">
           To invite someone new, ask{' '}
           {askable.map((m) => m.name).join(' or ') || 'an organization admin'}.
-        </Muted>
+        </p>
       ) : null}
-      <Muted small>{roleLegend('workspace')}</Muted>
       {members.data.invitations.length ? (
         <Invitations
           invitations={members.data.invitations}
@@ -354,7 +353,7 @@ function WorkspaceMembers({ state }: { state: AccountState }) {
         workspace={{ id: state.workspace.id, name: state.workspace.name }}
         canInviteOwner={state.organization.role === 'owner'}
       />
-    </Stack>
+    </SettingsSection>
   );
 }
 
@@ -494,7 +493,7 @@ function Invitations({
 }) {
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-sm font-medium">Waiting to accept</h2>
+      <h3 className="text-sm font-medium">Waiting to accept</h3>
       <Table
         headers={[{ label: 'Email' }, { label: 'Invited by' }, { label: 'Expires' }, { label: '' }]}
       >
@@ -536,17 +535,14 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const active = keys.data?.keys.filter((k) => !k.revokedAt) ?? [];
   return (
-    <Stack>
-      <div className="flex flex-wrap items-center gap-2">
-        <Muted small>
-          An API key lets an agent or app read and write this workspace. Its changes show under the
-          key's name.
-        </Muted>
-        <span className="flex-1" />
+    <SettingsSection
+      title="API keys"
+      actions={
         <Button variant="primary" onClick={() => setCreating(true)}>
           Create key
         </Button>
-      </div>
+      }
+    >
       {!keys.data ? (
         failedToLoad(keys) ? (
           <QueryError error={keys.error} retry={() => void keys.refetch()} />
@@ -554,9 +550,12 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
           <Notice>Loading keys…</Notice>
         )
       ) : active.length === 0 ? (
-        <Empty title="No API keys yet" description="Create one to connect an agent." quiet />
+        <p className="text-sm text-muted-foreground">No API keys yet</p>
       ) : (
-        <Table headers={[{ label: 'Name' }, { label: 'Can' }, { label: 'Created' }, { label: '' }]}>
+        <Table
+          label="Active API keys"
+          headers={[{ label: 'Name' }, { label: 'Can' }, { label: 'Created' }, { label: '' }]}
+        >
           {active.map((k) => (
             <Tr key={k.id}>
               <Td first>
@@ -613,7 +612,7 @@ function WorkspaceKeys({ state }: { state: AccountState }) {
           Revoke
         </Button>
       </Dialog>
-    </Stack>
+    </SettingsSection>
   );
 }
 
@@ -621,19 +620,14 @@ function WorkspaceConnectedApps({ workspaceId }: { workspaceId: string }) {
   const pinnedAddress = pinnedMcpAddress(window.location.origin, workspaceId);
   return (
     <Stack>
-      <Muted small>
-        Apps people connected by signing in, such as Claude. Each works as the person who connected
-        it, and never does more than they can here.
-      </Muted>
       <ConnectedApps workspaceId={workspaceId} />
-      <Muted small>
-        To connect an app to this workspace only, give it this address instead of{' '}
-        {window.location.origin}/mcp. It won't ask which workspace to use.
-      </Muted>
-      <div className="flex flex-wrap items-center gap-2">
-        <Code>{pinnedAddress}</Code>
-        <CopyButton value={pinnedAddress} label="Copy address" />
-      </div>
+      <Stack gap="small">
+        <h3 className="text-sm font-medium">Workspace MCP URL</h3>
+        <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border bg-muted/50 p-2 sm:w-fit sm:max-w-full">
+          <Code>{pinnedAddress}</Code>
+          <CopyButton value={pinnedAddress} label="Copy address" />
+        </div>
+      </Stack>
     </Stack>
   );
 }
@@ -765,36 +759,28 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
   }
   return (
     <>
-      <Panel title="Name">
+      <SettingsSection title="Workspace name">
         <form onSubmit={(e) => void rename(e)}>
           <Stack>
-            <Label htmlFor="workspace-name">
-              Workspace name
+            <div className="flex w-full max-w-md items-center gap-2">
               <Input
                 id="workspace-name"
                 name="name"
+                aria-label="Workspace name"
                 required
                 maxLength={200}
                 defaultValue={state.workspace.name}
               />
-            </Label>
-            <Muted small>
-              Its address stays {window.location.origin}
-              {workspaceHref(state.workspace.slug)}, so links and agents keep working.
-            </Muted>
-            {error ? <Notice error>{error}</Notice> : null}
-            <div>
-              <Button type="submit" variant="primary">
-                Save
-              </Button>
+              <Button type="submit">Save</Button>
             </div>
+            {error ? <Notice error>{error}</Notice> : null}
           </Stack>
         </form>
-      </Panel>
+      </SettingsSection>
       {session.routinesAvailable ? (
-        <Panel title="Time zone">
+        <SettingsSection title="Time zone">
           <TimeZoneSetting />
-        </Panel>
+        </SettingsSection>
       ) : null}
       {canDelete ? <DeleteWorkspace state={state} /> : null}
     </>
@@ -825,19 +811,18 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
     }
   }
   return (
-    <Panel title="Delete workspace">
-      <Stack>
-        <Muted small>
-          Everyone loses access at once, and its API keys and connected apps stop working. Its
-          records, events and history are removed for good after 7 days. Until then, whoever runs
-          this Retainer can bring it back.
-        </Muted>
-        <div>
-          <Button variant="destructive" onClick={() => setOpen(true)}>
-            Delete workspace
-          </Button>
-        </div>
-      </Stack>
+    <SettingsSection
+      title="Delete workspace"
+      actions={
+        <Button
+          variant="ghost"
+          className="text-destructive hover:text-destructive"
+          onClick={() => setOpen(true)}
+        >
+          Delete workspace
+        </Button>
+      }
+    >
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -848,7 +833,7 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
           }
         }}
         title={`Delete ${name}?`}
-        description="Everyone loses access at once. Its data is removed for good after 7 days."
+        description="Everyone loses access immediately, including API keys and connected apps. An operator can restore the workspace within 7 days. After that, its data is permanently deleted."
       >
         <form
           onSubmit={(e) => {
@@ -876,7 +861,7 @@ function DeleteWorkspace({ state }: { state: AccountState }) {
           </Stack>
         </form>
       </Dialog>
-    </Panel>
+    </SettingsSection>
   );
 }
 
@@ -912,111 +897,124 @@ function OrganizationTab({ state }: { state: AccountState }) {
           {error}
         </Notice>
       ) : null}
-      <Panel title="Name">
+      <SettingsSection title="Organization name">
         {owner ? (
           <form
-            className="flex items-end gap-2"
+            className="flex w-full max-w-md items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               const name = (e.currentTarget.elements.namedItem('name') as HTMLInputElement).value;
               run(accountApi.renameOrganization(org.id, name));
             }}
           >
-            <Label htmlFor="organization-name">
-              Organization name
-              <Input id="organization-name" name="name" required defaultValue={org.name} />
-            </Label>
+            <Input
+              id="organization-name"
+              name="name"
+              aria-label="Organization name"
+              required
+              defaultValue={org.name}
+            />
             <Button type="submit">Save</Button>
           </form>
         ) : (
           <p className="text-sm">{org.name}</p>
         )}
-      </Panel>
-      <div className="flex items-center gap-2">
-        <h2 className="text-sm font-medium">People</h2>
-        <span className="flex-1" />
-        <Button variant="primary" onClick={() => setInviting(true)}>
-          Invite
-        </Button>
-      </div>
-      <Table
-        headers={[{ label: 'Person' }, { label: 'Role' }, { label: 'Workspaces' }, { label: '' }]}
+      </SettingsSection>
+      <SettingsSection
+        title="People"
+        actions={
+          <Button variant="primary" onClick={() => setInviting(true)}>
+            Invite
+          </Button>
+        }
       >
-        {org.members.map((m) => {
-          const you = m.userId === state.account.user.id;
-          // Owners manage owners; owners and admins manage everyone else.
-          const manageable = !you && (owner || m.role !== 'owner');
-          return (
-            <Tr key={m.userId}>
-              <Td first>
-                <span className="block">
-                  {m.name}
-                  {you ? <span className="text-muted-foreground"> (you)</span> : null}
-                </span>
-                <span className="block text-xs font-normal text-muted-foreground">{m.email}</span>
-              </Td>
-              <Td>
-                {manageable ? (
-                  <SelectMenu
-                    label={`Organization role for ${m.name}`}
-                    size="small"
-                    options={organizationRoleOptions(owner)}
-                    value={m.role}
-                    onChange={(role) =>
-                      run(
-                        accountApi.setOrganizationRole(org.id, m.userId, role as OrganizationRole),
-                      )
-                    }
-                  />
-                ) : (
-                  <span title={ORGANIZATION_ROLE_DESCRIPTIONS[m.role]}>{capital(m.role)}</span>
-                )}
-              </Td>
-              <Td>
-                {m.role === 'member'
-                  ? m.workspaces.map((w) => `${w.name} (${w.role})`).join(', ') || 'None yet'
-                  : 'All, as admin'}
-              </Td>
-              <Td>
-                {manageable ? (
-                  <Button
-                    size="small"
-                    variant="ghost"
-                    onClick={() => setRemoving({ userId: m.userId, name: m.name })}
-                  >
-                    Remove
-                  </Button>
-                ) : null}
-              </Td>
-            </Tr>
-          );
-        })}
-      </Table>
-      <Muted small>{roleLegend('organization')}</Muted>
-      {org.invitations.length ? (
-        <Invitations
-          invitations={org.invitations}
-          organizationId={org.id}
-          canRevoke
-          onChange={refresh}
-        />
-      ) : null}
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium">Workspaces</h2>
-        <ul className="flex flex-col gap-1 text-sm">
+        <Table
+          label="Organization people"
+          headers={[{ label: 'Person' }, { label: 'Role' }, { label: 'Workspaces' }, { label: '' }]}
+        >
+          {org.members.map((m) => {
+            const you = m.userId === state.account.user.id;
+            // Owners manage owners; owners and admins manage everyone else.
+            const manageable = !you && (owner || m.role !== 'owner');
+            return (
+              <Tr key={m.userId}>
+                <Td first>
+                  <span className="block">
+                    {m.name}
+                    {you ? <span className="text-muted-foreground"> (you)</span> : null}
+                  </span>
+                  <span className="block text-xs font-normal text-muted-foreground">{m.email}</span>
+                </Td>
+                <Td>
+                  {manageable ? (
+                    <SelectMenu
+                      label={`Organization role for ${m.name}`}
+                      size="small"
+                      options={organizationRoleOptions(owner)}
+                      value={m.role}
+                      onChange={(role) =>
+                        run(
+                          accountApi.setOrganizationRole(
+                            org.id,
+                            m.userId,
+                            role as OrganizationRole,
+                          ),
+                        )
+                      }
+                    />
+                  ) : (
+                    <span title={ORGANIZATION_ROLE_DESCRIPTIONS[m.role]}>{capital(m.role)}</span>
+                  )}
+                </Td>
+                <Td>
+                  {m.role === 'member'
+                    ? m.workspaces.map((w) => `${w.name} (${w.role})`).join(', ') || 'None yet'
+                    : 'All, as admin'}
+                </Td>
+                <Td>
+                  {manageable ? (
+                    <Button
+                      size="small"
+                      variant="ghost"
+                      onClick={() => setRemoving({ userId: m.userId, name: m.name })}
+                    >
+                      Remove
+                    </Button>
+                  ) : null}
+                </Td>
+              </Tr>
+            );
+          })}
+        </Table>
+        {org.invitations.length ? (
+          <Invitations
+            invitations={org.invitations}
+            organizationId={org.id}
+            canRevoke
+            onChange={refresh}
+          />
+        ) : null}
+      </SettingsSection>
+      <SettingsSection title="Workspaces">
+        <ul className="divide-y divide-border text-sm">
           {org.workspaces.map((w) => (
-            <li key={w.id}>
-              <a className="underline" href={workspaceHref(w.slug)}>
+            <li
+              key={w.id}
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0"
+            >
+              <a
+                className="min-w-0 wrap-anywhere font-medium hover:underline"
+                href={workspaceHref(w.slug)}
+              >
                 {w.name}
               </a>
               <span className="text-muted-foreground">
-                {' '}
-                · {w.members} {w.members === 1 ? 'member' : 'members'} besides owners and admins
+                {w.members} assigned {w.members === 1 ? 'member' : 'members'}
               </span>
             </li>
           ))}
         </ul>
-      </section>
+      </SettingsSection>
       <Dialog
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}

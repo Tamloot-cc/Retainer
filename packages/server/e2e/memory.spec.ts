@@ -39,7 +39,7 @@ test('a person gives an agent their memory, then reviews and removes it', async 
   const about = (name: string) => page.getByRole('list', { name });
   await expect(about('About this workspace')).toContainText('Deals over $50k need the CFO');
   await expect(about('About you')).toContainText('Noa prefers short emails');
-  await expect(page.getByText('Only you and the agents that work for you see it')).toBeVisible();
+  await expect(page.getByText('Visible only to you and your agents.')).toBeVisible();
 
   // Row actions show on hover, over the time.
   await about('About this workspace').getByRole('listitem').hover();

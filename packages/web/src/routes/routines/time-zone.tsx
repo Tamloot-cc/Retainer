@@ -1,16 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import {
-  Button,
-  Dialog,
-  FormField,
-  Muted,
-  Notice,
-  Row,
-  SelectMenu,
-  Stack,
-} from '../../ui/index.js';
+import { Button, Dialog, Muted, Notice, Row, SelectMenu, Stack } from '../../ui/index.js';
 import { failedToLoad, QueryError } from '../state.js';
 import { errorText, routinesKey, useTimeZone } from './model.js';
 
@@ -55,14 +46,13 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
   const value = chosen ?? current.data;
   return (
     <Stack>
-      <Muted>
-        Scheduled routines, such as one that runs every weekday at 9:00, follow this time zone.
-      </Muted>
+      <Muted>Routine schedules use this time zone.</Muted>
       {admin ? (
         <>
-          <FormField label="Time zone">
+          <Row>
             <SelectMenu
               label="Time zone"
+              className="h-9 w-full max-w-60 pointer-coarse:min-h-11"
               options={zones()}
               value={value}
               onChange={(zone) => {
@@ -70,20 +60,17 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
                 setSaved(false);
               }}
             />
-          </FormField>
-          {save.error ? (
-            <Notice error>{errorText(save.error, 'change the time zone')}</Notice>
-          ) : null}
-          {saved ? <Notice onDismiss={() => setSaved(false)}>Time zone saved.</Notice> : null}
-          <Row>
             <Button
-              variant="primary"
               disabled={save.isPending || value === current.data}
               onClick={() => save.mutate(value)}
             >
               {save.isPending ? 'Saving…' : 'Save time zone'}
             </Button>
           </Row>
+          {save.error ? (
+            <Notice error>{errorText(save.error, 'change the time zone')}</Notice>
+          ) : null}
+          {saved ? <Notice onDismiss={() => setSaved(false)}>Time zone saved.</Notice> : null}
         </>
       ) : (
         <p className="text-sm">{current.data}. Only a workspace admin can change it.</p>

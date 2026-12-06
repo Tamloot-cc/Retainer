@@ -1,7 +1,8 @@
 import type { ProfileAlias } from '@retainer/shared';
 import { canMutate, useWorkspace } from '../api/client.js';
 import { FactsPanel, type FactsWords } from '../routes/records/record-memory.js';
-import { Muted, Panel, Stack } from '../ui/index.js';
+import { Stack } from '../ui/index.js';
+import { SettingsSection } from '../ui/settings-section.js';
 
 /**
  * Settings → Memory (personal memory spec 4.8): what agents remember about
@@ -12,29 +13,21 @@ export function MemoryTab() {
   const { session } = useWorkspace();
   return (
     <Stack>
-      <Panel title="About this workspace">
-        <Stack>
-          <Muted small>
-            What agents learned about how this team works: how you sell, who decides what, the words
-            you use. Everyone here and their agents see it.
-          </Muted>
-          <FactsPanel
-            recordId="workspace"
-            canRetract={canMutate(session)}
-            words={words('workspace')}
-          />
-        </Stack>
-      </Panel>
+      <SettingsSection
+        title="About this workspace"
+        description="Shared with workspace members and their agents."
+      >
+        <FactsPanel
+          recordId="workspace"
+          canRetract={canMutate(session)}
+          words={words('workspace')}
+          compactEmpty
+        />
+      </SettingsSection>
       {session.person ? (
-        <Panel title="About you">
-          <Stack>
-            <Muted small>
-              What your agents learned about you, such as how you like to work. Only you and the
-              agents that work for you see it.
-            </Muted>
-            <FactsPanel recordId="me" canRetract words={words('me')} />
-          </Stack>
-        </Panel>
+        <SettingsSection title="About you" description="Visible only to you and your agents.">
+          <FactsPanel recordId="me" canRetract words={words('me')} compactEmpty />
+        </SettingsSection>
       ) : null}
     </Stack>
   );

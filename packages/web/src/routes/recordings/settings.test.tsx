@@ -1,6 +1,6 @@
 import type { RecordingSettings, SchemaDescription, Session } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
@@ -22,15 +22,21 @@ const off: RecordingSettings = {
   provider: 'ElevenLabs',
 };
 
-function renderAs(session: Partial<Session>, notes?: RecordingSettings['notes']) {
+function renderAs(
+  session: Partial<Session>,
+  notes?: RecordingSettings['notes'],
+  beforeSave?: Promise<void>,
+) {
   vi.spyOn(api, 'recordingConfig').mockResolvedValue({ available: true, enabled: false } as never);
   let saved = off;
   vi.spyOn(api, 'recordingSettings').mockImplementation(async () => saved);
-  const update = vi.spyOn(api, 'updateRecordingSettings').mockImplementation(async () => {
+  const update = vi.spyOn(api, 'updateRecordingSettings').mockImplementation(async (input) => {
+    await beforeSave;
     saved = {
       ...off,
       ...(notes ? { notes } : {}),
-      enabled: true,
+      enabled: input.enabled,
+      keepAudioDays: input.keepAudioDays ?? null,
       eventType: { id: 't1', name: 'conversation', label: 'Conversation' },
     };
     return saved;
@@ -64,7 +70,7 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
   it('turns Recording on with the notice and no routine offer', async () => {
     const update = renderAs({ agentAvailable: true, routinesAvailable: true });
     const toggle = await screen.findByRole('switch', { name: /Record meetings/ });
-    expect(screen.getByText(/sent to ElevenLabs to be written out as text/)).toBeTruthy();
+    expect(screen.getByText('Audio is sent to ElevenLabs for transcription.')).toBeTruthy();
     await userEvent.click(toggle);
     expect(update).toHaveBeenCalledWith({
       enabled: true,
@@ -72,6 +78,28 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
       keepAudioDays: null,
     });
     expect(screen.queryByText('A routine for recorded meetings')).toBeNull();
+  });
+
+  it('saves the recording type only after activating an option', async () => {
+    const update = renderAs({});
+    await userEvent.click(await screen.findByRole('button', { name: /Recordings become/ }));
+    await userEvent.keyboard('{ArrowDown}');
+    expect(update).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('option', { name: 'Conversation' }));
+    expect(update).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'conversation' }));
+  });
+
+  it('keeps focus on the retention choice while its save is pending', async () => {
+    const pending = Promise.withResolvers<void>();
+    const update = renderAs({}, undefined, pending.promise);
+    const choice = await screen.findByRole('button', { name: '30 days' });
+    await userEvent.click(choice);
+    expect(document.activeElement).toBe(choice);
+    await userEvent.keyboard('{Enter}');
+    expect(update).toHaveBeenCalledOnce();
+    pending.resolve();
+    await waitFor(() => expect(choice.getAttribute('aria-pressed')).toBe('true'));
   });
 
   it('offers editable notes mappings and saves the decision to skip new people', async () => {
@@ -108,6 +136,27 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
           },
         }),
       ),
+    );
+  });
+
+  it('shows a failed notes save in its own form', async () => {
+    vi.spyOn(api, 'recordingNotesPlan').mockResolvedValue({
+      fields: [],
+      people: [],
+      person: null,
+      personReason: '',
+    });
+    const update = renderAs(
+      {},
+      { enabled: true, fields: {}, person: null, instructions: null, problems: [] },
+    );
+    await userEvent.click(await screen.findByRole('switch', { name: /Record meetings/ }));
+    await screen.findByLabelText('Where new people go');
+    update.mockRejectedValueOnce(new Error('This notes mapping is no longer valid.'));
+    const form = within(screen.getByRole('form', { name: 'AI notes' }));
+    await userEvent.click(form.getByRole('button', { name: 'Save AI notes' }));
+    expect((await form.findByRole('alert')).textContent).toBe(
+      'This notes mapping is no longer valid.',
     );
   });
 });

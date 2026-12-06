@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { account } from '../api/account.js';
 import { type AgentWhatsAppStatus, api } from '../api/client.js';
-import { Button, Input, Label, Muted, Notice, Stack } from '../ui/index.js';
+import { Button, Input, Label, Muted, Notice, Row, Stack } from '../ui/index.js';
 import type { AccountState } from './context.js';
 
 type Action = 'send' | 'verify' | 'switch' | 'disconnect';
@@ -54,18 +54,19 @@ export function AgentWhatsAppSettings({
   const helpId = `${fieldId}-help`;
   return (
     <Stack>
-      <div className="space-y-3">
+      <div className="space-y-3 text-sm">
         {status.replaced ? (
           <Notice>Your WhatsApp number was connected to another Retainer account.</Notice>
         ) : null}
         {status.blocked ? (
           <Notice>A workspace admin disabled your WhatsApp connection here.</Notice>
         ) : status.connected ? (
-          <>
-            <p role="status">
-              Connected to {workspace.name} · {status.masked}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p role="status" className="min-w-0 wrap-anywhere text-sm">
+              <span className="font-medium">Connected to {workspace.name}</span>
+              {status.masked ? <Muted> · {status.masked}</Muted> : null}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <Row>
               {status.chatUrl ? (
                 <Button asChild variant="primary">
                   <a href={status.chatUrl}>Open WhatsApp chat</a>
@@ -74,8 +75,8 @@ export function AgentWhatsAppSettings({
               <Button onClick={() => mutation.mutate('disconnect')} disabled={mutation.isPending}>
                 Disconnect
               </Button>
-            </div>
-          </>
+            </Row>
+          </div>
         ) : status.connectedElsewhere ? (
           <>
             <Muted>Your number is connected to another workspace.</Muted>
@@ -103,7 +104,7 @@ export function AgentWhatsAppSettings({
           </>
         ) : editing ? (
           <form
-            className="max-w-sm space-y-3"
+            className="max-w-xs space-y-3"
             method="post"
             aria-label={sent ? 'Verify your WhatsApp number' : 'Connect your WhatsApp number'}
             onSubmit={(event) => submit(event, sent ? 'verify' : 'send')}
@@ -112,8 +113,8 @@ export function AgentWhatsAppSettings({
               <Label htmlFor={fieldId}>{sent ? 'Verification code' : 'WhatsApp number'}</Label>
               <p id={helpId} className="text-sm text-muted-foreground">
                 {sent
-                  ? 'Open WhatsApp on your primary phone and copy the six-digit code.'
-                  : `Enter your number with its country code. This WhatsApp account will use your agent permissions in ${workspace.name}.`}
+                  ? 'Enter the six-digit code from WhatsApp.'
+                  : 'Include the country code. WhatsApp uses your agent permissions.'}
               </p>
               {sent ? (
                 <input
@@ -124,7 +125,7 @@ export function AgentWhatsAppSettings({
                   type="text"
                   inputMode="numeric"
                   enterKeyHint="done"
-                  className="h-12 w-full rounded-md border border-input bg-background px-2.5 font-mono tracking-widest focus-visible:ring-2 focus-visible:ring-ring"
+                  className="h-8 w-full rounded-md border border-input bg-background px-2.5 font-mono text-sm tracking-widest outline-none focus:ring-2 focus:ring-ring"
                   autoComplete="one-time-code"
                   pattern="[0-9]{6}"
                   maxLength={6}
@@ -226,7 +227,7 @@ function WhatsAppMembers({
       (member) => links.has(member.userId) || blocked.has(member.userId),
     ) ?? [];
   return (
-    <section className="space-y-3">
+    <section className="space-y-2 border-t border-border pt-3">
       <h3 className="text-sm font-medium">Member connections</h3>
       {channels.error || members.error ? (
         <Notice error>{(channels.error ?? members.error)?.message}</Notice>
@@ -243,8 +244,8 @@ function WhatsAppMembers({
                 className="flex flex-wrap items-center justify-between gap-2 py-2"
               >
                 <div>
-                  <p>{member.name}</p>
-                  <Muted small>
+                  <p className="text-sm font-medium">{member.name}</p>
+                  <Muted>
                     {link
                       ? `${link.masked} · Last used ${new Date(link.lastUsedAt).toLocaleDateString()}`
                       : 'Disabled'}

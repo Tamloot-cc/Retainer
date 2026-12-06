@@ -3,10 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api } from '../../api/client.js';
 import { Button, Label, Muted, Notice, Stack, Switch, Textarea } from '../../ui/index.js';
+import { SettingsSection, SettingsSelect } from '../../ui/settings-section.js';
 import { QueryError } from '../state.js';
-
-const selectStyle =
-  'min-h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
 
 type Notes = NonNullable<RecordingSettings['notes']>;
 export function NotesSettings({
@@ -14,11 +12,13 @@ export function NotesSettings({
   notes,
   save,
   saving,
+  error,
 }: {
   workspace: string;
   notes: Notes;
   save: (notes: RecordingNotesSettingsInput) => void;
   saving: boolean;
+  error?: string | undefined;
 }) {
   const id = useId();
   const [enabled, setEnabled] = useState(notes.enabled);
@@ -49,56 +49,52 @@ export function NotesSettings({
   }
 
   return (
-    <form
-      aria-labelledby={id}
-      method="post"
-      onSubmit={(event) => {
-        event.preventDefault();
-        save({
-          enabled,
-          instructions,
-          ...(enabled && plan.data
-            ? {
-                fields: Object.fromEntries(
-                  plan.data.fields.map((entry) => [
-                    entry.typeId,
-                    fields[entry.typeId] ?? entry.field,
-                  ]),
-                ),
-                person: person ?? null,
-              }
-            : {}),
-        });
-      }}
-    >
-      <Stack gap="small">
-        <h3 className="font-medium" id={id}>
-          AI notes
-        </h3>
-        <Switch
-          label="Write notes from recordings"
-          checked={enabled}
-          disabled={saving}
-          onChange={(event) => setEnabled(event.currentTarget.checked)}
-        />
-        {notes.problems.map((problem) => (
-          <Notice key={problem} warning>
-            {problem}
-          </Notice>
-        ))}
-        {enabled && plan.isPending ? <Muted>Finding fields for notes…</Muted> : null}
-        {enabled && plan.error ? (
-          <QueryError error={plan.error} retry={() => void plan.refetch()} />
-        ) : null}
-        {enabled && plan.data ? (
-          <>
-            {plan.data.fields.map((entry) => (
-              <Stack key={entry.typeId} gap="small">
-                <Label htmlFor={`${id}-notes-${entry.typeId}`}>
-                  Where notes go for {entry.label}
-                  <select
-                    className={selectStyle}
-                    id={`${id}-notes-${entry.typeId}`}
+    <SettingsSection title="AI notes" titleId={id}>
+      <form
+        aria-labelledby={id}
+        method="post"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save({
+            enabled,
+            instructions,
+            ...(enabled && plan.data
+              ? {
+                  fields: Object.fromEntries(
+                    plan.data.fields.map((entry) => [
+                      entry.typeId,
+                      fields[entry.typeId] ?? entry.field,
+                    ]),
+                  ),
+                  person: person ?? null,
+                }
+              : {}),
+          });
+        }}
+      >
+        <Stack>
+          <Switch
+            label="Write notes from recordings"
+            checked={enabled}
+            disabled={saving}
+            onChange={(event) => setEnabled(event.currentTarget.checked)}
+          />
+          {notes.problems.map((problem) => (
+            <Notice key={problem} warning>
+              {problem}
+            </Notice>
+          ))}
+          {enabled && plan.isPending ? <Muted>Finding fields for notes…</Muted> : null}
+          {enabled && plan.error ? (
+            <QueryError error={plan.error} retry={() => void plan.refetch()} />
+          ) : null}
+          {enabled && plan.data ? (
+            <>
+              <div className="flex flex-wrap gap-x-6 gap-y-4">
+                {plan.data.fields.map((entry) => (
+                  <SettingsSelect
+                    key={entry.typeId}
+                    label={`Where notes go for ${entry.label}`}
                     name={`notes-${entry.typeId}`}
                     value={fields[entry.typeId] ?? entry.field}
                     disabled={saving}
@@ -112,38 +108,28 @@ export function NotesSettings({
                         {option.label}
                       </option>
                     ))}
-                  </select>
-                </Label>
-                {!fields[entry.typeId] ? <Muted small>{entry.reason}</Muted> : null}
-              </Stack>
-            ))}
-            <Label htmlFor={`${id}-person-type`}>
-              Where new people go
-              <select
-                className={selectStyle}
-                id={`${id}-person-type`}
-                name="person-type"
-                disabled={saving}
-                value={typeof person === 'string' ? person : (person?.typeId ?? 'none')}
-                onChange={(event) => choosePerson(event.currentTarget.value)}
-              >
-                <option value="none">Skip new people</option>
-                <option value="create">Create a Person type</option>
-                {plan.data.people.map((entry) => (
-                  <option key={entry.typeId} value={entry.typeId}>
-                    {entry.label}
-                  </option>
+                  </SettingsSelect>
                 ))}
-              </select>
-            </Label>
-            {draftPerson === undefined ? <Muted small>{plan.data.personReason}</Muted> : null}
-            {selected && person && typeof person !== 'string' ? (
-              <>
-                <Label htmlFor={`${id}-person-email`}>
-                  Email field
-                  <select
-                    className={selectStyle}
-                    id={`${id}-person-email`}
+                <SettingsSelect
+                  label="Where new people go"
+                  name="person-type"
+                  disabled={saving}
+                  value={typeof person === 'string' ? person : (person?.typeId ?? 'none')}
+                  onChange={(event) => choosePerson(event.currentTarget.value)}
+                >
+                  <option value="none">Skip new people</option>
+                  <option value="create">Create a Person type</option>
+                  {plan.data.people.map((entry) => (
+                    <option key={entry.typeId} value={entry.typeId}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </SettingsSelect>
+              </div>
+              {selected && person && typeof person !== 'string' ? (
+                <div className="flex flex-wrap gap-x-6 gap-y-4">
+                  <SettingsSelect
+                    label="Email field"
                     name="person-email"
                     value={person.email}
                     disabled={saving}
@@ -154,13 +140,9 @@ export function NotesSettings({
                         {field.label}
                       </option>
                     ))}
-                  </select>
-                </Label>
-                <Label htmlFor={`${id}-person-name`}>
-                  Name field
-                  <select
-                    className={selectStyle}
-                    id={`${id}-person-name`}
+                  </SettingsSelect>
+                  <SettingsSelect
+                    label="Name field"
                     name="person-name"
                     value={person.name}
                     disabled={saving}
@@ -171,14 +153,10 @@ export function NotesSettings({
                         {field.label}
                       </option>
                     ))}
-                  </select>
-                </Label>
-                {selected.companies.length ? (
-                  <Label htmlFor={`${id}-person-company`}>
-                    Company field
-                    <select
-                      className={selectStyle}
-                      id={`${id}-person-company`}
+                  </SettingsSelect>
+                  {selected.companies.length ? (
+                    <SettingsSelect
+                      label="Company field"
                       name="person-company"
                       value={person.company ?? ''}
                       disabled={saving}
@@ -198,32 +176,35 @@ export function NotesSettings({
                           {field.label}
                         </option>
                       ))}
-                    </select>
-                  </Label>
-                ) : null}
-              </>
-            ) : null}
-            <Label htmlFor={`${id}-instructions`}>
-              Instructions for notes
-              <Textarea
-                prose
-                id={`${id}-instructions`}
-                name="notes-instructions"
-                value={instructions}
-                maxLength={2000}
-                rows={3}
-                disabled={saving}
-                onChange={(event) => setInstructions(event.currentTarget.value)}
-              />
-            </Label>
-          </>
-        ) : null}
-        <div>
-          <Button type="submit" disabled={saving || (enabled && !plan.data)}>
-            Save AI notes
-          </Button>
-        </div>
-      </Stack>
-    </form>
+                    </SettingsSelect>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="max-w-lg">
+                <Label htmlFor={`${id}-instructions`}>
+                  Instructions for notes
+                  <Textarea
+                    prose
+                    id={`${id}-instructions`}
+                    name="notes-instructions"
+                    value={instructions}
+                    maxLength={2000}
+                    rows={3}
+                    disabled={saving}
+                    onChange={(event) => setInstructions(event.currentTarget.value)}
+                  />
+                </Label>
+              </div>
+            </>
+          ) : null}
+          {error ? <Notice error>{error}</Notice> : null}
+          <div>
+            <Button variant="primary" type="submit" disabled={saving || (enabled && !plan.data)}>
+              Save AI notes
+            </Button>
+          </div>
+        </Stack>
+      </form>
+    </SettingsSection>
   );
 }

@@ -487,8 +487,8 @@ export function Empty({
   );
 }
 /**
- * Tabs in a row that scrolls sideways when narrow, keeping the current one in
- * view. Every label has one weight, so switching moves nothing. `sticky` keeps
+ * Tabs scroll sideways by default, keeping the current one in view. Use
+ * `wrap` when every tab should remain visible on narrow screens. `sticky` keeps
  * the row on screen while what is under it scrolls; `--sticky-top` is the height
  * of what it sticks under (the page's header, unless a `Sheet` says otherwise).
  * A tab's `hint` says in plain words what it holds: an info button beside the
@@ -499,6 +499,7 @@ export function Tabs({
   value,
   onChange,
   sticky = false,
+  wrap = false,
   wrapLabels = false,
   ref,
 }: {
@@ -506,6 +507,7 @@ export function Tabs({
   value: string;
   onChange: (v: string) => void;
   sticky?: boolean;
+  wrap?: boolean;
   wrapLabels?: boolean;
   ref?: Ref<HTMLElement>;
 }) {
@@ -514,6 +516,7 @@ export function Tabs({
   useImperativeHandle(ref, () => bar.current as HTMLElement);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the current tab, read from the DOM, is what changed.
   useLayoutEffect(() => {
+    if (wrap) return;
     const nav = row.current;
     const current = nav?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!nav || !current) return;
@@ -521,7 +524,7 @@ export function Tabs({
     const right = left + current.offsetWidth;
     if (left < nav.scrollLeft) nav.scrollLeft = left;
     else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth;
-  }, [value]);
+  }, [value, wrap]);
   const current = items.find((i) => i.value === value);
   return (
     <div
@@ -534,7 +537,10 @@ export function Tabs({
       <nav
         ref={row}
         aria-label="Sections"
-        className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]"
+        className={cn(
+          'flex min-w-0 flex-1 gap-x-1',
+          wrap ? 'flex-wrap gap-y-1' : 'overflow-x-auto [scrollbar-width:none]',
+        )}
       >
         {items.map((i) => (
           <button
@@ -547,6 +553,7 @@ export function Tabs({
               wrapLabels
                 ? 'sm:shrink-0 max-sm:min-w-0 max-sm:flex-1 max-sm:justify-center max-sm:px-1 max-sm:py-1 max-sm:text-center max-sm:text-xs pointer-coarse:min-h-11'
                 : 'shrink-0',
+              wrap && 'max-[360px]:px-2 pointer-coarse:min-h-11',
               value === i.value
                 ? 'border-accent'
                 : 'border-transparent text-muted-foreground hover:text-foreground',

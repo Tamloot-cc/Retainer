@@ -297,11 +297,13 @@ export function FactsPanel({
   canRetract,
   words = RECORD_FACT_WORDS,
   targetFact,
+  compactEmpty = false,
 }: {
   recordId: string;
   canRetract?: boolean;
   words?: FactsWords;
   targetFact?: string;
+  compactEmpty?: boolean;
 }) {
   const { session } = useWorkspace(),
     client = useQueryClient();
@@ -354,7 +356,13 @@ export function FactsPanel({
       {message ? <Notice>{message}</Notice> : null}
       {facts.error ? <QueryError error={facts.error} retry={() => void facts.refetch()} /> : null}
       {facts.isPending ? <EntryLoading label="Loading facts…" /> : null}
-      {facts.data && !items.length ? <Empty quiet {...words.empty} /> : null}
+      {facts.data && !items.length ? (
+        compactEmpty ? (
+          <p className="text-sm text-muted-foreground">{words.empty.description}</p>
+        ) : (
+          <Empty quiet {...words.empty} />
+        )
+      ) : null}
       {items.length ? (
         <EntryList label={words.list}>
           {items.map((f) => (

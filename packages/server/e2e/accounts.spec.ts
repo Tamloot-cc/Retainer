@@ -170,6 +170,17 @@ test('an invited person accepts with the link and gets the role they were given'
   // The owner downgrades Ben; it applies at his next request.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Organization', exact: true })).toBeVisible();
+  const ownerSections = page.getByRole('navigation', { name: 'Sections' });
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect(ownerSections.getByRole('button')).toHaveCount(5);
+  await expect
+    .poll(() => ownerSections.evaluate((nav) => nav.scrollWidth - nav.clientWidth))
+    .toBe(0);
+  await expect(ownerSections.getByRole('button', { name: 'Organization' })).toBeInViewport({
+    ratio: 1,
+  });
+  if (desktop) await page.setViewportSize(desktop);
   await page.getByRole('button', { name: 'Role for Ben Editor' }).click();
   await page.getByRole('option', { name: /^Viewer/ }).click();
   // The picker shows the saved role, so this waits for the change to land.
