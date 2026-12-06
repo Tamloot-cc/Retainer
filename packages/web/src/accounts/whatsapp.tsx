@@ -113,8 +113,8 @@ export function AgentWhatsAppSettings({
               <Label htmlFor={fieldId}>{sent ? 'Verification code' : 'WhatsApp number'}</Label>
               <p id={helpId} className="text-sm text-muted-foreground">
                 {sent
-                  ? 'Enter the six-digit code from WhatsApp.'
-                  : 'Include the country code. WhatsApp uses your agent permissions.'}
+                  ? 'Open WhatsApp on your primary phone for the six-digit code.'
+                  : `Include the country code. WhatsApp uses your agent permissions in ${workspace.name}.`}
               </p>
               {sent ? (
                 <input
@@ -125,7 +125,7 @@ export function AgentWhatsAppSettings({
                   type="text"
                   inputMode="numeric"
                   enterKeyHint="done"
-                  className="h-8 w-full rounded-md border border-input bg-background px-2.5 font-mono text-sm tracking-widest outline-none focus:ring-2 focus:ring-ring"
+                  className="h-8 w-full rounded-md border border-input bg-background px-2.5 font-mono text-sm tracking-widest outline-hidden focus:ring-2 focus:ring-ring pointer-coarse:min-h-11"
                   autoComplete="one-time-code"
                   pattern="[0-9]{6}"
                   maxLength={6}

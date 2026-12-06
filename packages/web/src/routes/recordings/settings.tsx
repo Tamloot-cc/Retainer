@@ -90,7 +90,7 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
           label="Record meetings"
           description={
             current.transcription
-              ? `Audio is sent to ${current.provider ?? 'the speech service'} for transcription.`
+              ? `Audio is sent to ${current.provider ?? 'the speech service'} to turn it into text your workspace can read.`
               : 'Recordings are stored as audio only.'
           }
         />
@@ -124,7 +124,10 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
             ) : (
               <Muted>{KEEP.find((k) => k.value === keep)?.label}</Muted>
             )}
-            {keep !== 'forever' ? <Muted>Meeting history stays after audio expires.</Muted> : null}
+            <p className="max-w-64 text-sm text-muted-foreground">
+              {keep !== 'forever' ? 'Meeting history stays after audio expires. ' : null}
+              Deleting a recording's event also deletes its audio.
+            </p>
           </div>
         </fieldset>
         {current.eventTypeProblem ? (

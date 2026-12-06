@@ -70,7 +70,9 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
   it('turns Recording on with the notice and no routine offer', async () => {
     const update = renderAs({ agentAvailable: true, routinesAvailable: true });
     const toggle = await screen.findByRole('switch', { name: /Record meetings/ });
-    expect(screen.getByText('Audio is sent to ElevenLabs for transcription.')).toBeTruthy();
+    expect(
+      screen.getByText('Audio is sent to ElevenLabs to turn it into text your workspace can read.'),
+    ).toBeTruthy();
     await userEvent.click(toggle);
     expect(update).toHaveBeenCalledWith({
       enabled: true,

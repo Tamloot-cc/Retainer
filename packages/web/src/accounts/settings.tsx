@@ -183,7 +183,10 @@ export function SettingsPage() {
           {admin ? (
             <>
               <WorkspaceKeys state={state} />
-              <SettingsSection title="Connected apps">
+              <SettingsSection
+                title="Connected apps"
+                description="An app can only do what its permissions and the connected person’s role allow."
+              >
                 <WorkspaceConnectedApps workspaceId={state.workspace.id} />
               </SettingsSection>
             </>
