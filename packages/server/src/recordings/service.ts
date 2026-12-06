@@ -45,7 +45,7 @@ import {
   personMapping,
   readNotesSettings,
 } from './notes-settings.js';
-import { type RecallClient, recallRefSchema } from './recall.js';
+import { type RecallUploadAccess, recallRefSchema } from './recall.js';
 import { presentRecording } from './rows.js';
 import { eventSpeakers, type SpeakerEntry } from './speakers.js';
 import type { PartRow, RecordingRow } from './types.js';
@@ -88,7 +88,7 @@ export type RecordingOptions = {
   transcription: boolean;
   /** Who the audio goes to, in plain words, for the notice (§6.3). */
   provider?: string;
-  recall?: RecallClient | undefined;
+  recall?: RecallUploadAccess | undefined;
   recallWebhookSecrets?: readonly string[] | undefined;
   notes?: boolean;
   notesQuota?: NotesQuota;
@@ -424,7 +424,11 @@ export class Recordings {
    * not deduplicate allocations, so a concurrent retry waits to reuse the
    * saved upload ID. The workspace budget lock is already released.
    */
-  private async allocateRecall(caller: Caller, result: StartRecordingResult, recall: RecallClient) {
+  private async allocateRecall(
+    caller: Caller,
+    result: StartRecordingResult,
+    recall: RecallUploadAccess,
+  ) {
     const id = result.recording.id;
     let allocating = false;
     try {
