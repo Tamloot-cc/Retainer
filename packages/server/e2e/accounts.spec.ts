@@ -101,10 +101,16 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   await accountButton.click();
   await menu.getByRole('menuitem', { name: /Workspace settings.*Ana Sales/ }).click();
   await expect(page).toHaveURL(/\/settings/);
-  await expect(page.getByRole('button', { name: 'Members', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Agents', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Organization', exact: true })).not.toBeVisible();
-  await expect(page.getByText('Only you have access so far.')).toBeVisible();
+  const settingsSections = page.getByRole('navigation', { name: 'Sections' });
+  await expect(settingsSections.getByRole('button', { name: 'Workspace' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(settingsSections.getByRole('button', { name: 'Connections' })).toBeVisible();
+  await expect(settingsSections.getByRole('button', { name: 'Organization' })).not.toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Workspace name')).toHaveValue('Ana Sales');
+  await expect(page.getByRole('heading', { name: 'Delete workspace' })).toBeVisible();
 });
 
 test('an invited person accepts with the link and gets the role they were given', async ({
@@ -150,9 +156,15 @@ test('an invited person accepts with the link and gets the role they were given'
   await expect(ben).toHaveURL(workspaceUrl);
   await expect(ben.getByRole('button', { name: 'Account: Ben Editor' })).toContainText('Editor');
 
-  // Editors see members but not agents; they are told whom to ask to invite.
-  await ben.goto(`${workspaceUrl}settings`);
-  await expect(ben.getByRole('button', { name: 'Agents', exact: true })).not.toBeVisible();
+  // The old Members link still opens the member list for editors.
+  await ben.goto(`${workspaceUrl}settings?tab=members`);
+  const settingsSections = ben.getByRole('navigation', { name: 'Sections' });
+  await expect(settingsSections.getByRole('button', { name: 'Workspace' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(settingsSections.getByRole('button', { name: 'Connections' })).not.toBeVisible();
+  await expect(ben.getByLabel('Workspace name')).not.toBeVisible();
   await expect(ben.getByText('To invite someone new, ask Olga Owner.')).toBeVisible();
 
   // The owner downgrades Ben; it applies at his next request.
@@ -179,6 +191,12 @@ test('an admin creates an agent key, sees it once, and revokes it', async ({
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page).toHaveURL(/\/app\/w\/keys-/);
   await page.goto(`${page.url()}settings?tab=agents`);
+  await expect(page.getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connected apps', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Create key' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('Sales agent');
   await page.getByRole('button', { name: 'Read only' }).click();

@@ -581,8 +581,9 @@ _As built,_ where it differs:
 - **Removing a member ends their grants:** removing someone from a workspace or an
   organization deletes their consents there and revokes the refresh tokens.
   Re-adding them does not bring the connection back.
-- **Connected apps** are the consent rows. Settings, Agents lists them (all for an
-  admin, otherwise the person's own), as does Your account, each with Disconnect.
+- **Connected apps** are the consent rows. Settings, Connections lists the
+  workspace's apps for admins. Your account lists the person's own apps. Both
+  lists offer Disconnect.
 - **`frame-ancestors 'none'` and `X-Frame-Options: DENY` cover all of `/app`**,
   not only the consent page.
 - **Claude's metadata document** lists the `jwt-bearer` grant type, which Retainer
@@ -802,14 +803,15 @@ not disabled, and the server checks every action again (4.3).
 
 **Settings: `/app/w/<slug>/settings`.** Tabs (`?tab=`), in this order:
 
-| Tab          | Who sees it                                       | What it holds                                         |
-| ------------ | ------------------------------------------------- | ----------------------------------------------------- |
-| Members      | Everyone in the workspace                         | Who has access, and their roles                       |
-| Agents       | Workspace admins                                  | API keys and connected apps                           |
-| Workspace    | Workspace admins                                  | Its name, and deleting it                             |
-| Organization | Organization owners and admins, once it is needed | The organization's people, invitations and workspaces |
+| Tab          | Who sees it                                       | What it holds                                                |
+| ------------ | ------------------------------------------------- | ------------------------------------------------------------ |
+| Workspace    | Everyone in the workspace                         | Members and roles, with workspace preferences for admins     |
+| Memory       | Everyone in the workspace                         | What agents remember about the workspace and the person      |
+| Connections  | Workspace admins and members who can use WhatsApp | WhatsApp if available, with API keys and apps for admins     |
+| Recording    | Workspace admins                                  | Recording settings and audio retention                       |
+| Organization | Organization owners and admins, once it is needed | The organization's people, invitations and workspaces        |
 
-- **Members.** A row per person: name and email from Google, their role in plain
+- **Workspace.** The Members section lists each person's name and email, their role in plain
   words, and when they joined. The role is explained with the words in 4.3, such as
   "Editor: can add and change records, comment and review". Organization owners and
   admins show as "Admin in every workspace", set on the Organization tab, not here.
@@ -820,7 +822,12 @@ not disabled, and the server checks every action again (4.3).
     email and a role and gives a link to copy (4.5). Others see who to ask.
   - Removing someone says what follows: they lose access at their next request,
     agent keys they created keep working, and their past changes keep their name.
-- **Agents.** Two lists, each with a sentence on what it is.
+  - Workspace admins can rename the workspace and set the time zone when routines
+    are available. The address keeps its slug. **Delete workspace**, for organization
+    owners and admins, asks for the workspace name and explains the 7 days in
+    which an operator can undo it (4.5).
+- **Connections.** The [workspace agent on WhatsApp](whatsapp-agent-channel.md)
+  appears first when available. Workspace admins also see two lists.
   - **API keys**: name, what it can do ("Read only", "Read and write", "Read, write
     and change structure"), who created it and when. **Create key** asks for a name
     and what it can do, then shows the key once with copyable connection instructions
@@ -828,10 +835,6 @@ not disabled, and the server checks every action again (4.3).
   - **Connected apps**: apps people connected through sign-in, such as "Claude for
     Dana", with the person and the date. **Disconnect** ends the app's access at its
     next request. Arrives with MCP OAuth (PR 3).
-- **Workspace.** Rename it. The address keeps its slug, so links and agents keep
-  working. **Delete workspace**, for organization owners and admins, asks the person
-  to type the workspace's name and explains the 7 days in which an operator can
-  undo it (4.5).
 - **Organization.** Hidden while the organization has one member and one workspace
   (A5), so most people never see the word.
   - Its name, which owners can change.

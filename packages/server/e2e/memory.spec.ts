@@ -17,7 +17,7 @@ test('a person gives an agent their memory, then reviews and removes it', async 
   await expect(page).toHaveURL(/\/app\/w\/memory-/);
   const settings = `${page.url()}settings`;
 
-  await page.goto(`${settings}?tab=agents`);
+  await page.goto(`${settings}?tab=connections`);
   await page.getByRole('button', { name: 'Create key' }).click();
   await page.getByRole('textbox', { name: 'Name' }).fill('My assistant');
   await page.getByRole('checkbox', { name: 'This agent works for me' }).check();

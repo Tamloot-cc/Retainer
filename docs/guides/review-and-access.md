@@ -12,15 +12,15 @@ Agents prepare dashboards, views, routines, customer agents, routine runs, merge
 
 ## Manage people and agents
 
-In accounts mode, open **Settings → Members**. Viewers read. Editors also write and review. Workspace admins manage roles, agents, and schema and can add existing organization members. Organization owners and admins invite new people.
+In accounts mode, open **Settings → Workspace**. Viewers read. Editors also write and review. Workspace admins manage roles, agents, and schema and can add existing organization members. Organization owners and admins invite new people.
 
-Use **Settings → Agents** to create or revoke workspace API keys and manage
+Use **Settings → Connections** to create or revoke workspace API keys and manage
 connected apps. Give each agent a separate key with the scopes it needs. A
 person can also manage their own OAuth connections under **Your account**.
 Admins choose whether members can record meetings, and how long recording
 audio is kept, in **Settings → Recording**.
 
-When the server offers it, **Settings → WhatsApp** lets each member connect
+When the server offers it, **Settings → Connections** lets each member connect
 their own WhatsApp number to chat with the workspace agent. The agent has the
 same access as the member. A workspace admin can disable a member's WhatsApp
 connection there.
