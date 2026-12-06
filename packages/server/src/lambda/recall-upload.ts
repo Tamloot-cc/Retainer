@@ -12,6 +12,7 @@ const requestSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('create'), recordingId: z.uuid() }),
   z.strictObject({ kind: z.literal('retrieve'), uploadId: z.uuid() }),
 ]);
+const retrievedUploadSchema = recallUploadSchema.nullable();
 
 /** IAM-only egress for the isolated API. The caller cannot choose a host or access media. */
 export function createRecallUploadHandler(recall: RecallUploadAccess) {
@@ -59,9 +60,9 @@ export function hostedRecallUpload(
     create: async (recordingId) =>
       recallAllocationSchema.parse(await call({ kind: 'create', recordingId })),
     upload: async (uploadId, signal) => {
-      const upload = recallUploadSchema
-        .nullable()
-        .parse(await call({ kind: 'retrieve', uploadId }, signal));
+      const upload = retrievedUploadSchema.parse(
+        await call({ kind: 'retrieve', uploadId }, signal),
+      );
       if (upload && upload.id !== uploadId) throw new Error('Recall returned a different upload');
       return upload;
     },
