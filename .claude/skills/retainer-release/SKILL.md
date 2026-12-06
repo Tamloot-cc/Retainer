@@ -39,7 +39,7 @@ The public tap is `Tamloot-cc/homebrew-retainer`. Use the versioned artifact and
    npm run publish:mac -- production /absolute/path/to/mac-production-<version> --from <live-version>
    ```
 
-   Replace the placeholders before running the commands. Use `--from none` only for the initial publication. If the public feed and origin disagree, or the publisher reports an unexpected previous version, check the live state before retrying. Keep the exact notarized artifacts for retries and rollback. The publisher verifies the versioned DMG, update ZIP, and blockmap on the CDN and publishes the updater manifest last.
+   Replace the placeholders before running the commands. Use `--from none` only for the initial publication. If the public feed and origin disagree, or the publisher reports an unexpected previous version, check the live state before retrying. Keep the exact notarized artifacts for retries. The publisher verifies the versioned DMG, update ZIP, and blockmap on the CDN and publishes the updater manifest last.
 4. After the release is publicly downloadable, update `version` and `sha256` in `Casks/retainer-companion.rb` using the production `retainer-companion-<version>-arm64.dmg`. Test `brew install --cask tamloot-cc/retainer/retainer-companion` into an isolated app directory if a copy is already installed, and verify the installed version and Gatekeeper acceptance. Verify an in-app update from a prior release when an isolated older installation is available. Report a fresh-install check and an in-app upgrade check separately. Verify the cask on the tap's default branch after publishing.
 
 ## windows
