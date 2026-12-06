@@ -36,12 +36,6 @@ export const roleWords = (
   kind: 'workspace' | 'organization' = 'workspace',
 ) => `${capital(role)}: ${lower(description(role, kind))}`;
 
-/** Every role of a kind explained, one sentence each, for under a table. */
-export const roleLegend = (kind: 'workspace' | 'organization') =>
-  (kind === 'workspace' ? WORKSPACE_ROLES : [...ORGANIZATION_ROLES])
-    .map((role) => `${roleWords(role, kind)}.`)
-    .join(' ');
-
 export const WORKSPACE_ROLE_OPTIONS = WORKSPACE_ROLES.map((role) => ({
   value: role,
   label: capital(role),

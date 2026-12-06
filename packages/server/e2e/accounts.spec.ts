@@ -109,8 +109,20 @@ test('a new person signs in, names a workspace and lands in it as its admin', as
   await expect(settingsSections.getByRole('button', { name: 'Connections' })).toBeVisible();
   await expect(settingsSections.getByRole('button', { name: 'Organization' })).not.toBeVisible();
   await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Workspace name')).toHaveValue('Ana Sales');
+  const workspaceName = page.getByLabel('Workspace name');
+  await expect(workspaceName).toHaveValue('Ana Sales');
+  await expect(
+    page.getByText('Renaming keeps the workspace address, so links and agents keep working.'),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Delete workspace' })).toBeVisible();
+  const settingsAddress = page.url();
+  await workspaceName.fill('Ana Sales Team');
+  await Promise.all([
+    page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() }),
+    page.getByRole('button', { name: 'Save', exact: true }).click(),
+  ]);
+  await expect(workspaceName).toHaveValue('Ana Sales Team');
+  await expect(page).toHaveURL(settingsAddress);
 });
 
 test('an invited person accepts with the link and gets the role they were given', async ({
@@ -170,12 +182,33 @@ test('an invited person accepts with the link and gets the role they were given'
   // The owner downgrades Ben; it applies at his next request.
   await page.reload();
   await expect(page.getByRole('button', { name: 'Organization', exact: true })).toBeVisible();
+  const ownerSections = page.getByRole('navigation', { name: 'Sections' });
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect(ownerSections.getByRole('button')).toHaveCount(5);
+  await expect
+    .poll(() => ownerSections.evaluate((nav) => nav.scrollWidth - nav.clientWidth))
+    .toBe(0);
+  await expect(ownerSections.getByRole('button', { name: 'Organization' })).toBeInViewport({
+    ratio: 1,
+  });
+  if (desktop) await page.setViewportSize(desktop);
   await page.getByRole('button', { name: 'Role for Ben Editor' }).click();
   await page.getByRole('option', { name: /^Viewer/ }).click();
   // The picker shows the saved role, so this waits for the change to land.
   await expect(page.getByRole('button', { name: 'Role for Ben Editor' })).toContainText('Viewer');
   await ben.goto(workspaceUrl);
   await expect(ben.getByRole('button', { name: 'Account: Ben Editor' })).toContainText('Viewer');
+  await ben.goto(`${workspaceUrl}settings`);
+  await expect(ben.getByRole('row', { name: /Ben Editor/ })).toContainText('Viewer');
+  const workspaceRoles = ben.getByText('What workspace roles can do', { exact: true });
+  await workspaceRoles.press('Enter');
+  await expect(ben.getByText('Can see everything in this workspace')).toBeVisible();
+  await page.getByRole('button', { name: 'Organization', exact: true }).click();
+  await page.getByText('What organization roles can do', { exact: true }).click();
+  await expect(
+    page.getByText('Admin in every workspace, creates workspaces and invites people'),
+  ).toBeVisible();
   await benContext.close();
 });
 

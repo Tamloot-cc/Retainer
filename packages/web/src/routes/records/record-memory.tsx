@@ -268,7 +268,8 @@ function FactRow({
 /** What a facts list says: a record's facts by default, or a profile's (Settings → Memory). */
 export type FactsWords = {
   list: string;
-  empty: { title: string; description: string };
+  /** A string shows as one plain line instead of the full empty state. */
+  empty: string | { title: string; description: string };
   retract: string;
   confirm: { title: string; description: string };
   done: string;
@@ -354,7 +355,13 @@ export function FactsPanel({
       {message ? <Notice>{message}</Notice> : null}
       {facts.error ? <QueryError error={facts.error} retry={() => void facts.refetch()} /> : null}
       {facts.isPending ? <EntryLoading label="Loading facts…" /> : null}
-      {facts.data && !items.length ? <Empty quiet {...words.empty} /> : null}
+      {facts.data && !items.length ? (
+        typeof words.empty === 'string' ? (
+          <p className="text-sm text-muted-foreground">{words.empty}</p>
+        ) : (
+          <Empty quiet {...words.empty} />
+        )
+      ) : null}
       {items.length ? (
         <EntryList label={words.list}>
           {items.map((f) => (

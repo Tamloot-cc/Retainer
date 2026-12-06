@@ -53,10 +53,14 @@ export function ConnectedApps({
         </Notice>
       ) : null}
       {list.data.length === 0 ? (
-        <Empty
-          title="No connected apps"
-          description="An app such as Claude appears here once someone connects it by signing in."
-        />
+        workspaceId ? (
+          <p className="text-sm text-muted-foreground">No connected apps</p>
+        ) : (
+          <Empty
+            title="No connected apps"
+            description="An app such as Claude appears here once someone connects it by signing in."
+          />
+        )
       ) : (
         <Table
           headers={[
@@ -91,9 +95,11 @@ export function ConnectedApps({
           ))}
         </Table>
       )}
-      <Muted small>
-        An app can never do more than the person who connected it can do in that workspace.
-      </Muted>
+      {!workspaceId ? (
+        <Muted small>
+          An app can never do more than the person who connected it can do in that workspace.
+        </Muted>
+      ) : null}
       <Dialog
         open={ending !== null}
         onOpenChange={(open) => !open && setEnding(null)}

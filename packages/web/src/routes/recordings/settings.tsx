@@ -2,16 +2,8 @@ import type { RecordingSettings, RecordingSettingsInput } from '@retainer/shared
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, useWorkspace } from '../../api/client.js';
-import {
-  Label,
-  Muted,
-  Notice,
-  Panel,
-  Segmented,
-  SelectMenu,
-  Stack,
-  Switch,
-} from '../../ui/index.js';
+import { FormField, Muted, Notice, Segmented, SelectMenu, Stack, Switch } from '../../ui/index.js';
+import { SettingsSection } from '../../ui/settings-section.js';
 import { QueryError } from '../state.js';
 import { NotesSettings } from './notes-settings.js';
 import { useRecordingConfig } from './panel.js';
@@ -60,27 +52,32 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
   const eventTypes = schema.objects.filter((o) => o.class === 'event');
   const keep: Keep =
     current.keepAudioDays === null ? 'forever' : current.keepAudioDays === 30 ? '30' : '90';
-  const change = (input: Partial<RecordingSettingsInput>) =>
+  const unavailable = !canEdit || !config.data.available;
+  const change = (input: Partial<RecordingSettingsInput>) => {
+    if (!canEdit || save.isPending) return;
     save.mutate({
       enabled: current.enabled,
       ...(current.eventType ? { eventType: current.eventType.id } : {}),
       keepAudioDays: current.keepAudioDays,
       ...input,
     });
-  const disabled = !canEdit || save.isPending || !config.data.available;
+  };
+  const notesError = save.variables?.notes ? save.error?.message : undefined;
   return (
-    <Panel title="Recording">
-      <Stack>
+    <Stack>
+      <SettingsSection title="Recording">
         {!config.data.available ? (
           <Notice announce={false}>
-            Recording needs file storage, which this server does not have. Whoever runs Retainer can
-            turn it on with RETAINER_FILE_STORAGE.
+            Set up file storage with RETAINER_FILE_STORAGE to enable recording.
           </Notice>
         ) : null}
         <Switch
-          variant="card"
           checked={current.enabled}
-          disabled={disabled || (!current.enabled && !current.eventType && !eventTypes.length)}
+          disabled={
+            unavailable ||
+            save.isPending ||
+            (!current.enabled && !current.eventType && !eventTypes.length)
+          }
           onChange={(e) =>
             change({
               enabled: e.currentTarget.checked,
@@ -93,56 +90,61 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
           label="Record meetings"
           description={
             current.transcription
-              ? `Audio from recordings is sent to ${current.provider ?? 'the speech service'} to be written out as text. Each recording becomes an event your workspace can read.`
-              : 'This server does not write out recordings as text: they are stored and played, without a transcript.'
+              ? `Audio is sent to ${current.provider ?? 'the speech service'} to turn it into text your workspace can read.`
+              : 'Recordings are stored as audio only.'
           }
         />
-        <Label>
-          Recordings become
-          <SelectMenu
-            label="Recordings become"
-            fill
-            options={eventTypes.map((o) => ({ value: o.nameSingular, label: o.labelSingular }))}
-            value={current.eventType?.name ?? null}
-            placeholder="Choose an event type"
-            onChange={(name) => change({ eventType: name })}
-            {...(disabled ? { status: 'Only an admin can change this.' } : {})}
-          />
-        </Label>
+        <fieldset
+          disabled={unavailable}
+          aria-busy={save.isPending}
+          className="m-0 flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4 border-0 p-0 disabled:opacity-50"
+        >
+          <FormField label="Recordings become" className="w-full max-w-60">
+            <SelectMenu
+              label="Recordings become"
+              className="h-9 px-3 pointer-coarse:min-h-11"
+              fill
+              value={current.eventType?.name ?? null}
+              placeholder="Choose an event type"
+              options={eventTypes.map((o) => ({ value: o.nameSingular, label: o.labelSingular }))}
+              onChange={(eventType) => change({ eventType })}
+            />
+          </FormField>
+          <div className="flex flex-col gap-1.5">
+            <p className="text-sm font-medium">Keep audio</p>
+            {canEdit ? (
+              <Segmented
+                label="Keep audio"
+                value={keep}
+                options={[...KEEP]}
+                onChange={(value) =>
+                  change({ keepAudioDays: value === 'forever' ? null : value === '30' ? 30 : 90 })
+                }
+              />
+            ) : (
+              <Muted>{KEEP.find((k) => k.value === keep)?.label}</Muted>
+            )}
+            <p className="max-w-64 text-sm text-muted-foreground">
+              {keep !== 'forever' ? 'Meeting history stays after audio expires. ' : null}
+              Deleting a recording's event also deletes its audio.
+            </p>
+          </div>
+        </fieldset>
         {current.eventTypeProblem ? (
           <Notice warning>{PROBLEMS[current.eventTypeProblem]}</Notice>
         ) : null}
-        <Stack gap="small">
-          <span className="text-sm font-medium">Keep audio</span>
-          {canEdit ? (
-            <Segmented
-              label="Keep audio"
-              value={keep}
-              options={[...KEEP]}
-              onChange={(value) =>
-                change({ keepAudioDays: value === 'forever' ? null : value === '30' ? 30 : 90 })
-              }
-            />
-          ) : (
-            <Muted>{KEEP.find((k) => k.value === keep)?.label}</Muted>
-          )}
-          <Muted small>
-            After that the audio is erased; the event and its text stay. Deleting a recording's
-            event erases its audio at once.
-          </Muted>
-        </Stack>
-        {current.enabled && current.notes && canEdit ? (
-          <NotesSettings
-            key={current.eventType?.id}
-            workspace={workspace}
-            notes={current.notes}
-            saving={save.isPending}
-            save={(notes) => change({ notes })}
-          />
-        ) : null}
-        {!canEdit ? <Muted small>Only a workspace admin can change these settings.</Muted> : null}
-        {save.error ? <Notice error>{save.error.message}</Notice> : null}
-      </Stack>
-    </Panel>
+        {save.error && !save.variables?.notes ? <Notice error>{save.error.message}</Notice> : null}
+      </SettingsSection>
+      {current.enabled && current.notes && canEdit ? (
+        <NotesSettings
+          key={current.eventType?.id}
+          workspace={workspace}
+          notes={current.notes}
+          saving={save.isPending}
+          error={notesError}
+          save={(notes) => change({ notes })}
+        />
+      ) : null}
+    </Stack>
   );
 }
