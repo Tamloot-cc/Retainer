@@ -874,8 +874,7 @@ Decided on 2026-12-05:
   neither, it is installed the next time the app quits or starts.
 - **With "Update automatically" off**, an optional version waits for the
   member to press Update. Pressing it downloads the version and restarts
-  when capture is idle. A version the signed-in workspace requires downloads
-  automatically while that requirement applies.
+  when capture is idle. A required version still downloads (below).
 - **Never during a meeting.** While a capture is counting down, starting,
   recording or stopping, the button is not offered and nothing restarts
   (§12.3).
@@ -933,7 +932,8 @@ old (`GET /recordings/config`), the app stops offering to take notes, says
 "Update to keep taking notes" and turns the tray icon to "needs attention".
 On macOS it downloads the version while the signed-in workspace requires it,
 even with automatic updates off. On Windows the message offers to open the
-app's listing if the package supplies a valid Store product ID.
+app's listing if the package supplies a valid Store product ID. §12.6 has
+the states and events.
 
 ### 11.2 The name and the accounts
 
@@ -964,7 +964,8 @@ under the accounts Tamloot already has.
 Most recording bugs live between two writers that move one thing through
 its life, or in a state nobody decided about. So the design keeps few things
 that have a life of their own, gives each one owner, and writes down what
-every event does in every state.
+every event does in every state. Sections 12.2 through 12.6 cover the five
+product lifecycles. Their audit tables detail the supporting states.
 
 In the tables, "—" means the event cannot reach that state, and "Nothing"
 means it can and the design chooses to do nothing.
@@ -1148,8 +1149,9 @@ capture under way.
 
 ### 12.6 Updating
 
-On macOS the app's main process owns feed checks, download policy, and the
-request to restart. Squirrel owns a staged app and installs it on quit.
+§11.1 says what the member sees. On macOS the app's main process owns feed
+checks, download policy, and the request to restart. Squirrel (Electron's
+updater) owns a staged app and installs it on quit.
 On Windows the Store owns checks, downloads, and package replacement.
 
 The required-version flag applies after sign-in and onboarding when the role
@@ -1160,35 +1162,36 @@ flag. A fresh config can block capture before create even if the next poll
 has yet to update the banner and download policy. An active capture keeps its
 owner.
 
-| macOS check event | Waiting | Checking | Quitting |
-| --- | --- | --- | --- |
-| Launch, six-hour check, resume when due, manual check, or required with no known version | → checking unless a transfer or native stage is in flight | Nothing | Nothing |
-| Feed answers | — | → waiting. Adopt the answer unless a version is staged. With no version, show Up to date. | Ignore |
-| Feed fails | — | → waiting. Keep any known version and start the failure timer if needed. | Ignore |
-| Ordinary Quit or update restart starts | → quitting. Stop polling. | → quitting. Stop polling and ignore the pending check. | Nothing |
+| macOS check event                                                                        | Waiting                                                   | Checking                                                                                  | Quitting |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------- |
+| Launch, six-hour check, resume when due, manual check, or required with no known version | → checking unless a transfer or native stage is in flight | Nothing                                                                                   | Nothing  |
+| Feed answers                                                                             | —                                                         | → waiting. Adopt the answer unless a version is staged. With no version, show Up to date. | Ignored  |
+| Feed fails                                                                               | —                                                         | → waiting. Keep any known version and start the failure timer if needed.                  | Ignored  |
+| Ordinary Quit or update restart starts                                                   | → quitting. Stop polling.                                 | → quitting. Stop polling and ignore the pending check.                                    | Nothing  |
 
-| macOS delivery event | No version | Available | ZIP downloading | Native staging | Ready |
-| --- | --- | --- | --- | --- | --- |
-| Feed answers | Adopt the result. Start ZIP if automatic or required. | Replace or clear the available version. Start ZIP if automatic or required. | — | — | Keep the staged version |
-| Automatic setting or requirement changes | Check if newly required | Start ZIP if automatic or required and no check is in flight | Cancel an optional download if automatic is off and the member did not request it. Once cancel settles, apply the current policy again. | Keep the handoff with Squirrel | Keep the staged version |
-| Member presses Update | — | When idle and no check is in flight, request restart and start ZIP | — | — | When idle and no check is in flight, request restart |
-| ZIP success before its 15-minute deadline | — | — | → native staging if cancellation has not been requested | — | — |
-| ZIP failure or deadline | — | — | → available. Clear the restart request. A failed transfer waits for a later check. | — | — |
-| Squirrel succeeds or fails, or the five-minute wait expires | — | — | — | Success → ready. Failure or timeout → available and clear the restart request. | — |
-| Capture becomes busy or idle | Nothing | Nothing | Keep any restart request for later | Keep any restart request for later | Restart for a pending request when idle. Recheck idle and close capture admission before teardown. |
-| Ordinary Quit or update restart starts | Stop admitting work | Stop admitting work | Abort and ignore the reply | Squirrel owns the handoff. Ignore the reply. | Use normal capture and journal teardown. Squirrel installs the staged version. |
+| macOS delivery event                                        | No version                                            | Available                                                                   | ZIP downloading                                                                                                                         | Native staging                                                                 | Ready                                                                                              |
+| ----------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| Feed answers                                                | Adopt the result. Start ZIP if automatic or required. | Replace or clear the available version. Start ZIP if automatic or required. | —                                                                                                                                       | —                                                                              | Keep the staged version                                                                            |
+| Automatic setting or requirement changes                    | Check if newly required                               | Start ZIP if automatic or required and no check is in flight                | Cancel an optional download if automatic is off and the member did not request it. Once cancel settles, apply the current policy again. | Keep the handoff with Squirrel                                                 | Keep the staged version                                                                            |
+| Member presses Update                                       | —                                                     | When idle and no check is in flight, request restart and start ZIP          | —                                                                                                                                       | —                                                                              | When idle and no check is in flight, request restart                                               |
+| ZIP success before its 15-minute deadline                   | —                                                     | —                                                                           | → native staging if cancellation has not been requested                                                                                 | —                                                                              | —                                                                                                  |
+| ZIP failure or deadline                                     | —                                                     | —                                                                           | → available. Clear the restart request. A failed transfer waits for a later check.                                                      | —                                                                              | —                                                                                                  |
+| Squirrel succeeds or fails, or the five-minute wait expires | —                                                     | —                                                                           | —                                                                                                                                       | Success → ready. Failure or timeout → available and clear the restart request. | —                                                                                                  |
+| Capture becomes busy or idle                                | Nothing                                               | Nothing                                                                     | Keep any restart request for later                                                                                                      | Keep any restart request for later                                             | Restart for a pending request when idle. Recheck idle and close capture admission before teardown. |
+| Ordinary Quit or update restart starts                      | Stop admitting work                                   | Stop admitting work                                                         | Abort and ignore the reply                                                                                                              | Squirrel owns the handoff. Ignore the reply.                                   | Use normal capture and journal teardown. Squirrel installs the staged version.                     |
 
 The app saves the first genuine check or transfer failure. A successful
-stage clears it, as does a successful check with no version or no automatic
-or required download. After a day of failures the app shows the status in
-Settings. Aborted transfers do not start the timer.
+stage clears it. So does a successful check that finds no version, or
+finds an optional version while automatic updates are off. After a day of
+failures Settings says "Could not check for updates" (§11.1). Aborted
+transfers do not start the timer.
 
-| Windows event | No required update | Required update |
-| --- | --- | --- |
-| Poll applies the workspace's config and recording access | Set the flag if the workspace requires a higher version | Clear the flag if the minimum is met or recording access no longer applies |
-| Member starts capture | Preflight checks the fresh config before create | Block Start. An active capture keeps its owner. |
-| Member opens the Store listing | — | Offer the button in the update banner if the package supplies a valid product ID |
-| Store replaces the package | Recheck on launch | Recheck the installed version on launch |
+| Windows event                                            | No required update                                      | Required update                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Poll applies the workspace's config and recording access | Set the flag if the workspace requires an update       | Clear the flag if the minimum is met or recording access no longer applies       |
+| Member starts capture                                    | Preflight checks the fresh config before create         | Block Start                                                                      |
+| Member opens the Store listing                           | —                                                       | Offer the button in the update banner if the package supplies a valid product ID |
+| Store replaces the package                               | Recheck the installed version on launch                 | Recheck the installed version on launch                                          |
 
 The Companion repository's `docs/tla/companion/README.md` details the
 supporting capture, helper, journal, hold, and updater states and lists the
