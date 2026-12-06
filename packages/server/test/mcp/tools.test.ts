@@ -161,11 +161,11 @@ describe('connecting', () => {
     expect(icon).toMatchObject({ mimeType: 'image/svg+xml', sizes: ['any'] });
     expect(icon?.src).toMatch(/^data:image\/svg\+xml;base64,/);
     const svg = Buffer.from(icon?.src.split(',')[1] ?? '', 'base64').toString('utf8');
-    const favicon = readFileSync(
-      new URL('../../../web/public/favicon.svg', import.meta.url),
+    const darkTile = readFileSync(
+      new URL('../../../../apps/docs/app/icon.svg', import.meta.url),
       'utf8',
     );
-    expect(svg).toBe(favicon.trim());
+    expect(svg).toBe(darkTile.trim());
   });
 
   it('rejects a request without an API key', async () => {

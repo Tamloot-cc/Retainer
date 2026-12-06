@@ -31,8 +31,8 @@ The shared palette in `packages/web/src/palette.css` sets the ring to pink
 
 The transparent workspace mark and animated mark follow the workspace theme.
 The animated Leaf mark uses a white backing for contrast on tinted surfaces.
-Tiles, the favicon, the MCP icon and the iOS home-screen icon use fixed Dark
-Base on black. The standalone transparent logo uses Dark Base for dark surfaces.
+Tiles, the MCP icon and the iOS home-screen icon use fixed Dark Base on black.
+The standalone logo and web favicon use the Dark Base mark on a transparent background.
 Regenerate the assets and the maintenance page palette with
 `node scripts/generate-brand-assets.mjs` (requires ImageMagick) after editing
 the palette.
@@ -106,5 +106,4 @@ the only signal.
   turn shows error. A settled cancellation returns the mark to idle. The
   mark appears beside the latest answer or next to the status when there is
   no answer yet.
-- Whether the header's `BrandMark` and the favicon should follow the light
-  version. Both keep the dark tile for now.
+- Whether the web favicon should follow the browser's light and dark themes.

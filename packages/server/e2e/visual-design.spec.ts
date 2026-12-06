@@ -289,7 +289,10 @@ test('Leaf and Dark Base style the initial splash and a focused review action', 
       theme.hex,
     );
   }
-  const favicon = await splashPage.evaluate<{ tile: number[]; square: number[] }>(`(async () => {
+  const favicon = await splashPage.evaluate<{
+    background: number[];
+    square: number[];
+  }>(`(async () => {
     const image = new Image();
     image.src = document.querySelector('link[rel="icon"]')?.href ?? '';
     await image.decode();
@@ -299,11 +302,11 @@ test('Leaf and Dark Base style the initial splash and a focused review action', 
     if (!ctx) throw new Error('2D canvas is unavailable');
     ctx.drawImage(image, 0, 0, 16, 16);
     return {
-      tile: Array.from(ctx.getImageData(8, 8, 1, 1).data),
+      background: Array.from(ctx.getImageData(8, 8, 1, 1).data),
       square: Array.from(ctx.getImageData(12, 3, 1, 1).data),
     };
   })()`);
-  expect(favicon.tile).toEqual([0, 0, 0, 255]);
+  expect(favicon.background).toEqual([0, 0, 0, 0]);
   expect(favicon.square[1]).toBeGreaterThan(200);
   expect(favicon.square[0]).toBeLessThan(100);
   expect(favicon.square[2]).toBeLessThan(80);
