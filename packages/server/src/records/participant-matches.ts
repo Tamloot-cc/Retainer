@@ -1,6 +1,10 @@
 import type { Tx } from '../db/tx.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 
+/**
+ * Merges flatten chains (4.2), so a merged ID is one hop from its survivor;
+ * the limit only stops a corrupt cycle.
+ */
 export const MAX_MERGE_HOPS = 16;
 
 /**

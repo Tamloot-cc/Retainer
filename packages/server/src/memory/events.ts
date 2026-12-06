@@ -17,6 +17,7 @@ import { refuseManagedEntry } from '../calendars/entry.js';
 import { after, page } from '../db/pagination.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound, requireUser } from '../errors.js';
+import { followMerges } from '../records/participant-matches.js';
 import { getRecord, presentRecords, type RecordRow, recordColumns } from '../records/read.js';
 import { references } from '../records/references.js';
 import { normalizeFieldValue, prepareValues } from '../records/values.js';
@@ -42,7 +43,6 @@ import { eventActivityTime, eventBodyOrder } from './event-bodies.js';
 import {
   type AddLinksInput,
   addLinks,
-  followMerges,
   linksInputSchema,
   loadLinks,
   lockLinkTargets,

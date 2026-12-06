@@ -10,8 +10,6 @@ import { type CompiledSchema, eventText } from '../schema/compiled.js';
 import { eventActivityTime } from './event-bodies.js';
 import { type Handle, parseHandle } from './handles.js';
 
-export { followMerges, matchEmails };
-
 /**
  * Event links (1.3): who took part in an event and which records it is
  * about. They are not relation field values: a participant may be an

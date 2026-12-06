@@ -58,7 +58,7 @@ const stateSchema = z.object({
   from: z.iso.datetime(),
   timeZone: z.string().default('UTC'),
   covered: windowSchema.optional(),
-  /** True after a full scan under the guest-sharing grant. */
+  /** Tracks the one-time full scan under the guest-sharing grant. */
   guestScan: z.enum(['pending', 'complete']).optional(),
   /** Written before calendar sources: the primary calendar's sync token. */
   syncToken: z.string().optional(),

@@ -186,11 +186,10 @@ export class ChangeCollector {
       this.entries.set(id, entry);
     }
     if (operation) entry.operation = operation;
+    return entry;
   }
   async redactCalendarParticipants(tx: Tx, id: string) {
-    await this.capture(tx, id);
-    const entry = this.entries.get(id);
-    if (entry) entry.redactCalendarParticipants = true;
+    (await this.capture(tx, id)).redactCalendarParticipants = true;
   }
   /** The record a merge in this transaction merged away: every change it makes carries it. */
   private mergedFrom: string | null = null;

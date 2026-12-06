@@ -223,6 +223,9 @@ export function normalizeGoogleEvent(
         ]
       : [];
   });
+  // Rooms and the calendar's own address go last, so the cap drops them first.
+  const sortsLast = (guest: (typeof guests)[number]) =>
+    Number(!!guest.resource || guest.email.toLowerCase() === ownEmail);
   return calendarCopySchema.parse({
     ...identity,
     change: 'entry',
@@ -254,13 +257,7 @@ export function normalizeGoogleEvent(
           response: response(organizerAttendee?.responseStatus),
           resource: input.organizer?.resource ?? organizerAttendee?.resource,
         },
-        ...guests
-          .sort(
-            (a, b) =>
-              Number(!!a.resource || a.email.toLowerCase() === ownEmail) -
-              Number(!!b.resource || b.email.toLowerCase() === ownEmail),
-          )
-          .slice(0, 199),
+        ...guests.sort((a, b) => sortsLast(a) - sortsLast(b)).slice(0, 199),
       ],
     },
   });

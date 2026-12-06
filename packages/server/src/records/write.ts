@@ -118,12 +118,6 @@ const toRanked = (row: AssertionRow): RankedAssertion => ({
 const hasIdentifiers = (field: FieldState) =>
   field.isUnique || field.type === 'emails' || field.type === 'phones' || field.type === 'links';
 
-/**
- * Merges flatten chains (4.2), so a merged ID is one hop from its survivor;
- * the limit only stops a corrupt cycle.
- */
-export { MAX_MERGE_HOPS };
-
 /** Follows `merged_into_id` to the surviving record (4.2). */
 export async function resolveRecordId(tx: Tx, workspaceId: string, id: string): Promise<string> {
   if (isProfileAlias(id)) throw profileNotSupported(id);

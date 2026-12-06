@@ -27,9 +27,9 @@ import {
   loadLinks,
   lockLinkTargets,
   MAX_PARTICIPANTS,
-  matchEmails,
   normalizeParticipants,
 } from '../memory/event-links.js';
+import { matchEmails } from '../records/participant-matches.js';
 import { findLiveRecord } from '../records/read.js';
 import { withRead, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
@@ -756,11 +756,10 @@ export class CalendarProvider {
           }
         }
         const incomingKey = copy.change === 'entry' ? meetingKey(copy) : null;
-        const qualifies =
+        const live =
           copy.change === 'entry' &&
           (grant.qualify === 'all' ||
             (await qualifiesForMember(tx, context, calendar.owner_email, copy, grant.qualify)));
-        const live = copy.change === 'entry' && qualifies;
         const authority =
           copy.change === 'entry' &&
           (grant.qualify === 'all' ||
@@ -791,26 +790,22 @@ export class CalendarProvider {
               ? 'cancelled'
               : copy.change !== 'entry'
                 ? 'withdrawn'
-                : qualifies
+                : live
                   ? 'live'
                   : previous?.meeting_key && grant.qualify === 'participants'
                     ? 'unmatched'
                     : 'busy';
-        const redacted = state === 'busy' || state === 'private' || redactedRestoration;
-        const key = live
-          ? incomingKey
-          : redacted && !redactedRestoration
-            ? null
-            : (previous?.meeting_key ?? null);
-        const details =
-          live && copy.change === 'entry'
-            ? {
-                entry: copy.entry,
-                installation: grant.installation,
-                provider: grant.provider,
-                updated: copy.updated ?? null,
-              }
-            : null;
+        const hidden = state === 'busy' || state === 'private';
+        const redacted = hidden || redactedRestoration;
+        const key = live ? incomingKey : hidden ? null : (previous?.meeting_key ?? null);
+        const details = live
+          ? {
+              entry: copy.entry,
+              installation: grant.installation,
+              provider: grant.provider,
+              updated: copy.updated ?? null,
+            }
+          : null;
         const timed =
           copy.change === 'entry' ? copy.entry : copy.change === 'busy_only' ? copy : null;
         if (copy.change === 'entry') validateCalendarEntry(copy.entry);
@@ -830,7 +825,7 @@ export class CalendarProvider {
           ends_at: timed?.endsAt ?? null,
           state,
           authority: Boolean(redactedRestoration || authoritativeCancel || (live && authority)),
-          response: live && copy.change === 'entry' ? (copy.self?.response ?? null) : null,
+          response: live ? (copy.self?.response ?? null) : null,
           details: details ? tx.json(jsonValue(details)) : null,
         });
         (blocks ? block : clear).push(copy.sourceItemId);
