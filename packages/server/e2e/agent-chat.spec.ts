@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures.js';
-import { signIn } from './helpers.js';
+import { signIn, submitKey } from './helpers.js';
 
 const chatLink = (page: import('@playwright/test').Page) =>
   page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Chat' });
@@ -16,6 +16,22 @@ test('Chat is absent from navigation and direct access when the agent is unavail
 
 test.describe('with the agent', () => {
   test.use({ agentFixture: true });
+
+  test.describe('on a phone', () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    test('renders editable fields at the font size that prevents iOS focus zoom', async ({
+      page,
+      retainer: r,
+    }) => {
+      await page.goto(`${r.url}/app/`);
+      await expect(page.getByLabel('Personal API key')).toHaveCSS('font-size', '16px');
+      await submitKey(page, r.keys.user);
+      await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+      await page.goto(`${r.url}/app/chat`);
+      await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCSS('font-size', '16px');
+    });
+  });
 
   test('asks a question, watches the agent search and answer, and finds it saved after a reload', async ({
     page,

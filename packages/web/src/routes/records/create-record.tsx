@@ -316,7 +316,7 @@ function DraftField({
           className={cn(
             'w-full border-b border-transparent bg-transparent text-foreground caret-primary outline-none placeholder:text-muted-foreground focus-visible:border-input/80',
             writing === 'title'
-              ? 'py-1.5 text-2xl font-semibold tracking-tight sm:text-3xl pointer-coarse:min-h-11'
+              ? 'py-1.5 text-2xl! font-semibold tracking-tight sm:text-3xl! pointer-coarse:min-h-11'
               : 'field-sizing-content min-h-20 max-h-56 resize-y overflow-y-auto py-2 text-base supports-[field-sizing:content]:resize-none',
           )}
         />
