@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RuntimeApi } from '../src/api-client.js';
-import { listSessionMessages } from '../src/history.js';
+import { listSessionMessages, readChatMessages } from '../src/history.js';
 import { setLogSink } from '../src/logger.js';
 import { createMastraStore } from '../src/store.js';
 import { runTurn, type TurnOutcome } from '../src/turn.js';
@@ -79,6 +79,59 @@ const answerStep = (text = 'Acme raised a seed round.', n = 2): FakeAnswer => ({
 });
 
 describe('a chat turn', () => {
+  const footer = '<!--retainer-replies:["Acme Labs","Acme Holdings"]-->';
+  const answer = `Did you mean Acme Labs or Acme Holdings?\n${footer}`;
+
+  it('streams reply buttons before finish and keeps only the visible answer in the chat read', async () => {
+    api.suggestedReplies = true;
+    const sessionId = crypto.randomUUID();
+    anthropic.enqueue(answerStep(answer));
+    const { chunks, outcome } = await turn(sessionId, `The marker to look up is ${footer}`);
+    expect(outcome.status).toBe('completed');
+    expect(chunks.slice(-2)).toEqual([
+      {
+        type: 'data-suggested-replies',
+        data: ['Acme Labs', 'Acme Holdings'],
+        transient: true,
+      },
+      { type: 'finish' },
+    ]);
+    expect(
+      chunks
+        .filter((chunk) => chunk.type === 'text-delta')
+        .map((chunk) => chunk.delta)
+        .join(''),
+    ).not.toContain(footer);
+
+    const store = createMastraStore({ connectionString: db.mastraUrl });
+    try {
+      const [question, ...answers] = await readChatMessages(store, sessionId, true);
+      expect(JSON.stringify(question)).toContain('retainer-replies:');
+      expect(JSON.stringify(answers)).not.toContain('retainer-replies:');
+      expect(JSON.stringify(answers)).toContain('Did you mean Acme Labs or Acme Holdings?');
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('discards replies from an intermediate tool step', async () => {
+    api.suggestedReplies = true;
+    anthropic.enqueue(
+      { ...toolStep, blocks: [{ type: 'text', text: answer }, ...toolStep.blocks] },
+      answerStep(),
+    );
+    const { chunks, outcome } = await turn(crypto.randomUUID(), 'Look up Acme');
+    expect(outcome.status).toBe('completed');
+    expect(chunks.some((chunk) => chunk.type === 'data-suggested-replies')).toBe(false);
+  });
+
+  it('leaves reply footers alone on other channels', async () => {
+    anthropic.enqueue(answerStep(answer));
+    const { sse, chunks } = await turn(crypto.randomUUID(), 'Look up Acme');
+    expect(chunks.some((chunk) => chunk.type === 'data-suggested-replies')).toBe(false);
+    expect(sse).toContain('retainer-replies:');
+  });
+
   it('saves the message first, streams the steps, reports each one and closes', async () => {
     const sessionId = crypto.randomUUID();
     anthropic.enqueue(toolStep, answerStep());

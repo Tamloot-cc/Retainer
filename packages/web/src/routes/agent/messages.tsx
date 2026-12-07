@@ -530,6 +530,7 @@ const AgentMessage = memo(function AgentMessage({
   latestBlockOffset,
   cards,
   latestCards,
+  afterAnswer,
 }: {
   message: ChatMessage;
   history: BlockHistory;
@@ -546,6 +547,7 @@ const AgentMessage = memo(function AgentMessage({
   mood?: LogoMood;
   stopping: boolean;
   onRetry?: () => void;
+  afterAnswer?: ReactNode;
 }) {
   const answer = answerText(message);
   return (
@@ -564,6 +566,7 @@ const AgentMessage = memo(function AgentMessage({
       {chatId && cards?.length ? (
         <ToolResultCards cards={cards} latest={latestCards} chatId={chatId} answering={answering} />
       ) : null}
+      {afterAnswer}
       {actions && !answering && (answer || onRetry) ? (
         <MessageFooter pinned={last}>
           {answer ? <CopyMessage text={answer} label="Copy answer" /> : null}
@@ -600,6 +603,7 @@ export function ChatMessages({
   exchangeKeys,
   onEdit,
   onRetry,
+  afterLastAnswer,
 }: {
   messages: ChatMessage[];
   chatId?: string;
@@ -620,6 +624,7 @@ export function ChatMessages({
   onEdit?: (text: string) => void;
   /** Sends the last message again; offered under the last answer. */
   onRetry?: () => void;
+  afterLastAnswer?: ReactNode;
 }) {
   const histories = useMemo(() => {
     let history = EMPTY_BLOCK_HISTORY;
@@ -674,6 +679,7 @@ export function ChatMessages({
             mood={last && mark && !waiting ? mood : undefined}
             stopping={message.id === stoppingMessageId}
             onRetry={last ? onRetry : undefined}
+            afterAnswer={last ? afterLastAnswer : undefined}
           />
         ),
       },

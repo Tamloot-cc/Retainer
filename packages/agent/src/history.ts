@@ -2,6 +2,7 @@ import { toAISdkMessages } from '@mastra/ai-sdk/ui';
 import type { MastraDBMessage } from '@mastra/core/memory';
 import { isServerAddedPart } from './parts.js';
 import type { MastraStoreHandle } from './store.js';
+import { ReplyFooter } from './suggested-replies.js';
 
 /** The UI message version the stream and the read endpoint use; pinned (spec §3.1). */
 export const UI_MESSAGE_VERSION = 'v7' as const;
@@ -39,9 +40,20 @@ export function withoutServerAddedParts(messages: MastraDBMessage[]): MastraDBMe
 export async function readChatMessages(
   handle: MastraStoreHandle,
   sessionId: string,
+  stripReplyFooters = false,
 ): Promise<unknown[]> {
   const stored = withoutServerAddedParts(await listSessionMessages(handle, sessionId));
-  return toAISdkMessages(stored, { version: UI_MESSAGE_VERSION });
+  const messages = toAISdkMessages(stored, { version: UI_MESSAGE_VERSION });
+  if (!stripReplyFooters) return messages;
+  return messages.map((message) => {
+    if (message.role !== 'assistant') return message;
+    const parts = message.parts.map((part) => {
+      if (part.type !== 'text') return part;
+      const footer = new ReplyFooter();
+      return { ...part, text: footer.push(part.text) + footer.finish() };
+    });
+    return { ...message, parts };
+  });
 }
 
 /** A turn's ending for the chat read: the ID its person's message was saved under. */

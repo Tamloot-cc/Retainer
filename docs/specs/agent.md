@@ -480,7 +480,8 @@ messages, and a change anywhere invalidates everything after it.
   - **Tools** are pinned per session, in a fixed order (§8.3), and
     serialized deterministically: the same schemas give the same bytes.
   - **The system prompt** is static text: no date, no person, no
-    workspace ID, no flags. A chat's is the base prompt. A task's is the
+    workspace ID, no flags. Web chats pin a second block for suggested replies
+    after the base prompt. Other chats pin the base prompt alone. A task's is the
     base prompt plus the caller's instructions as a second system block
     (§9.1). Either is stored on `agent_sessions` when the session is
     created, next to the pinned tools, and passed as Mastra's
@@ -831,6 +832,12 @@ Anything else is refused with `400`: no history, no message IDs, no
 `runId`, `resumeData`, `trigger` or options, and no regenerate. History
 comes from Mastra's store, and the message's ID comes from the claim (§6.2). The answer is the AI SDK UI message stream over server-sent events.
 The web client sends this shape through `useChat`'s request hook (PR 3).
+
+For web chats, the runtime removes an optional suggested-replies footer from
+assistant text on the stream and the chat read removes it from saved answers.
+A completed turn can emit a transient `data-suggested-replies` part with up to
+three strings before `finish`. These are possible user messages and the
+answer names the choices so it can be read on its own.
 
 ### 6.2 A turn
 

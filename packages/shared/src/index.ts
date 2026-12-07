@@ -21,4 +21,5 @@ export * from './routines.js';
 export * from './schema.js';
 export * from './sign-in.js';
 export * from './sources.js';
+export { suggestedReplies } from './suggested-replies.js';
 export * from './values.js';
