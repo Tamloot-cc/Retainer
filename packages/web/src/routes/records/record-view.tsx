@@ -49,6 +49,7 @@ import {
   failedToLoad,
   objectByName,
   QueryError,
+  recordSheetReturnFocus,
   recordTitle,
   relationsTo,
 } from '../state.js';
@@ -133,12 +134,7 @@ export function RecordSheet({
   return (
     <Sheet
       onClose={onClose}
-      getReturnFocus={(opener) => {
-        const selector = `[data-record-sheet-trigger~="${CSS.escape(id)}"]`;
-        return opener instanceof HTMLElement && opener.isConnected && opener.matches(selector)
-          ? opener
-          : document.querySelector<HTMLElement>(selector);
-      }}
+      getReturnFocus={(opener) => recordSheetReturnFocus(id, opener)}
       eyebrow={classLabel(object)}
       title={r ? recordTitle(r) : 'Record'}
       avatar={

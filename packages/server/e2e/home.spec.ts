@@ -115,6 +115,54 @@ test('Home combines conversations and grouped record updates, preserves filters,
     await page.screenshot({ path: '/tmp/retainer-home-mobile.png', animations: 'disabled' });
 });
 
+test('Home downloads the record sheet when a record opens', async ({ page, retainer: r }) => {
+  const { record } = await r.request('/objects/company/records', {
+    values: { name: 'Acme Labs' },
+  });
+  const recordChunk = /\/app\/assets\/record-view-[^/]+\.js$/;
+  let requests = 0;
+  page.on('request', (request) => {
+    if (recordChunk.test(request.url())) requests++;
+  });
+
+  await signIn(page, r.url, r.keys.user);
+  const opener = page.getByRole('button', { name: 'Acme Labs', exact: true });
+  await expect(opener).toBeVisible();
+  expect(requests).toBe(0);
+
+  let release: () => void = () => {};
+  const download = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(recordChunk, async (route) => {
+    await download;
+    await route.continue();
+  });
+  const loading = page.getByRole('dialog', { name: 'Record', exact: true }).getByRole('status');
+  try {
+    await opener.click();
+    await expect(loading).toHaveText('Loading record…');
+    await page.keyboard.press('Escape');
+    await expect(loading).toBeHidden();
+    await expect(opener).toBeFocused();
+
+    await opener.click();
+    await expect(loading).toBeVisible();
+  } finally {
+    release();
+  }
+
+  const details = page.getByRole('dialog', { name: 'Acme Labs', exact: true });
+  await expect(details).toBeVisible();
+  expect(requests).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await expect(opener).toBeFocused();
+
+  await page.goto(`${r.url}/app/?record=${record.id}`);
+  await expect(details).toBeVisible();
+});
+
 test('Home shows what agents remembered, with the conversation it came from', async ({
   page,
   retainer: r,
