@@ -34,15 +34,16 @@ import {
   Notice,
   Page,
   Row,
+  Sheet,
   Stack,
 } from '../../ui/index.js';
-import { Sheet } from '../../ui/sheet.js';
 import { loadModule } from '../route-loading.js';
 import {
   byCursor,
   eventTitle,
   objectByName,
   QueryError,
+  recordSheetReturnFocus,
   recordTitle,
   useDebounced,
   useRecordLabel,
@@ -70,6 +71,7 @@ const RecordSheet = lazy(() =>
 export function ActivityPage() {
   const { session, schema } = useWorkspace();
   const { search, setSearch } = useView();
+  const recordId = search.record;
   const closeRecord = () => void setSearch({ record: undefined });
   const client = useQueryClient();
   const [revertTarget, setRevertTarget] = useState<WorkspaceFeedItem | null>(null);
@@ -301,15 +303,20 @@ export function ActivityPage() {
           </Button>
         </div>
       </Dialog>
-      {search.record ? (
+      {recordId ? (
         <Suspense
           fallback={
-            <Sheet title="Record" description="Record details" onClose={closeRecord}>
+            <Sheet
+              title="Record"
+              description="Record details"
+              onClose={closeRecord}
+              getReturnFocus={(opener) => recordSheetReturnFocus(recordId, opener)}
+            >
               <Loading>Loading record…</Loading>
             </Sheet>
           }
         >
-          <RecordSheet id={search.record} onClose={closeRecord} />
+          <RecordSheet id={recordId} onClose={closeRecord} />
         </Suspense>
       ) : null}
     </Page>

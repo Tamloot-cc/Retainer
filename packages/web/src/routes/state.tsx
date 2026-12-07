@@ -71,6 +71,13 @@ export const relationsTo = (fields: FieldView[], object: string) =>
     (f) => f.type === 'relation' && !isInverseRelation(f) && relationTargets(f).includes(object),
   );
 
+export function recordSheetReturnFocus(id: string, opener: Element | null) {
+  const selector = `[data-record-sheet-trigger~="${CSS.escape(id)}"]`;
+  return opener instanceof HTMLElement && opener.isConnected && opener.matches(selector)
+    ? opener
+    : document.querySelector<HTMLElement>(selector);
+}
+
 /**
  * A record fetched only to name it (no relation references): one cached
  * query per record, shared by every place that labels it.

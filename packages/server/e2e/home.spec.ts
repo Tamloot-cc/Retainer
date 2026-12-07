@@ -138,11 +138,16 @@ test('Home downloads the record sheet when a record opens', async ({ page, retai
     await download;
     await route.continue();
   });
+  const loading = page.getByRole('dialog', { name: 'Record', exact: true }).getByRole('status');
   try {
     await opener.click();
-    await expect(
-      page.getByRole('dialog', { name: 'Record', exact: true }).getByRole('status'),
-    ).toHaveText('Loading record…');
+    await expect(loading).toHaveText('Loading record…');
+    await page.keyboard.press('Escape');
+    await expect(loading).toBeHidden();
+    await expect(opener).toBeFocused();
+
+    await opener.click();
+    await expect(loading).toBeVisible();
   } finally {
     release();
   }
