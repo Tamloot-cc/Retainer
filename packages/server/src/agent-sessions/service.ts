@@ -140,6 +140,9 @@ type SessionRow = {
   last_active_at: Date;
 };
 
+/** Web chats alone are prompted for suggested replies, so only theirs have footers to strip. */
+const offersReplies = (client: SessionRow['client'] | undefined) => client === 'web';
+
 /** A task job's claim (§9.3): the delivery's job token instead of a stream token. */
 const jobClaimBody = z.strictObject({
   job: z.string().min(1).max(500),
@@ -280,7 +283,7 @@ export class AgentSessions {
       insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, tools, extension_tools, system_blocks, limits)
       values (${caller.workspaceId}, 'chat', ${client ?? null}, ${caller.staff ? 'staff' : 'ordinary'}, ${owned.owner}, ${owned.personId},
         ${tx.json(jsonValue(tools))}, ${tx.json(jsonValue(extensionTools))},
-        ${tx.json(client === 'web' ? [BASE_SYSTEM_PROMPT, SUGGESTED_REPLIES_PROMPT] : [BASE_SYSTEM_PROMPT])},
+        ${tx.json(offersReplies(client) ? [BASE_SYSTEM_PROMPT, SUGGESTED_REPLIES_PROMPT] : [BASE_SYSTEM_PROMPT])},
         ${tx.json(jsonValue(CHAT_LIMITS))})
       returning *`;
     if (!row) throw new Error('chat insert returned no row');
@@ -350,7 +353,7 @@ export class AgentSessions {
     const saved = (await readChatMessages(
       this.readStore(),
       id,
-      chat.row.client === 'web',
+      offersReplies(chat.row.client),
     )) as ChatUIMessage[];
     return {
       id: chat.row.id,
@@ -557,7 +560,7 @@ export class AgentSessions {
           id: session.id,
           kind: session.kind,
           firstTurn: first,
-          ...(session.client === 'web' ? { suggestedReplies: true } : {}),
+          ...(offersReplies(session.client) ? { suggestedReplies: true } : {}),
           systemBlocks: session.system_blocks,
           tools: session.tools,
         },

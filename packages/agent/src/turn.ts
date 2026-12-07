@@ -623,7 +623,7 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
               sendFinish: false,
               onError: (error: unknown) => classifyModelError(error).code,
             } as never,
-          ) as ReadableStream<{ type: string; id?: string; delta?: string }>;
+          ) as unknown as AsyncIterable<{ type: string; id?: string; delta?: string }>;
           first = false;
           const readFull = (async () => {
             for await (const chunk of output.fullStream as AsyncIterable<{
@@ -640,28 +640,22 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
           const readUi = (async () => {
             let footer: ReplyFooter | undefined;
             replies = [];
-            for await (const chunk of ui as unknown as AsyncIterable<{
-              type: string;
-              id?: string;
-              delta?: string;
-            }>) {
-              if (claim.session.suggestedReplies) {
-                if (chunk.type === 'start-step' || chunk.type === 'tool-input-start') {
-                  replies = [];
-                  footer = undefined;
-                } else if (chunk.type === 'text-start') {
-                  replies = [];
-                  footer = new ReplyFooter();
-                } else if (footer && chunk.type === 'text-delta' && chunk.delta !== undefined) {
-                  const delta = footer.push(chunk.delta);
-                  if (delta) await send({ ...chunk, delta });
-                  continue;
-                } else if (footer && chunk.type === 'text-end') {
-                  const delta = footer.finish();
-                  if (delta) await send({ type: 'text-delta', id: chunk.id, delta });
-                  replies = footer.replies;
-                  footer = undefined;
-                }
+            for await (const chunk of ui) {
+              if (chunk.type === 'start-step' || chunk.type === 'tool-input-start') {
+                replies = [];
+                footer = undefined;
+              } else if (chunk.type === 'text-start' && claim.session.suggestedReplies) {
+                replies = [];
+                footer = new ReplyFooter();
+              } else if (footer && chunk.type === 'text-delta' && chunk.delta !== undefined) {
+                const delta = footer.push(chunk.delta);
+                if (delta) await send({ ...chunk, delta });
+                continue;
+              } else if (footer && chunk.type === 'text-end') {
+                const delta = footer.finish();
+                if (delta) await send({ type: 'text-delta', id: chunk.id, delta });
+                replies = footer.replies;
+                footer = undefined;
               }
               await send(chunk);
             }
@@ -748,9 +742,9 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
         type: 'data-turn-end',
         data: { status: outcome.status, code: outcome.errorCode },
       });
-    }
-    if (outcome.status === 'completed' && replies.length > 0)
+    } else if (replies.length > 0) {
       await send({ type: 'data-suggested-replies', data: replies, transient: true });
+    }
     await send({ type: 'finish' });
     if (!clientGone) {
       try {

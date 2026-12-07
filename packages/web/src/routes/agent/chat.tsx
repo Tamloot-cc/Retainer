@@ -385,7 +385,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
           streamedReplies.current = suggestedReplies(part.data);
         }
       },
-      onFinish: ({ isAbort, isDisconnect, isError, messages: shown }) => {
+      onFinish: ({ isAbort, isError, messages: shown }) => {
         // Refused before a turn started (another turn running or stopping, today's
         // limit, the agent unavailable): the saved copy has no trace of the message, so
         // it stays on screen after the saved copy, with the refusal.
@@ -399,7 +399,6 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
         else if (last?.role === 'assistant') setOutcome('done');
         if (
           !isAbort &&
-          !isDisconnect &&
           !isError &&
           !ending &&
           last?.role === 'assistant' &&
@@ -506,9 +505,7 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
     replyOffer &&
     !locked &&
     !stopping &&
-    !error &&
     !typing &&
-    refused.length === 0 &&
     !lastEnding &&
     question &&
     (exchangeKeys.current.get(question.id) ?? question.id) === replyOffer.questionId
@@ -578,9 +575,8 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
                   {replies.map((reply) => (
                     <li className="min-w-0 max-w-full" key={reply}>
                       <Button
-                        type="button"
                         size="small"
-                        className="h-auto min-h-8 min-w-8 max-w-full rounded-2xl py-1.5 text-start font-normal whitespace-normal [overflow-wrap:anywhere] pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                        className="h-auto min-h-8 min-w-8 max-w-full rounded-2xl py-1.5 text-start font-normal whitespace-normal [overflow-wrap:anywhere] md:h-auto pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                         onClick={(event) => {
                           if (event.detail === 0) field.current?.focus({ preventScroll: true });
                           send(reply);
