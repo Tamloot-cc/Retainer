@@ -151,6 +151,26 @@ select,
 textarea {
   touch-action: manipulation;
 }
+@media (pointer: coarse) {
+  /* iOS zooms into fields with small text when they receive focus. */
+  input:not(
+    [type="button"],
+    [type="checkbox"],
+    [type="color"],
+    [type="file"],
+    [type="hidden"],
+    [type="image"],
+    [type="radio"],
+    [type="range"],
+    [type="reset"],
+    [type="submit"]
+  ),
+  select,
+  textarea {
+    /* Fields with intentionally larger type can override this with an important utility. */
+    font-size: max(16px, 1rem, 1em);
+  }
+}
 button:not(:disabled) {
   cursor: pointer;
 }

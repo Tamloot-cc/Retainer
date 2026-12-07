@@ -267,6 +267,10 @@ test.describe('touch composer', () => {
     await page.goto(`${r.url}/app/o/task`);
     await page.getByRole('button', { name: 'New task', exact: true }).tap();
     const composer = page.getByRole('dialog', { name: 'New task', exact: true });
+    await expect(composer.getByRole('textbox', { name: 'Title', exact: true })).toHaveCSS(
+      'font-size',
+      '24px',
+    );
     const dueDate = composer.getByRole('button', { name: 'Due date', exact: true });
     await expect(dueDate).toHaveCSS('min-height', '44px');
     await dueDate.tap();
