@@ -20,11 +20,12 @@ export const enrollmentsKey = (workspace: string, routineId: string) => [
   routineId,
 ];
 
-export function useRoutines() {
+export function useRoutines(enabled = true) {
   const { session } = useWorkspace();
   return useQuery({
     queryKey: [...routinesKey(session.workspace.id), 'list'],
     queryFn: ({ signal }) => api.routines(signal),
+    enabled,
   });
 }
 

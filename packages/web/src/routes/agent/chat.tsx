@@ -3,19 +3,9 @@ import type { AgentChatDetail } from '@retainer/sdk';
 import { suggestedReplies } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { ArrowUp, MessageSquarePlus, Square, Trash2 } from 'lucide-react';
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  type Ref,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { MessageSquarePlus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { cn } from '../../ui/core.js';
 import {
   Button,
   Dialog,
@@ -27,9 +17,9 @@ import {
   RelativeTime,
 } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
-import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { failedToLoad, QueryError } from '../state.js';
 import type { ChatsSearch } from './chats-search.js';
+import { Composer } from './composer.js';
 import { firstMessages, newChat } from './first-message.js';
 import { ChatMessages } from './messages.js';
 import {
@@ -60,32 +50,18 @@ const SUGGESTIONS = [
   'What do you remember about me?',
 ];
 
-function Suggestions({
-  onSend,
-  disabled,
-  suggestions = SUGGESTIONS,
-}: {
-  onSend: (text: string) => void;
-  disabled?: boolean;
-  suggestions?: readonly string[];
-}) {
-  const lone = suggestions.length === 1;
+function Suggestions({ onSend, disabled }: { onSend: (text: string) => void; disabled?: boolean }) {
   return (
     <ul
       aria-label="Suggestions"
       className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0"
     >
-      {suggestions.map((suggestion) => (
-        // A lone suggestion (a feature's starter) wraps on a phone instead of scrolling out of view.
-        <li key={suggestion} className={lone ? 'min-w-0' : 'shrink-0'}>
+      {SUGGESTIONS.map((suggestion) => (
+        <li key={suggestion} className="shrink-0">
           <Button
             size="small"
             disabled={disabled}
-            className={cn(
-              'rounded-full px-3 font-normal md:h-7',
-              lone &&
-                'h-auto min-h-8 rounded-2xl py-1.5 text-start whitespace-normal md:h-auto md:py-1',
-            )}
+            className="rounded-full px-3 font-normal md:h-7"
             onClick={() => onSend(suggestion)}
           >
             {suggestion}
@@ -97,98 +73,9 @@ function Suggestions({
 }
 
 /**
- * The box a message is typed in (shadcn/ui Prompt Input): the text on top, the
- * send or stop button under it. Enter sends; Shift+Enter starts a new line.
- */
-function Composer({
-  text,
-  onText,
-  onSend,
-  onStop,
-  busy,
-  disabled,
-  field,
-  placeholder = 'Ask the agent…',
-}: {
-  /** The text box, for a parent that puts a message back to edit. */
-  field?: Ref<HTMLTextAreaElement>;
-  text: string;
-  onText: (text: string) => void;
-  onSend: (text: string) => void;
-  onStop?: () => void;
-  busy: boolean;
-  disabled?: boolean;
-  placeholder?: string;
-}) {
-  usePageShortcuts(busy || disabled ? undefined : 'chat');
-  const send = (e?: FormEvent) => {
-    e?.preventDefault();
-    const message = text.trim();
-    if (!message || busy || disabled) return;
-    onSend(message);
-    onText('');
-  };
-  // IME-safe: Enter that confirms a composition (or Safari's late one, key code 229) never sends.
-  const key = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== 'Enter' || e.shiftKey) return;
-    e.preventDefault();
-    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    e.currentTarget.form?.requestSubmit();
-  };
-  return (
-    <form
-      onSubmit={send}
-      className="flex flex-col rounded-2xl border border-border bg-background shadow-xs transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 has-disabled:opacity-60"
-    >
-      <textarea
-        ref={field}
-        aria-label="Message"
-        value={text}
-        rows={1}
-        disabled={disabled}
-        placeholder={placeholder}
-        onChange={(e) => onText(e.target.value)}
-        onKeyDown={key}
-        dir="auto"
-        className="max-h-48 min-h-11 w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none [field-sizing:content] placeholder:text-muted-foreground"
-      />
-      <div className="flex items-center gap-2 px-2 pb-2">
-        <span className="hidden ps-1.5 text-xs text-muted-foreground/80 md:inline">
-          Shift+Enter for a new line
-        </span>
-        {busy && onStop ? (
-          <Button
-            variant="outline"
-            size="icon"
-            className="ms-auto rounded-full"
-            aria-label="Stop"
-            title="Stop"
-            onClick={onStop}
-          >
-            <Square size={12} className="fill-current" />
-          </Button>
-        ) : (
-          <Button
-            type="submit"
-            variant="primary"
-            size="icon"
-            className="ms-auto rounded-full"
-            aria-label="Send"
-            title="Send"
-            disabled={busy || disabled || !text.trim()}
-          >
-            <ArrowUp size={16} />
-          </Button>
-        )}
-      </div>
-    </form>
-  );
-}
-
-/**
  * `/chat`: the person's chats with the agent, newest first, and a box to start one.
- * With `?new=`, a feature page's starter (chat-builds.md §5.2): that feature's
- * steps and one suggestion prompt. Nothing is created until the person sends.
+ * With `?new=`, show the feature's steps and preselect its skill. Nothing is
+ * created until the person sends.
  */
 export function ChatsPage() {
   const { session, schema, staff } = useWorkspace();
@@ -241,13 +128,10 @@ export function ChatsPage() {
           onText={setDraft}
           busy={start.isPending}
           onSend={startChat}
-          placeholder={starter?.placeholder}
+          initialSkill={starter?.skill}
+          startingChat
         />
-        <Suggestions
-          disabled={start.isPending}
-          onSend={startChat}
-          suggestions={starter ? [starter.prompt] : undefined}
-        />
+        {!starter && <Suggestions disabled={start.isPending} onSend={startChat} />}
       </div>
       {start.error ? <Notice error>{sendErrorText(start.error)}</Notice> : null}
       {failedToLoad(chats) ? (

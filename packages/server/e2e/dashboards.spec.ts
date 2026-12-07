@@ -282,12 +282,9 @@ test.describe('saved dashboards', () => {
     }
   });
 
-  test('New dashboard opens the chat’s starter and sends its suggestion prompt', async ({
-    page,
-    retainer,
-  }) => {
+  test('New dashboard opens chat with the dashboard skill selected', async ({ page, retainer }) => {
     retainer.anthropic?.enqueue({
-      blocks: [{ type: 'text', text: 'Three ideas: Deals by stage, … Which one should I build?' }],
+      blocks: [{ type: 'text', text: 'I can show how deals are distributed across stages.' }],
       stopReason: 'end_turn',
     });
     await signIn(page, retainer.url, retainer.keys.user);
@@ -295,10 +292,25 @@ test.describe('saved dashboards', () => {
     await page.getByRole('link', { name: 'New dashboard' }).click();
     await expect(page).toHaveURL(/\/chat\?new=dashboard$/);
     await expect(page.getByText(/Pin it to keep it/)).toBeVisible();
-    const prompt = 'Suggest a few dashboards I could build from this workspace’s data.';
-    await page.getByRole('button', { name: prompt }).click();
+    await expect(page.getByRole('button', { name: 'Remove Dashboard skill' })).toBeVisible();
+    const message = page.getByRole('textbox', { name: 'Message' });
+    await expect(message).toBeEmpty();
+    await message.fill('Show deals by stage');
+    await message.press('Enter');
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
-    await expect(page.getByLabel('You')).toContainText(prompt);
-    await expect(page.getByText(/Which one should I build\?/)).toBeVisible();
+    await expect(page.getByLabel('You')).toContainText('Help me build a dashboard');
+    await expect(page.getByLabel('You')).toContainText('Show deals by stage');
+    await expect(
+      page.getByText('I can show how deals are distributed across stages.'),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await message.press('/');
+    const skills = page.getByRole('listbox', { name: 'Skills' });
+    await expect(skills).toBeInViewport();
+    await page.keyboard.type('v');
+    await skills.getByRole('option', { name: /\/view/ }).click();
+    await expect(page.getByRole('button', { name: 'Remove View skill' })).toBeVisible();
+    await expect(message).toBeFocused();
   });
 });

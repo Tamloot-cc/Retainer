@@ -35,7 +35,7 @@ const fold = (s: string) =>
     .toLowerCase();
 
 /** Options whose label or keywords contain every word of `search`. */
-export function filterOptions(options: PickerOption[], search: string): PickerOption[] {
+export function filterOptions<T extends PickerOption>(options: T[], search: string): T[] {
   const words = fold(search).split(/\s+/).filter(Boolean);
   if (!words.length) return options;
   return options.filter((o) => {

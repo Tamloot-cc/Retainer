@@ -1,4 +1,4 @@
-import type { SchemaDescription, Session } from '@retainer/shared';
+import type { PresentedRecord, RoutineView, SchemaDescription, Session } from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -15,7 +15,14 @@ vi.mock('@tanstack/react-router', async (original) =>
 
 const STREAM_URL = 'https://agent.test/chats/chat-1/stream';
 
-function show(element: ReactNode, over: { session?: Partial<Session>; objects?: unknown[] } = {}) {
+function show(
+  element: ReactNode,
+  over: {
+    session?: Partial<Session>;
+    objects?: unknown[];
+    bindings?: SchemaDescription['workspaceBindings']['current'];
+  } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -29,7 +36,10 @@ function show(element: ReactNode, over: { session?: Partial<Session>; objects?: 
             person: true,
             ...over.session,
           } as Session,
-          schema: { objects: over.objects ?? [] } as unknown as SchemaDescription,
+          schema: {
+            objects: over.objects ?? [],
+            workspaceBindings: { current: over.bindings ?? null },
+          } as unknown as SchemaDescription,
         }}
       >
         {element}
@@ -650,46 +660,43 @@ describe('ChatsPage', () => {
 
 describe('ChatsPage starters (chat-builds.md §5.2)', () => {
   const companies = { nameSingular: 'company', namePlural: 'companies', labelPlural: 'Companies' };
-  const prompts = {
-    dashboard: 'Suggest a few dashboards I could build from this workspace’s data.',
-    view: 'Suggest a few views of Companies I could keep.',
-    routine: 'Suggest a few routines that would save time in this workspace.',
-  };
-
   it.each([
-    ['dashboard', {}, /Pin it to keep it/],
-    ['view', { object: 'company' }, /Save it to keep it/],
-    ['routine', {}, /an admin approves it before anything runs/],
-  ] as const)('shows the %s steps and one prompt, creating no chat', async (kind, extra, about) => {
+    ['dashboard', {}, /Pin it to keep it/, 'Dashboard'],
+    ['view', { object: 'company' }, /Save it to keep it/, 'View · Companies'],
+    ['routine', {}, /an admin approves it before anything runs/, 'Routine'],
+    ['customer_agent', {}, /Try the draft in a test call/, 'Customer agent'],
+  ] as const)('opens with the %s skill, creating no chat', async (kind, extra, about, badge) => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
     const create = vi.spyOn(api, 'createAgentChat');
     router.search = { new: kind, ...extra };
     show(<ChatsPage />, { session: { routinesAvailable: true }, objects: [companies] });
     expect(await screen.findByText('No chats yet')).toBeTruthy();
     expect(screen.getByText(about)).toBeTruthy();
-    const suggestions = within(screen.getByRole('list', { name: 'Suggestions' })).getAllByRole(
-      'button',
+    expect(screen.getByRole('button', { name: `Remove ${badge} skill` })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Suggestions' })).toBeNull();
+    expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe(
+      '',
     );
-    expect(suggestions.map((b) => b.textContent)).toEqual([prompts[kind]]);
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('sends the prompt as the first message of a new chat', async () => {
+  it('sends the typed request with its skill and record type in the first message', async () => {
     vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
     const create = vi
       .spyOn(api, 'createAgentChat')
       .mockResolvedValue({ id: 'chat-7', title: null, createdAt: '2026-11-28T00:00:00Z' });
     router.search = { new: 'view', object: 'company' };
     show(<ChatsPage />, { objects: [companies] });
-    expect(
-      (await screen.findByRole('textbox', { name: 'Message' })).getAttribute('placeholder'),
-    ).toBe('Describe a view of Companies…');
-    await userEvent.click(screen.getByRole('button', { name: prompts.view }));
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    expect(box.getAttribute('placeholder')).toBe('Describe a view of Companies…');
+    await userEvent.type(box, 'Group them by industry{Enter}');
     await waitFor(() =>
       expect(router.navigate).toHaveBeenCalledWith({ to: '/chat/$id', params: { id: 'chat-7' } }),
     );
     expect(create).toHaveBeenCalledWith(undefined, 'web');
-    expect(firstMessages.get('chat-7')).toBe(prompts.view);
+    expect(firstMessages.get('chat-7')).toBe(
+      'Group them by industry\n\nHelp me build a saved view using the views guide. Use the "company" record type.',
+    );
     firstMessages.delete('chat-7');
   });
 
@@ -703,5 +710,206 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
     show(<ChatsPage />, { session: session as Partial<Session>, objects: [companies] });
     expect(await screen.findByText('No chats yet')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'What should I follow up on?' })).toBeTruthy();
+  });
+});
+
+describe('Composer skills', () => {
+  it('filters skills and selects one with the keyboard without sending', async () => {
+    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    const create = vi
+      .spyOn(api, 'createAgentChat')
+      .mockResolvedValue({ id: 'chat-skill', title: null, createdAt: '2026-11-28T00:00:00Z' });
+    show(<ChatsPage />, { session: { routinesAvailable: true } });
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    const user = userEvent.setup();
+    await user.type(box, '/');
+    const list = screen.getByRole('listbox', { name: 'Skills' });
+    expect(within(list).getAllByRole('option')).toHaveLength(6);
+    await user.keyboard('da');
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual([expect.stringContaining('/dashboard')]);
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Remove Dashboard skill' })).toBeTruthy();
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(box);
+    expect(box.value).toBe('');
+    expect(create).not.toHaveBeenCalled();
+
+    await user.keyboard('Show new deals by month{Enter}');
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(firstMessages.get('chat-skill')).toBe(
+      'Show new deals by month\n\nHelp me build a dashboard using the dashboards guide.',
+    );
+    firstMessages.delete('chat-skill');
+  });
+
+  it('can dismiss the picker and remove a skill without losing the draft', async () => {
+    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    show(<ChatsPage />);
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    const user = userEvent.setup();
+    await user.type(box, '/');
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(3);
+    await user.keyboard('{ArrowDown}');
+    expect(options[1]?.getAttribute('aria-selected')).toBe('true');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(box.value).toBe('/');
+    await user.keyboard('v');
+    await user.click(screen.getByRole('option', { name: /\/view/ }));
+    await user.keyboard('Group active records');
+    await user.click(screen.getByRole('button', { name: 'Remove View skill' }));
+    expect(box.value).toBe('Group active records');
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('keeps the request and its skill when creating a chat fails', async () => {
+    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    vi.spyOn(api, 'createAgentChat').mockRejectedValue(new Error('Could not create chat'));
+    show(<ChatsPage />);
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    const user = userEvent.setup();
+    await user.click(box);
+    await user.paste('/views Group by industry');
+    expect(screen.getByRole('button', { name: 'Remove View skill' })).toBeTruthy();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('alert');
+    expect(box.value).toBe('Group by industry');
+    expect(screen.getByRole('button', { name: 'Remove View skill' })).toBeTruthy();
+  });
+});
+
+describe('Composer contacts and manual routines', () => {
+  const bindings = {
+    contact: {
+      object: { id: 'patients-type', name: 'patient' },
+      label: { id: 'name-field', name: 'name' },
+      emails: { id: 'mail-field', name: 'personalEmail' },
+      phones: { id: 'phone-field', name: 'phoneNumbers' },
+    },
+    conversation: {
+      object: { id: 'event-type', name: 'consultation' },
+      notes: { id: 'notes-field', name: 'notes' },
+    },
+  };
+
+  const contact = (id: string, email: string): PresentedRecord => {
+    const actor = { type: 'user', id: 'dana', name: 'Dana' } as const;
+    return {
+      id,
+      object: 'patient',
+      label: 'Dana Lee',
+      fields: { personalEmail: { primary: email } },
+      createdAt: '2026-12-07T12:00:00Z',
+      updatedAt: '2026-12-07T12:00:00Z',
+      createdBy: actor,
+      updatedBy: actor,
+    };
+  };
+
+  function startChat(id: string) {
+    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    return vi.spyOn(api, 'createAgentChat').mockResolvedValue({ id, title: null, createdAt: '' });
+  }
+
+  it('uses the bound contact object, distinguishes matching names, and sends the selected ID', async () => {
+    const create = startChat('chat-contacts');
+    const query = vi.spyOn(api, 'queryRecords').mockResolvedValue({
+      records: [contact('patient-1', 'dana@one.test'), contact('patient-2', 'dana@two.test')],
+      nextCursor: null,
+    });
+    show(<ChatsPage />, { bindings });
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    const user = userEvent.setup();
+    await user.type(box, 'What did we promise @Dana Lee');
+    await user.click(await screen.findByRole('option', { name: 'Dana Lee dana@two.test' }));
+    expect(query).toHaveBeenLastCalledWith(
+      'patient',
+      expect.objectContaining({ search: 'Dana Lee' }),
+      expect.any(AbortSignal),
+    );
+    expect(box.value).toBe('What did we promise @Dana Lee ');
+    expect(document.activeElement).toBe(box);
+    expect(screen.queryByRole('listbox', { name: 'Contacts' })).toBeNull();
+    await user.keyboard('last week?{Home}/view ');
+    expect(screen.getByRole('button', { name: 'Remove View skill' })).toBeTruthy();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(firstMessages.get('chat-contacts')).toBe(
+      'What did we promise @Dana Lee [record ID: patient-2] last week?\n\nHelp me build a saved view using the views guide.',
+    );
+    firstMessages.delete('chat-contacts');
+  });
+
+  it('leaves email addresses alone', async () => {
+    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    const query = vi.spyOn(api, 'queryRecords');
+    show(<ChatsPage />, { bindings });
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    await userEvent.type(box, 'Is dana@two.test correct?');
+    expect(screen.queryByRole('listbox', { name: 'Contacts' })).toBeNull();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('sends a sentence containing unselected @ text without waiting on contact search', async () => {
+    const create = startChat('chat-at-text');
+    vi.spyOn(api, 'queryRecords').mockImplementation(() => new Promise(() => {}));
+    show(<ChatsPage />, { bindings });
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    const user = userEvent.setup();
+    await user.type(box, 'Remind @sales to send the new pricing deck{Enter}');
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(firstMessages.get('chat-at-text')).toBe('Remind @sales to send the new pricing deck');
+    firstMessages.delete('chat-at-text');
+  });
+
+  it('asks for an approved manual routine before composing its request', async () => {
+    const create = startChat('chat-manual');
+    const routine = (id: string, name: string, status: string, kind: string) =>
+      ({
+        id,
+        name,
+        status,
+        description: '',
+        activeVersion: { manifest: { when: { kind } } },
+      }) as RoutineView;
+    const list = vi.spyOn(api, 'routines').mockResolvedValue({
+      timeZone: 'UTC',
+      routines: [
+        routine('manual-1', 'Update score', 'active', 'manual'),
+        routine('manual-2', 'Review patient', 'active', 'manual'),
+        routine('manual-3', 'Review outreach', 'paused', 'manual'),
+        routine('schedule', 'Review daily', 'active', 'schedule'),
+      ],
+    });
+    show(<ChatsPage />, { bindings, session: { routinesAvailable: true } });
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+    const user = userEvent.setup();
+    expect(list).not.toHaveBeenCalled();
+    await user.type(box, 'Use only Dana{Home}/run-routine ');
+    const picker = await screen.findByRole('listbox', { name: 'Routines' });
+    expect(await within(picker).findAllByRole('option')).toHaveLength(2);
+    await user.keyboard('review');
+    expect(
+      within(picker)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Review patient']);
+    await user.keyboard('{Enter}');
+    expect(
+      screen.getByRole('button', { name: 'Remove Run routine · Review patient skill' }),
+    ).toBeTruthy();
+    expect(box.value).toBe('Use only Dana');
+    expect(create).not.toHaveBeenCalled();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(firstMessages.get('chat-manual')).toBe(
+      'Use only Dana\n\nPrepare a manual routine run for me to review. Use "Review patient" (routine ID: manual-2).',
+    );
+    firstMessages.delete('chat-manual');
   });
 });

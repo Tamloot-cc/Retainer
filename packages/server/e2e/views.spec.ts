@@ -273,8 +273,12 @@ test.describe('the views starter', () => {
     await page.getByRole('menuitem', { name: 'New view with the agent' }).click();
     await expect(page).toHaveURL(/\/chat\?new=view&object=deal$/);
     await expect(page.getByText(/Save it to keep it/)).toBeVisible();
-    await page.getByRole('button', { name: 'Suggest a few views of Deals I could keep.' }).click();
+    await expect(page.getByRole('button', { name: 'Remove View · Deals skill' })).toBeVisible();
+    const message = page.getByRole('textbox', { name: 'Message' });
+    await message.fill('Suggest a few useful views');
+    await message.press('Enter');
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
+    await expect(page.getByLabel('You')).toContainText('Use the "deal" record type.');
     await expect(page.getByText(/Which one should I draft\?/)).toBeVisible();
   });
 });
