@@ -120,19 +120,22 @@ test('Home downloads the record sheet when a record opens', async ({ page, retai
     values: { name: 'Acme Labs' },
   });
   const recordChunk = /\/app\/assets\/record-view-[^/]+\.js$/;
-  const requests: string[] = [];
+  let requests = 0;
   page.on('request', (request) => {
-    if (recordChunk.test(request.url())) requests.push(request.url());
+    if (recordChunk.test(request.url())) requests++;
   });
 
   await signIn(page, r.url, r.keys.user);
   const opener = page.getByRole('button', { name: 'Acme Labs', exact: true });
   await expect(opener).toBeVisible();
-  expect(requests).toHaveLength(0);
+  expect(requests).toBe(0);
 
-  const download = Promise.withResolvers<void>();
+  let release: () => void = () => {};
+  const download = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   await page.route(recordChunk, async (route) => {
-    await download.promise;
+    await download;
     await route.continue();
   });
   try {
@@ -141,12 +144,12 @@ test('Home downloads the record sheet when a record opens', async ({ page, retai
       page.getByRole('dialog', { name: 'Record', exact: true }).getByRole('status'),
     ).toHaveText('Loading record…');
   } finally {
-    download.resolve();
+    release();
   }
 
   const details = page.getByRole('dialog', { name: 'Acme Labs', exact: true });
   await expect(details).toBeVisible();
-  expect(requests.length).toBeGreaterThan(0);
+  expect(requests).toBeGreaterThan(0);
   await page.keyboard.press('Escape');
   await expect(details).toBeHidden();
   await expect(opener).toBeFocused();
