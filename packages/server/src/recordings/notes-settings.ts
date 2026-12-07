@@ -112,27 +112,36 @@ export async function enqueueNotes(tx: Tx, id: string, eventId: string) {
       and e.id=r.event_id and e.deleted_at is null and s.workspace_id=r.workspace_id and s.notes_enabled`;
 }
 
-export async function recordingNotesPlan(
+export async function recordingNotesTypeIds(
   tx: Tx,
   schema: CompiledSchema,
-  workspaceId: string,
-): Promise<RecordingNotesPlan> {
-  const [bindings, current, readOnly, agents] = await Promise.all([
-    readWorkspaceBindings(tx, workspaceId),
-    readNotesSettings(tx),
-    readOnlyFieldsFor(tx, { workspaceId }),
-    tx<{ type: string }[]>`select distinct v.definition->>'event' as type
-      from customer_agents a join customer_agent_versions v
-        on v.id=a.active_version_id and v.workspace_id=a.workspace_id
-      where v.definition->'voice'->>'record' is distinct from 'false'`,
-  ]);
-  const contact = bindings && schema.objectsById.get(bindings.contact.object);
+  bindings: WorkspaceBindingsInput | null,
+) {
+  const agents = await tx<{ type: string }[]>`select distinct v.definition->>'event' as type
+    from customer_agents a join customer_agent_versions v
+      on v.id=a.active_version_id and v.workspace_id=a.workspace_id
+    where v.definition->'voice'->>'record' is distinct from 'false'`;
   const ids = new Set<string>();
   if (bindings) ids.add(bindings.conversation.object);
   for (const { type } of agents) {
     const object = schema.objectsByUniversalId.get(type) ?? schema.objectsById.get(type);
     if (object?.isEvent && visibleActive(object.state)) ids.add(object.id);
   }
+  return ids;
+}
+
+export async function recordingNotesPlan(
+  tx: Tx,
+  schema: CompiledSchema,
+  workspaceId: string,
+): Promise<RecordingNotesPlan> {
+  const [bindings, current, readOnly] = await Promise.all([
+    readWorkspaceBindings(tx, workspaceId),
+    readNotesSettings(tx),
+    readOnlyFieldsFor(tx, { workspaceId }),
+  ]);
+  const contact = bindings && schema.objectsById.get(bindings.contact.object);
+  const ids = await recordingNotesTypeIds(tx, schema, bindings);
   return {
     fields: [...ids].flatMap((id) => {
       const object = schema.objectsById.get(id);

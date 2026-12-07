@@ -19,7 +19,7 @@ import { storeLateTranscript } from '../../src/recordings/log.js';
 import type { RecordingRow } from '../../src/recordings/types.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
-import { RecordingNotesWorker } from '../../src/worker/recording-notes.js';
+import { type NotesJob, RecordingNotesWorker } from '../../src/worker/recording-notes.js';
 import { RecordingMaintenance } from '../../src/worker/recordings.js';
 import { startTestApp } from '../helpers/app.js';
 import {
@@ -192,6 +192,27 @@ it('prepares the fourth build kind, keeps it in a browser, and requires a person
     (await f.request(publish, { key: f.keys.admin, body: { proposalId: keep.body.revision } }))
       .status,
   ).toBe(200);
+});
+
+it('keeps a published legacy agent available while requiring bindings for the next version', async () => {
+  const f = await fixture();
+  const published = await f.publish();
+  await db.owner`update workspaces set workspace_bindings=null where id=${f.workspace.id}`;
+  const proposal = await f.propose(
+    { ...f.draft, instructions: 'Ask the customer whether they need a callback.' },
+    { id: published.id, expectedVersionId: published.versionId },
+  );
+  const rejected = await f.request(`/v1/customer-agents/${published.id}/publish`, {
+    key: f.keys.admin,
+    body: { proposalId: proposal.updatedAt },
+  });
+  expect(rejected.status, JSON.stringify(rejected.body)).toBe(422);
+  expect(rejected.body.error.code).toBe('workspace_setup_required');
+  const open = await f.conversations.admitPublished(f.workspace.id, published.id, 'voice');
+  expect(open.id).toBeTruthy();
+  expect((await f.agents.read(f.admin, published.id)).agent.active_version_id).toBe(
+    published.versionId,
+  );
 });
 
 it('discloses the record and same-number history included in published sessions', async () => {
@@ -651,8 +672,14 @@ it('streams a call recording and writes notes to the agent’s event type withou
       }),
       { model: 'fake', perDay: 5, perMonth: 50 },
     );
+    const jobs: NotesJob[] = [];
     const worker = new RecordingMaintenance(f.sql, discovery, bytes.storage, {
-      notes: { available: () => true, dispatch: (job) => notes.run(job) },
+      notes: {
+        available: () => true,
+        dispatch: async (job) => {
+          jobs.push(job);
+        },
+      },
       transcriber: {
         deleteOrphaned: async () => ({ deleted: 0, failed: 0 }),
         deleteDue: async () => ({ deleted: 0, failed: 0 }),
@@ -667,6 +694,15 @@ it('streams a call recording and writes notes to the agent’s event type withou
       },
     });
     expect((await worker.tick()).errors).toBe(0);
+    const job = jobs.find((candidate) => candidate.id === open.id);
+    if (!job) throw new Error('call notes were not dispatched');
+    const cleared = await f.request('/v1/recordings/settings', {
+      key: f.keys.admin,
+      method: 'PUT',
+      body: { enabled: true, notes: { enabled: true, fields: { [type.id]: null } } },
+    });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
+    await notes.run(job);
     const [recording] = await db.owner`select source, status, event_id, owner, speakers,
       recorded_by, title_fallback from recordings where id=${open.id}`;
     expect(recording).toMatchObject({

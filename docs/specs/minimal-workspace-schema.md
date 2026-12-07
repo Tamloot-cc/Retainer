@@ -73,6 +73,10 @@ REST schema changes, MCP `propose_schema_change`, and the typed SDK proposal met
 
 Workspaces initialized before this contract keep access to their existing
 CRM schema. Declare the two bindings explicitly to use native recording
-or publish a new customer-agent version. No migration infers the workspace
-bindings from object or field names. Previously published agent versions
-keep their event and match fields.
+or publish a new customer-agent version. An agent can propose the bindings
+against the existing types with no schema operations, and an admin approves
+the proposal. Recording and retention preferences carry over. Recordings
+already underway can finish against the explicitly configured event type
+while bindings are pending. Previously published agent versions keep their
+event and match fields. No migration infers the workspace bindings from
+object or field names.

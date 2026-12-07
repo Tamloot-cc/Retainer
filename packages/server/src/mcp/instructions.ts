@@ -8,6 +8,9 @@ workspace's address, which your user adds as a separate connection.
 If the workspace is not initialized, read
 get_guide("discover_schema") and follow it: it walks you through exploring
 your user's data, proposing a schema and applying it once they agree.
+If the workspace is initialized and workspaceBindings.current is null, use the
+existing schema. Read get_guide("discover_schema") when the user wants to bind
+it for recording and customer agents.
 
 Find records with search (keywords across records, events and facts) or
 query_records (exact filters on one object). Events (conversations and any
@@ -26,15 +29,15 @@ back as pending_review: tell your user it is waiting for approval rather than
 saying it is done.
 
 Use the conversation event type named by workspaceBindings.current in describe_schema
-for meetings, calls, emails and chats. Set its medium field if defined. If the schema
-has no applicable event type, propose one before logging those events.
+for meetings, calls, emails and chats. If no binding exists, use an applicable
+existing event type. Set its medium field if defined. Propose a new event type only
+if the schema has no applicable one.
 channel is where the record came from (the source system or account, such as
 gmail or zoom) and is part of its identity; medium is what happened (meeting,
 call, email, message): leave it empty if you can't tell.
 
 After a meeting, call, email thread or chat, write what you learned in order:
-1. log_event: its type (conversation, or another event type describe_schema
-   lists), channel, when it happened, a title, your own short summary, the
+1. log_event: its type from describe_schema, channel, when it happened, a title, your own short summary, the
    source's external ID, fields such as medium, the participants' emails or
    phones (or record IDs), and in about the IDs of the company, project or
    other records it concerns. Keep the id it returns.

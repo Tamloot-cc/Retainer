@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { Actor } from '@retainer/shared';
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -103,6 +104,38 @@ async function fixture(settings: { createGuests?: boolean; enabled?: boolean } =
 }
 
 describe('recording notes', () => {
+  it('backfills the explicit notes destination for audio that can be transcribed after upgrade', async () => {
+    const h = await fixture({ createGuests: false });
+    const { id } = await h.log([]);
+    const [configured] = await db.owner<{ notes_field_id: string }[]>`
+      select notes_field_id from recordings where id=${id}`;
+    if (!configured?.notes_field_id) throw new Error('notes destination missing');
+    // Model a recording logged with playable audio and no text before migration 0226.
+    await db.owner`update recordings set notes_status='off', transcript='failed', turns=null,
+      notes_field_id=null, audio_key='retained-audio' where id=${id}`;
+    await db.owner`update recording_settings set notes_fields=${db.owner.json({
+      [h.typeId]: configured.notes_field_id,
+    })} where workspace_id=${h.workspace.id}`;
+    await db.owner.unsafe(
+      await readFile(
+        new URL('../../drizzle/0226_capture_existing_recording_notes.sql', import.meta.url),
+        'utf8',
+      ),
+    );
+    const [migrated] = await db.owner`select notes_field_id, notes_status from recordings
+      where id=${id}`;
+    expect(migrated).toEqual({ ...configured, notes_status: 'off' });
+    await inWorkspace(app.sql, h.workspace.id, async (tx) => {
+      const [row] = await tx<RecordingRow[]>`update recordings set transcript='ready',
+        turns='[{"speaker":"speaker_0","startMs":0,"text":"Launch in June."}]'
+        where id=${id} returning *`;
+      if (!row) throw new Error('recording missing after migration');
+      await storeLateTranscript(tx, h.workspace.id, row, true);
+    });
+    const [transcribed] = await db.owner`select notes_status from recordings where id=${id}`;
+    expect(transcribed?.notes_status).toBe('pending');
+  });
+
   it('logs first and applies notes, title, facts, a new person and speaker once across duplicate deliveries', async () => {
     const h = await fixture();
     const { id, event, job } = await h.log();

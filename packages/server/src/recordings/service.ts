@@ -53,6 +53,7 @@ import {
   type NotesSettingsRow,
   personMapping,
   readNotesSettings,
+  recordingNotesTypeIds,
 } from './notes-settings.js';
 import { searchPeople } from './people.js';
 import { type RecallUploadAccess, recallRefSchema } from './recall.js';
@@ -178,9 +179,10 @@ type SettingsRow = {
   keep_audio_days: 30 | 90 | null;
 };
 
-export async function readSettings(tx: Tx): Promise<SettingsRow> {
-  const [row] = await tx<SettingsRow[]>`select enabled,keep_audio_days from recording_settings`;
-  return row ?? { enabled: false, keep_audio_days: null };
+export async function readSettings(tx: Tx, lock = false) {
+  const [row] = await tx<(SettingsRow & { event_type_id: string | null })[]>`
+    select enabled,keep_audio_days,event_type_id from recording_settings ${lock ? tx`for update` : tx``}`;
+  return row ?? { enabled: false, keep_audio_days: null, event_type_id: null };
 }
 
 export class Recordings {
@@ -389,7 +391,13 @@ export class Recordings {
             ),
           };
         const settings = await readSettings(tx);
-        if (!settings.enabled || !(await readWorkspaceBindings(tx, caller.workspaceId)))
+        if (!(await readWorkspaceBindings(tx, caller.workspaceId)))
+          throw new AppError(
+            409,
+            'workspace_setup_required',
+            'Ask your agent to declare the workspace contact and conversation destinations before recording.',
+          );
+        if (!settings.enabled)
           throw new AppError(
             409,
             'recording_off',
@@ -1014,6 +1022,7 @@ export class Recordings {
       caller,
       async (tx, schema) =>
         this.presentSettings(
+          tx,
           await readSettings(tx),
           schema,
           await readNotesSettings(tx),
@@ -1023,30 +1032,29 @@ export class Recordings {
     );
   }
 
-  private presentSettings(
+  private async presentSettings(
+    tx: Tx,
     row: SettingsRow,
     schema: CompiledSchema,
     notes: NotesSettingsRow,
     bindings: Awaited<ReturnType<typeof readWorkspaceBindings>>,
-  ): RecordingSettings {
+  ): Promise<RecordingSettings> {
     const person = personMapping(notes, schema, bindings);
     const contact = person && schema.objectsById.get(person.typeId);
     const object = bindings && schema.objectsById.get(bindings.conversation.object);
     const problems: string[] = [];
     const fields: Record<string, string> = {};
-    for (const type of new Set([
-      ...Object.keys(notes.notes_fields),
-      ...(object ? [object.id] : []),
-    ])) {
+    const types = this.options.notes ? await recordingNotesTypeIds(tx, schema, bindings) : [];
+    for (const type of types) {
       const field = configuredNotesField(schema, notes, type, bindings);
       if (field?.id) fields[type] = field.id;
-      else {
+      else if (type === object?.id || Object.hasOwn(notes.notes_fields, type)) {
         const label = schema.objectsById.get(type)?.state.labelSingular ?? 'A recording event type';
         problems.push(`${label} needs an optional text field for AI notes.`);
       }
     }
     return {
-      enabled: row.enabled && !!object,
+      enabled: row.enabled,
       ...(this.options.notes
         ? {
             notes: {
@@ -1087,13 +1095,16 @@ export class Recordings {
       caller,
       async (tx, context) => {
         const bindings = await readWorkspaceBindings(tx, caller.workspaceId);
-        if (!bindings && (input.enabled || input.notes?.enabled || input.notes?.createGuests))
+        const current = await readSettings(tx, true);
+        if (
+          !bindings &&
+          ((input.enabled && !current.enabled) || input.notes?.enabled || input.notes?.createGuests)
+        )
           throw new AppError(
             422,
             'workspace_setup_required',
             'Complete workspace schema setup before turning on recording or AI notes.',
           );
-        const current = await readSettings(tx);
         const keep =
           input.keepAudioDays === undefined ? current.keep_audio_days : input.keepAudioDays;
         const [row] = await tx<
@@ -1106,7 +1117,7 @@ export class Recordings {
         if (!row) throw new Error('settings upsert returned no row');
         if (input.notes)
           await applyRecordingNotesSettings(tx, caller, context.schema, bindings, input.notes);
-        return this.presentSettings(row, context.schema, await readNotesSettings(tx), bindings);
+        return this.presentSettings(tx, row, context.schema, await readNotesSettings(tx), bindings);
       },
       { asPerson: false, ...(input.notes ? { schema: 'exclusive' } : {}) },
     );

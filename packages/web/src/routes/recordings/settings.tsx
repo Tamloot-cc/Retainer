@@ -64,13 +64,15 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
         ) : null}
         <Switch
           checked={current.enabled}
-          disabled={unavailable || save.isPending || !current.eventType}
+          disabled={unavailable || save.isPending || (!current.eventType && !current.enabled)}
           onChange={(event) => change({ enabled: event.currentTarget.checked })}
           label="Record meetings"
           description={
-            current.transcription
-              ? `Audio is sent to ${current.provider ?? 'the speech service'} to turn it into text your workspace can read.`
-              : 'Recordings are stored as audio only.'
+            current.eventType
+              ? current.transcription
+                ? `Audio is sent to ${current.provider ?? 'the speech service'} to turn it into text your workspace can read.`
+                : 'Recordings are stored as audio only.'
+              : 'New recordings require approved workspace destinations.'
           }
         />
         <fieldset
@@ -80,7 +82,10 @@ export function RecordingSettingsPanel({ canEdit }: { canEdit: boolean }) {
         >
           <div className="flex flex-col gap-1.5">
             <p className="text-sm font-medium">Recordings become</p>
-            <Muted>{current.eventType?.label ?? 'Complete workspace schema setup first.'}</Muted>
+            <Muted>
+              {current.eventType?.label ??
+                'Ask your agent to propose contact and conversation destinations for an admin to approve.'}
+            </Muted>
           </div>
           <div className="flex flex-col gap-1.5">
             <p className="text-sm font-medium">Keep audio</p>

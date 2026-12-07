@@ -6,6 +6,10 @@ import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase({ perTestPools: true });
+const starterBindings: WorkspaceBindingsInput = {
+  contact: { object: 'person', emails: 'emails', phones: 'phones' },
+  conversation: { object: 'conversation', notes: 'notes' },
+};
 const bindings: WorkspaceBindingsInput = {
   contact: { object: 'patient', emails: 'personalEmail', phones: 'phoneNumbers' },
   conversation: { object: 'consultation', notes: 'visitNotes' },
@@ -58,6 +62,49 @@ async function fixture(name: string, template: string | null = null) {
 }
 
 describe('workspace schema contract', () => {
+  it('requires admin approval to bind an already initialized workspace', async () => {
+    const { sdk, admin, workspace } = await fixture('Existing workspace', 'starter');
+    await db.owner`update workspaces set workspace_bindings=null where id=${workspace.id}`;
+
+    const result = await sdk.proposeSchemaChange([], 'Bind existing destinations', starterBindings);
+    expect(result).toMatchObject({
+      status: 'proposed',
+      change: { isDestructive: true, workspaceBindingsDiff: { from: null, to: starterBindings } },
+    });
+    expect((await sdk.schema()).workspaceBindings.current).toBeNull();
+    if (!result.change) throw new Error('missing binding proposal');
+    expect((await admin.decideSchemaChange(result.change.id, 'approve')).status).toBe('applied');
+    expect((await sdk.schema()).workspaceBindings.current?.conversation.notes.name).toBe('notes');
+  });
+
+  it('refuses to approve a binding when another field takes the reviewed name', async () => {
+    const { sdk, admin } = await fixture('Renamed binding target', 'starter');
+    const fields: SchemaOperation[] = ['nextNotes', 'otherNotes'].map((name) => ({
+      op: 'create_field',
+      object: 'conversation',
+      field: { name, label: name, type: 'text' },
+    }));
+    expect((await admin.proposeSchemaChange(fields)).status).toBe('applied');
+    const proposal = await sdk.proposeSchemaChange([], 'Use the next notes field', {
+      ...starterBindings,
+      conversation: { object: 'conversation', notes: 'nextNotes' },
+    });
+    if (!proposal.change) throw new Error('missing binding proposal');
+    expect(
+      (
+        await admin.proposeSchemaChange([
+          { op: 'rename_field', object: 'conversation', field: 'nextNotes', name: 'previousNotes' },
+          { op: 'rename_field', object: 'conversation', field: 'otherNotes', name: 'nextNotes' },
+        ])
+      ).status,
+    ).toBe('applied');
+    expect(await admin.decideSchemaChange(proposal.change.id, 'approve')).toMatchObject({
+      status: 'failed',
+      change: { issues: [{ path: 'workspaceBindings', requirement: 'reviewed_identity' }] },
+    });
+    expect((await sdk.schema()).workspaceBindings.current?.conversation.notes.name).toBe('notes');
+  });
+
   it('keeps the destructive warning when new types replace existing destinations', async () => {
     const { sdk } = await fixture('New destinations', 'sales');
     const result = await sdk.proposeSchemaChange(

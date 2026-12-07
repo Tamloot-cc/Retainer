@@ -169,6 +169,14 @@ Call describe_schema and list_templates.
   are extending a schema someone already uses: propose additions only, and
   never rename or delete what is there unless the user asks. When they ask
   for a redesign, say which changes will wait for approval.
+- If initialized is true and workspaceBindings.current is null, offer to bind
+  the existing schema. Review workspaceBindings.requirements and identify the
+  existing contact type, conversation type and compatible fields. Ask the user
+  which ones to use if several fit. Show the destinations, then submit
+  propose_schema_change with operations: [] and workspaceBindings for an
+  admin to approve. Propose field additions only when an existing type is
+  missing a required destination. Keep using the existing types to log events
+  while the proposal is pending.
 
 ## 2. Find out for yourself
 
@@ -390,9 +398,10 @@ Where your user got it decides the source:
   meeting transcript, a calendar event): log that email or meeting as its
   own event with its own channel and ID, and cite it. Reading it does not
   make the chat its source.
-- They told you themselves: the chat is the source. log_event a
-  conversation with channel set to your client ("claude-code", "codex",
-  "cursor"), medium "message", an externalId for this turn of the chat
+- They told you themselves: the chat is the source. Use log_event with the
+  workspace's bound conversation type, or the existing type for chats if
+  the workspace has no binding. Set channel to your client ("claude-code",
+  "codex", "cursor"), medium to "message" if the type defines it, and use an externalId for this turn
   (its session or conversation ID plus the turn's own ID, or the time if
   your client has none), occurredAt now, a short title, and your own
   one-paragraph summary of what your user said in this turn. Put your

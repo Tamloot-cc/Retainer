@@ -285,38 +285,62 @@ test('checks required fields and shows a unique conflict on the field', async ({
   page,
   retainer: r,
 }) => {
+  // The workspace contact type must stay writable without any business fields.
+  await r.request(
+    '/schema/changes',
+    {
+      operations: [
+        {
+          op: 'create_object',
+          object: {
+            nameSingular: 'candidate',
+            namePlural: 'candidates',
+            labelSingular: 'Candidate',
+            labelPlural: 'Candidates',
+            labelField: 'name',
+            fields: [
+              { name: 'name', label: 'Name', type: 'full_name' },
+              { name: 'emails', label: 'Emails', type: 'emails', isUnique: true },
+              { name: 'jobTitle', label: 'Job title', type: 'text' },
+            ],
+          },
+        },
+      ],
+    },
+    r.keys.user,
+  );
   const holder = (
     await r.request(
-      '/objects/person/records',
+      '/objects/candidate/records',
       { values: { name: 'Claim holder', emails: 'taken@acme.test', jobTitle: 'CTO' } },
       r.keys.user,
     )
   ).record;
   const change = await r.request('/schema/changes', {
-    operations: [{ op: 'update_field', object: 'person', field: 'jobTitle', isNullable: false }],
+    operations: [{ op: 'update_field', object: 'candidate', field: 'jobTitle', isNullable: false }],
   });
   await r.request(`/schema/changes/${change.change.id}/approve`, {}, r.keys.user);
   expect(holder.fields.jobTitle).toBe('CTO');
   await signIn(page, r.url, r.keys.user);
-  await page.goto(`${r.url}/app/o/person`);
-  await page.getByRole('button', { name: 'New person', exact: true }).click();
-  const form = page.getByRole('dialog', { name: 'New person' });
+  await page.goto(`${r.url}/app/o/candidate`);
+  await page.getByRole('button', { name: 'New candidate', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'New candidate' });
   await form.getByLabel('First name').fill('Second');
   await form.getByRole('button', { name: 'Emails', exact: true }).click();
   await form.getByRole('button', { name: 'Add email' }).click();
   await form.getByRole('textbox', { name: 'Email 1' }).fill('taken@acme.test');
-  await form.getByRole('button', { name: 'Create person', exact: true }).click();
+  await form.getByRole('button', { name: 'Create candidate', exact: true }).click();
   await expect(form.getByText('Job title is required')).toBeVisible();
   await form.getByRole('textbox', { name: 'Job title', exact: true }).fill('CFO');
   await form.getByRole('button', { name: /^Emails/ }).click();
   await expect(form.getByRole('textbox', { name: 'Email 1' })).toBeHidden();
-  await form.getByRole('button', { name: 'Create person', exact: true }).click();
+  await form.getByRole('button', { name: 'Create candidate', exact: true }).click();
   await expect(form.getByText('Emails already belongs to another record')).toBeVisible();
   const email = form.getByRole('textbox', { name: 'Email 1' });
   await expect(email).toHaveValue('taken@acme.test');
   await expect(email).toHaveAccessibleDescription('Emails already belongs to another record');
   await expect(form.getByRole('link', { name: 'View that record' })).toBeVisible();
-  expect((await r.request('/objects/person/query', {})).records).toHaveLength(1);
+  expect((await r.request('/objects/candidate/query', {})).records).toHaveLength(1);
 });
 
 test('deletes a record from its sheet and reports it', async ({ page, retainer: r }) => {

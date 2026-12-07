@@ -32,8 +32,8 @@ const logEventInput = z.strictObject({
   ...logEventInputSchema.shape,
   type: logEventInputSchema.shape.type.describe(
     "The event type's API name. For meetings, calls, emails and chats, use the conversation " +
-      'event type in describe_schema (workspaceBindings.current.conversation.object.name). Use another event type for its ' +
-      'own kind of event. describe_schema lists them as objects of class "event".',
+      'event type in describe_schema (workspaceBindings.current.conversation.object.name) when bound. With no binding, use ' +
+      'the applicable existing type. describe_schema lists them as objects of class "event".',
   ),
   channel: logEventInputSchema.shape.channel.describe(
     'The source system or account the event came from, e.g. "gmail", "zoom", "tamloot", ' +

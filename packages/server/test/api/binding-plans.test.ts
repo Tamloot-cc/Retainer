@@ -160,8 +160,8 @@ const installation = {
   settings: {},
 };
 
-async function setup() {
-  const app = startTestApp(db, { extensionCatalog: catalog });
+async function setup(extensionCatalog = catalog) {
+  const app = startTestApp(db, { extensionCatalog });
   const { workspace, keys } = await app.setupWorkspace(
     { name: `Dispatch ${randomUUID()}` },
     {
@@ -211,6 +211,55 @@ it('directs a fresh workspace to setup before an extension adds business schema'
   expect(
     schema.body.objects.map((object: { nameSingular: string }) => object.nameSingular),
   ).toEqual(['calendarEntry']);
+});
+
+it('rejects an extension upgrade that would take ownership of the workspace contact label', async () => {
+  const previous = {
+    ...contacts,
+    version: '0.9.0',
+    bindings: contacts.bindings?.map((binding) => ({
+      ...binding,
+      fields: binding.fields.map(({ installationOwned: _installationOwned, ...field }) => field),
+    })),
+  };
+  const h = await setup(
+    new ExtensionCatalog([
+      { manifest: previous, actorCeiling: 'integration' },
+      { manifest: contacts, actorCeiling: 'integration' },
+    ]),
+  );
+  const input = {
+    registrationId: contacts.universalId,
+    version: previous.version,
+    settings: {},
+    bindings: {
+      contacts: {
+        action: 'existing',
+        objects: ['person'],
+        fields: { addresses: { action: 'existing', field: 'emails' } },
+      },
+    },
+  };
+  const reviewed = await h.preview(input);
+  expect(reviewed.status, JSON.stringify(reviewed.body)).toBe(200);
+  const installed = await h.commit(reviewed.body.planDigest, input);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  const changed = await h.change([
+    { op: 'update_object', object: 'person', labelField: 'importState' },
+  ]);
+  expect(changed.body.status, JSON.stringify(changed.body)).toBe('applied');
+
+  const upgradeInput = {
+    registrationId: input.registrationId,
+    version: contacts.version,
+    settings: {},
+    installationId: installed.body.id,
+  };
+  const upgrade = await h.preview(upgradeInput);
+  expect(upgrade.status, JSON.stringify(upgrade.body)).toBe(422);
+  expect(upgrade.body.error.details.issues).toContainEqual(
+    expect.objectContaining({ path: 'workspaceBindings.contact.label', requirement: 'writable' }),
+  );
 });
 
 it('creates a prefixed owned object, guards the plan, and fences standalone writes after rename', async () => {

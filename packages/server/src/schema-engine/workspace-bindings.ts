@@ -248,7 +248,7 @@ export async function planWorkspaceBindings(
     saved || submitted ? await readOnlyFieldsFor(tx, { workspaceId }) : new Set<string>();
   for (const id of installationOwned) readOnly.add(id);
   const resolved = validateWorkspaceBindings(desired, saved, submitted, readOnly, legacy);
-  return { saved, resolved, readOnly };
+  return { saved, resolved, readOnly, legacy };
 }
 
 export async function reviewWorkspaceBindings(

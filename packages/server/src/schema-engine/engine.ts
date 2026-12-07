@@ -245,7 +245,7 @@ export async function runSchemaChange(
 
   await validateInstalledBindings(tx, workspaceId, desired, request.replacingBindingPlan);
   await refuseContributedDeletes(tx, current, desired);
-  const { saved, resolved, readOnly } = await planWorkspaceBindings(
+  const { saved, resolved, readOnly, legacy } = await planWorkspaceBindings(
     tx,
     workspaceId,
     desired,
@@ -263,10 +263,11 @@ export async function runSchemaChange(
     };
   }
 
-  const needsAdminReview = isDestructive(ops) || (!!saved && !!resolved?.changed);
+  const needsAdminReview = isDestructive(ops) || (!!resolved?.changed && (!!saved || legacy));
   // Unique email claims need review even on a new type that cannot hold any records yet.
   const existingObjectIds = new Set(current.objects.map((object) => object.universalId));
   const createsInitialSchema =
+    !legacy &&
     bindingReview?.diff.from === null &&
     ops.every(
       (op) =>
