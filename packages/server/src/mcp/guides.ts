@@ -158,7 +158,7 @@ with your own tools; Retainer stores the schema you settle on.
 ## 1. Read what exists
 
 Call describe_schema and list_templates.
-- New workspaces start with no visible objects or event types. Read the
+- New workspaces start with Calendar and shared and personal memory available. Read the
   templates for examples of fields and relations the business might need.
   Only an empty workspace can copy a template as a whole.
 - initialized: false means first schema setup is still pending. If it is true, you
@@ -191,9 +191,8 @@ Records already in this Retainer workspace are not that evidence: they show
 how someone modelled the business, not how the business works. Read them
 too, then look at the sources anyway.
 
-Ask your user only for what you could not find, in one short question, then
-carry on: what the business does if nothing says, or where its data lives
-if none of your tools reach it.
+Confirm what the business calls its people and its interactions. Ask in one
+short question if these terms or any essential business details are missing.
 
 ## 3. Sample the sources
 
@@ -230,6 +229,14 @@ add to existing objects when they fit. If a whole template fits an empty
 workspace, use apply_template to propose copying it. Otherwise propose the
 individual changes that the evidence supports.
 
+When workspace.initialized is false, use workspaceBindings.requirements from
+describe_schema. Designate the contact entity and its email and phone fields,
+and the conversation event and its notes field. The contact label is its
+name field. All three contact fields and the notes field are optional.
+Use unique emails, non-unique phones and non-unique notes text. Each contact
+needs to accept a name, email or phone on its own. The event needs to accept
+a title and zero participants without any business fields.
+
 ${DESIGN_RULES}
 
 ## 5. Propose and wait
@@ -240,21 +247,24 @@ Show the user:
 - Each new object and field: name, type, options, what it links to, and the
   evidence ("a stage is mentioned in 31 of 80 threads").
 - What you left out and why.
+- The contact and conversation destinations, including the notes field.
 - Anything that will need a person's approval in Retainer.
 Then stop and wait for their answer. Revise until they agree. Do not apply
 anything they have not approved.
 
 ## 6. Apply
 
-1. For a workspace with base types, call apply_template with the approved
-   template first, unless it is already applied. For a workspace designed
-   from scratch, skip this step and apply the entire schema in step 2.
-2. propose_schema_change once, with every approved operation and a short
-   reason that says the user approved it. Create objects before
-   the fields and relations that point to them.
+1. If the person chooses a bundled template, call apply_template with that
+   template. It includes both workspace bindings.
+2. For an agent-designed workspace, call propose_schema_change once with
+   every approved operation, a short reason and workspaceBindings. For example:
+   {"contact":{"object":"patient","emails":"emails","phones":"phones"},
+    "conversation":{"object":"consultation","notes":"visitNotes"}}.
+   Use the singular object names and field names the change leaves in place.
 3. Read the response: "applied" is done, "proposed" waits for a person with
-   admin access, "failed" carries a message saying what to fix. Fix and
-   retry only what failed.
+   admin access in Review, and "failed" carries a message saying what to
+   fix. A pending proposal leaves setup unfinished. Use structured issues
+   to fix and retry the proposal.
 4. Call describe_schema to confirm, then tell the user what was applied and
    what is waiting for approval.
 
@@ -605,6 +615,7 @@ export const GUIDES = {
     text: [
       'Use get_customer_agent_capabilities for stable object and field IDs and installed tools. Inspect their meaning with describe_schema, and use get_context for shared workspace memory. Quote only approved business knowledge to customers.',
       'Draft name, language, instructions, knowledge, event (event type ID), voice (greeting, optional style and voice), text (style), records and actions.',
+      'For a new agent, capabilities.defaults offers the workspace conversation as event and the contact phone as a possible records.match field. Set both explicitly. Use an empty records.match and records.links to expose no customer records. Preserve the current version’s explicit destinations and scope when editing unless the workspace requests a change.',
       'records.match lists phone field IDs. records.links lists relation field IDs to follow one hop. records.brief lists field IDs the agent may read aloud.',
       'Each action has a unique name, description, and channels (voice and/or text). read names an object ID and field IDs. update and create name an object ID and values keyed by field ID.',
       'Bind values to fixed (value), record (argument and optional field ID), slot (argument and start/end part), or caller (typed argument). For a relation use a record handle. Caller types are string, number, integer, boolean, datetime, date, and phone.',

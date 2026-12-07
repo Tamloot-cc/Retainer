@@ -15,6 +15,8 @@ import {
   listCustomerNumbers,
   unassignCustomerNumber,
 } from '../../src/operator/customer-numbers.js';
+import { storeLateTranscript } from '../../src/recordings/log.js';
+import type { RecordingRow } from '../../src/recordings/types.js';
 import { runSchemaChange } from '../../src/schema-engine/engine.js';
 import { sweepCustomerAgents } from '../../src/worker/customer-agents.js';
 import { RecordingNotesWorker } from '../../src/worker/recording-notes.js';
@@ -425,6 +427,72 @@ it('follows the declared inverse relation only and retains the scope when the br
   ).toContain('Untrusted customer brief (JSON):\n[]');
 });
 
+it('offers workspace defaults while a published agent keeps its own event and empty record scope', async () => {
+  const f = await fixture();
+  const initial = await f.agents.capabilities(f.admin);
+  expect(initial.defaults).toEqual({
+    event: f.draft.event,
+    phoneMatchField: f.draft.records.match[0],
+  });
+  const number = '+12025550110';
+  await f.addPerson('Private customer name', number);
+  const published = await f.publish({
+    ...f.draft,
+    actions: [],
+    handOver: undefined,
+    records: { match: [], links: [], brief: [] },
+  });
+  const changed = await f.request('/v1/schema/changes', {
+    key: f.keys.admin,
+    body: {
+      workspaceBindings: {
+        contact: { object: 'person', emails: 'emails', phones: 'alternatePhones' },
+        conversation: { object: 'serviceCall', notes: 'callNotes' },
+      },
+      operations: [
+        {
+          op: 'create_field',
+          object: 'person',
+          field: { name: 'alternatePhones', label: 'Second line', type: 'phones' },
+        },
+        {
+          op: 'create_object',
+          object: {
+            class: 'event',
+            nameSingular: 'serviceCall',
+            namePlural: 'serviceCalls',
+            labelSingular: 'Service call',
+            labelPlural: 'Service calls',
+            fields: [{ name: 'callNotes', label: 'Call notes', type: 'text' }],
+          },
+        },
+      ],
+    },
+  });
+  expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+  expect(changed.body.change.workspaceBindingsDiff.affectedCustomerAgents).toEqual([
+    { id: published.id, name: f.draft.name },
+  ]);
+  const after = await f.agents.capabilities(f.admin);
+  expect(after.defaults?.event).not.toBe(initial.defaults?.event);
+  expect(after.defaults?.phoneMatchField).not.toBe(initial.defaults?.phoneMatchField);
+  const open = await f.conversations.admitPublished(f.workspace.id, published.id, 'voice', number);
+  const claim = await f.conversations.claim(open.id, open.admission, secret);
+  expect(claim.session.instructions).not.toContain('Private customer name');
+  const finish = await f.conversations.finish(open.id, claim.token, {
+    outcome: 'answered',
+    summary: 'Answered the caller.',
+    transcript: [],
+  });
+  expect(finish.eventId).toEqual(expect.any(String));
+  const event = await f.request(`/v1/events/${finish.eventId}`, { key: f.keys.admin });
+  expect(event.body.object).toBe('conversation');
+  expect(event.body.event.participants).toMatchObject({
+    matched: [],
+    unmatched: [{ handle: number }],
+  });
+});
+
 it('recovers an expired open conversation once across maintenance passes', async () => {
   const f = await fixture();
   const { id } = await f.publish();
@@ -493,7 +561,7 @@ it('streams a call recording and writes notes to the agent’s event type withou
               labelSingular: 'Support call',
               labelPlural: 'Support calls',
               class: 'event',
-              fields: [],
+              fields: [{ name: 'supportNotes', label: 'Support notes', type: 'text' }],
             },
           },
         ],
@@ -511,15 +579,22 @@ it('streams a call recording and writes notes to the agent’s event type withou
     });
     expect(plan.status, JSON.stringify(plan.body)).toBe(200);
     expect(plan.body.fields).toEqual([
-      expect.objectContaining({ typeId: type.id, label: 'Support call', field: 'create' }),
+      expect.objectContaining({ label: 'Conversation', workspaceBinding: true }),
+      expect.objectContaining({
+        typeId: type.id,
+        label: 'Support call',
+        field: null,
+        workspaceBinding: false,
+      }),
     ]);
+    const override = plan.body.fields.find((field: { typeId: string }) => field.typeId === type.id)
+      .options[0].id;
     const settings = await f.request('/v1/recordings/settings', {
       key: f.keys.admin,
       method: 'PUT',
       body: {
         enabled: true,
-        eventType: 'conversation',
-        notes: { enabled: true, fields: { [type.id]: 'create' } },
+        notes: { enabled: true, fields: { [type.id]: override } },
       },
     });
     expect(settings.status, JSON.stringify(settings.body)).toBe(200);
@@ -582,13 +657,12 @@ it('streams a call recording and writes notes to the agent’s event type withou
         deleteOrphaned: async () => ({ deleted: 0, failed: 0 }),
         deleteDue: async () => ({ deleted: 0, failed: 0 }),
         step: async (workspace, row) => {
-          await inWorkspace(
-            f.sql,
-            workspace,
-            (tx) => tx`update recordings
-            set transcript='ready', turns='[{"speaker":"speaker_0","startMs":0,"text":"Hello"},{"speaker":"speaker_1","startMs":100,"text":"Welcome"}]',
-                due_at=now(), lease_until=null where id=${row.id}`,
-          );
+          await inWorkspace(f.sql, workspace, async (tx) => {
+            const [updated] = await tx<RecordingRow[]>`update recordings
+              set transcript='ready', turns='[{"speaker":"speaker_0","startMs":0,"text":"Hello"},{"speaker":"speaker_1","startMs":100,"text":"Welcome"}]',
+                due_at=now(), lease_until=null where id=${row.id} returning *`;
+            if (updated?.status === 'done') await storeLateTranscript(tx, workspace, updated, true);
+          });
         },
       },
     });

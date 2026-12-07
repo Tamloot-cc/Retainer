@@ -2,6 +2,7 @@ import {
   CALENDAR_ENTRY_TYPE_ID,
   MEMBER_PROFILE_TYPE_ID,
   WORKSPACE_PROFILE_TYPE_ID,
+  type WorkspaceBindingsInput,
 } from '@retainer/shared';
 import { CALENDAR_FIELDS } from '../calendars/fields.js';
 import type { SchemaOperation } from '../schema-engine/operations.js';
@@ -27,6 +28,7 @@ export const STARTER_EVENT_TYPE_IDS = {
 export const STARTER_EVENT_FIELD_IDS = {
   conversationMedium: '6475aaeb-54ab-4e7c-8e43-d1a4469a12a0',
   conversationTranscript: 'fe832d36-cccb-48e4-8423-942e793741f9',
+  conversationNotes: '726e729e-0bec-4242-bc31-536dc71009b9',
 } as const;
 
 /**
@@ -37,6 +39,11 @@ export const STARTER_EVENT_FIELD_IDS = {
  * or a form submission. The schema engine adds the core title and summary
  * fields (6.1). The workspace can change or delete the event type.
  */
+export const STARTER_WORKSPACE_BINDINGS: WorkspaceBindingsInput = {
+  contact: { object: 'person', emails: 'emails', phones: 'phones' },
+  conversation: { object: 'conversation', notes: 'notes' },
+};
+
 export const STARTER_EVENT_OPERATIONS: SchemaOperation[] = [
   {
     op: 'create_object',
@@ -66,6 +73,12 @@ export const STARTER_EVENT_OPERATIONS: SchemaOperation[] = [
               { value: 'message', label: 'Message' },
             ],
           },
+        },
+        {
+          universalId: STARTER_EVENT_FIELD_IDS.conversationNotes,
+          name: 'notes',
+          label: 'Notes',
+          type: 'text',
         },
         {
           universalId: STARTER_EVENT_FIELD_IDS.conversationTranscript,

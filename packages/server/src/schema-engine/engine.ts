@@ -3,6 +3,7 @@ import {
   HIDDEN_TYPE_IDS,
   type SchemaChange as SchemaChangeView,
   type SchemaOwner,
+  type WorkspaceBindingsInput,
 } from '@retainer/shared';
 import { canApproveDestructive } from '../caller.js';
 import { type CliDecision, recheckElevation } from '../db/cli.js';
@@ -26,6 +27,12 @@ import { checkExistingRecords, persistSchema, SchemaCheckError } from './persist
 import { presentDiff } from './present.js';
 import { applyProtection } from './protection.js';
 import { issueKey, validateSchema } from './validate.js';
+import {
+  planWorkspaceBindings,
+  reviewWorkspaceBindings,
+  sameBindings,
+  type WorkspaceBindingsReview,
+} from './workspace-bindings.js';
 
 /** The server's own actor, for seeding and upgrades. */
 export const SYSTEM_ACTOR: Actor = { type: 'system', id: 'retainer' };
@@ -36,6 +43,7 @@ export type SchemaChangeRequest = {
   actor: Actor;
   scopes: readonly ApiKeyScope[];
   operations: SchemaOperation[];
+  workspaceBindings?: WorkspaceBindingsInput;
   reason?: string;
   replacingBindingPlan?: string;
   template?: Pick<AppliedTemplate, 'name' | 'version'>;
@@ -237,8 +245,17 @@ export async function runSchemaChange(
 
   await validateInstalledBindings(tx, workspaceId, desired, request.replacingBindingPlan);
   await refuseContributedDeletes(tx, current, desired);
-
-  if (ops.length === 0) {
+  const { saved, resolved, readOnly } = await planWorkspaceBindings(
+    tx,
+    workspaceId,
+    desired,
+    request.workspaceBindings,
+  );
+  const bindingReview =
+    request.workspaceBindings && resolved
+      ? await reviewWorkspaceBindings(tx, workspaceId, current, desired, saved, resolved, readOnly)
+      : undefined;
+  if (ops.length === 0 && !resolved?.changed) {
     return {
       status: 'unchanged',
       change: null,
@@ -246,10 +263,12 @@ export async function runSchemaChange(
     };
   }
 
-  const destructive = isDestructive(ops);
+  const destructive = isDestructive(ops) || (!!saved && !!resolved?.changed);
   const row = {
     workspaceId,
     request: request.operations,
+    workspaceBindings: request.workspaceBindings,
+    bindingReview,
     operations: ops,
     isDestructive: destructive,
     reason: request.reason ?? null,
@@ -271,7 +290,7 @@ export async function runSchemaChange(
     if (!(error instanceof SchemaCheckError)) throw error;
     const change = await insertChange(
       tx,
-      { ...row, status: 'failed', error: error.message, decidedBy: actor },
+      { ...row, status: 'failed', error: error.message, issues: error.issues, decidedBy: actor },
       current,
     );
     return {
@@ -282,7 +301,15 @@ export async function runSchemaChange(
     };
   }
 
-  const version = await persistSchema(tx, workspaceId, current, desired, ops, actor);
+  const version = await persistSchema(
+    tx,
+    workspaceId,
+    current,
+    desired,
+    ops,
+    actor,
+    resolved?.universalIds,
+  );
   if (request.template) await recordTemplate(tx, workspaceId, request.template);
   const change = await insertChange(
     tx,
@@ -337,6 +364,7 @@ export async function decideSchemaChange(
 
   const operations = row.request as SchemaOperation[];
   if (row.template) await requireTemplateDestination(tx, current, workspaceId, operations);
+  let bindings: Awaited<ReturnType<typeof planWorkspaceBindings>>;
   let planned: ReturnType<typeof planSchemaChange>;
   try {
     planned = planSchemaChange(
@@ -344,6 +372,29 @@ export async function decideSchemaChange(
       operations,
       row.template ? 'workspace' : ownerFor(row.requested_by),
     );
+    bindings = await planWorkspaceBindings(
+      tx,
+      workspaceId,
+      planned.desired,
+      row.workspace_bindings ?? undefined,
+    );
+    const reviewed = row.workspace_bindings_review;
+    if (
+      reviewed &&
+      (!sameBindings(reviewed.from, bindings.saved) ||
+        reviewed.existingTargets.some(
+          (id, index) => id !== bindings.resolved?.existingTargets[index],
+        ))
+    ) {
+      throw new SchemaValidationError([
+        {
+          path: 'workspaceBindings',
+          requirement: 'reviewed_identity',
+          message:
+            'A reviewed binding identity changed. Propose the bindings again against the current schema.',
+        },
+      ]);
+    }
     await validateInstalledBindings(tx, workspaceId, planned.desired);
     await refuseContributedDeletes(tx, current, planned.desired);
     await checkExistingRecords(tx, workspaceId, current, planned.desired, planned.ops);
@@ -352,7 +403,7 @@ export async function decideSchemaChange(
     const change = await updateChange(
       tx,
       changeId,
-      { status: 'failed', decidedBy: actor, error: error.message },
+      { status: 'failed', decidedBy: actor, error: error.message, issues: error.issues },
       current,
     );
     return {
@@ -364,8 +415,16 @@ export async function decideSchemaChange(
   }
 
   const version =
-    planned.ops.length > 0
-      ? await persistSchema(tx, workspaceId, current, planned.desired, planned.ops, actor)
+    planned.ops.length > 0 || bindings.resolved?.changed
+      ? await persistSchema(
+          tx,
+          workspaceId,
+          current,
+          planned.desired,
+          planned.ops,
+          actor,
+          bindings.resolved?.universalIds,
+        )
       : await schemaVersion(tx, workspaceId);
   if (row.template) await recordTemplate(tx, workspaceId, row.template);
   const change = await updateChange(
@@ -429,6 +488,9 @@ type ChangeRow = {
   id: string;
   status: SchemaChangeStatus;
   request: unknown[];
+  workspace_bindings: WorkspaceBindingsInput | null;
+  workspace_bindings_review: WorkspaceBindingsReview | null;
+  issues: SchemaIssue[] | null;
   operations: unknown[];
   is_destructive: boolean;
   reason: string | null;
@@ -471,8 +533,16 @@ function toView(row: ChangeRow, state: SchemaState): SchemaChangeView {
     status: row.status,
     operations: presentDiff(ops, state),
     request: row.request as SchemaOperation[],
+    ...(row.workspace_bindings ? { workspaceBindings: row.workspace_bindings } : {}),
+    ...(row.workspace_bindings_review
+      ? { workspaceBindingsDiff: row.workspace_bindings_review.diff }
+      : {}),
+    ...(row.issues ? { issues: row.issues } : {}),
     // A re-planned proposal is destructive only if what approving would do now is.
-    isDestructive: ops === row.operations ? row.is_destructive : isDestructive(ops),
+    isDestructive:
+      row.workspace_bindings_review || ops === row.operations
+        ? row.is_destructive
+        : isDestructive(ops),
     reason: row.reason,
     ...(row.template ? { template: row.template.name } : {}),
     requestedBy: row.requested_by,
@@ -490,6 +560,9 @@ async function insertChange(
     workspaceId: string;
     status: SchemaChangeStatus;
     request: SchemaOperation[];
+    workspaceBindings?: WorkspaceBindingsInput;
+    bindingReview?: WorkspaceBindingsReview;
+    issues?: SchemaIssue[];
     operations: DiffOp[];
     isDestructive: boolean;
     reason: string | null;
@@ -504,12 +577,16 @@ async function insertChange(
   const decided = change.status !== 'proposed';
   const [row] = await tx<ChangeRow[]>`
     insert into schema_changes (workspace_id, status, request, operations, is_destructive, reason,
-      requested_by, decided_by, applied_version, error, decided_at, template)
+      requested_by, decided_by, applied_version, error, decided_at, template,
+      workspace_bindings, workspace_bindings_review, issues)
     values (${change.workspaceId}, ${change.status}, ${tx.json(change.request)},
       ${tx.json(jsonValue(change.operations))}, ${change.isDestructive}, ${change.reason},
       ${tx.json(change.requestedBy)}, ${change.decidedBy ? tx.json(change.decidedBy) : null},
       ${change.appliedVersion ?? null}, ${change.error ?? null},
-      ${decided ? tx`now()` : null}, ${change.template ? tx.json(change.template) : null})
+      ${decided ? tx`now()` : null}, ${change.template ? tx.json(change.template) : null},
+      ${change.workspaceBindings ? tx.json(change.workspaceBindings) : null},
+      ${change.bindingReview ? tx.json(change.bindingReview) : null},
+      ${change.issues ? tx.json(change.issues) : null})
     returning *`;
   return toView(row as ChangeRow, state);
 }
@@ -523,13 +600,14 @@ async function updateChange(
     appliedVersion?: number;
     error?: string;
     operations?: DiffOp[];
+    issues?: SchemaIssue[];
   },
   state: SchemaState,
 ): Promise<SchemaChangeView> {
   const [row] = await tx<ChangeRow[]>`
     update schema_changes set status = ${update.status}, decided_by = ${tx.json(update.decidedBy)},
       decided_at = now(), applied_version = ${update.appliedVersion ?? null},
-      error = ${update.error ?? null},
+      error = ${update.error ?? null}, issues = ${update.issues ? tx.json(update.issues) : null},
       operations = ${update.operations ? tx.json(jsonValue(update.operations)) : tx`operations`}
     where id = ${id}
     returning *`;

@@ -48,7 +48,11 @@ import {
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
-import { SchemaChangeDetails, useSchemaChangeGroups } from '../schema/change-details.js';
+import {
+  SchemaChangeDetails,
+  useSchemaChangeGroups,
+  WorkspaceBindingChanges,
+} from '../schema/change-details.js';
 import { summarizeSchemaChange, useSchemaChanges } from '../schema/schema-model.js';
 import { eventTitle, objectByName, QueryError, recordTitle, useView } from '../state.js';
 import { AgentQuestionCard } from './agent-question.js';
@@ -70,14 +74,20 @@ function SchemaChangeCard({
   busy: boolean;
 }) {
   const groups = useSchemaChangeGroups(change.operations);
-  const count = change.operations.length;
+  const count = change.operations.length + (change.workspaceBindingsDiff ? 1 : 0);
   // Approval re-plans against today's schema; another change may already have done this one.
   const done = count === 0;
   return (
     <ReviewCard>
       <ReviewCardHeader
         leading={<ReviewIcon icon={Shapes} />}
-        title={done ? 'Already in place' : summarizeSchemaChange(groups)}
+        title={
+          done
+            ? 'Already in place'
+            : groups.length
+              ? summarizeSchemaChange(groups)
+              : 'Change workspace destinations'
+        }
         meta={
           <>
             <ActorBadge actor={change.requestedBy} />
@@ -103,7 +113,10 @@ function SchemaChangeCard({
             rules can affect existing records and the agents that use them.
           </Notice>
         ) : null}
-        <SchemaChangeDetails groups={groups} />
+        {change.workspaceBindingsDiff && (
+          <WorkspaceBindingChanges diff={change.workspaceBindingsDiff} />
+        )}
+        {groups.length > 0 && <SchemaChangeDetails groups={groups} />}
         {change.error ? <Notice error>{change.error}</Notice> : null}
       </ReviewCardBody>
       {allowed ? (

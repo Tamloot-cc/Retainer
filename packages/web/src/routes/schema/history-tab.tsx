@@ -24,7 +24,11 @@ import {
   type Tone,
 } from '../../ui/index.js';
 import { QueryError, useView } from '../state.js';
-import { SchemaChangeDetails, useSchemaChangeGroups } from './change-details.js';
+import {
+  SchemaChangeDetails,
+  useSchemaChangeGroups,
+  WorkspaceBindingChanges,
+} from './change-details.js';
 import {
   describeOperation,
   parseStatus,
@@ -137,6 +141,9 @@ function ChangeItem({ change, canDecide }: { change: SchemaChange; canDecide: bo
           // biome-ignore lint/suspicious/noArrayIndexKey: a change's operations never reorder.
           <div key={i}>{describeOperation(op, objects)}</div>
         ))
+      )}
+      {change.workspaceBindingsDiff && (
+        <WorkspaceBindingChanges diff={change.workspaceBindingsDiff} />
       )}
       {change.reason ? <Muted>“{change.reason}”</Muted> : null}
       <Row>

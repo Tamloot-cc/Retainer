@@ -134,7 +134,23 @@ it('accepts a non-unique match field and skips an ambiguous email', async () => 
   const changed = await h.app.request('/v1/schema/changes', {
     key: h.keys.admin,
     body: {
-      operations: [{ op: 'update_field', object: 'person', field: 'emails', isUnique: false }],
+      workspaceBindings: {
+        contact: { object: 'person', emails: 'identityEmails', phones: 'phones' },
+        conversation: { object: 'conversation', notes: 'notes' },
+      },
+      operations: [
+        {
+          op: 'create_field',
+          object: 'person',
+          field: {
+            name: 'identityEmails',
+            label: 'Identity email',
+            type: 'emails',
+            isUnique: true,
+          },
+        },
+        { op: 'update_field', object: 'person', field: 'emails', isUnique: false },
+      ],
     },
   });
   expect(changed.status).toBe(200);

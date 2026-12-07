@@ -75,7 +75,7 @@ export async function recordingApp(
       const on = await t.request('/v1/recordings/settings', {
         key: keys.admin,
         method: 'PUT',
-        body: { enabled: true, eventType: 'conversation' },
+        body: { enabled: true },
       });
       expect(on.status, JSON.stringify(on.body)).toBe(200);
     }

@@ -21,25 +21,19 @@ describe('settings and config (§6.3, §9)', () => {
     const editor = await t.request('/v1/recordings/settings', {
       key: keys.editor,
       method: 'PUT',
-      body: { enabled: true, eventType: 'conversation' },
-    });
-    expect(editor.status).toBe(403);
-    const noType = await t.request('/v1/recordings/settings', {
-      key: keys.admin,
-      method: 'PUT',
       body: { enabled: true },
     });
-    expect(noType.body.error.code).toBe('event_type_required');
+    expect(editor.status).toBe(403);
     const entity = await t.request('/v1/recordings/settings', {
       key: keys.admin,
       method: 'PUT',
       body: { enabled: true, eventType: 'person' },
     });
-    expect(entity.body.error.code).toBe('invalid_event_type');
+    expect(entity.status).toBe(400);
     const on = await t.request('/v1/recordings/settings', {
       key: keys.admin,
       method: 'PUT',
-      body: { enabled: true, eventType: 'conversation', keepAudioDays: 30 },
+      body: { enabled: true, keepAudioDays: 30 },
     });
     expect(on.body).toMatchObject({
       enabled: true,

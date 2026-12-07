@@ -91,7 +91,7 @@ describe('planUpgrade', () => {
     expect(ids(upgraded)).toEqual(ids(seeded));
     expect(
       objectOf(upgraded, STARTER_EVENT_TYPE_IDS.conversation)?.fields.map((f) => f.name),
-    ).toEqual(['title', 'summary', 'medium', 'transcript']);
+    ).toEqual(['title', 'summary', 'medium', 'notes', 'transcript']);
   });
 
   it('gives a workspace seeded with the old event types a conversation, and keeps the old types', () => {

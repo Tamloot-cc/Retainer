@@ -65,11 +65,61 @@ export type ObjectView = {
   eventColumns?: EventColumn[];
   fields: FieldView[];
 };
+/** References use singular object names and field names in the resulting schema. */
+export type WorkspaceBindingsInput = {
+  contact: { object: string; emails: string; phones: string };
+  conversation: { object: string; notes: string };
+};
+
+type BindingReference = { id: string; name: string };
+export type WorkspaceBindingsView = {
+  contact: {
+    object: BindingReference;
+    label: BindingReference;
+    emails: BindingReference;
+    phones: BindingReference;
+  };
+  conversation: { object: BindingReference; notes: BindingReference };
+};
+
+export const WORKSPACE_BINDING_REQUIREMENTS = {
+  contact: {
+    object: { class: 'entity', active: true, visible: true },
+    label: { types: ['text', 'full_name'], writable: true, nullable: true, unique: false },
+    emails: {
+      types: ['emails'],
+      writable: true,
+      nullable: true,
+      unique: true,
+      normalizedClaims: true,
+    },
+    phones: { types: ['phones'], writable: true, nullable: true, unique: false },
+    creation: 'Must accept any one of name, email, or phone alone.',
+  },
+  conversation: {
+    object: { class: 'event', active: true, visible: true },
+    notes: { types: ['text'], writable: true, nullable: true, unique: false, core: false },
+    creation: 'Must accept a title and zero participants with no required business fields.',
+  },
+} as const;
+
+export type WorkspaceBindingsDiff = {
+  from: WorkspaceBindingsInput | null;
+  to: WorkspaceBindingsInput;
+  affectedCustomerAgents: { id: string; name: string }[];
+};
+
+export type SchemaIssue = { path: string; message: string; requirement?: string };
+
 export type SchemaDescription = {
   workspace: Session['workspace'] & {
     schemaVersion: number;
     initialized: boolean;
     templates: { name: string; version: number; appliedAt: string }[];
+  };
+  workspaceBindings: {
+    requirements: typeof WORKSPACE_BINDING_REQUIREMENTS;
+    current: WorkspaceBindingsView | null;
   };
   objects: ObjectView[];
   /**
@@ -758,6 +808,9 @@ export type SchemaChange = {
   /** What the change does, as the engine computed it when it was proposed or applied. */
   operations: SchemaDiffOperation[];
   request: SchemaOperation[];
+  workspaceBindings?: WorkspaceBindingsInput;
+  workspaceBindingsDiff?: WorkspaceBindingsDiff;
+  issues?: SchemaIssue[];
   isDestructive: boolean;
   template?: string;
   reason: string | null;

@@ -4,6 +4,7 @@ import type {
   ObjectClass,
   OnDeleteBehavior,
   RelationCardinality,
+  SchemaIssue,
   SchemaOwner,
   SchemaStatus,
   SelectOption,
@@ -163,12 +164,7 @@ export type DiffOp =
 
 export type Classification = 'additive' | 'destructive';
 
-/** One problem found while applying or validating a change. */
-export type SchemaIssue = {
-  /** Where the problem is, e.g. "person.emails" or "deal". */
-  path: string;
-  message: string;
-};
+export type { SchemaIssue } from '@retainer/shared';
 
 export class SchemaValidationError extends Error {
   constructor(readonly issues: SchemaIssue[]) {

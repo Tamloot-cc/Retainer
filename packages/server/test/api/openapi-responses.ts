@@ -75,6 +75,7 @@ import {
   type UnresolvedParticipant,
   type Via,
   type ViewCheckResult,
+  WORKSPACE_BINDING_REQUIREMENTS,
   type WriteResponse,
 } from '@retainer/shared';
 import { z } from 'zod';
@@ -84,6 +85,7 @@ import {
   fieldDefinitionSchema,
   schemaOperationSchema,
 } from '../../src/schema-engine/operations.js';
+import { workspaceBindingsInputSchema } from '../../src/schema-engine/service.js';
 
 // Check the shape in both directions. Check keys separately so adding an optional
 // field to the API type also requires documenting it here.
@@ -171,12 +173,6 @@ const recordingNotes = response<RecordingNotes>()(
     people: z.array(id).optional(),
   }),
 );
-const recordingPerson = z
-  .union([
-    z.literal('create'),
-    z.object({ typeId: id, email: id, name: id, company: id.optional() }),
-  ])
-  .nullable();
 const recordingOption = z.object({ id, label: text });
 const eventDetails = response<EventDetails>()(
   z.object({
@@ -628,6 +624,17 @@ const schemaChange = response<StoredSchemaChange>()(
     status: z.enum(SCHEMA_CHANGE_STATUSES),
     operations: z.array(diffSchema),
     request: z.array(schemaOperationSchema),
+    workspaceBindings: workspaceBindingsInputSchema.optional(),
+    workspaceBindingsDiff: z
+      .object({
+        from: workspaceBindingsInputSchema.nullable(),
+        to: workspaceBindingsInputSchema,
+        affectedCustomerAgents: z.array(z.object({ id, name: text })),
+      })
+      .optional(),
+    issues: z
+      .array(z.object({ path: text, message: text, requirement: text.optional() }))
+      .optional(),
     isDestructive: z.boolean(),
     template: text.optional(),
     reason: text.nullable(),
@@ -778,6 +785,66 @@ const responses = {
         schemaVersion: z.int(),
         initialized: z.boolean(),
         templates: z.array(z.object({ name: text, version: z.int(), appliedAt: timestamp })),
+      }),
+      workspaceBindings: z.object({
+        requirements: z.object({
+          contact: z.object({
+            object: z.object({
+              class: z.literal('entity'),
+              active: z.literal(true),
+              visible: z.literal(true),
+            }),
+            label: z.object({
+              types: z.tuple([z.literal('text'), z.literal('full_name')]).readonly(),
+              writable: z.literal(true),
+              nullable: z.literal(true),
+              unique: z.literal(false),
+            }),
+            emails: z.object({
+              types: z.tuple([z.literal('emails')]).readonly(),
+              writable: z.literal(true),
+              nullable: z.literal(true),
+              unique: z.literal(true),
+              normalizedClaims: z.literal(true),
+            }),
+            phones: z.object({
+              types: z.tuple([z.literal('phones')]).readonly(),
+              writable: z.literal(true),
+              nullable: z.literal(true),
+              unique: z.literal(false),
+            }),
+            creation: z.literal(WORKSPACE_BINDING_REQUIREMENTS.contact.creation),
+          }),
+          conversation: z.object({
+            object: z.object({
+              class: z.literal('event'),
+              active: z.literal(true),
+              visible: z.literal(true),
+            }),
+            notes: z.object({
+              types: z.tuple([z.literal('text')]).readonly(),
+              writable: z.literal(true),
+              nullable: z.literal(true),
+              unique: z.literal(false),
+              core: z.literal(false),
+            }),
+            creation: z.literal(WORKSPACE_BINDING_REQUIREMENTS.conversation.creation),
+          }),
+        }),
+        current: z
+          .object({
+            contact: z.object({
+              object: z.object({ id, name: text }),
+              label: z.object({ id, name: text }),
+              emails: z.object({ id, name: text }),
+              phones: z.object({ id, name: text }),
+            }),
+            conversation: z.object({
+              object: z.object({ id, name: text }),
+              notes: z.object({ id, name: text }),
+            }),
+          })
+          .nullable(),
       }),
       objects: z.array(objectView),
       valueFormats: z.partialRecord(z.enum(FIELD_TYPES), text),
@@ -1099,22 +1166,13 @@ const responses = {
         z.object({
           typeId: id,
           label: text,
-          field: text,
-          reason: text,
+          field: id.nullable(),
+          fieldLabel: text.nullable(),
+          workspaceBinding: z.boolean(),
           options: z.array(recordingOption),
         }),
       ),
-      person: recordingPerson,
-      personReason: text,
-      people: z.array(
-        z.object({
-          typeId: id,
-          label: text,
-          emails: z.array(recordingOption),
-          names: z.array(recordingOption),
-          companies: z.array(recordingOption),
-        }),
-      ),
+      contact: z.object({ label: text, companies: z.array(recordingOption) }).nullable(),
     }),
   ),
   RecordingSettings: response<RecordingSettings>()(
@@ -1123,7 +1181,9 @@ const responses = {
         .object({
           enabled: z.boolean(),
           fields: z.record(text, id),
-          person: recordingPerson,
+          createGuests: z.boolean(),
+          guestCompany: id.nullable(),
+          contact: z.object({ id, label: text }).nullable(),
           instructions: text.nullable(),
           problems: z.array(text),
         })

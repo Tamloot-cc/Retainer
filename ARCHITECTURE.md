@@ -64,8 +64,11 @@ or reshaped. Names, labels and descriptions can change under the usual
 approval rules. Protection does not freeze record values. `describe_schema`
 shows `isProtected` and identifies event core fields by `coreRole`.
 
-New workspaces seed the hidden types and the protected `calendarEntry` type. The first applied schema change
-that creates a visible type stamps `initialized_at` in its transaction.
+New workspaces seed the hidden profiles and the protected `calendarEntry`.
+The first business schema must declare a contact entity and a conversation
+event. The engine validates both against the resulting schema and stores their
+stable IDs in `workspaces.workspace_bindings` when it stamps `initialized_at`.
+See [minimum workspace schema](docs/specs/minimal-workspace-schema.md).
 
 Workspaces carry a `schema_version` that increments on every applied change.
 API and MCP schemas are cached per `(workspace, schema_version)`.
@@ -885,7 +888,8 @@ person or agent). Same pattern as Twenty's migration engine:
    at a time.
 2. **Apply** the requested operations in memory to get the desired schema.
 3. **Validate**: name collisions, reserved names, relation targets, option
-   values, type rules.
+   values, type rules, and the native contact and conversation destinations.
+   Extensions that contribute business schema need a workspace design first.
 4. **Diff** current against desired into a list of operations.
 5. **Classify** each operation:
    - Additive: create object, create an optional non-unique field, add or
@@ -894,7 +898,8 @@ person or agent). Same pattern as Twenty's migration engine:
      protect an object or field (1.1).
    - Destructive: everything else: rename, remove option, delete field or
      object, add a required or unique field, change a field's required or
-     unique flag either way, unmark filterable/searchable.
+     unique flag either way, unmark filterable/searchable, replace an existing
+     contact or conversation binding.
    - Not supported in the first release: changing a field's type. Create a
      new field and deprecate the old one instead.
 6. **Apply or propose** (any change needs the `schema:write` scope):
@@ -907,9 +912,9 @@ person or agent). Same pattern as Twenty's migration engine:
      in `schema_changes` for such a user to approve or reject. Seed/upgrade
      operations use an explicit trusted administrative path and cannot
      bypass this rule on an agent's behalf.
-   - Approving re-runs the engine against the schema as it is then, since it
-     may have changed since the proposal. If it no longer validates, the
-     change is marked `failed` with the error.
+   - Approval resolves the submitted names against the newly planned schema.
+     An incompatible plan or a changed reviewed binding or target identity
+     fails with structured issues.
    - A change keeps its step 4 diff as `operations`, so clients read its
      net effect without replaying the request. A proposal's diff is planned
      again each time it is read, against the schema as it is then, so it
@@ -964,7 +969,7 @@ See [workspace upgrades](docs/specs/workspace-upgrade.md).
 
 Visible schema comes from the workspace's own design, an approved extension
 plan, or a template. The `starter` template defines Person, Company, Task and
-Conversation, with its Medium and Transcript fields. `sales`, `services`,
+Conversation, with its Medium, Notes and Transcript fields and both workspace bindings. `sales`, `services`,
 `clinic`, `real_estate` and `recruiting` each extend Starter with
 industry-specific objects and fields.
 

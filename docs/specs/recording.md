@@ -537,13 +537,10 @@ read it straight away (§8). Between the end of the meeting and the event,
 for as long as transcription takes, the recording shows in the Recordings
 list and in the client.
 
-- **Type.** Workspaces have no built-in objects, so the admin who turns
-  Recording on chooses which event type recordings become, for example the
-  workspace's Conversation. The setting stores the type's stable ID, and
-  accepts only a type that can be logged with a title alone, with no other
-  required field. If the type is deleted or gains a required field later, a
-  finished recording is `failed` with `cannot_log`, Settings shows the
-  problem, and Try again logs it once the setting is fixed.
+- **Type.** Recording uses the [workspace's conversation binding](minimal-workspace-schema.md).
+  The schema engine ensures the event type can be logged with only its title.
+  Logging captures the event and notes field IDs in the same transaction.
+  A customer call uses the event type chosen by its published agent version.
 - **Identity.** `channel: "recording"`, `externalId`: the recording's ID, and
   `occurredAt`: when recording started. An event may not be in the future,
   so a start time ahead of the server's clock is replaced by the server's.
@@ -610,8 +607,9 @@ Nothing creates one for it.
 ### 8.1 AI notes and memory
 
 [Recording notes](recording-notes.md) run after the event and transcript are
-available. An admin maps an optional text field for each event type and
-chooses whether to create person records for guests. The job can write a
+available. The recording keeps the notes destination captured during event
+logging. An admin can opt into creating records for eligible guests using
+the current workspace contact binding. The job can write a
 summary, name unnamed speakers and save facts citing the event. Recordings
 continue to log normally when the notes feature is unavailable or disabled.
 
@@ -760,7 +758,9 @@ Recordings that stay private for good are not in this spec.
 ## 12. Web app
 
 - **Settings → Recording.** On or off with the notice (§6.3), the event type
-  recordings become (§7), and how long audio is kept (§11). With a notes worker configured, AI notes settings also cover mappings for notes and people and standing instructions.
+  recordings become (§7), and how long audio is kept (§11). The workspace
+  destination is read-only here. AI notes settings control enablement,
+  customer-agent overrides, guest creation and instructions.
 - **Record.** A button that records the microphone, for a meeting in a room,
   and **Upload audio**. Both use the parts API; parts wait in IndexedDB until
   they are sent, so a closed tab loses nothing that was recorded. Before it
@@ -1097,11 +1097,9 @@ voice.
 
 What the first pull request changed or added, against the text above.
 
-- **Settings are a table.** `recording_settings` holds the switch, the
-  event type recordings become and Keep audio, per workspace.
-  `GET` and `PUT /recordings/settings` (the second for admins) read and set
-  them, and the settings say when the event type is missing or has gained a
-  required field (`eventTypeProblem`).
+- **Settings are a table.** `recording_settings` holds enablement and
+  retention per workspace. The settings response shows the workspace schema's
+  recording destination. The admin update route changes feature settings.
 - **More routes.** `GET /recordings/active?calendarEntry=…|meetingUrl=…`
   lists the recordings of a meeting under way, for the recorder (§5.4).
   Event details carry `recording`: its ID, saved length, transcript state,
@@ -1180,7 +1178,6 @@ What the first pull request changed or added, against the text above.
   - Once the event exists it decides who sees the recording, owners and
     admins included: a deleted event's transcript is hidden from everyone,
     and the recording leaves the list.
-  - A deleted or hidden event type is `missing` in Settings.
   - Deliveries are read with a byte cap whether or not they say their
     length, and the signature is checked over the bytes.
   - `docker/compose.files.yml` passes the speech settings and the run key

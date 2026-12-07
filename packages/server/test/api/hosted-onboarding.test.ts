@@ -86,6 +86,16 @@ it('provisions once across concurrent web and OAuth attempts, and never opens th
       workspace: { id: workspace.id, initialized: false },
       objects: [{ nameSingular: 'calendarEntry', class: 'calendar' }],
     });
+    for (const [record, content] of [
+      ['workspace', 'We offer consultations.'],
+      ['me', 'I prefer concise recaps.'],
+    ]) {
+      const remembered = await client.callTool({
+        name: 'remember',
+        arguments: { record, text: content },
+      });
+      expect(remembered.isError, JSON.stringify(remembered.content)).not.toBe(true);
+    }
     const invalid = await client.callTool({
       name: 'propose_schema_change',
       arguments: {
@@ -97,17 +107,36 @@ it('provisions once across concurrent web and OAuth attempts, and never opens th
     const result = await client.callTool({
       name: 'propose_schema_change',
       arguments: {
-        reason: 'Approved project schema',
+        reason: 'Set up the clinic',
+        workspaceBindings: {
+          contact: { object: 'patient', emails: 'personalEmail', phones: 'phoneNumbers' },
+          conversation: { object: 'consultation', notes: 'visitNotes' },
+        },
         operations: [
           {
             op: 'create_object',
             object: {
-              nameSingular: 'project',
-              namePlural: 'projects',
-              labelSingular: 'Project',
-              labelPlural: 'Projects',
+              nameSingular: 'patient',
+              namePlural: 'patients',
+              labelSingular: 'Patient',
+              labelPlural: 'Patients',
               labelField: 'name',
-              fields: [{ name: 'name', label: 'Name', type: 'text' }],
+              fields: [
+                { name: 'name', label: 'Name', type: 'text' },
+                { name: 'personalEmail', label: 'Email', type: 'emails', isUnique: true },
+                { name: 'phoneNumbers', label: 'Phone numbers', type: 'phones' },
+              ],
+            },
+          },
+          {
+            op: 'create_object',
+            object: {
+              nameSingular: 'consultation',
+              namePlural: 'consultations',
+              labelSingular: 'Consultation',
+              labelPlural: 'Consultations',
+              class: 'event',
+              fields: [{ name: 'visitNotes', label: 'Visit notes', type: 'text' }],
             },
           },
         ],
@@ -115,8 +144,10 @@ it('provisions once across concurrent web and OAuth attempts, and never opens th
     });
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
     const applied = await readSchema();
-    expect(applied.workspace.initialized).toBe(true);
-    expect(applied.objects.map((o) => o.nameSingular)).toEqual(['calendarEntry', 'project']);
+    expect(applied.workspace.initialized).toBe(false);
+    expect(await client.callTool({ name: 'describe_schema', arguments: {} })).toMatchObject({
+      structuredContent: { workspaceBindings: { current: null } },
+    });
   } finally {
     await client.close();
   }

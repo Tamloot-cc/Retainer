@@ -2,9 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { Actor } from '@retainer/shared';
 import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { inWorkspace } from '../../src/db/tx.js';
 import { createModelProxy } from '../../src/model/proxy.js';
 import { recordTrace } from '../../src/model/trace.js';
 import { recordUsage } from '../../src/model/usage.js';
+import { logRecording, storeLateTranscript } from '../../src/recordings/log.js';
+import type { RecordingRow } from '../../src/recordings/types.js';
 import { NotesFailure } from '../../src/worker/notes-answer.js';
 import { httpNotesModel, type NotesModel } from '../../src/worker/notes-model.js';
 import { type NotesJob, RecordingNotesWorker } from '../../src/worker/recording-notes.js';
@@ -38,7 +41,7 @@ const answer = {
 const usage = { input: 20, output: 10 };
 const options = { model: 'claude-sonnet-5-5', perDay: 500, perMonth: 5000 };
 
-async function fixture(settings: { person?: 'create' | null; enabled?: boolean } = {}) {
+async function fixture(settings: { createGuests?: boolean; enabled?: boolean } = {}) {
   const { workspace, keys } = await app.workspace();
   const plan = await app.request('/v1/recordings/settings/notes-plan', {
     key: keys.admin,
@@ -53,8 +56,7 @@ async function fixture(settings: { person?: 'create' | null; enabled?: boolean }
       enabled: true,
       notes: {
         enabled: settings.enabled ?? true,
-        fields: { [typeId]: 'create' },
-        person: settings.person === undefined ? 'create' : settings.person,
+        createGuests: settings.createGuests ?? true,
       },
     },
   });
@@ -303,7 +305,7 @@ describe('recording notes', () => {
   });
 
   it('honors the day cap without counting it as an attempt and stops immediately on refusal', async () => {
-    const h = await fixture({ person: null });
+    const h = await fixture({ createGuests: false });
     const first = await h.log();
     const second = await h.log();
     if (!first.job || !second.job) throw new Error('notes not dispatched');
@@ -321,32 +323,20 @@ describe('recording notes', () => {
     ]);
   });
 
-  it.each([
-    { perDay: 1, perMonth: 5 },
-    { perDay: 5, perMonth: 1 },
-  ])('uses a fixed mapping at the shared notes quota $perDay/$perMonth', async (notesQuota) => {
-    const reason = 'The model proposes a Person type.';
-    const suggest = vi.fn(async () => ({
-      notes: [],
-      person: { typeId: 'create', email: '', name: '', company: '', reason },
-    }));
-    const setup = await recordingApp(
-      db,
-      bytes.storage,
-      { notes: true, notesQuota },
-      { notesPlanModel: suggest },
-    );
-    const { workspace, keys } = await setup.workspace();
-    const plan = () =>
-      setup.request('/v1/recordings/settings/notes-plan', { key: keys.admin, body: {} });
-    const results = await Promise.all([plan(), plan()]);
-    expect(results.map(({ status }) => status)).toEqual([200, 200]);
-    expect(results.filter(({ body }) => body.personReason === reason)).toHaveLength(1);
-    expect(results.every(({ body }) => body.fields.length === 1)).toBe(true);
-    expect(suggest).toHaveBeenCalledOnce();
-    const charged =
-      await db.owner`select count from recording_notes_days where workspace_id=${workspace.id}`;
-    expect(charged).toEqual([{ count: 1 }]);
+  it('derives the notes plan from workspace schema without spending model quota', async () => {
+    const { workspace, keys } = await app.workspace();
+    const plan = await app.request('/v1/recordings/settings/notes-plan', {
+      key: keys.admin,
+      body: {},
+    });
+    expect(plan.status).toBe(200);
+    expect(plan.body).toMatchObject({
+      fields: [{ label: 'Conversation', fieldLabel: 'Notes', workspaceBinding: true, options: [] }],
+      contact: { label: 'Person' },
+    });
+    expect(
+      await db.owner`select count from recording_notes_days where workspace_id=${workspace.id}`,
+    ).toEqual([]);
   });
 
   it('retries timed-out calls twice and leaves the event intact when the third fails', async () => {
@@ -405,6 +395,96 @@ describe('recording notes', () => {
     });
   });
 
+  it('uses the logging-time field when a transcript arrives after a rebind', async () => {
+    const h = await fixture({ createGuests: false });
+    const started = await app.start(h.keys.editor);
+    const id = started.body.recording.id as string;
+    const [joined] = await db.owner<{ fence: string }[]>`update recordings set
+      status='joined',transcript='pending',due_at=now() where id=${id} returning fence::text`;
+    if (!joined) throw new Error('recording not joined');
+    const schema = () => app.request('/v1/schema', { key: h.keys.admin });
+    const oldField = (await schema()).body.workspaceBindings.current.conversation.notes
+      .id as string;
+    expect(await logRecording(app.sql, h.workspace.id, id, joined.fence, true)).toBe('logged');
+    const racing = await app.start(h.keys.editor);
+    const racingId = racing.body.recording.id as string;
+    const [racingRow] = await db.owner<{ fence: string }[]>`update recordings set
+      status='joined',transcript='off',due_at=now() where id=${racingId} returning fence::text`;
+    if (!racingRow) throw new Error('racing recording not joined');
+    const rebind = () =>
+      app.request('/v1/schema/changes', {
+        key: h.keys.admin,
+        body: {
+          workspaceBindings: {
+            contact: { object: 'person', emails: 'emails', phones: 'phones' },
+            conversation: { object: 'consultation', notes: 'laterNotes' },
+          },
+          operations: [
+            {
+              op: 'create_object',
+              object: {
+                class: 'event',
+                nameSingular: 'consultation',
+                namePlural: 'consultations',
+                labelSingular: 'Consultation',
+                labelPlural: 'Consultations',
+                fields: [{ name: 'laterNotes', label: 'Later notes', type: 'text' }],
+              },
+            },
+          ],
+        },
+      });
+    const [changed, retried, raced] = await Promise.all([
+      rebind(),
+      logRecording(app.sql, h.workspace.id, id, joined.fence, true),
+      logRecording(app.sql, h.workspace.id, racingId, racingRow.fence, true),
+    ]);
+    expect(changed.body.status, JSON.stringify(changed.body)).toBe('applied');
+    expect(retried).toBe('moved');
+    expect(raced).toBe('logged');
+    const newField = (await schema()).body.workspaceBindings.current.conversation.notes.id;
+    const [raceResult] = await db.owner`select o.name_singular, r.notes_field_id
+      from recordings r join records e on e.id=r.event_id join object_types o on o.id=e.object_type_id
+      where r.id=${racingId}`;
+    expect([
+      { name_singular: 'conversation', notes_field_id: oldField },
+      { name_singular: 'consultation', notes_field_id: newField },
+    ]).toContainEqual(raceResult);
+    await inWorkspace(app.sql, h.workspace.id, async (tx) => {
+      const [row] = await tx<RecordingRow[]>`update recordings set transcript='ready',
+        turns='[{"speaker":"speaker_0","startMs":0,"text":"Launch in June."}]'
+        where id=${id} returning *`;
+      if (!row) throw new Error('missing recording');
+      await storeLateTranscript(tx, h.workspace.id, row, true);
+    });
+    await h.maintenance.tick();
+    const job = h.jobs.find((candidate) => candidate.id === id);
+    if (!job) throw new Error('notes not enqueued');
+    await new RecordingNotesWorker(
+      app.sql,
+      async () => ({
+        output: { notes: answer.notes },
+        usage,
+      }),
+      options,
+    ).run(job);
+    const [recording] = await db.owner`select event_id, notes_field_id, notes_status
+      from recordings where id=${id}`;
+    expect(recording).toMatchObject({
+      event_id: expect.any(String),
+      notes_field_id: oldField,
+      notes_status: 'ready',
+    });
+    const event = await app.request(`/v1/events/${recording?.event_id}`, { key: h.keys.admin });
+    expect(event.body.fields.notes).toBe(answer.notes);
+    expect(event.body.fields.laterNotes ?? null).toBeNull();
+    const next = await h.log([]);
+    const [nextRecording] =
+      await db.owner`select notes_field_id from recordings where id=${next.id}`;
+    expect(nextRecording?.notes_field_id).toBe(newField);
+    expect(next.event).not.toBe(recording?.event_id);
+  });
+
   it('reuses a checked answer after publication rolls back and the lease is reclaimed', async () => {
     const h = await fixture();
     const { id, job } = await h.log();
@@ -443,52 +523,20 @@ describe('recording notes', () => {
     ).toBe('ready');
   });
 
-  it('publishes notes and other guests when one guest conflicts with a unique name', async () => {
+  it('rejects uniqueness on the bound contact label', async () => {
     const h = await fixture();
-    const [type] = await db.owner<{ name_singular: string }[]>`select t.name_singular
-      from recording_settings s join object_types t on t.id=s.person_type_id
-      where s.workspace_id=${h.workspace.id}`;
-    if (!type) throw new Error('person type not configured');
     const changed = await app.request('/v1/schema/changes', {
       key: h.keys.admin,
       body: {
-        operations: [
-          { op: 'update_field', object: type.name_singular, field: 'name', isUnique: true },
-        ],
+        operations: [{ op: 'update_field', object: 'person', field: 'name', isUnique: true }],
       },
     });
-    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
-    expect(changed.body.status).toBe('applied');
-    const existing = await app.request(`/v1/objects/${type.name_singular}/records`, {
-      key: h.keys.editor,
-      body: { values: { name: 'Riley Smith', emails: { primary: 'riley@old.example.test' } } },
-    });
-    expect(existing.status, JSON.stringify(existing.body)).toBe(201);
-    const { id, event, job } = await h.log(['riley@new.example.test', 'taylor@example.test']);
-    if (!job) throw new Error('notes not dispatched');
-    await new RecordingNotesWorker(
-      app.sql,
-      async () => ({
-        output: {
-          ...answer,
-          people: [
-            ...answer.people,
-            { guest: 'g2', tookPart: true, name: 'Taylor Baker', company: null },
-          ],
-        },
-        usage,
+    expect(changed.status).toBe(422);
+    expect(changed.body.error.details.issues).toContainEqual(
+      expect.objectContaining({
+        path: 'person.name',
       }),
-      options,
-    ).run(job);
-    const recording = await app.request(`/v1/recordings/${id}`, { key: h.keys.editor });
-    expect(recording.body.aiNotes).toMatchObject({ status: 'ready', text: answer.notes });
-    expect(recording.body.speakers).toEqual({});
-    const participants = await db.owner`select handle,record_id from event_links
-      where event_id=${event} and link='participant' order by handle`;
-    expect(participants).toEqual([
-      { handle: 'riley@new.example.test', record_id: null },
-      { handle: 'taylor@example.test', record_id: expect.any(String) },
-    ]);
+    );
   });
 
   it('drops an in-flight answer after the event is deleted', async () => {
@@ -611,7 +659,18 @@ describe('recording notes', () => {
         const removed = await app.request('/v1/schema/changes', {
           key: h.keys.admin,
           body: {
-            operations: [{ op: 'delete_field', object: 'conversation', field: 'aiNotes' }],
+            workspaceBindings: {
+              contact: { object: 'person', emails: 'emails', phones: 'phones' },
+              conversation: { object: 'conversation', notes: 'replacementNotes' },
+            },
+            operations: [
+              {
+                op: 'create_field',
+                object: 'conversation',
+                field: { name: 'replacementNotes', label: 'Replacement notes', type: 'text' },
+              },
+              { op: 'delete_field', object: 'conversation', field: 'notes' },
+            ],
           },
         });
         expect(removed.status, JSON.stringify(removed.body)).toBe(200);
@@ -630,7 +689,7 @@ describe('recording notes', () => {
   );
 
   it('preserves a member’s title edit while the model is answering', async () => {
-    const h = await fixture({ person: null });
+    const h = await fixture({ createGuests: false });
     const { event, job } = await h.log();
     if (!job) throw new Error('notes not dispatched');
     const worker = new RecordingNotesWorker(
@@ -668,7 +727,7 @@ describe('recording notes', () => {
         const edited = await app.request(`/v1/records/${event}`, {
           key: h.keys.editor,
           method: 'PATCH',
-          body: { values: { aiNotes: 'Member’s notes.' } },
+          body: { values: { notes: 'Member’s notes.' } },
         });
         expect(edited.status, JSON.stringify(edited.body)).toBe(200);
         return { output: answer, usage };
@@ -679,7 +738,7 @@ describe('recording notes', () => {
     const recording = await app.request(`/v1/recordings/${id}`, { key: h.keys.editor });
     expect(recording.body.aiNotes).toEqual({ status: 'failed', error: 'write' });
     const [record] = await db.owner`select r.data->>f.key as notes from records r
-      join fields f on f.object_type_id=r.object_type_id and f.name='aiNotes' where r.id=${event}`;
+      join fields f on f.object_type_id=r.object_type_id and f.name='notes' where r.id=${event}`;
     expect(record?.notes).toBe('Member’s notes.');
     const details = await app.request(`/v1/events/${event}`, { key: h.keys.viewer });
     expect(details.body.event.participants.matched).toEqual([]);

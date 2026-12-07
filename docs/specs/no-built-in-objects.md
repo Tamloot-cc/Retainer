@@ -62,10 +62,9 @@ Considered:
 
 ## 2. Summary
 
-- New workspaces start empty apart from the hidden types (the internal note
-  and the memory types). Hosted and self-hosted behave the same.
-  _Amended 2026-12-06: the internal note is removed; the hidden types are
-  the two memory types._
+- Hosted and self-hosted workspaces start with protected Calendar and two
+  hidden memory profiles. The first business schema includes the
+  [native contact and conversation bindings](minimal-workspace-schema.md).
   `schema_from_scratch` goes away.
 - Person, Company, Task and Conversation become the `starter` template. A
   template is a one-time copy, applied only to an empty workspace. Afterwards,
@@ -87,27 +86,25 @@ Considered:
 
 ### 3.1 Creating a workspace
 
-Every new workspace seeds only the hidden types. This is today's hosted
-behavior (`accounts/people.ts:230`), now for every workspace, including the
-operator's `workspace create`. The web app shows its setup screen until an
-applied change creates a visible type (`web/src/main.tsx:87`), as it does for
-hosted workspaces today. The `schema_from_scratch` column and
-`schemaFromScratch` in `describe_schema` are removed.
+Every new workspace seeds the hidden memory profiles and protected Calendar.
+The setup screen stays open until a schema change commits valid contact and
+conversation bindings. The same contract applies to hosted workspaces,
+operator creation and self-hosted setup. See [minimum workspace schema](minimal-workspace-schema.md).
 
 ### 3.2 Templates
 
 `starter` holds today's base definitions (`templates/base.ts`): `person`,
-`company`, `task` and the `conversation` event type with `medium` and
-`transcript`, with the same universal IDs. Once applied, they are ordinary
-objects: unprotected, and a workspace may rename, reshape or delete any of
-them.
+`company`, `task` and the `conversation` event type with `medium`, `notes`
+and `transcript`. Starter declares Person and Conversation as the initial
+native destinations. The schema engine validates later changes against those
+bindings and accepts a valid replacement in the same change.
 
 There is one copy of the starter definitions. The other templates extend it
 (`sales` is `starter` plus `deal` and the company fields it adds), declared
 in code as `extends: 'starter'`, so their definitions can't drift apart.
 
-**A template is a one-time copy, applied only to a workspace with no visible
-types.** A template that targets a workspace with any visible type is refused
+**A template is a one-time copy into a workspace without business types.**
+A template that targets a workspace with a visible business type is refused
 with `409 workspace_not_empty`. That removes name clashes, deleted base
 objects and partial applies: a template always lands whole, on nothing. Once
 applied, its objects are the workspace's own. Later releases of the template

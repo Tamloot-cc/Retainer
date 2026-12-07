@@ -1,4 +1,5 @@
 import type { WorkspaceRole } from '@retainer/shared';
+import { WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -68,6 +69,7 @@ function openSettings(role: WorkspaceRole, tab: string, whatsapp: AgentWhatsAppS
               workspace: { ...state.workspace, initialized: true, schemaVersion: 1, templates: [] },
               objects: [],
               valueFormats: {},
+              workspaceBindings: { requirements: WORKSPACE_BINDING_REQUIREMENTS, current: null },
               builtIns: [],
             },
           }}

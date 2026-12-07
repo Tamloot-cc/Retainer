@@ -28,8 +28,8 @@ beforeAll(async () => {
  */
 async function legacyWorkspace(slug: string, extra: SchemaOperation[] = []) {
   const [row] = await owner<{ id: string }[]>`
-    insert into workspaces (organization_id, slug, name)
-    values ((select id from organizations order by created_at limit 1), ${slug}, ${slug})
+    insert into workspaces (organization_id, slug, name, initialized_at)
+    values ((select id from organizations order by created_at limit 1), ${slug}, ${slug}, now())
     returning id`;
   const workspaceId = row?.id as string;
   await inWorkspace(owner, workspaceId, async (tx) => {

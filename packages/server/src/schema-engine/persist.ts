@@ -1,4 +1,4 @@
-import { type Actor, HIDDEN_TYPE_IDS } from '@retainer/shared';
+import type { Actor, WorkspaceBindingsInput } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
 import { identifiersFor } from '../records/derive.js';
@@ -164,6 +164,7 @@ export async function persistSchema(
   desired: SchemaState,
   ops: DiffOp[],
   actor: Actor,
+  bindings?: WorkspaceBindingsInput,
 ): Promise<number> {
   const changes = ChangeCollector.forSchema(tx, workspaceId, compileSchema(current, 0));
   // One schema-level change per affected object type, never one per record:
@@ -311,16 +312,25 @@ export async function persistSchema(
     }
   }
 
-  const hasVisibleSchema = desired.objects.some(
-    (object) =>
-      object.status === 'active' &&
-      object.class !== 'calendar' &&
-      !HIDDEN_TYPE_IDS.has(object.universalId),
-  );
+  const requiredId = (ids: Map<string, string>, universalId: string) => {
+    const id = ids.get(universalId);
+    if (!id) throw new Error('Missing persisted binding identity');
+    return id;
+  };
+  const saved = bindings && {
+    contact: {
+      object: requiredId(objectIds, bindings.contact.object),
+      emails: requiredId(fieldIds, bindings.contact.emails),
+      phones: requiredId(fieldIds, bindings.contact.phones),
+    },
+    conversation: {
+      object: requiredId(objectIds, bindings.conversation.object),
+      notes: requiredId(fieldIds, bindings.conversation.notes),
+    },
+  };
   const [workspace] = await tx<{ schema_version: number }[]>`
-    update workspaces set schema_version = schema_version + 1, updated_at = now(),
-      initialized_at = case when ${hasVisibleSchema}
-        then coalesce(initialized_at, now()) else initialized_at end
+    update workspaces set schema_version = schema_version + 1, updated_at = now()
+      ${saved ? tx`, workspace_bindings = ${tx.json(saved)}, initialized_at = coalesce(initialized_at, now())` : tx``}
     where id = ${workspaceId} returning schema_version`;
   const version = workspace?.schema_version as number;
   if (viewObjects.size > 0) {

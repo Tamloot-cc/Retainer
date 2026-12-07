@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { Clock } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 import { useWorkspace } from '../../api/client.js';
-import { Button, Notice, Page, Tabs } from '../../ui/index.js';
+import { Button, Muted, Notice, Page, Tabs } from '../../ui/index.js';
 import { useView } from '../state.js';
 import { HistoryTab } from './history-tab.js';
 import { ObjectsTab } from './objects-tab.js';
@@ -18,6 +18,7 @@ export function SchemaPage() {
   const all = useSchemaChanges();
   const pending = proposed.data?.total ?? 0;
   const templates = schema.workspace.templates.map((t) => t.name).join(', ');
+  const bindings = schema.workspaceBindings?.current;
   return (
     <Page
       eyebrow="Workspace structure"
@@ -40,6 +41,12 @@ export function SchemaPage() {
         ) : null
       }
     >
+      {bindings && (
+        <Muted>
+          Workspace contact: {bindings.contact.object.name}. Conversation:{' '}
+          {bindings.conversation.object.name}. Notes: {bindings.conversation.notes.name}.
+        </Muted>
+      )}
       <Tabs
         wrapLabels
         value={tab}

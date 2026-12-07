@@ -8,6 +8,7 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { api } from '../api/client.js';
+import { WorkspaceBindingChanges } from '../routes/schema/change-details.js';
 import { describeOperation } from '../routes/schema/schema-model.js';
 import { Button, copyText, Input, Label, Muted, Notice, Stack } from '../ui/index.js';
 import { type AccountState, managed } from './context.js';
@@ -132,7 +133,7 @@ Use the same server name for login. If it is already configured, reuse it and si
 
 Verify the workspace ID with describe_schema before reporting success or making any changes. If verification fails or the agent needs to reload, give me the exact next step and resume verification afterward.
 
-Once verified, if initialized is false, read get_guide("discover_schema") and follow it. Explore the context and sources you can already access, ask only for what is missing, and show me the complete proposed schema. Wait for my approval before applying it. Call describe_schema again to verify the result.`;
+Once verified, if initialized is false, read get_guide("discover_schema") and follow it. Explore the context and sources you can already access, ask only for what is missing, and show me the proposed schema and where contacts, conversations and notes will go. Wait for my approval before submitting it. If Retainer asks for approval, direct me to the proposal here. Call describe_schema again to verify setup is complete.`;
 }
 
 function StaffTemplateSetup({
@@ -335,6 +336,9 @@ export function WorkspaceSetup({
           <Stack>
             <h2 className="font-semibold">Schema change needs approval</h2>
             {change.reason ? <Muted>{change.reason}</Muted> : null}
+            {change.workspaceBindingsDiff && (
+              <WorkspaceBindingChanges diff={change.workspaceBindingsDiff} />
+            )}
             <ul className="list-disc pl-5 text-sm">
               {change.request.map((op, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: immutable operation order

@@ -6,8 +6,11 @@ import {
 } from '@retainer/shared';
 import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
+import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
+import { configuredNotesField, readNotesSettings } from '../recordings/notes-settings.js';
 import { normalizeFieldValue } from '../records/values.js';
 import { getSchema } from '../schema/compiled.js';
+import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { storeEventBody } from './event-bodies.js';
 import { CUSTOMER_AGENT_CHANNEL, logEvent } from './events.js';
 
@@ -103,6 +106,18 @@ export async function logCustomerEvent(
     ? ''
     : (bodyOverride ?? transcriptText(finish.transcript)).slice(0, EVENT_CONTENT_MAX);
   if (body) await storeEventBody(tx, workspace, { eventId: id, threadId: null, occurredAt, body });
+  const [recording] = await tx`select id from recordings
+    where id = ${row.id} and source = 'call' and event_id is null for update`;
+  if (recording) {
+    const [settings, bindings, readOnly] = await Promise.all([
+      readNotesSettings(tx),
+      readWorkspaceBindings(tx, workspace),
+      readOnlyFieldsFor(tx, { workspaceId: workspace }),
+    ]);
+    const field = configuredNotesField(schema, settings, object.id, bindings, readOnly);
+    await tx`update recordings set notes_field_id=${field?.id ?? null}
+      where id=${row.id} and source='call'`;
+  }
   await tx`update customer_conversations set status = 'logged', event_id = ${id} where id = ${row.id} and status = 'ended'`;
   return id;
 }

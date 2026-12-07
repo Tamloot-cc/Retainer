@@ -907,6 +907,7 @@ async function main(argv: string[]) {
               ? error.code
               : 'request_failed',
         message,
+        ...(error instanceof RetainerApiError ? { details: error.details } : {}),
         next,
       },
       json,

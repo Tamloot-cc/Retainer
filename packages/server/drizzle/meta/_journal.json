@@ -1562,6 +1562,34 @@
       "when": 1796553088196,
       "tag": "0222_remove_internal_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 223,
+      "version": "7",
+      "when": 1796633686028,
+      "tag": "0223_workspace_bindings",
+      "breakpoints": true
+    },
+    {
+      "idx": 224,
+      "version": "7",
+      "when": 1796633816492,
+      "tag": "0224_workspace_binding_grant",
+      "breakpoints": true
+    },
+    {
+      "idx": 225,
+      "version": "7",
+      "when": 1796633832922,
+      "tag": "0225_recording_guest_opt_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 226,
+      "version": "7",
+      "when": 1796634598566,
+      "tag": "0226_capture_existing_recording_notes",
+      "breakpoints": true
     }
   ]
 }

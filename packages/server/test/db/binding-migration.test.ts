@@ -45,6 +45,9 @@ async function legacy(
   original: ExtensionManifest = manifest,
 ) {
   const workspace = await createWorkspace(db.owner, { name, template: 'starter' });
+  // These are pre-contract workspaces. Their integration destinations existed
+  // before the native recording and contact roles.
+  await db.owner`update workspaces set workspace_bindings=null where id=${workspace.id}`;
   if (operations.length)
     await inWorkspace(db.owner, workspace.id, (tx) =>
       runSchemaChange(tx, {

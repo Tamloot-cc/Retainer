@@ -7,8 +7,11 @@ import type {
   ObjectClass,
   OrganizationRole,
   SchemaChangeStatus,
+  SchemaIssue,
   SchemaOwner,
   SchemaStatus,
+  WorkspaceBindingsDiff,
+  WorkspaceBindingsInput,
   WorkspaceRole,
 } from '@retainer/shared';
 import { sql } from 'drizzle-orm';
@@ -662,7 +665,8 @@ export const workspaces = pgTable(
     settings: jsonb('settings').$type<WorkspaceSettings>().notNull().default({}),
     /** Templates applied to this workspace, with their versions (3.1). */
     templates: jsonb('templates').$type<AppliedTemplate[]>().notNull().default([]),
-    /** First applied change that adds a visible type. */
+    workspaceBindings: jsonb('workspace_bindings').$type<WorkspaceBindingsInput>(),
+    /** First applied workspace binding declaration. */
     initializedAt: timestamp('initialized_at', { withTimezone: true }),
     /**
      * Digest of the internal definitions and protection rules
@@ -819,6 +823,13 @@ export const schemaChanges = pgTable(
     status: text('status').$type<SchemaChangeStatus>().notNull(),
     /** The operations as requested; approval re-runs the engine on these. */
     request: jsonb('request').$type<unknown[]>().notNull(),
+    workspaceBindings: jsonb('workspace_bindings').$type<WorkspaceBindingsInput>(),
+    workspaceBindingsReview: jsonb('workspace_bindings_review').$type<{
+      from: WorkspaceBindingsInput | null;
+      existingTargets: (string | null)[];
+      diff: WorkspaceBindingsDiff;
+    }>(),
+    issues: jsonb('issues').$type<SchemaIssue[]>(),
     /** The operations produced by the schema engine's diff. */
     operations: jsonb('operations').$type<unknown[]>().notNull(),
     /** True when any operation is destructive (rename, delete, required…). */
@@ -4756,12 +4767,13 @@ export const recordingSettings = pgTable(
       .primaryKey()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
     enabled: boolean('enabled').notNull().default(false),
-    /** The event type recordings become, by its stable ID. */
+    /** Legacy recording selection, retained for rolling upgrades. */
     eventTypeId: uuid('event_type_id'),
     /** Days after the recording the audio is erased; null keeps it forever. */
     keepAudioDays: integer('keep_audio_days'),
     notesEnabled: boolean('notes_enabled').notNull().default(false),
-    /** Event type ID to notes field ID. */
+    createGuests: boolean('create_guests').notNull().default(false),
+    /** Event type ID to notes override field ID for non-default customer calls. */
     notesFields: jsonb('notes_fields').$type<Record<string, string>>().notNull().default({}),
     personTypeId: uuid('person_type_id'),
     personFields: jsonb('person_fields')

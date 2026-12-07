@@ -4,13 +4,14 @@ import type { Sql } from '../db/client.js';
 import { recorderPersonName } from '../db/recorder.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { addEventLinks, currentFact } from '../memory/events.js';
 import { planRemember, rememberFact } from '../memory/facts.js';
 import { lockPerson } from '../memory/profiles.js';
 import { lockRow } from '../recordings/moves.js';
 import { type NotesQuota, reserveNotesCall } from '../recordings/notes-quota.js';
 import {
-  configuredNotesField,
+  capturedNotesField,
   personMapping,
   readNotesSettings,
 } from '../recordings/notes-settings.js';
@@ -20,6 +21,7 @@ import { withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { insertRecord, lockRecord, type WriteContext, writeFields } from '../records/write.js';
 import type { FieldState } from '../schema/types.js';
+import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import {
   checkNotesAnswer,
   type NotesAnswer,
@@ -154,7 +156,14 @@ export class RecordingNotesWorker {
         await finish(tx, job, 'off');
         return false;
       }
-      if (!configuredNotesField(context.schema, settings, event.object_type_id)) {
+      if (
+        !(await capturedNotesField(
+          tx,
+          job.workspaceId,
+          context.schema.objectsById.get(event.object_type_id),
+          row.notes_field_id,
+        ))
+      ) {
         await finish(tx, job, 'failed', 'write');
         return false;
       }
@@ -206,8 +215,8 @@ export class RecordingNotesWorker {
         }
         if (saved.keys.recorder && recorderId(row) !== saved.keys.recorder)
           throw new AppError(403, 'not_a_member', 'original recorder access changed');
-        const field = configuredNotesField(context.schema, settings, event.object_type_id);
         const object = context.schema.objectsById.get(event.object_type_id);
+        const field = await capturedNotesField(tx, job.workspaceId, object, row.notes_field_id);
         if (!field || !object?.core) {
           await finish(tx, job, 'failed', 'write');
           return;
@@ -218,7 +227,14 @@ export class RecordingNotesWorker {
           row,
           event.id,
           saved,
-          personMapping(settings, context.schema),
+          settings.create_guests
+            ? personMapping(
+                settings,
+                context.schema,
+                await readWorkspaceBindings(tx, job.workspaceId),
+                await readOnlyFieldsFor(tx, { workspaceId: job.workspaceId }),
+              )
+            : null,
         );
         const speakers: Record<string, RecordingSpeaker> = { ...row.speakers };
         const labels = new Set(row.turns?.map((turn) => turn.speaker));
@@ -253,8 +269,7 @@ export class RecordingNotesWorker {
             );
         }
         const facts = await writeFacts(tx, context, event.id, saved, people.links);
-        if (!field.id) throw new Error('notes field has no database ID');
-        await tx`update recordings set notes_status='ready',notes_field_id=${field.id},
+        await tx`update recordings set notes_status='ready',
           notes_answer=null,notes_run=${tx.json({ ...saved.report, people: people.created, facts })},
           speakers=${tx.json(speakers)},lease_until=null,updated_at=clock_timestamp() where id=${job.id}`;
       });
@@ -362,7 +377,7 @@ async function writeGuests(
           const company = person.company ? object.fieldsById.get(person.company) : undefined;
           if (company?.type === 'text' && guest.company) values[company.name] = guest.company;
           if (company?.type === 'relation' && guest.company && company.settings.targetObjectId) {
-            const target = context.schema.objectsById.get(company.settings.targetObjectId);
+            const target = context.schema.objectsByUniversalId.get(company.settings.targetObjectId);
             if (target && !target.hidden) {
               const matches = await tx<
                 { id: string }[]

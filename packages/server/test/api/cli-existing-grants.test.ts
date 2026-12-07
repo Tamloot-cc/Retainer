@@ -42,6 +42,13 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     // Isolate the adapter because it changes postgres.js's JSON and date parsers.
     await retryingDeadlocks(() => migrate(drizzle(db.connect()), { migrationsFolder: folder }));
 
+    // Current setup code needs these columns to create the legacy fixture.
+    // Remove them again before applying the real migration history.
+    await db.owner`alter table workspaces add column workspace_bindings jsonb`;
+    await db.owner`grant update (workspace_bindings) on workspaces to retainer_app`;
+    await db.owner`alter table schema_changes
+      add column workspace_bindings jsonb, add column workspace_bindings_review jsonb, add column issues jsonb`;
+
     const registration = startAccountsApp(db);
     const redirectUri = 'https://legacy.example/callback';
     const registered = await registration.accounts.request(`${oauthBase}/register`, {
@@ -161,6 +168,9 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     const before =
       await db.owner`select id, reference_id, client_id from oauth_consents order by id`;
 
+    await db.owner`alter table workspaces drop column workspace_bindings`;
+    await db.owner`alter table schema_changes
+      drop column workspace_bindings, drop column workspace_bindings_review, drop column issues`;
     await retryingDeadlocks(() => runMigrations(db.url));
     app = makeApp();
     expect(

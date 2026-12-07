@@ -63,6 +63,10 @@ async function setup(modelKey = true) {
     key: keys.admin,
     body: {
       reason: 'Our CRM',
+      workspaceBindings: {
+        contact: { object: 'contact', emails: 'identityEmails', phones: 'phones' },
+        conversation: { object: 'call', notes: 'notes' },
+      },
       operations: [
         {
           op: 'create_object',
@@ -72,7 +76,7 @@ async function setup(modelKey = true) {
             namePlural: 'calls',
             labelSingular: 'Call',
             labelPlural: 'Calls',
-            fields: [],
+            fields: [{ name: 'notes', label: 'Notes', type: 'text' }],
           },
         },
         {
@@ -86,6 +90,8 @@ async function setup(modelKey = true) {
             fields: [
               { name: 'name', label: 'Name', type: 'text' },
               { name: 'emailAddresses', label: 'Email addresses', type: 'emails' },
+              { name: 'identityEmails', label: 'Identity email', type: 'emails', isUnique: true },
+              { name: 'phones', label: 'Phone numbers', type: 'phones' },
               // A text field named like Tamloot's new `emails` field, which the model never sees.
               { name: 'emails', label: 'Old emails', type: 'text' },
             ],

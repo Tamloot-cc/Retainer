@@ -22,7 +22,7 @@ export const TEMPLATES: Record<TemplateName, Template> = {
   recruiting,
   starter: {
     name: 'starter',
-    version: 1,
+    version: 2,
     label: 'Starter',
     description: 'People, companies, tasks and conversations',
     operations: [...STARTER_ENTITY_OPERATIONS, ...STARTER_EVENT_OPERATIONS],

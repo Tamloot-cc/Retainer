@@ -6,7 +6,7 @@ const DEAL = 'b33dc227-3182-494c-b671-536abda83205';
 export const sales: Template = {
   name: 'sales',
   extends: 'starter',
-  version: 1,
+  version: 2,
   label: 'Sales',
   description:
     'B2B sales teams and founders selling: deals that move through stages to won or lost.',

@@ -66,37 +66,17 @@ const fakeSpeech = createHttpServer(async (req, res) => {
         body: req,
         duplex: 'half',
       }).json();
-      const setup = message.max_tokens === 2048;
       const context = JSON.parse(message.messages[0].content);
-      const answer = setup
-        ? {
-            notes: [
-              {
-                typeId: context.fields[0].typeId,
-                field: 'create',
-                reason: 'The event type has no notes field.',
-              },
-            ],
-            person: {
-              typeId: 'create',
-              email: '',
-              name: '',
-              company: '',
-              reason: 'Create a person type for guests.',
-            },
-          }
-        : {
-            notes: '## Recording check\nThe Compose recording was transcribed.',
-            title: null,
-            summary: 'The Compose recording was transcribed.',
-            speakers: [],
-            people: [],
-            facts: [],
-          };
-      if (!setup) {
-        notesCalls++;
-        assert.match(context.transcript, /Hello Compose\./);
-      }
+      assert.match(context.transcript, /Hello Compose\./);
+      notesCalls++;
+      const answer = {
+        notes: '## Recording check\nThe Compose recording was transcribed.',
+        title: null,
+        summary: 'The Compose recording was transcribed.',
+        speakers: [],
+        people: [],
+        facts: [],
+      };
       const events = [
         { type: 'message_start', message: { model: message.model, usage: { input_tokens: 20 } } },
         {
@@ -340,16 +320,22 @@ try {
   assert.equal(await (await fetch((await sdk.downloadFile(kept.id)).url)).text(), bytes.toString());
   // Recording (recording spec §5): parts straight to the byte service, the
   // join by the storage worker, the event, and playback with byte ranges.
-  await sdk.updateRecordingSettings({ enabled: true, eventType: 'conversation' });
+  await sdk.updateRecordingSettings({ enabled: true });
+  const { workspaceBindings } = await sdk.schema();
+  const destination = workspaceBindings.current.conversation;
   const plan = await sdk.recordingNotesPlan();
-  assert.equal(plan.fields[0]?.reason, 'The event type has no notes field.');
+  assert.ok(
+    plan.fields.some(
+      (entry) =>
+        entry.workspaceBinding &&
+        entry.typeId === destination.object.id &&
+        entry.field === destination.notes.id,
+    ),
+    'recording notes must use the workspace conversation binding',
+  );
   await sdk.updateRecordingSettings({
     enabled: true,
-    notes: {
-      enabled: true,
-      fields: { [plan.fields[0].typeId]: plan.fields[0].field },
-      person: null,
-    },
+    notes: { enabled: true, createGuests: false },
   });
   const started = await sdk.startRecording({
     clientRecordingId: randomUUID(),

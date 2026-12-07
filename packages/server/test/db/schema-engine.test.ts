@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { Actor } from '@retainer/shared';
+import type { Actor, WorkspaceBindingsInput } from '@retainer/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import type { ApiKeyScope } from '../../src/db/schema.js';
@@ -18,7 +18,12 @@ import {
 } from '../../src/schema-engine/engine.js';
 import type { SchemaOperation } from '../../src/schema-engine/operations.js';
 import { applyTemplate } from '../../src/templates/apply.js';
-import { STARTER_OBJECT_IDS } from '../../src/templates/index.js';
+import { STARTER_WORKSPACE_BINDINGS } from '../../src/templates/base.js';
+import {
+  STARTER_ENTITY_OPERATIONS,
+  STARTER_EVENT_OPERATIONS,
+  STARTER_OBJECT_IDS,
+} from '../../src/templates/index.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -38,9 +43,10 @@ function change(
   operations: SchemaOperation[],
   actor: Actor = agent,
   scopes: ApiKeyScope[] = ['schema:write'],
+  workspaceBindings?: WorkspaceBindingsInput,
 ) {
   return inWorkspace(app, workspaceId, (tx) =>
-    runSchemaChange(tx, { workspaceId, actor, scopes, operations }),
+    runSchemaChange(tx, { workspaceId, actor, scopes, operations, workspaceBindings }),
   );
 }
 
@@ -205,7 +211,7 @@ describe('workspace creation', () => {
   it('applies a template and records it', async () => {
     const workspace = await newWorkspace('clinic');
     expect(workspace.templates).toEqual([
-      { name: 'clinic', version: 1, appliedAt: expect.any(String) },
+      { name: 'clinic', version: 2, appliedAt: expect.any(String) },
     ]);
     expect(workspace.initializedAt).not.toBeNull();
     expect(await fieldNames(workspace.id, 'appointment')).toEqual([
@@ -402,6 +408,7 @@ describe('templates', () => {
 
   it('copies Starter after an earlier object with the same name was deleted', async () => {
     const { id } = await newWorkspace();
+    await db.owner`update workspaces set initialized_at=now() where id=${id}`;
     await change(
       id,
       [
@@ -435,6 +442,7 @@ describe('templates', () => {
 
   it('names the template object when pre-template history retains its identity', async () => {
     const { id } = await newWorkspace();
+    await db.owner`update workspaces set initialized_at=now() where id=${id}`;
     const proposal = await apply(id, 'starter');
     if (!proposal.change) throw new Error('missing template proposal');
     await change(
@@ -484,21 +492,10 @@ describe('templates', () => {
       await release;
       return runSchemaChange(tx, {
         workspaceId: id,
-        actor: agent,
-        scopes: ['schema:write'],
-        operations: [
-          {
-            op: 'create_object',
-            object: {
-              nameSingular: 'vendor',
-              namePlural: 'vendors',
-              labelSingular: 'Vendor',
-              labelPlural: 'Vendors',
-              labelField: 'name',
-              fields: [{ name: 'name', label: 'Name', type: 'text' }],
-            },
-          },
-        ],
+        actor: admin,
+        scopes: ALL,
+        workspaceBindings: STARTER_WORKSPACE_BINDINGS,
+        operations: [...STARTER_ENTITY_OPERATIONS, ...STARTER_EVENT_OPERATIONS],
       });
     });
     await locked;
@@ -534,7 +531,7 @@ describe('event types', () => {
   });
 
   it('creates an event type with class "event" and its core fields', async () => {
-    const { id } = await newWorkspace();
+    const { id } = await newWorkspace('starter');
     const result = await change(id, [
       {
         op: 'create_object',
@@ -574,7 +571,26 @@ describe('event types', () => {
     );
     expect(person.record.fields.jobTitle).toBe('CTO');
 
-    const result = await change(id, [{ op: 'delete_object', object: 'conversation' }], admin, ALL);
+    const result = await change(
+      id,
+      [
+        {
+          op: 'create_object',
+          object: {
+            nameSingular: 'meeting',
+            namePlural: 'meetings',
+            labelSingular: 'Meeting',
+            labelPlural: 'Meetings',
+            class: 'event',
+            fields: [{ name: 'notes', label: 'Notes', type: 'text' }],
+          },
+        },
+        { op: 'delete_object', object: 'conversation' },
+      ],
+      admin,
+      ALL,
+      { ...STARTER_WORKSPACE_BINDINGS, conversation: { object: 'meeting', notes: 'notes' } },
+    );
     expect(result.status).toBe('applied');
 
     // The call is deleted with its type, and what it was cited for no longer counts.

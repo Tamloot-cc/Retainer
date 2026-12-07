@@ -63,6 +63,18 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
     });
 
     const sequence = ['--workspace', workspace.slug];
+    await expect(run(['schema', ...sequence])).resolves.toMatchObject({
+      result: {
+        workspaceBindings: {
+          requirements: { contact: { label: { types: ['text', 'full_name'] } } },
+          current: {
+            contact: { object: { name: 'person' }, phones: { name: 'phones' } },
+            conversation: { object: { name: 'conversation' }, notes: { name: 'notes' } },
+          },
+        },
+      },
+    });
+
     const build = await run<{ draftId: string; previewUrl: string }>(
       ['build', 'prepare', '--file', '-', ...sequence],
       0,
@@ -95,13 +107,45 @@ test('the CLI logs in through loopback, elevates and records schema approval in 
       headers: { authorization: `Bearer ${key.key}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         reason: 'CLI browser approval fixture',
-        operations: [{ op: 'rename_field', object: 'company', field: 'name', name: 'legalName' }],
+        operations: [
+          {
+            op: 'create_field',
+            object: 'conversation',
+            field: {
+              name: 'meetingNotes',
+              label: 'Meeting notes',
+              type: 'text',
+            },
+          },
+        ],
+        workspaceBindings: {
+          contact: { object: 'person', emails: 'emails', phones: 'phones' },
+          conversation: { object: 'conversation', notes: 'meetingNotes' },
+        },
       }),
     });
     const outcome = (await proposal.json()) as { change?: { id: string }; error?: unknown };
     expect(proposal.status, JSON.stringify(outcome)).toBe(202);
     if (!outcome.change) throw new Error('no proposal was created');
 
+    await expect(run(['schema-changes', ...sequence])).resolves.toMatchObject({
+      result: {
+        changes: expect.arrayContaining([
+          expect.objectContaining({
+            id: outcome.change.id,
+            workspaceBindingsDiff: {
+              from: expect.objectContaining({
+                conversation: { object: 'conversation', notes: 'notes' },
+              }),
+              to: expect.objectContaining({
+                conversation: { object: 'conversation', notes: 'meetingNotes' },
+              }),
+              affectedCustomerAgents: [],
+            },
+          }),
+        ]),
+      },
+    });
     const approve = ['schema-changes', 'approve', outcome.change.id, ...sequence];
     await expect(run(approve, 4)).resolves.toMatchObject({ error: 'elevation_required' });
     const elevation = await run<{ id: string; url: string }>(

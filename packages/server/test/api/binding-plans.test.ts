@@ -173,8 +173,8 @@ async function setup() {
     },
   );
   const key = keys.admin;
-  const change = (operations: unknown[]) =>
-    app.request('/v1/schema/changes', { key, body: { operations } });
+  const change = (operations: unknown[], workspaceBindings?: unknown) =>
+    app.request('/v1/schema/changes', { key, body: { operations, workspaceBindings } });
   const preview = (body = installation) => app.request('/v1/extensions/preview', { key, body });
   const commit = (planDigest: string, input = installation) =>
     app.request('/v1/extensions', {
@@ -184,6 +184,34 @@ async function setup() {
     });
   return { app, key, keys, workspace, change, preview, commit };
 }
+
+it('directs a fresh workspace to setup before an extension adds business schema', async () => {
+  const app = startTestApp(db, { extensionCatalog: catalog });
+  const { keys } = await app.setupWorkspace(
+    { name: 'Extension before onboarding', template: null },
+    {
+      admin: { actor: { type: 'user', id: 'admin' }, scopes: ['admin'] },
+    },
+  );
+  const preview = await app.request('/v1/extensions/preview', {
+    key: keys.admin,
+    body: installation,
+  });
+  expect(preview.status, JSON.stringify(preview.body)).toBe(422);
+  expect(preview.body.error).toMatchObject({
+    code: 'workspace_setup_required',
+    details: {
+      issues: expect.arrayContaining([
+        expect.objectContaining({ path: 'workspaceBindings.contact', requirement: 'required' }),
+      ]),
+    },
+  });
+  const schema = await app.request('/v1/schema', { key: keys.admin });
+  expect(schema.body.workspace.initialized).toBe(false);
+  expect(
+    schema.body.objects.map((object: { nameSingular: string }) => object.nameSingular),
+  ).toEqual(['calendarEntry']);
+});
 
 it('creates a prefixed owned object, guards the plan, and fences standalone writes after rename', async () => {
   const h = await setup();
@@ -306,11 +334,35 @@ it('creates a prefixed owned object, guards the plan, and fences standalone writ
 
 it('serializes approval against deleting a prepared destination', async () => {
   const h = await setup();
+  expect(
+    (
+      await h.change([
+        {
+          op: 'create_object',
+          object: {
+            nameSingular: 'patient',
+            namePlural: 'patients',
+            labelSingular: 'Patient',
+            labelPlural: 'Patients',
+            labelField: 'name',
+            fields: [
+              { name: 'name', label: 'Name', type: 'text' },
+              { name: 'emails', label: 'Emails', type: 'emails', isUnique: true },
+              { name: 'phones', label: 'Phones', type: 'phones' },
+            ],
+          },
+        },
+      ])
+    ).status,
+  ).toBe(200);
   const reviewed = await h.preview();
   expect(reviewed.status, JSON.stringify(reviewed.body)).toBe(200);
   const [approved, removed] = await Promise.all([
     h.commit(reviewed.body.planDigest),
-    h.change([{ op: 'delete_object', object: 'person' }]),
+    h.change([{ op: 'delete_object', object: 'person' }], {
+      contact: { object: 'patient', emails: 'emails', phones: 'phones' },
+      conversation: { object: 'conversation', notes: 'notes' },
+    }),
   ]);
   if (approved.status === 201) {
     expect(removed.status).toBe(422);

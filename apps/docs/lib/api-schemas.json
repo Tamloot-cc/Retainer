@@ -2026,7 +2026,6 @@
       "type": "object",
       "properties": {
         "operations": {
-          "minItems": 1,
           "maxItems": 100,
           "type": "array",
           "items": {
@@ -2618,6 +2617,52 @@
             ]
           }
         },
+        "workspaceBindings": {
+          "type": "object",
+          "properties": {
+            "contact": {
+              "type": "object",
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "emails": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "phones": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": ["object", "emails", "phones"],
+              "additionalProperties": false
+            },
+            "conversation": {
+              "type": "object",
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "notes": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": ["object", "notes"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["contact", "conversation"],
+          "additionalProperties": false
+        },
         "reason": {
           "type": "string",
           "maxLength": 2000
@@ -3062,48 +3107,20 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   {
-                    "type": "string",
-                    "const": "create"
+                    "type": "null"
                   }
                 ]
               }
             },
-            "person": {
+            "createGuests": {
+              "type": "boolean"
+            },
+            "guestCompany": {
               "anyOf": [
                 {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "const": "create"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "typeId": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        },
-                        "email": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        },
-                        "name": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        },
-                        "company": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        }
-                      },
-                      "required": ["typeId", "email", "name"],
-                      "additionalProperties": false
-                    }
-                  ]
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 {
                   "type": "null"
@@ -3124,18 +3141,6 @@
           },
           "required": ["enabled"],
           "additionalProperties": false
-        },
-        "eventType": {
-          "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
         "keepAudioDays": {
           "anyOf": [
@@ -6256,6 +6261,192 @@
             "$ref": "#/components/schemas/SchemaOperation"
           }
         },
+        "workspaceBindings": {
+          "type": "object",
+          "properties": {
+            "contact": {
+              "type": "object",
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "emails": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "phones": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": ["object", "emails", "phones"],
+              "additionalProperties": false
+            },
+            "conversation": {
+              "type": "object",
+              "properties": {
+                "object": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "notes": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": ["object", "notes"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["contact", "conversation"],
+          "additionalProperties": false
+        },
+        "workspaceBindingsDiff": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "contact": {
+                      "type": "object",
+                      "properties": {
+                        "object": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "emails": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "phones": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "required": ["object", "emails", "phones"],
+                      "additionalProperties": false
+                    },
+                    "conversation": {
+                      "type": "object",
+                      "properties": {
+                        "object": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "notes": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "required": ["object", "notes"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["contact", "conversation"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "to": {
+              "type": "object",
+              "properties": {
+                "contact": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "emails": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "phones": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "required": ["object", "emails", "phones"],
+                  "additionalProperties": false
+                },
+                "conversation": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "notes": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
+                  },
+                  "required": ["object", "notes"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["contact", "conversation"],
+              "additionalProperties": false
+            },
+            "affectedCustomerAgents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "name"]
+              }
+            }
+          },
+          "required": ["from", "to", "affectedCustomerAgents"]
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "requirement": {
+                "type": "string"
+              }
+            },
+            "required": ["path", "message"]
+          }
+        },
         "isDestructive": {
           "type": "boolean"
         },
@@ -6405,6 +6596,319 @@
             }
           },
           "required": ["id", "name", "slug", "schemaVersion", "initialized", "templates"]
+        },
+        "workspaceBindings": {
+          "type": "object",
+          "properties": {
+            "requirements": {
+              "type": "object",
+              "properties": {
+                "contact": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "object",
+                      "properties": {
+                        "class": {
+                          "type": "string",
+                          "const": "entity"
+                        },
+                        "active": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "visible": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": ["class", "active", "visible"]
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "readOnly": true,
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "const": "text"
+                            },
+                            {
+                              "type": "string",
+                              "const": "full_name"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 2,
+                          "maxItems": 2
+                        },
+                        "writable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "nullable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "unique": {
+                          "type": "boolean",
+                          "const": false
+                        }
+                      },
+                      "required": ["types", "writable", "nullable", "unique"]
+                    },
+                    "emails": {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "readOnly": true,
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "const": "emails"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 1,
+                          "maxItems": 1
+                        },
+                        "writable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "nullable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "unique": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "normalizedClaims": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": ["types", "writable", "nullable", "unique", "normalizedClaims"]
+                    },
+                    "phones": {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "readOnly": true,
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "const": "phones"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 1,
+                          "maxItems": 1
+                        },
+                        "writable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "nullable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "unique": {
+                          "type": "boolean",
+                          "const": false
+                        }
+                      },
+                      "required": ["types", "writable", "nullable", "unique"]
+                    },
+                    "creation": {
+                      "type": "string",
+                      "const": "Must accept any one of name, email, or phone alone."
+                    }
+                  },
+                  "required": ["object", "label", "emails", "phones", "creation"]
+                },
+                "conversation": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "object",
+                      "properties": {
+                        "class": {
+                          "type": "string",
+                          "const": "event"
+                        },
+                        "active": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "visible": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": ["class", "active", "visible"]
+                    },
+                    "notes": {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "readOnly": true,
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "const": "text"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 1,
+                          "maxItems": 1
+                        },
+                        "writable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "nullable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "unique": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "core": {
+                          "type": "boolean",
+                          "const": false
+                        }
+                      },
+                      "required": ["types", "writable", "nullable", "unique", "core"]
+                    },
+                    "creation": {
+                      "type": "string",
+                      "const": "Must accept a title and zero participants with no required business fields."
+                    }
+                  },
+                  "required": ["object", "notes", "creation"]
+                }
+              },
+              "required": ["contact", "conversation"]
+            },
+            "current": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "contact": {
+                      "type": "object",
+                      "properties": {
+                        "object": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"]
+                        },
+                        "label": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"]
+                        },
+                        "emails": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"]
+                        },
+                        "phones": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"]
+                        }
+                      },
+                      "required": ["object", "label", "emails", "phones"]
+                    },
+                    "conversation": {
+                      "type": "object",
+                      "properties": {
+                        "object": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"]
+                        },
+                        "notes": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"]
+                        }
+                      },
+                      "required": ["object", "notes"]
+                    }
+                  },
+                  "required": ["contact", "conversation"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["requirements", "current"]
         },
         "objects": {
           "type": "array",
@@ -6711,7 +7215,7 @@
           }
         }
       },
-      "required": ["workspace", "objects", "valueFormats", "builtIns"]
+      "required": ["workspace", "workspaceBindings", "objects", "valueFormats", "builtIns"]
     },
     "Fact": {
       "allOf": [
@@ -11012,10 +11516,22 @@
                 "type": "string"
               },
               "field": {
-                "type": "string"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
-              "reason": {
-                "type": "string"
+              "fieldLabel": {
+                "type": ["string", "null"]
+              },
+              "workspaceBinding": {
+                "type": "boolean"
               },
               "options": {
                 "type": "array",
@@ -11035,123 +11551,44 @@
                 }
               }
             },
-            "required": ["typeId", "label", "field", "reason", "options"]
+            "required": ["typeId", "label", "field", "fieldLabel", "workspaceBinding", "options"]
           }
         },
-        "person": {
+        "contact": {
           "anyOf": [
             {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "const": "create"
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
                 },
-                {
-                  "type": "object",
-                  "properties": {
-                    "typeId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                "companies": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
                     },
-                    "email": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "name": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "company": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    }
-                  },
-                  "required": ["typeId", "email", "name"]
+                    "required": ["id", "label"]
+                  }
                 }
-              ]
+              },
+              "required": ["label", "companies"]
             },
             {
               "type": "null"
             }
           ]
-        },
-        "personReason": {
-          "type": "string"
-        },
-        "people": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "typeId": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "label": {
-                "type": "string"
-              },
-              "emails": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["id", "label"]
-                }
-              },
-              "names": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["id", "label"]
-                }
-              },
-              "companies": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["id", "label"]
-                }
-              }
-            },
-            "required": ["typeId", "label", "emails", "names", "companies"]
-          }
         }
       },
-      "required": ["fields", "person", "personReason", "people"]
+      "required": ["fields", "contact"]
     },
     "RecordingSettings": {
       "type": "object",
@@ -11173,41 +11610,36 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
               }
             },
-            "person": {
+            "createGuests": {
+              "type": "boolean"
+            },
+            "guestCompany": {
               "anyOf": [
                 {
-                  "anyOf": [
-                    {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "contact": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
                       "type": "string",
-                      "const": "create"
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "typeId": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        },
-                        "email": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        },
-                        "name": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        },
-                        "company": {
-                          "type": "string",
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                        }
-                      },
-                      "required": ["typeId", "email", "name"]
+                    "label": {
+                      "type": "string"
                     }
-                  ]
+                  },
+                  "required": ["id", "label"]
                 },
                 {
                   "type": "null"
@@ -11224,7 +11656,15 @@
               }
             }
           },
-          "required": ["enabled", "fields", "person", "instructions", "problems"]
+          "required": [
+            "enabled",
+            "fields",
+            "createGuests",
+            "guestCompany",
+            "contact",
+            "instructions",
+            "problems"
+          ]
         },
         "enabled": {
           "type": "boolean"

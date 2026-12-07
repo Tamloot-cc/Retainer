@@ -225,7 +225,7 @@ async function setup() {
     cookie: owner.cookie,
     workspace,
     method: 'PUT',
-    body: { enabled: true, eventType: 'conversation' },
+    body: { enabled: true },
   });
   expect(settings.status, await settings.clone().text()).toBe(200);
   return { owner, workspace, org: org?.organization_id as string };
@@ -1118,6 +1118,7 @@ it('finds people to add to a meeting, for recorder logins only, by name or email
     byId([
       { id: dana, name: 'Dana Levi', email: 'dana@acme.test' },
       { id: danny, name: 'Danny Cohen', email: 'dc@other.test' },
+      { id: noEmail, name: 'Dan Nomail', email: null },
     ]),
   );
   expect(await find('dc@oth')).toEqual([
@@ -1137,15 +1138,7 @@ it('finds people to add to a meeting, for recorder logins only, by name or email
   expect(await find('d_na@')).toEqual([]);
   await expect(session.recorderPeople(' ')).rejects.toMatchObject({ status: 400 });
 
-  // Mapped by the recording settings, every record of that type counts.
-  const [type] = await db.owner<{ id: string }[]>`select id from object_types
-    where workspace_id=${workspace} and name_singular='person'`;
-  const fieldIds = await db.owner<{ id: string; name: string }[]>`select id,name from fields
-    where workspace_id=${workspace} and object_type_id=${type?.id ?? null} and name in ('name','emails')`;
-  const field = (name: string) => fieldIds.find((f) => f.name === name)?.id;
-  await db.owner`update recording_settings set person_type_id=${type?.id ?? null},
-    person_fields=${db.owner.json({ name: field('name') ?? null, email: field('emails') ?? null })}
-    where workspace_id=${workspace}`;
+  // The workspace contact binding includes people without email.
   expect((await find('dan')).map((p) => p.id).sort()).toEqual([dana, danny, noEmail].sort());
   expect(await find('nomail')).toEqual([{ id: noEmail, name: 'Dan Nomail', email: null }]);
 

@@ -300,7 +300,7 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
         'happened, reported by a source, is an event; a change to an object is its history, ' +
         'never an event (the object-or-event test in get_guide("schema_design")). One-off ' +
         'knowledge is a fact (remember), never an object or field. If you have not yet, read ' +
-        'get_guide("schema_design") before creating an object.',
+        'get_guide("schema_design") before creating an object. First setup must declare workspaceBindings using describe_schema requirements. Rebinding can use an empty operations list.',
       inputSchema: schemaChangeRequestSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },

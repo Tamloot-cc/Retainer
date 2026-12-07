@@ -1,0 +1,1 @@
+ALTER TABLE "recording_settings" ADD COLUMN "create_guests" boolean DEFAULT false NOT NULL;
