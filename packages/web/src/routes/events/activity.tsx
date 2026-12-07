@@ -6,7 +6,7 @@ import type {
 } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { type MouseEvent, useMemo, useRef, useState } from 'react';
+import { lazy, type MouseEvent, Suspense, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { fields } from '../../fields/index.js';
 import { ActorBadge } from '../../provenance/index.js';
@@ -29,13 +29,15 @@ import {
   Empty,
   EventLink,
   FilterChip,
+  Loading,
   Muted,
   Notice,
   Page,
   Row,
   Stack,
 } from '../../ui/index.js';
-import { RecordSheet } from '../records/record-view.js';
+import { Sheet } from '../../ui/sheet.js';
+import { loadModule } from '../route-loading.js';
 import {
   byCursor,
   eventTitle,
@@ -59,9 +61,16 @@ import {
 import { eventColumnField, ParticipantsCell } from './event-list.js';
 import { FeedFilterMenu, FeedScopeMenu } from './feed-filters.js';
 
+const RecordSheet = lazy(() =>
+  loadModule('RecordSheet', () => import('../records/record-view.js')).then((module) => ({
+    default: module.RecordSheet,
+  })),
+);
+
 export function ActivityPage() {
   const { session, schema } = useWorkspace();
   const { search, setSearch } = useView();
+  const closeRecord = () => void setSearch({ record: undefined });
   const client = useQueryClient();
   const [revertTarget, setRevertTarget] = useState<WorkspaceFeedItem | null>(null);
   const [reverted, setReverted] = useState(false);
@@ -293,7 +302,15 @@ export function ActivityPage() {
         </div>
       </Dialog>
       {search.record ? (
-        <RecordSheet id={search.record} onClose={() => void setSearch({ record: undefined })} />
+        <Suspense
+          fallback={
+            <Sheet title="Record" description="Record details" onClose={closeRecord}>
+              <Loading>Loading record…</Loading>
+            </Sheet>
+          }
+        >
+          <RecordSheet id={search.record} onClose={closeRecord} />
+        </Suspense>
       ) : null}
     </Page>
   );
