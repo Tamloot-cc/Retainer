@@ -1,11 +1,12 @@
 ---
 name: retainer-release
-description: Guide or carry out a Retainer CLI release to npm and Homebrew or a macOS Companion release to the production update feed and Homebrew. Takes cli, macos, or windows as the target. The Windows workflow is deferred.
+description: Guide or carry out a Retainer core release (npm packages including the CLI and SDK, Docker image, GitHub release, Homebrew formula) or a macOS Companion release to the production update feed and Homebrew. Takes core, macos, or windows as the target. The Windows workflow is deferred.
+argument-hint: "core (npm, Docker, Homebrew CLI) | macos (Companion) | windows (deferred)"
 ---
 
 # Release Retainer
 
-Invoke as `$retainer-release cli`, `$retainer-release macos`, or `$retainer-release windows`. Select one workflow. If the target is missing or ambiguous, ask which one the user wants.
+Invoke as `$retainer-release core`, `$retainer-release macos`, or `$retainer-release windows`. Select one workflow. If the target is missing or ambiguous, ask which one the user wants.
 
 For instructions, explain the selected workflow. For an authorized release, inspect the source, distribution channel, and Homebrew tap before editing version files. If a release is already in progress or one channel is behind, verify the published artifacts and resume the requested release from its first incomplete step. Keep any requested preparation-only boundary.
 
@@ -21,7 +22,7 @@ Pick the highest applicable bump. If the release contents already match what's l
 
 The public tap is `Tamloot-cc/homebrew-retainer`. Use the versioned artifact and its SHA-256 in the package definition. Merge the tap update after the artifact is public and Homebrew can install it. Record the exact source commit in the tap update PR or commit message so future releases can find it. Report the live artifacts and verification results.
 
-## cli
+## core
 
 1. Work in `~/Development/Retainer` (`Tamloot-cc/Retainer`). Read `docs/releasing.md` and `.github/workflows/release.yml`. Get the stable version from `npm view @retainer/cli@latest version` and resolve the matching `v<version>` release tag. If the tag is missing or disagrees with the published package, verify its source through npm provenance or the release record. The tag releases all public workspace packages and the server image, so classify changes across the full release. Reuse that diff for the changelog. Every workspace package under `packages/` shares one version. Update those versions and add the matching `## <version>` section to `CHANGELOG.md`. Run the CLI checks and the runbook's release checks, including `pnpm release:check v<version>` and `pnpm build && node scripts/publish-npm.mjs --dry-run`. Merge the release changes to `main`.
 2. Check the version and changelog at the exact merged commit. Push the `v<version>` tag for that commit. A manual dispatch of **Release** is a dry run. A tag push runs CI, publishes the public workspace packages to npm with provenance through trusted publishing, pushes the Docker image, and creates the GitHub release. Wait for the workflow and verify `npm view @retainer/cli@<version> version`. npm versions are immutable. If a release partially published, inspect the failure and retry the same workflow and tag once the cause is resolved. The publisher skips versions already on npm.
