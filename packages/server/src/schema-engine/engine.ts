@@ -263,14 +263,23 @@ export async function runSchemaChange(
     };
   }
 
-  const destructive = isDestructive(ops) || (!!saved && !!resolved?.changed);
+  const needsAdminReview = isDestructive(ops) || (!!saved && !!resolved?.changed);
+  // Unique email claims need review even on a new type that cannot hold any records yet.
+  const existingObjectIds = new Set(current.objects.map((object) => object.universalId));
+  const createsInitialSchema =
+    bindingReview?.diff.from === null &&
+    ops.every(
+      (op) =>
+        op.kind === 'create_object' ||
+        (op.kind === 'create_field' && !existingObjectIds.has(op.objectId)),
+    );
   const row = {
     workspaceId,
     request: request.operations,
     workspaceBindings: request.workspaceBindings,
     bindingReview,
     operations: ops,
-    isDestructive: destructive,
+    isDestructive: needsAdminReview && !createsInitialSchema,
     reason: request.reason ?? null,
     requestedBy: actor,
     template: request.template,
@@ -278,7 +287,7 @@ export async function runSchemaChange(
 
   if (
     !request.trusted &&
-    (request.template || (destructive && !canApproveDestructive(actor, request.scopes)))
+    (request.template || (needsAdminReview && !canApproveDestructive(actor, request.scopes)))
   ) {
     const change = await insertChange(tx, { ...row, status: 'proposed' }, current);
     return { status: 'proposed', change, schemaVersion: await schemaVersion(tx, workspaceId) };

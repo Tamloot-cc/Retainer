@@ -299,7 +299,7 @@ export function registerReadTools(server: McpServer, sql: Sql, caller: Caller): 
         'attached (via). Field ' +
         'values are what the CRM holds; facts are plain-language claims with their sources. ' +
         'omitted counts what did not fit; read more with search or a larger tokenBudget. ' +
-        'With record "workspace" or "me", returns that memory\'s current facts instead, ' +
+        'With {"record":"workspace"} or {"record":"me"}, returns that memory\'s current facts instead, ' +
         'newest first: read both at the start of a session.',
       inputSchema: getContextInput,
       annotations: { readOnlyHint: true, openWorldHint: false },

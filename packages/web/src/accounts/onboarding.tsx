@@ -8,7 +8,10 @@ import {
   workspaceHref,
 } from '../api/account.js';
 import { api } from '../api/client.js';
-import { WorkspaceBindingChanges } from '../routes/schema/change-details.js';
+import {
+  isInitialWorkspaceSetup,
+  WorkspaceBindingChanges,
+} from '../routes/schema/change-details.js';
 import { describeOperation } from '../routes/schema/schema-model.js';
 import { Button, copyText, Input, Label, Muted, Notice, Stack } from '../ui/index.js';
 import { type AccountState, managed } from './context.js';
@@ -133,7 +136,7 @@ Use the same server name for login. If it is already configured, reuse it and si
 
 Verify the workspace ID with describe_schema before reporting success or making any changes. If verification fails or the agent needs to reload, give me the exact next step and resume verification afterward.
 
-Once verified, if initialized is false, read get_guide("discover_schema") and follow it. Explore the context and sources you can already access, ask only for what is missing, and show me the proposed schema and where contacts, conversations and notes will go. Wait for my approval before submitting it. If Retainer asks for approval, direct me to the proposal here. Call describe_schema again to verify setup is complete.`;
+Once verified, if initialized is false, read get_guide("discover_schema") and follow it. Explore the context and sources you can already access, ask only for what is missing, and show me the proposed schema and where contacts, conversations and notes will go. Explain the admin approval step when you show me the design. Once I agree in chat, submit it and direct me to the proposal here for admin approval. Call describe_schema again to verify setup is complete.`;
 }
 
 function StaffTemplateSetup({
@@ -308,8 +311,8 @@ export function WorkspaceSetup({
             <h2 className="font-semibold">Connect Codex or Claude Code</h2>
             <p className="text-sm">
               Copy the prompt and paste it into your agent. It will help you connect and design a
-              workspace around the records you already use. Review its proposal before it applies
-              anything.
+              workspace around the records you already use. After you agree on a design, a workspace
+              admin reviews and approves the setup here.
             </p>
             <div>
               <Button variant="primary" onClick={() => void copy()}>
@@ -334,7 +337,11 @@ export function WorkspaceSetup({
       {proposals.data?.changes.map((change) => (
         <section key={change.id} className="rounded-lg border border-border bg-card p-5">
           <Stack>
-            <h2 className="font-semibold">Schema change needs approval</h2>
+            <h2 className="font-semibold">
+              {isInitialWorkspaceSetup(change)
+                ? 'Initial workspace setup needs approval'
+                : 'Schema change needs approval'}
+            </h2>
             {change.reason ? <Muted>{change.reason}</Muted> : null}
             {change.workspaceBindingsDiff && (
               <WorkspaceBindingChanges diff={change.workspaceBindingsDiff} />

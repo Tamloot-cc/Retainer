@@ -58,6 +58,16 @@ async function fixture(name: string, template: string | null = null) {
 }
 
 describe('workspace schema contract', () => {
+  it('keeps the destructive warning when new types replace existing destinations', async () => {
+    const { sdk } = await fixture('New destinations', 'sales');
+    const result = await sdk.proposeSchemaChange(
+      design,
+      'Move the workspace destinations',
+      bindings,
+    );
+    expect(result).toMatchObject({ status: 'proposed', change: { isDestructive: true } });
+  });
+
   it('discovers the contract, proposes a clinic through the SDK and commits only on approval', async () => {
     const { app, sdk, admin, keys } = await fixture('Clinic contract');
     const mcp = await app.mcpClient(keys.agent);
@@ -101,6 +111,7 @@ describe('workspace schema contract', () => {
         change: {
           workspaceBindings: bindings,
           workspaceBindingsDiff: { from: null, to: bindings },
+          isDestructive: false,
         },
       });
       expect((await sdk.schema()).workspace.initialized).toBe(false);

@@ -60,8 +60,9 @@ what the user should do next and verify again before reporting success.
 
 If initialized is false, call get_guide with name discover_schema. Explore
 the sources already available, ask only for missing information, and show
-a complete schema proposal. Wait for the user's approval before applying
-it. Then call describe_schema again to confirm. If initialized is true,
+a complete schema proposal. Explain that agreement in chat lets you submit
+the proposal and a workspace admin approves it in Retainer. Once approved,
+call describe_schema to confirm. If initialized is true,
 skip schema discovery unless requested.
 
 An expired or canceled authorization can be restarted from the agent.

@@ -1,4 +1,5 @@
 import type {
+  SchemaChange,
   SchemaDiffOperation,
   WorkspaceBindingsDiff,
   WorkspaceBindingsInput,
@@ -42,6 +43,10 @@ export function SchemaChangeDetails({ groups }: { groups: ObjectChange[] }) {
 /** A change's diff grouped by object and field. */
 export function useSchemaChangeGroups(operations: SchemaDiffOperation[]) {
   return useMemo(() => groupSchemaDiff(operations), [operations]);
+}
+
+export function isInitialWorkspaceSetup(change: SchemaChange) {
+  return change.workspaceBindingsDiff?.from === null && !change.isDestructive;
 }
 
 function destinations(bindings: WorkspaceBindingsInput | null) {

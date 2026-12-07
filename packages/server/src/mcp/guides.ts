@@ -15,8 +15,9 @@ import { dashboardGuide } from '../dashboards/guide.js';
  */
 const DESIGN_RULES = `### Use what Retainer already has
 
-- Meetings, calls, emails and chats are all one event type, conversation,
-  and its medium field says which. describe_schema lists event types as
+- Use the workspace’s designated conversation event for meetings, calls,
+  emails and chats. Use its medium field if the schema defines one.
+  describe_schema lists event types as
   objects of class "event", and log_event logs them. Never create an entity object for them, nor a join
   object for who attended; participants are part of the event. The company,
   project, deal or tasks a meeting concerns go in its about list, so it
@@ -122,7 +123,11 @@ Ask where something stands now, or what happened:
   creating a join object. A relation that can point at more than one
   object (a deal's customer, a company or a person) takes targetObjects
   instead of targetObject, and has no inverseField. Write a relation on its
-  owning side; the inverse (isInverse) is read-only. Avoid json.
+  owning side; the inverse (isInverse) is read-only. Put these options in
+  field.settings, for example {"name":"client","label":"Client","type":"relation",
+  "settings":{"targetObject":"person","inverseField":"projects"}}.
+  Select choices also go in settings, for example
+  "settings":{"options":[{"label":"Inquiry","value":"inquiry"}]}. Avoid json.
 - rollUpEvents on an entity's owning relation (update_field, applied at once,
   reversible) shows directly attached events one hop from source to target,
   never onward through a second relation. Only events roll up, not field
@@ -142,14 +147,13 @@ Ask where something stands now, or what happened:
   field "closeDate"); labels are what people read. Prefer a template's
   names to your own when they mean the same thing.
 - Set isSearchable on text fields people will look records up by.
-- Do not make fields required or unique at first: each waits for a
-  person's approval, and existing data may not satisfy it. Add them once
-  the data does.`;
+- The bound contact email field must be unique. Add other uniqueness or
+  required-field rules only when the data and the business justify them.`;
 
 const DISCOVER_SCHEMA = `# Discover the schema from the user's data
 
 Goal: look at how your user actually works, propose a Retainer schema that
-fits it, and apply it once they agree. You only change the schema here; do
+fits it, and submit it once they agree. You only change the schema here; do
 not write records, events or facts.
 
 Retainer cannot read the user's email, calendar or files. You explore them
@@ -249,6 +253,9 @@ Show the user:
 - What you left out and why.
 - The contact and conversation destinations, including the notes field.
 - Anything that will need a person's approval in Retainer.
+For initial setup, tell them before asking for their go-ahead that agreement
+in chat authorizes you to submit the proposal. A workspace admin then approves
+it on the workspace setup screen or in Review before you can add records.
 Then stop and wait for their answer. Revise until they agree. Do not apply
 anything they have not approved.
 
@@ -257,10 +264,34 @@ anything they have not approved.
 1. If the person chooses a bundled template, call apply_template with that
    template. It includes both workspace bindings.
 2. For an agent-designed workspace, call propose_schema_change once with
-   every approved operation, a short reason and workspaceBindings. For example:
-   {"contact":{"object":"patient","emails":"emails","phones":"phones"},
-    "conversation":{"object":"consultation","notes":"visitNotes"}}.
-   Use the singular object names and field names the change leaves in place.
+   every approved operation, a short reason and workspaceBindings. Here is a
+   complete example for a clinic. Use the business's own names and fields.
+
+\`\`\`json
+{
+  "operations": [
+    {"op":"create_object","object":{
+      "nameSingular":"patient","namePlural":"patients","labelSingular":"Patient","labelPlural":"Patients",
+      "labelField":"name","fields":[
+        {"name":"name","label":"Name","type":"text"},
+        {"name":"emails","label":"Email","type":"emails","isUnique":true},
+        {"name":"phones","label":"Phone","type":"phones"}
+      ]
+    }},
+    {"op":"create_object","object":{
+      "class":"event","nameSingular":"consultation","namePlural":"consultations",
+      "labelSingular":"Consultation","labelPlural":"Consultations",
+      "fields":[{"name":"visitNotes","label":"Visit notes","type":"text"}]
+    }}
+  ],
+  "reason":"Set up patients and consultations for the clinic",
+  "workspaceBindings":{
+    "contact":{"object":"patient","emails":"emails","phones":"phones"},
+    "conversation":{"object":"consultation","notes":"visitNotes"}
+  }
+}
+\`\`\`
+
 3. Read the response: "applied" is done, "proposed" waits for a person with
    admin access in Review, and "failed" carries a message saying what to
    fix. A pending proposal leaves setup unfinished. Use structured issues
@@ -348,6 +379,11 @@ similar name. Creating a person the chat clearly names, with an email or a
 company, needs no question.
 
 ## 2. Log the source first
+
+A request to enter a contact or project can be fulfilled with record writes
+alone. A phone number on an inquiry does not establish a call or a message.
+If you log your user’s chat as evidence, only the actual speakers are
+participants. Put the customer and project they mentioned in about.
 
 Where your user got it decides the source:
 - They read it to you, or you read it with your own tools (an email, a

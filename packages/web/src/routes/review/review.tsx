@@ -49,6 +49,7 @@ import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { MergeSuggestionCard } from '../records/merge.js';
 import { CandidateRecord } from '../records/record-actions.js';
 import {
+  isInitialWorkspaceSetup,
   SchemaChangeDetails,
   useSchemaChangeGroups,
   WorkspaceBindingChanges,
@@ -84,9 +85,11 @@ function SchemaChangeCard({
         title={
           done
             ? 'Already in place'
-            : groups.length
-              ? summarizeSchemaChange(groups)
-              : 'Change workspace destinations'
+            : isInitialWorkspaceSetup(change)
+              ? 'Initial workspace setup'
+              : groups.length
+                ? summarizeSchemaChange(groups)
+                : 'Change workspace destinations'
         }
         meta={
           <>

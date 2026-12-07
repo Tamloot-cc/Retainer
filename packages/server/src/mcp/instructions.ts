@@ -25,8 +25,8 @@ which value wins. A value a person set outranks yours, so your write may come
 back as pending_review: tell your user it is waiting for approval rather than
 saying it is done.
 
-Use the event types defined by describe_schema. When conversation exists,
-log meetings, calls, emails and chats with its medium field. If the schema
+Use the conversation event type named by workspaceBindings.current in describe_schema
+for meetings, calls, emails and chats. Set its medium field if defined. If the schema
 has no applicable event type, propose one before logging those events.
 channel is where the record came from (the source system or account, such as
 gmail or zoom) and is part of its identity; medium is what happened (meeting,

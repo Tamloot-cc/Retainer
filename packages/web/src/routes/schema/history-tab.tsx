@@ -25,6 +25,7 @@ import {
 } from '../../ui/index.js';
 import { QueryError, useView } from '../state.js';
 import {
+  isInitialWorkspaceSetup,
   SchemaChangeDetails,
   useSchemaChangeGroups,
   WorkspaceBindingChanges,
@@ -124,7 +125,11 @@ function ChangeItem({ change, canDecide }: { change: SchemaChange; canDecide: bo
       <Row>
         <Badge tone={s.tone}>{s.label}</Badge>
         {change.appliedVersion ? <Muted>v{change.appliedVersion}</Muted> : null}
-        {change.isDestructive ? <Badge>Destructive</Badge> : null}
+        {change.isDestructive ? (
+          <Badge>Destructive</Badge>
+        ) : isInitialWorkspaceSetup(change) ? (
+          <Badge>Initial workspace setup</Badge>
+        ) : null}
         <Muted>
           <RelativeTime at={change.createdAt} />
         </Muted>

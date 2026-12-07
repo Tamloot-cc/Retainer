@@ -345,7 +345,7 @@ describe('event history and schema guidance', () => {
     '%s steers conversations to medium and new types to the D4 rule',
     async (name) => {
       const { body } = await reader.call<string>('get_guide', { name });
-      expect(body).toContain('one event type, conversation');
+      expect(body).toContain('workspace’s designated conversation event');
       expect(body).toContain('Add an event type only when the event has fields a conversation');
       expect(body).toContain('channel is where an event came from');
       expect(body).not.toMatch(/Meetings, calls, emails, messages and notes are events/);
@@ -354,11 +354,13 @@ describe('event history and schema guidance', () => {
 
   it('tells agents to log conversations with a medium, and channel apart from medium', async () => {
     const instructions = agent.getInstructions() ?? '';
-    expect(instructions).toContain('log meetings, calls, emails and chats with its medium field.');
+    expect(instructions).toContain(
+      'for meetings, calls, emails and chats. Set its medium field if defined.',
+    );
     expect(instructions).toContain('has no applicable event type, propose one before logging');
     const byName = await toolsByName(agent);
     expect(byName.get('log_event')?.description).toContain(
-      'Log meetings, calls, emails and chats as conversation with a medium.',
+      'designated conversation event type. Set its medium field if defined.',
     );
     expect(byName.get('describe_schema')?.description).toContain('medium');
     expect(JSON.stringify(byName.get('log_event')?.inputSchema)).toContain('not the channel');
@@ -433,6 +435,14 @@ describe('the discover_schema guide', () => {
   it('offers every guide as a prompt of the same name', async () => {
     const { prompts } = await fresh.listPrompts();
     expect(prompts.map((prompt) => prompt.name).sort()).toEqual([...GUIDE_NAMES].sort());
+  });
+
+  it('accepts the complete initial proposal from the discovery guide', async () => {
+    const guide = await fresh.call<string>('get_guide', { name: 'discover_schema' });
+    const example = guide.body.match(/```json\n([\s\S]*?)\n```/)?.[1];
+    if (!example) throw new Error('Missing setup example');
+    const proposed = await fresh.call('propose_schema_change', JSON.parse(example));
+    expect(proposed.body).toMatchObject({ status: 'proposed', change: { isDestructive: false } });
   });
 
   it('starts discover_schema as a prompt, with the sources the user names', async () => {

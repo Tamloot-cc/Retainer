@@ -206,7 +206,9 @@ test('web first: copy the exact workspace, verify over MCP, and wait for the app
     status: 'proposed',
   });
   await expect(copy).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Schema change needs approval' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Initial workspace setup needs approval' }),
+  ).toBeVisible();
   await expect(page.getByText(/Contact: patient .* Conversation: consultation/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Records', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
