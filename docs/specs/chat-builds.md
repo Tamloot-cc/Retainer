@@ -183,7 +183,7 @@ the person has `write`; routines also need `routinesAvailable`:
 | Dashboards, empty          | its **Open chat** link           | `/chat?new=dashboard`          |
 | An object page, views menu | **New view with the agent** item | `/chat?new=view&object=<name>` |
 | Routines                   | **New routine** button           | `/chat?new=routine`            |
-| Customer agents            | **New customer agent** button    | `/chat?new=customer_agent`    |
+| Customer agents            | **New customer agent** button    | `/chat?new=customer_agent`     |
 
 `<name>` is the object's `nameSingular`, as the view bar's API calls use;
 the chat shows its `labelPlural`. The views menu keeps **New view…**, the

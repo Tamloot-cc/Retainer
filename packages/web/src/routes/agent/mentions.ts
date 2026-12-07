@@ -1,4 +1,4 @@
-import { emailsValueSchema, phonesValueSchema, type WorkspaceBindingsView } from '@retainer/shared';
+import { primaryCopyValue, type WorkspaceBindingsView } from '@retainer/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api, useWorkspace } from '../../api/client.js';
 import { useDebounced } from '../state.js';
@@ -87,13 +87,9 @@ export function useMentionContacts(
   });
   const items = ready
     ? (contacts.data?.records ?? []).map((record) => {
-        const email = emailsValueSchema.safeParse(record.fields[binding.emails.name]).data;
-        const phone = phonesValueSchema.safeParse(record.fields[binding.phones.name]).data;
         const handle =
-          email?.primary ??
-          email?.additional[0] ??
-          phone?.primary?.number ??
-          phone?.additional[0]?.number;
+          primaryCopyValue('emails', record.fields[binding.emails.name]) ??
+          primaryCopyValue('phones', record.fields[binding.phones.name]);
         return {
           id: record.id,
           label: record.label || handle || binding.object.name,
@@ -101,14 +97,11 @@ export function useMentionContacts(
         };
       })
     : [];
-  return {
-    items,
-    loading: !ready || contacts.isPending,
-    empty:
-      contacts.isError && ready
-        ? 'Couldn’t load contacts'
-        : !ready || contacts.isPending
-          ? 'Looking up contacts…'
-          : 'No matching contacts',
-  };
+  const loading = !ready || contacts.isPending;
+  const empty = loading
+    ? 'Looking up contacts…'
+    : contacts.isError
+      ? 'Couldn’t load contacts'
+      : 'No matching contacts';
+  return { items, loading, empty };
 }

@@ -98,6 +98,11 @@ function chatAfterTurn(messages: unknown[], title: string | null = 'Who is Dana?
       messages: messages as never,
     });
 }
+/** An empty chat index, where sending creates the chat `id`. */
+function startChat(id: string) {
+  vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+  return vi.spyOn(api, 'createAgentChat').mockResolvedValue({ id, title: null, createdAt: '' });
+}
 /** The stream refuses every send before a turn starts, as the runtime does (agent spec §6.1). */
 function refuseTurns(code = 'turn_running') {
   vi.spyOn(api, 'agentChatToken').mockResolvedValue({
@@ -681,10 +686,7 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
   });
 
   it('sends the typed request with its skill and record type in the first message', async () => {
-    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    const create = vi
-      .spyOn(api, 'createAgentChat')
-      .mockResolvedValue({ id: 'chat-7', title: null, createdAt: '2026-11-28T00:00:00Z' });
+    const create = startChat('chat-7');
     router.search = { new: 'view', object: 'company' };
     show(<ChatsPage />, { objects: [companies] });
     const box = await screen.findByRole('textbox', { name: 'Message' });
@@ -715,10 +717,7 @@ describe('ChatsPage starters (chat-builds.md §5.2)', () => {
 
 describe('Composer skills', () => {
   it('filters skills and selects one with the keyboard without sending', async () => {
-    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    const create = vi
-      .spyOn(api, 'createAgentChat')
-      .mockResolvedValue({ id: 'chat-skill', title: null, createdAt: '2026-11-28T00:00:00Z' });
+    const create = startChat('chat-skill');
     show(<ChatsPage />, { session: { routinesAvailable: true } });
     const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
     const user = userEvent.setup();
@@ -810,11 +809,6 @@ describe('Composer contacts and manual routines', () => {
       updatedBy: actor,
     };
   };
-
-  function startChat(id: string) {
-    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
-    return vi.spyOn(api, 'createAgentChat').mockResolvedValue({ id, title: null, createdAt: '' });
-  }
 
   it('uses the bound contact object, distinguishes matching names, and sends the selected ID', async () => {
     const create = startChat('chat-contacts');

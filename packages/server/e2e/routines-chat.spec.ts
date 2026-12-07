@@ -435,9 +435,7 @@ test.describe('routines built in chat', () => {
     await expect(page.getByText(/an admin approves it before anything runs/)).toBeVisible();
     await expect(page.getByText('No chats yet')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Remove Routine skill' })).toBeVisible();
-    const message = page.getByRole('textbox', { name: 'Message' });
-    await message.fill('Review new deals once a week');
-    await message.press('Enter');
+    await send(page, 'Review new deals once a week');
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/);
     await expect(page.getByLabel('You')).toContainText('Review new deals once a week');
     await expect(page.getByText('A weekly review could save time.')).toBeVisible();
