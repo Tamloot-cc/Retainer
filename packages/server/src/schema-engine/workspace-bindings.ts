@@ -1,7 +1,12 @@
-import type { WorkspaceBindingsDiff, WorkspaceBindingsInput } from '@retainer/shared';
-import { writeRules } from '@retainer/shared';
+import {
+  WORKSPACE_BINDING_REQUIREMENTS,
+  type WorkspaceBindingsInput,
+  writeRules,
+} from '@retainer/shared';
+import type { WorkspaceBindingsReview } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
+import { sameValue } from '../records/winner.js';
 import {
   type FieldState,
   type ObjectState,
@@ -9,28 +14,15 @@ import {
   type SchemaState,
   SchemaValidationError,
 } from '../schema/types.js';
-import { acceptsNotes, visibleActive } from '../schema/workspace-bindings.js';
+import {
+  acceptsNotes,
+  bindingFieldProblems,
+  hasBusinessTypes,
+  mapBindings,
+  visibleActive,
+} from '../schema/workspace-bindings.js';
 
-export type WorkspaceBindingsReview = {
-  from: WorkspaceBindingsInput | null;
-  existingTargets: (string | null)[];
-  diff: WorkspaceBindingsDiff;
-};
-
-export function sameBindings(a: WorkspaceBindingsInput | null, b: WorkspaceBindingsInput | null) {
-  return (
-    a === b ||
-    (!!a &&
-      !!b &&
-      a.contact.object === b.contact.object &&
-      a.contact.emails === b.contact.emails &&
-      a.contact.phones === b.contact.phones &&
-      a.conversation.object === b.conversation.object &&
-      a.conversation.notes === b.conversation.notes)
-  );
-}
-
-export async function workspaceBindingState(tx: Tx, workspaceId: string) {
+async function workspaceBindingState(tx: Tx, workspaceId: string) {
   const [row] = await tx<
     { workspace_bindings: WorkspaceBindingsInput | null; initialized_at: Date | null }[]
   >`
@@ -38,29 +30,6 @@ export async function workspaceBindingState(tx: Tx, workspaceId: string) {
   return {
     saved: row?.workspace_bindings ?? null,
     legacy: !!row?.initialized_at && !row.workspace_bindings,
-  };
-}
-
-type BindingTargets = {
-  contact: { object: ObjectState; label: FieldState; emails: FieldState; phones: FieldState };
-  conversation: { object: ObjectState; notes: FieldState };
-};
-
-function bindingKeys(
-  targets: BindingTargets,
-  objectKey: (object: ObjectState) => string,
-  fieldKey: (field: FieldState) => string,
-): WorkspaceBindingsInput {
-  return {
-    contact: {
-      object: objectKey(targets.contact.object),
-      emails: fieldKey(targets.contact.emails),
-      phones: fieldKey(targets.contact.phones),
-    },
-    conversation: {
-      object: objectKey(targets.conversation.object),
-      notes: fieldKey(targets.conversation.notes),
-    },
   };
 }
 
@@ -76,7 +45,7 @@ export function validateWorkspaceBindings(
   const issue = (path: string, requirement: string, message: string) =>
     issues.push({ path: `workspaceBindings.${path}`, requirement, message });
   if (!declaration) {
-    if (!legacy && state.objects.some((o) => visibleActive(o) && o.class !== 'calendar')) {
+    if (!legacy && hasBusinessTypes(state)) {
       issue(
         'contact',
         'required',
@@ -117,49 +86,28 @@ export function validateWorkspaceBindings(
   const checkField = (
     path: string,
     field: FieldState | undefined,
-    types: string[],
-    unique: boolean,
-    isNotes = false,
+    rule: { types: readonly string[]; unique: boolean },
   ) => {
+    const isNotes = path === 'conversation.notes';
     const name = field?.name ?? 'The selected field';
-    if (!field || !types.includes(field.type)) {
-      issue(
-        path,
-        'field_type',
-        `Choose a field of type ${types.join(' or ')} on the bound object.`,
-      );
-      return;
-    }
-    if (!writeRules(field).acceptsNull)
-      issue(
-        path,
-        'nullable',
-        `${name} is required on creation. Make it optional so ${isNotes ? 'the event can be logged before notes arrive' : 'a contact can be created with any one identifier'}.`,
-      );
-    if (field.isUnique !== unique)
-      issue(
-        path,
-        'unique',
-        `Make ${name} ${unique ? 'unique to claim normalized email addresses' : 'non-unique'}.`,
-      );
-    if (
-      field.settings.isInverse ||
-      field.coreRole ||
-      (field.id && readOnly.has(field.id)) ||
-      readOnly.has(field.universalId)
-    )
-      issue(
-        path,
-        'writable',
-        `Use a writable field${isNotes ? ' separate from the event title and summary' : ''}.`,
-      );
+    const messages = {
+      field_type: `Choose a field of type ${rule.types.join(' or ')} on the bound object.`,
+      nullable: `${name} is required on creation. Make it optional so ${isNotes ? 'the event can be logged before notes arrive' : 'a contact can be created with any one identifier'}.`,
+      unique: `Make ${name} ${rule.unique ? 'unique to claim normalized email addresses' : 'non-unique'}.`,
+      writable: `Use a writable field${isNotes ? ' separate from the event title and summary' : ''}.`,
+    };
+    const problems = field
+      ? bindingFieldProblems(field, rule, readOnly)
+      : (['field_type'] as const);
+    for (const problem of problems) issue(path, problem, messages[problem]);
   };
+  const required = WORKSPACE_BINDING_REQUIREMENTS;
   if (contact) {
-    checkField('contact.label', label, ['text', 'full_name'], false);
-    checkField('contact.emails', emails, ['emails'], true);
-    checkField('contact.phones', phones, ['phones'], false);
+    checkField('contact.label', label, required.contact.label);
+    checkField('contact.emails', emails, required.contact.emails);
+    checkField('contact.phones', phones, required.contact.phones);
   }
-  if (conversation) checkField('conversation.notes', notes, ['text'], false, true);
+  if (conversation) checkField('conversation.notes', notes, required.conversation.notes);
 
   for (const [role, object, supplied] of [
     ['contact', contact, [label, emails, phones]],
@@ -183,17 +131,22 @@ export function validateWorkspaceBindings(
   if (issues.length) throw new SchemaValidationError(issues);
   if (!contact || !label || !emails || !phones || !conversation || !notes)
     throw new Error('Validated workspace bindings are incomplete');
-  const targets: BindingTargets = {
-    contact: { object: contact, label, emails, phones },
+  const targets = {
+    contact: { object: contact, emails, phones },
     conversation: { object: conversation, notes },
   };
+  const ids = mapBindings(
+    targets,
+    (o) => o.id ?? '',
+    (f) => f.id ?? '',
+  );
   return {
-    universalIds: bindingKeys(
+    universalIds: mapBindings(
       targets,
       (o) => o.universalId,
       (f) => f.universalId,
     ),
-    names: bindingKeys(
+    names: mapBindings(
       targets,
       (o) => o.nameSingular,
       (f) => f.name,
@@ -201,39 +154,17 @@ export function validateWorkspaceBindings(
     existingTargets: [contact, label, emails, phones, conversation, notes].map(
       (target) => target.id ?? null,
     ),
-    changed:
-      [
-        contact.id !== saved?.contact.object,
-        emails.id !== saved?.contact.emails,
-        phones.id !== saved?.contact.phones,
-        conversation.id !== saved?.conversation.object,
-        notes.id !== saved?.conversation.notes,
-      ].some(Boolean) || !saved,
+    changed: !sameValue(saved, ids),
   };
 }
 
-function namedSaved(
-  state: SchemaState,
-  saved: WorkspaceBindingsInput | null,
-): WorkspaceBindingsInput | null {
-  if (!saved) return null;
-  const contact = state.objects.find((o) => o.id === saved.contact.object);
-  const conversation = state.objects.find((o) => o.id === saved.conversation.object);
-  return {
-    contact: {
-      object: contact?.nameSingular ?? saved.contact.object,
-      emails:
-        contact?.fields.find((f) => f.id === saved.contact.emails)?.name ?? saved.contact.emails,
-      phones:
-        contact?.fields.find((f) => f.id === saved.contact.phones)?.name ?? saved.contact.phones,
-    },
-    conversation: {
-      object: conversation?.nameSingular ?? saved.conversation.object,
-      notes:
-        conversation?.fields.find((f) => f.id === saved.conversation.notes)?.name ??
-        saved.conversation.notes,
-    },
-  };
+function namedSaved(state: SchemaState, saved: WorkspaceBindingsInput) {
+  const fields = state.objects.flatMap((o) => o.fields);
+  return mapBindings(
+    saved,
+    (id) => state.objects.find((o) => o.id === id)?.nameSingular ?? id,
+    (id) => fields.find((f) => f.id === id)?.name ?? id,
+  );
 }
 
 export async function planWorkspaceBindings(
@@ -251,6 +182,37 @@ export async function planWorkspaceBindings(
   return { saved, resolved, readOnly, legacy };
 }
 
+/** Published agents still logging to the old conversation type, once it has no notes field. */
+async function agentsLosingNotes(
+  tx: Tx,
+  workspaceId: string,
+  desired: SchemaState,
+  saved: WorkspaceBindingsInput,
+  conversation: string,
+  readOnly: ReadonlySet<string>,
+) {
+  const oldId = saved.conversation.object;
+  const oldType = desired.objects.find((o) => o.id === oldId);
+  if (oldType?.universalId === conversation) return [];
+  const agents = await tx<{ id: string; name: string }[]>`
+    select a.id, v.definition->>'name' as name
+    from customer_agents a join customer_agent_versions v
+      on v.workspace_id = a.workspace_id and v.id = a.active_version_id
+    join object_types o on o.workspace_id = a.workspace_id
+      and v.definition->>'event' in (o.id::text, o.universal_id::text)
+    where a.workspace_id = ${workspaceId} and o.id = ${oldId}
+      and v.definition->'voice'->>'record' is distinct from 'false'
+    order by name, a.id`;
+  if (!oldType || !agents.length) return agents;
+  const [settings] = await tx<{ notes_fields: Record<string, string> }[]>`
+    select notes_fields from recording_settings where workspace_id = ${workspaceId}`;
+  const override = settings?.notes_fields[oldId];
+  const keepsNotes = oldType.fields.some(
+    (f) => f.id && f.id === override && acceptsNotes(f, readOnly),
+  );
+  return keepsNotes ? [] : agents;
+}
+
 export async function reviewWorkspaceBindings(
   tx: Tx,
   workspaceId: string,
@@ -260,37 +222,16 @@ export async function reviewWorkspaceBindings(
   resolved: NonNullable<ReturnType<typeof validateWorkspaceBindings>>,
   readOnly: ReadonlySet<string>,
 ): Promise<WorkspaceBindingsReview> {
-  const affectedCustomerAgents = !saved
-    ? []
-    : await tx<{ id: string; name: string }[]>`
-    select a.id, v.definition->>'name' as name
-    from customer_agents a join customer_agent_versions v
-      on v.workspace_id = a.workspace_id and v.id = a.active_version_id
-    join object_types o on o.workspace_id = a.workspace_id
-      and v.definition->>'event' in (o.id::text, o.universal_id::text)
-    where a.workspace_id = ${workspaceId} and o.id = ${saved.conversation.object}
-      and v.definition->'voice'->>'record' is distinct from 'false'
-    order by name, a.id`;
-  const oldType = desired.objects.find((o) => o.id === saved?.conversation.object);
-  const [settings] =
-    oldType && affectedCustomerAgents.length
-      ? await tx<
-          { notes_fields: Record<string, string> }[]
-        >`select notes_fields from recording_settings where workspace_id = ${workspaceId}`
-      : [];
-  const replacement = oldType?.fields.find(
-    (f) => f.id && f.id === settings?.notes_fields[oldType.id ?? ''],
-  );
-  const losesNotes =
-    oldType?.universalId !== resolved.universalIds.conversation.object &&
-    !(replacement && acceptsNotes(replacement, readOnly));
+  const conversation = resolved.universalIds.conversation.object;
   return {
     from: saved,
     existingTargets: resolved.existingTargets,
     diff: {
-      from: namedSaved(current, saved),
+      from: saved && namedSaved(current, saved),
       to: resolved.names,
-      affectedCustomerAgents: losesNotes ? affectedCustomerAgents : [],
+      affectedCustomerAgents: saved
+        ? await agentsLosingNotes(tx, workspaceId, desired, saved, conversation, readOnly)
+        : [],
     },
   };
 }

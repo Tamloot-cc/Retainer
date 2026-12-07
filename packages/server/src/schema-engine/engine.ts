@@ -1,17 +1,22 @@
-import {
-  type Actor,
-  HIDDEN_TYPE_IDS,
-  type SchemaChange as SchemaChangeView,
-  type SchemaOwner,
-  type WorkspaceBindingsInput,
+import type {
+  Actor,
+  SchemaChange as SchemaChangeView,
+  SchemaOwner,
+  WorkspaceBindingsInput,
 } from '@retainer/shared';
 import { canApproveDestructive } from '../caller.js';
 import { type CliDecision, recheckElevation } from '../db/cli.js';
 import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
-import type { ApiKeyScope, AppliedTemplate, SchemaChangeStatus } from '../db/schema.js';
+import type {
+  ApiKeyScope,
+  AppliedTemplate,
+  SchemaChangeStatus,
+  WorkspaceBindingsReview,
+} from '../db/schema.js';
 import { jsonValue, lockSchemaExclusive, type Tx } from '../db/tx.js';
 import { AppError, forbidden, notFound } from '../errors.js';
 import { type StoredBindingPlan, validateBindingPlan } from '../extension-runtime/bindings.js';
+import { sameValue } from '../records/winner.js';
 import { getSchema } from '../schema/compiled.js';
 import { loadSchemaState } from '../schema/load.js';
 import {
@@ -20,6 +25,7 @@ import {
   type SchemaState,
   SchemaValidationError,
 } from '../schema/types.js';
+import { hasBusinessTypes } from '../schema/workspace-bindings.js';
 import { applyOperations } from './apply.js';
 import { diffSchemas, isDestructive } from './diff.js';
 import type { SchemaOperation } from './operations.js';
@@ -27,12 +33,7 @@ import { checkExistingRecords, persistSchema, SchemaCheckError } from './persist
 import { presentDiff } from './present.js';
 import { applyProtection } from './protection.js';
 import { issueKey, validateSchema } from './validate.js';
-import {
-  planWorkspaceBindings,
-  reviewWorkspaceBindings,
-  sameBindings,
-  type WorkspaceBindingsReview,
-} from './workspace-bindings.js';
+import { planWorkspaceBindings, reviewWorkspaceBindings } from './workspace-bindings.js';
 
 /** The server's own actor, for seeding and upgrades. */
 export const SYSTEM_ACTOR: Actor = { type: 'system', id: 'retainer' };
@@ -179,12 +180,7 @@ async function requireTemplateDestination(
   const [row] = await tx<{ templates: AppliedTemplate[] }[]>`
     select templates from workspaces where id = ${workspaceId}`;
   if (!row) throw notFound('workspace');
-  if (
-    row.templates.length ||
-    current.objects.some(
-      (o) => o.status === 'active' && o.class !== 'calendar' && !HIDDEN_TYPE_IDS.has(o.universalId),
-    )
-  ) {
+  if (row.templates.length || hasBusinessTypes(current)) {
     throw new AppError(
       409,
       'workspace_not_empty',
@@ -251,10 +247,6 @@ export async function runSchemaChange(
     desired,
     request.workspaceBindings,
   );
-  const bindingReview =
-    request.workspaceBindings && resolved
-      ? await reviewWorkspaceBindings(tx, workspaceId, current, desired, saved, resolved, readOnly)
-      : undefined;
   if (ops.length === 0 && !resolved?.changed) {
     return {
       status: 'unchanged',
@@ -263,6 +255,10 @@ export async function runSchemaChange(
     };
   }
 
+  const bindingReview =
+    request.workspaceBindings && resolved
+      ? await reviewWorkspaceBindings(tx, workspaceId, current, desired, saved, resolved, readOnly)
+      : undefined;
   const needsAdminReview = isDestructive(ops) || (!!resolved?.changed && (!!saved || legacy));
   // Unique email claims need review even on a new type that cannot hold any records yet.
   const existingObjectIds = new Set(current.objects.map((object) => object.universalId));
@@ -391,7 +387,7 @@ export async function decideSchemaChange(
     const reviewed = row.workspace_bindings_review;
     if (
       reviewed &&
-      (!sameBindings(reviewed.from, bindings.saved) ||
+      (!sameValue(reviewed.from, bindings.saved) ||
         reviewed.existingTargets.some(
           (id, index) => id !== bindings.resolved?.existingTargets[index],
         ))

@@ -3,7 +3,6 @@ import type {
   RecordingNotesSettingsInput,
   WorkspaceBindingsInput,
 } from '@retainer/shared';
-import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
@@ -40,7 +39,7 @@ export async function readNotesSettings(tx: Tx, lock = false): Promise<NotesSett
   return row ?? emptyNotesSettings;
 }
 
-export function notesFields(object: CompiledObject | undefined, readOnly?: ReadonlySet<string>) {
+function notesFields(object: CompiledObject | undefined, readOnly?: ReadonlySet<string>) {
   if (!object?.isEvent || !visibleActive(object.state)) return [];
   return object.activeFields.filter((field) => acceptsNotes(field, readOnly));
 }
@@ -171,17 +170,20 @@ export async function recordingNotesPlan(
 
 export async function applyRecordingNotesSettings(
   tx: Tx,
-  caller: Caller,
+  workspaceId: string,
   schema: CompiledSchema,
   bindings: WorkspaceBindingsInput | null,
   input: RecordingNotesSettingsInput,
 ) {
   const current = await readNotesSettings(tx);
-  const readOnly = await readOnlyFieldsFor(tx, { workspaceId: caller.workspaceId });
+  const readOnly = await readOnlyFieldsFor(tx, { workspaceId });
   const fields = { ...current.notes_fields };
   const error = (message: string) => new AppError(422, 'invalid_notes_mapping', message);
-  const plan = input.fields && (await recordingNotesPlan(tx, schema, caller.workspaceId));
-  for (const [type, field] of Object.entries(input.fields ?? {})) {
+  const overrides = Object.entries(input.fields ?? {});
+  const types = overrides.some(([, field]) => field !== null)
+    ? await recordingNotesTypeIds(tx, schema, bindings)
+    : null;
+  for (const [type, field] of overrides) {
     if (type === bindings?.conversation.object)
       throw error('The workspace schema sets the default conversation notes field.');
     if (field === null) {
@@ -189,10 +191,8 @@ export async function applyRecordingNotesSettings(
       continue;
     }
     if (
-      !plan ||
-      !plan.fields.some(
-        (item) => item.typeId === type && item.options.some((option) => option.id === field),
-      )
+      !types?.has(type) ||
+      !notesFields(schema.objectsById.get(type), readOnly).some((f) => f.id === field)
     )
       throw error(
         'Choose a writable, optional, non-unique text field on a published customer agent’s event type.',
@@ -214,5 +214,5 @@ export async function applyRecordingNotesSettings(
     person_type_id=${company ? (person?.typeId ?? null) : null},
     person_fields=${tx.json(company ? { company } : {})},
     notes_instructions=${input.instructions === undefined ? current.notes_instructions : input.instructions}
-    where workspace_id=${caller.workspaceId}`;
+    where workspace_id=${workspaceId}`;
 }

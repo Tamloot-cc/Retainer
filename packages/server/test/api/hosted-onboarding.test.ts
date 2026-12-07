@@ -5,6 +5,7 @@ import { createOrganization, setOrganizationMember } from '../../src/workspaces/
 import { upgradeWorkspaces } from '../../src/workspaces/upgrade.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { type AccountsTestApp, ORIGIN, startAccountsApp } from '../helpers/accounts.js';
+import { clinicBindings, clinicDesign } from '../helpers/clinic-schema.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { authorize, connect, consent, fetchClientMetadata } from '../helpers/oauth.js';
 
@@ -108,46 +109,14 @@ it('provisions once across concurrent web and OAuth attempts, and never opens th
       name: 'propose_schema_change',
       arguments: {
         reason: 'Set up the clinic',
-        workspaceBindings: {
-          contact: { object: 'patient', emails: 'personalEmail', phones: 'phoneNumbers' },
-          conversation: { object: 'consultation', notes: 'visitNotes' },
-        },
-        operations: [
-          {
-            op: 'create_object',
-            object: {
-              nameSingular: 'patient',
-              namePlural: 'patients',
-              labelSingular: 'Patient',
-              labelPlural: 'Patients',
-              labelField: 'name',
-              fields: [
-                { name: 'name', label: 'Name', type: 'text' },
-                { name: 'personalEmail', label: 'Email', type: 'emails', isUnique: true },
-                { name: 'phoneNumbers', label: 'Phone numbers', type: 'phones' },
-              ],
-            },
-          },
-          {
-            op: 'create_object',
-            object: {
-              nameSingular: 'consultation',
-              namePlural: 'consultations',
-              labelSingular: 'Consultation',
-              labelPlural: 'Consultations',
-              class: 'event',
-              fields: [{ name: 'visitNotes', label: 'Visit notes', type: 'text' }],
-            },
-          },
-        ],
+        workspaceBindings: clinicBindings,
+        operations: clinicDesign,
       },
     });
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
     const applied = await readSchema();
     expect(applied.workspace.initialized).toBe(false);
-    expect(await client.callTool({ name: 'describe_schema', arguments: {} })).toMatchObject({
-      structuredContent: { workspaceBindings: { current: null } },
-    });
+    expect(applied.workspaceBindings.current).toBeNull();
   } finally {
     await client.close();
   }

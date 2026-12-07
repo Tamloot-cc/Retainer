@@ -176,7 +176,6 @@ describe('recording notes', () => {
       'http://retainer.example.test',
       tokens,
       options.model,
-      undefined,
       (input, init) => proxy(new Request(input, init), '/v1/messages'),
     );
     const worker = new RecordingNotesWorker(app.sql, http, options);
@@ -387,13 +386,7 @@ describe('recording notes', () => {
         }),
     );
     const { tokens } = await testRunTokens();
-    const model = httpNotesModel(
-      'http://retainer.example.test',
-      tokens,
-      options.model,
-      undefined,
-      transport,
-    );
+    const model = httpNotesModel('http://retainer.example.test', tokens, options.model, transport);
     const worker = new RecordingNotesWorker(app.sql, model, { ...options, timeoutMs: 50 });
 
     let delivery = job;

@@ -21,6 +21,7 @@ import {
   startRecordingSchema,
   UPLOAD_MEDIA_TYPES,
   type UpdateRecordingInput,
+  type WorkspaceBindingsInput,
   writeRules,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
@@ -50,7 +51,6 @@ import {
 import {
   applyRecordingNotesSettings,
   configuredNotesField,
-  type NotesSettingsRow,
   personMapping,
   readNotesSettings,
   recordingNotesTypeIds,
@@ -1025,7 +1025,6 @@ export class Recordings {
           tx,
           await readSettings(tx),
           schema,
-          await readNotesSettings(tx),
           await readWorkspaceBindings(tx, caller.workspaceId),
         ),
       { schema: true },
@@ -1036,9 +1035,9 @@ export class Recordings {
     tx: Tx,
     row: SettingsRow,
     schema: CompiledSchema,
-    notes: NotesSettingsRow,
-    bindings: Awaited<ReturnType<typeof readWorkspaceBindings>>,
+    bindings: WorkspaceBindingsInput | null,
   ): Promise<RecordingSettings> {
+    const notes = await readNotesSettings(tx);
     const person = personMapping(notes, schema, bindings);
     const contact = person && schema.objectsById.get(person.typeId);
     const object = bindings && schema.objectsById.get(bindings.conversation.object);
@@ -1116,8 +1115,14 @@ export class Recordings {
           returning enabled,keep_audio_days`;
         if (!row) throw new Error('settings upsert returned no row');
         if (input.notes)
-          await applyRecordingNotesSettings(tx, caller, context.schema, bindings, input.notes);
-        return this.presentSettings(tx, row, context.schema, await readNotesSettings(tx), bindings);
+          await applyRecordingNotesSettings(
+            tx,
+            caller.workspaceId,
+            context.schema,
+            bindings,
+            input.notes,
+          );
+        return this.presentSettings(tx, row, context.schema, bindings);
       },
       { asPerson: false, ...(input.notes ? { schema: 'exclusive' } : {}) },
     );
@@ -1125,23 +1130,20 @@ export class Recordings {
 
   /** What this server supports, for clients that update more slowly than it (§9). */
   async config(caller: Caller): Promise<RecordingConfig> {
-    const settings = await withRead(
+    const enabled = await withRead(
       this.sql,
       caller,
       async (tx) => {
         await recheckRecorder(tx, caller);
         const settings = await readSettings(tx);
-        return {
-          ...settings,
-          enabled: settings.enabled && !!(await readWorkspaceBindings(tx, caller.workspaceId)),
-        };
+        return settings.enabled && !!(await readWorkspaceBindings(tx, caller.workspaceId));
       },
       { schema: true },
     );
     const recallRegion = this.storage ? (this.options.recall?.region ?? null) : null;
     return {
       available: !!this.storage,
-      enabled: !!this.storage && settings.enabled,
+      enabled: !!this.storage && enabled,
       transcription: this.options.transcription,
       limits: {
         partBytes: RECORDING_LIMITS.partBytes,

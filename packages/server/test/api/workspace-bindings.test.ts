@@ -1,48 +1,13 @@
 import { RetainerClient } from '@retainer/sdk';
-import type { SchemaDescription, SchemaOperation, WorkspaceBindingsInput } from '@retainer/shared';
+import type { SchemaDescription, SchemaOperation } from '@retainer/shared';
 import { describe, expect, it } from 'vitest';
+import { STARTER_WORKSPACE_BINDINGS } from '../../src/templates/base.js';
 import { TEMPLATE_NAMES } from '../../src/templates/index.js';
 import { startTestApp } from '../helpers/app.js';
+import { clinicBindings as bindings, clinicDesign as design } from '../helpers/clinic-schema.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase({ perTestPools: true });
-const starterBindings: WorkspaceBindingsInput = {
-  contact: { object: 'person', emails: 'emails', phones: 'phones' },
-  conversation: { object: 'conversation', notes: 'notes' },
-};
-const bindings: WorkspaceBindingsInput = {
-  contact: { object: 'patient', emails: 'personalEmail', phones: 'phoneNumbers' },
-  conversation: { object: 'consultation', notes: 'visitNotes' },
-};
-const design: SchemaOperation[] = [
-  {
-    op: 'create_object',
-    object: {
-      nameSingular: 'patient',
-      namePlural: 'patients',
-      labelSingular: 'Patient',
-      labelPlural: 'Patients',
-      labelField: 'name',
-      fields: [
-        { name: 'name', label: 'Name', type: 'text' },
-        { name: 'personalEmail', label: 'Email', type: 'emails', isUnique: true },
-        { name: 'phoneNumbers', label: 'Phone', type: 'phones' },
-      ],
-    },
-  },
-  {
-    op: 'create_object',
-    object: {
-      nameSingular: 'consultation',
-      namePlural: 'consultations',
-      labelSingular: 'Consultation',
-      labelPlural: 'Consultations',
-      class: 'event',
-      fields: [{ name: 'visitNotes', label: 'Visit notes', type: 'text' }],
-    },
-  },
-];
-
 async function fixture(name: string, template: string | null = null) {
   const app = startTestApp(db);
   const { workspace, keys } = await app.setupWorkspace(
@@ -66,10 +31,17 @@ describe('workspace schema contract', () => {
     const { sdk, admin, workspace } = await fixture('Existing workspace', 'starter');
     await db.owner`update workspaces set workspace_bindings=null where id=${workspace.id}`;
 
-    const result = await sdk.proposeSchemaChange([], 'Bind existing destinations', starterBindings);
+    const result = await sdk.proposeSchemaChange(
+      [],
+      'Bind existing destinations',
+      STARTER_WORKSPACE_BINDINGS,
+    );
     expect(result).toMatchObject({
       status: 'proposed',
-      change: { isDestructive: true, workspaceBindingsDiff: { from: null, to: starterBindings } },
+      change: {
+        isDestructive: true,
+        workspaceBindingsDiff: { from: null, to: STARTER_WORKSPACE_BINDINGS },
+      },
     });
     expect((await sdk.schema()).workspaceBindings.current).toBeNull();
     if (!result.change) throw new Error('missing binding proposal');
@@ -86,7 +58,7 @@ describe('workspace schema contract', () => {
     }));
     expect((await admin.proposeSchemaChange(fields)).status).toBe('applied');
     const proposal = await sdk.proposeSchemaChange([], 'Use the next notes field', {
-      ...starterBindings,
+      ...STARTER_WORKSPACE_BINDINGS,
       conversation: { object: 'conversation', notes: 'nextNotes' },
     });
     if (!proposal.change) throw new Error('missing binding proposal');

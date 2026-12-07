@@ -159,7 +159,7 @@ export class CustomerAgents {
         readWorkspaceBindings(tx, caller.workspaceId),
       ]);
       const contact = bindings && schema.objectsById.get(bindings.contact.object);
-      const phone = bindings && contact && contact.fieldsById.get(bindings.contact.phones);
+      const phone = bindings && contact?.fieldsById.get(bindings.contact.phones);
       const event = bindings && schema.objectsById.get(bindings.conversation.object);
       return {
         defaults:

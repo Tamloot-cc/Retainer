@@ -14,6 +14,7 @@ import {
   type SchemaIssue,
   type SchemaState,
 } from '../schema/types.js';
+import { mapBindings } from '../schema/workspace-bindings.js';
 import { repairViews } from '../views/service.js';
 
 /** A change that validates but conflicts with existing records. */
@@ -317,17 +318,13 @@ export async function persistSchema(
     if (!id) throw new Error('Missing persisted binding identity');
     return id;
   };
-  const saved = bindings && {
-    contact: {
-      object: requiredId(objectIds, bindings.contact.object),
-      emails: requiredId(fieldIds, bindings.contact.emails),
-      phones: requiredId(fieldIds, bindings.contact.phones),
-    },
-    conversation: {
-      object: requiredId(objectIds, bindings.conversation.object),
-      notes: requiredId(fieldIds, bindings.conversation.notes),
-    },
-  };
+  const saved =
+    bindings &&
+    mapBindings(
+      bindings,
+      (id) => requiredId(objectIds, id),
+      (id) => requiredId(fieldIds, id),
+    );
   const [workspace] = await tx<{ schema_version: number }[]>`
     update workspaces set schema_version = schema_version + 1, updated_at = now()
       ${saved ? tx`, workspace_bindings = ${tx.json(saved)}, initialized_at = coalesce(initialized_at, now())` : tx``}

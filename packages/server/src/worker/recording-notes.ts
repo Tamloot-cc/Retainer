@@ -227,7 +227,7 @@ export class RecordingNotesWorker {
           row,
           event.id,
           saved,
-          settings.create_guests
+          settings.create_guests && saved.answer.people.length
             ? personMapping(
                 settings,
                 context.schema,

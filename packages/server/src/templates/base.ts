@@ -31,6 +31,11 @@ export const STARTER_EVENT_FIELD_IDS = {
   conversationNotes: '726e729e-0bec-4242-bc31-536dc71009b9',
 } as const;
 
+export const STARTER_WORKSPACE_BINDINGS: WorkspaceBindingsInput = {
+  contact: { object: 'person', emails: 'emails', phones: 'phones' },
+  conversation: { object: 'conversation', notes: 'notes' },
+};
+
 /**
  * The event type in the Starter template. Meetings, calls, emails
  * and chats are all conversations: `medium` says which, and stays editable
@@ -39,11 +44,6 @@ export const STARTER_EVENT_FIELD_IDS = {
  * or a form submission. The schema engine adds the core title and summary
  * fields (6.1). The workspace can change or delete the event type.
  */
-export const STARTER_WORKSPACE_BINDINGS: WorkspaceBindingsInput = {
-  contact: { object: 'person', emails: 'emails', phones: 'phones' },
-  conversation: { object: 'conversation', notes: 'notes' },
-};
-
 export const STARTER_EVENT_OPERATIONS: SchemaOperation[] = [
   {
     op: 'create_object',

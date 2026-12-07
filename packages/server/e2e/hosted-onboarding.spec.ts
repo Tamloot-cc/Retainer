@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { BrowserContext, Page } from '@playwright/test';
 import { hostedClientId } from '@retainer/shared';
+import { clinicBindings, clinicDesign } from '../test/helpers/clinic-schema.js';
 import { CLAUDE_CLIENT_ID, CLAUDE_REDIRECT } from '../test/helpers/oauth.js';
 import { expect, test } from './accounts-fixtures.js';
 import { expandSidebarSection } from './helpers.js';
@@ -169,38 +170,8 @@ test('web first: copy the exact workspace, verify over MCP, and wait for the app
   await expect(copy).toBeVisible();
   const proposal = await tool(a.url, token, 'propose_schema_change', {
     reason: 'Set up the clinic',
-    workspaceBindings: {
-      contact: { object: 'patient', emails: 'personalEmail', phones: 'phoneNumbers' },
-      conversation: { object: 'consultation', notes: 'visitNotes' },
-    },
-    operations: [
-      {
-        op: 'create_object',
-        object: {
-          nameSingular: 'patient',
-          namePlural: 'patients',
-          labelSingular: 'Patient',
-          labelPlural: 'Patients',
-          labelField: 'name',
-          fields: [
-            { name: 'name', label: 'Name', type: 'text' },
-            { name: 'personalEmail', label: 'Email', type: 'emails', isUnique: true },
-            { name: 'phoneNumbers', label: 'Phone numbers', type: 'phones' },
-          ],
-        },
-      },
-      {
-        op: 'create_object',
-        object: {
-          nameSingular: 'consultation',
-          namePlural: 'consultations',
-          labelSingular: 'Consultation',
-          labelPlural: 'Consultations',
-          class: 'event',
-          fields: [{ name: 'visitNotes', label: 'Visit notes', type: 'text' }],
-        },
-      },
-    ],
+    workspaceBindings: clinicBindings,
+    operations: clinicDesign,
   });
   expect(proposal.structuredContent, JSON.stringify(proposal.content)).toMatchObject({
     status: 'proposed',

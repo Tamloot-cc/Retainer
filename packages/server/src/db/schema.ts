@@ -80,6 +80,13 @@ function tenantFk(
 
 export type AppliedTemplate = { name: string; version: number; appliedAt: string };
 
+/** What a reviewer of a binding change sees, and the identities approval rechecks. */
+export type WorkspaceBindingsReview = {
+  from: WorkspaceBindingsInput | null;
+  existingTargets: (string | null)[];
+  diff: WorkspaceBindingsDiff;
+};
+
 export type WorkspaceSettings = {
   /** Agent assertions below this confidence wait for review (rule 2.3). */
   confidenceThreshold?: number;
@@ -824,11 +831,7 @@ export const schemaChanges = pgTable(
     /** The operations as requested; approval re-runs the engine on these. */
     request: jsonb('request').$type<unknown[]>().notNull(),
     workspaceBindings: jsonb('workspace_bindings').$type<WorkspaceBindingsInput>(),
-    workspaceBindingsReview: jsonb('workspace_bindings_review').$type<{
-      from: WorkspaceBindingsInput | null;
-      existingTargets: (string | null)[];
-      diff: WorkspaceBindingsDiff;
-    }>(),
+    workspaceBindingsReview: jsonb('workspace_bindings_review').$type<WorkspaceBindingsReview>(),
     issues: jsonb('issues').$type<SchemaIssue[]>(),
     /** The operations produced by the schema engine's diff. */
     operations: jsonb('operations').$type<unknown[]>().notNull(),
