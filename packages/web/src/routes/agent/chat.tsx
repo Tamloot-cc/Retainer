@@ -1,5 +1,6 @@
 import { useChat } from '@ai-sdk/react';
 import type { AgentChatDetail } from '@retainer/sdk';
+import { suggestedReplies } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ArrowUp, MessageSquarePlus, Square, Trash2 } from 'lucide-react';
@@ -350,6 +351,12 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
   // Messages refused before a turn started, shown after the saved ones until the next send.
   const [refused, setRefused] = useState<ChatMessage[]>([]);
   const received = useRef<string | null>(null);
+  const streamedReplies = useRef<string[]>([]);
+  // Saved messages replace the stream after each turn. Keep the buttons for
+  // this visit, tied to the same question across both copies.
+  const [replyOffer, setReplyOffer] = useState<{ questionId: string; replies: string[] } | null>(
+    null,
+  );
   const exchangeKeys = useRef(new Map<string, string>());
   const detailKey = [...agentKey(session.workspace.id), 'chat', chat.id];
   // The list's titles and times, and this chat: its title (set by its first message)
@@ -374,9 +381,11 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
           typeof part.data.messageId === 'string'
         ) {
           received.current = part.data.messageId;
+        } else if (part.type === 'data-suggested-replies') {
+          streamedReplies.current = suggestedReplies(part.data);
         }
       },
-      onFinish: ({ isAbort, isError, messages: shown }) => {
+      onFinish: ({ isAbort, isDisconnect, isError, messages: shown }) => {
         // Refused before a turn started (another turn running or stopping, today's
         // limit, the agent unavailable): the saved copy has no trace of the message, so
         // it stays on screen after the saved copy, with the refusal.
@@ -388,6 +397,19 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
         if (isAbort || ending === 'cancelled') setOutcome(null);
         else if (isError || (ending && ending !== 'completed')) setOutcome('error');
         else if (last?.role === 'assistant') setOutcome('done');
+        if (
+          !isAbort &&
+          !isDisconnect &&
+          !isError &&
+          !ending &&
+          last?.role === 'assistant' &&
+          question &&
+          received.current &&
+          streamedReplies.current.length
+        ) {
+          setReplyOffer({ questionId: question.id, replies: streamedReplies.current });
+        }
+        streamedReplies.current = [];
         // Moved, not copied: until the saved copy lands it would show twice.
         if (isError && !received.current && last?.role === 'user') {
           setMessages(shown.slice(0, -1));
@@ -414,6 +436,8 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
   const send = (text: string) => {
     staleBefore.current = Number.POSITIVE_INFINITY;
     received.current = null;
+    streamedReplies.current = [];
+    setReplyOffer(null);
     setRefused([]);
     clearError();
     setOutcome(null);
@@ -476,7 +500,20 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
     lastEnding !== undefined &&
     RETRYABLE.has(lastEnding) &&
     messages.at(-1)?.role === 'assistant';
-  const lastQuestion = messageText(messages.findLast((m) => m.role === 'user') ?? { parts: [] });
+  const question = messages.findLast((message) => message.role === 'user');
+  const lastQuestion = messageText(question ?? { parts: [] });
+  const replies =
+    replyOffer &&
+    !locked &&
+    !stopping &&
+    !error &&
+    !typing &&
+    refused.length === 0 &&
+    !lastEnding &&
+    question &&
+    (exchangeKeys.current.get(question.id) ?? question.id) === replyOffer.questionId
+      ? replyOffer.replies
+      : [];
   // Stable, so the memoized last answer doesn't render again on every keystroke.
   const again = useRef(() => {});
   again.current = () => send(lastQuestion);
@@ -534,6 +571,28 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
             mood={mood}
             onEdit={locked ? undefined : edit}
             onRetry={retryable && lastQuestion ? retry : undefined}
+            afterLastAnswer={
+              replies.length > 0 ? (
+                // biome-ignore lint/a11y/noRedundantRoles: Safari drops list semantics on flex lists.
+                <ul role="list" aria-label="Suggested replies" className="flex flex-wrap gap-2">
+                  {replies.map((reply) => (
+                    <li className="min-w-0 max-w-full" key={reply}>
+                      <Button
+                        type="button"
+                        size="small"
+                        className="h-auto min-h-8 min-w-8 max-w-full rounded-2xl py-1.5 text-start font-normal whitespace-normal [overflow-wrap:anywhere] pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                        onClick={(event) => {
+                          if (event.detail === 0) field.current?.focus({ preventScroll: true });
+                          send(reply);
+                        }}
+                      >
+                        <bdi>{reply}</bdi>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : undefined
+            }
           />
         )}
       </MessageScroller>

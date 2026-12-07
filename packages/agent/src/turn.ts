@@ -21,6 +21,7 @@ import { UI_MESSAGE_VERSION } from './history.js';
 import { ContentFreeLogger, errorFields, logEvent } from './logger.js';
 import { serverAddedTextPart } from './parts.js';
 import { createMastraStore } from './store.js';
+import { ReplyFooter } from './suggested-replies.js';
 import { parsePinnedTools } from './tools.js';
 
 /** After its deadline a turn may still save its last step and close, for this long (spec §6.3). */
@@ -413,6 +414,7 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
   const rawReasons: Array<string | null> = [];
   let lastFinishReason: string | undefined;
   let modelError: unknown;
+  let replies: string[] = [];
 
   const report = async (body: StepReport): Promise<ReportAnswer | null> => {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -621,7 +623,7 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
               sendFinish: false,
               onError: (error: unknown) => classifyModelError(error).code,
             } as never,
-          ) as ReadableStream<unknown>;
+          ) as ReadableStream<{ type: string; id?: string; delta?: string }>;
           first = false;
           const readFull = (async () => {
             for await (const chunk of output.fullStream as AsyncIterable<{
@@ -636,7 +638,33 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
             }
           })();
           const readUi = (async () => {
-            for await (const chunk of ui as unknown as AsyncIterable<unknown>) await send(chunk);
+            let footer: ReplyFooter | undefined;
+            replies = [];
+            for await (const chunk of ui as unknown as AsyncIterable<{
+              type: string;
+              id?: string;
+              delta?: string;
+            }>) {
+              if (claim.session.suggestedReplies) {
+                if (chunk.type === 'start-step' || chunk.type === 'tool-input-start') {
+                  replies = [];
+                  footer = undefined;
+                } else if (chunk.type === 'text-start') {
+                  replies = [];
+                  footer = new ReplyFooter();
+                } else if (footer && chunk.type === 'text-delta' && chunk.delta !== undefined) {
+                  const delta = footer.push(chunk.delta);
+                  if (delta) await send({ ...chunk, delta });
+                  continue;
+                } else if (footer && chunk.type === 'text-end') {
+                  const delta = footer.finish();
+                  if (delta) await send({ type: 'text-delta', id: chunk.id, delta });
+                  replies = footer.replies;
+                  footer = undefined;
+                }
+              }
+              await send(chunk);
+            }
           })();
           await Promise.all([readFull, readUi]);
           await lastReport;
@@ -721,6 +749,8 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
         data: { status: outcome.status, code: outcome.errorCode },
       });
     }
+    if (outcome.status === 'completed' && replies.length > 0)
+      await send({ type: 'data-suggested-replies', data: replies, transient: true });
     await send({ type: 'finish' });
     if (!clientGone) {
       try {

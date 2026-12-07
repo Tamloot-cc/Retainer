@@ -16,6 +16,7 @@ export {
   MASTRA_SCHEMA,
   type MastraStoreHandle,
 } from './store.js';
+export { SUGGESTED_REPLIES_PROMPT } from './suggested-replies.js';
 export {
   type PinnedTool,
   parsePinnedTools,

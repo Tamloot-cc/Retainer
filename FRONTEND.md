@@ -879,6 +879,10 @@ A person's chats with the workspace agent ([agent spec](docs/specs/agent.md)
   the call's input and result, the answer as Markdown, and web sources. A
   turn that didn't complete says how in plain words; a chat too long to go on
   offers a new one instead of the message box.
+- **Suggested replies** appear under the latest completed answer while the
+  message box is empty. Choosing one sends it as the person's message.
+  Suggestions stay through the chat's automatic refresh, and reset when the
+  person sends another message, leaves the chat, or reloads the page.
 - **The mark.** The agent's last message carries the mark, and its mood
   follows the stream (avatar spec §7): listening while the person types,
   thinking before it acts, reading for read tools and web search, saving for

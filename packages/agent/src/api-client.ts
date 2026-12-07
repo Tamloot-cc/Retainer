@@ -33,6 +33,7 @@ export type Claim = {
     id: string;
     kind: 'chat' | 'task';
     firstTurn: boolean;
+    suggestedReplies?: boolean;
     systemBlocks: string[];
     tools: PinnedTool[];
   };

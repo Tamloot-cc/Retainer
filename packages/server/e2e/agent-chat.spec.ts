@@ -65,6 +65,78 @@ test.describe('with the agent', () => {
     await expect(page.getByText('No chats yet')).toBeVisible();
   });
 
+  test('offers suggested replies for the latest question and sends a choice as a message', async ({
+    page,
+    retainer: r,
+  }) => {
+    r.anthropic?.enqueue(
+      {
+        blocks: [
+          {
+            type: 'text',
+            text: 'Did you mean Acme Labs or Acme Holdings?\n<!--retainer-replies:["Acme Labs","Acme Holdings"]-->',
+          },
+        ],
+        stopReason: 'end_turn',
+      },
+      { blocks: [{ type: 'text', text: 'I’ll look up Acme Labs.' }], stopReason: 'end_turn' },
+    );
+    await signIn(page, r.url, r.keys.user);
+    await page.goto(`${r.url}/app/chat`);
+    const input = page.getByRole('textbox', { name: 'Message' });
+    await input.fill('Look up Acme.');
+    const refreshed = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        /\/v1\/agent\/chats\/[^/]+$/.test(new URL(response.url()).pathname) &&
+        response.ok() &&
+        response.json().then((body) => body.messages?.at(-1)?.role === 'assistant'),
+    );
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const saved = await (await refreshed).json();
+    expect(JSON.stringify(saved.messages)).not.toContain('retainer-replies');
+    expect(JSON.stringify(r.anthropic?.requests[0]?.body.system)).toContain('retainer-replies');
+
+    const replies = page.getByRole('list', { name: 'Suggested replies' });
+    await expect(replies.getByRole('button')).toHaveText(['Acme Labs', 'Acme Holdings']);
+    await input.fill('I meant something else');
+    await expect(replies).toHaveCount(0);
+    await expect(input).toHaveValue('I meant something else');
+    await input.clear();
+    await replies.getByRole('button', { name: 'Acme Labs' }).press('Enter');
+    await expect(
+      page.getByRole('region', { name: 'Messages' }).getByText('Acme Labs', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('I’ll look up Acme Labs.')).toBeVisible();
+    await expect(replies).toHaveCount(0);
+    expect(r.anthropic?.requests).toHaveLength(2);
+
+    await page.reload();
+    await expect(page.getByText('Did you mean Acme Labs or Acme Holdings?')).toBeVisible();
+    await expect(replies).toHaveCount(0);
+  });
+
+  test('does not offer suggested replies from a cut-short answer', async ({
+    page,
+    retainer: r,
+  }) => {
+    r.anthropic?.enqueue({
+      blocks: [
+        {
+          type: 'text',
+          text: 'Continue?\n<!--retainer-replies:["Yes","No"]-->',
+        },
+      ],
+      stopReason: 'max_tokens',
+    });
+    await signIn(page, r.url, r.keys.user);
+    await page.goto(`${r.url}/app/chat`);
+    await page.getByRole('textbox', { name: 'Message' }).fill('Do we have more records?');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Suggested replies' })).toHaveCount(0);
+  });
+
   test('reopens a long reply at its question and can jump to the end', async ({
     page,
     retainer: r,

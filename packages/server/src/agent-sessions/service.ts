@@ -6,6 +6,7 @@ import {
   type MastraStoreHandle,
   RETAINER_WRITE_TOOL_NAMES,
   readChatMessages,
+  SUGGESTED_REPLIES_PROMPT,
   type TurnEnding,
   withTurnEndings,
 } from '@retainer/agent';
@@ -279,7 +280,8 @@ export class AgentSessions {
       insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, tools, extension_tools, system_blocks, limits)
       values (${caller.workspaceId}, 'chat', ${client ?? null}, ${caller.staff ? 'staff' : 'ordinary'}, ${owned.owner}, ${owned.personId},
         ${tx.json(jsonValue(tools))}, ${tx.json(jsonValue(extensionTools))},
-        ${tx.json([BASE_SYSTEM_PROMPT])}, ${tx.json(jsonValue(CHAT_LIMITS))})
+        ${tx.json(client === 'web' ? [BASE_SYSTEM_PROMPT, SUGGESTED_REPLIES_PROMPT] : [BASE_SYSTEM_PROMPT])},
+        ${tx.json(jsonValue(CHAT_LIMITS))})
       returning *`;
     if (!row) throw new Error('chat insert returned no row');
     return row;
@@ -345,7 +347,11 @@ export class AgentSessions {
         ? [{ messageId: turn.message_id, status: turn.status, code: turn.error_code }]
         : [],
     );
-    const saved = (await readChatMessages(this.readStore(), id)) as ChatUIMessage[];
+    const saved = (await readChatMessages(
+      this.readStore(),
+      id,
+      chat.row.client === 'web',
+    )) as ChatUIMessage[];
     return {
       id: chat.row.id,
       title: chat.row.title,
@@ -551,6 +557,7 @@ export class AgentSessions {
           id: session.id,
           kind: session.kind,
           firstTurn: first,
+          ...(session.client === 'web' ? { suggestedReplies: true } : {}),
           systemBlocks: session.system_blocks,
           tools: session.tools,
         },

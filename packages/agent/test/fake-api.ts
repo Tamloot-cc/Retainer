@@ -28,6 +28,7 @@ export class FakeApi {
   turnState: TurnState = { status: 'running', current: true };
   claimError: { status: number; code: string } | undefined;
   firstTurn = true;
+  suggestedReplies?: boolean;
   tools: PinnedTool[] = [
     {
       kind: 'retainer',
@@ -92,6 +93,7 @@ export class FakeApi {
         id: sessionId,
         kind: 'chat',
         firstTurn: this.firstTurn,
+        suggestedReplies: this.suggestedReplies,
         systemBlocks: this.systemBlocks,
         tools: this.tools,
       },
