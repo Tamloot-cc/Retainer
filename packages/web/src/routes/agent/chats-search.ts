@@ -3,6 +3,7 @@ import { canMutate } from '../../api/client.js';
 
 /** What a feature page's New entry starts in the chat (chat-builds.md §5.2). */
 export type StarterKind = 'dashboard' | 'view' | 'routine' | 'customer_agent';
+export type SkillKind = StarterKind | 'enrollment' | 'run_routine';
 
 /** The chat index's search: `/chat?new=view&object=company`. */
 export type ChatsSearch = { new?: StarterKind; object?: string };
@@ -18,14 +19,13 @@ export function validateChatsSearch(raw: Record<string, unknown>): ChatsSearch {
 }
 
 /**
- * Whether the person can start building this kind in the chat: the agent is on,
- * they have write, and routines are available for a routine. The entries and
- * the starter both ask it, so a link never leads to what the chat won't offer.
+ * Feature entries, deep links and the skill picker share the same checks.
+ * Routines and enrollments also need the routine runtime.
  */
-export function canStart(kind: StarterKind, session: Session): boolean {
+export function canStart(kind: SkillKind, session: Session): boolean {
   return (
     session.agentAvailable === true &&
     canMutate(session) &&
-    (kind !== 'routine' || session.routinesAvailable === true)
+    (session.routinesAvailable === true || !['routine', 'enrollment', 'run_routine'].includes(kind))
   );
 }

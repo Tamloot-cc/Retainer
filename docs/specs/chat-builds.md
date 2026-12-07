@@ -9,11 +9,11 @@ Each feature's own spec says how it does each step:
 [dashboards.md](dashboards.md) (shipped), [views.md](views.md) (shipped)
 and [routines.md](routines.md), built in the chat as
 [routines-in-chat.md](routines-in-chat.md) says (shipped; §5.1 here).
-Updated 2026-11-28: each feature page's **New** button opens a chat that
-explains the steps and offers one suggestion prompt (§5.2). Shipped.
+Each feature page's **New** button opens a chat that explains the steps
+and preselects the feature's skill (§5.2).
 
 The shared build contract replaced the check, card and keep handoffs for new
-chats and added MCP review links. The New starters and suggestions in §5.2
+chats and added MCP review links. The New starters in §5.2
 carry forward. The sections below describe the earlier handoff.
 
 ## 1. The pattern
@@ -183,6 +183,7 @@ the person has `write`; routines also need `routinesAvailable`:
 | Dashboards, empty          | its **Open chat** link           | `/chat?new=dashboard`          |
 | An object page, views menu | **New view with the agent** item | `/chat?new=view&object=<name>` |
 | Routines                   | **New routine** button           | `/chat?new=routine`            |
+| Customer agents            | **New customer agent** button    | `/chat?new=customer_agent`     |
 
 `<name>` is the object's `nameSingular`, as the view bar's API calls use;
 the chat shows its `labelPlural`. The views menu keeps **New view…**, the
@@ -197,21 +198,23 @@ list as it was. In place of the general intro and suggestions it shows:
   it from your workspace's data. You see it live here, with real numbers.
   Pin it to keep it; only you see it until you share it." Views say Save;
   routines say Propose and that an admin approves before anything runs.
-- **One suggestion prompt**, a button that sends it:
-  - "Suggest a few dashboards I could build from this workspace's data."
-  - "Suggest a few views of Companies I could keep." (the object's
-    `labelPlural`)
-  - "Suggest a few routines that would save time in this workspace."
-- **The composer**, its placeholder naming the feature ("Describe a view
-  of Companies…").
+- **The composer**, with a removable skill badge and a placeholder naming
+  the feature ("Describe a view of Companies…"). A view badge includes
+  the record type. The person writes what they want to build.
 
-Pressing the prompt or sending typed text creates a web chat and hands the
-text over as its first message, the path the index already uses. The text
-is exactly what the person sees in the thread; nothing hidden is added. So
-typed text carries no context the person did not write: "group these by
-stage" does not say which object. The guide tells the agent to ask one
-short question when a request does not say which feature or object it
-means, as the routines guide already does for an unclear routine.
+Typing `/` at the start of the composer opens a picker for `/dashboard`,
+`/view`, `/routine`, `/customer-agent`, `/enrollment`, and `/run-routine`. The picker
+uses the same permissions and routine availability as the feature entries.
+A skill applies to one message. Sending a new draft creates a web chat and
+hands over the request as its first message, with the skill instruction and
+any record type included in the visible text.
+`/run-routine` opens a second picker for active, approved manual routines.
+After choosing one, name or select the target records. The existing
+**Run routine** review step starts the run when confirmed.
+
+Typing `@` in a message searches the workspace's bound contact object.
+Selecting a result inserts its label at the cursor and sends its record ID
+with the request. Workspaces without a contact binding have no contact picker.
 
 The URL is checked when the page reads it, not only when the entry is
 shown. A `new` value the person cannot use (no `write`, routines off, an
