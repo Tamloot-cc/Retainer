@@ -353,11 +353,13 @@ describe('event history and schema guidance', () => {
   );
 
   it('tells agents to log conversations with a medium, and channel apart from medium', async () => {
-    const instructions = agent.getInstructions() ?? '';
+    const instructions = (agent.getInstructions() ?? '').replace(/\s+/g, ' ');
+    expect(instructions).toContain('workspaceBindings.current in describe_schema');
+    expect(instructions).toContain('If no binding exists, use an applicable existing event type.');
+    expect(instructions).toContain('Set its medium field if defined.');
     expect(instructions).toContain(
-      'for meetings, calls, emails and chats. Set its medium field if defined.',
+      'Propose a new event type only if the schema has no applicable one.',
     );
-    expect(instructions).toContain('has no applicable event type, propose one before logging');
     const byName = await toolsByName(agent);
     expect(byName.get('log_event')?.description).toContain(
       'designated conversation event type. Set its medium field if defined.',
@@ -376,6 +378,9 @@ describe('the discover_schema guide', () => {
     const res = await reader.call<string>('get_guide', { name: 'discover_schema' });
     expect(res.isError).toBe(false);
     expect(res.body).toMatch(/^# Discover the schema/);
+    const prose = res.body.replace(/\s+/g, ' ');
+    expect(prose).toContain('workspaceBindings.current is null, offer to bind the existing schema');
+    expect(prose).toContain('operations: [] and workspaceBindings for an admin to approve');
     const steps = ['describe_schema', 'apply_template', 'Propose and wait'];
     const positions = steps.map((step) => res.body.indexOf(step));
     expect(positions.every((p) => p >= 0)).toBe(true);
@@ -513,7 +518,9 @@ describe('the log_from_chat guide', () => {
     const { body } = await reader.call<string>('get_guide', { name: 'log_from_chat' });
     const prose = body.replace(/\s+/g, ' ');
     expect(prose).toContain('Reading it does not make the chat its source.');
-    expect(prose).toContain('channel set to your client ("claude-code"');
+    expect(prose).toContain("workspace's bound conversation type");
+    expect(prose).toContain('Set channel to your client ("claude-code"');
+    expect(prose).toContain('medium to "message" if the type defines it');
     expect(prose).toContain('Each turn you log is its own event');
     expect(prose).toContain('Ask your user before creating a company');
   });
