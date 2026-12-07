@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { BrowserContext, Page } from '@playwright/test';
 import { hostedClientId } from '@retainer/shared';
+import { clinicBindings, clinicDesign } from '../test/helpers/clinic-schema.js';
 import { CLAUDE_CLIENT_ID, CLAUDE_REDIRECT } from '../test/helpers/oauth.js';
 import { expect, test } from './accounts-fixtures.js';
 import { expandSidebarSection } from './helpers.js';
@@ -168,30 +169,22 @@ test('web first: copy the exact workspace, verify over MCP, and wait for the app
   expect(invalid.isError).toBe(true);
   await expect(copy).toBeVisible();
   const proposal = await tool(a.url, token, 'propose_schema_change', {
-    reason: 'The user approved projects',
-    operations: [
-      {
-        op: 'create_object',
-        object: {
-          nameSingular: 'project',
-          namePlural: 'projects',
-          labelSingular: 'Project',
-          labelPlural: 'Projects',
-          labelField: 'name',
-          fields: [{ name: 'name', label: 'Name', type: 'text', isUnique: true }],
-        },
-      },
-    ],
+    reason: 'Set up the clinic',
+    workspaceBindings: clinicBindings,
+    operations: clinicDesign,
   });
   expect(proposal.structuredContent, JSON.stringify(proposal.content)).toMatchObject({
     status: 'proposed',
   });
   await expect(copy).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Schema change needs approval' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Initial workspace setup needs approval' }),
+  ).toBeVisible();
+  await expect(page.getByText(/Contact: patient .* Conversation: consultation/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Records', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await expandSidebarSection(page, 'Records');
-  await expect(page.getByRole('group', { name: 'Records' }).getByText('Projects')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Records' }).getByText('Patients')).toBeVisible();
   await expect(copy).toHaveCount(0);
   expect(page.url()).toBe(setupUrl);
   await capture(page, 'retainer-after-first-schema');
@@ -258,7 +251,7 @@ test('hosted sign-up can copy Starter when creating the workspace', async ({
   await expandSidebarSection(page, 'Records');
   await expect(page.getByRole('group', { name: 'Records' }).getByText('People')).toBeVisible();
   const [workspace] = await a.owner`select id, templates, initialized_at from workspaces`;
-  expect(workspace?.templates).toMatchObject([{ name: 'starter', version: 1 }]);
+  expect(workspace?.templates).toMatchObject([{ name: 'starter', version: 2 }]);
   expect(workspace?.initialized_at).toBeTruthy();
   const [email] = await a.owner`
     select is_unique from fields f join object_types o on o.id = f.object_type_id

@@ -15,7 +15,7 @@ When no fact or guest qualifies, return an empty array. Do not propose tasks.`;
 export type NotesModel = (
   input: {
     workspaceId: string;
-    recordingId: string | null;
+    recordingId: string;
     attempt: number;
     context: unknown;
   },
@@ -88,11 +88,6 @@ export function httpNotesModel(
   origin: string,
   tokens: Pick<RunTokens, 'issueNotesModel'>,
   model: string,
-  format: {
-    instructions: string;
-    schema: object;
-    maxTokens: number;
-  } = { instructions: INSTRUCTIONS, schema: notesAnswerFormat, maxTokens: NOTES_MAX_TOKENS },
   transport: typeof fetch = fetch,
 ): NotesModel {
   const url = `${origin.replace(/\/$/, '')}/v1/messages`;
@@ -101,7 +96,7 @@ export function httpNotesModel(
       kind: 'notes',
       ...identity,
       model,
-      maxTokens: format.maxTokens,
+      maxTokens: NOTES_MAX_TOKENS,
     });
     const response = await transport(url, {
       method: 'POST',
@@ -114,11 +109,14 @@ export function httpNotesModel(
       },
       body: JSON.stringify({
         model,
-        max_tokens: format.maxTokens,
+        max_tokens: NOTES_MAX_TOKENS,
         stream: true,
         fallbacks: 'default',
-        system: [{ type: 'text', text: format.instructions, cache_control: { type: 'ephemeral' } }],
-        output_config: { effort: 'medium', format: { type: 'json_schema', schema: format.schema } },
+        system: [{ type: 'text', text: INSTRUCTIONS, cache_control: { type: 'ephemeral' } }],
+        output_config: {
+          effort: 'medium',
+          format: { type: 'json_schema', schema: notesAnswerFormat },
+        },
         messages: [{ role: 'user', content: JSON.stringify(context) }],
       }),
     });

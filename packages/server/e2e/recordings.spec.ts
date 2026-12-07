@@ -21,12 +21,7 @@ test('records the microphone, survives a closed tab, finishes, and plays from th
   retainer: r,
 }) => {
   test.setTimeout(90_000);
-  await r.request(
-    '/recordings/settings',
-    { enabled: true, eventType: 'conversation' },
-    r.keys.user,
-    'PUT',
-  );
+  await r.request('/recordings/settings', { enabled: true }, r.keys.user, 'PUT');
   await signIn(page, r.url, r.keys.user);
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Record' });
@@ -85,12 +80,7 @@ test('finishes a recording saved on this device after Recording is turned off', 
   retainer: r,
 }) => {
   test.setTimeout(90_000);
-  await r.request(
-    '/recordings/settings',
-    { enabled: true, eventType: 'conversation' },
-    r.keys.user,
-    'PUT',
-  );
+  await r.request('/recordings/settings', { enabled: true }, r.keys.user, 'PUT');
   await signIn(page, r.url, r.keys.user);
   await page.getByRole('button', { name: 'Record', exact: true }).click();
   const panel = page.getByRole('dialog', { name: 'Record' });
@@ -113,30 +103,28 @@ test('finishes a recording saved on this device after Recording is turned off', 
     .toBe('sealed');
 });
 
-test('maps AI notes in Settings and renders pending, failed and ready notes above the transcript', async ({
+test('uses the workspace notes destination and renders pending, failed and ready notes above the transcript', async ({
   page,
   retainer: r,
 }) => {
-  await r.request(
-    '/recordings/settings',
-    { enabled: true, eventType: 'conversation' },
-    r.keys.user,
-    'PUT',
-  );
+  await r.request('/recordings/settings', { enabled: true }, r.keys.user, 'PUT');
   await signIn(page, r.url, r.keys.user);
   await page.goto(new URL('settings', page.url()).href);
   await expect(page.getByRole('heading', { name: 'AI notes' })).toBeVisible();
-  const setup = page.getByText('Save AI notes settings to start writing notes for Conversations.');
-  await expect(setup).toBeVisible();
-  await page.getByLabel('Where new people go').selectOption('none');
+  const form = page.getByRole('form', { name: 'AI notes' });
+  await expect(form.getByText('Notes for Conversation', { exact: true })).toBeVisible();
+  await expect(form.getByText('Notes', { exact: true })).toBeVisible();
+  const instructions = form.getByLabel('Instructions for notes');
+  await instructions.fill('Summarize decisions first.');
   const saved = page.waitForResponse(
     (response) =>
       response.url().endsWith('/v1/recordings/settings') && response.request().method() === 'PUT',
   );
   await page.getByRole('button', { name: 'Save AI notes' }).click();
   expect((await saved).ok()).toBe(true);
-  await expect(setup).toHaveCount(0);
   const settings = await r.request('/recordings/settings', undefined, r.keys.user);
+  expect(settings.notes.instructions).toBe('Summarize decisions first.');
+  expect(settings.notes.createGuests).toBe(false);
   const fieldId = settings.notes.fields[settings.eventType.id];
   expect(fieldId).toBeTruthy();
 
@@ -147,7 +135,7 @@ test('maps AI notes in Settings and renders pending, failed and ready notes abov
       channel: 'recording',
       title: 'Launch planning',
       occurredAt: new Date(Date.now() - 60_000).toISOString(),
-      fields: { aiNotes: '## Decision\nLaunch in June.' },
+      fields: { notes: '## Decision\nLaunch in June.' },
     },
     r.keys.user,
     'POST',

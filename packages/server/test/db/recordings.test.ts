@@ -148,7 +148,7 @@ describe('recording notes storage (recording notes spec §8.4, §9.1)', () => {
     const put = await h.app.request('/v1/recordings/settings', {
       key: h.keys.admin,
       method: 'PUT',
-      body: { enabled: true, eventType: 'conversation' },
+      body: { enabled: true },
     });
     expect(put.status).toBe(200);
     const [settings] = await db.owner`select notes_enabled, notes_fields, person_type_id,

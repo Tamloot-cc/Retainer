@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { type ReactNode, type SelectHTMLAttributes, useId } from 'react';
+import type { ReactNode, SelectHTMLAttributes } from 'react';
 import { Muted } from './index.js';
 
 export function SettingsSection({
@@ -34,14 +34,9 @@ export function SettingsSection({
 /** Compact native picker for the short schema and field names in Settings. */
 export function SettingsSelect({
   label,
-  description,
   children,
   ...props
-}: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'aria-describedby' | 'className'> & {
-  label: string;
-  description?: string | undefined;
-}) {
-  const descriptionId = useId();
+}: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'className'> & { label: string }) {
   return (
     <div className="w-full min-w-0 max-w-60">
       <label className="flex flex-col gap-1.5 text-sm font-medium">
@@ -49,7 +44,6 @@ export function SettingsSelect({
         <span className="relative block">
           <select
             {...props}
-            aria-describedby={description ? descriptionId : undefined}
             className="min-h-9 w-full appearance-none truncate rounded-md border border-input bg-background ps-3 pe-9 text-sm font-normal outline-hidden hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 pointer-coarse:min-h-11 forced-colors:appearance-auto"
           >
             {children}
@@ -61,11 +55,6 @@ export function SettingsSelect({
           />
         </span>
       </label>
-      {description ? (
-        <p id={descriptionId} className="mt-1.5 wrap-anywhere text-sm text-muted-foreground">
-          {description}
-        </p>
-      ) : null}
     </div>
   );
 }

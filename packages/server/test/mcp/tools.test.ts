@@ -345,7 +345,7 @@ describe('event history and schema guidance', () => {
     '%s steers conversations to medium and new types to the D4 rule',
     async (name) => {
       const { body } = await reader.call<string>('get_guide', { name });
-      expect(body).toContain('one event type, conversation');
+      expect(body).toContain('workspace’s designated conversation event');
       expect(body).toContain('Add an event type only when the event has fields a conversation');
       expect(body).toContain('channel is where an event came from');
       expect(body).not.toMatch(/Meetings, calls, emails, messages and notes are events/);
@@ -353,12 +353,16 @@ describe('event history and schema guidance', () => {
   );
 
   it('tells agents to log conversations with a medium, and channel apart from medium', async () => {
-    const instructions = agent.getInstructions() ?? '';
-    expect(instructions).toContain('log meetings, calls, emails and chats with its medium field.');
-    expect(instructions).toContain('has no applicable event type, propose one before logging');
+    const instructions = (agent.getInstructions() ?? '').replace(/\s+/g, ' ');
+    expect(instructions).toContain('workspaceBindings.current in describe_schema');
+    expect(instructions).toContain('If no binding exists, use an applicable existing event type.');
+    expect(instructions).toContain('Set its medium field if defined.');
+    expect(instructions).toContain(
+      'Propose a new event type only if the schema has no applicable one.',
+    );
     const byName = await toolsByName(agent);
     expect(byName.get('log_event')?.description).toContain(
-      'Log meetings, calls, emails and chats as conversation with a medium.',
+      'designated conversation event type. Set its medium field if defined.',
     );
     expect(byName.get('describe_schema')?.description).toContain('medium');
     expect(JSON.stringify(byName.get('log_event')?.inputSchema)).toContain('not the channel');
@@ -374,6 +378,9 @@ describe('the discover_schema guide', () => {
     const res = await reader.call<string>('get_guide', { name: 'discover_schema' });
     expect(res.isError).toBe(false);
     expect(res.body).toMatch(/^# Discover the schema/);
+    const prose = res.body.replace(/\s+/g, ' ');
+    expect(prose).toContain('workspaceBindings.current is null, offer to bind the existing schema');
+    expect(prose).toContain('operations: [] and workspaceBindings for an admin to approve');
     const steps = ['describe_schema', 'apply_template', 'Propose and wait'];
     const positions = steps.map((step) => res.body.indexOf(step));
     expect(positions.every((p) => p >= 0)).toBe(true);
@@ -433,6 +440,14 @@ describe('the discover_schema guide', () => {
   it('offers every guide as a prompt of the same name', async () => {
     const { prompts } = await fresh.listPrompts();
     expect(prompts.map((prompt) => prompt.name).sort()).toEqual([...GUIDE_NAMES].sort());
+  });
+
+  it('accepts the complete initial proposal from the discovery guide', async () => {
+    const guide = await fresh.call<string>('get_guide', { name: 'discover_schema' });
+    const example = guide.body.match(/```json\n([\s\S]*?)\n```/)?.[1];
+    if (!example) throw new Error('Missing setup example');
+    const proposed = await fresh.call('propose_schema_change', JSON.parse(example));
+    expect(proposed.body).toMatchObject({ status: 'proposed', change: { isDestructive: false } });
   });
 
   it('starts discover_schema as a prompt, with the sources the user names', async () => {
@@ -503,7 +518,9 @@ describe('the log_from_chat guide', () => {
     const { body } = await reader.call<string>('get_guide', { name: 'log_from_chat' });
     const prose = body.replace(/\s+/g, ' ');
     expect(prose).toContain('Reading it does not make the chat its source.');
-    expect(prose).toContain('channel set to your client ("claude-code"');
+    expect(prose).toContain("workspace's bound conversation type");
+    expect(prose).toContain('Set channel to your client ("claude-code"');
+    expect(prose).toContain('medium to "message" if the type defines it');
     expect(prose).toContain('Each turn you log is its own event');
     expect(prose).toContain('Ask your user before creating a company');
   });
@@ -549,7 +566,7 @@ describe('describe_schema, list_templates and apply_template', () => {
       'viewing',
     ]);
 
-    expect(realEstate.version).toBe(2);
+    expect(realEstate.version).toBe(3);
     const fieldsOf = (name: string) =>
       realEstate.adds.objects.find((o: { name: string }) => o.name === name).fields;
     expect(fieldsOf('property')).toContain('owner');

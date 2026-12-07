@@ -63,9 +63,11 @@ import { withRead } from '../records/service.js';
 import { lockRecordsForUpdate } from '../records/write.js';
 import { getSchema, objectNamed } from '../schema/compiled.js';
 import { loadSchemaState } from '../schema/load.js';
+import { SchemaValidationError } from '../schema/types.js';
 import { deriveUuid } from '../schema-engine/apply.js';
 import { planSchemaChange, runSchemaChange, SYSTEM_ACTOR } from '../schema-engine/engine.js';
 import { checkExistingRecords, SchemaCheckError } from '../schema-engine/persist.js';
+import { planWorkspaceBindings } from '../schema-engine/workspace-bindings.js';
 import { detachEditedTasks } from '../sources/task-detach.js';
 import { disconnectWhatsApp, lockWhatsApp, whatsappBindings } from '../sources/whatsapp.js';
 import {
@@ -1046,6 +1048,34 @@ export class Extensions {
       throw retired();
     const bindingNotices = bound?.notices ?? [];
     const planned = planSchemaChange(current, operations, 'workspace');
+    const installationOwned = bound?.plan.declarations.flatMap((binding) =>
+      binding.fields.flatMap((field) =>
+        field.installationOwned
+          ? (bound.plan.destinations[binding.key]?.fields[field.key]?.id ?? [])
+          : [],
+      ),
+    );
+    try {
+      await planWorkspaceBindings(
+        tx,
+        caller.workspaceId,
+        planned.desired,
+        undefined,
+        installationOwned,
+      );
+    } catch (error) {
+      if (
+        error instanceof SchemaValidationError &&
+        error.issues.some((issue) => issue.requirement === 'required')
+      )
+        throw new AppError(
+          422,
+          'workspace_setup_required',
+          'Complete workspace schema setup before installing an extension that adds business schema.',
+          { issues: error.issues },
+        );
+      throw error;
+    }
     if (bound && operations.length) {
       try {
         await checkExistingRecords(tx, caller.workspaceId, current, planned.desired, planned.ops);

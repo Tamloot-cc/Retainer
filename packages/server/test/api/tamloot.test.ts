@@ -58,7 +58,37 @@ async function fixture(createPeople: 'never' | 'everyone' = 'everyone', custom =
     const schema = await app.request('/v1/schema/changes', {
       key: keys.agent,
       body: {
+        workspaceBindings: {
+          contact: { object: 'customer', emails: 'emails', phones: 'phones' },
+          conversation: { object: 'clientCall', notes: 'notes' },
+        },
         operations: [
+          {
+            op: 'create_object',
+            object: {
+              nameSingular: 'customer',
+              namePlural: 'customers',
+              labelSingular: 'Customer',
+              labelPlural: 'Customers',
+              labelField: 'name',
+              fields: [
+                { name: 'name', label: 'Name', type: 'text' },
+                { name: 'emails', label: 'Emails', type: 'emails', isUnique: true },
+                { name: 'phones', label: 'Phones', type: 'phones' },
+              ],
+            },
+          },
+          {
+            op: 'create_object',
+            object: {
+              nameSingular: 'clientCall',
+              namePlural: 'clientCalls',
+              labelSingular: 'Interaction',
+              labelPlural: 'Interactions',
+              class: 'event',
+              fields: [{ name: 'notes', label: 'Notes', type: 'text' }],
+            },
+          },
           {
             op: 'create_object',
             object: {

@@ -161,19 +161,9 @@ export type NameSpeakersInput = z.infer<typeof nameSpeakersSchema>;
 
 export const recordingNotesSettingsSchema = z.strictObject({
   enabled: z.boolean(),
-  fields: z.record(z.uuid(), z.union([z.uuid(), z.literal('create')])).optional(),
-  person: z
-    .union([
-      z.literal('create'),
-      z.strictObject({
-        typeId: z.uuid(),
-        email: z.uuid(),
-        name: z.uuid(),
-        company: z.uuid().optional(),
-      }),
-    ])
-    .nullable()
-    .optional(),
+  fields: z.record(z.uuid(), z.uuid().nullable()).optional(),
+  createGuests: z.boolean().optional(),
+  guestCompany: z.uuid().nullable().optional(),
   instructions: z.string().trim().max(2000).nullable().optional(),
 });
 export type RecordingNotesSettingsInput = z.infer<typeof recordingNotesSettingsSchema>;
@@ -189,8 +179,6 @@ export type RecordingNotes = {
 export const recordingSettingsSchema = z.strictObject({
   enabled: z.boolean(),
   notes: recordingNotesSettingsSchema.optional(),
-  /** The event type recordings become: its API name or its ID. */
-  eventType: z.string().trim().min(1).max(100).nullable().optional(),
   /** Days after the recording its audio is erased; null keeps it. */
   keepAudioDays: z
     .union([z.literal(30), z.literal(90)])
@@ -203,26 +191,21 @@ export type RecordingNotesPlan = {
   fields: {
     typeId: string;
     label: string;
-    field: string;
-    reason: string;
+    field: string | null;
+    fieldLabel: string | null;
+    workspaceBinding: boolean;
     options: { id: string; label: string }[];
   }[];
-  person: Exclude<RecordingNotesSettingsInput['person'], undefined>;
-  personReason: string;
-  people: {
-    typeId: string;
-    label: string;
-    emails: { id: string; label: string }[];
-    names: { id: string; label: string }[];
-    companies: { id: string; label: string }[];
-  }[];
+  contact: { label: string; companies: { id: string; label: string }[] } | null;
 };
 
 export type RecordingSettings = {
   notes?: {
     enabled: boolean;
     fields: Record<string, string>;
-    person: Exclude<RecordingNotesSettingsInput['person'], undefined>;
+    createGuests: boolean;
+    guestCompany: string | null;
+    contact: { id: string; label: string } | null;
     instructions: string | null;
     problems: string[];
   };

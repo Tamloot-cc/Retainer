@@ -28,6 +28,7 @@ hold the design, the data model, the write rules and the web app's design.
 
 | Spec                                                                | Status                                                                                     |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [Minimal workspace schema](specs/minimal-workspace-schema.md)       | Implemented: contact and conversation mappings for agent-designed workspaces                 |
 | [Schema, events and history](specs/schema-events-and-history.md)    | Implemented: event records, collection and polymorphic relations, rollups, record timeline |
 | [Conversations and Activity](specs/conversations-and-activity.md)   | Implemented: the conversation event type and the Activity screen                           |
 | [Comments](specs/comments.md)                                       | Implemented: comments on any record, entity-only event links, the object-or-event rule     |

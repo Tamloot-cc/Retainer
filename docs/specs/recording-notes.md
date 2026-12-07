@@ -154,7 +154,7 @@ on with what it has.
 Built by server code from the database, with no model. In this order:
 
 1. **Standing instructions** for notes, where the workspace wrote any
-   (§8.4).
+   (§8.3).
 2. **The workspace**: workspace memory, as `get_context("workspace")`
    returns it.
 3. **The recorder**: the member who made the recording, with their name
@@ -504,85 +504,35 @@ The evaluation compares it, and each step above, with names people set.
 
 ### 8.1 What the admin sees
 
-Settings → Recording gains a section, **AI notes**, shown when Recording
-is on and the server can run notes (§14):
+Settings → Recording shows AI notes when the server can run them. The
+admin controls enablement, guest creation and standing instructions. Guest
+creation starts off. The workspace conversation and contact destinations
+come from the [workspace schema](minimal-workspace-schema.md) and display
+read-only.
 
-- A switch, on by default when Recording is turned on.
-- **Where notes go**, and **where new people go**: one row each, with the
-  suggested match, the reason for it, and a way to change it.
-- **Instructions for notes** (§8.4).
+### 8.2 Destinations
 
-Saving applies the schema change, if there is one, and stores the choice.
-The settings page prompts the admin to save before an event type with no
-mapping can receive notes.
-"A routine for recorded meetings" is removed from this page.
+The workspace notes field is authoritative for recordings of the bound event
+type. A customer call uses the published version's event type. For a custom
+event type, the admin can select an override consisting of optional, writable,
+non-unique text separate from the title and summary. Without an override, a
+call still logs and captures no notes destination.
 
-### 8.2 What is mapped
+Logging captures the event ID and effective notes field ID together. A
+rebind or an override change takes effect for later events. An unusable
+captured field yields `failed/write` when notes run.
 
-Two bindings, written in the shape an extension's manifest uses
-(`packages/extension`, no-built-in-objects.md §5.2):
+Guest creation uses the current contact binding and opt-in at publication.
+Existing participant links retain their record identities. An optional
+company field belongs to the selected contact type. For a relation the
+worker links an existing company by name or email domain. For text it
+writes the company name.
 
-| Binding   | Needed?                                                                   | Fields                                                                                                                                                                    |
-| --------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `meeting` | Required. It is the event type recordings are logged as, chosen as today. | `notes`: required, type `text`. Created as "AI notes" where the type has no fitting field.                                                                                |
-| `person`  | Optional                                                                  | `email`: required, type `emails`, unique. `name`: required, `full_name` or `text`. `company`: optional, a relation or `text`; used where the type has one, never created. |
+### 8.3 Stored settings
 
-- **Customer calls use another event type.** A recording is logged as
-  the type chosen in Recording settings; a customer call is logged as
-  the type in its agent's definition (`memory/customer-event.ts`), which
-  may differ. So the notes field is mapped for each event type, not once:
-  the settings page lists the Recording type and every event type a
-  published customer agent logs to, each with its own `notes` row. A
-  recording whose event type has no notes field gets no notes (§9.2).
-- **The notes field may not be required on the event type.** The event is
-  logged before the notes exist, and a type with a required field cannot
-  take recordings at all (`eventTypeProblem`).
-- **No person-like type.** The mapping suggests creating one, "Person",
-  with the email and name fields. The admin can decline; the `person`
-  binding is then skipped, and the run creates no people.
-- **The company.** Where it is a relation, the run links only a company
-  the workspace already has, matched by name or by the email's domain.
-  It creates no company in this version. Where it is text, the name is
-  written.
-
-### 8.3 How the match is suggested
-
-- **Without a model**: the fixed default of extension installs
-  (`defaultChoice` in `extensions/bindings.ts`). It matches by name and
-  label and by a field of the right type, and otherwise proposes to
-  create.
-- **With a model**: one model call sees the workspace's schema and the
-  two bindings and suggests a choice and a reason for each, as an
-  extension's `configure` does (`binding-suggestions.ts`). Its prompt
-  rule is kept: prefer a clearly matching type, and create over a
-  doubtful match.
-- **Fitting.** Suggestions are resolved against the schema with
-  `resolveBindingPlan`, and a choice it would reject is dropped for the
-  fixed default. That function is pure and needs only a name and a list
-  of bindings, so it is used as it is.
-
-What is not reused: an installation, its contributions and its stored
-plan. Recording is not an extension. Creating a field or a type is not a
-destructive change, so `runSchemaChange` applies it at once when the admin
-saves; only an admin may change Recording settings.
-
-### 8.4 What is stored
-
-On `recording_settings`, one row per workspace as today:
-
-| Column               | Holds                                                         |
-| -------------------- | ------------------------------------------------------------- |
-| `notes_enabled`      | The switch                                                    |
-| `notes_fields`       | For each event type: its notes field                          |
-| `person_type_id`     | The type for new people, or null                              |
-| `person_fields`      | The email, name and company field IDs                         |
-| `notes_instructions` | The workspace's standing instructions, up to 2,000 characters |
-
-A schema that changes later is handled as the event type is today: a
-deleted notes field, or a person type that lost its unique email, is a
-**problem** shown on the settings page. With a notes problem for an event
-type, its recordings are logged and no run starts. With a person problem,
-the run goes on and creates no people.
+`recording_settings` stores notes enablement, custom event overrides, guest
+creation, an optional company field with its contact type, and up to 2,000
+characters of instructions. Settings changes use an admin credential.
 
 ## 9. Data model and states
 
@@ -595,7 +545,7 @@ the run goes on and creates no people.
 | `notes_attempts` | How many model calls were made                                                                         |
 | `notes_answer`   | The checked answer and the keys it was given with, from the call until it is written                   |
 | `notes_run`      | What the last run read and wrote (§9.4)                                                                |
-| `notes_field_id` | The field this recording's notes were written to                                                       |
+| `notes_field_id` | The event field captured at logging, including when the transcript arrives later                                                       |
 | `recorded_by`    | The member who made the recording, or null. Never changes (§10).                                       |
 | `title_fallback` | True where logging made up the event's title (§5.2)                                                    |
 
@@ -657,12 +607,12 @@ because it may have reached the provider.
    that also moves `notes` to `ready`:
    - It first checks, under the row's lock, that the fence is still this
      worker's, that the event is live, that notes are still on, and
-     that the type still has its notes field. If not, it writes nothing
+     that the captured field still belongs to the event type and accepts notes. If not, it writes nothing
      and takes the move §9.2 gives for that case.
    - Then, in order: new people and their links, the speakers' names,
      the notes field, the summary and the title, the facts.
-   - Last, it fills `notes_run` with what was written, records
-     `notes_field_id`, clears `notes_answer` and sets `ready`.
+   - Last, it fills `notes_run` with what was written, clears
+     `notes_answer` and sets `ready`.
 
 What this gives, and what it does not:
 
@@ -756,10 +706,10 @@ and it cannot replace a person's fact.
 ### 11.1 REST
 
 - `GET /v1/recordings/settings` and `PUT` gain `notes`: the switch, the
-  notes field for each event type, the choice for new people and the
-  instructions (§8). The answer lists any problem.
-- `POST /v1/recordings/settings/notes-plan` (admin) returns the suggested
-  choices and their reasons, without changing anything.
+  effective fields, guest creation and instructions (§8). The update accepts
+  custom event overrides and the guest-creation and company settings.
+- `POST /v1/recordings/settings/notes-plan` (admin) lists effective
+  destinations and valid override options.
 - A recording, in `GET /v1/recordings/:id` and in lists, gains
   `aiNotes: { status, error? }`. The owner’s single-recording response also carries
   the notes text, read from the event's field, so the companion app's
@@ -871,9 +821,9 @@ and it cannot replace a person's fact.
 - **Privacy**: another member's `me` never reaches the model; a
   recording made by no member reads none; a recording an admin took
   over reads neither the admin's `me` nor the first person's.
-- **Setup**: a match is suggested with and without a model; saving adds
-  the notes field; declining the person type leaves the run creating no
-  people.
+- **Setup**: the plan reflects workspace bindings and explicit overrides.
+  A recording retains its notes destination across a rebind. Guest creation
+  requires explicit opt-in.
 - **Web**, in Playwright: the event page in each notes state, and the
   settings section.
 
@@ -913,7 +863,7 @@ offer has to go at the moment the run arrives, or a workspace gets both.
 The work inside the branch, in this order, each step with its tests:
 
 1. **Data.** The migration: the new columns on `recordings` and
-   `recording_settings` (§8.4, §9.1). Creating a recording sets
+   `recording_settings` (§8.3, §9.1). Creating a recording sets
    `recorded_by`, and logging sets `title_fallback`.
 2. **Setup.** The two bindings, the suggested mapping with and without a
    model, the settings routes, the schema change on save, and the
@@ -944,8 +894,7 @@ Before it merges:
 
 It is safe to merge before the hosted service is ready, for two reasons:
 
-- A workspace gets no run until an admin has mapped a notes field. Every
-  existing recording and workspace stays as it is.
+- Notes require enablement and a captured notes destination.
 - The AI notes section shows only where the server can run notes: it has
   a model key, and, on the hosted service, the setting that says where a
   run is started. Until pull request 2 sets it, hosted workspaces see no

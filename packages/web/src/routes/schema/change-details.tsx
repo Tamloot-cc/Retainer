@@ -1,6 +1,11 @@
-import type { SchemaDiffOperation } from '@retainer/shared';
+import type {
+  SchemaChange,
+  SchemaDiffOperation,
+  WorkspaceBindingsDiff,
+  WorkspaceBindingsInput,
+} from '@retainer/shared';
 import { useMemo } from 'react';
-import { ObjectIcon } from '../../ui/index.js';
+import { Muted, ObjectIcon, Stack } from '../../ui/index.js';
 import { ChangeBadge, ChangeField, ChangeGroup, ChangeList } from '../../ui/review.js';
 import { groupSchemaDiff, type ObjectChange } from './schema-model.js';
 
@@ -38,4 +43,30 @@ export function SchemaChangeDetails({ groups }: { groups: ObjectChange[] }) {
 /** A change's diff grouped by object and field. */
 export function useSchemaChangeGroups(operations: SchemaDiffOperation[]) {
   return useMemo(() => groupSchemaDiff(operations), [operations]);
+}
+
+export function isInitialWorkspaceSetup(change: SchemaChange) {
+  return change.workspaceBindingsDiff?.from === null && !change.isDestructive;
+}
+
+function destinations(bindings: WorkspaceBindingsInput | null) {
+  if (!bindings) return 'No destinations configured';
+  const { contact, conversation } = bindings;
+  return `Contact: ${contact.object} (${contact.emails}, ${contact.phones}). Conversation: ${conversation.object} (${conversation.notes}).`;
+}
+
+export function WorkspaceBindingChanges({ diff }: { diff: WorkspaceBindingsDiff }) {
+  return (
+    <Stack>
+      <p className="text-sm font-medium">Workspace destinations</p>
+      <Muted>Previous: {destinations(diff.from)}</Muted>
+      <p className="text-sm">Proposed: {destinations(diff.to)}</p>
+      {diff.affectedCustomerAgents.length > 0 && (
+        <p className="text-sm">
+          Customer agents that would lose their notes destination:{' '}
+          {diff.affectedCustomerAgents.map((agent) => agent.name).join(', ')}
+        </p>
+      )}
+    </Stack>
+  );
 }

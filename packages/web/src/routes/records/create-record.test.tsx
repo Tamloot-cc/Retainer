@@ -1,4 +1,5 @@
 import type { FieldView, ObjectView, SchemaDescription, Session } from '@retainer/shared';
+import { WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -47,6 +48,7 @@ const schema: SchemaDescription = {
   workspace: { ...session.workspace, schemaVersion: 1, initialized: true, templates: [] },
   objects: [object],
   valueFormats: {},
+  workspaceBindings: { requirements: WORKSPACE_BINDING_REQUIREMENTS, current: null },
   builtIns: [],
 };
 

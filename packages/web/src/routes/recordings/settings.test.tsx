@@ -15,7 +15,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const off: RecordingSettings = {
   enabled: false,
-  eventType: null,
+  eventType: { id: 't1', name: 'consultation', label: 'Consultation' },
   eventTypeProblem: null,
   keepAudioDays: null,
   transcription: true,
@@ -28,7 +28,7 @@ function renderAs(
   beforeSave?: Promise<void>,
 ) {
   vi.spyOn(api, 'recordingConfig').mockResolvedValue({ available: true, enabled: false } as never);
-  let saved = off;
+  let saved = { ...off, ...(notes ? { notes } : {}) };
   vi.spyOn(api, 'recordingSettings').mockImplementation(async () => saved);
   const update = vi.spyOn(api, 'updateRecordingSettings').mockImplementation(async (input) => {
     await beforeSave;
@@ -37,7 +37,6 @@ function renderAs(
       ...(notes ? { notes } : {}),
       enabled: input.enabled,
       keepAudioDays: input.keepAudioDays ?? null,
-      eventType: { id: 't1', name: 'conversation', label: 'Conversation' },
     };
     return saved;
   });
@@ -76,20 +75,16 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
     await userEvent.click(toggle);
     expect(update).toHaveBeenCalledWith({
       enabled: true,
-      eventType: 'conversation',
       keepAudioDays: null,
     });
     expect(screen.queryByText('A routine for recorded meetings')).toBeNull();
   });
 
-  it('saves the recording type only after activating an option', async () => {
+  it('shows the workspace destination read-only', async () => {
     const update = renderAs({});
-    await userEvent.click(await screen.findByRole('button', { name: /Recordings become/ }));
-    await userEvent.keyboard('{ArrowDown}');
+    expect(await screen.findByText('Consultation')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Recordings become/ })).toBeNull();
     expect(update).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('option', { name: 'Conversation' }));
-    expect(update).toHaveBeenCalledOnce();
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'conversation' }));
   });
 
   it('keeps focus on the retention choice while its save is pending', async () => {
@@ -107,65 +102,71 @@ describe('Settings → Recording (§6.3, §8.1)', () => {
     await waitFor(() => expect(choice.getAttribute('aria-pressed')).toBe('true'));
   });
 
-  it('offers editable notes mappings and saves the decision to skip new people', async () => {
+  it('shows the mapped notes field and persists explicit guest opt-in', async () => {
     vi.spyOn(api, 'recordingNotesPlan').mockResolvedValue({
       fields: [
         {
           typeId: 't1',
-          label: 'Conversation',
-          field: 'create',
-          reason: 'Adds an AI notes field.',
+          label: 'Consultation',
+          field: 'f1',
+          fieldLabel: 'Visit notes',
+          workspaceBinding: true,
           options: [],
         },
       ],
-      people: [],
-      person: 'create',
-      personReason: 'Creates a Person type.',
+      contact: { label: 'Patient', companies: [] },
     });
     const update = renderAs(
       {},
-      { enabled: true, fields: {}, person: null, instructions: null, problems: [] },
+      {
+        enabled: true,
+        fields: { t1: 'f1' },
+        createGuests: false,
+        guestCompany: null,
+        contact: { id: 'p1', label: 'Patient' },
+        instructions: null,
+        problems: [],
+      },
     );
-    await userEvent.click(await screen.findByRole('switch', { name: /Record meetings/ }));
-    const people = await screen.findByLabelText('Where new people go');
-    const notes = screen.getByLabelText('Where notes go for Conversation');
-    expect(notes.getAttribute('aria-describedby')).toBe(
-      screen.getByText('Adds an AI notes field.').id,
-    );
-    expect(people.getAttribute('aria-describedby')).toBe(
-      screen.getByText('Creates a Person type.').id,
-    );
-    await userEvent.selectOptions(people, 'none');
-    expect(screen.queryByText('Creates a Person type.')).toBeNull();
+    expect(await screen.findByText('Visit notes')).toBeTruthy();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    const guests = screen.getByRole('switch', { name: 'Create contacts for eligible guests' });
+    expect(guests).toHaveProperty('checked', false);
+    await userEvent.click(guests);
     await userEvent.type(screen.getByLabelText('Instructions for notes'), 'Focus on decisions.');
     await userEvent.click(screen.getByRole('button', { name: 'Save AI notes' }));
-    await waitFor(() =>
-      expect(update).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          notes: {
-            enabled: true,
-            fields: { t1: 'create' },
-            person: null,
-            instructions: 'Focus on decisions.',
-          },
-        }),
-      ),
+    expect(update).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        notes: {
+          enabled: true,
+          fields: {},
+          createGuests: true,
+          guestCompany: null,
+          instructions: 'Focus on decisions.',
+        },
+      }),
     );
   });
 
   it('shows a failed notes save in its own form', async () => {
     vi.spyOn(api, 'recordingNotesPlan').mockResolvedValue({
       fields: [],
-      people: [],
-      person: null,
-      personReason: '',
+      contact: null,
     });
     const update = renderAs(
       {},
-      { enabled: true, fields: {}, person: null, instructions: null, problems: [] },
+      {
+        enabled: true,
+        fields: {},
+        createGuests: false,
+        guestCompany: null,
+        contact: null,
+        instructions: null,
+        problems: [],
+      },
     );
     await userEvent.click(await screen.findByRole('switch', { name: /Record meetings/ }));
-    await screen.findByLabelText('Where new people go');
+    await screen.findByLabelText('Instructions for notes');
     update.mockRejectedValueOnce(new Error('This notes mapping is no longer valid.'));
     const form = within(screen.getByRole('form', { name: 'AI notes' }));
     await userEvent.click(form.getByRole('button', { name: 'Save AI notes' }));

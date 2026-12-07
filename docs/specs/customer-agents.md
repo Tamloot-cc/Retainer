@@ -226,10 +226,11 @@ For each channel:
   builder starts it from the workspace's shared memory
   ([user-and-workspace-memory.md](user-and-workspace-memory.md)) and the
   person edits it. The version stores its own copy.
-- **Records name the workspace's own objects.** Workspaces have no built-in
-  objects, so the builder proposes them and the admin confirms, as the
-  admin who turns Recording on picks an event type
-  ([recording.md](recording.md) §7). They are stored by stable ID.
+- **Destinations use stable IDs.** After workspace schema setup, the builder
+  offers the mapped conversation event and contact phone field as defaults.
+  The published version stores its explicit event and authorized match fields.
+  Empty match fields expose no customer records. Rebinding the workspace
+  leaves published scope and destinations intact.
 - **Style is the only prose that differs by channel.** A call needs short
   spoken sentences and one question at a time. A message needs paragraphs
   and no stage directions.

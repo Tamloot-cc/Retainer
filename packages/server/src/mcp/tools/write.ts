@@ -31,9 +31,9 @@ const syncedEventsReadOnly =
 const logEventInput = z.strictObject({
   ...logEventInputSchema.shape,
   type: logEventInputSchema.shape.type.describe(
-    'The event type\'s API name: "conversation" for meetings, calls, emails and chats (set ' +
-      'fields.medium), or another event type only when the workspace defines one for that ' +
-      'kind of event. describe_schema lists them as objects of class "event".',
+    "The event type's API name. For meetings, calls, emails and chats, use the conversation " +
+      'event type in describe_schema (workspaceBindings.current.conversation.object.name) when bound. With no binding, use ' +
+      'the applicable existing type. describe_schema lists them as objects of class "event".',
   ),
   channel: logEventInputSchema.shape.channel.describe(
     'The source system or account the event came from, e.g. "gmail", "zoom", "tamloot", ' +
@@ -207,8 +207,9 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
     {
       title: 'Log an event',
       description:
-        'Logs something that happened, as a record of an event type. Log meetings, calls, ' +
-        'emails and chats as conversation with a medium. Use another event type only when ' +
+        'Logs an interaction that happened. A request to enter a contact or project needs no event. ' +
+        'Only include people who took part as participants. People merely mentioned belong in about. ' +
+        'Log meetings, calls, emails and chats with the designated conversation event type. Set its medium field if defined. Use another event type only when ' +
         'the workspace defines one for that kind of event. Give when it happened, a title, your own ' +
         'short summary, its other fields, who took part (participants) and the records it ' +
         'concerns (about: e.g. the company and project of a meeting with Dana about the Acme ' +
@@ -285,6 +286,8 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
     {
       title: 'Change the schema',
       description:
+        'Each create_object operation has the shape {"op":"create_object","object":{...}}. Put ' +
+        'type-specific field options inside field.settings. get_guide("discover_schema") includes a complete setup request. ' +
         'Requests schema operations: create_object, create_field, add_option and label or ' +
         'description changes are applied at once. Renames, deletions, removing options and ' +
         'making a field required or unique are only proposed: a person with admin access ' +
@@ -300,7 +303,7 @@ export function registerWriteTools(server: McpServer, sql: Sql, caller: Caller):
         'happened, reported by a source, is an event; a change to an object is its history, ' +
         'never an event (the object-or-event test in get_guide("schema_design")). One-off ' +
         'knowledge is a fact (remember), never an object or field. If you have not yet, read ' +
-        'get_guide("schema_design") before creating an object.',
+        'get_guide("schema_design") before creating an object. First setup must declare workspaceBindings using describe_schema requirements. Tell the user up front that after they agree in chat, a workspace admin approves setup in Retainer. Rebinding can use an empty operations list.',
       inputSchema: schemaChangeRequestSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     },

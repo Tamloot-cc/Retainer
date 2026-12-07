@@ -505,7 +505,7 @@ endpoint({
   summary: 'Request a schema change',
   access: 'schema:write',
   description:
-    'Submit schema operations. Changes that need review are proposed for a workspace administrator.',
+    'Submit schema operations and optional workspace bindings. Initial business schema requires both bindings. A binding-only change sends an empty operations array. Changes that need review are proposed for a workspace administrator.',
   response: {
     schema: schemaResult,
     description: 'The schema change was applied or made no changes.',
@@ -1113,8 +1113,8 @@ endpoint({
   summary: 'Turn recording on or off',
   access: 'admin',
   description:
-    'Sets whether members may record, the event type recordings become, how long audio is kept, and the mappings and instructions for AI notes.',
-  request: { example: { enabled: true, eventType: 'conversation', keepAudioDays: 90 } },
+    'Sets whether members may record, audio retention, AI notes, guest creation, and optional notes overrides for custom customer-agent event types. The workspace schema supplies the default destinations.',
+  request: { example: { enabled: true, keepAudioDays: 90 } },
   response: { schema: ref('RecordingSettings') },
 });
 endpoint({
@@ -1122,7 +1122,7 @@ endpoint({
   method: 'post',
   path: '/v1/recordings/settings/notes-plan',
   operationId: 'preview-recording-notes-plan',
-  summary: 'Preview AI notes mappings',
+  summary: 'Read AI notes destinations and override options',
   access: 'admin',
   response: { schema: ref('RecordingNotesPlan') },
 });

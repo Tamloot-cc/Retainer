@@ -106,6 +106,7 @@ import type {
   UpdateViewInput,
   UpsertRecordsResponse,
   ViewCheckResult,
+  WorkspaceBindingsInput,
   WorkspaceFeedInput,
   WorkspaceFeedPage,
   WriteResponse,
@@ -1920,10 +1921,14 @@ export class RetainerClient {
    * itself (`status: "failed"`, its `error` and the blocking `recordIds`),
    * so it is returned like any other outcome rather than thrown.
    */
-  proposeSchemaChange(operations: SchemaOperation[], reason?: string) {
+  proposeSchemaChange(
+    operations: SchemaOperation[],
+    reason?: string,
+    workspaceBindings?: WorkspaceBindingsInput,
+  ) {
     return this.request<SchemaChangeResult>(
       '/v1/schema/changes',
-      { method: 'POST', body: JSON.stringify({ operations, reason }) },
+      { method: 'POST', body: JSON.stringify({ operations, reason, workspaceBindings }) },
       isFailedChange,
     );
   }

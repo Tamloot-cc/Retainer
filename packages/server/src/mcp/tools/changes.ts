@@ -15,7 +15,7 @@ export function registerChangeTools(
     'get_change',
     {
       description:
-        'Read one currently authorized minimal record change by its local position, normally from a change-trigger job. Deleted/expired change metadata cannot be used to recover deleted content.',
+        'Read one currently authorized minimal record change by its local position, normally from a change-trigger job. To check whether workspace setup was approved, use describe_schema and read workspace.initialized. Deleted/expired change metadata cannot be used to recover deleted content.',
       inputSchema: z.strictObject({ changePosition: z.string().regex(/^[1-9][0-9]{0,18}$/) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

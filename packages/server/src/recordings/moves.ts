@@ -72,6 +72,7 @@ type Patch = Partial<{
   duration_ms: number | null;
   transcript: RecordingRow['transcript'];
   event_id: string | null;
+  notes_field_id: string | null;
   title_fallback: boolean;
   fallback_title_assertion_id: string | null;
   attempt_id: string | null;

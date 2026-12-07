@@ -5,7 +5,9 @@ description: Install the Retainer menu bar app and connect it to your workspace 
 
 Retainer for Mac requires an Apple silicon Mac running macOS 14.2 or later and a [hosted Retainer account](https://retainer.tamloot.cc/app/).
 
-In the workspace's **Recording** settings, an admin must choose an event type under **Recordings become** and turn on **Record meetings**. If no event types are listed, create one in the workspace first. You need write access to take notes.
+Complete [workspace schema setup](../specs/minimal-workspace-schema.md) first.
+A workspace admin can then turn on **Record meetings** under **Recording** settings.
+The conversation destination comes from the workspace schema. You need write access to record.
 
 ## Install
 

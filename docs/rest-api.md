@@ -169,7 +169,7 @@ See the [generated API reference](api/index.mdx) for schemas and examples.
 | `POST /v1/review/merges/:id/dismiss`                 | `write`, user    | Dismiss a merge suggestion                                           |
 | `GET /v1/recordings/config` · `/settings`         | `read`           | What the server supports for recordings; the workspace's settings   |
 | `PUT /v1/recordings/settings`                       | `admin`          | Set recording, retention and AI notes mappings                       |
-| `POST /v1/recordings/settings/notes-plan`           | `admin`          | Preview notes fields and the optional person mapping                 |
+| `POST /v1/recordings/settings/notes-plan`           | `admin`          | Read effective notes fields, override choices and company fields      |
 | `GET /v1/recordings/:id/notes`                      | `read`           | Read notes and newly created people for a visible recording          |
 | `POST` · `GET /v1/recordings`                       | `write` · `read` | Start one, or list yours (`?all=true` admin, `?outstanding=true`)    |
 | `POST /v1/recordings/:id/parts` · `/seal`           | `write`          | An upload address for one part; fix the parts and the duration       |
@@ -581,14 +581,29 @@ to a closed question returns `not_open`.
 an enrollment. Its enrollment effects appear as reported calls.
 
 
+### Workspace destinations
+
+`GET /v1/schema` includes `workspaceBindings.requirements` and
+`workspaceBindings.current`. The current destinations include stable IDs and
+API names, or are `null` until declared. Include `workspaceBindings` in
+`POST /v1/schema/changes` to choose a contact entity and a conversation
+event. Refer to the types and fields by their names in the resulting schema.
+Use `operations: []` to bind existing types without changing them.
+[Workspace schema contract](specs/minimal-workspace-schema.md)
+
 ### Recording notes
 
 The recording settings response includes `notes` when the server can run
-notes. The admin can set `enabled`, a `fields` map from event type IDs to
-optional text field IDs (or `"create"`), `person` (a mapping with `typeId`,
-`email`, `name` and optional `company`, `"create"`, or `null`), and
-`instructions`. The plan route previews choices and reasons without
-changing the schema. Saving applies any requested additions.
+notes. The workspace bindings set the default conversation type, notes
+field, and guest contact type. An admin can set `notes.enabled`,
+`notes.instructions`, opt into `notes.createGuests`, and select a
+`notes.guestCompany` field ID or clear it with `null`. Use `notes.fields`
+to map a published customer agent's other event type ID to an optional text
+field ID, or clear its override with `null`. The plan route lists effective
+destinations and available fields. Saving changes recording settings only.
+
+`/recordings/settings` reports the saved recording switch. Use
+`/recordings/config` to check whether new recordings are enabled and supported.
 
 Recording reads report `aiNotes.status` (off, pending, ready, or failed) and
 `aiNotes.error` on failure. When ready, the owner also sees `aiNotes.text` in

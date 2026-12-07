@@ -36,10 +36,30 @@ beforeAll(async () => {
   expect(
     schema.body.objects.map((object: { nameSingular: string }) => object.nameSingular),
   ).toEqual(['calendarEntry']);
-  await change([
-    definition('contact'),
-    definition('account', [relation('primaryContact', 'contact'), relation('parent', 'account')]),
-  ]);
+  await change(
+    [
+      definition('contact', [
+        { name: 'emails', label: 'Emails', type: 'emails', isUnique: true },
+        { name: 'phones', label: 'Phones', type: 'phones' },
+      ]),
+      {
+        op: 'create_object',
+        object: {
+          class: 'event',
+          nameSingular: 'clientCall',
+          namePlural: 'clientCalls',
+          labelSingular: 'Interaction',
+          labelPlural: 'Interactions',
+          fields: [{ name: 'notes', label: 'Notes', type: 'text' }],
+        },
+      },
+      definition('account', [relation('primaryContact', 'contact'), relation('parent', 'account')]),
+    ],
+    {
+      contact: { object: 'contact', emails: 'emails', phones: 'phones' },
+      conversation: { object: 'clientCall', notes: 'notes' },
+    },
+  );
 });
 
 const relation = (name: string, targetObject: string) => ({
@@ -59,8 +79,11 @@ const definition = (name: string, fields: unknown[] = []) => ({
     fields: [{ name: 'name', label: 'Name', type: 'text' }, ...fields],
   },
 });
-async function change(operations: unknown[]) {
-  const result = await app.request('/v1/schema/changes', { key, body: { operations } });
+async function change(operations: unknown[], workspaceBindings?: unknown) {
+  const result = await app.request('/v1/schema/changes', {
+    key,
+    body: { operations, workspaceBindings },
+  });
   expect(result.body).toMatchObject({ status: 'applied' });
 }
 async function create(object: string, values: Record<string, unknown>) {

@@ -226,7 +226,7 @@ describe('when logging fails (§7)', () => {
       cookie: admin.cookie,
       workspace: workspace.id,
       method: 'PUT',
-      body: { enabled: true, eventType: 'conversation' },
+      body: { enabled: true },
     });
     expect(settings.status).toBe(200);
     const started = await accounts.v1('/v1/recordings', {
@@ -285,7 +285,7 @@ describe('when logging fails (§7)', () => {
     expect(assertion?.actor).toMatchObject({ type: 'user', id: 'dana' });
   });
 
-  it('fails with cannot_log when the chosen type gains a required field; Try again logs once fixed', async () => {
+  it('refuses required fields on the conversation binding and logs the queued recording', async () => {
     const { keys } = await t.workspace();
     const { id } = await t.record(keys.editor, chunks());
     const required = await t.request('/v1/schema/changes', {
@@ -300,21 +300,13 @@ describe('when logging fails (§7)', () => {
         ],
       },
     });
-    expect(required.status, JSON.stringify(required.body)).toBe(200);
-    expect(
-      (await t.request('/v1/recordings/settings', { key: keys.admin })).body.eventTypeProblem,
-    ).toBe('required_fields');
-    await settle();
-    expect(await read(keys.editor, id)).toMatchObject({ status: 'failed', error: 'cannot_log' });
-    await t.request('/v1/schema/changes', {
-      key: keys.admin,
-      body: {
-        operations: [
-          { op: 'update_field', object: 'conversation', field: 'outcome', isNullable: true },
-        ],
-      },
-    });
-    await t.request(`/v1/recordings/${id}/retry`, { key: keys.editor, method: 'POST' });
+    expect(required.status, JSON.stringify(required.body)).toBe(422);
+    expect(required.body.error.details.issues).toContainEqual(
+      expect.objectContaining({
+        path: 'workspaceBindings.conversation.object',
+        requirement: 'creation',
+      }),
+    );
     await settle();
     expect((await read(keys.editor, id)).status).toBe('done');
   });
@@ -400,6 +392,10 @@ describe('deleting and keeping audio (§11)', () => {
     const made = await t.request('/v1/schema/changes', {
       key: keys.admin,
       body: {
+        workspaceBindings: {
+          contact: { object: 'person', emails: 'emails', phones: 'phones' },
+          conversation: { object: 'call', notes: 'callNotes' },
+        },
         operations: [
           {
             op: 'create_object',
@@ -409,23 +405,25 @@ describe('deleting and keeping audio (§11)', () => {
               labelSingular: 'Call',
               labelPlural: 'Calls',
               class: 'event',
+              fields: [{ name: 'callNotes', label: 'Call notes', type: 'text' }],
             },
           },
         ],
       },
     });
     expect(made.status, JSON.stringify(made.body)).toBe(200);
-    await t.request('/v1/recordings/settings', {
-      key: keys.admin,
-      method: 'PUT',
-      body: { enabled: true, eventType: 'call' },
-    });
     const { id } = await t.record(keys.editor, chunks());
     await settle();
     expect((await read(keys.editor, id)).status).toBe('done');
     const removed = await t.request('/v1/schema/changes', {
       key: keys.admin,
-      body: { operations: [{ op: 'delete_object', object: 'call' }] },
+      body: {
+        workspaceBindings: {
+          contact: { object: 'person', emails: 'emails', phones: 'phones' },
+          conversation: { object: 'conversation', notes: 'notes' },
+        },
+        operations: [{ op: 'delete_object', object: 'call' }],
+      },
     });
     expect([200, 202]).toContain(removed.status);
     if (removed.body.status === 'proposed')
@@ -435,9 +433,9 @@ describe('deleting and keeping audio (§11)', () => {
       });
     const [row] = await db.owner`select audio_key from recordings where id=${id}`;
     expect(row?.audio_key).toBeNull();
-    // Settings says the chosen type is gone, so nothing tries to log into it.
+    // A future recording uses the replacement workspace destination.
     const settings = await t.request('/v1/recordings/settings', { key: keys.admin });
-    expect(settings.body.eventTypeProblem).toBe('missing');
+    expect(settings.body.eventType.name).toBe('conversation');
   });
 });
 

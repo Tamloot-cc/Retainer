@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { logRecording } from '../../src/recordings/log.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { recordingApp, sha256, startByteService } from '../helpers/recordings.js';
 
@@ -15,31 +16,56 @@ afterAll(() => bytes.close());
 const chunk = (text: string) => Buffer.from(text);
 
 describe('settings and config (§6.3, §9)', () => {
+  it('keeps a legacy recording and its saved setting while new captures wait for bindings', async () => {
+    const { workspace, keys } = await t.workspace();
+    const settings = await t.request('/v1/recordings/settings', { key: keys.admin });
+    const eventType = settings.body.eventType.id as string;
+    const { id } = await t.record(keys.editor, [chunk('already captured')]);
+    const [recording] = await db.owner<{ fence: string }[]>`update recordings set status='joined'
+      where id=${id} returning fence::text`;
+    if (!recording) throw new Error('recording not joined');
+    await db.owner`update workspaces set workspace_bindings=null where id=${workspace.id}`;
+    await db.owner`update recording_settings set event_type_id=${eventType}
+      where workspace_id=${workspace.id}`;
+
+    const blocked = await t.start(keys.editor);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.code).toBe('workspace_setup_required');
+    expect((await t.request('/v1/recordings/config', { key: keys.editor })).body.enabled).toBe(
+      false,
+    );
+    const retained = await t.request('/v1/recordings/settings', {
+      key: keys.admin,
+      method: 'PUT',
+      body: { enabled: true, keepAudioDays: 30 },
+    });
+    expect(retained.body).toMatchObject({ eventType: null, enabled: true, keepAudioDays: 30 });
+
+    expect(await logRecording(t.sql, workspace.id, id, recording.fence)).toBe('logged');
+    const [logged] = await db.owner`select e.object_type_id from recordings r
+      join records e on e.id=r.event_id where r.id=${id}`;
+    expect(logged?.object_type_id).toBe(eventType);
+  });
+
   it('starts off; only an admin turns it on, with an event type logged by title alone', async () => {
     const { keys } = await t.workspace(false);
     expect((await t.start(keys.editor)).body.error.code).toBe('recording_off');
     const editor = await t.request('/v1/recordings/settings', {
       key: keys.editor,
       method: 'PUT',
-      body: { enabled: true, eventType: 'conversation' },
-    });
-    expect(editor.status).toBe(403);
-    const noType = await t.request('/v1/recordings/settings', {
-      key: keys.admin,
-      method: 'PUT',
       body: { enabled: true },
     });
-    expect(noType.body.error.code).toBe('event_type_required');
+    expect(editor.status).toBe(403);
     const entity = await t.request('/v1/recordings/settings', {
       key: keys.admin,
       method: 'PUT',
       body: { enabled: true, eventType: 'person' },
     });
-    expect(entity.body.error.code).toBe('invalid_event_type');
+    expect(entity.status).toBe(400);
     const on = await t.request('/v1/recordings/settings', {
       key: keys.admin,
       method: 'PUT',
-      body: { enabled: true, eventType: 'conversation', keepAudioDays: 30 },
+      body: { enabled: true, keepAudioDays: 30 },
     });
     expect(on.body).toMatchObject({
       enabled: true,

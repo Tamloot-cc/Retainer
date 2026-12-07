@@ -6,10 +6,11 @@ import { AppError } from '../errors.js';
 import { storeEventBody } from '../memory/event-bodies.js';
 import { logEvent } from '../memory/events.js';
 import { withWrite } from '../records/service.js';
+import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { logCallRecording } from './customer-call.js';
 import { entryDefaults } from './entry-defaults.js';
 import { move } from './moves.js';
-import { enqueueNotes } from './notes-settings.js';
+import { capturedNotesField, enqueueNotes, readNotesSettings } from './notes-settings.js';
 import { eventTypeProblem, readSettings } from './service.js';
 import { speakerLabel } from './speakers.js';
 import type { RecordingRow } from './types.js';
@@ -111,11 +112,22 @@ export async function logRecording(
       // Checked again in the transaction that writes, so access removed
       // since the first check is seen.
       if (!locked.writer) return 'owner_left';
-      const settings = await readSettings(tx);
-      const object = settings.event_type_id
-        ? context.schema.objectsById.get(settings.event_type_id)
-        : undefined;
-      if (!object || eventTypeProblem(object)) return 'cannot_log';
+      const bindings = await readWorkspaceBindings(tx, workspaceId);
+      // Only pre-contract recordings can reach logging without bindings. Finish them
+      // using the destination the workspace had already selected in Recording settings.
+      const destination = bindings?.conversation.object ?? (await readSettings(tx)).event_type_id;
+      const object = destination ? context.schema.objectsById.get(destination) : undefined;
+      if (!object?.isEvent || (!bindings && eventTypeProblem(object))) return 'cannot_log';
+      const notesField = bindings
+        ? bindings.conversation.notes
+        : (
+            await capturedNotesField(
+              tx,
+              workspaceId,
+              object,
+              (await readNotesSettings(tx)).notes_fields[object.id] ?? null,
+            )
+          )?.id;
       const entry = await entryDefaults(tx, locked.calendar_entry);
       const participants = locked.participants.length
         ? locked.participants
@@ -173,6 +185,7 @@ export async function logRecording(
           : [];
       const moved = await move(tx, id, 'joined', 'done', {
         event_id: event.id,
+        notes_field_id: notesField ?? null,
         title,
         title_fallback: fallback,
         fallback_title_assertion_id: claim?.id ?? locked.fallback_title_assertion_id,

@@ -5,6 +5,7 @@ import { createOrganization, setOrganizationMember } from '../../src/workspaces/
 import { upgradeWorkspaces } from '../../src/workspaces/upgrade.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { type AccountsTestApp, ORIGIN, startAccountsApp } from '../helpers/accounts.js';
+import { clinicBindings, clinicDesign } from '../helpers/clinic-schema.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { authorize, connect, consent, fetchClientMetadata } from '../helpers/oauth.js';
 
@@ -86,6 +87,16 @@ it('provisions once across concurrent web and OAuth attempts, and never opens th
       workspace: { id: workspace.id, initialized: false },
       objects: [{ nameSingular: 'calendarEntry', class: 'calendar' }],
     });
+    for (const [record, content] of [
+      ['workspace', 'We offer consultations.'],
+      ['me', 'I prefer concise recaps.'],
+    ]) {
+      const remembered = await client.callTool({
+        name: 'remember',
+        arguments: { record, text: content },
+      });
+      expect(remembered.isError, JSON.stringify(remembered.content)).not.toBe(true);
+    }
     const invalid = await client.callTool({
       name: 'propose_schema_change',
       arguments: {
@@ -97,26 +108,15 @@ it('provisions once across concurrent web and OAuth attempts, and never opens th
     const result = await client.callTool({
       name: 'propose_schema_change',
       arguments: {
-        reason: 'Approved project schema',
-        operations: [
-          {
-            op: 'create_object',
-            object: {
-              nameSingular: 'project',
-              namePlural: 'projects',
-              labelSingular: 'Project',
-              labelPlural: 'Projects',
-              labelField: 'name',
-              fields: [{ name: 'name', label: 'Name', type: 'text' }],
-            },
-          },
-        ],
+        reason: 'Set up the clinic',
+        workspaceBindings: clinicBindings,
+        operations: clinicDesign,
       },
     });
     expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
     const applied = await readSchema();
-    expect(applied.workspace.initialized).toBe(true);
-    expect(applied.objects.map((o) => o.nameSingular)).toEqual(['calendarEntry', 'project']);
+    expect(applied.workspace.initialized).toBe(false);
+    expect(applied.workspaceBindings.current).toBeNull();
   } finally {
     await client.close();
   }

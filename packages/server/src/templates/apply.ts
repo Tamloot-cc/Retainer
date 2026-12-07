@@ -6,6 +6,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { seedWorkspaceProfile } from '../memory/profiles.js';
 import { runSchemaChange, type SchemaChangeResult, SYSTEM_ACTOR } from '../schema-engine/engine.js';
+import { STARTER_WORKSPACE_BINDINGS } from './base.js';
 import { definitionsFor } from './definitions.js';
 import { getTemplate, TEMPLATE_NAMES, templateOperations } from './index.js';
 
@@ -56,6 +57,7 @@ export async function applyTemplate(
     ...(input.staff ? { staff: input.staff } : {}),
     scopes: input.scopes,
     operations: templateOperations(template),
+    workspaceBindings: STARTER_WORKSPACE_BINDINGS,
     reason: `Template ${template.name} v${template.version}`,
     template: { name: template.name, version: template.version },
     owner: 'workspace',

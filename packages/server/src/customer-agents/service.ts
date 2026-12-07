@@ -12,6 +12,7 @@ import { calendarOwnerTool, installedTools, sameContract } from '../extensions/t
 import { lockPerson, recheckBrowserWrite } from '../memory/profiles.js';
 import { type CalendarOwner, calendarOwnerConnection } from '../routines/calendar-owner.js';
 import { getSchema } from '../schema/compiled.js';
+import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { type CustomerContracts, checkDefinition, requireDefinition } from './definition.js';
 
 /** A provider refusal: `retry` when it was only a rate limit, so the stored reply may be sent again. */
@@ -152,8 +153,19 @@ export class CustomerAgents {
 
   capabilities(caller: Caller) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const schema = await getSchema(tx, caller.workspaceId);
+      await lockSchemaShared(tx, caller.workspaceId);
+      const [schema, bindings] = await Promise.all([
+        getSchema(tx, caller.workspaceId),
+        readWorkspaceBindings(tx, caller.workspaceId),
+      ]);
+      const contact = bindings && schema.objectsById.get(bindings.contact.object);
+      const phone = bindings && contact?.fieldsById.get(bindings.contact.phones);
+      const event = bindings && schema.objectsById.get(bindings.conversation.object);
       return {
+        defaults:
+          event && phone
+            ? { event: event.state.universalId, phoneMatchField: phone.universalId }
+            : null,
         objects: [...schema.objectsByName.values()]
           .filter((object) => object.state.class === 'entity' || object.isEvent)
           .map((object) => ({
@@ -302,6 +314,12 @@ export class CustomerAgents {
         from customer_agent_proposals where id = ${proposalId} and agent_id = ${id}`;
       if (!proposal) throw notFound('customer agent proposal');
       if (proposal.published_version_id) return { versionId: proposal.published_version_id };
+      if (!(await readWorkspaceBindings(tx, caller.workspaceId)))
+        throw new AppError(
+          422,
+          'workspace_setup_required',
+          'Complete workspace schema setup before publishing a customer agent.',
+        );
       if (proposal.base_version_id !== agent.active_version_id)
         throw new AppError(409, 'build_target_changed', 'Propose again against the active version');
       const previous = agent.active_version_id

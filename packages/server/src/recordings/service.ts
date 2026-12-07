@@ -7,7 +7,6 @@ import {
   type RecordingConfig,
   type RecordingElsewhere,
   type RecordingNotes,
-  type RecordingNotesSettingsInput,
   type RecordingPartInput,
   type RecordingPartTransfer,
   type RecordingPlayback,
@@ -22,6 +21,7 @@ import {
   startRecordingSchema,
   UPLOAD_MEDIA_TYPES,
   type UpdateRecordingInput,
+  type WorkspaceBindingsInput,
   writeRules,
 } from '@retainer/shared';
 import type { Fragment } from 'postgres';
@@ -36,6 +36,7 @@ import { log } from '../log.js';
 import { normalizeParticipants } from '../memory/event-links.js';
 import { withRead, withWrite } from '../records/service.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
+import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { entryDefaults, loggedDefaults } from './entry-defaults.js';
 import { eraseAudioOf, erasePartsOf, forgetTranscriptsOf } from './erasure.js';
 import {
@@ -47,12 +48,12 @@ import {
   retryTarget,
   wakeRecall,
 } from './moves.js';
-import type { NotesQuota } from './notes-quota.js';
 import {
+  applyRecordingNotesSettings,
   configuredNotesField,
-  type NotesSettingsRow,
   personMapping,
   readNotesSettings,
+  recordingNotesTypeIds,
 } from './notes-settings.js';
 import { searchPeople } from './people.js';
 import { type RecallUploadAccess, recallRefSchema } from './recall.js';
@@ -101,7 +102,6 @@ export type RecordingOptions = {
   recall?: RecallUploadAccess | undefined;
   recallWebhookSecrets?: readonly string[] | undefined;
   notes?: boolean;
-  notesQuota?: NotesQuota;
 };
 
 export const unavailable = () =>
@@ -176,15 +176,13 @@ export function eventTypeProblem(object: CompiledObject | undefined) {
 
 type SettingsRow = {
   enabled: boolean;
-  event_type_id: string | null;
   keep_audio_days: 30 | 90 | null;
 };
 
-export async function readSettings(tx: Tx): Promise<SettingsRow> {
-  const [row] = await tx<
-    SettingsRow[]
-  >`select enabled,event_type_id,keep_audio_days from recording_settings`;
-  return row ?? { enabled: false, event_type_id: null, keep_audio_days: null };
+export async function readSettings(tx: Tx, lock = false) {
+  const [row] = await tx<(SettingsRow & { event_type_id: string | null })[]>`
+    select enabled,keep_audio_days,event_type_id from recording_settings ${lock ? tx`for update` : tx``}`;
+  return row ?? { enabled: false, keep_audio_days: null, event_type_id: null };
 }
 
 export class Recordings {
@@ -393,6 +391,12 @@ export class Recordings {
             ),
           };
         const settings = await readSettings(tx);
+        if (!(await readWorkspaceBindings(tx, caller.workspaceId)))
+          throw new AppError(
+            409,
+            'workspace_setup_required',
+            'Ask your agent to declare the workspace contact and conversation destinations before recording.',
+          );
         if (!settings.enabled)
           throw new AppError(
             409,
@@ -886,10 +890,20 @@ export class Recordings {
 
   /** People to add to a meeting, for a recorder login only (companion-app.md §6.2, §9.1). */
   async people(caller: Caller, query: string): Promise<RecorderPerson[]> {
-    return withRead(this.sql, caller, async (tx, schema) => {
-      await recheckRecorder(tx, caller);
-      return searchPeople(tx, caller.workspaceId, schema, await readNotesSettings(tx), query);
-    });
+    return withRead(
+      this.sql,
+      caller,
+      async (tx) => {
+        await recheckRecorder(tx, caller);
+        return searchPeople(
+          tx,
+          caller.workspaceId,
+          await readWorkspaceBindings(tx, caller.workspaceId),
+          query,
+        );
+      },
+      { schema: true },
+    );
   }
 
   /** The whole transcript, in pages of turns (§7), with the speakers map. */
@@ -1003,37 +1017,51 @@ export class Recordings {
   }
 
   async settings(caller: Caller): Promise<RecordingSettings> {
-    return withRead(this.sql, caller, async (tx, schema) =>
-      this.presentSettings(await readSettings(tx), schema, await readNotesSettings(tx)),
+    return withRead(
+      this.sql,
+      caller,
+      async (tx, schema) =>
+        this.presentSettings(
+          tx,
+          await readSettings(tx),
+          schema,
+          await readWorkspaceBindings(tx, caller.workspaceId),
+        ),
+      { schema: true },
     );
   }
 
-  private presentSettings(
+  private async presentSettings(
+    tx: Tx,
     row: SettingsRow,
     schema: CompiledSchema,
-    notes: NotesSettingsRow,
-  ): RecordingSettings {
-    const person = personMapping(notes, schema);
-    const problems = Object.entries(notes.notes_fields).flatMap(([type]) => {
-      if (configuredNotesField(schema, notes, type)) return [];
-      const label = schema.objectsById.get(type)?.state.labelSingular ?? 'A recording event type';
-      return [`${label} needs an optional text field for AI notes.`];
-    });
-    if (notes.person_type_id && !person)
-      problems.push('Choose a person type with a name and a unique email to create new people.');
-    const object = row.event_type_id ? schema.objectsById.get(row.event_type_id) : undefined;
-    if (notes.notes_enabled && object && !notes.notes_fields[object.id])
-      problems.push(
-        `Save AI notes settings to start writing notes for ${object.state.labelPlural}.`,
-      );
+    bindings: WorkspaceBindingsInput | null,
+  ): Promise<RecordingSettings> {
+    const notes = await readNotesSettings(tx);
+    const person = personMapping(notes, schema, bindings);
+    const contact = person && schema.objectsById.get(person.typeId);
+    const object = bindings && schema.objectsById.get(bindings.conversation.object);
+    const problems: string[] = [];
+    const fields: Record<string, string> = {};
+    const types = this.options.notes ? await recordingNotesTypeIds(tx, schema, bindings) : [];
+    for (const type of types) {
+      const field = configuredNotesField(schema, notes, type, bindings);
+      if (field?.id) fields[type] = field.id;
+      else if (type === object?.id || Object.hasOwn(notes.notes_fields, type)) {
+        const label = schema.objectsById.get(type)?.state.labelSingular ?? 'A recording event type';
+        problems.push(`${label} needs an optional text field for AI notes.`);
+      }
+    }
     return {
       enabled: row.enabled,
       ...(this.options.notes
         ? {
             notes: {
               enabled: notes.notes_enabled,
-              fields: notes.notes_fields,
-              person,
+              fields,
+              createGuests: notes.create_guests,
+              guestCompany: person?.company ?? null,
+              contact: contact ? { id: contact.id, label: contact.state.labelSingular } : null,
               problems,
               instructions: notes.notes_instructions,
             },
@@ -1042,29 +1070,20 @@ export class Recordings {
       eventType: object
         ? { id: object.id, name: object.name, label: object.state.labelSingular }
         : null,
-      eventTypeProblem: row.event_type_id ? eventTypeProblem(object) : null,
+      eventTypeProblem: object ? eventTypeProblem(object) : null,
       keepAudioDays: row.keep_audio_days,
       transcription: this.options.transcription,
       provider: this.options.transcription ? (this.options.provider ?? null) : null,
     };
   }
 
-  /** Turning Recording on, its event type and how long audio is kept (§6.3, §7, §11). Admins only. */
-  async updateSettings(
-    caller: Caller,
-    input: RecordingSettingsInput,
-    applyNotes?: (
-      tx: Tx,
-      schema: CompiledSchema,
-      eventTypeId: string | null,
-      notes: RecordingNotesSettingsInput,
-    ) => Promise<CompiledSchema>,
-  ): Promise<RecordingSettings> {
+  /** Workspace admins manage recording enablement, notes and retention. */
+  async updateSettings(caller: Caller, input: RecordingSettingsInput): Promise<RecordingSettings> {
     const admin = caller.staff
       ? canApproveDestructive(caller.actor, caller.scopes)
       : isAdmin(caller);
     if (!admin) throw forbidden('only a workspace admin changes Recording settings');
-    if (input.notes && (!this.options.notes || !applyNotes))
+    if (input.notes && !this.options.notes)
       throw new AppError(
         503,
         'notes_unavailable',
@@ -1074,52 +1093,36 @@ export class Recordings {
       this.sql,
       caller,
       async (tx, context) => {
-        const current = await readSettings(tx);
-        let eventTypeId = current.event_type_id;
-        if (input.eventType !== undefined) {
-          if (input.eventType === null) eventTypeId = null;
-          else {
-            const object =
-              context.schema.objectsById.get(input.eventType) ??
-              context.schema.objectsByName.get(input.eventType);
-            const problem = eventTypeProblem(object);
-            if (!object || problem)
-              throw new AppError(
-                422,
-                'invalid_event_type',
-                problem === 'required_fields'
-                  ? `${object?.name} has required fields other than its title; choose a type that can be logged with a title alone`
-                  : `${input.eventType} is not an event type`,
-                { eventType: input.eventType },
-              );
-            eventTypeId = object.id;
-          }
-        }
-        if (input.enabled && !eventTypeId)
+        const bindings = await readWorkspaceBindings(tx, caller.workspaceId);
+        const current = await readSettings(tx, true);
+        if (
+          !bindings &&
+          ((input.enabled && !current.enabled) || input.notes?.enabled || input.notes?.createGuests)
+        )
           throw new AppError(
             422,
-            'event_type_required',
-            'choose the event type recordings become before turning Recording on',
+            'workspace_setup_required',
+            'Complete workspace schema setup before turning on recording or AI notes.',
           );
         const keep =
           input.keepAudioDays === undefined ? current.keep_audio_days : input.keepAudioDays;
         const [row] = await tx<
           SettingsRow[]
-        >`insert into recording_settings(workspace_id,enabled,event_type_id,keep_audio_days,updated_by,notes_enabled)
-          values(${caller.workspaceId},${input.enabled},${eventTypeId},${keep},${tx.json(caller.actor)},
-            ${!!this.options.notes && input.enabled})
-          on conflict(workspace_id) do update set enabled=excluded.enabled,event_type_id=excluded.event_type_id,
-            keep_audio_days=excluded.keep_audio_days,updated_by=excluded.updated_by,updated_at=clock_timestamp(),
-            notes_enabled=case when not recording_settings.enabled and excluded.enabled
-              and recording_settings.notes_fields='{}'::jsonb then excluded.notes_enabled
-              else recording_settings.notes_enabled end
-          returning enabled,event_type_id,keep_audio_days`;
+        >`insert into recording_settings(workspace_id,enabled,keep_audio_days,updated_by)
+          values(${caller.workspaceId},${input.enabled},${keep},${tx.json(caller.actor)})
+          on conflict(workspace_id) do update set enabled=excluded.enabled,
+            keep_audio_days=excluded.keep_audio_days,updated_by=excluded.updated_by,updated_at=clock_timestamp()
+          returning enabled,keep_audio_days`;
         if (!row) throw new Error('settings upsert returned no row');
-        const schema =
-          input.notes && applyNotes
-            ? await applyNotes(tx, context.schema, eventTypeId, input.notes)
-            : context.schema;
-        return this.presentSettings(row, schema, await readNotesSettings(tx));
+        if (input.notes)
+          await applyRecordingNotesSettings(
+            tx,
+            caller.workspaceId,
+            context.schema,
+            bindings,
+            input.notes,
+          );
+        return this.presentSettings(tx, row, context.schema, bindings);
       },
       { asPerson: false, ...(input.notes ? { schema: 'exclusive' } : {}) },
     );
@@ -1127,14 +1130,20 @@ export class Recordings {
 
   /** What this server supports, for clients that update more slowly than it (§9). */
   async config(caller: Caller): Promise<RecordingConfig> {
-    const settings = await withRead(this.sql, caller, async (tx) => {
-      await recheckRecorder(tx, caller);
-      return readSettings(tx);
-    });
+    const enabled = await withRead(
+      this.sql,
+      caller,
+      async (tx) => {
+        await recheckRecorder(tx, caller);
+        const settings = await readSettings(tx);
+        return settings.enabled && !!(await readWorkspaceBindings(tx, caller.workspaceId));
+      },
+      { schema: true },
+    );
     const recallRegion = this.storage ? (this.options.recall?.region ?? null) : null;
     return {
       available: !!this.storage,
-      enabled: !!this.storage && settings.enabled,
+      enabled: !!this.storage && enabled,
       transcription: this.options.transcription,
       limits: {
         partBytes: RECORDING_LIMITS.partBytes,

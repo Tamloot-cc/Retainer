@@ -1,4 +1,4 @@
-import type { SchemaDescription } from '@retainer/shared';
+import { type SchemaDescription, WORKSPACE_BINDING_REQUIREMENTS } from '@retainer/shared';
 import { z } from 'zod';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
@@ -7,6 +7,7 @@ import { readWorkspace } from '../db/workspaces.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { getSchema } from '../schema/compiled.js';
+import { presentWorkspaceBindings, readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { BUILT_INS, memoryBuiltIn } from './built-ins.js';
 import { runSchemaChange, type SchemaChangeResult } from './engine.js';
 import { schemaOperationSchema, stripUniversalIds } from './operations.js';
@@ -24,10 +25,11 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
     await lockSchemaShared(tx, workspaceId);
     await admitCaller(tx, caller, false, 'runtime');
     // An installation's own fields are read-only to everyone but it.
-    const [workspace, schema, readOnly] = await Promise.all([
+    const [workspace, schema, readOnly, bindings] = await Promise.all([
       readWorkspace(tx, workspaceId),
       getSchema(tx, workspaceId),
       readOnlyFieldsFor(tx, caller),
+      readWorkspaceBindings(tx, workspaceId),
     ]);
     const objects = presentSchema(schema, readOnly);
     return {
@@ -38,6 +40,10 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
         templates: workspace.templates,
         initialized: workspace.initializedAt !== null,
         schemaVersion: schema.version,
+      },
+      workspaceBindings: {
+        requirements: WORKSPACE_BINDING_REQUIREMENTS,
+        current: presentWorkspaceBindings(schema, bindings),
       },
       objects,
       valueFormats: presentValueFormats(objects),
@@ -53,8 +59,14 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
   });
 }
 
+const name = z.string().min(1).max(100);
+export const workspaceBindingsInputSchema = z.strictObject({
+  contact: z.strictObject({ object: name, emails: name, phones: name }),
+  conversation: z.strictObject({ object: name, notes: name }),
+});
 export const schemaChangeRequestSchema = z.strictObject({
-  operations: z.array(schemaOperationSchema).min(1).max(100),
+  operations: z.array(schemaOperationSchema).max(100),
+  workspaceBindings: workspaceBindingsInputSchema.optional(),
   reason: z.string().max(2000).optional(),
 });
 export type SchemaChangeRequestBody = z.infer<typeof schemaChangeRequestSchema>;
@@ -73,6 +85,7 @@ export async function requestSchemaChange(
       scopes: caller.scopes,
       // Universal IDs belong to code-defined schema, never to callers.
       operations: stripUniversalIds(body.operations),
+      workspaceBindings: body.workspaceBindings,
       ...(body.reason ? { reason: body.reason } : {}),
     }),
   );
