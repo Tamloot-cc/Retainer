@@ -100,27 +100,29 @@ export function SourcedValue({
   const other = a && (a.actor.type !== viewer.type || a.actor.id !== viewer.id);
   return (
     <Row>
-      {other && !block ? (
+      {!other ? (
+        children
+      ) : block ? (
+        <>
+          {children}
+          <Popover
+            label={`Source for ${field.label}`}
+            trigger={
+              <Button variant="ghost" size="small" aria-label={`Source for ${field.label}`}>
+                Source
+              </Button>
+            }
+          >
+            <PanelBody>
+              <AssertionSource assertion={a} />
+            </PanelBody>
+          </Popover>
+        </>
+      ) : (
         <Tooltip content={<AssertionSource assertion={a} />}>
           <Sourced>{children}</Sourced>
         </Tooltip>
-      ) : (
-        children
       )}
-      {block && other ? (
-        <Popover
-          label={`Source for ${field.label}`}
-          trigger={
-            <Button variant="ghost" size="small" aria-label={`Source for ${field.label}`}>
-              Source
-            </Button>
-          }
-        >
-          <PanelBody>
-            <AssertionSource assertion={a} />
-          </PanelBody>
-        </Popover>
-      ) : null}
       {provenance?.pendingAssertionIds.length ? (
         <Tooltip content={<PendingPreview field={field} assertion={provenance.pendingAssertion} />}>
           <ReviewLink

@@ -297,10 +297,7 @@ function TextFormatSetting({
         className="h-8 w-fit max-w-full rounded-md border border-input bg-background px-2 text-sm"
         value={change.isPending ? change.variables : format}
         disabled={change.isPending}
-        onChange={(event) => {
-          const selected = TEXT_FIELD_FORMATS.find((format) => format === event.target.value);
-          if (selected !== undefined) change.mutate(selected);
-        }}
+        onChange={(event) => change.mutate(event.target.value as TextFieldFormat)}
       >
         {TEXT_FIELD_FORMATS.map((format) => (
           <option key={format} value={format}>
