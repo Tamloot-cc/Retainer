@@ -135,18 +135,12 @@ describe('retainer-ops key', () => {
 describe('retainer-ops record release', () => {
   async function setup() {
     const t = startTestApp(db);
-    const name = `Release ${randomUUID()}`;
-    const { slug } = JSON.parse(
-      (await cli('workspace', 'create', '--name', name, '--template', 'sales', '--json')).out,
+    const { workspace, keys } = await t.setupWorkspace(
+      { name: `Release ${randomUUID()}`, template: 'sales' },
+      { dana: { actor: { type: 'user', id: 'dana' }, scopes: ['read', 'write'] } },
     );
-    const { key } = JSON.parse(
-      (
-        await cli(
-          ...['key', 'create', '--workspace', slug, '--name', 'Dana', '--actor', 'user:dana'],
-          ...['--scopes', 'read,write', '--json'],
-        )
-      ).out,
-    );
+    const { slug } = workspace;
+    const key = keys.dana;
     const create = (email: string) =>
       t.request('/v1/objects/people/records', {
         key,
@@ -201,13 +195,10 @@ describe('retainer-ops record release', () => {
       updated_by: { type: 'system', id: 'operator' },
     });
     const assertions = await db.owner`
-      select a.status, a.value, a.actor ->> 'id' as actor from field_assertions a
+      select a.status, a.reviewed_by ->> 'id' as reviewer from field_assertions a
       join fields f on f.id = a.field_id
-      where a.record_id = ${id} and f.name = 'emails' order by a.created_at`;
-    expect(assertions).toMatchObject([
-      { status: 'retracted', actor: 'dana' },
-      { status: 'active', value: null, actor: 'operator' },
-    ]);
+      where a.record_id = ${id} and f.name = 'emails'`;
+    expect(assertions).toMatchObject([{ status: 'retracted', reviewer: 'operator' }]);
   });
 
   it('keeps the email free when an event the deleted record cites is deleted', async () => {

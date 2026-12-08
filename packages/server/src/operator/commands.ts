@@ -21,7 +21,6 @@ import { createWorkspace } from '../workspaces/workspaces.js';
 import {
   assignCustomerNumber,
   listCustomerNumbers,
-  operator,
   setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from './customer-numbers.js';
@@ -354,7 +353,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       case 'record release': {
         if (rest.length > 1)
           throw new AppError(400, 'invalid_request', 'release one record at a time');
-        const result = await releaseDeletedRecord(io.sql, operator, {
+        const result = await releaseDeletedRecord(io.sql, {
           workspace: required(values.workspace, 'workspace'),
           record: required(rest[0] ?? values.id, 'id'),
         });
