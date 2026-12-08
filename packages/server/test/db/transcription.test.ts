@@ -804,7 +804,7 @@ describe('the delivery route (§6.2)', () => {
     const path = `${MODEL_PROXY_PATH}/speech/result`;
     const none = await t.app.request(path, { method: 'POST', body: '{"providerId":"x"}' });
     expect(none.status).toBe(401);
-    const { keys } = await t.workspace(false);
+    const { keys } = await t.workspace();
     const key = await t.app.request(path, {
       method: 'POST',
       headers: { 'x-api-key': keys.admin },

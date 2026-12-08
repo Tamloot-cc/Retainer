@@ -16,6 +16,29 @@ afterAll(() => bytes.close());
 const chunk = (text: string) => Buffer.from(text);
 
 describe('settings and config (§6.3, §9)', () => {
+  it('enables recording by default for new workspaces once destinations are bound', async () => {
+    const { keys } = await t.workspace(null);
+    const config = () => t.request('/v1/recordings/config', { key: keys.editor });
+    expect((await config()).body).toMatchObject({ available: true, enabled: false });
+    expect((await t.start(keys.editor)).body.error.code).toBe('workspace_setup_required');
+
+    const proposed = await t.request('/v1/templates/starter/apply', {
+      key: keys.admin,
+      method: 'POST',
+    });
+    expect(proposed.body.status).toBe('proposed');
+    const approved = await t.request(`/v1/schema/changes/${proposed.body.change.id}/approve`, {
+      key: keys.admin,
+      method: 'POST',
+    });
+    expect(approved.body.status).toBe('applied');
+
+    expect((await config()).body).toMatchObject({ available: true, enabled: true });
+    const settings = await t.request('/v1/recordings/settings', { key: keys.admin });
+    expect(settings.body).toMatchObject({ enabled: true, eventType: { name: 'conversation' } });
+    expect((await t.start(keys.editor)).status).toBe(201);
+  });
+
   it('keeps a legacy recording and its saved setting while new captures wait for bindings', async () => {
     const { workspace, keys } = await t.workspace();
     const settings = await t.request('/v1/recordings/settings', { key: keys.admin });
@@ -47,8 +70,9 @@ describe('settings and config (§6.3, §9)', () => {
     expect(logged?.object_type_id).toBe(eventType);
   });
 
-  it('starts off; only an admin turns it on, with an event type logged by title alone', async () => {
-    const { keys } = await t.workspace(false);
+  it('keeps older workspaces without settings off until an admin enables recording', async () => {
+    const { workspace, keys } = await t.workspace();
+    await db.owner`delete from recording_settings where workspace_id=${workspace.id}`;
     expect((await t.start(keys.editor)).body.error.code).toBe('recording_off');
     const editor = await t.request('/v1/recordings/settings', {
       key: keys.editor,

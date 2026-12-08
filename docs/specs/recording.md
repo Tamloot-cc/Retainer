@@ -474,10 +474,12 @@ good for the speech route and nothing else.
 
 ### 6.3 Turning it on
 
-Recording is off in a workspace until an admin turns it on in Settings. The
-switch says, in plain words: "Audio from recordings is sent to ElevenLabs to
-be written out as text." Without a speech key it says instead that recordings
-are stored without a transcript.
+Recording is on by default for newly created workspaces. To start recording,
+the workspace needs its contact and conversation bindings and the server needs
+file storage. Existing workspaces keep their saved setting, or stay off if they
+never set it. An admin can change it in Settings. The switch explains that
+audio goes to ElevenLabs for transcription when a speech key is configured.
+Without a speech key, recordings are stored without a transcript.
 
 ### 6.4 Text during the meeting (planned, not in this release)
 
