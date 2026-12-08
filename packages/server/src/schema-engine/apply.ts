@@ -488,6 +488,9 @@ export function applyOperations(
           const { rollUpEvents: _previous, ...settings } = field.settings;
           field.settings = operation.rollUpEvents ? { ...settings, rollUpEvents: true } : settings;
         }
+        if (operation.format !== undefined) {
+          field.settings.format = operation.format;
+        }
         if (operation.label !== undefined) field.label = operation.label;
         if (operation.description !== undefined) field.description = operation.description;
         for (const flag of flags) {

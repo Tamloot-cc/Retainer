@@ -8,6 +8,7 @@ import type {
   SchemaOwner,
   SchemaStatus,
   SelectOption,
+  TextFieldFormat,
 } from '@retainer/shared';
 
 /**
@@ -16,6 +17,7 @@ import type {
  * The API presents them by name (see present.ts).
  */
 export type StoredFieldSettings = {
+  format?: TextFieldFormat;
   options?: SelectOption[];
   /** `relation`: universal ID of the object on the other side. */
   targetObjectId?: string;
@@ -119,7 +121,8 @@ export type DiffOp =
         | 'isUnique'
         | 'isFilterable'
         | 'isSearchable'
-        | 'rollUpEvents';
+        | 'rollUpEvents'
+        | 'format';
       from: string | boolean | null;
       to: string | boolean | null;
     }

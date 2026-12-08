@@ -29,6 +29,9 @@ export type FilesValue = z.infer<typeof filesValueSchema>;
 
 export type FieldType = (typeof FIELD_TYPES)[number];
 
+export const TEXT_FIELD_FORMATS = ['plain', 'markdown'] as const;
+export type TextFieldFormat = (typeof TEXT_FIELD_FORMATS)[number];
+
 // Composite shapes: one logical field, several values. Defined once so every
 // object stores them the same way.
 

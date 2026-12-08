@@ -21,7 +21,6 @@ import {
   Button,
   CopyButton,
   Dialog,
-  Markdown,
   Muted,
   Notice,
   ObjectLink,
@@ -380,10 +379,13 @@ export function FieldProperty({
   const { session } = useWorkspace();
   const descriptionLine = useAgentDescription()(field.description);
   const [editing, setEditing] = useState(false);
-  const [markdown, setMarkdown] = useState(false);
+  const [markdownOverride, setMarkdownOverride] = useState<boolean>();
+  const value = record.fields[field.name];
+  const canRenderMarkdown = field.type === 'text' && typeof value === 'string' && value !== '';
+  const markdown = canRenderMarkdown && (markdownOverride ?? field.settings.format === 'markdown');
   const editButton = useRef<HTMLButtonElement>(null);
   const Display = fields[field.type].Display;
-  const copyValue = primaryCopyValue(field.type, record.fields[field.name]);
+  const copyValue = primaryCopyValue(field.type, value);
   function done(outside = false) {
     // Commit the close first, so the Edit button exists to take focus back;
     // after a click elsewhere, focus stays where the click put it.
@@ -403,14 +405,14 @@ export function FieldProperty({
           {copyValue ? (
             <CopyButton label={`Copy ${field.label}`} value={copyValue} iconOnly />
           ) : null}
-          {field.type === 'text' && record.fields[field.name] ? (
+          {canRenderMarkdown ? (
             <Button
               variant="ghost"
               size="iconSmall"
               aria-label={`${markdown ? 'Show plain text' : 'Render Markdown'} for ${field.label}`}
               title={markdown ? 'Show plain text' : 'Render Markdown'}
               aria-pressed={markdown}
-              onClick={() => setMarkdown(!markdown)}
+              onClick={() => setMarkdownOverride(!markdown)}
             >
               <FileText size={13} />
             </Button>
@@ -443,18 +445,14 @@ export function FieldProperty({
         field={field}
         provenance={record.provenance?.[field.name]}
         viewer={session.actor}
+        block={markdown}
       >
-        {markdown &&
-        typeof record.fields[field.name] === 'string' &&
-        record.fields[field.name] !== '' ? (
-          <Markdown>{record.fields[field.name] as string}</Markdown>
-        ) : (
-          <Display
-            field={field}
-            value={record.fields[field.name]}
-            references={record.relationReferences}
-          />
-        )}
+        <Display
+          field={field}
+          value={value}
+          references={record.relationReferences}
+          renderMarkdown={markdown}
+        />
       </SourcedValue>
     </Property>
   );
@@ -587,7 +585,13 @@ export function InlineEditor({
                 Cancel
               </Button>
             )}
-            <Button type="submit" variant="primary" size="small" disabled={busy} title="Enter">
+            <Button
+              type="submit"
+              variant="primary"
+              size="small"
+              disabled={busy}
+              title={field.settings.format === 'markdown' ? 'Ctrl or Command + Enter' : 'Enter'}
+            >
               {saveLabel}
             </Button>
           </>

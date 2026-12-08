@@ -7,7 +7,15 @@ import { cn } from './core.js';
  * own direction (`dir="auto"`); code stays left to right. Links open in a new
  * tab, since what they point to is outside the app.
  */
-export function Markdown({ children, className }: { children: string; className?: string }) {
+export function Markdown({
+  children,
+  className,
+  allowImages = true,
+}: {
+  children: string;
+  className?: string;
+  allowImages?: boolean;
+}) {
   return (
     <div
       dir="auto"
@@ -54,6 +62,9 @@ export function Markdown({ children, className }: { children: string; className?
             <td {...props} dir="auto" className="border-b border-border px-3 py-2 align-top" />
           ),
           pre: ({ node: _, ...props }) => <pre {...props} dir="ltr" />,
+          // Record values can come from agents and integrations. Rendering them
+          // should not load remote images on behalf of the person viewing them.
+          ...(!allowImages && { img: ({ alt }) => <>{alt}</> }),
           a: ({ node: _, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
         }}
       >

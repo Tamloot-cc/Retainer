@@ -91,6 +91,10 @@ API and MCP schemas are cached per `(workspace, schema_version)`.
 Composite shapes are defined once in `@retainer/shared`, so every object that
 has emails stores them the same way.
 
+A text field's optional `settings.format` controls its display in the web
+app. The default is `plain`. A `markdown` field still stores the source
+string and uses the same search and filter rules.
+
 #### Built-in columns on every record
 
 `id`, `created_at`, `updated_at`, `deleted_at` (soft delete), `created_by`,
@@ -895,7 +899,7 @@ person or agent). Same pattern as Twenty's migration engine:
    - Additive: create object, create an optional non-unique field, add or
      relabel a select option, change a label, description or label field,
      mark a field filterable/searchable, turn `rollUpEvents` on or off,
-     protect an object or field (1.1).
+     change a text field's display format, protect an object or field (1.1).
    - Destructive: everything else: rename, remove option, delete field or
      object, add a required or unique field, change a field's required or
      unique flag either way, unmark filterable/searchable, replace an existing

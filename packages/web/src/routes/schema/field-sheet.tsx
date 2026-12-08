@@ -1,5 +1,11 @@
-import { type FieldView, isInverseRelation, type ObjectView } from '@retainer/shared';
-import { useQueryClient } from '@tanstack/react-query';
+import {
+  type FieldView,
+  isInverseRelation,
+  type ObjectView,
+  TEXT_FIELD_FORMATS,
+  type TextFieldFormat,
+} from '@retainer/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import {
@@ -17,7 +23,13 @@ import {
   TextButton,
 } from '../../ui/index.js';
 import { CORE_ROLE_TEXT, FieldTypeLabel, OWNERS, OwnerBadge } from './schema-labels.js';
-import { canRollUpEvents, cardinality, isManyRelation, relationEnds } from './schema-model.js';
+import {
+  canRollUpEvents,
+  cardinality,
+  isManyRelation,
+  relationEnds,
+  textFormatLabel,
+} from './schema-model.js';
 
 /** The flags shown as table columns and, in words, in the field sheet. */
 export const FLAGS: { label: string; on: (f: FieldView) => boolean; yes: string; no: string }[] = [
@@ -114,6 +126,11 @@ export function FieldDetails({
           <Property label="Type">
             <FieldTypeLabel field={field} />
           </Property>
+          {field.type === 'text' ? (
+            <Property label="Format">
+              <TextFormatSetting object={object} field={field} editable={editable} />
+            </Property>
+          ) : null}
           <Property label="Owner">
             <Row>
               <OwnerBadge owner={field.owner} />
@@ -245,6 +262,51 @@ export function FieldDetails({
         </PropertyList>
       </Section>
     </>
+  );
+}
+
+function TextFormatSetting({
+  object,
+  field,
+  editable,
+}: {
+  object: ObjectView;
+  field: FieldView;
+  editable: boolean;
+}) {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const format = field.settings.format ?? 'plain';
+  const change = useMutation({
+    mutationFn: async (format: TextFieldFormat) => {
+      const result = await api.proposeSchemaChange([
+        { op: 'update_field', object: object.nameSingular, field: field.name, format },
+      ]);
+      if (result.status === 'failed') throw new Error(result.change?.error ?? 'The change failed');
+      if (result.status === 'proposed') throw new Error('This change is waiting for approval.');
+      await client.invalidateQueries({ queryKey: [session.workspace.id] });
+    },
+  });
+  if (!editable || object.class === 'calendar' || !canMutate(session, 'schema:write')) {
+    return textFormatLabel(format);
+  }
+  return (
+    <Stack gap="small">
+      <select
+        aria-label="Format"
+        className="h-8 w-fit max-w-full rounded-md border border-input bg-background px-2 text-sm"
+        value={change.isPending ? change.variables : format}
+        disabled={change.isPending}
+        onChange={(event) => change.mutate(event.target.value as TextFieldFormat)}
+      >
+        {TEXT_FIELD_FORMATS.map((format) => (
+          <option key={format} value={format}>
+            {textFormatLabel(format)}
+          </option>
+        ))}
+      </select>
+      {change.error ? <Notice error>{change.error.message}</Notice> : null}
+    </Stack>
   );
 }
 

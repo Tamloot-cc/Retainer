@@ -2123,6 +2123,11 @@
                             "settings": {
                               "type": "object",
                               "properties": {
+                                "format": {
+                                  "description": "Text field display format",
+                                  "type": "string",
+                                  "enum": ["plain", "markdown"]
+                                },
                                 "options": {
                                   "type": "array",
                                   "items": {
@@ -2338,6 +2343,11 @@
                       "settings": {
                         "type": "object",
                         "properties": {
+                          "format": {
+                            "description": "Text field display format",
+                            "type": "string",
+                            "enum": ["plain", "markdown"]
+                          },
                           "options": {
                             "type": "array",
                             "items": {
@@ -2420,6 +2430,11 @@
                   "op": {
                     "type": "string",
                     "const": "update_field"
+                  },
+                  "format": {
+                    "description": "Text field display format",
+                    "type": "string",
+                    "enum": ["plain", "markdown"]
                   },
                   "object": {
                     "type": "string",
@@ -5017,6 +5032,11 @@
                 "settings": {
                   "type": "object",
                   "properties": {
+                    "format": {
+                      "description": "Text field display format",
+                      "type": "string",
+                      "enum": ["plain", "markdown"]
+                    },
                     "options": {
                       "type": "array",
                       "items": {
@@ -5211,7 +5231,8 @@
                 "isUnique",
                 "isFilterable",
                 "isSearchable",
-                "rollUpEvents"
+                "rollUpEvents",
+                "format"
               ]
             },
             "from": {
@@ -5744,6 +5765,11 @@
                       "settings": {
                         "type": "object",
                         "properties": {
+                          "format": {
+                            "description": "Text field display format",
+                            "type": "string",
+                            "enum": ["plain", "markdown"]
+                          },
                           "options": {
                             "type": "array",
                             "items": {
@@ -5959,6 +5985,11 @@
                 "settings": {
                   "type": "object",
                   "properties": {
+                    "format": {
+                      "description": "Text field display format",
+                      "type": "string",
+                      "enum": ["plain", "markdown"]
+                    },
                     "options": {
                       "type": "array",
                       "items": {
@@ -6041,6 +6072,11 @@
             "op": {
               "type": "string",
               "const": "update_field"
+            },
+            "format": {
+              "description": "Text field display format",
+              "type": "string",
+              "enum": ["plain", "markdown"]
             },
             "object": {
               "type": "string",
@@ -6990,6 +7026,11 @@
                     "settings": {
                       "type": "object",
                       "properties": {
+                        "format": {
+                          "description": "Text field display format",
+                          "type": "string",
+                          "enum": ["plain", "markdown"]
+                        },
                         "options": {
                           "type": "array",
                           "items": {

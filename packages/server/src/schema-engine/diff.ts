@@ -143,6 +143,21 @@ export function diffSchemas(current: SchemaState, desired: SchemaState): DiffOp[
         });
       }
 
+      const beforeFormat = previous.settings.format ?? 'plain';
+      const afterFormat = field.settings.format ?? 'plain';
+      if (beforeFormat !== afterFormat) {
+        ops.push({
+          kind: 'update_field',
+          objectId,
+          object: name,
+          fieldId,
+          field: field.name,
+          property: 'format',
+          from: beforeFormat,
+          to: afterFormat,
+        });
+      }
+
       const before = new Map((previous.settings.options ?? []).map((o) => [o.value, o.label]));
       const after = new Map((field.settings.options ?? []).map((o) => [o.value, o.label]));
       const base = { objectId, object: name, fieldId, field: field.name };
@@ -203,7 +218,7 @@ export function classifyOp(op: DiffOp): Classification {
     case 'update_field':
       if (op.property === 'label' || op.property === 'description') return 'additive';
       // A rollup is read-time: nothing is stored, so either direction is safe (7.2).
-      if (op.property === 'rollUpEvents') return 'additive';
+      if (op.property === 'rollUpEvents' || op.property === 'format') return 'additive';
       if ((op.property === 'isFilterable' || op.property === 'isSearchable') && op.to === true) {
         return 'additive';
       }

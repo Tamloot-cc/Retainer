@@ -1,5 +1,5 @@
 import type { Actor } from './actor.js';
-import type { FieldType, MoneyValue } from './field-types.js';
+import type { FieldType, MoneyValue, TextFieldFormat } from './field-types.js';
 import type {
   CoreRole,
   EventColumn,
@@ -789,7 +789,8 @@ export type SchemaDiffOperation =
         | 'isUnique'
         | 'isFilterable'
         | 'isSearchable'
-        | 'rollUpEvents';
+        | 'rollUpEvents'
+        | 'format';
       from: string | boolean | null;
       to: string | boolean | null;
     })
@@ -841,6 +842,7 @@ export type SchemaOperation =
       field: string;
       description?: string | null;
       rollUpEvents?: boolean;
+      format?: TextFieldFormat;
     } & Partial<
       Pick<
         FieldDefinition,
