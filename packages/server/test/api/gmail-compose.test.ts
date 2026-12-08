@@ -22,10 +22,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The headers and decoded text of a `raw` message Gmail received. */
+/** The raw draft as Gmail would expose its headers and decoded MIME parts. */
 function decode(raw: string) {
-  const [head = '', body = ''] = Buffer.from(raw, 'base64url').toString('utf8').split('\r\n\r\n');
-  return { head, text: Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString('utf8') };
+  const message = Buffer.from(raw, 'base64url').toString('utf8');
+  const [head = ''] = message.split('\r\n\r\n', 1);
+  const boundary = /multipart\/alternative; boundary="([^"]+)"/.exec(head)?.[1];
+  const parts = (boundary ? message.split(`--${boundary}`).slice(1, -1) : [message]).map((part) => {
+    const [headers = '', body = ''] = part.split('\r\n\r\n');
+    return {
+      mimeType: /^Content-Type: ([^;]+);/im.exec(headers)?.[1],
+      body: { data: Buffer.from(body, 'base64').toString('base64url') },
+    };
+  });
+  return { head, parts };
 }
 
 it('drafts and sends from a member mailbox that allowed it, once per tool call', async () => {
@@ -134,7 +143,9 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
   const drafts: { raw: string; threadId?: string }[] = [];
   const sends: string[] = [];
   let sendStatus = [200];
+  let sentReply: { id: string; parts: ReturnType<typeof decode>['parts'] } | undefined;
   const receivedAt = String(Date.now() - 3_600_000);
+  const sentAt = String(Date.now() - 1000);
   vi.stubEnv('COMPOSIO_API_KEY', 'gmail-test');
   vi.stubEnv('RETAINER_GMAIL_COMPOSIO_AUTH_CONFIG_ID', authConfigId);
   vi.stubGlobal('fetch', async (input: URL, init: RequestInit) => {
@@ -173,7 +184,11 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
     const path = pathname.replace('/gmail/v1/users/me/', '');
     const reply = (data: unknown, status = 200) => Response.json({ status, data });
     if (path === 'profile') return reply({ emailAddress: 'me@example.test', historyId: '100' });
-    if (path === 'history') return reply({ historyId: '101' });
+    if (path === 'history')
+      return reply({
+        historyId: sentReply ? '102' : '101',
+        ...(sentReply ? { history: [{ messagesAdded: [{ message: { id: sentReply.id } }] }] } : {}),
+      });
     if (path === 'messages') return reply({ messages: [{ id: 'inbound', threadId: 'thread-1' }] });
     if (path === 'messages/inbound')
       return reply({
@@ -194,6 +209,23 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
                 body: { data: Buffer.from('Renew?').toString('base64url') },
               }
             : {}),
+        },
+      });
+    if (sentReply && path === `messages/${sentReply.id}`)
+      return reply({
+        id: sentReply.id,
+        threadId: 'thread-1',
+        labelIds: ['SENT'],
+        internalDate: sentAt,
+        payload: {
+          headers: [
+            { name: 'From', value: 'me@example.test' },
+            { name: 'To', value: 'dana@example.test' },
+            { name: 'Subject', value: 'Re: Renewal' },
+            { name: 'Message-ID', value: '<sent-reply@example.test>' },
+          ],
+          mimeType: 'multipart/alternative',
+          parts: sentReply.parts,
         },
       });
     expect(proxy.method).toBe('POST');
@@ -228,12 +260,15 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
   expect(connected.status, JSON.stringify(connected.body)).toBe(200);
   const connectionId = connected.body.id as string;
   await runQueued('connect');
-  await queue.scheduleTick(workspace.id, id);
-  await db.owner`update extension_schedules set next_due_at=clock_timestamp()-interval '1 second'
-    where installation_id=${id} and function_id=${GMAIL.poll}`;
-  await queue.scheduleTick(workspace.id, id);
-  await runQueued('schedule');
-  while (await queued('job')) await runQueued('job');
+  const poll = async () => {
+    await queue.scheduleTick(workspace.id, id);
+    await db.owner`update extension_schedules set next_due_at=clock_timestamp()-interval '1 second'
+      where installation_id=${id} and function_id=${GMAIL.poll}`;
+    await queue.scheduleTick(workspace.id, id);
+    await runQueued('schedule');
+    while (await queued('job')) await runQueued('job');
+  };
+  await poll();
   const [inbound] = await db.owner<{ id: string }[]>`
     select message_id as id from gmail_deliveries where provider_message_id='inbound'`;
   if (!inbound) throw new Error('the inbound message was not imported');
@@ -280,7 +315,12 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
     `Subject: =?UTF-8?B?${Buffer.from('Renewal ✓').toString('base64')}?=`,
   );
   expect(first.head).not.toContain('In-Reply-To');
-  expect(first.text).toBe('Hi Dana,\r\nThe draft.');
+  expect(first.parts).toEqual([
+    {
+      mimeType: 'text/plain',
+      body: { data: Buffer.from('Hi Dana,\r\nThe draft.').toString('base64url') },
+    },
+  ]);
 
   // A worker that loses its lease leaves the call running; another worker
   // takes it over. A tool call does not retry, so this is when it runs twice.
@@ -290,9 +330,10 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
   // A reply in the thread. The first worker dies while Gmail is down as it
   // sends; the next finishes the same draft instead of writing another.
   sendStatus = [503, 200];
+  const replyBody = 'שלום דנה,\nתודה!\nSee you soon.';
   const reply = await call(GMAIL.send, {
     to: [{ person: dana }],
-    body: 'Following up.',
+    body: replyBody,
     replyTo: inbound.id,
   });
   expect(await run(reply, false)).toEqual({ status: 'retry', code: 'api_unavailable' });
@@ -312,9 +353,24 @@ it('drafts and sends from a member mailbox that allowed it, once per tool call',
   expect(second.head).toContain('Subject: Re: Renewal');
   expect(second.head).toContain('In-Reply-To: <inbound@example.test>');
   expect(second.head).toContain('References: <inbound@example.test>');
+  expect(second.parts.map((part) => part.mimeType)).toEqual(['text/plain', 'text/html']);
   expect(await db.owner`select state,draft_id from gmail_outbox where job_id=${reply}`).toEqual([
     { state: 'sent', draft_id: 'draft-2' },
   ]);
+
+  // Gmail may report the same message in successive history reads. Import its
+  // plain text once, even though there is also an HTML alternative.
+  sentReply = { id: 'sent-2', parts: second.parts };
+  await poll();
+  await poll();
+  expect(
+    await db.owner`select b.body from gmail_deliveries d
+      join event_bodies b on b.event_id=d.message_id
+      where d.workspace_id=${workspace.id} and d.provider_message_id=${sentReply.id}`,
+  ).toEqual([{ body: replyBody }]);
+  expect(
+    await db.owner`select body from event_bodies where workspace_id=${workspace.id}`,
+  ).toHaveLength(2);
 
   // A draft that is gone by the retry was sent or deleted: never send again.
   sendStatus = [503, 404];
