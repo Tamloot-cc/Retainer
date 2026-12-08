@@ -12,8 +12,9 @@ import { getTemplate, TEMPLATE_NAMES, templateOperations } from './index.js';
 
 export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> {
   const definitions = definitionsFor();
-  const [storage] = await tx<{ calendars: boolean }[]>`
-    select to_regclass('public.calendar_entries') is not null as calendars`;
+  const [storage] = await tx<{ calendars: boolean; recordings: boolean }[]>`
+    select to_regclass('public.calendar_entries') is not null as calendars,
+      to_regclass('public.recording_settings') is not null as recordings`;
   // Workspaces created before the calendar migration are upgraded once storage is available.
   const operations = storage?.calendars
     ? definitions.operations
@@ -33,6 +34,10 @@ export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> 
     throw new AppError(409, 'seed_not_applied', `internal workspace types were ${result.status}`);
   }
   await seedWorkspaceProfile(tx, workspaceId, SYSTEM_ACTOR);
+  if (storage?.recordings) {
+    await tx`insert into recording_settings (workspace_id, enabled, updated_by)
+      values (${workspaceId}, true, ${tx.json(SYSTEM_ACTOR)})`;
+  }
   await tx`update workspaces set definitions_digest = ${storage?.calendars ? definitions.digest : null} where id = ${workspaceId}`;
 }
 

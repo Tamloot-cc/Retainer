@@ -89,6 +89,15 @@ describe('creating a workspace', () => {
     // They reach it from the API at once, as admin.
     const me = await app.v1('/v1/me', { cookie: ana.cookie, workspace: workspace.id });
     expect(await me.json()).toMatchObject({ scopes: ['read', 'write', 'schema:write', 'admin'] });
+    const recordings = await app.v1('/v1/recordings/settings', {
+      cookie: ana.cookie,
+      workspace: workspace.id,
+    });
+    expect(recordings.status).toBe(200);
+    expect(await recordings.json()).toMatchObject({
+      enabled: true,
+      eventType: { name: 'conversation' },
+    });
   });
 
   it('makes one organization when two first workspaces are created at once', async () => {

@@ -61,9 +61,9 @@ export async function recordingApp(
     },
     ...deps,
   });
-  async function workspace(enable = true) {
-    const { workspace, keys } = await t.setupWorkspace(
-      { name: `Recording ${randomUUID()}` },
+  function workspace(template: string | null = 'starter') {
+    return t.setupWorkspace(
+      { name: `Recording ${randomUUID()}`, template },
       {
         admin: { actor: people.admin.actor, scopes: [...people.admin.scopes] },
         editor: { actor: people.editor.actor, scopes: [...people.editor.scopes] },
@@ -71,15 +71,6 @@ export async function recordingApp(
         agent: { actor: people.agent.actor, scopes: [...people.agent.scopes] },
       },
     );
-    if (enable) {
-      const on = await t.request('/v1/recordings/settings', {
-        key: keys.admin,
-        method: 'PUT',
-        body: { enabled: true },
-      });
-      expect(on.status, JSON.stringify(on.body)).toBe(200);
-    }
-    return { workspace, keys };
   }
   async function start(key: string, body: Record<string, unknown> = {}) {
     const response = await t.request('/v1/recordings', {
