@@ -26,6 +26,56 @@ describe('Gmail compose', () => {
     expect(Buffer.from(body, 'base64').toString('utf8')).toBe('Line one\r\nBcc: spy@example.test');
   });
 
+  it('adds right-to-left HTML for Hebrew, and keeps the plain text', () => {
+    const body = 'שלום <b>מעיין</b>,\n\n- יום ראשון, 10:00\nSee you & thanks\n03-6308888';
+    const raw = read(buildGmailMessage({ to: ['a@example.test'], cc: [], subject: 'Hi', body }));
+    const boundary = /multipart\/alternative; boundary="([^"]+)"/.exec(raw)?.[1];
+    const [, plain = '', html = '', end] = raw.split(`--${boundary}`);
+    expect(end).toBe('--\r\n');
+    const text = (part: string) =>
+      Buffer.from(part.split('\r\n\r\n')[1] ?? '', 'base64').toString('utf8');
+    expect(plain).toContain('Content-Type: text/plain; charset=UTF-8');
+    expect(text(plain)).toBe(body.replace(/\n/g, '\r\n'));
+    expect(html).toContain('Content-Type: text/html; charset=UTF-8');
+    expect(text(html)).toBe(
+      '<div dir="rtl" style="white-space:pre-wrap">' +
+        '<div dir="rtl">שלום &lt;b&gt;מעיין&lt;/b&gt;,</div>' +
+        '<div dir="rtl"><br></div>' +
+        '<div dir="rtl">- יום ראשון, 10:00</div>' +
+        '<div dir="ltr">See you &amp; thanks</div>' +
+        '<div dir="rtl">03-6308888</div></div>',
+    );
+  });
+
+  it('keeps a line that starts with a left-to-right letter in plain text', () => {
+    const raw = read(
+      buildGmailMessage({ to: ['a@example.test'], cc: [], subject: 'Hi', body: 'Hi, שלום' }),
+    );
+    expect(raw).toContain('Content-Type: text/plain; charset=UTF-8');
+    expect(raw).not.toContain('multipart/alternative');
+  });
+
+  it.each(['مرحبا', 'ـ البند الأول', 'ܫܠܡܐ', 'ސަލާމް'])(
+    'recognizes right-to-left letters in %s after neutral characters',
+    (word) => {
+      const raw = read(
+        buildGmailMessage({
+          to: ['a@example.test'],
+          cc: [],
+          subject: 'Hi',
+          body: `123\r\nHello\r\n(10) ${word}`,
+        }),
+      );
+      const [, html = ''] = raw.split('Content-Type: text/html; charset=UTF-8');
+      const decoded = Buffer.from(html.split('\r\n\r\n')[1]?.split('\r\n--')[0] ?? '', 'base64');
+      expect(decoded.toString('utf8')).toBe(
+        '<div dir="ltr" style="white-space:pre-wrap">' +
+          '<div dir="ltr">123</div><div dir="ltr">Hello</div>' +
+          `<div dir="rtl">(10) ${word}</div></div>`,
+      );
+    },
+  );
+
   it('threads a reply and keeps its references', () => {
     const head = read(
       buildGmailMessage({

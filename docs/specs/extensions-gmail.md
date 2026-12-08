@@ -146,7 +146,7 @@ event: the reply goes into the newest message of that Conversation that the
 member's own mailbox holds, with Gmail's thread ID, `In-Reply-To`,
 `References` and, unless a subject is given, the thread's subject with one
 "Re:". A Conversation imported only from another member's mailbox is refused
-with `gmail_thread_not_in_mailbox`. No attachments, HTML or BCC.
+with `gmail_thread_not_in_mailbox`.
 
 The tool code never holds Gmail credentials. It calls
 `POST /v1/extensions/:id/runtime/gmail/compose` with its run credential, and
@@ -155,6 +155,13 @@ Only the release's `send` tool functions on a live member connection may call
 it. The server writes the MIME itself: addresses are validated, the subject
 cannot contain a line break and reply IDs must be well-formed message IDs, so
 no input can add a header. Gmail fills in From and Message-ID.
+
+If any body line starts with a right-to-left letter (Hebrew, Arabic, Syriac or
+Thaana), the server sends a `multipart/alternative` message with the original
+plain text and an escaped HTML copy. The HTML gives each line the direction of
+its first letter. Blank and number-only lines follow the first line with a
+letter. Otherwise, the server sends plain text alone. The tools accept only
+plain-text bodies and have no attachments or BCC.
 
 Each call is recorded in `gmail_outbox`, keyed by its tool job. Creating the
 draft comes first and is recorded with the job, so a worker that takes over
@@ -237,6 +244,6 @@ compliance with Google's Limited Use policy.
 
 ## Deferred
 
-Attachment import, attachments and HTML in sent email, Gmail push notifications, label selection,
+Attachment import, attachments and rich HTML in sent email, Gmail push notifications, label selection,
 per-thread exclusions, domain rules, and finer sharing permissions beyond
 those required for release.

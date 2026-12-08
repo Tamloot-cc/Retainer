@@ -111,11 +111,57 @@ export function replySubject(original: string) {
   return /^re:/i.test(subject) ? subject : `Re: ${subject}`;
 }
 
+const rtlLetter =
+  /[\p{Script_Extensions=Hebrew}\p{Script_Extensions=Arabic}\p{Script_Extensions=Syriac}\p{Script_Extensions=Thaana}]/u;
+
+/** A line's direction, from its first letter; none without one, such as a phone number. */
+function lineDirection(line: string) {
+  const letter = /\p{L}/u.exec(line)?.[0];
+  return letter && (rtlLetter.test(letter) ? 'rtl' : 'ltr');
+}
+
 /**
- * A plain-text RFC 5322 message, base64url-encoded as Gmail's `raw`. Gmail
- * fills in From and Message-ID for the sending account. Addresses are
- * validated, the subject has no line breaks and reply IDs must be well formed,
- * so no input can add a header.
+ * The body as HTML when any line reads right to left, such as Hebrew: plain
+ * text cannot say so, and mail apps show it left-aligned. Each line takes its
+ * own direction, and a line without letters the message's.
+ */
+function rtlHtml(body: string) {
+  const lines = body.split(/\r?\n/);
+  const directions = lines.map(lineDirection);
+  if (!directions.includes('rtl')) return undefined;
+  const messageDirection = directions.find((direction) => direction !== undefined);
+  const escapeHtml = (line: string) =>
+    line.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const html = lines.map((line, index) => {
+    const direction = directions[index] ?? messageDirection;
+    return `<div dir="${direction}">${escapeHtml(line) || '<br>'}</div>`;
+  });
+  return `<div dir="${messageDirection}" style="white-space:pre-wrap">${html.join('')}</div>`;
+}
+
+const base64Lines = (text: string) =>
+  (
+    Buffer.from(text, 'utf8')
+      .toString('base64')
+      .match(/.{1,76}/g) ?? []
+  ).join('\r\n');
+
+/** Headers and base64 content of one text part. */
+const textPart = (type: 'plain' | 'html', text: string) => [
+  `Content-Type: text/${type}; charset=UTF-8`,
+  'Content-Transfer-Encoding: base64',
+  '',
+  base64Lines(text),
+];
+
+// Never inside a part: base64 has no hyphen.
+const boundary = 'retainer-alternative';
+
+/**
+ * An RFC 5322 message, base64url-encoded as Gmail's `raw`: plain text, with an
+ * HTML alternative for right-to-left text. Gmail fills in From and Message-ID.
+ * Addresses are validated, the subject has no line breaks and reply IDs must
+ * be well formed, so no input can add a header.
  */
 export function buildGmailMessage(message: {
   to: string[];
@@ -136,15 +182,21 @@ export function buildGmailMessage(message: {
       ? [`In-Reply-To: ${message.inReplyTo}`, `References: ${[...new Set(ids)].join(' ')}`]
       : []),
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
   ];
-  const body = (
-    Buffer.from(message.body.replace(/\r?\n/g, '\r\n'), 'utf8')
-      .toString('base64')
-      .match(/.{1,76}/g) ?? []
-  ).join('\r\n');
-  return Buffer.from(`${headers.join('\r\n')}\r\n\r\n${body}\r\n`, 'utf8').toString('base64url');
+  const plain = textPart('plain', message.body.replace(/\r?\n/g, '\r\n'));
+  const html = rtlHtml(message.body);
+  const content = html
+    ? [
+        `Content-Type: multipart/alternative; boundary="${boundary}"`,
+        '',
+        `--${boundary}`,
+        ...plain,
+        `--${boundary}`,
+        ...textPart('html', html),
+        `--${boundary}--`,
+      ]
+    : plain;
+  return Buffer.from(`${[...headers, ...content].join('\r\n')}\r\n`, 'utf8').toString('base64url');
 }
 
 /** Opens the message in the connected account's Gmail. */
