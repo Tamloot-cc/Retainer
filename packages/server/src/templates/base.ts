@@ -79,6 +79,7 @@ export const STARTER_EVENT_OPERATIONS: SchemaOperation[] = [
           name: 'notes',
           label: 'Notes',
           type: 'text',
+          settings: { format: 'markdown' },
         },
         {
           universalId: STARTER_EVENT_FIELD_IDS.conversationTranscript,
@@ -92,6 +93,7 @@ export const STARTER_EVENT_OPERATIONS: SchemaOperation[] = [
       ],
     },
   },
+  { op: 'update_field', object: 'conversation', field: 'summary', format: 'markdown' },
 ];
 
 /**

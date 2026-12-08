@@ -79,6 +79,13 @@ describe('base objects', () => {
 });
 
 describe('templates', () => {
+  it('formats the Starter conversation summary and notes as Markdown', () => {
+    const starter = applyValid(base, STARTER_EVENT_OPERATIONS, 'system');
+    expect(field(starter, 'conversation', 'summary')?.settings.format).toBe('markdown');
+    expect(field(starter, 'conversation', 'notes')?.settings.format).toBe('markdown');
+    expect(field(starter, 'conversation', 'title')?.settings.format).toBeUndefined();
+  });
+
   for (const template of Object.values(TEMPLATES).filter((template) => template.extends)) {
     it(`${template.name} applies to the base objects with additive operations only`, () => {
       const desired = applyValid(base, template.operations, 'system');

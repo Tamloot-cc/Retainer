@@ -142,7 +142,6 @@ test('renders Markdown in event fields defined with the format', async ({ page, 
           settings: { format: 'markdown' },
         },
       },
-      { op: 'update_field', object: 'conversation', field: 'summary', format: 'markdown' },
     ],
   });
   const meeting = await r.request('/events', {
@@ -150,17 +149,32 @@ test('renders Markdown in event fields defined with the format', async ({ page, 
     channel: 'calendar',
     occurredAt: '2026-10-29T12:00:00Z',
     title: 'Pilot review',
-    summary: 'Reviewed the **pilot**',
-    fields: { medium: 'meeting', followUp: '## Decision\n\n- Send the **revised plan**' },
+    summary: `Reviewed the **pilot**.\nReference: ${'pilot'.repeat(45)}`,
+    fields: {
+      medium: 'meeting',
+      notes: '- Discussed **rollout timing**',
+      followUp: '## Decision\n\n- Send the **revised plan**',
+    },
   });
   await signIn(page, r.url, r.keys.user);
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.goto(`${r.url}/app/e/${meeting.id}`);
+  const summary = page.getByRole('heading', { name: 'Summary', exact: true }).locator('..');
+  const paragraph = summary.locator('p');
+  await expect(paragraph).toHaveCSS('white-space', 'pre-line');
+  expect(await paragraph.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    true,
+  );
   await expect(page.getByRole('heading', { name: 'Decision' })).toBeVisible();
   await expect(page.getByText('revised plan', { exact: true })).toHaveJSProperty(
     'tagName',
     'STRONG',
   );
   await expect(page.getByText('pilot', { exact: true })).toHaveJSProperty('tagName', 'STRONG');
+  await expect(page.getByText('rollout timing', { exact: true })).toHaveJSProperty(
+    'tagName',
+    'STRONG',
+  );
 });
 
 test('shows why a schema approval failed, with the records in the way', async ({

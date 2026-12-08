@@ -13,7 +13,7 @@ The setup agent designs the CRM in the business's own vocabulary. To finish setu
 
 Use the existing record ID as the durable identity for facts, assertions and timeline entries. Primary and additional emails are lookup keys. A shared household email can be stored in a separate, non-unique field if needed. Phone lookup may return several people. Attribute a conversation to a specific person only when the existing matching or explicit-link rules permit it. A contact mapping grants no access to records and does not opt anyone into automatic contact creation.
 
-The event already supplies occurrence time, channel, source identity, participants and links to the entities discussed. Native writers use their stable source identity for retries. Recording owns the audio and timed transcript. The event can be logged before AI notes exist. Medium, files, company, task, deal and booking are all workspace decisions. Sources that need extra fields can declare them through existing extension bindings.
+The event already supplies occurrence time, channel, source identity, participants and links to the entities discussed. Native writers use their stable source identity for retries. Recording owns the audio and timed transcript. The event can be logged before AI notes exist. Medium, files, company, task, deal and booking are all workspace decisions. Sources that need extra fields can declare them through existing extension bindings. Starter and the agent setup example use Markdown for the short conversation summary and the long-form notes field.
 
 ## 2. What Retainer supplies
 

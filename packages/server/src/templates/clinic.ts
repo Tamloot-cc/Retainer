@@ -6,7 +6,7 @@ const APPOINTMENT = '9f1ffdb1-bdf6-46eb-af1e-1409586d26ee';
 export const clinic: Template = {
   name: 'clinic',
   extends: 'starter',
-  version: 2,
+  version: 3,
   label: 'Clinic',
   description:
     'Clinics, therapists and wellness practices: appointments with patients or clients, each ' +

@@ -34,7 +34,7 @@ describe('GET /v1/schema', () => {
       id: expect.any(String),
       name: 'Acme Clinic',
       slug: 'acme-clinic',
-      templates: [{ name: 'starter', version: 2, appliedAt: expect.any(String) }],
+      templates: [{ name: 'starter', version: 3, appliedAt: expect.any(String) }],
       initialized: true,
       schemaVersion: 2,
     });
@@ -65,6 +65,12 @@ describe('GET /v1/schema', () => {
         ['title', 'title'],
         ['summary', 'summary'],
         ['medium', undefined],
+      ]),
+    );
+    expect(meeting.fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ coreRole: 'summary', settings: { format: 'markdown' } }),
+        expect.objectContaining({ name: 'notes', settings: { format: 'markdown' } }),
       ]),
     );
     // Medium is an ordinary select a person or agent can correct, documented against channel.
@@ -428,7 +434,7 @@ describe('templates', () => {
     ]);
     const clinic = res.body.templates.find((x: { name: string }) => x.name === 'clinic');
     expect(clinic).toMatchObject({
-      version: 2,
+      version: 3,
       applied: false,
       adds: {
         objects: expect.arrayContaining([

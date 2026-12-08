@@ -1,3 +1,4 @@
+import { cn } from '../../ui/core.js';
 import { Markdown, Textarea } from '../../ui/index.js';
 import {
   type DisplayProps,
@@ -18,7 +19,10 @@ export function Display(props: DisplayProps) {
     return (
       <Markdown
         allowImages={false}
-        className="w-full min-w-0 [&_h1]:mb-1 [&_h1]:mt-3 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-3 [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:font-semibold"
+        className={cn(
+          'w-full min-w-0 [overflow-wrap:anywhere] [&_h1]:mb-1 [&_h1]:mt-3 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-3 [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:font-semibold',
+          props.field.coreRole === 'summary' && '[&_p]:whitespace-pre-line',
+        )}
       >
         {props.value}
       </Markdown>
