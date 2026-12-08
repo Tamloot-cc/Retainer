@@ -346,6 +346,14 @@ retainer-ops workspace restore acme-clinic
 retainer-ops workspace purge                # removes every workspace deleted over 7 days ago
 ```
 
+A deleted record keeps its unique values, such as a person's email, so no
+other record can take them. To free them, pass the record's ID, which the
+`unique_conflict` error gives. The record stays deleted:
+
+```sh
+retainer-ops record release <record-id> --workspace acme-clinic
+```
+
 ## Upgrading
 
 Back up Postgres, pull the release, rebuild, and restart. Startup runs forward-only migrations and adds missing built-in system types to older workspaces. It leaves deleted types deleted and skips template objects and fields. Check the upgrade log. If a custom object blocks a built-in name, rename it and restart.

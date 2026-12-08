@@ -21,9 +21,11 @@ import { createWorkspace } from '../workspaces/workspaces.js';
 import {
   assignCustomerNumber,
   listCustomerNumbers,
+  operator,
   setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from './customer-numbers.js';
+import { releaseDeletedRecord } from './records.js';
 
 export const USAGE = `Usage: retainer-ops <command>
 
@@ -49,6 +51,10 @@ API keys
   retainer-ops key create --workspace <slug|id> --name <name> --actor <type:id> --scopes <list>
   retainer-ops key list --workspace <slug|id>
   retainer-ops key revoke <key-id>
+
+Records
+  retainer-ops record release <record-id> --workspace <slug|id>
+                                           Free a deleted record's unique values, such as its email
 
 Customer phone numbers (set up the number and webhook in Twilio first)
   retainer-ops number assign <+E.164> --provider-id <PN…> --workspace <slug|id> --agent <id> --confirm-workspace <id>
@@ -343,6 +349,21 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         const id = required(rest[0] ?? values.id, 'id');
         const revoked = await revokeApiKey(io.sql, id);
         print(`Revoked key ${revoked.id}`, revoked);
+        return 0;
+      }
+      case 'record release': {
+        if (rest.length > 1)
+          throw new AppError(400, 'invalid_request', 'release one record at a time');
+        const result = await releaseDeletedRecord(io.sql, operator, {
+          workspace: required(values.workspace, 'workspace'),
+          record: required(rest[0] ?? values.id, 'id'),
+        });
+        print(
+          result.released.length === 0
+            ? 'The record holds no unique values.'
+            : `Released ${result.released.map((r) => r.value).join(', ')}.`,
+          result,
+        );
         return 0;
       }
       case 'number assign': {

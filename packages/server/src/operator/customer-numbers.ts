@@ -5,7 +5,7 @@ import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 
-const operator: Actor = { type: 'system', id: 'operator', name: 'Retainer operator' };
+export const operator: Actor = { type: 'system', id: 'operator', name: 'Retainer operator' };
 
 function phoneNumber(value: string) {
   if (!/^\+[1-9][0-9]{7,14}$/.test(value))
