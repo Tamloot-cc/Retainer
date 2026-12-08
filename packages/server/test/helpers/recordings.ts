@@ -61,7 +61,7 @@ export async function recordingApp(
     },
     ...deps,
   });
-  function workspace(template: string | null = 'starter') {
+  function workspace(template?: null) {
     return t.setupWorkspace(
       { name: `Recording ${randomUUID()}`, template },
       {
