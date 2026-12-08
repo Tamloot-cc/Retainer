@@ -1128,8 +1128,9 @@ export const eventLinks = pgTable(
 );
 
 /**
- * `retracted`: the source event was deleted, so the assertion no longer
- * counts and can never win again (rules 2.1, 2.4).
+ * `retracted`: the source event was deleted, or an operator released a deleted
+ * record's unique values, so the assertion no longer counts and can never
+ * win again (rules 2.1, 2.4).
  */
 export const ASSERTION_STATUSES = [
   'active',

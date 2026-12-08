@@ -1,11 +1,9 @@
-import type { Actor } from '@retainer/shared';
 import { lockPhoneIngress } from '../customer-agent-runtime/phone-lock.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
 import type { Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
-
-const operator: Actor = { type: 'system', id: 'operator', name: 'Retainer operator' };
+import { OPERATOR } from './actor.js';
 
 function phoneNumber(value: string) {
   if (!/^\+[1-9][0-9]{7,14}$/.test(value))
@@ -98,7 +96,7 @@ export async function assignCustomerNumber(
 
     const [row] = await tx<{ id: string }[]>`insert into customer_numbers
       (workspace_id, number, provider, provider_id, assigned_by)
-      values (${workspace.id}, ${number}, 'twilio', ${providerId}, ${tx.json(operator)}) returning id`;
+      values (${workspace.id}, ${number}, 'twilio', ${providerId}, ${tx.json(OPERATOR)}) returning id`;
     if (!row) throw new Error('Number insertion returned no id');
     await tx`insert into customer_agent_lines (workspace_id, agent_id, number_id)
       values (${workspace.id}, ${agent.id}, ${row.id})`;
@@ -112,7 +110,7 @@ export async function unassignCustomerNumber(sql: Sql, raw: string) {
     const tx = transaction as unknown as Tx;
     await lockPhoneIngress(tx);
     const [removed] = await tx<{ id: string; workspace_id: string }[]>`
-      update customer_numbers set unassigned_at = now(), unassigned_by = ${tx.json(operator)}
+      update customer_numbers set unassigned_at = now(), unassigned_by = ${tx.json(OPERATOR)}
       where number = ${number} and provider = 'twilio' and unassigned_at is null
       returning id, workspace_id`;
     if (removed)
@@ -131,7 +129,7 @@ export async function setCustomerNumberWhatsApp(sql: Sql, raw: string, whatsapp:
     const [row] = await tx<
       { whatsapp: boolean }[]
     >`update customer_numbers set whatsapp = ${whatsapp},
-      whatsapp_changed_by = ${tx.json(operator)}
+      whatsapp_changed_by = ${tx.json(OPERATOR)}
       where number = ${number} and provider = 'twilio' and unassigned_at is null returning whatsapp`;
     if (!row) throw notFound('assigned customer number');
     return { number, whatsapp: row.whatsapp };

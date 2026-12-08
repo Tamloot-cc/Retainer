@@ -200,7 +200,8 @@ conflict with candidate IDs; never pick the first match or merge implicitly.
 A losing concurrent create rolls back the entire provisional record and
 retries lookup. Soft-deleted records retain uniqueness claims until the
 workspace is purged (restoring a record is not in v1), so writes cannot
-silently recreate them. A match on a
+silently recreate them. An operator can free them sooner with
+`retainer-ops record release` (7.1). A match on a
 soft-deleted record follows `merged_into_id` when set; otherwise the
 participant stays unresolved and is listed in `GET /v1/review`, rather than
 attaching new events to a hidden record.
@@ -2032,6 +2033,10 @@ docker compose exec retainer retainer-ops key create --workspace acme-clinic \
 docker compose exec retainer retainer-ops key list --workspace acme-clinic
 docker compose exec retainer retainer-ops key revoke <key-id>
 ```
+
+`record release <record-id> --workspace <slug>` frees the unique values a
+deleted record still holds (1.2), such as an email. The record stays deleted;
+a live or merged record is refused.
 
 `--template` is optional; without it, the first agent chooses one (3.1).
 `--slug` overrides the slug made from the name; `--json` prints JSON.

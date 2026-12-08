@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { bootstrap } from '../../src/operator/bootstrap.js';
 import { runCli } from '../../src/operator/commands.js';
@@ -128,6 +129,130 @@ describe('retainer-ops key', () => {
       (await cli(...base, '--workspace', 'nope', '--actor', 'agent:x', '--scopes', 'read')).err,
     ).toContain('not found');
     expect((await cli('key', 'revoke', 'not-a-key')).code).toBe(1);
+  });
+});
+
+describe('retainer-ops record release', () => {
+  async function setup() {
+    const t = startTestApp(db);
+    const { workspace, keys } = await t.setupWorkspace(
+      { name: `Release ${randomUUID()}`, template: 'sales' },
+      { dana: { actor: { type: 'user', id: 'dana' }, scopes: ['read', 'write'] } },
+    );
+    const { slug } = workspace;
+    const key = keys.dana;
+    const create = (email: string) =>
+      t.request('/v1/objects/people/records', {
+        key,
+        body: { values: { name: { first: 'Dana' }, emails: { primary: email } } },
+      });
+    const remove = (id: string) => t.request(`/v1/records/${id}`, { key, method: 'DELETE' });
+    const release = (id: string, workspace = slug) =>
+      cli('record', 'release', id, '--workspace', workspace, '--json');
+    return { t, slug, key, create, remove, release };
+  }
+
+  it('frees a deleted record’s email for one new record, and only that record’s', async () => {
+    const { t, key, create, remove, release } = await setup();
+    const first = (await create('dana@example.com')).body;
+    const other = (await create('ben@example.com')).body;
+    await remove(first.id);
+    await remove(other.id);
+    expect((await create('dana@example.com')).body.error.code).toBe('unique_conflict');
+
+    const released = await release(first.id);
+    expect(released.code).toBe(0);
+    expect(JSON.parse(released.out).released).toEqual([
+      { kind: 'email', value: 'dana@example.com' },
+    ]);
+    expect((await t.request(`/v1/records/${first.id}`, { key })).status).toBe(404);
+    expect((await create('ben@example.com')).body.error.code).toBe('unique_conflict');
+
+    // Of two writers racing for the freed email, one gets it.
+    const raced = await Promise.all([create('dana@example.com'), create('dana@example.com')]);
+    const winner = raced.find((r) => r.status < 300)?.body;
+    const loser = raced.find((r) => r.status === 409)?.body;
+    expect(loser.error).toMatchObject({
+      code: 'unique_conflict',
+      details: { recordId: winner.id },
+    });
+
+    // Running it again takes nothing from the new holder.
+    expect(JSON.parse((await release(first.id)).out).released).toEqual([]);
+    expect((await create('dana@example.com')).body.error.code).toBe('unique_conflict');
+  });
+
+  it('releases once when run concurrently, as the operator', async () => {
+    const { create, remove, release } = await setup();
+    const { id } = (await create('dana@example.com')).body;
+    await remove(id);
+    const runs = await Promise.all([release(id), release(id)]);
+    expect(runs.map((r) => JSON.parse(r.out).released.length).sort()).toEqual([0, 1]);
+
+    const [record] = await db.owner`select deleted_at, updated_by from records where id = ${id}`;
+    expect(record).toMatchObject({
+      deleted_at: expect.any(Date),
+      updated_by: { type: 'system', id: 'operator' },
+    });
+    const assertions = await db.owner`
+      select a.status, a.reviewed_by ->> 'id' as reviewer from field_assertions a
+      join fields f on f.id = a.field_id
+      where a.record_id = ${id} and f.name = 'emails'`;
+    expect(assertions).toMatchObject([{ status: 'retracted', reviewer: 'operator' }]);
+  });
+
+  it('keeps the email free when an event the deleted record cites is deleted', async () => {
+    const { t, key, create, remove, release } = await setup();
+    const { id } = (await create('dana@example.com')).body;
+    const event = await t.request('/v1/events', {
+      key,
+      body: { type: 'conversation', channel: 'test', occurredAt: new Date().toISOString() },
+    });
+    expect(event.status).toBeLessThan(300);
+    const emails = { primary: 'dana@example.com', additional: ['dana@work.example'] };
+    const updated = await t.request(`/v1/records/${id}`, {
+      key,
+      method: 'PATCH',
+      body: { values: { emails }, source: event.body.id },
+    });
+    expect(updated.status).toBe(200);
+    await remove(id);
+    expect(JSON.parse((await release(id)).out).released).toHaveLength(2);
+
+    expect((await remove(event.body.id)).status).toBe(200);
+    expect((await create('dana@example.com')).status).toBeLessThan(300);
+    expect((await create('dana@work.example')).status).toBeLessThan(300);
+  });
+
+  it('refuses a live record, a merged one and one of another workspace', async () => {
+    const { t, key, create, remove, release } = await setup();
+    const kept = (await create('kept@example.com')).body;
+    const merged = (await create('merged@example.com')).body;
+    expect(await release(kept.id)).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('not deleted'),
+    });
+
+    const merge = await t.request(`/v1/records/${kept.id}/merge`, {
+      key,
+      body: { recordId: merged.id },
+    });
+    expect(merge.status).toBe(200);
+    expect(await release(merged.id)).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('was merged into'),
+    });
+
+    const deleted = (await create('deleted@example.com')).body;
+    await remove(deleted.id);
+    const elsewhere = await setup();
+    expect(await release(deleted.id, elsewhere.slug)).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('not found'),
+    });
+    expect((await create('deleted@example.com')).body.error.code).toBe('unique_conflict');
+    expect((await cli('record', 'release', deleted.id)).err).toContain('missing --workspace');
+    expect((await release('dana@example.com')).err).toContain('use the record ID');
   });
 });
 
