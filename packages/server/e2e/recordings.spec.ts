@@ -162,9 +162,10 @@ test('uses the workspace notes destination and renders pending, failed and ready
   await expect(page.getByText('Notes could not be written.')).toBeVisible();
   await r.owner`update recordings set notes_status='ready',notes_error=null,notes_field_id=${fieldId} where id=${id}`;
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Decision' })).toBeVisible();
+  const notes = page.getByRole('heading', { name: 'AI notes' }).locator('..');
+  await expect(notes.getByRole('heading', { name: 'Decision' })).toBeVisible();
   await expect(
-    page.getByText('Written by AI from the transcript. Check it before you rely on it.'),
+    notes.getByText('Written by AI from the transcript. Check it before you rely on it.'),
   ).toBeVisible();
-  await expect(page.getByText('Launch in June.', { exact: true }).first()).toBeVisible();
+  await expect(notes.getByText('Launch in June.', { exact: true })).toBeVisible();
 });

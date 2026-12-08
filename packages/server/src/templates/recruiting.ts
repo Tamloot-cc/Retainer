@@ -7,7 +7,7 @@ const APPLICATION = '46ac1b30-b6c5-403e-b7cb-a75166beb2a3';
 export const recruiting: Template = {
   name: 'recruiting',
   extends: 'starter',
-  version: 2,
+  version: 3,
   label: 'Recruiting',
   description:
     'Recruiters and hiring teams: open jobs and the applications that move through stages.',

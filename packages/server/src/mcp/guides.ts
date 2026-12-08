@@ -277,6 +277,9 @@ anything they have not approved.
 2. For an agent-designed workspace, call propose_schema_change once with
    every approved operation, a short reason and workspaceBindings. Here is a
    complete example for a clinic. Use the business's own names and fields.
+   Set the conversation summary and notes field to Markdown for reading on
+   event and record pages. When AI notes are enabled, Retainer writes them to
+   the notes field.
 
 \`\`\`json
 {
@@ -292,8 +295,9 @@ anything they have not approved.
     {"op":"create_object","object":{
       "class":"event","nameSingular":"consultation","namePlural":"consultations",
       "labelSingular":"Consultation","labelPlural":"Consultations",
-      "fields":[{"name":"visitNotes","label":"Visit notes","type":"text"}]
-    }}
+      "fields":[{"name":"visitNotes","label":"Visit notes","type":"text","settings":{"format":"markdown"}}]
+    }},
+    {"op":"update_field","object":"consultation","field":"summary","format":"markdown"}
   ],
   "reason":"Set up patients and consultations for the clinic",
   "workspaceBindings":{
