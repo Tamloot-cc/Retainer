@@ -910,7 +910,10 @@ They start low and are raised from real use.
 
 ## 14. Later
 
-- **Conversations the agent starts.** A conversation has a `direction`
+- **Conversations the agent starts.** A first version, a call a person
+  starts to one contact, is proposed in
+  [customer-agents-outbound.md](customer-agents-outbound.md). Beyond it:
+  a conversation has a `direction`
   from the start. An outbound call or message is a `send` tool a routine or
   an enrollment calls with an agent, a person, a goal and the shape of the
   answer. The run suspends and resumes with the outcome, as it does for
