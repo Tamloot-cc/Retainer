@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retainer Jobs</title>
+<meta name="claude:search" content="A visual design page for Retainer Jobs, a proposed system of plans, triggers, jobs and runs that replaces routines and enrollments. It goes top-down through diagrams: the whole idea, the four parts, a worked timeline, how a delivery finds its job, the job inbox, job states, and storage. Extra explanation is folded under More links. A system design explainer.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one column, top-down, four levels of depth. Each section = a heading + a visual, with extra text folded under "More". Same visual language as the other Retainer pages. One color per part everywhere: trigger grey, plan amber, job blue, run green. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #1b2230; --muted: #5b6577; --line: #d9dee7;
+  --accent: #2d5bd0;
+  --trusted: #e7eefc; --trusted-line: #8fa9e6;
+  --ext: #e5f4ec; --ext-line: #79bf98;
+  --outside: #eef0f3; --outside-line: #a9b1bf;
+  --key: #b86e00; --key-bg: #fff2d9;
+  --good: #1f7a4a; --bad: #b3342b; --code-bg: #eef1f6;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --surface: #1a1f28; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2e3542;
+    --accent: #7ea2ff; --trusted: #1c2943; --trusted-line: #4766a8; --ext: #17302a; --ext-line: #3f8a64;
+    --outside: #232833; --outside-line: #566073; --key: #f0b54a; --key-bg: #3a2c12;
+    --good: #5fcf8f; --bad: #ff7d72; --code-bg: #20262f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --surface: #1a1f28; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2e3542;
+  --accent: #7ea2ff; --trusted: #1c2943; --trusted-line: #4766a8; --ext: #17302a; --ext-line: #3f8a64;
+  --outside: #232833; --outside-line: #566073; --key: #f0b54a; --key-bg: #3a2c12;
+  --good: #5fcf8f; --bad: #ff7d72; --code-bg: #20262f; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 16px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 80px;
+}
+main { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 64px; }
+.prose { max-width: 68ch; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.25; margin: 0; }
+h1 { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.5rem; font-weight: 600; }
+h3 { font-size: 1.05rem; font-weight: 600; }
+p { margin: 0; }
+section { display: flex; flex-direction: column; gap: 18px; scroll-margin-top: 16px; }
+.eyebrow { font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lead { font-size: 1.1rem; color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+p code, li code, td code, small code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre { margin: 0; background: var(--code-bg); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 0.78rem; line-height: 1.55; }
+pre code { font-size: inherit; }
+pre .s { color: var(--accent); font-weight: 500; }
+pre .c { color: var(--muted); }
+ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 6px; }
+
+.map { display: flex; flex-direction: column; gap: 8px; }
+.map .lvl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.map .lvl > span { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; width: 170px; }
+.map a { text-decoration: none; font-size: 0.9rem; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); }
+.map a:hover, .map a:focus-visible { border-color: var(--accent); outline: none; }
+.status { align-self: flex-start; font-size: 0.78rem; font-weight: 700; padding: 2px 10px; border-radius: 999px; border: 1.5px solid var(--key); color: var(--key); background: var(--key-bg); }
+.new { font-family: var(--sans); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em; text-transform: none; padding: 0 8px; border-radius: 999px; border: 1.5px solid var(--good); color: var(--good); }
+
+/* diagrams */
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
+.scroll { overflow-x: auto; }
+.figure svg { display: block; width: 100%; height: auto; }
+.scroll svg { min-width: 760px; }
+figcaption { font-size: 0.85rem; color: var(--muted); }
+svg text { font-family: var(--sans); fill: var(--fg); font-size: 13px; }
+svg .small { font-size: 11px; fill: var(--muted); }
+svg .zlabel { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; fill: var(--muted); }
+svg .monot { font-family: var(--mono); font-size: 12px; }
+svg .b-job { fill: var(--surface); stroke: var(--trusted-line); stroke-width: 1.5; }
+svg .b-run { fill: var(--surface); stroke: var(--ext-line); stroke-width: 1.5; }
+svg .b-trig { fill: var(--surface); stroke: var(--outside-line); stroke-width: 1.5; }
+svg .b-plan { fill: var(--surface); stroke: var(--key); stroke-width: 1.5; }
+svg .b-dash { fill: none; stroke: var(--outside-line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+svg .f-job { fill: var(--trusted); stroke: var(--trusted-line); stroke-width: 1; }
+svg .f-run { fill: var(--ext); stroke: var(--ext-line); stroke-width: 1; }
+svg .f-ask { fill: var(--key-bg); stroke: var(--key); stroke-width: 1; }
+svg .f-trig { fill: var(--outside); stroke: var(--outside-line); stroke-width: 1; }
+svg .z-job { fill: var(--trusted); stroke: none; }
+svg .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+svg .arrow-dash { stroke: var(--muted); stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+svg .head { fill: var(--muted); }
+svg .dot { fill: var(--muted); }
+svg .base { stroke: var(--line); stroke-width: 1; }
+svg .badge { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+svg .badge-t { fill: var(--accent); font-weight: 700; font-size: 12px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; display: inline-block; border: 1.5px solid; }
+.sw.t { background: var(--outside); border-color: var(--outside-line); }
+.sw.p { background: var(--key-bg); border-color: var(--key); }
+.sw.j { background: var(--trusted); border-color: var(--trusted-line); }
+.sw.r { background: var(--ext); border-color: var(--ext-line); }
+
+/* folded text */
+details.more { font-size: 0.9rem; color: var(--muted); }
+details.more > summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 0.85rem; list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border-radius: 4px; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::before { content: "+"; font-family: var(--mono); display: inline-block; width: 16px; height: 16px; line-height: 14px; text-align: center; border: 1.5px solid var(--accent); border-radius: 4px; }
+details.more[open] > summary::before { content: "−"; }
+details.more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details.more > div { margin-top: 10px; padding: 12px 16px; border-left: 3px solid var(--line); display: flex; flex-direction: column; gap: 10px; max-width: 72ch; }
+details.more b { color: var(--fg); }
+
+/* part cards */
+.parts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 860px) { .parts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .parts { grid-template-columns: 1fr; } }
+.part { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.part.p { border-top-color: var(--key); }
+.part.t { border-top-color: var(--outside-line); }
+.part.j { border-top-color: var(--trusted-line); }
+.part.r { border-top-color: var(--ext-line); }
+.part .what { font-size: 0.88rem; color: var(--muted); }
+.part .k { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.part .life { font-size: 0.86rem; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips span { font-size: 0.8rem; border: 1px solid var(--line); border-radius: 8px; padding: 2px 8px; background: var(--bg); }
+
+/* cards in a row */
+.rules { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 820px) { .rules { grid-template-columns: 1fr; } }
+.rule { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rule .mono { color: var(--accent); font-size: 0.74rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.rule p { font-size: 0.88rem; color: var(--muted); }
+.rule.end-wait { border-left: 4px solid var(--trusted-line); }
+.rule.end-ask { border-left: 4px solid var(--key); }
+.rule.end-fin { border-left: 4px solid var(--ext-line); }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel .sub { font-size: 0.85rem; color: var(--muted); }
+
+/* chain */
+.chain { display: flex; align-items: stretch; flex-wrap: wrap; gap: 6px; }
+.node { flex: 1 1 200px; min-width: 0; border-radius: 10px; padding: 12px 14px; font-size: 0.9rem; border: 1.5px solid; display: flex; flex-direction: column; gap: 8px; }
+.node .k { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.node.j { background: var(--trusted); border-color: var(--trusted-line); }
+.node.r { background: var(--ext); border-color: var(--ext-line); }
+.node .chips span { background: var(--surface); }
+.arr { align-self: center; color: var(--muted); font-family: var(--mono); flex: 0 0 auto; }
+
+/* tables */
+.tablewrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 0.88rem; min-width: 640px; }
+.grid th, .grid td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.grid th { color: var(--muted); font-weight: 500; font-size: 0.76rem; font-family: var(--mono); letter-spacing: 0.04em; text-transform: uppercase; }
+.grid tr:last-child td { border-bottom: none; }
+.grid tr.later td { color: var(--muted); }
+.tag { display: inline-block; font-size: 0.76rem; font-weight: 600; border-radius: 999px; padding: 0 9px; border: 1.5px solid; white-space: nowrap; }
+.tag.t { border-color: var(--outside-line); background: var(--outside); }
+.tag.j { border-color: var(--trusted-line); background: var(--trusted); }
+.tag.r { border-color: var(--ext-line); background: var(--ext); }
+.tag.k { border-color: var(--key); background: var(--key-bg); }
+.tag.none { border-color: var(--line); color: var(--muted); border-style: dashed; }
+
+/* status board */
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 860px) { .board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .board { grid-template-columns: 1fr; } }
+.col { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.col h3 { font-size: 0.78rem; font-family: var(--mono); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+.col.ok h3 { color: var(--good); }
+.col.np h3 { color: var(--accent); }
+.col.op h3 { color: var(--key); }
+.col.lt h3 { color: var(--muted); }
+.col ul { font-size: 0.88rem; padding-left: 1.1em; }
+
+footer { font-size: 0.82rem; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .map a { transition: border-color .15s; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="prose" style="display:flex;flex-direction:column;gap:14px">
+    <span class="eyebrow">Retainer · jobs · issue #342</span>
+    <h1>Plans, triggers, jobs and runs</h1>
+    <p class="lead">One way to hand work to Retainer. You describe a goal. Retainer builds a plan, starts a job for each piece of work, and wakes the job for short runs until it is done.</p>
+    <span class="status">Proposed · design step 2 · 2026-12-08 · nothing built · spec: docs/specs/jobs.md</span>
+    <nav class="map" aria-label="Sections">
+      <div class="lvl"><span>1 · The idea</span><a href="#idea">One picture</a></div>
+      <div class="lvl"><span>2 · The parts</span><a href="#parts">Four parts</a><a href="#example">One job over a week</a><a href="#requests">Six requests</a></div>
+      <div class="lvl"><span>3 · How it moves</span><a href="#routing">Finding the job</a><a href="#inbox">The inbox</a><a href="#states">Job states</a><a href="#run">Inside a run</a></div>
+      <div class="lvl"><span>4 · How it is built</span><a href="#storage">Storage</a><a href="#sources">Where it comes from</a></div>
+      <div class="lvl"><span>Status</span><a href="#status">Decided and open</a></div>
+    </nav>
+  </header>
+
+  <!-- LEVEL 1 -->
+  <section id="idea">
+    <span class="eyebrow">Level 1 · the idea</span>
+    <h2>A goal becomes a plan. A plan becomes jobs. A job is many short runs.</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 330" role="img" aria-label="At build time a person describes a goal in plain words, the builder proposes a plan and a person approves it. At run time a trigger or a person pressing Start sends a delivery to a job, which is one instance of the plan. The job starts a run, and the run ends with wait, ask or finish.">
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <text x="16" y="24" class="zlabel">BUILT ONCE</text>
+        <rect x="16" y="40" width="150" height="70" rx="10" class="b-trig"/>
+        <text x="91" y="72" text-anchor="middle">Person</text>
+        <text x="91" y="91" text-anchor="middle" class="small">describes a goal</text>
+
+        <rect x="226" y="40" width="160" height="70" rx="10" class="b-trig"/>
+        <text x="306" y="72" text-anchor="middle">Builder</text>
+        <text x="306" y="91" text-anchor="middle" class="small">the agent in the chat</text>
+
+        <rect x="440" y="40" width="250" height="70" rx="10" class="b-plan"/>
+        <text x="565" y="68" text-anchor="middle" font-weight="600">Plan</text>
+        <text x="565" y="87" text-anchor="middle" class="small">goal · how it runs · permissions</text>
+        <text x="565" y="101" text-anchor="middle" class="small">limits · ending</text>
+
+        <text x="706" y="72" class="small">A person approves it</text>
+        <text x="706" y="88" class="small">before anything acts.</text>
+
+        <line x1="168" y1="75" x2="224" y2="75" class="arrow" marker-end="url(#a1)"/>
+        <text x="196" y="66" text-anchor="middle" class="small">plain words</text>
+        <line x1="388" y1="75" x2="438" y2="75" class="arrow" marker-end="url(#a1)"/>
+        <text x="413" y="66" text-anchor="middle" class="small">proposes</text>
+
+        <line x1="16" y1="150" x2="944" y2="150" class="base"/>
+        <text x="16" y="174" class="zlabel">EVERY TIME</text>
+
+        <rect x="16" y="190" width="200" height="56" rx="10" class="b-trig"/>
+        <text x="116" y="214" text-anchor="middle" font-weight="600">Trigger</text>
+        <text x="116" y="232" text-anchor="middle" class="small">record change, schedule, message</text>
+
+        <rect x="16" y="262" width="200" height="48" rx="10" class="b-trig"/>
+        <text x="116" y="291" text-anchor="middle">A person presses Start</text>
+
+        <rect x="440" y="186" width="250" height="124" rx="10" class="b-job"/>
+        <text x="565" y="214" text-anchor="middle" font-weight="600">Job</text>
+        <text x="565" y="236" text-anchor="middle" class="small">goal · focus record</text>
+        <text x="565" y="254" text-anchor="middle" class="small">notes · log · inbox</text>
+        <text x="565" y="272" text-anchor="middle" class="small">authority · limits</text>
+        <text x="565" y="294" text-anchor="middle" class="small">lives minutes to months</text>
+
+        <rect x="800" y="206" width="144" height="84" rx="10" class="b-run"/>
+        <text x="872" y="236" text-anchor="middle" font-weight="600">Run</text>
+        <text x="872" y="256" text-anchor="middle" class="small">code or an agent</text>
+        <text x="872" y="272" text-anchor="middle" class="small">seconds to minutes</text>
+
+        <line x1="565" y1="112" x2="565" y2="184" class="arrow" marker-end="url(#a1)"/>
+        <text x="576" y="140" class="small">each job is one use of the plan</text>
+
+        <line x1="218" y1="218" x2="438" y2="218" class="arrow" marker-end="url(#a1)"/>
+        <text x="328" y="209" text-anchor="middle" class="small">delivery</text>
+        <line x1="218" y1="286" x2="438" y2="286" class="arrow" marker-end="url(#a1)"/>
+        <text x="328" y="277" text-anchor="middle" class="small">delivery</text>
+
+        <line x1="692" y1="232" x2="798" y2="232" class="arrow" marker-end="url(#a1)"/>
+        <text x="745" y="223" text-anchor="middle" class="small">starts a run</text>
+        <line x1="798" y1="268" x2="692" y2="268" class="arrow" marker-end="url(#a1)"/>
+        <text x="745" y="286" text-anchor="middle" class="small">wait · ask · finish</text>
+      </svg>
+      </div>
+      <div class="legend">
+        <span><i class="sw t"></i>Trigger, and people</span>
+        <span><i class="sw p"></i>Plan</span>
+        <span><i class="sw j"></i>Job</span>
+        <span><i class="sw r"></i>Run</span>
+      </div>
+      <figcaption>The colors stay the same in every figure below.</figcaption>
+    </figure>
+    <details class="more">
+      <summary>More: what this replaces</summary>
+      <div>
+        <p>Today four features each build “a piece of work with a goal, authority, limits, a log and an ending” on their own: a routine run, an enrollment, an agent task and a customer conversation.</p>
+        <p><b>Routine</b> becomes a plan with a trigger. <b>Enrollment</b> becomes a job. <b>Routine run</b> and <b>agent task</b> become runs. Customer conversations are left for a later step.</p>
+        <p>A <b>delivery</b> is one thing arriving for a job: its start, a matching trigger, a timer, or a person's answer.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- LEVEL 2 -->
+  <section id="parts">
+    <span class="eyebrow">Level 2 · the parts</span>
+    <h2>Four parts, each with one responsibility</h2>
+    <div class="parts">
+      <div class="part p">
+        <h3>Plan</h3>
+        <p class="what">What the builder made from your description.</p>
+        <span class="k">Holds</span>
+        <div class="chips"><span>goal</span><span>code or instructions</span><span>permissions</span><span>limits</span><span>ending</span></div>
+        <span class="k">Lives</span>
+        <span class="life">Until archived. Versioned.</span>
+      </div>
+      <div class="part t">
+        <h3>Trigger</h3>
+        <p class="what">A standing rule that sends deliveries to a plan.</p>
+        <span class="k">Holds</span>
+        <div class="chips"><span>when</span><span>filter</span><span>key</span><span>start or wake only</span></div>
+        <span class="k">Lives</span>
+        <span class="life">Until switched off.</span>
+      </div>
+      <div class="part j">
+        <h3>Job</h3>
+        <p class="what">One piece of work. Everything that lasts is here.</p>
+        <span class="k">Holds</span>
+        <div class="chips"><span>focus record</span><span>notes</span><span>log</span><span>inbox</span><span>timer</span><span>authority</span></div>
+        <span class="k">Lives</span>
+        <span class="life">Minutes to months.</span>
+      </div>
+      <div class="part r">
+        <h3>Run</h3>
+        <p class="what">One visit to a job. It keeps nothing of its own.</p>
+        <span class="k">Holds</span>
+        <div class="chips"><span>what woke it</span><span>its token</span><span>its trace</span></div>
+        <span class="k">Lives</span>
+        <span class="life">Seconds to minutes.</span>
+      </div>
+    </div>
+    <details class="more">
+      <summary>More: why the job holds the state and the run holds nothing</summary>
+      <div>
+        <p>Each run starts fresh. It reads the job's notes and the live data, acts, saves new notes, and says what comes next. Nothing is resumed from where an earlier run stopped.</p>
+        <p>This is why a plan can be code or an agent with no change to the structure. Neither has to be replayed, and neither has to be deterministic across days.</p>
+        <p>A plan can exist with no trigger. An admin approves “consultation follow-up” once, and members start it for one person at a time.</p>
+      </div>
+    </details>
+  </section>
+
+  <section id="example">
+    <span class="eyebrow">Level 2 · an example</span>
+    <h2>“Follow up with Dana until she books”: one job, five runs, eight days</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 292" role="img" aria-label="A timeline of one job. Five deliveries arrive over eight days: the start, Dana's reply, Maayan's answer, a timer, and Dana picking a time. Each starts one short run. Between runs the job is waiting, once it needs a person, and after the fifth run it is done.">
+        <defs>
+          <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <text x="16" y="66" class="zlabel">DELIVERIES</text>
+        <text x="16" y="133" class="zlabel">RUNS</text>
+        <text x="16" y="222" class="zlabel">JOB</text>
+
+        <!-- deliveries -->
+        <g>
+          <text x="170" y="44" text-anchor="middle">start</text>
+          <circle cx="170" cy="62" r="5" class="dot"/><line x1="170" y1="68" x2="170" y2="109" class="arrow" marker-end="url(#a3)"/>
+          <text x="330" y="44" text-anchor="middle">Dana replies</text>
+          <circle cx="330" cy="62" r="5" class="dot"/><line x1="330" y1="68" x2="330" y2="109" class="arrow" marker-end="url(#a3)"/>
+          <text x="470" y="44" text-anchor="middle">Maayan answers</text>
+          <circle cx="470" cy="62" r="5" class="dot"/><line x1="470" y1="68" x2="470" y2="109" class="arrow" marker-end="url(#a3)"/>
+          <text x="650" y="44" text-anchor="middle">timer</text>
+          <circle cx="650" cy="62" r="5" class="dot"/><line x1="650" y1="68" x2="650" y2="109" class="arrow" marker-end="url(#a3)"/>
+          <text x="840" y="44" text-anchor="middle">Dana picks a time</text>
+          <circle cx="840" cy="62" r="5" class="dot"/><line x1="840" y1="68" x2="840" y2="109" class="arrow" marker-end="url(#a3)"/>
+        </g>
+
+        <!-- runs -->
+        <g>
+          <rect x="148" y="112" width="44" height="34" rx="6" class="f-run"/><text x="170" y="134" text-anchor="middle" font-weight="600">1</text>
+          <text x="170" y="166" text-anchor="middle" class="small">emails Dana</text>
+          <text x="170" y="182" text-anchor="middle" class="small">wait · Thu</text>
+
+          <rect x="308" y="112" width="44" height="34" rx="6" class="f-run"/><text x="330" y="134" text-anchor="middle" font-weight="600">2</text>
+          <text x="330" y="166" text-anchor="middle" class="small">can't answer price</text>
+          <text x="330" y="182" text-anchor="middle" class="small">ask Maayan</text>
+
+          <rect x="448" y="112" width="44" height="34" rx="6" class="f-run"/><text x="470" y="134" text-anchor="middle" font-weight="600">3</text>
+          <text x="470" y="166" text-anchor="middle" class="small">sends price, 2 times</text>
+          <text x="470" y="182" text-anchor="middle" class="small">wait · Fri</text>
+
+          <rect x="628" y="112" width="44" height="34" rx="6" class="f-run"/><text x="650" y="134" text-anchor="middle" font-weight="600">4</text>
+          <text x="650" y="166" text-anchor="middle" class="small">no reply, nudges</text>
+          <text x="650" y="182" text-anchor="middle" class="small">wait · Tue</text>
+
+          <rect x="818" y="112" width="44" height="34" rx="6" class="f-run"/><text x="840" y="134" text-anchor="middle" font-weight="600">5</text>
+          <text x="840" y="166" text-anchor="middle" class="small">books Wed 10:00</text>
+          <text x="840" y="182" text-anchor="middle" class="small">finish · booked</text>
+        </g>
+
+        <!-- job band -->
+        <g>
+          <rect x="148" y="206" width="44" height="24" class="f-run"/>
+          <rect x="192" y="206" width="116" height="24" class="f-job"/><text x="250" y="222" text-anchor="middle" class="small">waiting</text>
+          <rect x="308" y="206" width="44" height="24" class="f-run"/>
+          <rect x="352" y="206" width="96" height="24" class="f-ask"/><text x="400" y="222" text-anchor="middle" class="small">needs you</text>
+          <rect x="448" y="206" width="44" height="24" class="f-run"/>
+          <rect x="492" y="206" width="136" height="24" class="f-job"/><text x="560" y="222" text-anchor="middle" class="small">waiting</text>
+          <rect x="628" y="206" width="44" height="24" class="f-run"/>
+          <rect x="672" y="206" width="146" height="24" class="f-job"/><text x="745" y="222" text-anchor="middle" class="small">waiting</text>
+          <rect x="818" y="206" width="44" height="24" class="f-run"/>
+          <rect x="862" y="206" width="82" height="24" class="f-trig"/><text x="903" y="222" text-anchor="middle" class="small">done</text>
+        </g>
+
+        <line x1="110" y1="254" x2="944" y2="254" class="base"/>
+        <g class="small">
+          <text x="170" y="274" text-anchor="middle" class="small">Mon 09:00</text>
+          <text x="330" y="274" text-anchor="middle" class="small">Tue 14:10</text>
+          <text x="470" y="274" text-anchor="middle" class="small">Tue 16:30</text>
+          <text x="650" y="274" text-anchor="middle" class="small">Fri 09:00</text>
+          <text x="840" y="274" text-anchor="middle" class="small">Mon 11:20</text>
+        </g>
+      </svg>
+      </div>
+      <figcaption>Time is not to scale. The job lived eight days and worked for a few minutes.</figcaption>
+    </figure>
+    <details class="more">
+      <summary>More: what to notice</summary>
+      <div>
+        <p><b>The timer is a fallback, not a script.</b> Run 1 said “look again on Thursday”. Dana replied on Tuesday, so the job woke then, and the Thursday timer was replaced.</p>
+        <p><b>A question is a normal ending.</b> Run 2 could not answer a price question, so it ended by asking Maayan. Her answer is a delivery like any other.</p>
+        <p><b>Nobody wrote the cadence.</b> Each run decides the next step from the notes and what it finds.</p>
+      </div>
+    </details>
+  </section>
+
+  <section id="requests">
+    <span class="eyebrow">Level 2 · the same model</span>
+    <h2>Six requests, one shape</h2>
+    <div class="tablewrap">
+      <table class="grid">
+        <thead><tr><th>You say</th><th>Started by</th><th>One job per</th><th>Runs</th><th>Handled by</th></tr></thead>
+        <tbody>
+          <tr><td>Email me a summary when a task is Done</td><td><span class="tag t">record change</span></td><td><span class="tag j">task</span></td><td>1</td><td><span class="tag r">code</span></td></tr>
+          <tr><td>Follow up with Dana until she books</td><td><span class="tag t">a person</span></td><td><span class="tag j">Dana</span></td><td>many</td><td><span class="tag r">agent</span></td></tr>
+          <tr><td>Follow up with every new lead</td><td><span class="tag t">record created</span></td><td><span class="tag j">lead</span></td><td>many</td><td><span class="tag r">agent</span></td></tr>
+          <tr><td>Send me the pipeline every Monday</td><td><span class="tag t">schedule</span></td><td><span class="tag j">week</span></td><td>1</td><td><span class="tag r">code</span></td></tr>
+          <tr class="later"><td>Answer customers on WhatsApp</td><td><span class="tag t">inbound message</span></td><td><span class="tag j">conversation</span></td><td>1 per message</td><td><span class="tag none">later</span></td></tr>
+          <tr class="later"><td>Answer the phone</td><td><span class="tag t">inbound call</span></td><td><span class="tag j">call</span></td><td>1, live</td><td><span class="tag none">later</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <details class="more">
+      <summary>More: who picks code or agent</summary>
+      <div>
+        <p>The builder picks, and the review shows which. <b>Code</b> when the steps are known in advance. <b>An agent</b> when the next step depends on what happens. Code may still call a model for one typed answer, such as a summary.</p>
+        <p>The last two rows fit the structure. Their authority is different, since nobody trusted stands behind a customer's message. That is deferred.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- LEVEL 3 -->
+  <section id="routing">
+    <span class="eyebrow">Level 3 · how it moves <span class="new">new in this step</span></span>
+    <h2>How a delivery finds its job</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 300" role="img" aria-label="A delivery arrives for a plan with a key. If a live job has that key, the delivery joins that job's inbox. If not, and the trigger may start jobs, a new job starts. Otherwise the delivery is ignored.">
+        <defs>
+          <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <rect x="16" y="50" width="160" height="80" rx="10" class="b-trig"/>
+        <text x="96" y="78" text-anchor="middle" font-weight="600">A delivery</text>
+        <text x="96" y="97" text-anchor="middle" class="small">for a plan, with a key</text>
+        <text x="96" y="115" text-anchor="middle" class="monot">follow-up · Dana</text>
+
+        <polygon points="230,90 330,40 430,90 330,140" class="b-job"/>
+        <text x="330" y="86" text-anchor="middle">A live job</text>
+        <text x="330" y="103" text-anchor="middle">has this key?</text>
+
+        <polygon points="230,240 330,190 430,240 330,290" class="b-trig"/>
+        <text x="330" y="236" text-anchor="middle">May this trigger</text>
+        <text x="330" y="253" text-anchor="middle">start jobs?</text>
+
+        <rect x="700" y="58" width="244" height="64" rx="10" class="b-job"/>
+        <text x="822" y="86" text-anchor="middle" font-weight="600">Joins that job's inbox</text>
+        <text x="822" y="105" text-anchor="middle" class="small">Dana's reply reaches Dana's job</text>
+
+        <rect x="700" y="208" width="244" height="64" rx="10" class="b-job"/>
+        <text x="822" y="236" text-anchor="middle" font-weight="600">Starts a new job</text>
+        <text x="822" y="255" text-anchor="middle" class="small">a new lead gets its own job</text>
+
+        <rect x="16" y="208" width="160" height="64" rx="10" class="b-dash"/>
+        <text x="96" y="236" text-anchor="middle" font-weight="600">Ignored</text>
+        <text x="96" y="255" text-anchor="middle" class="small">nothing starts</text>
+
+        <line x1="178" y1="90" x2="228" y2="90" class="arrow" marker-end="url(#a4)"/>
+        <line x1="432" y1="90" x2="698" y2="90" class="arrow" marker-end="url(#a4)"/>
+        <text x="460" y="81" class="small">yes</text>
+        <line x1="330" y1="142" x2="330" y2="188" class="arrow" marker-end="url(#a4)"/>
+        <text x="340" y="169" class="small">no</text>
+        <line x1="432" y1="240" x2="698" y2="240" class="arrow" marker-end="url(#a4)"/>
+        <text x="460" y="231" class="small">yes</text>
+        <line x1="228" y1="240" x2="178" y2="240" class="arrow" marker-end="url(#a4)"/>
+        <text x="203" y="231" text-anchor="middle" class="small">no</text>
+      </svg>
+      </div>
+      <figcaption>One rule covers starting a job and waking one. The only setting is what a trigger does when no live job has the key.</figcaption>
+    </figure>
+    <div class="tablewrap">
+      <table class="grid">
+        <thead><tr><th>Source</th><th>Key</th><th>With no live job</th></tr></thead>
+        <tbody>
+          <tr><td>A lead is created</td><td><span class="tag j">the lead</span></td><td><span class="tag r">starts one</span></td></tr>
+          <tr><td>A new email about a person</td><td><span class="tag j">the person</span></td><td><span class="tag none">ignored</span></td></tr>
+          <tr><td>Monday 09:00</td><td><span class="tag j">that Monday</span></td><td><span class="tag r">starts one</span></td></tr>
+          <tr><td>A person presses Start for Dana</td><td><span class="tag j">Dana</span></td><td><span class="tag r">starts one</span></td></tr>
+          <tr><td>A timer, or a person's answer</td><td><span class="tag j">the job itself</span></td><td><span class="tag none">cannot happen</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <details class="more">
+      <summary>More: why “start or wake only” is needed</summary>
+      <div>
+        <p>“Follow up with every new lead” has two triggers on one plan. <b>Lead created</b> may start a job. <b>New email about the person</b> may only wake one. Without that setting, every email from anyone would start a follow-up.</p>
+        <p><b>One live job per plan and key.</b> Pressing Start for Dana twice gives one job, not two.</p>
+        <p><b>A schedule does not catch up.</b> If the worker was down over two Mondays, one job starts, for the latest.</p>
+        <p>A change the job itself made does not come back to it as a delivery. An email it sent that syncs back later can, once, and the run finds nothing new.</p>
+      </div>
+    </details>
+  </section>
+
+  <section id="inbox">
+    <span class="eyebrow">Level 3 · how it moves <span class="new">new in this step</span></span>
+    <h2>The inbox: one run at a time per job</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 270" role="img" aria-label="Deliveries are written to the job's inbox. A run claims every delivery waiting there and handles them together. When it ends, its ending, the new notes and the next timer are committed in one step. A delivery that arrives during the run waits for the next run.">
+        <defs>
+          <marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <rect x="230" y="24" width="470" height="232" rx="12" class="z-job"/>
+        <text x="250" y="48" class="zlabel">JOB · FOLLOW-UP · DANA</text>
+
+        <rect x="16" y="64" width="154" height="66" rx="10" class="b-trig"/>
+        <text x="93" y="92" text-anchor="middle" font-weight="600">Deliveries</text>
+        <text x="93" y="111" text-anchor="middle" class="small">trigger · timer · answer</text>
+
+        <rect x="250" y="64" width="430" height="66" rx="10" class="b-job"/>
+        <text x="264" y="84" class="small">Inbox</text>
+        <rect x="264" y="92" width="100" height="28" rx="6" class="f-trig"/><text x="314" y="111" text-anchor="middle" class="small">Dana replied</text>
+        <rect x="372" y="92" width="100" height="28" rx="6" class="f-trig"/><text x="422" y="111" text-anchor="middle" class="small">Dana replied</text>
+        <rect x="480" y="92" width="100" height="28" rx="6" class="f-trig"/><text x="530" y="111" text-anchor="middle" class="small">timer due</text>
+        <rect x="588" y="92" width="84" height="28" rx="6" class="b-dash"/><text x="630" y="111" text-anchor="middle" class="small">arrives later</text>
+
+        <rect x="250" y="160" width="205" height="76" rx="10" class="b-job"/>
+        <text x="352" y="192" text-anchor="middle">Notes</text>
+        <text x="352" y="211" text-anchor="middle" class="small">what the next run should know</text>
+        <rect x="475" y="160" width="205" height="76" rx="10" class="b-job"/>
+        <text x="577" y="192" text-anchor="middle">Log and timer</text>
+        <text x="577" y="211" text-anchor="middle" class="small">one line per run · next look</text>
+
+        <rect x="780" y="64" width="164" height="172" rx="10" class="b-run"/>
+        <text x="862" y="136" text-anchor="middle" font-weight="600">Run</text>
+        <text x="862" y="156" text-anchor="middle" class="small">handles all three</text>
+        <text x="862" y="172" text-anchor="middle" class="small">in one visit</text>
+
+        <line x1="172" y1="97" x2="248" y2="97" class="arrow" marker-end="url(#a5)"/>
+        <circle cx="210" cy="76" r="10" class="badge"/><text x="210" y="80" text-anchor="middle" class="badge-t">1</text>
+
+        <line x1="682" y1="97" x2="778" y2="97" class="arrow" marker-end="url(#a5)"/>
+        <circle cx="730" cy="76" r="10" class="badge"/><text x="730" y="80" text-anchor="middle" class="badge-t">2</text>
+        <text x="730" y="116" text-anchor="middle" class="small">claims all</text>
+
+        <line x1="778" y1="198" x2="682" y2="198" class="arrow" marker-end="url(#a5)"/>
+        <circle cx="730" cy="177" r="10" class="badge"/><text x="730" y="181" text-anchor="middle" class="badge-t">3</text>
+        <text x="730" y="217" text-anchor="middle" class="small">one commit</text>
+      </svg>
+      </div>
+      <figcaption>Different jobs run side by side. One job never has two runs at once.</figcaption>
+    </figure>
+    <div class="rules">
+      <div class="rule"><span class="mono">1 · Written with its cause</span><p>Every delivery is a row in the job's inbox. Nothing goes straight to the run queue, so a delivery cannot be lost with a run.</p></div>
+      <div class="rule"><span class="mono">2 · One unfinished run</span><p>A run claims everything waiting in the inbox. What arrives during the run waits for the next one.</p></div>
+      <div class="rule"><span class="mono">3 · One commit at the end</span><p>The ending, the notes, the log line and the next timer are saved together, or not at all.</p></div>
+    </div>
+    <details class="more">
+      <summary>More: the cases behind the rules</summary>
+      <div>
+        <p><b>A reply during a run.</b> Run 3 says “wait until Friday”, but Dana wrote again while it worked. The inbox is not empty when the run settles, so the next run starts at once.</p>
+        <p><b>A run that fails.</b> Its deliveries go back to the inbox, and nothing it meant to save is saved. Sends it already made stay in the action log, so the next run sees them.</p>
+        <p><b>One timer per job.</b> It is the next look, not a queue of plans. A pass every minute turns due timers into deliveries.</p>
+        <p><b>A run that finds nothing new says so.</b> A job woken by its own email syncing back is the usual case. The log folds such runs together and shows how many came in a row.</p>
+        <p><b>An ended job</b> drops its timer and refuses new deliveries.</p>
+        <p>Enrollments already work this way on Postgres, and their states were checked with TLA+ (<code>docs/tla/</code>). The change here: a run sees every delivery, where an enrollment merged them into one.</p>
+      </div>
+    </details>
+  </section>
+
+  <section id="states">
+    <span class="eyebrow">Level 3 · how it moves <span class="new">new in this step</span></span>
+    <h2>A job's states</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 330" role="img" aria-label="A job starts in Running. A run that ends with wait moves it to Waiting, and a delivery or timer moves it back to Running. A run that ends with ask moves it to Needs you, and an answer or timer moves it back. Two failed runs move it to Stuck until a person retries. Finish ends it as Done. From any live state a person can stop it, or a limit can expire it after one last run.">
+        <defs>
+          <marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <rect x="30" y="16" width="570" height="298" rx="12" class="z-job"/>
+        <text x="46" y="38" class="zlabel">LIVE</text>
+        <text x="760" y="24" class="zlabel">ENDED</text>
+
+        <circle cx="130" cy="64" r="6" class="dot"/>
+        <text x="130" y="48" text-anchor="middle" class="small">start</text>
+        <line x1="136" y1="68" x2="286" y2="138" class="arrow" marker-end="url(#a6)"/>
+
+        <rect x="290" y="36" width="160" height="56" rx="10" class="b-job"/>
+        <text x="370" y="60" text-anchor="middle" font-weight="600">Waiting</text>
+        <text x="370" y="78" text-anchor="middle" class="small">for a delivery or timer</text>
+
+        <rect x="290" y="137" width="160" height="56" rx="10" class="b-run"/>
+        <text x="370" y="161" text-anchor="middle" font-weight="600">Running</text>
+        <text x="370" y="179" text-anchor="middle" class="small">a run is working</text>
+
+        <rect x="290" y="238" width="160" height="56" rx="10" class="b-plan"/>
+        <text x="370" y="262" text-anchor="middle" font-weight="600">Needs you</text>
+        <text x="370" y="280" text-anchor="middle" class="small">a question is open</text>
+
+        <rect x="50" y="137" width="150" height="56" rx="10" class="b-dash"/>
+        <text x="125" y="161" text-anchor="middle" font-weight="600">Stuck</text>
+        <text x="125" y="179" text-anchor="middle" class="small">needs a look</text>
+
+        <line x1="350" y1="135" x2="350" y2="94" class="arrow" marker-end="url(#a6)"/>
+        <text x="342" y="119" text-anchor="end" class="small">wait</text>
+        <line x1="390" y1="94" x2="390" y2="135" class="arrow" marker-end="url(#a6)"/>
+        <text x="398" y="119" class="small">delivery or timer</text>
+
+        <line x1="350" y1="195" x2="350" y2="236" class="arrow" marker-end="url(#a6)"/>
+        <text x="342" y="220" text-anchor="end" class="small">ask</text>
+        <line x1="390" y1="236" x2="390" y2="195" class="arrow" marker-end="url(#a6)"/>
+        <text x="398" y="220" class="small">answer or timer</text>
+
+        <line x1="288" y1="155" x2="202" y2="155" class="arrow" marker-end="url(#a6)"/>
+        <text x="245" y="146" text-anchor="middle" class="small">2 failed runs</text>
+        <line x1="202" y1="177" x2="288" y2="177" class="arrow" marker-end="url(#a6)"/>
+        <text x="245" y="194" text-anchor="middle" class="small">retry</text>
+
+        <rect x="760" y="36" width="160" height="56" rx="10" class="b-trig"/>
+        <text x="840" y="60" text-anchor="middle" font-weight="600">Stopped</text>
+        <text x="840" y="78" text-anchor="middle" class="small">by a person</text>
+
+        <rect x="760" y="137" width="160" height="56" rx="10" class="b-trig"/>
+        <text x="840" y="161" text-anchor="middle" font-weight="600">Done</text>
+        <text x="840" y="179" text-anchor="middle" class="small">with an outcome</text>
+
+        <rect x="760" y="238" width="160" height="56" rx="10" class="b-trig"/>
+        <text x="840" y="262" text-anchor="middle" font-weight="600">Expired</text>
+        <text x="840" y="280" text-anchor="middle" class="small">time or run limit</text>
+
+        <line x1="452" y1="165" x2="758" y2="165" class="arrow" marker-end="url(#a6)"/>
+        <text x="680" y="156" text-anchor="middle" class="small">finish</text>
+
+        <line x1="600" y1="64" x2="758" y2="64" class="arrow" marker-end="url(#a6)"/>
+        <text x="680" y="55" text-anchor="middle" class="small">a person stops it</text>
+        <text x="590" y="60" text-anchor="end" class="small">any live state</text>
+
+        <line x1="600" y1="266" x2="758" y2="266" class="arrow" marker-end="url(#a6)"/>
+        <text x="680" y="257" text-anchor="middle" class="small">a limit is reached</text>
+        <text x="680" y="283" text-anchor="middle" class="small">after one last run</text>
+        <text x="590" y="262" text-anchor="end" class="small">any live state</text>
+      </svg>
+      </div>
+      <figcaption>Four live states and three endings. A person sees these words on the job.</figcaption>
+    </figure>
+    <details class="more">
+      <summary>More: the edges that matter</summary>
+      <div>
+        <p><b>Done is the plan's own ending.</b> “Booked and confirmed” and “she declined” are both Done, with different outcomes.</p>
+        <p><b>Stopped and Expired come from outside the run.</b> A person presses Stop, or the job reaches its limit of days or runs. Either one cancels the timer and fences a run still working.</p>
+        <p><b>Needs you also has a timer.</b> If nobody answers, the job looks again and can ask someone else or carry on.</p>
+        <p><b>A limit gives one last run.</b> The run is told it is the last. It can tell the person, record an outcome or hand the work over. If it ends with finish the job is Done; otherwise it is Expired.</p>
+        <p><b>Stuck is not an ending.</b> Two runs in a row failed or ended without saying what is next. The job stops waking until a person looks.</p>
+      </div>
+    </details>
+  </section>
+
+  <section id="run">
+    <span class="eyebrow">Level 3 · how it moves <span class="new">new in this step</span></span>
+    <h2>Inside a run: the same contract for code and for an agent</h2>
+    <div class="chain">
+      <div class="node j">
+        <span class="k">It gets, from the job</span>
+        <div class="chips"><span>goal and input</span><span>focus record</span><span>notes</span><span>log</span><span>the deliveries</span><span>the timer and its reason</span><span>what it already sent</span><span>the time</span></div>
+      </div>
+      <span class="arr">→</span>
+      <div class="node r">
+        <span class="k">It does, with its token</span>
+        <div class="chips"><span>reads live data</span><span>writes records</span><span>calls tools</span></div>
+      </div>
+      <span class="arr">→</span>
+      <div class="node j">
+        <span class="k">It gives back</span>
+        <div class="chips"><span>new notes</span><span>one log line</span><span>one ending</span><span>whether anything changed</span></div>
+      </div>
+    </div>
+    <div class="rules">
+      <div class="rule end-wait"><span class="mono">wait</span><h3>Look again later</h3><p>At a time the run picks, with a reason. Sooner if a delivery arrives.</p></div>
+      <div class="rule end-ask"><span class="mono">ask</span><h3>Ask a person</h3><p>The question shows in the Review inbox. The answer is a delivery.</p></div>
+      <div class="rule end-fin"><span class="mono">finish</span><h3>End the job</h3><p>With an outcome, such as “booked” or “declined”.</p></div>
+    </div>
+    <h3>Who picks the next look</h3>
+    <div class="rules">
+      <div class="rule"><span class="mono">A one-run job</span><h3>Nobody</h3><p>It ends with <code>finish</code>. There is no next look.</p></div>
+      <div class="rule"><span class="mono">Code that continues</span><h3>The code computes it</h3><p>Such as three days from now. No model is called.</p></div>
+      <div class="rule"><span class="mono">An agent</span><h3>Part of its final answer</h3><p>The turn that read the reply also says when to look again. No extra model call.</p></div>
+    </div>
+    <div class="two">
+      <div class="panel">
+        <h3>A plan that is code</h3>
+        <span class="sub">Steps known in advance. A sketch, not the final SDK.</span>
+<pre><code><span class="s">export async function</span> main({ job, retainer }) {
+  <span class="s">const</span> task = <span class="s">await</span> retainer.records.get(job.focus);
+  <span class="s">const</span> text = <span class="s">await</span> retainer.ai.generate({ <span class="c">/* summary */</span> });
+  <span class="s">await</span> retainer.tools.gmail_send_email({ <span class="c">/* … */</span> });
+  <span class="s">return</span> finish(<span class="c">'summary sent'</span>);
+}</code></pre>
+      </div>
+      <div class="panel">
+        <h3>A plan that is an agent</h3>
+        <span class="sub">The next step depends on what happens.</span>
+<pre><code><span class="s">Goal</span>     Get Dana to book a consultation
+         and confirm she will attend.
+<span class="s">Tools</span>    read · write · send email · book
+<span class="s">Limits</span>   30 emails · 60 days · 50 runs
+<span class="s">Ends</span>     wait · ask · finish</code></pre>
+      </div>
+    </div>
+    <details class="more">
+      <summary>More: a run schedules the job's next look</summary>
+      <div>
+        <p>A prospect replies “I'm travelling, write to me after the 15th”. The run ends with <b>wait until the 16th at 09:00</b>, reason “Dana is away; send the two times”. On the 16th the timer becomes a delivery and a new run sends the email.</p>
+        <p><b>A look, not an action.</b> The timer sends nothing. The run on the 16th decides again. If Dana booked by phone on the 14th, it finishes.</p>
+        <p><b>The reason travels with the timer,</b> and a timer still ahead survives an early wake. If something else wakes the job on the 10th, the 16th stays unless that run picks a new time.</p>
+        <p><b>One timer per job.</b> Later steps live in the notes.</p>
+        <p><b>Bounds.</b> A time past the job's limit is refused while the run is still working, so it can ask a person or finish.</p>
+        <p><b>A long fallback, not polling.</b> A run that expects a reply sets a far timer. The reply wakes the job sooner anyway.</p>
+        <p><b>Code can ask for judgment.</b> If code wants a model to choose the timing, one of its steps asks for a typed answer: a time and a reason.</p>
+      </div>
+    </details>
+    <details class="more">
+      <summary>More: authority, limits and failures</summary>
+      <div>
+        <p><b>Authority is on the job, fixed at its start.</b> It says who the job acts for (a member, or the workspace under an admin's approval), which tools and accounts it may use, and its limits. The run's token carries it, and the API checks every call.</p>
+        <p><b>Each send is logged before it happens,</b> and counted against the limit in the same step. A run that crashes after sending leaves a record the next run can read.</p>
+        <p><b>A run that says nothing</b> about what is next is a fault. Retainer sets a fallback timer and counts a miss. Two in a row make the job Stuck.</p>
+        <p><b>The core calls no model.</b> Code runs in the sandbox and an agent runs in the agent runtime, as today. Retainer hands out the work and checks the calls.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- LEVEL 4 -->
+  <section id="storage">
+    <span class="eyebrow">Level 4 · how it is built <span class="new">new in this step</span></span>
+    <h2>Six tables on Postgres</h2>
+    <figure class="figure">
+      <div class="scroll">
+      <svg viewBox="0 0 960 160" role="img" aria-label="Six tables. Triggers point to plans. A plan has many jobs. A job has inbox rows and runs. A run has actions.">
+        <defs>
+          <marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
+        </defs>
+        <rect x="16" y="46" width="150" height="56" rx="10" class="b-trig"/>
+        <text x="91" y="79" text-anchor="middle" class="monot">triggers</text>
+        <text x="91" y="122" text-anchor="middle" class="small">when · filter · key</text>
+
+        <rect x="226" y="46" width="170" height="56" rx="10" class="b-plan"/>
+        <text x="311" y="71" text-anchor="middle" class="monot">plans</text>
+        <text x="311" y="89" text-anchor="middle" class="small">and their versions</text>
+        <text x="311" y="122" text-anchor="middle" class="small">goal · handler · limits</text>
+
+        <rect x="456" y="46" width="170" height="56" rx="10" class="b-job"/>
+        <text x="541" y="79" text-anchor="middle" class="monot">jobs</text>
+        <text x="541" y="122" text-anchor="middle" class="small">key · status · notes · timer</text>
+
+        <rect x="690" y="14" width="140" height="48" rx="10" class="b-job"/>
+        <text x="760" y="43" text-anchor="middle" class="monot">job_inbox</text>
+
+        <rect x="690" y="86" width="140" height="48" rx="10" class="b-run"/>
+        <text x="760" y="115" text-anchor="middle" class="monot">runs</text>
+
+        <rect x="860" y="86" width="84" height="48" rx="10" class="b-run"/>
+        <text x="902" y="115" text-anchor="middle" class="monot">actions</text>
+
+        <line x1="168" y1="74" x2="224" y2="74" class="arrow" marker-end="url(#a7)"/>
+        <line x1="398" y1="74" x2="454" y2="74" class="arrow" marker-end="url(#a7)"/>
+        <text x="426" y="65" text-anchor="middle" class="small">many</text>
+        <line x1="628" y1="64" x2="688" y2="42" class="arrow" marker-end="url(#a7)"/>
+        <line x1="628" y1="86" x2="688" y2="108" class="arrow" marker-end="url(#a7)"/>
+        <line x1="832" y1="110" x2="858" y2="110" class="arrow" marker-end="url(#a7)"/>
+      </svg>
+      </div>
+      <figcaption>No new service. The queue is Postgres itself, as it is today.</figcaption>
+    </figure>
+    <details class="more">
+      <summary>More: why not an engine off the shelf</summary>
+      <div>
+        <p><b>Job state must commit with what it guards.</b> A send's limit count and its log row commit together, and so do a run's ending and its next timer. An outside engine keeps job state in its own store, so each of these becomes a handshake between two systems.</p>
+        <p><b>Most engines sell replay,</b> which this design does not use. What is left is a queue, timers and one-at-a-time per key.</p>
+        <p><b>Retainer deploys two ways,</b> Docker Compose and Lambda. Most engines need an always-on server or long-lived workers in both.</p>
+        <p>Looked at and not chosen: Temporal, Inngest, Trigger.dev, DBOS, Restate, Cloudflare Durable Objects, Camunda. Restate is the closest fit. These product facts are from memory and were not checked again for this page.</p>
+      </div>
+    </details>
+  </section>
+
+  <section id="sources">
+    <span class="eyebrow">Level 4 · where it comes from</span>
+    <h2>Three known patterns, one for each layer</h2>
+    <div class="rules">
+      <div class="rule"><span class="mono">Structure</span><h3>Process engines</h3><p>A definition and its instances. A key that sends a message to a live instance or starts one. BPMN, and Temporal's signal-with-start.</p></div>
+      <div class="rule"><span class="mono">Job behavior</span><h3>Actors</h3><p>An object with state, an inbox and an alarm. One message at a time per object, objects in parallel. Durable Objects, Orleans.</p></div>
+      <div class="rule"><span class="mono">What a run does</span><h3>Controllers</h3><p>Look at the current state and decide again. Never resume a script. Kubernetes.</p></div>
+    </div>
+    <details class="more">
+      <summary>More: the choice between replay and a fresh start</summary>
+      <div>
+        <p>Engines keep a long job alive in one of two ways. <b>Replay:</b> one long function that sleeps and waits, replayed from its history. It needs deterministic code, and it is where today's parked runs and <code>diverged</code> endings come from.</p>
+        <p><b>A fresh start:</b> each run reads the notes and the live data and decides again. It is simpler, and it works for an agent, which cannot be replayed. This design takes it.</p>
+        <p><b>Claude Code's self-paced loop</b> works the same way, and five rules here come from it: a run picks its next look with a reason, a long fallback instead of polling, a mark for a run that found nothing, one last run before expiry, and no catch-up for missed schedule ticks.</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- STATUS -->
+  <section id="status">
+    <span class="eyebrow">Status</span>
+    <h2>Decided, proposed, open and later</h2>
+    <div class="board">
+      <div class="col ok">
+        <h3>Decided</h3>
+        <ul>
+          <li>Four parts: plan, trigger, job, run</li>
+          <li>The job holds the state; each run starts fresh</li>
+          <li>Our own engine, on Postgres</li>
+          <li>The agent is one way a run executes</li>
+          <li>Authority belongs to the job</li>
+        </ul>
+      </div>
+      <div class="col np">
+        <h3>Proposed in this step</h3>
+        <ul>
+          <li>The key, and “start or wake only”</li>
+          <li>The inbox and its three rules</li>
+          <li>Four live states, three endings</li>
+          <li>A run ends with wait, ask or finish</li>
+          <li>The timer and its reason</li>
+          <li>One last run before expiry</li>
+          <li>A mark for a run that found nothing</li>
+          <li>Six tables</li>
+        </ul>
+      </div>
+      <div class="col op">
+        <h3>Open</h3>
+        <ul>
+          <li>A better name for “plan”</li>
+          <li>Does a live job follow a new plan version?</li>
+          <li>How code gets an agent's help: a child job?</li>
+          <li>Is a chat a job? Proposed: no</li>
+        </ul>
+      </div>
+      <div class="col lt">
+        <h3>Later</h3>
+        <ul>
+          <li>Customer agents, text and voice</li>
+          <li>Privacy and hidden instructions</li>
+          <li>The build flow in the chat</li>
+          <li>Screens</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>Source: the design discussion on issue #342, 2026-12-08. Borrows from <code>docs/specs/routines.md</code>, <code>routine-enrollments.md</code>, <code>agent.md</code> and <code>customer-agents.md</code>.</footer>
+</main>
+</body>
+</html>
