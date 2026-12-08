@@ -240,6 +240,10 @@ function validateField(
     issue(path, 'options apply only to select and multi_select fields');
   }
 
+  if (settings.format !== undefined && field.type !== 'text') {
+    issue(path, 'format applies only to text fields');
+  }
+
   if (settings.rollUpEvents !== undefined && field.type !== 'relation') {
     issue(path, 'rollUpEvents applies only to relation fields');
   }

@@ -1,4 +1,4 @@
-import type { FieldType } from './field-types.js';
+import type { FieldType, TextFieldFormat } from './field-types.js';
 
 /** Who added a piece of the schema. */
 export const SCHEMA_OWNERS = ['system', 'workspace', 'agent'] as const;
@@ -119,6 +119,8 @@ export type OnDeleteBehavior = 'set_null' | 'cascade';
 
 /** Type-specific field settings, as the API shows and accepts them. */
 export type FieldSettings = {
+  /** `text`: how the string is displayed. Defaults to plain text. */
+  format?: TextFieldFormat;
   /** `select` and `multi_select`. */
   options?: SelectOption[];
   /** `relation`: API name (singular) of the object on the other side. */

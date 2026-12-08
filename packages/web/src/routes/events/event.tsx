@@ -84,6 +84,7 @@ export function EventPage() {
     );
   const e = r.event;
   const type = objectByName(schema, r.object);
+  const summaryField = type?.fields.find((field) => field.coreRole === 'summary');
   // Title and summary show above; the type's other fields are listed here.
   const others = (type?.fields ?? []).filter((f) => !f.coreRole && !isInverseRelation(f));
   return (
@@ -117,7 +118,15 @@ export function EventPage() {
       <DeveloperFacts record={r} object={type} />
       <Panel title="Summary">
         <Stack>
-          {e.summary ? <EntryText>{e.summary}</EntryText> : <Muted>No summary</Muted>}
+          {e.summary ? (
+            summaryField?.settings.format === 'markdown' ? (
+              <fields.text.Display field={summaryField} value={e.summary} renderMarkdown />
+            ) : (
+              <EntryText>{e.summary}</EntryText>
+            )
+          ) : (
+            <Muted>No summary</Muted>
+          )}
           <ActorBadge actor={r.createdBy} />
         </Stack>
       </Panel>
@@ -136,7 +145,12 @@ export function EventPage() {
                   apiName={apiName(f.name)}
                   descriptionLine={agentDescription(f.description)}
                 >
-                  <Display field={f} value={r.fields[f.name]} references={r.relationReferences} />
+                  <Display
+                    field={f}
+                    value={r.fields[f.name]}
+                    references={r.relationReferences}
+                    renderMarkdown={f.settings.format === 'markdown'}
+                  />
                 </Property>
               );
             })}

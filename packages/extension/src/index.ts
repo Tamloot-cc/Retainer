@@ -20,6 +20,7 @@ import {
   type InputSchema,
   inputSchema,
   isInverseRelation,
+  TEXT_FIELD_FORMATS,
 } from '@retainer/shared';
 import { z } from 'zod';
 
@@ -131,6 +132,7 @@ const field = z.strictObject({
       relationCardinality: z.enum(['many_to_one', 'many_to_many']).optional(),
       onDelete: z.enum(['set_null', 'cascade']).optional(),
       rollUpEvents: z.boolean().optional(),
+      format: z.enum(TEXT_FIELD_FORMATS).optional(),
       maxValues: z.number().int().min(1).max(100).optional(),
     })
     .optional(),

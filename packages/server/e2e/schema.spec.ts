@@ -50,6 +50,119 @@ test('approves a schema proposal and refreshes the schema', async ({ page, retai
   ).toBe(true);
 });
 
+test('changes a text field’s format and edits its Markdown source', async ({
+  page,
+  retainer: r,
+}) => {
+  await r.request('/schema/changes', {
+    operations: [
+      {
+        op: 'create_field',
+        object: 'person',
+        field: { name: 'brief', label: 'Brief', type: 'text', isSearchable: true },
+      },
+    ],
+  });
+  const code = 'x'.repeat(160);
+  const original = `## Next steps\n\n- Share the **proposal**\n- Confirm the schedule\n\n\`\`\`\n${code}\n\`\`\``;
+  const { record } = await r.request(
+    '/objects/person/records',
+    { values: { name: 'Dana Levi', brief: original } },
+    r.keys.agent,
+  );
+
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/schema?object=person&field=brief`);
+  const sheet = page.getByRole('dialog', { name: 'Brief' });
+  const format = sheet.getByRole('combobox', { name: 'Format' });
+  await expect(format).toHaveValue('plain');
+  await format.selectOption('markdown');
+  await expect(format).toBeEnabled();
+  await expect(format).toHaveValue('markdown');
+
+  await page.goto(`${r.url}/app/r/${record.id}`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const heading = page.getByRole('heading', { name: 'Next steps' });
+  await expect(heading).toBeVisible();
+  await expect(page.getByText('proposal', { exact: true })).toHaveJSProperty('tagName', 'STRONG');
+  const block = page.locator('pre').filter({ hasText: code });
+  expect(await block.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true);
+  await page.getByRole('button', { name: 'Source for Brief' }).click();
+  const source = page.getByRole('dialog', { name: 'Source for Brief' });
+  await expect(source.getByText('inbox', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(source).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  expect(await r.request(`/records/${record.id}`)).toMatchObject({
+    updatedAt: record.updatedAt,
+    fields: { brief: original },
+  });
+  await page.getByRole('button', { name: 'Show plain text for Brief' }).click();
+  await expect(page.getByText(/## Next steps/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Render Markdown for Brief' }).click();
+
+  await page.getByRole('button', { name: 'Edit Brief' }).click();
+  const editor = page.getByRole('textbox', { name: 'Brief', exact: true });
+  await expect(editor).toHaveValue(original);
+  await editor.press('ControlOrMeta+a');
+  await editor.press('ArrowRight');
+  await editor.press('Enter');
+  await editor.press('Enter');
+  await editor.pressSequentially('**Follow up Friday**');
+  await expect(editor).toHaveValue(`${original}\n\n**Follow up Friday**`);
+  await editor.press('ControlOrMeta+Enter');
+  await expect(page.getByText('Follow up Friday', { exact: true })).toHaveJSProperty(
+    'tagName',
+    'STRONG',
+  );
+
+  await page.goto(`${r.url}/app/schema?object=person&field=brief`);
+  await expect(format).toHaveValue('markdown');
+  await format.selectOption('plain');
+  await expect(format).toBeEnabled();
+  await expect(format).toHaveValue('plain');
+  await page.goto(`${r.url}/app/r/${record.id}`);
+  await expect(page.getByRole('heading', { name: 'Next steps' })).toHaveCount(0);
+  expect((await r.request(`/records/${record.id}`)).fields.brief).toBe(
+    `${original}\n\n**Follow up Friday**`,
+  );
+});
+
+test('renders Markdown in event fields defined with the format', async ({ page, retainer: r }) => {
+  await r.request('/schema/changes', {
+    operations: [
+      {
+        op: 'create_field',
+        object: 'conversation',
+        field: {
+          name: 'followUp',
+          label: 'Follow-up',
+          type: 'text',
+          settings: { format: 'markdown' },
+        },
+      },
+      { op: 'update_field', object: 'conversation', field: 'summary', format: 'markdown' },
+    ],
+  });
+  const meeting = await r.request('/events', {
+    type: 'conversation',
+    channel: 'calendar',
+    occurredAt: '2026-10-29T12:00:00Z',
+    title: 'Pilot review',
+    summary: 'Reviewed the **pilot**',
+    fields: { medium: 'meeting', followUp: '## Decision\n\n- Send the **revised plan**' },
+  });
+  await signIn(page, r.url, r.keys.user);
+  await page.goto(`${r.url}/app/e/${meeting.id}`);
+  await expect(page.getByRole('heading', { name: 'Decision' })).toBeVisible();
+  await expect(page.getByText('revised plan', { exact: true })).toHaveJSProperty(
+    'tagName',
+    'STRONG',
+  );
+  await expect(page.getByText('pilot', { exact: true })).toHaveJSProperty('tagName', 'STRONG');
+});
+
 test('shows why a schema approval failed, with the records in the way', async ({
   page,
   retainer: r,

@@ -128,6 +128,9 @@ Ask where something stands now, or what happened:
   "settings":{"targetObject":"person","inverseField":"projects"}}.
   Select choices also go in settings, for example
   "settings":{"options":[{"label":"Inquiry","value":"inquiry"}]}. Avoid json.
+- For text fields that hold formatted notes, set settings.format to
+  "markdown" at creation or set format on update_field. Records still take
+  strings. Use "plain" to restore the default presentation.
 - rollUpEvents on an entity's owning relation (update_field, applied at once,
   reversible) shows directly attached events one hop from source to target,
   never onward through a second relation. Only events roll up, not field

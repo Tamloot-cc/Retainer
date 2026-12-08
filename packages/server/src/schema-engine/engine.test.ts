@@ -415,6 +415,49 @@ describe('polymorphic relations', () => {
   });
 });
 
+describe('text field formats', () => {
+  const change = (format: 'plain' | 'markdown'): SchemaOperation => ({
+    op: 'update_field',
+    object: 'person',
+    field: 'jobTitle',
+    format,
+  });
+
+  it('changes either direction additively and treats missing format as plain', () => {
+    const markdown = applyValid(base, [change('markdown')]);
+    expect(field(markdown, 'person', 'jobTitle')?.settings.format).toBe('markdown');
+    expect(field(base, 'person', 'jobTitle')?.settings.format).toBeUndefined();
+    const diff = diffSchemas(base, markdown);
+    expect(diff).toEqual([
+      expect.objectContaining({
+        kind: 'update_field',
+        property: 'format',
+        from: 'plain',
+        to: 'markdown',
+      }),
+    ]);
+    expect(isDestructive(diff)).toBe(false);
+    expect(diffSchemas(markdown, applyValid(markdown, [change('markdown')]))).toEqual([]);
+
+    const plain = applyValid(markdown, [change('plain')]);
+    expect(isDestructive(diffSchemas(markdown, plain))).toBe(false);
+    expect(diffSchemas(base, plain)).toEqual([]);
+  });
+
+  it('only accepts a format on text fields', () => {
+    expect(
+      issuesOf(base, [
+        {
+          op: 'create_field',
+          object: 'person',
+          field: { name: 'score', label: 'Score', type: 'number', settings: { format: 'plain' } },
+        },
+        { op: 'update_field', object: 'person', field: 'company', format: 'markdown' },
+      ]).map((issue) => issue.message),
+    ).toEqual(['format applies only to text fields', 'format applies only to text fields']);
+  });
+});
+
 describe('event rollups', () => {
   const toggle = (on: boolean): SchemaOperation => ({
     op: 'update_field',

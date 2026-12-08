@@ -6,11 +6,14 @@ import { fields } from '../fields/index.js';
 import { eventTitle, objectLabel } from '../routes/state.js';
 import { objectColor } from '../ui/colors.js';
 import {
+  Button,
   EntryQuote,
   EventLink,
   IdentityTag,
   Muted,
   ObjectIcon,
+  PanelBody,
+  Popover,
   ReviewLink,
   Row,
   Sourced,
@@ -84,24 +87,40 @@ export function SourcedValue({
   provenance,
   viewer,
   field,
+  block = false,
   children,
 }: {
   provenance?: Provenance;
   viewer: Actor;
   field: FieldView;
+  block?: boolean;
   children: ReactNode;
 }) {
   const a = provenance?.assertion;
   const other = a && (a.actor.type !== viewer.type || a.actor.id !== viewer.id);
   return (
     <Row>
-      {other ? (
+      {other && !block ? (
         <Tooltip content={<AssertionSource assertion={a} />}>
           <Sourced>{children}</Sourced>
         </Tooltip>
       ) : (
         children
       )}
+      {block && other ? (
+        <Popover
+          label={`Source for ${field.label}`}
+          trigger={
+            <Button variant="ghost" size="small" aria-label={`Source for ${field.label}`}>
+              Source
+            </Button>
+          }
+        >
+          <PanelBody>
+            <AssertionSource assertion={a} />
+          </PanelBody>
+        </Popover>
+      ) : null}
       {provenance?.pendingAssertionIds.length ? (
         <Tooltip content={<PendingPreview field={field} assertion={provenance.pendingAssertion} />}>
           <ReviewLink

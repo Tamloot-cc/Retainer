@@ -1,4 +1,4 @@
-import { FIELD_TYPES, OBJECT_CLASSES } from '@retainer/shared';
+import { FIELD_TYPES, OBJECT_CLASSES, TEXT_FIELD_FORMATS } from '@retainer/shared';
 import { z } from 'zod';
 
 /**
@@ -13,7 +13,10 @@ const optionSchema = z.strictObject({
   label: z.string().min(1).max(200),
 });
 
+const textFormat = z.enum(TEXT_FIELD_FORMATS).optional().describe('Text field display format');
+
 const fieldSettingsSchema = z.strictObject({
+  format: textFormat,
   options: z.array(optionSchema).optional(),
   /** Singular API name (or universal ID) of the target object. */
   targetObject: z.string().min(1).optional(),
@@ -89,6 +92,7 @@ export const schemaOperationSchema = z.discriminatedUnion('op', [
   }),
   z.strictObject({
     op: z.literal('update_field'),
+    format: textFormat,
     object: objectRef,
     field: fieldRef,
     label: z.string().min(1).max(200).optional(),

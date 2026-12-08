@@ -340,6 +340,36 @@ it('toggles a text field between literal and rendered Markdown without writing',
   expect(patch).not.toHaveBeenCalled();
 });
 
+it('renders a Markdown text field by default and never embeds remote images from its value', async () => {
+  const field = {
+    ...stage,
+    type: 'text',
+    name: 'notes',
+    label: 'Notes',
+    settings: { format: 'markdown' },
+  } as FieldView;
+  const notes = '**Decision**\n\n![Attachment](https://example.test/attachment.png)';
+  const workspace = {
+    session: { workspace: { id: 'w1' }, actor: {} },
+    schema: { objects: [] },
+  } as unknown as { session: Session; schema: SchemaDescription };
+  render(
+    <WorkspaceContext.Provider value={workspace}>
+      <FieldProperty
+        record={{ ...record, fields: { notes } }}
+        field={field}
+        editable={false}
+        onHistory={() => {}}
+      />
+    </WorkspaceContext.Provider>,
+  );
+  expect(screen.getByText('Decision').tagName).toBe('STRONG');
+  expect(screen.getByText('Attachment')).toBeTruthy();
+  expect(screen.queryByRole('img', { name: 'Attachment' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Show plain text for Notes' }));
+  expect(screen.getByText(/\*\*Decision\*\*/)).toBeTruthy();
+});
+
 it('keeps empty values visible and sets direction per Markdown block', async () => {
   const field = {
     ...stage,

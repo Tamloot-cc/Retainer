@@ -188,6 +188,8 @@ const FLAGS: Record<string, { name: string; words: [string, string]; inverted?: 
 const FLAG_WORDS = Object.fromEntries(Object.entries(FLAGS).map(([k, f]) => [k, f.words]));
 /** A field type's name in words, or the raw type when this app doesn't know it. */
 const typeLabel = (type: string) => fields[type as keyof typeof fields]?.label ?? type;
+export const textFormatLabel = (format: unknown) =>
+  format === 'markdown' ? 'Markdown' : 'Plain text';
 /**
  * One schema operation in words, with labels from the current schema where
  * the object or field still exists ("Add option “Collaborator” to Person →
@@ -225,6 +227,7 @@ export function describeOperation(op: SchemaOperation, objects: ObjectView[]) {
       const parts = [
         op.label !== undefined && `label ${quote(op.label)}`,
         op.type !== undefined && `type ${typeLabel(op.type)}`,
+        op.format !== undefined && `format ${textFormatLabel(op.format)}`,
         op.description !== undefined &&
           (op.description ? `description ${quote(op.description)}` : 'clear description'),
         ...Object.entries(FLAG_WORDS)
@@ -284,6 +287,7 @@ export function describeDiffOp(
       const what = DIFF_PROPERTY_WORDS[s(op.property)] ?? s(op.property);
       if (op.property === 'labelFieldId') return `Change ${where}: ${what}`;
       if (op.property === 'labelField') return `Change ${where}: ${what} ${s(op.to)}`;
+      if (op.property === 'format') return `Change ${where}: format ${textFormatLabel(op.to)}`;
       return `Change ${where}: ${op.to ? `${what} ${quote(op.to)}` : `clear ${what}`}`;
     }
     case 'rename_object':
@@ -428,6 +432,7 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
         after: s.onDelete === 'cascade' ? 'Delete this record too' : 'Clear this link',
       });
     if (s.rollUpEvents) details.push({ label: 'Rolls up events', after: 'Yes' });
+    if (s.format) details.push({ label: 'Format', after: textFormatLabel(s.format) });
     if (s.maxValues) details.push({ label: 'Most values', after: String(s.maxValues) });
     return details;
   };
@@ -513,7 +518,13 @@ export function groupSchemaDiff(ops: SchemaDiffOperation[]) {
       case 'update_field': {
         const f = entry(op);
         const flag = FLAGS[op.property];
-        if (flag) {
+        if (op.property === 'format') {
+          f.details.push({
+            label: 'Format',
+            before: textFormatLabel(op.from),
+            after: textFormatLabel(op.to),
+          });
+        } else if (flag) {
           const word = (v: unknown) =>
             typeof v === 'boolean' ? yesNo(v !== !!flag.inverted) : undefined;
           f.details.push({ label: flag.name, before: word(op.from), after: word(op.to) });

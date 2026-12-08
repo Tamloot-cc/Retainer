@@ -600,6 +600,7 @@ const diffSchema = response<SchemaDiffOperation>()(
         'isFilterable',
         'isSearchable',
         'rollUpEvents',
+        'format',
       ]),
       from: z.union([text, z.boolean(), z.null()]),
       to: z.union([text, z.boolean(), z.null()]),
