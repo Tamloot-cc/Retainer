@@ -191,14 +191,16 @@ describe('ChatPage', () => {
     const user = userEvent.setup();
     const inputSummary = screen.getByText('Starting inputs');
     const codeSummary = screen.getByText('Plan code');
-    await user.click(inputSummary);
-    await user.click(codeSummary);
     expect(inputSummary.closest('details')?.open).toBe(true);
     expect(inputSummary.closest('details')?.querySelector('pre')?.textContent).toBe(
       JSON.stringify(input, null, 2),
     );
     expect(codeSummary.closest('details')?.open).toBe(true);
     expect(codeSummary.closest('details')?.querySelector('code')?.textContent).toBe(source);
+    await user.click(codeSummary);
+    expect(codeSummary.closest('details')?.open).toBe(false);
+    await user.click(codeSummary);
+    expect(codeSummary.closest('details')?.open).toBe(true);
     expect(begin).not.toHaveBeenCalled();
     await user.click(submit);
     expect(begin).toHaveBeenCalledWith(

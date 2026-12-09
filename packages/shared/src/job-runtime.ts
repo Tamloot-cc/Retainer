@@ -142,6 +142,11 @@ export const jobActionResultSchema = z.strictObject({
 });
 export type JobActionResult = z.infer<typeof jobActionResultSchema>;
 
+export const jobDeliveryCursorSchema = z
+  .string()
+  .regex(/^(0|[1-9]\d{0,18})$/)
+  .refine((cursor) => cursor.length < 19 || cursor <= '9223372036854775807');
+
 export const jobRuntimeContextSchema = z.strictObject({
   job: z.strictObject({
     id: z.uuid(),
@@ -159,6 +164,7 @@ export const jobRuntimeContextSchema = z.strictObject({
     finalReason: z.enum(['time_limit', 'run_limit']).nullable(),
   }),
   deliveries: z.array(jobDeliverySchema),
+  nextDeliveryCursor: jobDeliveryCursorSchema.nullable().optional(),
   history: z.strictObject({
     items: z.array(
       z.strictObject({

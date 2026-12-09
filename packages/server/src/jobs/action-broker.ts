@@ -112,12 +112,12 @@ export class JobActionBroker {
     }
   }
 
-  async context(lease: JobLease): Promise<JobRuntimeContext> {
+  async context(lease: JobLease, deliveryAfter?: string): Promise<JobRuntimeContext> {
     const {
-      context: { job, run, version, deliveries, timeZone },
+      context: { job, run, version, deliveries, timeZone, nextDeliveryCursor },
       actions,
     } = await this.withAuthority(lease, async () => {
-      const context = await this.options.engine.context(lease);
+      const context = await this.options.engine.context(lease, deliveryAfter);
       const actions = await inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
         await admitJob(tx, lease);
         return history(tx, lease, undefined);
@@ -149,6 +149,7 @@ export class JobActionBroker {
         payload,
         receivedAt: received_at.toISOString(),
       })),
+      ...(nextDeliveryCursor === undefined ? {} : { nextDeliveryCursor }),
       history: actions,
     });
   }

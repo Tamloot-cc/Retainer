@@ -20,11 +20,13 @@ type JobApprovalDetails = {
 /** The same immutable approval details are shown on a Start or shared-plan card. */
 export function JobApproval({
   details,
+  reviewing = true,
   actions,
   error,
   status,
 }: {
   details: JobApprovalDetails;
+  reviewing?: boolean;
   actions?: ReactNode;
   error?: string;
   status?: string;
@@ -71,13 +73,15 @@ export function JobApproval({
         <dd className="min-w-0 break-words">{details.permissions.join(', ') || 'None'}</dd>
       </dl>
       {details.instructions ? (
-        <details className="text-sm">
+        <details open={reviewing} className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Agent instructions</summary>
-          <p className="mt-2 whitespace-pre-wrap break-words">{details.instructions}</p>
+          <p className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
+            {details.instructions}
+          </p>
         </details>
       ) : null}
       {details.input ? (
-        <details className="text-sm">
+        <details open={reviewing} className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Starting inputs</summary>
           <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             {details.input}
@@ -85,7 +89,7 @@ export function JobApproval({
         </details>
       ) : null}
       {details.source ? (
-        <details className="text-sm">
+        <details open={reviewing} className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Plan code</summary>
           <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             <code>{details.source}</code>

@@ -558,7 +558,9 @@ type Main = (context: JobContext) => Promise<JobReport>;
 `JobContext` has `job` (`id`, `goal`, `completionCriteria`, typed `input`,
 `focusRecordId`, `notes`, `timer`), `run` (`id`, `now`, `timeZone`,
 `finalReason`), ordered `deliveries: Delivery[]`, safe paged `history` and
-`retainer`. Admitted trigger sources that join a record-mode job use the
+`retainer`. The trusted runner reads deliveries in bounded pages under the
+same lease and supplies the complete ordered batch to the plan. Admitted
+trigger sources that join a record-mode job use the
 same `start` payload. Runtime reads resolve evidence IDs through the live
 grant. `retainer.events.content(object, id)` uses the `records.get` grant for
 an event type and returns up to 16,000 characters of the event that was

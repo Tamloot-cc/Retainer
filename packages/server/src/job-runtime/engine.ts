@@ -36,6 +36,8 @@ const REPORT_GRACE_MS = 15_000;
 const MAX_ATTEMPTS = 3;
 const FALLBACK_MS = 300_000;
 const WORKSPACE_CONCURRENCY = 4;
+// Leave room for context metadata and JSON escaping on 8,000-character notes.
+const RUNTIME_DELIVERY_PAGE_SIZE = 12;
 const shifted = (date: Date, ms: number) => new Date(date.getTime() + ms);
 const earlier = (a: Date, b: Date) => (a < b ? a : b);
 
@@ -180,7 +182,7 @@ export class JobEngine {
     );
   }
 
-  async context(lease: JobLease): Promise<ClaimedJobRun> {
+  async context(lease: JobLease, deliveryAfter?: string) {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { actor } = await admitJob(tx, lease);
       const job = await lockJob(tx, lease.workspaceId, lease.jobId);
@@ -192,7 +194,7 @@ export class JobEngine {
         JobVersion[]
       >`select * from job_plan_versions where workspace_id=${lease.workspaceId} and id=${job.version_id}`;
       if (!version) throw new Error('missing pinned job version');
-      return this.snapshot(tx, lease, job, run, version, actor);
+      return this.snapshot(tx, lease, job, run, version, actor, deliveryAfter);
     });
   }
 
@@ -203,11 +205,16 @@ export class JobEngine {
     run: JobRun,
     version: JobVersion,
     actor: ClaimedJobRun['actor'],
-  ): Promise<ClaimedJobRun> {
+    deliveryAfter?: string,
+  ): Promise<ClaimedJobRun & { nextDeliveryCursor?: string | null }> {
+    const pageSize = deliveryAfter === undefined ? null : RUNTIME_DELIVERY_PAGE_SIZE;
     const deliveries = await tx<
       JobDelivery[]
     >`select id,seq::text,kind,payload,received_at,cause,cause_depth from job_inbox
-      where workspace_id=${lease.workspaceId} and job_id=${job.id} and run_id=${run.id} order by seq`;
+      where workspace_id=${lease.workspaceId} and job_id=${job.id} and run_id=${run.id}
+      and (${deliveryAfter ?? null}::bigint is null or seq>${deliveryAfter ?? null}::bigint)
+      order by job_inbox.seq limit ${pageSize === null ? null : pageSize + 1}`;
+    const page = pageSize === null ? deliveries : deliveries.slice(0, pageSize);
     const [workspace] = await tx<
       { time_zone: string | null }[]
     >`select settings->>'timeZone' as time_zone from workspaces where id=${lease.workspaceId}`;
@@ -215,7 +222,12 @@ export class JobEngine {
       lease,
       job,
       run,
-      deliveries,
+      deliveries: page,
+      ...(pageSize === null
+        ? {}
+        : {
+            nextDeliveryCursor: deliveries.length > page.length ? (page.at(-1)?.seq ?? null) : null,
+          }),
       version,
       actor,
       now: await jobClock(tx),

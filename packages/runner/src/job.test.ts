@@ -133,6 +133,42 @@ it('types both history surfaces as action metadata', async () => {
   `);
 }, 15_000);
 
+it('assembles a complete delivery batch larger than one runtime response', async () => {
+  const { context, invocation } = await fixture(`
+    export async function main({ deliveries }: JobContext): Promise<JobReport> {
+      if (deliveries.length !== 320) throw Error('incomplete batch');
+      for (let index = 0; index < deliveries.length; index++) {
+        const delivery = deliveries[index];
+        if (delivery.kind !== 'note' || !delivery.payload.text.startsWith(index + ':')) {
+          throw Error('delivery order changed');
+        }
+      }
+      return ${done};
+    }
+  `);
+  const deliveries: JobRuntimeContext['deliveries'] = Array.from({ length: 320 }, (_, index) => ({
+    id: randomUUID(),
+    kind: 'note',
+    receivedAt: context.run.now,
+    payload: { author: { type: 'user', id: randomUUID() }, text: `${index}: ${'x'.repeat(3900)}` },
+  }));
+  expect(Buffer.byteLength(JSON.stringify(deliveries))).toBeGreaterThan(1_048_576);
+  const transport: typeof fetch = async (url) => {
+    const after = new URL(String(url)).searchParams.get('deliveryAfter');
+    if (after === null) return Response.json({ ...context, deliveries });
+    const start = Number(after);
+    const end = Math.min(start + 12, deliveries.length);
+    return Response.json({
+      ...context,
+      deliveries: deliveries.slice(start, end),
+      nextDeliveryCursor: end < deliveries.length ? String(end) : null,
+    });
+  };
+  await expect(
+    executeJobPlan(invocation, AbortSignal.timeout(10_000), transport),
+  ).resolves.toMatchObject({ status: 'succeeded' });
+}, 15_000);
+
 it('runs fixed steps in a fresh child on every attempt and keeps logical intent keys', async () => {
   const { context, invocation, deliveryId } = await fixture(`
     let starts = 0;

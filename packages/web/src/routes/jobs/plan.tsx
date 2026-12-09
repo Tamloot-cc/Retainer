@@ -70,6 +70,7 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
           </Notice>
         ))}
       <JobApproval
+        reviewing={ready}
         details={{
           title: `Version ${version.number}`,
           goal: version.goal,
