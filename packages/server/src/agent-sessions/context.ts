@@ -51,6 +51,7 @@ export function chatContext(input: {
   date: { words: string; zone: string };
 }): string {
   const list = (names: string[]) => (names.length ? names.join(', ') : 'none yet');
+  const routineDrafts = input.routines && !input.jobs;
   return [
     'Context for this chat, added by Retainer (not written by the person):',
     `- You work for ${input.ownerName || 'this workspace'}${input.personal ? ', whose personal memory is "me"' : ''}.`,
@@ -59,20 +60,20 @@ export function chatContext(input: {
     `- ${datePart(input.date)}`,
     ...(input.jobs
       ? [
-          '- Use Jobs for a new request to hand off work that should continue after this chat. Read get_guide("jobs"), then use get_job_capabilities and prepare_job to show the person what they will authorize.',
+          '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job to show the person what they will authorize.',
         ]
       : []),
     ...(input.client === 'web'
       ? [
           input.builds
-            ? `- This chat can render prepared dashboards, views and customer agents${input.routines ? ' and routine proposals' : ''}. Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${input.routines ? ' or get_guide("routines")' : ''} before drafting one or suggesting ideas for one. Use prepare_build to show a draft, and get_build_status before refining it.${input.routines ? ' For a request to run an approved manual routine now, prepare_routine_run shows a card for the person to review and run.' : ''}${input.routines && !input.jobs ? ' For ongoing work on specific records, use prepare_enrollment if available and ask the person to press Start.' : ''}`
-            : input.routines
+            ? `- This chat can render prepared dashboards, views and customer agents${routineDrafts ? ' and routine proposals' : ''}. Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${routineDrafts ? ' or get_guide("routines")' : ''} before drafting one or suggesting ideas for one. Use prepare_build to show a draft, and get_build_status before refining it.${input.routines ? ' For a request to run an existing approved manual routine now, prepare_routine_run shows a card for the person to review and run.' : ''}${routineDrafts ? ' For ongoing work on specific records, use prepare_enrollment if available and ask the person to press Start.' : ''}`
+            : routineDrafts
               ? '- This chat is in Retainer’s web app, which can show dashboards, views and routine drafts; read get_guide("dashboards"), get_guide("views") or get_guide("routines") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence; for checked routines, a ```retainer-routine fence with the flow from the routines guide.'
               : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
         ]
       : (input.client === 'cli' || input.client === 'whatsapp') && input.builds
         ? [
-            `- Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${input.routines ? ' or get_guide("routines")' : ''} before drafting or suggesting ideas. Use prepare_build to prepare a draft, present its review link or path in your reply, and use get_build_status before refining it.`,
+            `- Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${routineDrafts ? ' or get_guide("routines")' : ''} before drafting or suggesting ideas. Use prepare_build to prepare a draft, present its review link or path in your reply, and use get_build_status before refining it.`,
           ]
         : []),
     ...(input.client === 'whatsapp'

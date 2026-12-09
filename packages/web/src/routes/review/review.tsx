@@ -153,15 +153,26 @@ export function ReviewPage() {
     client = useQueryClient(),
     { search, setSearch } = useView();
   const [answerStatus, setAnswerStatus] = useState('');
-  const categories = reviewCategories(session.jobsAvailable);
-  const requestedTab = categories.find((item) => item.value === search.tab)?.value;
+  const jobsAvailable = session.jobsAvailable === true;
+  const categories = reviewCategories(jobsAvailable);
+  const legacyLink = jobsAvailable && search.tab === 'agentQuestions';
+  const requestedTab = legacyLink
+    ? 'jobQuestions'
+    : categories.find((item) => item.value === search.tab)?.value;
   const tab = requestedTab ?? 'pendingAssertions';
-  const cursor = search.cursor;
+  const cursor = legacyLink ? undefined : search.cursor;
+  const agentQuestionsCursor =
+    tab === 'jobQuestions' ? (legacyLink ? search.cursor : search.agentQuestionsCursor) : undefined;
   const wid = session.workspace.id;
   const review = useQuery({
-    queryKey: [wid, 'review', tab, cursor],
+    queryKey: [wid, 'review', tab, cursor, agentQuestionsCursor],
     queryFn: ({ signal }) =>
-      api.review({ limit: 50, ...(tab !== 'schema' ? { [`${tab}Cursor`]: cursor } : {}), signal }),
+      api.review({
+        limit: 50,
+        ...(tab !== 'schema' ? { [`${tab}Cursor`]: cursor } : {}),
+        ...(agentQuestionsCursor ? { agentQuestionsCursor } : {}),
+        signal,
+      }),
   });
   const changes = useSchemaChanges('proposed', tab === 'schema' ? cursor : undefined);
   // Pick a starting category only after both fresh counts are ready, then pin it
@@ -176,7 +187,11 @@ export function ReviewPage() {
       changes.isFetching
     )
       return;
-    const counts = { ...review.data.totals, schema: changes.data.total };
+    const counts = {
+      ...review.data.totals,
+      jobQuestions: (review.data.totals.jobQuestions ?? 0) + review.data.totals.agentQuestions,
+      schema: changes.data.total,
+    };
     const first =
       categories.find((item) => (counts[item.value] ?? 0) > 0)?.value ?? 'pendingAssertions';
     void setSearch({ tab: first, cursor: undefined }, { replace: true });
@@ -321,7 +336,7 @@ export function ReviewPage() {
       <ReviewScroll>
         <ReviewWelcome />
         <ReviewCategories
-          jobsAvailable={session.jobsAvailable === true}
+          jobsAvailable={jobsAvailable}
           value={tab}
           counts={{
             pendingAssertions: review.data?.totals.pendingAssertions,
@@ -329,7 +344,9 @@ export function ReviewPage() {
             mergeSuggestions: review.data?.totals.mergeSuggestions,
             unresolvedParticipants: review.data?.totals.unresolvedParticipants,
             agentQuestions: review.data?.totals.agentQuestions,
-            jobQuestions: review.data?.totals.jobQuestions,
+            jobQuestions: review.data
+              ? (review.data.totals.jobQuestions ?? 0) + review.data.totals.agentQuestions
+              : undefined,
           }}
           onChange={(tab) => {
             setSelected([]);
@@ -338,7 +355,12 @@ export function ReviewPage() {
             setOutcomes([]);
             setMessages([]);
             setBlockingRecords([]);
-            void setSearch({ tab, cursor: undefined, assertion: undefined });
+            void setSearch({
+              tab,
+              cursor: undefined,
+              agentQuestionsCursor: undefined,
+              assertion: undefined,
+            });
           }}
         />
         <ReviewIntroduction category={tab} readOnly={tab === 'schema' ? !canAdmin : !canWrite} />
@@ -619,56 +641,70 @@ export function ReviewPage() {
             ) : null}
           </Stack>
         ) : null}
-        {tab === 'agentQuestions' ? (
+        {tab === 'agentQuestions' || tab === 'jobQuestions' ? (
           <Stack>
             <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
               {answerStatus}
             </p>
-            {(review.data?.agentQuestions ?? []).map((item) => (
+            {[
+              ...(tab === 'jobQuestions' ? (review.data?.jobQuestions ?? []) : []),
+              ...(review.data?.agentQuestions ?? []),
+            ].map((item) => (
               <AgentQuestionCard
                 key={item.id}
                 item={item}
                 writable={canWrite}
                 onAnswered={() => {
-                  setAnswerStatus(
-                    `Answered the question for ${item.record.label ?? item.routine.name}.`,
-                  );
+                  const name =
+                    'job' in item ? item.job.goal : (item.record.label ?? item.routine.name);
+                  setAnswerStatus(`Answered the question for ${name}.`);
                   void refresh();
                 }}
               />
             ))}
-            {review.data && !review.data.agentQuestions?.length ? (
-              <Empty quiet title="No agent questions." />
+            {review.data &&
+            !(review.data.jobQuestions?.length || review.data.agentQuestions.length) ? (
+              <Empty quiet title="No questions waiting" />
             ) : null}
-          </Stack>
-        ) : null}
-        {tab === 'jobQuestions' ? (
-          <Stack>
-            <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
-              {answerStatus}
-            </p>
-            {(review.data?.jobQuestions ?? []).map((item) => (
-              <AgentQuestionCard
-                key={item.id}
-                item={item}
-                writable={canWrite}
-                onAnswered={() => {
-                  setAnswerStatus(`Answered the question for ${item.job.goal}.`);
-                  void refresh();
-                }}
-              />
-            ))}
-            {review.data && !review.data.jobQuestions?.length ? (
-              <Empty quiet title="No job questions." />
+            {tab === 'jobQuestions' &&
+            (agentQuestionsCursor || review.data?.nextCursors.agentQuestions) ? (
+              <ReviewActions>
+                {agentQuestionsCursor ? (
+                  <Button
+                    onClick={() => void setSearch({ tab, cursor, agentQuestionsCursor: undefined })}
+                  >
+                    First page of routine questions
+                  </Button>
+                ) : null}
+                {review.data?.nextCursors.agentQuestions ? (
+                  <Button
+                    onClick={() =>
+                      void setSearch({
+                        tab,
+                        cursor,
+                        agentQuestionsCursor: review.data?.nextCursors.agentQuestions ?? undefined,
+                      })
+                    }
+                  >
+                    Next routine questions
+                  </Button>
+                ) : null}
+              </ReviewActions>
             ) : null}
           </Stack>
         ) : null}
         <ReviewActions>
           {cursor ? (
-            <Button onClick={() => void setSearch({ cursor: undefined })}>First page</Button>
+            <Button
+              onClick={() => void setSearch({ tab, cursor: undefined, agentQuestionsCursor })}
+            >
+              {tab === 'jobQuestions' ? 'First page of job questions' : 'First page'}
+            </Button>
           ) : null}
           {next ? (
-            <Button onClick={() => void setSearch({ cursor: next })}>Next page</Button>
+            <Button onClick={() => void setSearch({ tab, cursor: next, agentQuestionsCursor })}>
+              {tab === 'jobQuestions' ? 'Next job questions' : 'Next page'}
+            </Button>
           ) : null}
         </ReviewActions>
       </ReviewScroll>

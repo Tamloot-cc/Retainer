@@ -328,6 +328,7 @@ function validateSearch(raw: Record<string, unknown>): ViewSearch {
   for (const key of [
     'tab',
     'cursor',
+    'agentQuestionsCursor',
     'filter',
     'sort',
     'assertion',
@@ -490,6 +491,7 @@ const routeTree = rootRoute.addChildren([
           'mergeSuggestions',
           'unresolvedParticipants',
           'agentQuestions',
+          'jobQuestions',
         ].includes(search.tab ?? '')
       ) {
         throw redirect({ to: '/review', search });

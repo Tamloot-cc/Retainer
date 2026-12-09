@@ -53,15 +53,18 @@ export const REVIEW_CATEGORIES = [
 ] as const;
 const JOB_QUESTIONS = {
   value: 'jobQuestions',
-  label: 'Job questions',
+  label: 'Questions',
   icon: MessageSquareText,
-  description: 'Jobs waiting for your input.',
-  explanation: 'Answer to give the job context for its next run.',
+  description: 'Work waiting for your input.',
+  explanation: 'Answer to give the job or routine context for its next run.',
 } as const;
-const REVIEW_WITH_JOBS = [...REVIEW_CATEGORIES, JOB_QUESTIONS] as const;
+const REVIEW_WITH_JOBS = [
+  ...REVIEW_CATEGORIES.filter(({ value }) => value !== 'agentQuestions'),
+  JOB_QUESTIONS,
+] as const;
 export const reviewCategories = (jobsAvailable = false) =>
   jobsAvailable ? REVIEW_WITH_JOBS : REVIEW_CATEGORIES;
-export type ReviewCategory = (typeof REVIEW_WITH_JOBS)[number]['value'];
+export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'] | 'jobQuestions';
 
 export function ReviewScroll({ children }: { children: ReactNode }) {
   return (
@@ -146,16 +149,20 @@ export function ReviewIntroduction({
   category: ReviewCategory;
   readOnly: boolean;
 }) {
-  const item = REVIEW_WITH_JOBS.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0];
+  const item =
+    category === 'jobQuestions'
+      ? JOB_QUESTIONS
+      : (REVIEW_CATEGORIES.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0]);
+  const question = category === 'jobQuestions' || category === 'agentQuestions';
   return (
     <div className="space-y-1.5">
       <h2 className="text-base font-semibold">{item.label}</h2>
       <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{item.explanation}</p>
       {readOnly && category !== 'unresolvedParticipants' ? (
         <p className="text-xs text-muted-foreground">
-          You can view these suggestions.{' '}
-          {category === 'schema' ? 'A workspace admin' : 'Someone with write access'} can act on
-          them.
+          {question
+            ? 'Someone with write access can answer these questions.'
+            : `You can view these suggestions. ${category === 'schema' ? 'A workspace admin' : 'Someone with write access'} can act on them.`}
         </p>
       ) : null}
     </div>

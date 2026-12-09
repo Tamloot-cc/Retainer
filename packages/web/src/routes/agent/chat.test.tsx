@@ -747,6 +747,14 @@ describe('ChatsPage', () => {
 
 describe('ChatsPage starters (chat-builds.md §5.2)', () => {
   const companies = { nameSingular: 'company', namePlural: 'companies', labelPlural: 'Companies' };
+  it('routes a saved routine drafting link into Jobs when available', async () => {
+    vi.spyOn(api, 'agentChats').mockResolvedValue({ chats: [] });
+    router.search = { new: 'routine' };
+    show(<ChatsPage />, { session: { jobsAvailable: true, routinesAvailable: true } });
+    expect(await screen.findByRole('button', { name: 'Remove Job skill' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove Routine skill' })).toBeNull();
+  });
+
   it.each([
     ['dashboard', {}, /Pin it to keep it/, 'Dashboard'],
     ['view', { object: 'company' }, /Save it to keep it/, 'View · Companies'],

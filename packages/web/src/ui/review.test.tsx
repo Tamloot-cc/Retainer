@@ -10,6 +10,22 @@ import {
 } from './review.js';
 
 describe('Review inbox explanations', () => {
+  it('shows one Questions category when Jobs is available', () => {
+    render(
+      <ReviewCategories
+        jobsAvailable
+        value="jobQuestions"
+        counts={{ jobQuestions: 3 }}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByRole('button')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Questions (3)' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(screen.queryByRole('button', { name: /Agent questions/ })).toBeNull();
+  });
+
   it('explains every category, keeps empty categories visible, and identifies the selected view', async () => {
     const onChange = vi.fn();
     render(
