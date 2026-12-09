@@ -19,12 +19,13 @@ import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { routineRetirementReadiness } from '../../src/routine-runtime/retirement.js';
 import { pauseRoutine } from '../../src/routines/runs.js';
 import { ChangeMaintenance } from '../../src/worker/changes.js';
 import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { RoutineExecutor } from '../../src/worker/routines.js';
 import { RUNTIME_SECRET, saveChatHistory } from '../helpers/agent.js';
-import { startTestApp, type TestApp } from '../helpers/app.js';
+import { startTestApp } from '../helpers/app.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
 import { testRunTokens } from '../helpers/model.js';
@@ -616,6 +617,10 @@ describe('agent tasks from a routine', () => {
   it('expires a legacy routine wait with the configured change worker alone', async () => {
     const s = await setup();
     const { runId, taskId } = await s.park();
+    expect(await routineRetirementReadiness(s.app.sql, s.workspace)).toMatchObject({
+      ready: false,
+      blockers: { pendingRuns: 1, pendingRoutineTasks: 1 },
+    });
     await db.owner`update routine_runs set expires_at = now() - interval '1 second' where id = ${runId}`;
     const discovery = db.connect({ role: 'retainer_executor', max: 1 });
     const worker = new ChangeMaintenance(
@@ -867,6 +872,7 @@ describe('agent tasks from an extension', () => {
     const { job, client } = await e.start();
     const { taskId } = await client.start(request);
     await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+    expect(await routineRetirementReadiness(e.app.sql, e.workspace)).toMatchObject({ ready: true });
 
     const discovery = db.connect({ role: 'retainer_executor', max: 1 });
     const worker = new ChangeMaintenance(
