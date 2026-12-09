@@ -3653,6 +3653,10 @@
           "type": "boolean",
           "const": true
         },
+        "jobsAvailable": {
+          "type": "boolean",
+          "const": true
+        },
         "agentAvailable": {
           "type": "boolean",
           "const": true
@@ -9625,21 +9629,96 @@
             ]
           }
         },
+        "jobQuestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "job": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "goal": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id", "goal"]
+              },
+              "record": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "label": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["id", "label"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "question": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["id", "job", "record", "question", "options", "createdAt"]
+          }
+        },
         "totals": {
           "type": "object",
-          "propertyNames": {
-            "type": "string",
-            "enum": [
-              "pendingAssertions",
-              "unresolvedParticipants",
-              "mergeSuggestions",
-              "agentQuestions"
-            ]
-          },
-          "additionalProperties": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+          "properties": {
+            "pendingAssertions": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "unresolvedParticipants": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "mergeSuggestions": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "agentQuestions": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "jobQuestions": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
           },
           "required": [
             "pendingAssertions",
@@ -9650,17 +9729,22 @@
         },
         "nextCursors": {
           "type": "object",
-          "propertyNames": {
-            "type": "string",
-            "enum": [
-              "pendingAssertions",
-              "unresolvedParticipants",
-              "mergeSuggestions",
-              "agentQuestions"
-            ]
-          },
-          "additionalProperties": {
-            "type": ["string", "null"]
+          "properties": {
+            "pendingAssertions": {
+              "type": ["string", "null"]
+            },
+            "unresolvedParticipants": {
+              "type": ["string", "null"]
+            },
+            "mergeSuggestions": {
+              "type": ["string", "null"]
+            },
+            "agentQuestions": {
+              "type": ["string", "null"]
+            },
+            "jobQuestions": {
+              "type": ["string", "null"]
+            }
           },
           "required": [
             "pendingAssertions",

@@ -232,7 +232,8 @@ async function reservedCall(options: AgentWorkerOptions, { lease, effectsUntil }
       and kind='agent_call' and status='pending' and dispatch_state='reserved' order by id limit 1`,
   );
   if (!candidate) return;
-  const context = await options.context(lease);
+  const request = jobAgentRequestSchema.parse(candidate.resolved_input);
+  const context = request.includeRunContext === false ? null : await options.context(lease);
   await inWorkspace(options.sql, lease.workspaceId, async (tx) => {
     const [data] = await tx<{ authority: JobAuthority; intent_steps: IntentSteps; run: JobRun }[]>`
       select j.authority,v.intent_steps,row_to_json(r) as run from jobs j
@@ -242,7 +243,6 @@ async function reservedCall(options: AgentWorkerOptions, { lease, effectsUntil }
     if (!data) return;
     const action = await submitJobAction(tx, lease, candidate.id);
     if (!action.dispatchGranted || !action.dispatch_nonce) return;
-    const request = jobAgentRequestSchema.parse(action.resolved_input);
     const agentInput = z.json().parse({ context, input: request.input ?? null });
     if (Buffer.byteLength(JSON.stringify(agentInput)) > AGENT_TASK_LIMITS.inputBytes) {
       await resolveJobAction(tx, lease.workspaceId, action.id, action.dispatch_nonce, {

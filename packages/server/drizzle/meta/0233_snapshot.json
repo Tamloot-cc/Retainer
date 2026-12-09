@@ -1,5 +1,5 @@
 {
-  "id": "8ea22d1a-6f6f-409a-b0b8-91e3d9878a51",
+  "id": "24dc40ba-8788-4362-a397-e77a720c3742",
   "prevId": "ea7edc31-f206-413e-ace8-6a354526fd20",
   "version": "7",
   "dialect": "postgresql",
@@ -13271,7 +13271,23 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "job_actions_first_run_idx": {
+          "name": "job_actions_first_run_idx",
+          "columns": [
+            {
+              "expression": "first_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "job_actions_workspace_id_workspaces_id_fk": {
           "name": "job_actions_workspace_id_workspaces_id_fk",
@@ -13395,153 +13411,6 @@
       },
       "isRLSEnabled": true
     },
-    "public.job_bulk_reviews": {
-      "name": "job_bulk_reviews",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "plan_id": {
-          "name": "plan_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requester_id": {
-          "name": "requester_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "input": {
-          "name": "input",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "receipt": {
-          "name": "receipt",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()+interval '30 minutes'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "job_bulk_reviews_requester_idx": {
-          "name": "job_bulk_reviews_requester_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "plan_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "requester_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"job_bulk_reviews\".\"receipt\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "job_bulk_reviews_workspace_id_workspaces_id_fk": {
-          "name": "job_bulk_reviews_workspace_id_workspaces_id_fk",
-          "tableFrom": "job_bulk_reviews",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "job_bulk_reviews_version_fk": {
-          "name": "job_bulk_reviews_version_fk",
-          "tableFrom": "job_bulk_reviews",
-          "tableTo": "job_plan_versions",
-          "columnsFrom": [
-            "workspace_id",
-            "plan_id",
-            "version_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "plan_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "job_bulk_reviews_workspace": {
-          "name": "job_bulk_reviews_workspace",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "retainer_app"
-          ],
-          "using": "\"job_bulk_reviews\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
-          "withCheck": "\"job_bulk_reviews\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
     "public.job_delivery_receipts": {
       "name": "job_delivery_receipts",
       "schema": "",
@@ -13621,7 +13490,40 @@
           "default": "clock_timestamp()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "job_receipts_result_job_idx": {
+          "name": "job_receipts_result_job_idx",
+          "columns": [
+            {
+              "expression": "result_job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_delivery_receipts\".\"result_job_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_receipts_result_action_idx": {
+          "name": "job_receipts_result_action_idx",
+          "columns": [
+            {
+              "expression": "result_action_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_delivery_receipts\".\"result_action_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "job_delivery_receipts_workspace_id_workspaces_id_fk": {
           "name": "job_delivery_receipts_workspace_id_workspaces_id_fk",
@@ -13817,6 +13719,58 @@
         }
       },
       "indexes": {
+        "job_inbox_job_idx": {
+          "name": "job_inbox_job_idx",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_inbox_receipt_idx": {
+          "name": "job_inbox_receipt_idx",
+          "columns": [
+            {
+              "expression": "receipt_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_inbox_run_idx": {
+          "name": "job_inbox_run_idx",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_inbox\".\"run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "job_inbox_pending_idx": {
           "name": "job_inbox_pending_idx",
           "columns": [
@@ -14036,12 +13990,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "record_action": {
-          "name": "record_action",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "validation": {
           "name": "validation",
           "type": "jsonb",
@@ -14258,7 +14206,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "job_plans_active_version_idx": {
+          "name": "job_plans_active_version_idx",
+          "columns": [
+            {
+              "expression": "active_version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_plans\".\"active_version_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "job_plans_workspace_id_workspaces_id_fk": {
           "name": "job_plans_workspace_id_workspaces_id_fk",
@@ -14330,194 +14295,7 @@
         },
         "job_plans_status": {
           "name": "job_plans_status",
-          "value": "\"job_plans\".\"status\" in ('draft','active','paused','archived')\n        and (\"job_plans\".\"status\" not in ('active','paused') or \"job_plans\".\"active_version_id\" is not null)\n        and (\"job_plans\".\"status\"<>'paused' or \"job_plans\".\"kind\"='shared')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "public.job_previews": {
-      "name": "job_previews",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "plan_id": {
-          "name": "plan_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requester_id": {
-          "name": "requester_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "focus_record_id": {
-          "name": "focus_record_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "input": {
-          "name": "input",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "permissions": {
-          "name": "permissions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "evidence": {
-          "name": "evidence",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "problems": {
-          "name": "problems",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "attempt_id": {
-          "name": "attempt_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "available_at": {
-          "name": "available_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "clock_timestamp()"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "job_previews_due_idx": {
-          "name": "job_previews_due_idx",
-          "columns": [
-            {
-              "expression": "available_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"job_previews\".\"status\" in ('queued','running')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "job_previews_workspace_id_workspaces_id_fk": {
-          "name": "job_previews_workspace_id_workspaces_id_fk",
-          "tableFrom": "job_previews",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "job_previews_version_fk": {
-          "name": "job_previews_version_fk",
-          "tableFrom": "job_previews",
-          "tableTo": "job_plan_versions",
-          "columnsFrom": [
-            "workspace_id",
-            "plan_id",
-            "version_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "plan_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "job_previews_workspace": {
-          "name": "job_previews_workspace",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "retainer_app"
-          ],
-          "using": "\"job_previews\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
-          "withCheck": "\"job_previews\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "job_previews_status": {
-          "name": "job_previews_status",
-          "value": "\"job_previews\".\"status\" in ('queued','running','complete','incomplete','failed')"
-        },
-        "job_previews_pending": {
-          "name": "job_previews_pending",
-          "value": "(\"job_previews\".\"status\" in ('queued','running'))=(\"job_previews\".\"input\" is not null)"
-        },
-        "job_previews_lease": {
-          "name": "job_previews_lease",
-          "value": "(\"job_previews\".\"status\"='running')=(\"job_previews\".\"attempt_id\" is not null)"
+          "value": "\"job_plans\".\"status\" in ('draft','active','archived') and (\"job_plans\".\"status\" <> 'active' or \"job_plans\".\"active_version_id\" is not null)"
         }
       },
       "isRLSEnabled": true
@@ -14596,6 +14374,43 @@
         }
       },
       "indexes": {
+        "job_questions_job_idx": {
+          "name": "job_questions_job_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_questions_record_idx": {
+          "name": "job_questions_record_idx",
+          "columns": [
+            {
+              "expression": "record_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_questions\".\"record_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "job_questions_open_uq": {
           "name": "job_questions_open_uq",
           "columns": [
@@ -15060,7 +14875,23 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "job_threads_first_action_idx": {
+          "name": "job_threads_first_action_idx",
+          "columns": [
+            {
+              "expression": "first_action_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "job_threads_workspace_id_workspaces_id_fk": {
           "name": "job_threads_workspace_id_workspaces_id_fk",
@@ -15194,6 +15025,48 @@
         }
       },
       "indexes": {
+        "job_occurrences_trigger_idx": {
+          "name": "job_occurrences_trigger_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "plan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "trigger_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_occurrences_version_idx": {
+          "name": "job_occurrences_version_idx",
+          "columns": [
+            {
+              "expression": "version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "job_occurrences_due_idx": {
           "name": "job_occurrences_due_idx",
           "columns": [
@@ -15666,6 +15539,52 @@
         }
       },
       "indexes": {
+        "jobs_plan_idx": {
+          "name": "jobs_plan_idx",
+          "columns": [
+            {
+              "expression": "plan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "jobs_version_idx": {
+          "name": "jobs_version_idx",
+          "columns": [
+            {
+              "expression": "version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "jobs_final_run_idx": {
+          "name": "jobs_final_run_idx",
+          "columns": [
+            {
+              "expression": "final_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"jobs\".\"final_run_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "jobs_live_focus_uq": {
           "name": "jobs_live_focus_uq",
           "columns": [
