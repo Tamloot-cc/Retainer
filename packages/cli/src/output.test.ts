@@ -277,3 +277,96 @@ it('paginates review items without requiring Jobs routes', async () => {
     );
   }
 });
+
+it('reads, prepares and checks Job drafts with browser links from the built CLI', async () => {
+  const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
+  const reviewPath = '/app/w/sales/jobs/drafts/draft-1';
+  const draft = {
+    planId: 'plan-1',
+    versionId: 'version-2',
+    draftId: 'draft-1',
+    validation: { status: 'pending' },
+    reviewPath,
+  };
+  const definition = { goal: 'Review CRM handoffs' };
+  const payload = {
+    kind: 'shared',
+    target: { planId: 'plan-1', expectedActiveVersionId: 'version-1' },
+    version: definition,
+  };
+  const calls: unknown[] = [];
+  const server = createServer(async (request, response) => {
+    response.setHeader('content-type', 'application/json');
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/account') {
+      response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
+      return;
+    }
+    calls.push({
+      path: `${url.pathname}${url.search}`,
+      method: request.method,
+      key: request.headers['idempotency-key'] ?? null,
+      body: request.method === 'POST' ? JSON.parse(await text(request)) : null,
+    });
+    if (url.pathname === '/v1/job-plans/plan-1/authoring')
+      response.end(
+        JSON.stringify({
+          planId: 'plan-1',
+          activeVersionId: 'version-1',
+          versionId: 'version-2',
+          definition,
+        }),
+      );
+    else if (url.pathname === '/v1/job-drafts') response.writeHead(202).end(JSON.stringify(draft));
+    else if (url.pathname === '/v1/job-drafts/draft-1')
+      response.end(JSON.stringify({ ...draft, state: 'pending' }));
+    else response.writeHead(404).end('{}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const origin = `http://127.0.0.1:${address.port}`;
+    await saveFixtureLogin(origin, workspace.slug);
+    const file = join(config, 'job-authoring-input.json');
+    await writeFile(file, JSON.stringify(payload));
+    await expect(
+      command('job-plan', 'show', 'plan-1', '--for-edit', '--draft', 'draft-1', '--server', origin),
+    ).resolves.toMatchObject({
+      code: 0,
+      data: { result: { activeVersionId: 'version-1', definition } },
+    });
+    await expect(
+      command(
+        'job-plan',
+        'prepare',
+        '--file',
+        file,
+        '--idempotency-key',
+        'retry-1',
+        '--server',
+        origin,
+      ),
+    ).resolves.toEqual({ code: 0, data: { ...draft, reviewUrl: `${origin}${reviewPath}` } });
+    await expect(
+      command('job-plan', 'draft-status', 'draft-1', '--server', origin),
+    ).resolves.toEqual({
+      code: 0,
+      data: { ...draft, state: 'pending', reviewUrl: `${origin}${reviewPath}` },
+    });
+    expect(calls).toEqual([
+      {
+        path: '/v1/job-plans/plan-1/authoring?draftId=draft-1',
+        method: 'GET',
+        key: null,
+        body: null,
+      },
+      { path: '/v1/job-drafts', method: 'POST', key: 'retry-1', body: payload },
+      { path: '/v1/job-drafts/draft-1', method: 'GET', key: null, body: null },
+    ]);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});

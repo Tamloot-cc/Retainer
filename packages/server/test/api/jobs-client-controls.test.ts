@@ -212,12 +212,12 @@ async function prepareSharedPlan(objectTypeId?: string) {
   return { ...draft.body, source };
 }
 
-async function approveSharedPlan({
+async function validateSharedPlan({
   planId,
   versionId,
   source,
 }: Awaited<ReturnType<typeof prepareSharedPlan>>) {
-  const { app, person, workspace, service } = mcpFixture;
+  const { workspace, service } = mcpFixture;
   // Seed the checked artifact. Runtime tests exercise the compiler.
   const digest = createHash('sha256').update(source).digest('hex');
   await service.recordValidation(workspace.id, planId, versionId, {
@@ -232,6 +232,13 @@ async function approveSharedPlan({
       javascript: source,
     },
   });
+}
+
+async function approveSharedPlan({
+  planId,
+  versionId,
+}: Awaited<ReturnType<typeof prepareSharedPlan>>) {
+  const { app, person, workspace } = mcpFixture;
   const approved = await app.v1(`/v1/job-plans/${planId}/versions/${versionId}/approve`, {
     method: 'POST',
     cookie: person.cookie,
@@ -245,6 +252,11 @@ it('limits OAuth MCP previews to an own draft or an approved shared version and 
   const draft = await prepareSharedPlan();
   const { planId, versionId } = draft;
   const sample = { planId, versionId, input: {} };
+  expect(await callTool(client, 'preview_job_plan', sample)).toMatchObject({
+    isError: true,
+    body: { error: { code: 'job_version_unvalidated' } },
+  });
+  await validateSharedPlan(draft);
   const ownDraft = await callTool<{ id: string }>(client, 'preview_job_plan', sample);
   expect(ownDraft, JSON.stringify(ownDraft.body)).toMatchObject({
     isError: false,
@@ -293,6 +305,7 @@ it('stages a bulk Start through the CLI for signed-in browser confirmation', asy
 
   const draft = await prepareSharedPlan(object.id);
   const { planId, versionId } = draft;
+  await validateSharedPlan(draft);
   await approveSharedPlan(draft);
   const record = await app.v1('/v1/objects/deal/records', {
     method: 'POST',

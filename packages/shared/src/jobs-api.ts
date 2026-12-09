@@ -136,21 +136,54 @@ export const jobRetryActionInput = z.strictObject({
   acknowledgeUnknown: z.literal(true),
 });
 
-/** A draft tool may emit review references. Start itself takes the person's credential. */
+const oneOffDraft = z.strictObject({
+  kind: z.literal('one_off'),
+  version: jobPlanVersionInput,
+  focusRecordId: z.uuid().optional(),
+  input: jsonObject,
+  revisesDraftId: z.uuid().optional(),
+});
+const sharedDraft = z.strictObject({
+  kind: z.literal('shared'),
+  version: jobPlanVersionInput,
+  triggers: z.array(jobTriggerDraft).max(10).optional(),
+  revisesDraftId: z.uuid().optional(),
+  target: z
+    .strictObject({ planId: z.uuid(), expectedActiveVersionId: z.uuid().nullable() })
+    .optional(),
+});
+
+export const jobAuthoringInput = z.discriminatedUnion('kind', [oneOffDraft, sharedDraft]);
+/** The tool also accepts the earlier shared-plan edit argument. */
 export const jobDraftInput = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('one_off'),
-    version: jobPlanVersionInput,
-    focusRecordId: z.uuid().optional(),
-    input: jsonObject,
-  }),
-  z.strictObject({
-    kind: z.literal('shared'),
-    planId: z.uuid().optional(),
-    version: jobPlanVersionInput,
-    triggers: z.array(jobTriggerDraft).max(10).optional(),
-  }),
+  oneOffDraft,
+  sharedDraft.extend({ planId: z.uuid().optional() }),
 ]);
+
+export const JOB_AUTHORING_TOOLS = [
+  'list_job_plans',
+  'get_job_plan',
+  'get_job_plan_for_edit',
+  'get_job_capabilities',
+  'prepare_job',
+  'get_job_draft_status',
+  'preview_job_plan',
+  'get_job_preview',
+] as const;
+
+export const jobDraftTriggerInput = z.strictObject({ index: z.int().min(0).max(9) });
+
+export const jobDraftReference = z.strictObject({
+  draftId: z.uuid(),
+  planId: z.uuid(),
+  versionId: z.uuid(),
+  validation: z.strictObject({
+    status: z.enum(['pending', 'valid', 'invalid']),
+    problems: z.array(z.string()).optional(),
+  }),
+  reviewPath: z.string(),
+  reviewUrl: z.url().optional(),
+});
 
 export const jobDraftCard = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -188,6 +221,36 @@ export type JobStartInput = z.infer<typeof jobStartInput>;
 export type JobRetryActionInput = z.infer<typeof jobRetryActionInput>;
 export type JobDraftInput = z.infer<typeof jobDraftInput>;
 export type JobDraftCard = z.infer<typeof jobDraftCard>;
+export type JobAuthoringInput = z.infer<typeof jobAuthoringInput>;
+export type JobDraftReference = z.infer<typeof jobDraftReference>;
+export type JobDraftStatus = JobDraftReference & {
+  state: 'pending' | 'superseded' | 'withdrawn' | 'approved' | 'started';
+  successor?: JobDraftReference;
+};
+export type JobPlanAuthoring = {
+  planId: string;
+  activeVersionId: string | null;
+  versionId: string;
+  definition: JobPlanVersionInput;
+};
+
+export type JobDraftReview = JobDraftStatus & {
+  kind: JobPlanKind;
+  version: JobPlanVersion & { source: string };
+  baseVersionId: string | null;
+  activeVersionId: string | null;
+  stale: boolean;
+  member: { id: string; name: string };
+  accounts: string[];
+  start: { requestId: string; input: JobPrepareInput; focusLabel: string | null } | null;
+  startedJobId: string | null;
+  triggers: JobTrigger[];
+  proposals: { index: number; input: z.infer<typeof jobTriggerDraft>; triggerId: string | null }[];
+  canStart: boolean;
+  canApprove: boolean;
+  canActivate: boolean;
+  canPreview: boolean;
+};
 
 export type JobCapabilities = {
   objects: {

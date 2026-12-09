@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import type { RetainerClient } from '@retainer/sdk';
+import { jobDraftReference } from '@retainer/shared';
 
 /**
  * `retainer agent chat` (docs/specs/agent.md §6.7): a chat with the workspace
@@ -83,13 +84,24 @@ export function renderChunk(state: RenderState, chunk: Record<string, unknown>):
       const name = state.toolNames.get(String(chunk.toolCallId)) ?? 'tool';
       const output = chunk.output as
         | {
-            error?: { code?: string };
+            error?: { code?: string; details?: { successor?: unknown } };
             draftId?: string;
+            reviewUrl?: string;
+            reviewPath?: string;
+            validation?: { status?: string };
             actionId?: string;
             previewUrl?: string;
             previewPath?: string;
           }
         | undefined;
+      if (
+        (name === 'prepare_job' || name === 'get_job_draft_status') &&
+        output?.draftId &&
+        (output.reviewUrl || output.reviewPath)
+      )
+        return line(
+          `Job draft ${output.draftId} (${output.validation?.status ?? 'pending'})\nReview in Retainer: ${output.reviewUrl ?? output.reviewPath}`,
+        );
       if (name === 'prepare_build' && output?.draftId && (output.previewUrl || output.previewPath))
         return line(
           `Draft ${output.draftId}\nPreview in Retainer: ${output.previewUrl ?? output.previewPath}`,
@@ -101,6 +113,13 @@ export function renderChunk(state: RenderState, chunk: Record<string, unknown>):
       )
         return line(`Review in Retainer: ${output.previewUrl ?? output.previewPath}`);
       const error = output && typeof output === 'object' ? output.error : undefined;
+      if (name === 'prepare_job' && error?.code === 'job_draft_closed') {
+        const successor = jobDraftReference.safeParse(error.details?.successor);
+        if (successor.success)
+          return line(
+            `Draft superseded. Review the revision in Retainer: ${successor.data.reviewUrl ?? successor.data.reviewPath}`,
+          );
+      }
       return line(
         dim(
           error?.code ? `← ${name} error: ${error.code}` : `← ${name} ${short(chunk.output, 60)}`,

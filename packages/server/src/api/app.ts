@@ -299,6 +299,7 @@ export function createApp(deps: AppDeps) {
             deps.sql,
             new Jobs(deps.sql, {
               approvalSecret: deps.accountsSecret,
+              publicOrigin,
               catalog: extensions.catalog.runtime,
             }),
             {

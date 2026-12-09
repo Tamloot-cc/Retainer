@@ -6,6 +6,8 @@ import { DraftCard } from '../agent/draft-card.js';
 type JobApprovalDetails = {
   title: string;
   goal: string;
+  version?: string;
+  baseVersion?: string;
   completion: string;
   instructions?: string;
   source?: string;
@@ -48,7 +50,7 @@ export function JobApproval({
   records?: PreparedJobBatch['records'];
   input?: PreparedJobBatch['input'];
 }) {
-  const { maxRuns, maxDays, maxSends } = details.limits;
+  const { maxRuns, maxDays, maxSends, runSeconds } = details.limits;
   return (
     <DraftCard
       actions={actions}
@@ -56,11 +58,30 @@ export function JobApproval({
     >
       <div>
         <h3 className="font-semibold">{details.title}</h3>
-        <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{details.goal}</p>
+        <p
+          dir="auto"
+          className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground"
+        >
+          {details.goal}
+        </p>
       </div>
       <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+        {details.version ? (
+          <>
+            <dt className="font-medium">Exact version</dt>
+            <dd className="break-words">{details.version}</dd>
+          </>
+        ) : null}
+        {details.baseVersion ? (
+          <>
+            <dt className="font-medium">Editing version</dt>
+            <dd className="break-words">{details.baseVersion}</dd>
+          </>
+        ) : null}
         <dt className="font-medium">Finished when</dt>
-        <dd className="whitespace-pre-wrap break-words">{details.completion}</dd>
+        <dd dir="auto" className="whitespace-pre-wrap break-words">
+          {details.completion}
+        </dd>
         {details.focus ? (
           <>
             <dt className="font-medium">Works on</dt>
@@ -91,6 +112,7 @@ export function JobApproval({
         <dd>
           {maxRuns} {maxRuns === 1 ? 'run' : 'runs'}, {maxDays} {maxDays === 1 ? 'day' : 'days'},{' '}
           {maxSends} {maxSends === 1 ? 'send' : 'sends'}
+          {runSeconds ? ` · ${runSeconds}s per run` : ''}
         </dd>
         <dt className="font-medium">Permissions</dt>
         <dd className="min-w-0 break-words">{details.permissions.join(', ') || 'None'}</dd>
@@ -98,7 +120,7 @@ export function JobApproval({
       {input && Object.keys(input).length ? (
         <details open={reviewing} className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Starting inputs</summary>
-          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
+          <pre dir="ltr" className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             {JSON.stringify(input, null, 2)}
           </pre>
         </details>
@@ -106,7 +128,7 @@ export function JobApproval({
       {details.instructions ? (
         <details open={reviewing} className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Agent instructions</summary>
-          <p className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
+          <p dir="auto" className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             {details.instructions}
           </p>
         </details>
@@ -114,7 +136,7 @@ export function JobApproval({
       {details.source ? (
         <details open={reviewing} className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Plan code</summary>
-          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
+          <pre dir="ltr" className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             <code>{details.source}</code>
           </pre>
         </details>

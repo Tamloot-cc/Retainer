@@ -294,7 +294,24 @@ export const commandGroups = [
         'Workspace · elevation',
         'job note <job> --message confirmed --idempotency-key note-1',
       ],
-      ['job-plan show', '<plan>', 'Workspace · read', 'job-plan show <plan>'],
+      [
+        'job-plan show',
+        '<plan> [--for-edit [--draft <draft>]]',
+        'Workspace · read the visible plan or an editable definition',
+        'job-plan show <plan> --for-edit',
+      ],
+      [
+        'job-plan prepare',
+        '--file <path|-> [--idempotency-key <key>]',
+        'Workspace · elevation · validates a draft and returns a browser review link',
+        'job-plan prepare --file plan.json --idempotency-key draft-1',
+      ],
+      [
+        'job-plan draft-status',
+        '<draft>',
+        'Workspace · read validation and the browser review link',
+        'job-plan draft-status <draft>',
+      ],
       [
         'job-plan preview',
         '<plan> <version> --file <path|->',

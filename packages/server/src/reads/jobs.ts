@@ -257,6 +257,36 @@ export async function ownsJobQuestion(sql: Sql, caller: Caller, id: string) {
   );
 }
 
+export async function readJobTriggers(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  includeDisabled: boolean,
+): Promise<JobTrigger[]> {
+  const triggers = await tx<
+    {
+      id: string;
+      status: JobTrigger['status'];
+      mode: JobTrigger['mode'];
+      source_spec: JobTrigger['source'];
+      key_mode: JobTrigger['keyMode'] | null;
+      object_label: string | null;
+    }[]
+  >`select t.id,t.status,t.mode,t.source_spec,t.key_mode,o.label_singular as object_label
+        from job_triggers t left join object_types o on o.workspace_id=t.workspace_id
+          and o.id::text=t.source_spec->>'objectTypeId'
+        where t.workspace_id=${workspaceId} and t.plan_id=${planId} and (${includeDisabled} or t.status='enabled')
+        order by t.created_at,t.id`;
+  return triggers.map((trigger) => ({
+    id: trigger.id,
+    status: trigger.status,
+    mode: trigger.mode,
+    source: trigger.source_spec,
+    ...(trigger.object_label ? { sourceLabel: trigger.object_label } : {}),
+    ...(trigger.key_mode ? { keyMode: trigger.key_mode } : {}),
+  }));
+}
+
 export class JobReads {
   constructor(private readonly sql: Sql) {}
 
@@ -340,32 +370,11 @@ export class JobReads {
         where v.workspace_id=${caller.workspaceId} and v.plan_id=${id}
           and (${canReview} or v.id=${plan.active_version_id} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
         order by v.number desc limit 100`;
-      const triggers = await tx<
-        {
-          id: string;
-          status: JobTrigger['status'];
-          mode: JobTrigger['mode'];
-          source_spec: JobTrigger['source'];
-          key_mode: JobTrigger['keyMode'] | null;
-          object_label: string | null;
-        }[]
-      >`select t.id,t.status,t.mode,t.source_spec,t.key_mode,o.label_singular as object_label
-        from job_triggers t left join object_types o on o.workspace_id=t.workspace_id
-          and o.id::text=t.source_spec->>'objectTypeId'
-        where t.workspace_id=${caller.workspaceId} and t.plan_id=${id} and (${canReview} or t.status='enabled')
-        order by t.created_at,t.id`;
       return {
         ...presentPlan(plan),
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
         versions: versions.map((version) => presentJobVersion(version, caller, schema)),
-        triggers: triggers.map((trigger) => ({
-          id: trigger.id,
-          status: trigger.status,
-          mode: trigger.mode,
-          source: trigger.source_spec,
-          ...(trigger.object_label ? { sourceLabel: trigger.object_label } : {}),
-          ...(trigger.key_mode ? { keyMode: trigger.key_mode } : {}),
-        })),
+        triggers: await readJobTriggers(tx, caller.workspaceId, id, canReview),
       };
     });
   }

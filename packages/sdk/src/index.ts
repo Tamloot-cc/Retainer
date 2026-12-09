@@ -63,6 +63,7 @@ import type {
   GmailComposeInput,
   GmailComposeResult,
   JobActionView,
+  JobAuthoringInput,
   JobBulkPrepareInput,
   JobBulkReview,
   JobBulkReviewLink,
@@ -70,9 +71,13 @@ import type {
   JobBulkStartReceipt,
   JobCapabilities,
   JobDetail,
+  JobDraftReference,
+  JobDraftReview,
+  JobDraftStatus,
   JobHeldInput,
   JobHeldResult,
   JobPlan,
+  JobPlanAuthoring,
   JobPlanDetail,
   JobPlanKind,
   JobPlanVersion,
@@ -448,7 +453,16 @@ export type FeatureBuildReview = {
   };
 };
 
-export type { GmailComposeInput, GmailComposeResult, GmailRecipient } from '@retainer/shared';
+export type {
+  GmailComposeInput,
+  GmailComposeResult,
+  GmailRecipient,
+  JobAuthoringInput,
+  JobDraftReference,
+  JobDraftReview,
+  JobDraftStatus,
+  JobPlanAuthoring,
+} from '@retainer/shared';
 
 export class RetainerClient {
   private readonly baseUrl: string;
@@ -1983,6 +1997,38 @@ export class RetainerClient {
   }
   jobPlan(planId: string, signal?: AbortSignal) {
     return this.get<JobPlanDetail>(`/v1/job-plans/${encodeURIComponent(planId)}`, {}, signal);
+  }
+  jobPlanForEdit(planId: string, draftId?: string, signal?: AbortSignal) {
+    return this.get<JobPlanAuthoring>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/authoring`,
+      { draftId },
+      signal,
+    );
+  }
+  prepareJobDraft(input: JobAuthoringInput, idempotencyKey?: string) {
+    return this.post<JobDraftReference>('/v1/job-drafts', input, undefined, idempotencyKey);
+  }
+  jobDraftStatus(draftId: string, signal?: AbortSignal) {
+    return this.get<JobDraftStatus>(`/v1/job-drafts/${encodeURIComponent(draftId)}`, {}, signal);
+  }
+  jobDraftReview(draftId: string, signal?: AbortSignal) {
+    return this.get<JobDraftReview>(
+      `/v1/job-drafts/${encodeURIComponent(draftId)}/review`,
+      {},
+      signal,
+    );
+  }
+  approveJobDraft(draftId: string) {
+    return this.post<{ versionId: string }>(
+      `/v1/job-drafts/${encodeURIComponent(draftId)}/approve`,
+      {},
+    );
+  }
+  activateJobDraftTrigger(draftId: string, index: number) {
+    return this.post<{ triggerId: string }>(
+      `/v1/job-drafts/${encodeURIComponent(draftId)}/triggers`,
+      { index },
+    );
   }
   createJobPlan(kind: JobPlanKind) {
     return this.post<JobPlan>('/v1/job-plans', { kind });

@@ -23,6 +23,17 @@ import {
   type FactPlace,
   FIELD_TYPES,
   type FieldView,
+  type JobDraftReview,
+  type JobDraftStatus,
+  type JobPlanAuthoring,
+  type JobPreviewReport,
+  jobDraftInput,
+  jobDraftReference,
+  jobPlanKind,
+  jobPlanVersionInput,
+  jobPrepareInput,
+  jobPreviewEvidenceSchema,
+  jobTriggerInput,
   type LinkedRecordPage,
   type LogEventResult,
   type MatchedParticipant,
@@ -711,7 +722,91 @@ const aggregateGroup = z.object({
   values: z.array(aggregateValue),
 });
 
+const jobDraftStatus = response<JobDraftStatus>()(
+  jobDraftReference.extend({
+    state: z.enum(['pending', 'superseded', 'withdrawn', 'approved', 'started']),
+    successor: jobDraftReference.optional(),
+  }),
+);
+const jobVersion = jobPlanVersionInput.extend({
+  id,
+  planId: id,
+  number: z.int(),
+  validation: jobDraftReference.shape.validation,
+  permissions: z.array(text),
+  approvalDigest: text,
+  consent: z
+    .object({
+      bindingDigest: text,
+      member: text,
+      accounts: z.array(text),
+      granted: z.boolean(),
+      canGrant: z.boolean(),
+    })
+    .optional(),
+  approvedAt: timestamp.nullable(),
+  withdrawnAt: timestamp.nullable(),
+});
 const responses = {
+  JobPlanVersionInput: jobPlanVersionInput,
+  JobProposedTrigger: jobDraftInput.options[1].shape.triggers.unwrap().element,
+  JobPlanAuthoring: response<JobPlanAuthoring>()(
+    z.object({
+      planId: id,
+      activeVersionId: id.nullable(),
+      versionId: id,
+      definition: jobPlanVersionInput,
+    }),
+  ),
+  JobDraftReference: jobDraftReference,
+  JobDraftStatus: jobDraftStatus,
+  JobDraftReview: response<JobDraftReview>()(
+    jobDraftStatus.extend({
+      kind: jobPlanKind,
+      version: jobVersion,
+      baseVersionId: id.nullable(),
+      activeVersionId: id.nullable(),
+      stale: z.boolean(),
+      member: z.object({ id, name: text }),
+      accounts: z.array(text),
+      start: z
+        .object({ requestId: id, input: jobPrepareInput, focusLabel: text.nullable() })
+        .nullable(),
+      startedJobId: id.nullable(),
+      triggers: z.array(
+        jobTriggerInput.omit({ expectedVersionId: true }).extend({
+          id,
+          status: z.enum(['enabled', 'disabled', 'blocked']),
+          sourceLabel: text.optional(),
+        }),
+      ),
+      proposals: z.array(
+        z.object({
+          index: z.int(),
+          input: jobDraftInput.options[1].shape.triggers.unwrap().element,
+          triggerId: id.nullable(),
+        }),
+      ),
+      canStart: z.boolean(),
+      canApprove: z.boolean(),
+      canActivate: z.boolean(),
+      canPreview: z.boolean(),
+    }),
+  ),
+  JobPreviewReport: response<JobPreviewReport>()(
+    z.object({
+      id,
+      planId: id,
+      versionId: id,
+      goal: text,
+      completionCriteria: text,
+      focusRecordId: id.nullable(),
+      permissions: z.array(text),
+      status: z.enum(['queued', 'running', 'complete', 'incomplete', 'failed']),
+      evidence: jobPreviewEvidenceSchema.nullable(),
+      problems: z.array(text),
+    }),
+  ),
   Workspace: workspace,
   Actor: actorSchema,
   Session: response<Session>()(
@@ -1223,12 +1318,15 @@ export function buildResponseSchemas() {
       const { $schema: _, ...schema } = z.toJSONSchema(validator, {
         io: 'input',
         override({ zodSchema, jsonSchema }) {
+          if (zodSchema === jobPrepareInput.shape.input) jsonSchema.additionalProperties = true;
           const component = names.get(zodSchema);
           if (!component || zodSchema === validator) return;
           for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
           jsonSchema.$ref = `#/components/schemas/${component}`;
         },
       });
+      // The Jobs JSON maps use unrestricted JSON values instead of local recursive references.
+      if (name.startsWith('Job')) delete schema.$defs;
       return [name, schema];
     }),
   );

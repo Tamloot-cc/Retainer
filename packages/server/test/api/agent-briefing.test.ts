@@ -117,7 +117,8 @@ describe('GET /v1/agent-briefing with routines on', () => {
       expect(briefing.body.instructions).toBe(client.getInstructions());
       expect(briefing.body.instructions.includes('starts new manual work in Jobs')).toBe(optedIn);
       const names = briefing.body.tools.map((tool) => tool.name);
-      expect(names).toContain('prepare_job');
+      expect(names).toContain('get_job_capabilities');
+      expect(names).not.toContain('prepare_job');
       expect(names).toContain('get_enrollment');
       for (const name of ['prepare_routine_run', 'prepare_enrollment'])
         expect(names.includes(name)).toBe(!optedIn);

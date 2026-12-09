@@ -44,6 +44,7 @@ const noArguments = new Set([
   'routines',
   'jobs',
   'job-plans',
+  'job-plan prepare',
   'job capabilities',
   'build prepare',
   'enrollment list',
@@ -70,6 +71,7 @@ const twoArguments = new Set([
 const fileCommands = new Set([
   'job bulk-prepare',
   'job-plan preview',
+  'job-plan prepare',
   'job-plan run-now',
   'job-plan held',
   'build prepare',
@@ -104,6 +106,10 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (command === 'duplicates merge') required(options.keep, '--keep');
   if (fileCommands.has(command)) required(options.file, '--file <path|->');
   if (idempotentJobs.has(command)) required(options['idempotency-key'], '--idempotency-key <key>');
+  if (options.draft && (command !== 'job-plan show' || !options['for-edit']))
+    throw new Usage('--draft requires job-plan show --for-edit.');
+  if (options['for-edit'] && command !== 'job-plan show')
+    throw new Usage('--for-edit applies to job-plan show.');
   if (command === 'job note') required(options.message, '--message <text>');
   if (command === 'job-plan pause' || command === 'job-plan resume')
     required(options['expected-version'], '--expected-version <version>');
@@ -159,6 +165,8 @@ function parse(argv: string[]) {
       routine: { type: 'string' },
       execute: { type: 'boolean' },
       plan: { type: 'string' },
+      'for-edit': { type: 'boolean' },
+      draft: { type: 'string' },
       state: { type: 'string' },
       after: { type: 'string' },
       cursor: { type: 'string' },
@@ -807,7 +815,22 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         ),
       );
     case 'job-plan show':
-      return wrap(await api.jobPlan(first()));
+      return wrap(
+        options['for-edit']
+          ? await api.jobPlanForEdit(first(), options.draft)
+          : await api.jobPlan(first()),
+      );
+    case 'job-plan prepare':
+    case 'job-plan draft-status': {
+      const draft =
+        command === 'job-plan prepare'
+          ? await api.prepareJobDraft(await readInput(), options['idempotency-key'])
+          : await api.jobDraftStatus(first());
+      return done({
+        ...draft,
+        reviewUrl: draft.reviewUrl ?? new URL(draft.reviewPath, server).href,
+      });
+    }
     case 'job-plan preview':
       return wrap(await api.previewJob(first(), jobVersion(), await readInput()));
     case 'job-plan preview-status':

@@ -4,6 +4,8 @@ import {
   JOB_SDK_VERSION,
   type JobPlanVersionInput,
   type JobStartReceipt,
+  jobGrantCeiling,
+  WORKSPACE_ROLE_SCOPES,
 } from '@retainer/shared';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
@@ -14,7 +16,8 @@ import type { JobAccountBinding } from '../../job-runtime/types.js';
 import { jobCapabilities } from '../../jobs/capabilities.js';
 import type { Jobs } from '../../jobs/service.js';
 import type { JobDraftTools } from '../../mcp/tools/jobs.js';
-import { JobReads } from '../../reads/jobs.js';
+import { JobReads, presentJobVersion, readJobTriggers } from '../../reads/jobs.js';
+import { getSchema } from '../../schema/compiled.js';
 import type { JobsApi } from './jobs.js';
 
 function toVersion(input: JobPlanVersionInput) {
@@ -73,10 +76,61 @@ export function createJobsApi(
   }
   return {
     capabilities: (caller) => jobCapabilities(sql, caller, options),
-    proposeDraft: (caller, surface, draft) =>
-      service.proposeDraft(caller, surface, draft, toVersion(draft.version)),
-    chatDraftStatus: (caller, planId, versionId) =>
-      service.chatDraftStatus(caller, planId, versionId),
+    proposeDraft: async (caller, surface, draft, key) => {
+      const { reference, legacy } = await service.proposeDraft(caller, surface, draft, key);
+      return legacy ?? reference;
+    },
+    prepareDraft: async (caller, draft, key) =>
+      (await service.proposeDraft(caller, 'rest', draft, key)).reference,
+    authoringPlan: (caller, surface, planId, draftId) =>
+      service.authoringPlan(caller, surface, planId, draftId),
+    draftStatus: (caller, surface, id) => service.getDraftStatus(caller, surface, id),
+    legacyDraftStatus: (caller, surface, planId, versionId) =>
+      service.legacyDraftStatus(caller, surface, planId, versionId),
+    reviewDraft: async (caller, id) => {
+      const { version, status, draft, currentRole, ...review } = await service.reviewDraft(
+        caller,
+        id,
+      );
+      const workspaceId = caller.workspaceId;
+      const [accounts, presentation] = await Promise.all([
+        accountLabels(caller, review.accounts),
+        inWorkspace(sql, workspaceId, async (tx) => ({
+          schema: await getSchema(tx, workspaceId),
+          triggers: await readJobTriggers(tx, workspaceId, draft.plan_id, currentRole === 'admin'),
+        })),
+      ]);
+      const labels = accounts.map(({ label }) => label);
+      const presented = presentJobVersion(
+        {
+          ...version,
+          grant_ceiling: jobGrantCeiling.parse(version.grant_ceiling),
+          member_name: review.member.name,
+          account_labels: labels,
+        },
+        { ...caller, scopes: WORKSPACE_ROLE_SCOPES[currentRole] },
+        presentation.schema,
+      );
+      return {
+        ...status,
+        ...review,
+        accounts: labels,
+        version: { ...presented, source: version.source, validation: status.validation },
+        baseVersionId: draft.base_version_id,
+        startedJobId: draft.started_job_id,
+        triggers: presentation.triggers,
+        proposals: draft.proposed_triggers.map((input, index) => ({
+          index,
+          input,
+          triggerId: draft.applied_triggers[index] ?? null,
+        })),
+      };
+    },
+    approveDraft: async (caller, id) => {
+      const version = await service.approveDraft(caller, id);
+      return { versionId: version.id };
+    },
+    activateDraftTrigger: (caller, id, index) => service.activateDraftTrigger(caller, id, index),
     listPlans: (caller, page) => reads.listPlans(caller, page),
     plan: (caller, id) => reads.plan(caller, id),
     createPlan: async (caller, kind) => {
@@ -155,14 +209,10 @@ export function createJobsApi(
     getBulkStartReview: (caller, planId, id) => service.getBulkStartReview(caller, planId, id),
     confirmBulkStartReview: (caller, planId, id, proof) =>
       service.confirmBulkStartReview(caller, planId, id, proof),
-    preview: (caller, planId, versionId, input) =>
-      service.preview(caller, planId, versionId, input),
-    getPreview: (caller, planId, versionId, id) =>
-      service.getPreview(caller, planId, versionId, id),
-    previewMcp: (caller, planId, versionId, input) =>
-      service.previewMcp(caller, planId, versionId, input),
-    getMcpPreview: (caller, planId, versionId, id) =>
-      service.getMcpPreview(caller, planId, versionId, id),
+    preview: (caller, planId, versionId, input, surface = 'rest') =>
+      service.preview(caller, planId, versionId, input, surface),
+    getPreview: (caller, planId, versionId, id, surface = 'rest') =>
+      service.getPreview(caller, planId, versionId, id, surface),
     prepare: async (caller, planId, input) => {
       const prepared = await service.prepareStart(caller, planId, input);
       const accounts = await accountLabels(caller, prepared.accounts);

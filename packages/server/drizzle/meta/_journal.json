@@ -1653,6 +1653,20 @@
       "when": 1796788416116,
       "tag": "0235_jobs_contract_access_and_discovery",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1796838673556,
+      "tag": "0236_job_authoring",
+      "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1796838675873,
+      "tag": "0237_job_draft_access",
+      "breakpoints": true
     }
   ]
 }
