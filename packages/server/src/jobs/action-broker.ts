@@ -25,7 +25,12 @@ import { readJobEventContent } from './evidence.js';
 type ReadRequest = z.infer<typeof jobReadRequestSchema>;
 export type JobActionGuard = (tx: Tx) => Promise<void>;
 type Adapter = {
-  enqueue(tx: Tx, lease: JobLease, request: JobEffectRequest): Promise<JobAction>;
+  enqueue(
+    tx: Tx,
+    lease: JobLease,
+    request: JobEffectRequest,
+    guard?: JobActionGuard,
+  ): Promise<JobAction>;
   retry(tx: Tx, lease: JobLease, action: JobAction): Promise<JobAction>;
 };
 type Options = {
@@ -226,11 +231,11 @@ export class JobActionBroker {
       throw new AppError(409, 'job_runtime_unavailable', 'this job operation has no runtime');
     const outcome = await this.withAuthority(lease, () =>
       inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
-        if (guard) {
+        if (guard && request.kind !== 'tool') {
           await admitJob(tx, lease);
           await guard(tx);
         }
-        return result(await adapter.enqueue(tx, lease, request));
+        return result(await adapter.enqueue(tx, lease, request, guard));
       }),
     );
     if (request.kind === 'tool' && outcome.status === 'pending') await this.options.wakeTools?.();

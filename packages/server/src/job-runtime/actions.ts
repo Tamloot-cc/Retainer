@@ -3,7 +3,7 @@ import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { admitJob, lockJobAdmission } from './authority.js';
-import { findJobThreadOwner, lockJobThread } from './delivery.js';
+import { findJobThreadOwner, lockThread } from './delivery.js';
 import { lockJob } from './state.js';
 import {
   type IntentSteps,
@@ -209,7 +209,13 @@ export async function claimJobThread(
   identity: JobThreadIdentity,
 ): Promise<void> {
   await lockJobAdmission(tx, lease);
-  await lockJobThread(tx, lease.workspaceId, identity);
+  await lockThread(
+    tx,
+    lease.workspaceId,
+    identity.provider,
+    identity.connectionId,
+    identity.providerThreadId,
+  );
   const initial = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
   const { account } = await admitJob(tx, lease, actionOperation(initial));
   const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);

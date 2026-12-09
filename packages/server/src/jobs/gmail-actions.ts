@@ -10,11 +10,12 @@ import { installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { reserveJobAction } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
-import { findJobThreadOwner } from '../job-runtime/delivery.js';
+import { findJobThreadOwner, lockThread } from '../job-runtime/delivery.js';
 import type { JobAction, JobAuthority, JobLease, JobRun } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { providerId } from '../sources/gmail.js';
 import { gmailReplyTarget, resolveGmailRecipients } from '../sources/gmail-compose.js';
+import type { JobActionGuard } from './action-broker.js';
 
 const send = 'gmail_send_email';
 const envelopeSchema = z.strictObject({
@@ -26,7 +27,13 @@ const envelopeSchema = z.strictObject({
 });
 
 export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) {
-  async function queueReserved(tx: Tx, lease: JobLease, action: JobAction): Promise<JobAction> {
+  async function queueReserved(
+    tx: Tx,
+    lease: JobLease,
+    action: JobAction,
+    guard?: JobActionGuard,
+  ): Promise<JobAction> {
+    await guard?.(tx);
     if (action.status !== 'pending' || action.dispatch_state !== 'reserved') return action;
     const operation = { kind: 'tool', operation: send } as const;
     const { authority, account } = await admitJob(tx, lease, operation);
@@ -109,7 +116,7 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
   }
 
   return {
-    async enqueue(tx: Tx, lease: JobLease, request: JobEffectRequest) {
+    async enqueue(tx: Tx, lease: JobLease, request: JobEffectRequest, guard?: JobActionGuard) {
       if (request.operation !== send)
         throw new AppError(403, 'job_tool_unavailable', 'this tool has no approved jobs adapter');
       const input = gmailComposeInputSchema.parse(request.input);
@@ -126,6 +133,7 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
             operation,
             input,
           }),
+          guard,
         );
       const [job] = await tx<
         { authority: JobAuthority }[]
@@ -165,6 +173,8 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
           )
         : null;
       if (reply) {
+        // Match the claim path's order: grant locks, then thread, then job and action.
+        await lockThread(tx, lease.workspaceId, 'gmail', account.connectionId, reply.threadId);
         const owner = await findJobThreadOwner(
           tx,
           lease.workspaceId,
@@ -192,6 +202,7 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
           resolvedInput,
           account,
         }),
+        guard,
       );
     },
     retry: queueReserved,
