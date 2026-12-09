@@ -10,9 +10,11 @@ it('preserves omitted and explicit null values for optional inputs', async () =>
     <JobInputForm
       schema={{
         type: 'object',
+        required: ['required-empty'],
         properties: {
           comment: { type: 'string', nullable: true },
           empty: { type: 'null' },
+          'required-empty': { type: 'null' },
         },
       }}
       onSubmit={submit}
@@ -21,12 +23,16 @@ it('preserves omitted and explicit null values for optional inputs', async () =>
     </JobInputForm>,
   );
 
+  expect(screen.getByRole('checkbox', { name: 'Required empty, No value' })).toHaveProperty(
+    'disabled',
+    true,
+  );
   await user.click(screen.getByRole('button', { name: 'Review' }));
-  expect(submit).toHaveBeenLastCalledWith({});
+  expect(submit).toHaveBeenLastCalledWith({ 'required-empty': null });
 
   await user.click(screen.getByRole('checkbox', { name: 'Comment (optional)' }));
   await user.click(screen.getByRole('checkbox', { name: 'No value' }));
   await user.click(screen.getByRole('checkbox', { name: 'Empty (optional)' }));
   await user.click(screen.getByRole('button', { name: 'Review' }));
-  expect(submit).toHaveBeenLastCalledWith({ comment: null, empty: null });
+  expect(submit).toHaveBeenLastCalledWith({ comment: null, empty: null, 'required-empty': null });
 });

@@ -120,6 +120,7 @@ function JobInputField({
                 id={`${id}-null`}
                 name={`null:${name}`}
                 label="No value"
+                aria-label={required ? `${fieldLabel(name)}, No value` : undefined}
                 checked={isNull}
                 disabled={onlyNull}
                 onChange={(event) => setIsNull(event.target.checked)}
