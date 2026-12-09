@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Invocation } from '@retainer/extension';
 import { executeGmail } from '@retainer/runner/gmail';
 import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
@@ -6,6 +6,7 @@ import { checkJobPlan, executeJobPlan } from '@retainer/runner/job';
 import {
   type InputSchema,
   JOB_RUNTIME_PREFIX,
+  JOB_SDK_VERSION,
   type JobEffectRequest,
   type JobInvocation,
   jobReportSchema,
@@ -13,6 +14,7 @@ import {
 import { generateKeyPair } from 'jose';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { googleCalendarManifest } from '../../../runner/src/google-calendar-contract.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
@@ -26,14 +28,18 @@ import { JobEngine } from '../../src/job-runtime/engine.js';
 import type { ClaimedJobRun } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
 import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/agent-bridge.js';
+import { jobSdkDescription } from '../../src/jobs/check.js';
+import { jobExtensionTools } from '../../src/jobs/extension-tools.js';
 import { jobGmailActions } from '../../src/jobs/gmail-actions.js';
 import { jobModelWorker, reserveModelAction } from '../../src/jobs/model-actions.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { Jobs } from '../../src/jobs/service.js';
+import { jobToolGrant } from '../../src/jobs/tool-contracts.js';
 import { createModelProxy } from '../../src/model/proxy.js';
 import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
+import { extensionFixture } from '../helpers/extensions.js';
 
 const db = useTestDatabase();
 const inputSchema = { type: 'object', additionalProperties: false, properties: {} } as const;
@@ -381,6 +387,7 @@ it('runs a scoped agent on selected input from a large batch and reuses its dura
   };
   const drive = jobAgentWorker({
     sql,
+    catalog: new ExtensionCatalog().runtime,
     context: (lease) => broker.context(lease),
     driver: {
       deliverCustomer: unavailable,
@@ -628,6 +635,7 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
   });
   const drive = jobAgentWorker({
     sql,
+    catalog: catalog.runtime,
     context: (lease) => broker.context(lease),
     driver: {
       async deliver(task) {
@@ -830,4 +838,241 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
+});
+
+async function parityToolJob(effect: 'read' | 'write' | 'send') {
+  const owner = await member();
+  const { workspaceId, userId } = owner;
+  const calendar = effect === 'send';
+  const toolName = calendar ? 'google_calendar_create_event' : 'workspace_lookup';
+  const io = {
+    type: 'object',
+    properties: { name: { type: 'string' } },
+    required: ['name'],
+  } as const;
+  const scopes = effect === 'read' ? (['read'] as const) : (['read', 'write'] as const);
+  const manifest = calendar
+    ? googleCalendarManifest({
+        packageDigest: 'a'.repeat(64),
+        handlerDigest: 'b'.repeat(64),
+        serverRange: `=${VERSION}`,
+        version: '1.0.0',
+      })
+    : extensionFixture({
+        scopes: [...scopes],
+        functions: [
+          {
+            universalId: randomUUID(),
+            name: toolName,
+            description: 'Look up an installed tool entry.',
+            handlerDigest: 'b'.repeat(64),
+            trigger: {
+              kind: 'tool',
+              title: 'Look up entry',
+              connection: 'workspace',
+              effect,
+              outputSchema: io,
+            },
+            timeoutSeconds: 30,
+            inputSchema: io,
+          },
+        ],
+      });
+  const catalog = new ExtensionCatalog([
+    { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+  ]);
+  const release = required(catalog.list()[0]);
+  const installationId = randomUUID();
+  const connectionId = calendar ? randomUUID() : null;
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,
+    release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
+    values(${installationId},${workspaceId},${manifest.universalId},${manifest.version},
+    ${release.digest},'active','ok','integration',${db.owner.json([...scopes])},${db.owner.json(owner.actor)})`;
+  if (connectionId)
+    await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health)
+      values(${connectionId},${workspaceId},${installationId},${db.owner.json(owner.actor)},${userId},'active','ok')`;
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  const queue = new ExtensionQueue(sql, catalog.runtime);
+  const jobs = new Jobs(sql, {
+    catalog: catalog.runtime,
+    approvalSecret: 'job-tool-test-approval-secret',
+  });
+  const engine = new JobEngine(sql);
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: jobExtensionTools(catalog.runtime, queue),
+    recordWrite: jobRecordActions(sql),
+  });
+  const grant = await inWorkspace(sql, workspaceId, async (tx) =>
+    jobToolGrant(
+      required((await installedTools(tx, catalog.runtime)).find(({ name }) => name === toolName)),
+    ),
+  );
+  const plan = await jobs.createPlan(owner, 'one_off');
+  const source =
+    "export async function main() { return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false }; }";
+  const version = await jobs.createVersion(owner, plan.id, {
+    goal: 'Call the approved tool',
+    completionCriteria: 'A result is stored',
+    source,
+    inputSchema,
+    grantCeiling: { records: [], model: false, tools: [grant] },
+    limits: { maxRuns: 2, maxDays: 1, maxSends: calendar ? 1 : 0 },
+    intentSteps: { call: { scope: 'job', operation: toolName } },
+  });
+  const description = await jobSdkDescription(sql, workspaceId, version, catalog.runtime, {
+    agent: false,
+    model: false,
+  });
+  expect(description.tools.map(({ name }) => name)).toEqual([toolName]);
+  // These tests exercise the real tool transport after compiler acceptance.
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: {
+      sdkVersion: JOB_SDK_VERSION,
+      sourceDigest: version.source_digest,
+      sdkDigest: 'a'.repeat(64),
+      compiledDigest: createHash('sha256').update(source).digest('hex'),
+      javascript: source,
+    },
+  });
+  const input = { expectedVersionId: version.id, input: {} };
+  const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
+  const jobId = required(
+    (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
+  );
+  const { lease } = required(await engine.claim(workspaceId, jobId));
+  const request: JobEffectRequest = {
+    intent: { scope: 'job', step: 'call', item: 'one' },
+    operation: toolName,
+    kind: 'tool',
+    input: calendar
+      ? {
+          title: 'Reviewed meeting',
+          start: '2026-12-16T12:00:00Z',
+          end: '2026-12-16T12:30:00Z',
+          timeZone: 'UTC',
+          guests: [{ email: 'guest@example.test' }],
+        }
+      : { name: 'Reviewed entry' },
+  };
+  const childId = async (actionId: string) => {
+    const [row] = await db.owner<
+      { extension_job_id: string }[]
+    >`select extension_job_id from job_actions where id=${actionId}`;
+    return required(row).extension_job_id;
+  };
+  return {
+    owner,
+    workspaceId,
+    installationId,
+    connectionId,
+    jobId,
+    lease,
+    request,
+    childId,
+    queue,
+    jobs,
+    broker,
+    engine,
+  };
+}
+
+it('charges and dispatches the approved Calendar invitation once and records a late acknowledgement', async () => {
+  const { owner, workspaceId, connectionId, jobId, lease, request, childId, queue, jobs, broker } =
+    await parityToolJob('send');
+  const action = await broker.invoke(lease, request);
+  expect(await broker.invoke(lease, request)).toEqual(action);
+  await expect(
+    broker.invoke(lease, { ...request, intent: { ...request.intent, item: 'second' } }),
+  ).rejects.toMatchObject({ code: 'job_send_limit' });
+  const id = await childId(action.actionId);
+  const claims = await Promise.all(
+    ['calendar-first', 'calendar-second'].map((worker) => queue.claim(workspaceId, id, worker)),
+  );
+  const [claimed] = claims.filter((value) => value !== null);
+  expect(claims.filter(Boolean)).toHaveLength(1);
+  expect(claimed).toMatchObject({
+    connectionId,
+    toolKey: `job-action:${action.actionId}`,
+    input: request.input,
+  });
+  expect(
+    await db.owner`select dispatch_state,status from job_actions where id=${action.actionId}`,
+  ).toEqual([{ dispatch_state: 'submitted', status: 'pending' }]);
+  await jobs.stop(owner, jobId);
+  const completion = {
+    entry: null,
+    eventId: 'event-1',
+    googleLink: 'https://calendar.google.com',
+    meetingLink: null,
+  };
+  await queue.complete(required(claimed), { status: 'succeeded', output: completion });
+  expect(await db.owner`select status,result from job_actions where id=${action.actionId}`).toEqual(
+    [{ status: 'done', result: completion }],
+  );
+  expect(await queue.claim(workspaceId, id, 'calendar-after-stop')).toBeNull();
+});
+
+it('runs a pinned installed read tool with a read-only installation and reuses its terminal output', async () => {
+  const { workspaceId, lease, request, childId, queue, broker } = await parityToolJob('read');
+  const action = await broker.invoke(lease, request);
+  const id = await childId(action.actionId);
+  const claimed = required(await queue.claim(workspaceId, id, 'lookup'));
+  expect(claimed.scopes).toEqual(['read']);
+  await queue.complete(claimed, { status: 'succeeded', output: { name: 'Found' } });
+  expect(await broker.poll(lease, action.actionId)).toMatchObject({
+    status: 'done',
+    result: { name: 'Found' },
+  });
+  expect(await broker.invoke(lease, request)).toMatchObject({
+    actionId: action.actionId,
+    status: 'done',
+  });
+  expect(await queue.claim(workspaceId, id, 'lookup-replay')).toBeNull();
+});
+
+it('keeps an ambiguous installed write when its extension worker lease and Job attempt are lost', async () => {
+  const { workspaceId, jobId, lease, request, childId, queue, broker, engine } =
+    await parityToolJob('write');
+  const action = await broker.invoke(lease, request);
+  const id = await childId(action.actionId);
+  expect(await queue.claim(workspaceId, id, 'first-write')).not.toBeNull();
+  await db.owner`update extension_jobs set lease_until=clock_timestamp()-interval '1 second' where id=${id}`;
+  expect(await queue.claim(workspaceId, id, 'second-write')).toBeNull();
+  expect(await broker.poll(lease, action.actionId)).toMatchObject({
+    status: 'unknown',
+    errorCode: 'dispatch_unconfirmed',
+  });
+  await engine.fail(lease, 'execution_unavailable');
+  const next = required(await engine.claim(workspaceId, jobId)).lease;
+  expect(await broker.invoke(next, request)).toMatchObject({
+    actionId: action.actionId,
+    status: 'unknown',
+  });
+  expect(await db.owner`select attempt from extension_jobs where id=${id}`).toEqual([
+    { attempt: 1 },
+  ]);
+});
+
+it('keeps a queued extension call from dispatching after revocation of the reviewed account', async () => {
+  const { workspaceId, jobId, connectionId, lease, request, childId, queue, broker, jobs, owner } =
+    await parityToolJob('send');
+  const action = await broker.invoke(lease, request);
+  const id = await childId(action.actionId);
+  await db.owner`update extension_connections set generation=generation+1 where id=${connectionId}`;
+  expect(await queue.claim(workspaceId, id, 'revoked')).toBeNull();
+  expect(await db.owner`select attempt,status from extension_jobs where id=${id}`).toEqual([
+    { attempt: 0, status: 'cancelled' },
+  ]);
+  await expect(broker.poll(lease, action.actionId)).rejects.toMatchObject({
+    code: 'job_authority_lost',
+  });
+  await expect(jobs.get(owner, jobId)).resolves.toMatchObject({ state: 'stuck' });
+  expect(
+    await db.owner`select dispatch_state,dispatch_nonce from job_actions where id=${action.actionId}`,
+  ).toEqual([{ dispatch_state: 'reserved', dispatch_nonce: null }]);
 });

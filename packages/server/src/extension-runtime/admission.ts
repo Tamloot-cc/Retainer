@@ -5,6 +5,7 @@ import { admitStaff } from '../db/platform-admin.js';
 import type { Tx } from '../db/tx.js';
 import { lockExtension } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { admitExtensionJob } from '../job-runtime/extension-tools.js';
 import { admitRoutine } from '../routine-runtime/admission.js';
 import { isPartialReleaseJob } from './lifecycle.js';
 
@@ -16,6 +17,7 @@ export async function admitRun(
   write = false,
   purpose: 'crm' | 'runtime' | 'authenticate' = 'crm',
 ): Promise<Pick<Caller, 'actor' | 'scopes'>> {
+  await admitExtensionJob(tx, workspace, run.jobId);
   // The registration ID comes from the signed binding; the workspace is the verified credential's.
   await lockExtension(tx, workspace, run.registrationId, true);
   const [installation] = await tx<

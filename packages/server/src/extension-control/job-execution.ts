@@ -83,7 +83,14 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
         ]
       : []),
     ...(agentDriver && runtime
-      ? [jobAgentWorker({ sql, driver: agentDriver, context: (lease) => runtime.context(lease) })]
+      ? [
+          jobAgentWorker({
+            sql,
+            catalog,
+            driver: agentDriver,
+            context: (lease) => runtime.context(lease),
+          }),
+        ]
       : []),
   ];
   const driver = (() => {

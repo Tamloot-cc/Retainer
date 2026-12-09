@@ -6,7 +6,7 @@ import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { JobEngine } from '../job-runtime/engine.js';
 import { JobActionBroker } from '../jobs/action-broker.js';
 import { enqueueJobAgent, jobAgentTool } from '../jobs/agent-bridge.js';
-import { jobGmailActions } from '../jobs/gmail-actions.js';
+import { jobExtensionTools } from '../jobs/extension-tools.js';
 import { reserveModelAction } from '../jobs/model-actions.js';
 import { jobRecordActions } from '../jobs/record-actions.js';
 
@@ -22,7 +22,7 @@ export function jobRuntimeFrom(
   const broker = new JobActionBroker({
     sql,
     engine: new JobEngine(sql, secret),
-    tool: jobGmailActions(catalog, new ExtensionQueue(sql, catalog)),
+    tool: jobExtensionTools(catalog, new ExtensionQueue(sql, catalog)),
     ...(wakeTools ? { wakeTools } : {}),
     recordWrite: jobRecordActions(sql),
     ...(agent ? { agent: { enqueue: enqueueJobAgent } } : {}),

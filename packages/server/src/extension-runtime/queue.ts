@@ -26,6 +26,14 @@ import { admitStaff, type StaffBinding } from '../db/platform-admin.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
+import { resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import { admitJob } from '../job-runtime/authority.js';
+import {
+  admitExtensionJob,
+  extensionJobAction,
+  extensionJobFenced,
+  lockExtensionJobParent,
+} from '../job-runtime/extension-tools.js';
 import { enrollmentStarterIsMember, memberCanWrite } from '../routine-runtime/admission.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
@@ -1081,6 +1089,19 @@ export class ExtensionQueue {
       await lockSchemaShared(tx, workspace);
       const [candidate] = await tx<Job[]>`select * from extension_jobs where id=${id}`;
       if (!candidate) return null;
+      const linked =
+        candidate.trigger_kind === 'tool' ? await extensionJobAction(tx, workspace, id) : undefined;
+      if (linked) await lockExtensionJobParent(tx, linked.lease);
+      const parent = linked && (await extensionJobAction(tx, workspace, id));
+      let parentLive = true;
+      if (parent?.action.dispatch_state === 'reserved') {
+        try {
+          await admitJob(tx, parent.lease, { kind: 'tool', operation: parent.action.operation });
+        } catch (error) {
+          if (!extensionJobFenced(error)) throw error;
+          parentLive = false;
+        }
+      }
       // Enrollment effects lock the run before the queue. Hold the same
       // fence through admission so Stop cannot overtake this claim.
       const caller = candidate as Job & {
@@ -1107,11 +1128,33 @@ export class ExtensionQueue {
             caller.caller_user_id,
           );
       }
-      let installation = await this.installation(tx, workspace, candidate.installation_id, false);
+      let installation = await this.installation(
+        tx,
+        workspace,
+        candidate.installation_id,
+        !!parent,
+      );
       installation = await this.connection(tx, installation, candidate.connection_id);
       const [job] = await tx<Job[]>`select * from extension_jobs where id=${id}
         and ((status='queued' and available_at<=now()) or (status='running' and lease_until<=clock_timestamp())) for update skip locked`;
       if (!job) return null;
+      if (
+        parent &&
+        (!parentLive ||
+          parent.action.status !== 'pending' ||
+          parent.action.dispatch_state !== 'reserved')
+      ) {
+        if (parent.action.status === 'pending' && parent.action.dispatch_nonce)
+          await resolveJobAction(tx, workspace, parent.action.id, parent.action.dispatch_nonce, {
+            status: 'unknown',
+            errorCode: 'dispatch_unconfirmed',
+          });
+        await tx`update extension_jobs set status='cancelled',code='caller_stopped',
+          lease_owner=null,lease_until=null,run_until=null,updated_at=now() where id=${id}`;
+        await tx`update extension_attempts set status='expired',code='caller_stopped',finished_at=now()
+          where job_id=${id} and finished_at is null`;
+        return null;
+      }
       const granted =
         job.generation === installation.generation
           ? await this.jobReleaseUses(tx, installation, job)
@@ -1259,7 +1302,7 @@ export class ExtensionQueue {
       const timeout = fn?.timeoutSeconds ?? 30;
       // Spec 8: the run gets the intersection of the grant and the function's needs,
       // and only the secrets its function declares.
-      const scopes =
+      let scopes =
         job.trigger_kind === 'configure'
           ? ['read' as const]
           : fn
@@ -1267,6 +1310,8 @@ export class ExtensionQueue {
             : installation.granted_scopes;
       const secrets = fn ? functionSecrets(manifest, fn) : [];
       const uses = fn ? functionUses(fn).filter((use) => granted.includes(use)) : [];
+      if (parent?.action.effect_class === 'read')
+        scopes = scopes.filter((scope) => scope === 'read');
       if (!scopes.length) {
         await tx`update extension_jobs set status='failed',code='forbidden',lease_owner=null,lease_until=null,run_until=null where id=${id}`;
         await tx`update extension_attempts set status='failed',code='forbidden',finished_at=now() where job_id=${id} and finished_at is null`;
@@ -1284,13 +1329,19 @@ export class ExtensionQueue {
         { available: boolean }[]
       >`select retainer_extension_slot_available(${id}::uuid) as available`;
       if (!slot?.available) return null;
+      if (parent) {
+        const action = await submitJobAction(tx, parent.lease, parent.action.id, {
+          extensionJobId: id,
+        });
+        if (!action.dispatchGranted) return null;
+      }
       // An old attempt remains visible even when its worker disappeared.
       await tx`update extension_attempts set status='expired',code='lease_expired',finished_at=now() where job_id=${id} and finished_at is null`;
       // The handler gets exactly its timeout; the lease keeps a short grace after it so the
       // coordinator can still record a timeout as an ordinary retry instead of being fenced.
       // A routine's tool call ends by its caller's deadline, its expiry (routines spec §8).
       const runUntil =
-        job.trigger_kind === 'tool' && callerRun
+        job.trigger_kind === 'tool' && (callerRun || parent)
           ? tx`least(clock_timestamp()+${timeout + RUN_GRACE_SECONDS}*interval '1 second',expires_at+${RUN_GRACE_SECONDS}*interval '1 second')`
           : tx`clock_timestamp()+${timeout + RUN_GRACE_SECONDS}*interval '1 second'`;
       const [claimed] = await tx<
@@ -1337,11 +1388,17 @@ export class ExtensionQueue {
   ) {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       await lockSchemaShared(tx, lease.workspaceId);
+      const linked = await extensionJobAction(tx, lease.workspaceId, lease.jobId);
+      // The parent fence precedes the extension queue lock. Completion may carry a late receipt.
+      if (linked) {
+        if (exclusive) await lockExtensionJobParent(tx, linked.lease);
+        else await admitExtensionJob(tx, lease.workspaceId, lease.jobId);
+      }
       let installation = await this.installation(
         tx,
         lease.workspaceId,
         lease.installationId,
-        !exclusive,
+        !exclusive || !!linked,
       );
       if (
         !['configuring', 'active', 'installing', 'upgrading', 'uninstalling'].includes(
@@ -1680,6 +1737,24 @@ export class ExtensionQueue {
     await tx`update extension_jobs set status=${status},code=${code},output=${status === 'succeeded' ? tx.json(jsonValue(output)) : null},
       lease_owner=null,lease_until=null,updated_at=now() where id=${job.id}`;
     await tx`update extension_attempts set status=${status},code=${code},finished_at=now() where job_id=${job.id} and attempt=${job.attempt}`;
+    const linked = await extensionJobAction(tx, installation.workspace_id, job.id);
+    if (linked?.action.dispatch_nonce) {
+      const outcome =
+        status === 'succeeded'
+          ? { status: 'done' as const, result: z.json().parse(output) }
+          : {
+              status:
+                linked.action.effect_class === 'read' ? ('failed' as const) : ('unknown' as const),
+              errorCode: code ?? 'tool_failed',
+            };
+      await resolveJobAction(
+        tx,
+        installation.workspace_id,
+        linked.action.id,
+        linked.action.dispatch_nonce,
+        outcome,
+      );
+    }
     return { status, activated: false };
   }
   /**
@@ -1689,7 +1764,14 @@ export class ExtensionQueue {
   async release(lease: Lease) {
     return this.withLease(
       lease,
-      async (tx, _installation, job) => {
+      async (tx, installation, job) => {
+        if (await extensionJobAction(tx, lease.workspaceId, job.id)) {
+          await this.completeTool(tx, installation, job, {
+            status: 'retry',
+            code: 'executor_stopped',
+          });
+          return;
+        }
         const [released] = await tx<
           { count: number }[]
         >`select count(*)::int as count from extension_attempts
@@ -1784,6 +1866,12 @@ export class ExtensionQueue {
     if (input.children.length > 1000)
       throw new AppError(413, 'quota_exceeded', 'checkpoint has too many child jobs');
     return this.withLease(lease, async (tx, installation, job) => {
+      if (input.children.length && (await extensionJobAction(tx, lease.workspaceId, job.id)))
+        throw new AppError(
+          403,
+          'job_tool_children_forbidden',
+          'a scoped job tool cannot launch child runs',
+        );
       if (
         job.trigger_kind === 'configure' &&
         (input.children.length || input.kv || input.scanComplete)

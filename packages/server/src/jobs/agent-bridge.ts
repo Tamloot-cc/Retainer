@@ -1,7 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   AGENT_TASK_LIMITS,
-  gmailComposeInputSchema,
   type JobEffectRequest,
   type JobRuntimeContext,
   jobAgentAnswerSchema,
@@ -21,6 +20,8 @@ import type { AgentBinding } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import type { RuntimeCatalog } from '../extension-runtime/availability.js';
+import { type InstalledTool, installedTools } from '../extensions/tools.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type {
@@ -31,9 +32,9 @@ import type {
   JobRun,
 } from '../job-runtime/types.js';
 import type { JobActionBroker } from './action-broker.js';
+import { jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const turnOperation = 'agent.turn';
-const gmail = 'gmail_send_email';
 const slotRequest = z.strictObject({ slot: z.string(), input: z.json() });
 const workerInterval = 500;
 
@@ -44,7 +45,9 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
   if (!parsed.success)
     throw new AppError(422, 'invalid_agent_request', 'the agent request must match the plan SDK');
   const input = parsed.data;
-  const [version] = await tx<{ intent_steps: IntentSteps }[]>`select v.intent_steps from jobs j
+  const [version] = await tx<
+    { intent_steps: IntentSteps; authority: JobAuthority }[]
+  >`select v.intent_steps,j.authority from jobs j
     join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
   const slots = input.slots ?? [];
@@ -59,7 +62,8 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
       return (
         !step ||
         step.scope !== slot.scope ||
-        ![gmail, 'records.patch', 'records.upsert'].includes(step.operation)
+        (!['records.patch', 'records.upsert'].includes(step.operation) &&
+          !version?.authority.tools.some((tool) => tool.operation === step.operation))
       );
     })
   )
@@ -89,6 +93,7 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
 type AgentWorkerOptions = {
   sql: Sql;
   driver: AgentTaskDriver;
+  catalog: RuntimeCatalog;
   context: (lease: JobLease) => Promise<JobRuntimeContext>;
 };
 type Run = { lease: JobLease; effectsUntil: Date };
@@ -131,53 +136,65 @@ const mutations = [
     operation: 'records.upsert',
     description: 'Write an approved record using a supplied intent slot.',
   },
-  {
-    name: gmail,
-    operation: gmail,
-    description: 'Send a reviewed email from the pinned mailbox using a supplied intent slot.',
-  },
 ] as const;
+const recordMutationInput = {
+  type: 'object',
+  required: ['object', 'values'],
+  properties: {
+    object: { type: 'string' },
+    id: { type: 'string' },
+    values: { type: 'object' },
+    source: { type: 'string' },
+  },
+};
+const reservedToolNames = new Set([
+  historyTool.name,
+  ...recordReadTools.map(({ name }) => name),
+  ...mutations.map(({ name }) => name),
+]);
 
 function availableTools(
   authority: JobAuthority,
   steps: IntentSteps,
   slots: NonNullable<z.infer<typeof jobAgentRequestSchema>['slots']>,
+  extensionTools: InstalledTool[],
 ) {
   const reads = recordReadTools.filter(({ operation }) =>
     authority.records.some(
       (grant) => grant.operation === (operation === 'events.content' ? 'records.get' : operation),
     ),
   );
-  const writes = mutations.flatMap((tool) => {
-    if (tool.name === gmail && !authority.tools.some((grant) => grant.operation === gmail))
-      return [];
-    if (
-      tool.name !== gmail &&
-      !authority.records.some((grant) => grant.operation === tool.operation)
-    )
-      return [];
+  const tools = [
+    ...mutations
+      .filter((tool) => authority.records.some((grant) => grant.operation === tool.operation))
+      .map((tool) => ({ ...tool, input: recordMutationInput })),
+    ...extensionTools.flatMap((tool) => {
+      if (reservedToolNames.has(tool.name) || !jobToolReady(tool)) return [];
+      const grant = authority.tools.find((entry) => matchesJobTool(tool, entry));
+      const account = authority.accounts.find(
+        (entry) => entry.installationId === tool.installationId,
+      );
+      if (!grant || account?.releaseDigest !== tool.releaseDigest) return [];
+      return [
+        {
+          name: tool.name,
+          operation: tool.name,
+          description: `${tool.description} Use the supplied intent slot.`,
+          input: tool.inputSchema,
+        },
+      ];
+    }),
+  ];
+  const effects = tools.flatMap(({ name, operation, description, input }) => {
     const eligible = slots.flatMap((slot, index) =>
-      steps[slot.step]?.operation === tool.operation ? [String(index)] : [],
+      steps[slot.step]?.operation === operation ? [String(index)] : [],
     );
     if (!eligible.length) return [];
-    const input =
-      tool.name === gmail
-        ? z.toJSONSchema(gmailComposeInputSchema)
-        : {
-            type: 'object',
-            required: ['object', 'values'],
-            properties: {
-              object: { type: 'string' },
-              id: { type: 'string' },
-              values: { type: 'object' },
-              source: { type: 'string' },
-            },
-          };
     return [
       {
         kind: 'retainer',
-        name: tool.name,
-        description: tool.description,
+        name,
+        description,
         inputSchema: {
           type: 'object',
           required: ['slot', 'input'],
@@ -216,7 +233,7 @@ function availableTools(
               },
             },
     })),
-    ...writes,
+    ...effects,
   ];
 }
 
@@ -258,7 +275,12 @@ async function reservedCall(options: AgentWorkerOptions, { lease, effectsUntil }
       actionId: action.id,
       dispatchNonce: action.dispatch_nonce,
     };
-    const tools = availableTools(data.authority, data.intent_steps, request.slots ?? []);
+    const tools = availableTools(
+      data.authority,
+      data.intent_steps,
+      request.slots ?? [],
+      await installedTools(tx, options.catalog),
+    );
     await createTask(tx, lease.workspaceId, {
       key: `job-action:${action.id}:${lease.fence}`,
       parent,
@@ -353,17 +375,18 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
         ),
       };
     const mutation = mutations.find((tool) => tool.name === name);
-    if (!mutation)
-      throw new AppError(403, 'job_tool_unavailable', 'the job agent tool is unavailable');
+    const operation = mutation?.operation ?? name;
     const selected = slotRequest.parse(input);
     const intent = await inWorkspace(sql, lease.workspaceId, async (tx) => {
-      const { action } = await admitJobAgentParent(tx, parent);
+      const { action, grant } = await admitJobAgentParent(tx, parent);
       await guard(tx);
+      if (!mutation && !grant.authority.tools.some((tool) => tool.operation === operation))
+        throw new AppError(403, 'job_tool_unavailable', 'the job agent tool is unavailable');
       const request = jobAgentRequestSchema.parse(action.resolved_input);
       const slot = /^\d+$/.test(selected.slot) ? request.slots?.[Number(selected.slot)] : undefined;
       const [version] = await tx<{ intent_steps: IntentSteps }[]>`select v.intent_steps from jobs j
         join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id where j.id=${lease.jobId}`;
-      if (!slot || version?.intent_steps[slot.step]?.operation !== mutation.operation)
+      if (!slot || version?.intent_steps[slot.step]?.operation !== operation)
         throw new AppError(
           403,
           'job_slot_forbidden',
@@ -375,8 +398,8 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
       lease,
       {
         intent,
-        kind: mutation.name === gmail ? 'tool' : 'record_write',
-        operation: mutation.operation,
+        kind: mutation ? 'record_write' : 'tool',
+        operation,
         input: selected.input,
       },
       guard,
