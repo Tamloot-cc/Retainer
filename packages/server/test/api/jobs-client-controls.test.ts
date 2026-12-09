@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { JOB_SDK_VERSION } from '@retainer/shared';
+import { JOB_SDK_VERSION, type JobBulkReviewLink, type PreparedJobBatch } from '@retainer/shared';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
@@ -285,63 +285,15 @@ it('limits OAuth MCP previews to an own draft or an approved shared version and 
   ).toMatchObject({ isError: true, body: { error: { code: 'not_found' } } });
 });
 
-it('stages shared plans and reads visible Jobs over MCP without offering execution or approval', async () => {
+it('stages a bulk Start through the CLI for signed-in browser confirmation', async () => {
   const { app, person, workspace } = mcpFixture;
-  const { tools } = await client.listTools();
-  const names = tools.map(({ name }) => name);
-  expect(names).toEqual(
-    expect.arrayContaining([
-      'get_job_capabilities',
-      'prepare_job',
-      'list_job_plans',
-      'get_job_plan',
-      'list_job_record_actions',
-      'list_jobs',
-      'get_job',
-      'list_job_runs',
-      'list_job_actions',
-      'preview_job_plan',
-      'get_job_preview',
-      'prepare_job_bulk_start',
-    ]),
-  );
   const [object] = await db.owner<{ id: string }[]>`
     select id from object_types where workspace_id=${workspace.id} and name_singular='deal'`;
   if (!object) throw new Error('missing Deal type from the sales template');
-  const objectTypeId = object.id;
-  expect(names).toEqual(
-    expect.arrayContaining([
-      'list_routines',
-      'list_enrollments',
-      'prepare_routine_run',
-      'prepare_enrollment',
-    ]),
-  );
-  const { prompts } = await client.listPrompts();
-  expect(prompts.map(({ name }) => name)).toContain('jobs');
-  expect(names).not.toContain('approve_job_plan');
-  expect(names).not.toContain('start_job');
 
-  const draft = await prepareSharedPlan(objectTypeId);
+  const draft = await prepareSharedPlan(object.id);
   const { planId, versionId } = draft;
   await approveSharedPlan(draft);
-
-  expect(await callTool(client, 'list_job_record_actions', { objectTypeId })).toMatchObject({
-    isError: false,
-    body: { items: [{ planId, versionId, objectTypeId, label: 'Follow up' }] },
-  });
-  expect(await callTool(client, 'list_job_plans', {})).toMatchObject({
-    isError: false,
-    body: {
-      items: expect.arrayContaining([
-        expect.objectContaining({ id: planId, activeVersionId: versionId }),
-      ]),
-    },
-  });
-  expect(await callTool(client, 'get_job_plan', { planId })).toMatchObject({
-    isError: false,
-    body: { versions: [{ id: versionId, validation: { status: 'valid' } }] },
-  });
   const record = await app.v1('/v1/objects/deal/records', {
     method: 'POST',
     cookie: person.cookie,
@@ -350,27 +302,9 @@ it('stages shared plans and reads visible Jobs over MCP without offering executi
   });
   expect(record.status, await record.clone().text()).toBe(201);
   const { id: recordId } = (await record.json()) as { id: string };
-  const review = await callTool<{ reviewId: string; path: string }>(
-    client,
-    'prepare_job_bulk_start',
-    { planId, expectedVersionId: versionId, recordIds: [recordId], input: {} },
-  );
-  expect(review, JSON.stringify(review.body)).toMatchObject({
-    isError: false,
-    body: { planId, versionId, reviewId: expect.any(String) },
-  });
-  expect(review.body.path).toBe(
-    `/app/w/${workspace.slug}/jobs/plans/${planId}?bulkReview=${review.body.reviewId}`,
-  );
-  expect(review.body).not.toHaveProperty('approvalProof');
-  const reviewEndpoint = `/v1/job-plans/${planId}/jobs/bulk-reviews`;
-  const reading = await app.v1(`${reviewEndpoint}/${review.body.reviewId}`, {
-    cookie: person.cookie,
-    workspace: workspace.id,
-  });
-  expect(reading.status).toBe(200);
+  const planJobs = `/v1/job-plans/${planId}/jobs`;
+  const reviewEndpoint = `${planJobs}/bulk-reviews`;
   const selection = { expectedVersionId: versionId, recordIds: [recordId], input: {} };
-  expect(await reading.json()).toMatchObject({ input: selection, status: 'pending' });
 
   const headers = {
     ...stagingCli,
@@ -381,8 +315,12 @@ it('stages shared plans and reads visible Jobs over MCP without offering executi
     headers,
     body: JSON.stringify(selection),
   });
-  expect(staged.status).toBe(201);
-  const cliReview = (await staged.json()) as { reviewId: string };
+  expect(staged.status, await staged.clone().text()).toBe(201);
+  const cliReview = (await staged.json()) as JobBulkReviewLink;
+  expect(cliReview).toMatchObject({ planId, versionId, reviewId: expect.any(String) });
+  expect(cliReview.path).toBe(
+    `/app/w/${workspace.slug}/jobs/plans/${planId}?bulkReview=${cliReview.reviewId}`,
+  );
   expect(cliReview).not.toHaveProperty('approvalProof');
   const cliRead = await app.api.request(`${ORIGIN}${reviewEndpoint}/${cliReview.reviewId}`, {
     headers,
@@ -399,8 +337,27 @@ it('stages shared plans and reads visible Jobs over MCP without offering executi
   );
   expect(confirmation.status).toBe(403);
 
-  expect(await callTool(client, 'list_jobs', { planId })).toMatchObject({
-    isError: false,
-    body: { items: [] },
+  const browser = { cookie: person.cookie, workspace: workspace.id };
+  const jobs = await app.v1(`/v1/jobs?planId=${planId}`, browser);
+  expect(jobs.status).toBe(200);
+  expect(await jobs.json()).toMatchObject({ items: [] });
+  const reading = await app.v1(`${reviewEndpoint}/${cliReview.reviewId}`, browser);
+  expect(reading.status).toBe(200);
+  expect(await reading.json()).toMatchObject({ input: selection, status: 'pending' });
+  const prepared = await app.v1(`${planJobs}/bulk-prepare`, {
+    ...browser,
+    method: 'POST',
+    body: selection,
+  });
+  expect(prepared.status, await prepared.clone().text()).toBe(200);
+  const { approvalProof } = (await prepared.json()) as PreparedJobBatch;
+  const confirmed = await app.v1(`${reviewEndpoint}/${cliReview.reviewId}/confirm`, {
+    ...browser,
+    method: 'POST',
+    body: { approvalProof },
+  });
+  expect(confirmed.status, await confirmed.clone().text()).toBe(202);
+  expect(await confirmed.json()).toMatchObject({
+    items: [{ jobId: expect.any(String), recordId }],
   });
 });

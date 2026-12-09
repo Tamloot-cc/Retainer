@@ -31,6 +31,24 @@ async function command(...args: string[]) {
   return { code, data: JSON.parse(stdout) };
 }
 
+async function saveFixtureLogin(origin: string, workspace: string) {
+  const directory = join(config, 'retainer');
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    join(directory, 'credentials.json'),
+    JSON.stringify({
+      servers: {
+        [origin]: {
+          accessToken: 'fixture-token',
+          refreshToken: 'unused',
+          accessExpiresAt: Date.now() + 600_000,
+          workspace,
+        },
+      },
+    }),
+  );
+}
+
 it('produces one complete machine-readable help document in a buffered shell', async () => {
   const result = await command('--help');
   expect(result).toMatchObject({
@@ -142,21 +160,7 @@ it('passes Jobs filters and stages review without using an execution route', asy
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('missing test address');
     const origin = `http://127.0.0.1:${address.port}`;
-    const directory = join(config, 'retainer');
-    await mkdir(directory, { recursive: true });
-    await writeFile(
-      join(directory, 'credentials.json'),
-      JSON.stringify({
-        servers: {
-          [origin]: {
-            accessToken: 'fixture-token',
-            refreshToken: 'unused',
-            accessExpiresAt: Date.now() + 600_000,
-            workspace: workspace.slug,
-          },
-        },
-      }),
-    );
+    await saveFixtureLogin(origin, workspace.slug);
     const reviewed = {
       expectedVersionId: 'version-1',
       recordIds: ['record-1', 'record-2'],
@@ -204,6 +208,59 @@ it('passes Jobs filters and stages review without using an execution route', asy
       body: reviewed,
     });
     expect(calls[1]?.key).toBeUndefined();
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+it('keeps exhausted review cursors finished while looking for a job question', async () => {
+  const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
+  const pairs: (string | null)[][] = [];
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    response.setHeader('content-type', 'application/json');
+    if (url.pathname === '/account') {
+      response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
+      return;
+    }
+    if (url.pathname !== '/v1/review') {
+      response.writeHead(404).end('{}');
+      return;
+    }
+    const merge = url.searchParams.get('mergeSuggestionsCursor');
+    const question = url.searchParams.get('jobQuestionsCursor');
+    pairs.push([merge, question]);
+    if (pairs.length > 4) {
+      response.writeHead(500).end('{}');
+      return;
+    }
+    const nextQuestion = question === 'q3' ? null : `q${pairs.length}`;
+    response.end(
+      JSON.stringify({
+        mergeSuggestions: [],
+        jobQuestions: [],
+        nextCursors: { mergeSuggestions: merge ? null : 'm1', jobQuestions: nextQuestion },
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const origin = `http://127.0.0.1:${address.port}`;
+    await saveFixtureLogin(origin, workspace.slug);
+    await expect(command('review', 'show', 'missing', '--server', origin)).resolves.toMatchObject({
+      code: 2,
+      data: { message: 'That review item was not found. Run retainer review.' },
+    });
+    expect(pairs).toEqual([
+      [null, null],
+      ['m1', 'q1'],
+      [null, 'q2'],
+      [null, 'q3'],
+    ]);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

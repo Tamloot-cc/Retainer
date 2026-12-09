@@ -497,8 +497,9 @@ retainer agent chat [<chat>] [--message <text>]   Chat with the workspace agent 
 For new automation use Jobs. `job record-actions` lists approved plans for an object
 type. Pass `expectedVersionId`, `recordIds`, and `input` to `job bulk-prepare`
 as JSON. It returns the exact batch's browser review link. Plan approval and
-one-off Start also happen in the browser. Use `jobs`, `job show`, `job runs`,
-and `job actions` to follow the result.
+one-off Start also happen in the browser. `retainer review` lists your open job
+questions and links to the workspace's Jobs page for plan review. Use `jobs`,
+`job show`, `job runs`, and `job actions` to follow the result.
 
 Use workspace elevation to queue a sandbox preview or to stop, retry, or add
 a note to a job you own. Workspace admins can use elevation to pause or

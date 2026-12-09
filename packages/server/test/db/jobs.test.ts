@@ -153,7 +153,7 @@ it('limits first-party CLI write controls to elevated owned Jobs and keeps brows
     id: preview.id,
     status: 'queued',
   });
-  const draft = await f.writeVersion();
+  const draft = await f.writeVersion(required(f.other.userId));
   await expect(
     f.jobs.preview(cli.decision, f.plan.id, draft.id, { input: {} }),
   ).rejects.toMatchObject({ status: 404 });
@@ -186,7 +186,10 @@ it('limits first-party CLI write controls to elevated owned Jobs and keeps brows
 });
 
 it('requires elevated live CLI admin access for shared plan controls', async () => {
-  const f = await fixture(4, 0, true);
+  const f = await fixture(4, 0, true, {
+    ...validInput,
+    properties: { description: { type: 'string' } },
+  });
   const cli = await cliLogin(f.caller, 'admin');
   const input = { expectedVersionId: f.version.id, input: {} };
   await f.jobs.createTrigger(f.caller, f.plan.id, {
@@ -202,10 +205,29 @@ it('requires elevated live CLI admin access for shared plan controls', async () 
   await expect(
     f.jobs.held(cli.decision, f.plan.id, { ...input, action: 'run' }),
   ).resolves.toMatchObject({ status: 'active' });
-  const delivery = await f.jobs.runNow(cli.decision, f.plan.id, input, 'admin-run');
+  const otherUser = required(f.other.userId);
+  await f.owner`update workspace_members set role='admin' where workspace_id=${f.workspaceId}
+    and user_id=${otherUser}`;
+  const otherAdmin = await cliLogin(f.other, 'admin');
+  await otherAdmin.elevate();
+  const changed = { ...input, input: { description: 'Use the reviewed input' } };
+  await expect(
+    f.jobs.runNow(otherAdmin.decision, f.plan.id, changed, 'admin-changed-input'),
+  ).rejects.toMatchObject({ status: 403 });
+  const tick = await f.jobs.runNow(otherAdmin.decision, f.plan.id, input, 'admin-tick');
+  expect(await f.jobs.get(f.caller, required(tick.jobId))).toMatchObject({
+    started_by: otherAdmin.decision.actor,
+    authority: { principalUserId: f.userId },
+    input: {},
+  });
+  const delivery = await f.jobs.runNow(cli.decision, f.plan.id, changed, 'member-run');
   expect((await f.jobs.get(f.caller, required(delivery.jobId))).started_by).toEqual(
     cli.decision.actor,
   );
+  expect(await f.jobs.get(f.caller, required(delivery.jobId))).toMatchObject({
+    authority: { principalUserId: f.userId },
+    input: changed.input,
+  });
   await f.owner`update workspace_members set role='editor' where workspace_id=${f.workspaceId}
     and user_id=${f.userId}`;
   await expect(f.jobs.pause(cli.decision, f.plan.id, f.version.id, true)).rejects.toMatchObject({
@@ -631,7 +653,7 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = 
   const jobs = new Jobs(sql, { approvalSecret: 'jobs-test-secret' });
   const engine = new JobEngine(sql, 'jobs-test-ending-secret');
   const plan = required(await jobs.createPlan(caller, shared ? 'shared' : 'one_off'));
-  const writeVersion = async () => {
+  const writeVersion = async (triggerUserId: string = userId) => {
     const version = required(
       await jobs.createVersion(caller, plan.id, {
         goal: 'Proceed',
@@ -639,7 +661,7 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = 
         source: 'export function main() {}',
         inputSchema,
         grantCeiling: shared
-          ? { ...emptyGrant, triggerMember: { userId, accounts: [] } }
+          ? { ...emptyGrant, triggerMember: { userId: triggerUserId, accounts: [] } }
           : emptyGrant,
         limits: { maxRuns, maxDays: 5, maxSends },
         intentSteps: { summary: { operation: 'summarize', scope: 'batch' } },

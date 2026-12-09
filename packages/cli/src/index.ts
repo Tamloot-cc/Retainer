@@ -332,21 +332,6 @@ async function proposedChanges(api: RetainerAccountClient) {
   return result;
 }
 
-async function reviewableJobPlans(api: RetainerAccountClient) {
-  const plans = [];
-  let cursor: string | undefined;
-  do {
-    const page = await api.jobPlans({ cursor, limit: 100 }).catch((error: unknown) => {
-      if (error instanceof RetainerApiError && error.status === 404) return null;
-      throw error;
-    });
-    if (!page) break;
-    plans.push(...page.items.filter(({ status }) => status !== 'archived'));
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  return plans;
-}
-
 async function getReview(ctx: CommandContext, id?: string) {
   const account = await ctx.account();
   const workspaces = ctx.explicitWorkspace()
@@ -405,7 +390,7 @@ async function getReview(ctx: CommandContext, id?: string) {
     workspaces: await Promise.all(
       workspaces.map(async (workspace) => {
         const api = await ctx.client(workspace);
-        const [inbox, schemaChanges, routines, extensions, jobPlans] = await Promise.all([
+        const [inbox, schemaChanges, routines, extensions] = await Promise.all([
           inboxPages(api),
           proposedChanges(api),
           api.routines().catch((error: unknown) => {
@@ -413,7 +398,6 @@ async function getReview(ctx: CommandContext, id?: string) {
             throw error;
           }),
           api.extensions(),
-          reviewableJobPlans(api),
         ]);
         return {
           workspace,
@@ -421,7 +405,7 @@ async function getReview(ctx: CommandContext, id?: string) {
           schemaChanges,
           routines: routines.routines.filter((routine) => routine.proposals > 0),
           extensions: extensions.installations,
-          jobPlans,
+          ...(inbox.jobQuestions ? { jobPlansUrl: ctx.workspacePage(workspace, 'jobs') } : {}),
         };
       }),
     ),
