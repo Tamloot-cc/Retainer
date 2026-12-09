@@ -11,17 +11,29 @@ export function routineActionRoutes(app: Hono<AppEnv>, actions: RoutineActions) 
       await actions.prepare(c.get('caller'), 'rest', await readBody(c, prepareRoutineActionSchema)),
     ),
   );
-  app.get('/routine-actions/:id', requireScope('read'), async (c) => {
-    c.header('Cache-Control', 'no-store');
-    return c.json(
-      await actions.review(c.get('caller'), idParam(c), !c.req.header('authorization')),
-    );
-  });
   app.post('/routine-actions/:id/confirm', requireScope('read'), async (c) => {
     await readBody(c, z.strictObject({}));
     return c.json(
       await actions.confirm(c.get('caller'), idParam(c), !c.req.header('authorization')),
       202,
+    );
+  });
+}
+
+export function routineActionHistoryRoutes(
+  app: Hono<AppEnv>,
+  actions: RoutineActions,
+  runtimeAvailable: boolean,
+) {
+  app.get('/routine-actions/:id', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      await actions.review(
+        c.get('caller'),
+        idParam(c),
+        !c.req.header('authorization'),
+        runtimeAvailable,
+      ),
     );
   });
 }

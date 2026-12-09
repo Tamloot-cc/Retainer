@@ -288,6 +288,18 @@ it('keeps an approved legacy receipt, pending Review question, and worker callba
     status: 'confirmed',
     receipt: accepted.body,
   });
+  const historyOnly = startTestApp(db);
+  expect(await historyOnly.request(acceptedPath, { headers })).toMatchObject({
+    status: 200,
+    body: { status: 'confirmed', receipt: accepted.body },
+  });
+  expect(await historyOnly.request(pendingPath, { headers })).toMatchObject({
+    status: 200,
+    body: { status: 'pending', runtimeUnavailable: true, canConfirm: false },
+  });
+  expect(await historyOnly.request(`${pendingPath}/confirm`, { headers, body: {} })).toMatchObject({
+    status: 404,
+  });
   expect(await post(`${acceptedPath}/confirm`, {})).toMatchObject({
     status: 202,
     body: accepted.body,

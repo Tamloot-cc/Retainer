@@ -372,16 +372,7 @@ const rootRoute = createRootRoute({
 const routinesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/routines',
-  component: function RoutineLayout() {
-    const { session } = useAuth();
-    return session.routinesAvailable ? (
-      <Outlet />
-    ) : (
-      <Page title="Routines are unavailable">
-        <Link to="/">Go home</Link>
-      </Page>
-    );
-  },
+  component: Outlet,
 });
 
 const jobsRoute = createRoute({

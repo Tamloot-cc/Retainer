@@ -52,7 +52,9 @@ export function RoutineRunPage() {
     queryKey: [...routinesKey(session.workspace.id), 'run', id, runId],
     queryFn: ({ signal }) => api.routineRun(id, runId, signal),
     refetchInterval: (query) =>
-      query.state.data && runFinished(query.state.data.status) ? false : 2000,
+      session.routinesAvailable && (!query.state.data || !runFinished(query.state.data.status))
+        ? 2000
+        : false,
   });
   const crumb = {
     eyebrow: 'Routine',

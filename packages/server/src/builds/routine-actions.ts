@@ -130,7 +130,7 @@ export class RoutineActions {
     else await requireKeyRead(tx, caller);
   }
 
-  review(caller: Caller, id: string, browser: boolean) {
+  review(caller: Caller, id: string, browser: boolean, runtimeAvailable: boolean) {
     const scope = this.reviewerScope(caller, browser);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const action = await this.load(tx, scope, id);
@@ -142,9 +142,11 @@ export class RoutineActions {
         receipt: action.receipt && (await this.visibleReceipt(tx, action.receipt)),
         reviewer: caller.actor.name ?? caller.actor.id,
         ...(!admitsManualWork && { manualWorkMovedToJobs: true as const }),
+        ...(!runtimeAvailable && { runtimeUnavailable: true as const }),
         canConfirm:
           !action.expired &&
           !action.receipt &&
+          runtimeAvailable &&
           admitsManualWork &&
           caller.actor.type === 'user' &&
           caller.scopes.some((scope) => scope === 'write' || scope === 'admin'),

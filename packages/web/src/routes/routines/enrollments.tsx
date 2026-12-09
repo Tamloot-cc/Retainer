@@ -73,7 +73,7 @@ function EnrollmentRow({ row }: { row: EnrollmentView }) {
     queryKey: detailKey,
     queryFn: ({ signal }) => api.enrollment(row.id, signal),
     enabled: open,
-    refetchInterval: open && isLive(row) ? 5000 : false,
+    refetchInterval: open && session.routinesAvailable && isLive(row) ? 5000 : false,
   });
   const stop = useMutation({
     mutationFn: () => api.stopEnrollment(row.id),
@@ -95,7 +95,7 @@ function EnrollmentRow({ row }: { row: EnrollmentView }) {
           {row.status[0]?.toUpperCase()}
           {row.status.slice(1)}
         </Badge>
-        {isLive(row) && canMutate(session) && (
+        {isLive(row) && session.routinesAvailable && canMutate(session) && (
           <Button
             size="small"
             variant="outline"

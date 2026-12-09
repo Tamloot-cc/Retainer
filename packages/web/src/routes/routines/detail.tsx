@@ -78,8 +78,8 @@ export function RoutinePage() {
 function Routine({ routine }: { routine: RoutineDetail }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
-  const admin = canMutate(session, 'admin');
-  const canWrite = canMutate(session);
+  const admin = session.routinesAvailable === true && canMutate(session, 'admin');
+  const canWrite = session.routinesAvailable === true && canMutate(session);
   const [outcome, setOutcome] = useState<ReactNode>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [testing, setTesting] = useState<RoutineVersionView | null>(null);

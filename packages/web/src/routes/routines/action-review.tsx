@@ -139,6 +139,8 @@ export function RoutineActionCard({ actionId }: { actionId: string }) {
             <Link className="underline" to="/jobs">
               Start new work in Jobs
             </Link>
+          ) : action.runtimeUnavailable ? (
+            'The routine runner is unavailable.'
           ) : (
             'Write access is required to confirm this action.'
           )}

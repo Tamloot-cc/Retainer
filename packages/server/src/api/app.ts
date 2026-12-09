@@ -87,7 +87,7 @@ import { recordActionRoutes } from './routes/record-actions.js';
 import { recallDeliveryRoute, recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
 import { recordRoutes } from './routes/records.js';
 import { retrievalRoutes } from './routes/retrieval.js';
-import { routineActionRoutes } from './routes/routine-actions.js';
+import { routineActionHistoryRoutes, routineActionRoutes } from './routes/routine-actions.js';
 import { routineHistoryRoutes, routineRoutes, routineRuntimeRoutes } from './routes/routines.js';
 import { schemaRoutes } from './routes/schema.js';
 import { templateRoutes } from './routes/templates.js';
@@ -527,10 +527,6 @@ export function createApp(deps: AppDeps) {
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
   recordingRoutes(v1, deps.sql, deps.fileStorage, recordings);
   if (routines && deps.runTokens) {
-    routineActionRoutes(
-      v1,
-      new RoutineActions(deps.sql, routines, !!deps.accountsSecret, publicOrigin),
-    );
     routineRoutes(v1, routines);
     routineRuntimeRoutes(
       v1,
@@ -547,8 +543,13 @@ export function createApp(deps: AppDeps) {
       }),
     );
   }
-  if (!deps.restricted || routines)
-    routineHistoryRoutes(v1, routines ?? new Routines(deps.sql, routineConfig), agent);
+  if (!deps.restricted || routines) {
+    const history = routines ?? new Routines(deps.sql, routineConfig);
+    const actions = new RoutineActions(deps.sql, history, !!deps.accountsSecret, publicOrigin);
+    routineActionHistoryRoutes(v1, actions, routinesAvailable);
+    routineHistoryRoutes(v1, history, agent);
+    if (routines) routineActionRoutes(v1, actions);
+  }
   // /mcp and the agent briefing build the same server as the chat's tools.
   const mcpOptions: InProcessMcpOptions = { ...toolOptions, publicOrigin, buildSurface: 'mcp' };
   agentBriefingRoutes(v1, deps.sql, mcpOptions);

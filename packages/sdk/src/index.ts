@@ -413,6 +413,7 @@ export type RoutineActionReview = (
   receipt: RoutineActionReceipt | null;
   canConfirm: boolean;
   manualWorkMovedToJobs?: true;
+  runtimeUnavailable?: true;
   reviewer: string;
 };
 
