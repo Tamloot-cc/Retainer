@@ -62,6 +62,22 @@ import type {
   FactPlace,
   GmailComposeInput,
   GmailComposeResult,
+  JobActionView,
+  JobDetail,
+  JobPlan,
+  JobPlanDetail,
+  JobPlanKind,
+  JobPlanVersion,
+  JobPlanVersionInput,
+  JobPrepareInput,
+  JobRetryActionInput,
+  JobRunView,
+  JobStartInput,
+  JobStartReceipt,
+  JobState,
+  JobTrigger,
+  JobTriggerInput,
+  JobView,
   LinkedRecordPage,
   LogEventResult,
   MergeInput,
@@ -70,6 +86,7 @@ import type {
   MoveEventsInput,
   MoveEventsResult,
   Page,
+  PreparedJob,
   PresentedComment,
   PresentedFact,
   PresentedRecord,
@@ -1937,6 +1954,128 @@ export class RetainerClient {
       `/v1/schema/changes/${encodeURIComponent(id)}/${decision}`,
       { method: 'POST' },
       isFailedChange,
+    );
+  }
+
+  // Jobs (jobs-contract.md §6).
+  jobPlans({ signal, ...params }: PageOptions = {}) {
+    return this.get<Page<JobPlan>>('/v1/job-plans', params, signal);
+  }
+  jobPlan(planId: string, signal?: AbortSignal) {
+    return this.get<JobPlanDetail>(`/v1/job-plans/${encodeURIComponent(planId)}`, {}, signal);
+  }
+  createJobPlan(kind: JobPlanKind) {
+    return this.post<JobPlan>('/v1/job-plans', { kind });
+  }
+  createJobPlanVersion(planId: string, input: JobPlanVersionInput) {
+    return this.post<JobPlanVersion>(`/v1/job-plans/${encodeURIComponent(planId)}/versions`, input);
+  }
+  consentJobPlanVersion(planId: string, versionId: string, bindingDigest: string) {
+    return this.post<JobPlanVersion>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/consent`,
+      { bindingDigest },
+    );
+  }
+  withdrawJobPlanConsent(planId: string, versionId: string) {
+    return this.send<void>(
+      'DELETE',
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/consent`,
+    );
+  }
+  approveJobPlanVersion(planId: string, versionId: string, expectedActiveVersionId: string | null) {
+    return this.post<JobPlanVersion>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/approve`,
+      { expectedActiveVersionId },
+    );
+  }
+  archiveJobPlan(planId: string) {
+    return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/archive`, {});
+  }
+  withdrawJobPlanVersion(planId: string, versionId: string) {
+    return this.post<JobPlanVersion>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/withdraw`,
+      {},
+    );
+  }
+  createJobTrigger(planId: string, input: JobTriggerInput) {
+    return this.post<JobTrigger>(`/v1/job-plans/${encodeURIComponent(planId)}/triggers`, input);
+  }
+  disableJobTrigger(planId: string, triggerId: string) {
+    return this.send<void>(
+      'DELETE',
+      `/v1/job-plans/${encodeURIComponent(planId)}/triggers/${encodeURIComponent(triggerId)}`,
+    );
+  }
+  prepareJob(planId: string, input: JobPrepareInput, signal?: AbortSignal) {
+    return this.post<PreparedJob>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/prepare`,
+      input,
+      signal,
+    );
+  }
+  startJob(planId: string, input: JobStartInput, idempotencyKey: string) {
+    return this.post<JobStartReceipt>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs`,
+      input,
+      undefined,
+      idempotencyKey,
+    );
+  }
+  jobStartReceipt(planId: string, requestId: string, signal?: AbortSignal) {
+    return this.get<JobStartReceipt | null>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/starts/${encodeURIComponent(requestId)}`,
+      {},
+      signal,
+    );
+  }
+  jobs({
+    signal,
+    ...params
+  }: PageOptions & {
+    planId?: string;
+    focusRecordId?: string;
+    state?: JobState;
+  } = {}) {
+    return this.get<Page<JobView>>('/v1/jobs', params, signal);
+  }
+  job(jobId: string, signal?: AbortSignal) {
+    return this.get<JobDetail>(`/v1/jobs/${encodeURIComponent(jobId)}`, {}, signal);
+  }
+  jobRuns(jobId: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<Page<JobRunView>>(`/v1/jobs/${encodeURIComponent(jobId)}/runs`, params, signal);
+  }
+  jobActions(jobId: string, { signal, ...params }: PageOptions = {}) {
+    return this.get<Page<JobActionView>>(
+      `/v1/jobs/${encodeURIComponent(jobId)}/actions`,
+      params,
+      signal,
+    );
+  }
+  deliverToJob(jobId: string, text: string, idempotencyKey: string) {
+    return this.post<{ receiptId: string }>(
+      `/v1/jobs/${encodeURIComponent(jobId)}/deliveries`,
+      { text },
+      undefined,
+      idempotencyKey,
+    );
+  }
+  stopJob(jobId: string) {
+    return this.post<JobDetail>(`/v1/jobs/${encodeURIComponent(jobId)}/stop`, {});
+  }
+  retryJob(jobId: string) {
+    return this.post<JobDetail>(`/v1/jobs/${encodeURIComponent(jobId)}/retry`, {});
+  }
+  retryJobAction(
+    jobId: string,
+    actionId: string,
+    input: JobRetryActionInput,
+    idempotencyKey: string,
+  ) {
+    return this.post<{ actionId: string }>(
+      `/v1/jobs/${encodeURIComponent(jobId)}/actions/${encodeURIComponent(actionId)}/retry`,
+      input,
+      undefined,
+      idempotencyKey,
     );
   }
 
