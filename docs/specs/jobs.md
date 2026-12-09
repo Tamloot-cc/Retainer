@@ -234,6 +234,14 @@ jobs only. Occurrence-mode jobs can overlap on a record. Retainer accepts each
 qualified ID once for a plan. A second arrival changes nothing, whether
 or not the job it started is still live.
 
+For a transition trigger such as “moves to Done”, capture each qualifying
+transition in the record write transaction using its previous and resulting
+values. Persist its occurrence ID and the matching approved plan version
+there. Dispatch may drain those occurrences later. Two transitions that
+happen before dispatch must produce two jobs even if the record has since
+changed again. The routines matcher coalesces by record and cannot supply
+this guarantee.
+
 ### 5.2 Does it belong to a live job?
 
 - **A reply goes to the job that wrote.** The action log records the thread
