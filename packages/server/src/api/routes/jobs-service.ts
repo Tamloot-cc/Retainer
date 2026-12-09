@@ -138,6 +138,11 @@ export function createJobsApi(
       };
     },
     startBulk: (caller, planId, input, key) => service.startBulk(caller, planId, input, key),
+    stageBulkStartReview: (caller, surface, planId, input) =>
+      service.stageBulkStartReview(caller, surface, planId, input),
+    getBulkStartReview: (caller, planId, id) => service.getBulkStartReview(caller, planId, id),
+    confirmBulkStartReview: (caller, planId, id, proof) =>
+      service.confirmBulkStartReview(caller, planId, id, proof),
     preview: (caller, planId, versionId, input) =>
       service.preview(caller, planId, versionId, input),
     getPreview: (caller, planId, versionId, id) =>

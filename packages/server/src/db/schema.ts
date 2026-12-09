@@ -4,6 +4,8 @@ import type {
   ExtensionRunFieldStatus,
   FieldSettings,
   FieldType,
+  JobBulkPrepareInput,
+  JobBulkStartReceipt,
   JobPreviewEvidence,
   JobRecordActionConfig,
   ObjectClass,
@@ -5394,6 +5396,34 @@ export const jobPlanVersions = pgTable(
     ),
     check('job_version_number', sql`${t.number}>0`),
     tenantPolicy('job_versions_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const jobBulkReviews = pgTable(
+  'job_bulk_reviews',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    planId: uuid('plan_id').notNull(),
+    versionId: uuid('version_id').notNull(),
+    requesterId: uuid('requester_id').notNull(),
+    input: jsonb('input').$type<JobBulkPrepareInput>().notNull(),
+    receipt: jsonb('receipt').$type<JobBulkStartReceipt>(),
+    expiresAt: timestamptz('expires_at')
+      .notNull()
+      .default(sql`clock_timestamp()+interval '30 minutes'`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'job_bulk_reviews_version_fk',
+      columns: [t.workspaceId, t.planId, t.versionId],
+      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
+    }).onDelete('cascade'),
+    index('job_bulk_reviews_requester_idx')
+      .on(t.workspaceId, t.planId, t.requesterId, t.expiresAt)
+      .where(sql`${t.receipt} is null`),
+    tenantPolicy('job_bulk_reviews_workspace', t.workspaceId),
   ],
 ).enableRLS();
 

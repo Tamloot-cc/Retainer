@@ -78,6 +78,7 @@ import {
   triggerSourceSchema,
 } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
+import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
 import { supportsJobTool } from './gmail-actions.js';
 import { createJobPreview, readJobPreview } from './previews.js';
 import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
@@ -977,105 +978,184 @@ export class Jobs {
     });
   }
 
+  async stageBulkStartReview(
+    caller: Caller,
+    surface: BuildSurface,
+    planId: string,
+    raw: JobBulkPrepareInput,
+  ) {
+    if (!caller.person || caller.staff) throw forbidden('job reviews need a workspace member');
+    const { workspaceId } = caller;
+    const userId = caller.person.id;
+    const input = bulkInput(raw);
+    return inWorkspace(this.sql, workspaceId, async (tx) => {
+      await lockSchemaShared(tx, workspaceId);
+      await lockJobMember(tx, workspaceId, userId);
+      await prepareAccess(tx, caller, surface, true);
+      const member = await liveJobMember(tx, workspaceId, userId);
+      if (!member || member.role === 'viewer')
+        throw forbidden('the member cannot prepare a record action');
+      const review = await this.prepareRecordBatch(tx, caller, planId, input, {
+        userId,
+        credential: 'proposal-only',
+      });
+      await lockPlanRouting(tx, workspaceId, planId);
+      const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
+        from job_bulk_reviews where workspace_id=${workspaceId} and plan_id=${planId}
+        and requester_id=${userId} and receipt is null and expires_at>clock_timestamp()`;
+      if ((pending?.count ?? 0) >= 10)
+        throw new AppError(429, 'job_review_limit', 'finish a pending review first');
+      return saveBulkReview(tx, workspaceId, userId, planId, { ...input, input: review.input });
+    });
+  }
+
+  async getBulkStartReview(caller: Caller, planId: string, id: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'read');
+      return loadBulkReview(tx, caller.workspaceId, identity.userId, planId, id);
+    });
+  }
+
+  async confirmBulkStartReview(caller: Caller, planId: string, id: string, approvalProof: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const review = await loadBulkReview(
+        tx,
+        caller.workspaceId,
+        identity.userId,
+        planId,
+        id,
+        true,
+      );
+      if (review.receipt) return review.receipt;
+      if (review.status === 'expired')
+        throw new AppError(410, 'job_review_expired', 'prepare the record action again');
+      const result = await this.startRecordBatch(
+        tx,
+        caller,
+        identity,
+        planId,
+        { ...review.input, approvalProof },
+        id,
+        'review',
+        new Date(review.expiresAt),
+      );
+      await confirmBulkReviewReceipt(tx, caller.workspaceId, id, result);
+      return result;
+    });
+  }
+
   async startBulk(
     caller: Caller,
     planId: string,
     input: JobBulkStartInput,
     key: string,
   ): Promise<JobBulkStartReceipt> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      return this.startRecordBatch(tx, caller, identity, planId, input, key, 'manual');
+    });
+  }
+
+  private async startRecordBatch(
+    tx: Tx,
+    caller: Caller,
+    identity: { userId: string; credential: string },
+    planId: string,
+    input: JobBulkStartInput,
+    key: string,
+    source: 'manual' | 'review',
+    expiresAt?: Date,
+  ): Promise<JobBulkStartReceipt> {
     const { workspaceId } = caller;
     const batch = bulkInput(input);
     const hash = requestHash(batch);
-    return inWorkspace(this.sql, workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'write');
-      const batchKey = {
-        planId,
-        sourceKind: 'manual_bulk_start',
-        sourceScope: identity.userId,
-        sourceId: keySchema.parse(key),
-      };
-      const recordKey = (recordId: string) => ({
-        ...batchKey,
-        sourceKind: 'manual_bulk_record',
-        sourceId: requestHash([batchKey.sourceId, recordId]),
-      });
-      const replay = async (): Promise<JobBulkStartReceipt | undefined> => {
-        if (!(await findReceipt(tx, workspaceId, batchKey, hash, identity.credential))) return;
-        const items = [];
-        for (const recordId of batch.recordIds) {
-          const row = await findReceipt(
-            tx,
-            workspaceId,
-            recordKey(recordId),
-            hash,
-            identity.credential,
-          );
-          if (!row?.jobId) throw new Error('record action batch receipt is incomplete');
-          items.push({ recordId, jobId: row.jobId, receiptId: row.id });
-        }
-        return { items };
-      };
-      const accepted = await replay();
-      if (accepted) return accepted;
-      const prepared = await this.prepareRecordBatch(tx, caller, planId, batch, identity);
-      await lockPlanRouting(tx, workspaceId, planId);
-      const concurrent = await replay();
-      if (concurrent) return concurrent;
-      if (!matchApproval(input.approvalProof, prepared.approvalProof))
-        throw conflict(
-          'job_approval_changed',
-          'review these records and their exact accounts again',
-        );
-      const [existing] = await tx<{ id: string; focus_record_id: string }[]>`
-        select id,focus_record_id from jobs where workspace_id=${workspaceId} and plan_id=${planId}
-          and key_mode='record' and focus_record_id=any(${batch.recordIds}::uuid[])
-          and state in ('running','waiting','needs_you','stuck') order by id limit 1`;
-      if (existing)
-        throw new AppError(409, 'job_already_live', 'a selected record already has a live job', {
-          jobId: existing.id,
-          recordId: existing.focus_record_id,
-        });
-      const version = prepared.version;
-      const authority = authorityFor(version, identity.userId, false, prepared.accounts, true);
-      authority.basis = 'shared_plan';
+    const batchKey = {
+      planId,
+      sourceKind: `${source}_bulk_start`,
+      sourceScope: identity.userId,
+      sourceId: keySchema.parse(key),
+    };
+    const recordKey = (recordId: string) => ({
+      ...batchKey,
+      sourceKind: `${source}_bulk_record`,
+      sourceId: requestHash([batchKey.sourceId, recordId]),
+    });
+    const replay = async (): Promise<JobBulkStartReceipt | undefined> => {
+      if (!(await findReceipt(tx, workspaceId, batchKey, hash, identity.credential))) return;
       const items = [];
       for (const recordId of batch.recordIds) {
-        const job = await createJob(tx, workspaceId, {
-          planId,
-          planKind: 'shared',
-          versionId: version.id,
-          keyMode: 'record',
-          focusRecordId: recordId,
-          input: prepared.input,
-          limits: version.limits,
-          authority,
-          startedBy: caller.actor,
-        });
-        const receipt = await saveReceipt(
+        const row = await findReceipt(
           tx,
           workspaceId,
           recordKey(recordId),
           hash,
-          'started',
-          job.id,
-          null,
           identity.credential,
         );
-        await appendJobInbox(tx, workspaceId, job, receipt, 'start', { focusRecordId: recordId });
-        items.push({ recordId, jobId: job.id, receiptId: receipt.id });
+        if (!row?.jobId) throw new Error('record action batch receipt is incomplete');
+        items.push({ recordId, jobId: row.jobId, receiptId: row.id });
       }
-      await saveReceipt(
+      return { items };
+    };
+    const accepted = await replay();
+    if (accepted) return accepted;
+    const prepared = await this.prepareRecordBatch(tx, caller, planId, batch, identity);
+    await lockPlanRouting(tx, workspaceId, planId);
+    const concurrent = await replay();
+    if (concurrent) return concurrent;
+    if (expiresAt && expiresAt <= (await jobClock(tx)))
+      throw new AppError(410, 'job_review_expired', 'prepare the record action again');
+    if (!matchApproval(input.approvalProof, prepared.approvalProof))
+      throw conflict('job_approval_changed', 'review these records and their exact accounts again');
+    const [existing] = await tx<{ id: string; focus_record_id: string }[]>`
+      select id,focus_record_id from jobs where workspace_id=${workspaceId} and plan_id=${planId}
+        and key_mode='record' and focus_record_id=any(${batch.recordIds}::uuid[])
+        and state in ('running','waiting','needs_you','stuck') order by id limit 1`;
+    if (existing)
+      throw new AppError(409, 'job_already_live', 'a selected record already has a live job', {
+        jobId: existing.id,
+        recordId: existing.focus_record_id,
+      });
+    const version = prepared.version;
+    const authority = authorityFor(version, identity.userId, false, prepared.accounts, true);
+    authority.basis = 'shared_plan';
+    const items = [];
+    for (const recordId of batch.recordIds) {
+      const job = await createJob(tx, workspaceId, {
+        planId,
+        planKind: 'shared',
+        versionId: version.id,
+        keyMode: 'record',
+        focusRecordId: recordId,
+        input: prepared.input,
+        limits: version.limits,
+        authority,
+        startedBy: caller.actor,
+      });
+      const receipt = await saveReceipt(
         tx,
         workspaceId,
-        batchKey,
+        recordKey(recordId),
         hash,
         'started',
-        items[0]?.jobId,
+        job.id,
         null,
         identity.credential,
       );
-      return { items };
-    });
+      await appendJobInbox(tx, workspaceId, job, receipt, 'start', { focusRecordId: recordId });
+      items.push({ recordId, jobId: job.id, receiptId: receipt.id });
+    }
+    await saveReceipt(
+      tx,
+      workspaceId,
+      batchKey,
+      hash,
+      'started',
+      items[0]?.jobId,
+      null,
+      identity.credential,
+    );
+    return { items };
   }
 
   async startReceipt(caller: Caller, planId: string, key: string): Promise<DeliveryReceipt | null> {

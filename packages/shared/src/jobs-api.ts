@@ -120,6 +120,7 @@ export const jobBulkPrepareInput = jobPrepareInput.omit({ focusRecordId: true })
 export const jobBulkStartInput = jobBulkPrepareInput.extend({
   approvalProof: z.string().regex(/^[a-f0-9]{64}$/),
 });
+export const jobBulkReviewConfirmInput = jobBulkStartInput.pick({ approvalProof: true });
 
 export const jobPreviewInput = jobPrepareInput.omit({ expectedVersionId: true });
 export const jobPlanControlInput = z.strictObject({ expectedVersionId: z.uuid() });
@@ -244,6 +245,18 @@ export type JobPlanDetail = JobPlan & { versions: JobPlanVersion[]; triggers: Jo
 
 export type JobStartReceipt = { jobId: string; receiptId: string };
 export type JobBulkStartReceipt = { items: (JobStartReceipt & { recordId: string })[] };
+export type JobBulkReviewLink = {
+  reviewId: string;
+  planId: string;
+  versionId: string;
+  path: string;
+};
+export type JobBulkReview = JobBulkReviewLink & {
+  input: JobBulkPrepareInput;
+  expiresAt: string;
+  status: 'pending' | 'confirmed' | 'expired';
+  receipt: JobBulkStartReceipt | null;
+};
 export type PreparedJobBatch = Omit<PreparedJob, 'focus'> & {
   records: { requestedId: string; id: string; label: string | null }[];
 };

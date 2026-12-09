@@ -128,6 +128,30 @@ it('discovers approved record actions and admits concurrent bulk Starts exactly 
   await expect(
     jobs.startBulk(other, plan.id, { ...input, recordIds: [third] }, 'same-batch'),
   ).rejects.toMatchObject({ code: 'idempotency_conflict' });
+
+  const reviewInput = { ...selection, recordIds: [third] };
+  const staged = await jobs.stageBulkStartReview(other, 'rest', plan.id, reviewInput);
+  expect(staged.path).toBe(
+    `/app/w/${workspaceId}/jobs/plans/${plan.id}?bulkReview=${staged.reviewId}`,
+  );
+  await expect(jobs.getBulkStartReview(caller, plan.id, staged.reviewId)).rejects.toMatchObject({
+    status: 404,
+  });
+  const review = await jobs.getBulkStartReview(other, plan.id, staged.reviewId);
+  expect(review).toMatchObject({ status: 'pending', input: reviewInput, receipt: null });
+  await expect(
+    jobs.confirmBulkStartReview(other, plan.id, review.reviewId, prepared.approvalProof),
+  ).rejects.toMatchObject({ code: 'job_approval_changed' });
+  const reviewed = await jobs.prepareBulkStart(other, plan.id, review.input);
+  const confirm = () =>
+    jobs.confirmBulkStartReview(other, plan.id, review.reviewId, reviewed.approvalProof);
+  const [confirmed, replay] = await Promise.all([confirm(), confirm()]);
+  expect(confirmed).toEqual(replay);
+  expect(await jobs.getBulkStartReview(other, plan.id, staged.reviewId)).toMatchObject({
+    status: 'confirmed',
+    receipt: confirmed,
+  });
+  expect(await owner`select id from jobs where focus_record_id=${third}`).toHaveLength(1);
 });
 const emptyGrant = { records: [], model: true, tools: [] };
 

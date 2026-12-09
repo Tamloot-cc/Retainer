@@ -64,6 +64,8 @@ import type {
   GmailComposeResult,
   JobActionView,
   JobBulkPrepareInput,
+  JobBulkReview,
+  JobBulkReviewLink,
   JobBulkStartInput,
   JobBulkStartReceipt,
   JobCapabilities,
@@ -2063,6 +2065,25 @@ export class RetainerClient {
       input,
       undefined,
       idempotencyKey,
+    );
+  }
+  stageJobBulkReview(planId: string, input: JobBulkPrepareInput) {
+    return this.post<JobBulkReviewLink>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews`,
+      input,
+    );
+  }
+  jobBulkReview(planId: string, reviewId: string, signal?: AbortSignal) {
+    return this.get<JobBulkReview>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}`,
+      {},
+      signal,
+    );
+  }
+  confirmJobBulkReview(planId: string, reviewId: string, approvalProof: string) {
+    return this.post<JobBulkStartReceipt>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}/confirm`,
+      { approvalProof },
     );
   }
   prepareJob(planId: string, input: JobPrepareInput, signal?: AbortSignal) {

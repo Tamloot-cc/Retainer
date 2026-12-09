@@ -1660,6 +1660,20 @@
       "when": 1796781124629,
       "tag": "0236_jobs_paused_discovery",
       "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1796781516882,
+      "tag": "0237_jobs_bulk_reviews",
+      "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1796781541398,
+      "tag": "0238_jobs_bulk_review_access",
+      "breakpoints": true
     }
   ]
 }

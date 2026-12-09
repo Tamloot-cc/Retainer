@@ -2,6 +2,8 @@ import {
   enrollmentAnswerSchema,
   type JobActionView,
   type JobBulkPrepareInput,
+  type JobBulkReview,
+  type JobBulkReviewLink,
   type JobBulkStartInput,
   type JobBulkStartReceipt,
   type JobDetail,
@@ -27,6 +29,7 @@ import {
   type JobView,
   jobApproveInput,
   jobBulkPrepareInput,
+  jobBulkReviewConfirmInput,
   jobBulkStartInput,
   jobConsentInput,
   jobHeldInput,
@@ -48,6 +51,7 @@ import {
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
+import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
 import { AppError } from '../../errors.js';
@@ -111,6 +115,19 @@ export interface JobsApi {
     planId: string,
     input: JobBulkStartInput,
     key: string,
+  ): Promise<JobBulkStartReceipt>;
+  stageBulkStartReview(
+    caller: Caller,
+    surface: BuildSurface,
+    planId: string,
+    input: JobBulkPrepareInput,
+  ): Promise<JobBulkReviewLink>;
+  getBulkStartReview(caller: Caller, planId: string, id: string): Promise<JobBulkReview>;
+  confirmBulkStartReview(
+    caller: Caller,
+    planId: string,
+    id: string,
+    approvalProof: string,
   ): Promise<JobBulkStartReceipt>;
   preview(
     caller: Caller,
@@ -330,6 +347,36 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     const input = await readBody(c, jobBulkStartInput, maxDeliveryBody);
     return c.json(await jobs.startBulk(c.get('caller'), idParam(c, 'planId'), input, key), 202);
   });
+  app.post('/job-plans/:planId/jobs/bulk-reviews', requireScope('read'), async (c) => {
+    const input = await readBody(c, jobBulkPrepareInput, maxDeliveryBody);
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      await jobs.stageBulkStartReview(c.get('caller'), 'rest', idParam(c, 'planId'), input),
+      201,
+    );
+  });
+  app.get('/job-plans/:planId/jobs/bulk-reviews/:reviewId', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      await jobs.getBulkStartReview(c.get('caller'), idParam(c, 'planId'), idParam(c, 'reviewId')),
+    );
+  });
+  app.post(
+    '/job-plans/:planId/jobs/bulk-reviews/:reviewId/confirm',
+    requireScope('write'),
+    async (c) => {
+      const { approvalProof } = await readBody(c, jobBulkReviewConfirmInput, maxDeliveryBody);
+      return c.json(
+        await jobs.confirmBulkStartReview(
+          c.get('caller'),
+          idParam(c, 'planId'),
+          idParam(c, 'reviewId'),
+          approvalProof,
+        ),
+        202,
+      );
+    },
+  );
   app.post('/job-plans/:planId/jobs', requireScope('write'), async (c) => {
     const key = requestKey(c);
     const input = await readBody(c, jobStartInput, maxDeliveryBody);
