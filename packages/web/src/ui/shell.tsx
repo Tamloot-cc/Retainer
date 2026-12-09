@@ -659,7 +659,7 @@ function Sidebar({
               {jobsAvailable ? (
                 <NavLink to="/jobs" icon={workflowAnimation} label="Jobs" onNavigate={navigate} />
               ) : null}
-              {routinesAvailable ? (
+              {routinesAvailable && !jobsAvailable ? (
                 <NavLink
                   to="/routines"
                   icon={workflowAnimation}

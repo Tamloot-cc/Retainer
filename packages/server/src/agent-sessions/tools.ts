@@ -50,6 +50,8 @@ export const pinsBuilds = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_build');
 export const pinsJobs = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_job');
+export const pinsJobBatchReview = (tools: readonly { name: string }[]) =>
+  tools.some((tool) => tool.name === 'prepare_job_bulk_start');
 
 export const CHAT_BUILD_TOOLS = [
   'prepare_build',
@@ -76,6 +78,7 @@ export async function pinnedTools(
     ...(routines ? RETAINER_ROUTINE_TOOL_NAMES : []),
     ...(web || cli ? CHAT_BUILD_TOOLS : []),
     ...(jobs ? ['get_job_capabilities', 'prepare_job'] : []),
+    ...(jobs && web ? ['list_job_record_actions', 'prepare_job_bulk_start'] : []),
     ...((web || cli) && routines ? ['prepare_routine_run', 'prepare_enrollment'] : []),
   ]);
   const tools: PinnedTool[] = retainer.map((tool) => ({

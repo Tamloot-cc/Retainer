@@ -1,5 +1,11 @@
 import type { ExtensionRecordButton } from '@retainer/extension';
-import type { FieldView, ObjectView, PresentedRecord, RoutineButton } from '@retainer/shared';
+import type {
+  FieldView,
+  JobRecordAction,
+  ObjectView,
+  PresentedRecord,
+  RoutineButton,
+} from '@retainer/shared';
 import { isInverseRelation, primaryCopyValue } from '@retainer/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
@@ -35,6 +41,7 @@ import {
   startExtensionRun,
   useExtensionButtons,
 } from '../extensions/record-buttons.js';
+import { JobRecordStart, useJobRecordActions } from '../jobs/record-start.js';
 import { useRoutineButtons, useRunRoutineButton } from '../routines/record-buttons.js';
 import { objectByName, recordTitle, useReport } from '../state.js';
 import { MergeDialog, MergePicker } from './merge.js';
@@ -71,6 +78,7 @@ type HostDialog =
   | { kind: 'merge'; ids: [string, string] }
   | { kind: 'delete'; record: PresentedRecord; isEvent: boolean }
   | { kind: 'bulkDelete'; ids: string[]; noun: [string, string] }
+  | { kind: 'jobStart'; action: JobRecordAction; recordIds: string[] }
   | { kind: 'history'; recordId: string; field: FieldView };
 
 /** What outlives a menu: its dialogs and the runs it started (spec §2). */
@@ -86,6 +94,7 @@ export type ActionHost = {
 export type ActionContext = {
   canWrite: boolean;
   routineButtons: RoutineButton[];
+  jobButtons: JobRecordAction[];
   extensionButtons: ExtensionRecordButton[];
   /** A record's page: its full address. */
   pageAddress: (record: PresentedRecord, isEvent: boolean) => string;
@@ -169,6 +178,14 @@ export function recordActions(
 
   if (!context.canWrite) return actions;
 
+  for (const action of context.jobButtons)
+    actions.push({
+      id: `job:${action.planId}`,
+      label: one ? action.label : `${action.label} on ${count(records.length, object)}`,
+      icon: Play,
+      group: 'run',
+      run: () => host.open({ kind: 'jobStart', action, recordIds: ids }),
+    });
   for (const button of context.routineButtons)
     actions.push({
       id: `routine:${button.routineId}`,
@@ -227,12 +244,14 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
   const router = useRouter();
   const report = useReport();
   const objectName = target?.object?.nameSingular ?? target?.records[0]?.object ?? '';
+  const jobButtons = useJobRecordActions(objectName, !!target).data?.items;
   const routineButtons = useRoutineButtons(objectName, !!target);
   const extensionButtons = useExtensionButtons(objectName, !!target);
   return useMemo(() => {
     if (!target) return [];
     return recordActions(target, host, {
       canWrite: canMutate(session),
+      jobButtons: jobButtons ?? [],
       routineButtons,
       extensionButtons,
       pageAddress: (record, isEvent) => {
@@ -248,7 +267,7 @@ export function useRecordActions(target: ActionTarget | null, host: ActionHost):
         ),
       openTab: (address) => window.open(address, '_blank', 'noopener'),
     });
-  }, [target, host, session, routineButtons, extensionButtons, router, report]);
+  }, [target, host, session, jobButtons, routineButtons, extensionButtons, router, report]);
 }
 
 /** Actions as menu items, a line between groups; an empty group leaves no line. */
@@ -345,6 +364,9 @@ export function useActionHost({
       ) : null}
       {dialog?.kind === 'history' ? (
         <FieldHistoryDialog recordId={dialog.recordId} field={dialog.field} onClose={close} />
+      ) : null}
+      {dialog?.kind === 'jobStart' ? (
+        <JobRecordStart action={dialog.action} recordIds={dialog.recordIds} onClose={close} />
       ) : null}
       {runs.map((r) => (
         <ExtensionRunWatch

@@ -79,6 +79,7 @@ import {
   type ExtensionToolRef,
   pinnedTools,
   pinsBuilds,
+  pinsJobBatchReview,
   pinsJobs,
   pinsRoutines,
   type RetainerToolHost,
@@ -848,6 +849,7 @@ export class AgentSessions {
         client: session.client,
         routines: pinsRoutines(session.tools as { name: string }[]),
         jobs: pinsJobs(session.tools as { name: string }[]),
+        jobBatchReview: pinsJobBatchReview(session.tools as { name: string }[]),
         builds: pinsBuilds(session.tools as { name: string }[]),
       }),
     ];

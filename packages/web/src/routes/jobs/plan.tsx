@@ -1,14 +1,19 @@
-import type { JobPlan, JobPlanVersion, JobTrigger } from '@retainer/shared';
+import type { JobPlanDetail, JobPlanVersion, JobTrigger } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
+import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobApproval } from './approval.js';
-import { jobsKey } from './list.js';
+import { JobBulkReviewCard } from './bulk-review.js';
+import { jobsKey } from './model.js';
+import { JobPlanControls, JobVersionControls } from './plan-controls.js';
+import { JobPreview } from './preview.js';
 
 export function JobPlanPage() {
   const { planId } = useParams({ from: '/jobs/plans/$planId' });
+  const { bulkReview, version: selectedVersion } = useSearch({ from: '/jobs/plans/$planId' });
   const { session } = useWorkspace();
   const key = jobsKey(session.workspace.id);
   const query = useQuery({
@@ -20,24 +25,49 @@ export function JobPlanPage() {
         : false,
   });
   const plan = query.data;
+  const visibleVersions = (plan?.versions ?? []).filter(
+    ({ id }) => !selectedVersion || id === selectedVersion,
+  );
   return (
-    <Page title={plan?.goal ?? 'Job plan'}>
+    <Page title={(selectedVersion ? visibleVersions[0] : plan)?.goal ?? 'Job plan'}>
       <Stack>
         <Link className="w-fit text-sm underline" to="/jobs">
           All jobs
         </Link>
+        {bulkReview ? <JobBulkReviewCard planId={planId} reviewId={bulkReview} /> : null}
         {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}
-        {plan?.versions.map((version) => (
-          <VersionReview key={version.id} plan={plan} version={version} />
-        ))}
-        {plan?.triggers.length ? <Triggers planId={plan.id} triggers={plan.triggers} /> : null}
+        {plan && !bulkReview ? (
+          <>
+            {selectedVersion ? (
+              <Link
+                className="w-fit text-sm underline"
+                to="/jobs/plans/$planId"
+                params={{ planId }}
+                search={{}}
+              >
+                View all plan versions
+              </Link>
+            ) : (
+              <JobPlanControls plan={plan} />
+            )}
+            {selectedVersion && !visibleVersions.length ? (
+              <Notice error>This plan version is unavailable.</Notice>
+            ) : null}
+            {visibleVersions.map((version) => (
+              <VersionReview key={version.id} plan={plan} version={version} />
+            ))}
+            {!selectedVersion && plan.triggers.length ? (
+              <Triggers planId={plan.id} triggers={plan.triggers} />
+            ) : null}
+          </>
+        ) : null}
       </Stack>
     </Page>
   );
 }
 
-function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersion }) {
+function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPlanVersion }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const queryKey = jobsKey(session.workspace.id);
@@ -52,6 +82,7 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
   const valid = version.validation.status === 'valid';
   const ready = valid && !version.approvedAt && !version.withdrawnAt && plan.status !== 'archived';
   const active = plan.activeVersionId === version.id;
+  const canPreview = canMutate(session) && (plan.kind !== 'one_off' || plan.canEdit === true);
   const grant = version.consent;
   const error = approve.error ?? consent.error;
   const status = active
@@ -60,7 +91,7 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
       ? 'Withdrawn'
       : version.validation.status === 'pending'
         ? 'Checking the plan in the sandbox…'
-        : null;
+        : undefined;
   return (
     <section className="space-y-2" aria-label={`Version ${version.number}`}>
       {!valid &&
@@ -75,40 +106,43 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
           title: `Version ${version.number}`,
           goal: version.goal,
           completion: version.completionCriteria,
-          ...(version.source ? { source: version.source } : {}),
+          source: version.source,
           member: grant?.member ?? 'The member who starts the job',
-          ...(grant?.accounts.length ? { account: grant.accounts.join(', ') } : {}),
+          account: grant?.accounts.join(', '),
           permissions: version.permissions,
-          limits: {
-            runs: version.limits.maxRuns,
-            days: version.limits.maxDays,
-            sends: version.limits.maxSends,
-          },
+          limits: version.limits,
         }}
-        {...(error ? { error: error.message } : status ? { status } : {})}
+        error={error?.message}
+        status={status}
         actions={
-          ready ? (
-            <>
-              {grant?.canGrant && !grant.granted ? (
-                <Button
-                  disabled={consent.isPending || consent.isSuccess}
-                  onClick={() => consent.mutate(grant.bindingDigest)}
-                >
-                  Consent to use my account
-                </Button>
-              ) : null}
-              {plan.kind === 'shared' && canMutate(session, 'admin') ? (
-                <Button
-                  disabled={approve.isPending || approve.isSuccess || (!!grant && !grant.granted)}
-                  onClick={() => approve.mutate()}
-                >
-                  Approve version
-                </Button>
-              ) : null}
-            </>
-          ) : undefined
+          <>
+            {ready && grant?.canGrant && !grant.granted ? (
+              <Button
+                disabled={consent.isPending || consent.isSuccess}
+                onClick={() => consent.mutate(grant.bindingDigest)}
+              >
+                Consent to use my account
+              </Button>
+            ) : null}
+            {ready && plan.kind === 'shared' && canMutate(session, 'admin') ? (
+              <Button
+                disabled={approve.isPending || approve.isSuccess || (!!grant && !grant.granted)}
+                onClick={() => approve.mutate()}
+              >
+                Approve version
+              </Button>
+            ) : null}
+            <JobVersionControls
+              version={version}
+              canEdit={plan.canEdit === true}
+              activeWhilePaused={active && plan.status === 'paused'}
+            />
+          </>
         }
       />
+      {valid && !version.withdrawnAt && plan.status !== 'archived' && canPreview ? (
+        <JobPreview version={version} />
+      ) : null}
     </section>
   );
 }
@@ -123,6 +157,7 @@ function Triggers({ planId, triggers }: { planId: string; triggers: JobTrigger[]
   return (
     <section className="space-y-2">
       <h2 className="font-semibold">Triggers</h2>
+      {triggers.some(({ source }) => source.kind === 'schedule') ? <TimeZoneLine /> : null}
       {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
       <ul className="divide-y divide-border">
         {triggers.map((trigger) => {

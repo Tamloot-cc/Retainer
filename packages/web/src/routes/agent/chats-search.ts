@@ -27,6 +27,7 @@ export function canStart(kind: SkillKind, session: Session): boolean {
     session.agentAvailable === true &&
     canMutate(session) &&
     (kind !== 'job' || session.jobsAvailable === true) &&
+    (kind !== 'routine' || session.jobsAvailable !== true) &&
     (session.routinesAvailable === true || !['routine', 'enrollment', 'run_routine'].includes(kind))
   );
 }

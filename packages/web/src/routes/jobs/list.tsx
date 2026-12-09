@@ -6,6 +6,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Empty, ItemCard, ItemCards, Loading, Page, Stack } from '../../ui/index.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, failedToLoad, QueryError } from '../state.js';
+import { jobsKey } from './model.js';
 
 const states = {
   running: ['Running', 'neutral'],
@@ -24,8 +25,6 @@ export function JobStateBadge({ state }: { state: JobState }) {
   const [label, tone] = states[state];
   return <Badge tone={tone}>{label}</Badge>;
 }
-
-export const jobsKey = (workspace: string) => [workspace, 'jobs'] as const;
 
 export function JobsPage() {
   const { session } = useWorkspace();
@@ -50,13 +49,20 @@ export function JobsPage() {
     <Page
       title="Jobs"
       actions={
-        inChat ? (
-          <Button asChild>
-            <Link to="/chat" search={{ new: 'job' }}>
-              <MessageSquarePlus size={14} /> New job
-            </Link>
-          </Button>
-        ) : undefined
+        <>
+          {session.routinesAvailable ? (
+            <Button asChild variant="outline">
+              <Link to="/routines">Existing routines</Link>
+            </Button>
+          ) : null}
+          {inChat ? (
+            <Button asChild>
+              <Link to="/chat" search={{ new: 'job' }}>
+                <MessageSquarePlus size={14} /> New job
+              </Link>
+            </Button>
+          ) : null}
+        </>
       }
     >
       <Stack>

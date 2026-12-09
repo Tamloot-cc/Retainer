@@ -15,6 +15,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TimeZoneSetting } from '../../accounts/time-zone.js';
 import { api, WorkspaceContext } from '../../api/client.js';
 import { router } from '../extensions/test-router.js';
 import { ReportContext } from '../state.js';
@@ -25,7 +26,6 @@ import { RoutinesPage } from './list.js';
 import { madeChanges } from './model.js';
 import { RoutineButtons } from './record-buttons.js';
 import { RoutineRunPage } from './run.js';
-import { TimeZoneSetting } from './time-zone.js';
 
 vi.mock('@tanstack/react-router', async (original) =>
   (await import('../extensions/test-router.js')).mockRouter(original),
@@ -238,6 +238,7 @@ it('shares a pending routine draft read when the saved message replaces the stre
 });
 
 function capabilities(timezone = 'Europe/London') {
+  vi.spyOn(api, 'workspaceTimeZone').mockResolvedValue({ timeZone: timezone });
   return vi.spyOn(api, 'routineCapabilities').mockResolvedValue({
     timezone,
     objects: [

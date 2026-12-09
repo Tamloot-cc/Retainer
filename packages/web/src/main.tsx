@@ -1,5 +1,5 @@
 import { RetainerApiError } from '@retainer/sdk';
-import { isOrganizationManager, type Session } from '@retainer/shared';
+import { isOrganizationManager, jobPrepareInput, type Session } from '@retainer/shared';
 import {
   QueryClient,
   QueryClientProvider,
@@ -328,6 +328,7 @@ function validateSearch(raw: Record<string, unknown>): ViewSearch {
   for (const key of [
     'tab',
     'cursor',
+    'agentQuestionsCursor',
     'filter',
     'sort',
     'assertion',
@@ -490,6 +491,7 @@ const routeTree = rootRoute.addChildren([
           'mergeSuggestions',
           'unresolvedParticipants',
           'agentQuestions',
+          'jobQuestions',
         ].includes(search.tab ?? '')
       ) {
         throw redirect({ to: '/review', search });
@@ -633,6 +635,17 @@ const routeTree = rootRoute.addChildren([
     createRoute({
       getParentRoute: () => jobsRoute,
       path: 'plans/$planId',
+      validateSearch: (
+        search: Record<string, unknown>,
+      ): { bulkReview?: string; version?: string } => {
+        const uuid = jobPrepareInput.shape.expectedVersionId;
+        const review = uuid.safeParse(search.bulkReview);
+        const version = uuid.safeParse(search.version);
+        return {
+          bulkReview: review.success ? review.data : undefined,
+          version: version.success ? version.data : undefined,
+        };
+      },
       component: lazyRouteComponent(() => import('./routes/jobs/plan.js'), 'JobPlanPage'),
     }),
   ]),

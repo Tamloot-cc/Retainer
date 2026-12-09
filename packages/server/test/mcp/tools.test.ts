@@ -39,7 +39,12 @@ const ROUTINE_TOOLS = [
   'list_routines',
   'get_routine',
 ];
-const JOB_DRAFT_TOOLS = ['get_job_capabilities', 'prepare_job'];
+const JOB_GUIDE_TOOLS = [
+  'get_job_capabilities',
+  'prepare_job',
+  'list_job_record_actions',
+  'prepare_job_bulk_start',
+];
 const TOOLS = [
   'aggregate_records',
   'apply_template',
@@ -409,14 +414,14 @@ describe('the discover_schema guide', () => {
         'not_possible',
         'customer_agent',
         'find_times',
-        ...(name === 'jobs' ? [...JOB_DRAFT_TOOLS, 'one_off'] : []),
+        ...(name === 'jobs' ? [...JOB_GUIDE_TOOLS, 'one_off'] : []),
       ]);
       const named = new Set(res.body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));
       const entry: Record<string, string[]> = {
         dashboards: ['check_dashboard'],
         views: ['check_view'],
         routines: ['validate_routine'],
-        jobs: JOB_DRAFT_TOOLS,
+        jobs: JOB_GUIDE_TOOLS,
         customer_agents: ['check_customer_agent'],
       };
       expect([...named]).toEqual(expect.arrayContaining(entry[name] ?? ['log_event']));

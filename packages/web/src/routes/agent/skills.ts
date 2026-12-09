@@ -47,7 +47,7 @@ export const CHAT_SKILLS: Record<SkillKind, ChatSkill> = {
   job: {
     command: '/job',
     label: 'Job',
-    description: 'Hand off work that may take several steps',
+    description: 'Hand off one-time or recurring work',
     placeholder: 'Describe what you want done…',
     instruction: 'Help me prepare a job for review using the jobs guide.',
     icon: Workflow,

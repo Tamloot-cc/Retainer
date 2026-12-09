@@ -2446,6 +2446,9 @@ export class RetainerClient {
   routineButtons(object: string, signal?: AbortSignal) {
     return this.get<{ buttons: RoutineButton[] }>('/v1/routines/buttons', { object }, signal);
   }
+  workspaceTimeZone(signal?: AbortSignal) {
+    return this.get<{ timeZone: string }>('/v1/workspace/time-zone', {}, signal);
+  }
   setTimeZone(timeZone: string) {
     return this.send<{ timeZone: string }>('PUT', '/v1/workspace/time-zone', { timeZone });
   }

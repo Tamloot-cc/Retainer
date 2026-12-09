@@ -20,8 +20,9 @@ export function chatStarter(
   schema: Pick<SchemaDescription, 'objects'>,
   staff = false,
 ): Starter | null {
-  if (!search.new || !canStart(search.new, session)) return null;
-  switch (search.new) {
+  const kind = search.new === 'routine' && session.jobsAvailable ? 'job' : search.new;
+  if (!kind || !canStart(kind, session)) return null;
+  switch (kind) {
     case 'dashboard':
       return {
         about: `Describe a dashboard and the agent drafts it from your workspace’s data. You see it live here, with real numbers. ${staff ? 'Pin it to share it with the workspace.' : 'Pin it to keep it; only you see it until you share it.'}`,
@@ -45,7 +46,7 @@ export function chatStarter(
     case 'job':
       return {
         about:
-          'Describe the work and what should count as finished. The agent prepares the job for you to review and start.',
+          'Describe the work and what should count as finished. Start a job once, or review a shared plan for work that should happen again.',
         skill: { kind: 'job' },
       };
     case 'routine':

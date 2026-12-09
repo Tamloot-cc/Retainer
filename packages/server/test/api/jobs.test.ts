@@ -294,7 +294,13 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
     streamToken: stream.token,
   });
   expect(claimed.status).toBe(200);
-  const { turnToken } = (await claimed.json()) as { turnToken: string };
+  const { turnToken, session } = (await claimed.json()) as {
+    turnToken: string;
+    session: { tools: { name: string }[] };
+  };
+  expect(session.tools.map(({ name }) => name)).toEqual(
+    expect.arrayContaining(['prepare_job', 'list_job_record_actions', 'prepare_job_bulk_start']),
+  );
   const staged = await agent(`/v1/agent/runtime/sessions/${chat.id}/tools/prepare_job`, turnToken, {
     toolCallId: randomUUID(),
     input: { kind: 'one_off', input: {}, version: versionInput },

@@ -10,6 +10,9 @@ const record = `(?:${id}|me|workspace)`;
 const v1Reads = new RegExp(
   `^/v1/(review|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|routines(?:/capabilities|/(?:jobs|previews|drafts)/${id}|/${id}(?:/enrollments|/runs/${id})?)?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|enrollments(?:/${id})?|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
+const jobReads = new RegExp(
+  `^/v1/(job-record-actions|job-plans(?:/${id})?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
+);
 const v1ReadPosts = new RegExp(
   `^/v1/(builds|routine-actions|record-actions|search|events/query|records/delete-impact|objects/${object}/(?:query|aggregate|views/check)|views/check|routines/(?:validate|preview))$`,
 );
@@ -41,7 +44,7 @@ export function admitCliRoutes() {
     const caller = c.get('caller');
     if (!caller.cli) return next();
     const { method, path } = c.req;
-    if (method === 'GET' && v1Reads.test(path)) return next();
+    if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path))) return next();
     if (method === 'POST' && v1ReadPosts.test(path)) return next();
     if (
       (method === 'POST' && v1WritePosts.test(path)) ||

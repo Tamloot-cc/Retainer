@@ -1,9 +1,20 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Button, Dialog, Muted, Notice, Row, SelectMenu, Stack } from '../../ui/index.js';
-import { failedToLoad, QueryError } from '../state.js';
-import { errorText, routinesKey, useTimeZone } from './model.js';
+import { api, canMutate, useWorkspace } from '../api/client.js';
+import { failedToLoad, QueryError } from '../routes/state.js';
+import { Button, Dialog, Muted, Notice, Row, SelectMenu, Stack } from '../ui/index.js';
+
+const timeZoneKey = (workspace: string) => [workspace, 'time-zone'] as const;
+
+function useTimeZone() {
+  const { session } = useWorkspace();
+  return useQuery({
+    queryKey: timeZoneKey(session.workspace.id),
+    queryFn: ({ signal }) => api.workspaceTimeZone(signal),
+    select: (settings) => settings.timeZone,
+    staleTime: 5 * 60_000,
+  });
+}
 
 /** Every IANA zone this browser knows, UTC first. */
 function zones() {
@@ -21,7 +32,7 @@ function zones() {
 }
 
 /**
- * The workspace time zone (routines spec §7): schedules such as "every
+ * The workspace time zone: schedules such as "every
  * weekday at 9:00" are read in it. Admins change it; others see it.
  */
 export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
@@ -33,10 +44,11 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
   const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: (zone: string) => api.setTimeZone(zone),
-    onSuccess: async () => {
+    onSuccess: async (settings) => {
       setSaved(true);
       setChosen(null);
-      await client.invalidateQueries({ queryKey: routinesKey(session.workspace.id) });
+      client.setQueryData(timeZoneKey(session.workspace.id), settings);
+      await client.invalidateQueries({ queryKey: [session.workspace.id] });
       onSaved?.();
     },
   });
@@ -46,7 +58,7 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
   const value = chosen ?? current.data;
   return (
     <Stack>
-      <Muted>Routine schedules use this time zone.</Muted>
+      <Muted>Workspace schedules use this time zone.</Muted>
       {admin ? (
         <>
           <Row>
@@ -67,9 +79,7 @@ export function TimeZoneSetting({ onSaved }: { onSaved?: () => void }) {
               {save.isPending ? 'Saving…' : 'Save time zone'}
             </Button>
           </Row>
-          {save.error ? (
-            <Notice error>{errorText(save.error, 'change the time zone')}</Notice>
-          ) : null}
+          {save.error ? <Notice error>{save.error.message}</Notice> : null}
           {saved ? <Notice onDismiss={() => setSaved(false)}>Time zone saved.</Notice> : null}
         </>
       ) : (

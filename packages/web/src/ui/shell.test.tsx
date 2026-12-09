@@ -33,6 +33,7 @@ function shell(
   options: {
     accounts?: boolean;
     agent?: boolean;
+    jobs?: boolean;
     preferenceScope?: string;
     routines?: boolean;
     apps?: ShellApp[];
@@ -47,6 +48,7 @@ function shell(
       workspace="Acme"
       preferenceScope={options.preferenceScope ?? 'acme-dana'}
       agentAvailable={options.agent}
+      jobsAvailable={options.jobs}
       routinesAvailable={options.routines}
       recorder={options.recorder}
       {...(options.apps ? { apps: options.apps } : {})}
@@ -223,6 +225,13 @@ describe('the sidebar', () => {
       'Extensions',
       'Schema',
     ]);
+  });
+
+  it('uses Jobs as the automation entry when both runtimes are enabled', () => {
+    shell(false, { accounts: true, routines: true, jobs: true });
+    const workspace = openWorkspaceSection();
+    expect(workspace.getByRole('link', { name: 'Jobs' })).toBeTruthy();
+    expect(workspace.queryByRole('link', { name: 'Routines' })).toBeNull();
   });
 
   it('leaves Settings out with an API key, which has none', () => {

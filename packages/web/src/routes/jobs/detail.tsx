@@ -5,7 +5,8 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { byCursor, QueryError } from '../state.js';
-import { JobStateBadge, jobsKey } from './list.js';
+import { JobStateBadge } from './list.js';
+import { jobsKey } from './model.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const isLive = (job: JobDetail) => !['done', 'stopped', 'expired'].includes(job.state);

@@ -118,7 +118,13 @@ export function meRoute(
   app.get('/me', async (c) => {
     // Restricted admission already refuses machine callers. The remaining
     // session metadata read can proceed while a workspace schema lock is held.
-    const session = await presentSession(sql, c.get('caller'), !options.restricted);
-    return c.json(withAvailability(session, options));
+    const caller = c.get('caller');
+    const session = await presentSession(sql, caller, !options.restricted);
+    return c.json(
+      withAvailability(session, {
+        ...options,
+        jobsAvailable: !caller.staff && options.jobsAvailable === true,
+      }),
+    );
   });
 }

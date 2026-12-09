@@ -1,6 +1,7 @@
 import type { RoutineView } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { MessageSquarePlus } from 'lucide-react';
+import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
@@ -16,7 +17,6 @@ import {
 import { canStart } from '../agent/chats-search.js';
 import { failedToLoad, QueryError } from '../state.js';
 import { routineStatus, useRoutines } from './model.js';
-import { TimeZoneLine } from './time-zone.js';
 import { RoutineTriggerIcon } from './trigger-icon.js';
 
 /**
@@ -28,15 +28,24 @@ export function RoutinesPage() {
   const routines = useRoutines();
   const canBuild = canMutate(session);
   const inChat = canStart('routine', session);
+  const jobsAvailable = session.jobsAvailable === true;
   const all = routines.data?.routines ?? [];
   const live = all.filter((r) => r.status !== 'archived');
   const archived = all.filter((r) => r.status === 'archived');
   return (
     <Page
       title="Routines"
-      description="A routine is a standing instruction: when something happens, Retainer does what you described. You describe it to the agent in the chat, it writes a small program and dry-runs it, and an admin approves it before it runs."
+      description={
+        jobsAvailable
+          ? 'Review existing routines, their status, and runs.'
+          : 'A routine is a standing instruction: when something happens, Retainer does what you described. You describe it to the agent in the chat, it writes a small program and dry-runs it, and an admin approves it before it runs.'
+      }
       actions={
-        inChat ? (
+        jobsAvailable ? (
+          <Button asChild variant="outline">
+            <Link to="/jobs">Open Jobs</Link>
+          </Button>
+        ) : inChat ? (
           <Button asChild>
             <Link to="/chat" search={{ new: 'routine' }}>
               <MessageSquarePlus size={14} /> New routine
@@ -46,7 +55,7 @@ export function RoutinesPage() {
       }
     >
       <Stack>
-        {canBuild && !inChat ? (
+        {canBuild && !inChat && !jobsAvailable ? (
           <Muted>
             This server has no workspace agent, so routines are built by an agent you connect over
             MCP. It reads get_guide("routines") and proposes the routine for an admin to approve.
@@ -61,11 +70,13 @@ export function RoutinesPage() {
           <Empty
             title="No routines yet"
             description={
-              inChat
-                ? 'Press New routine and describe what should happen.'
-                : canBuild
-                  ? 'Connect an agent over MCP to build one.'
-                  : 'A person with write access can build one.'
+              jobsAvailable
+                ? undefined
+                : inChat
+                  ? 'Press New routine and describe what should happen.'
+                  : canBuild
+                    ? 'Connect an agent over MCP to build one.'
+                    : 'A person with write access can build one.'
             }
           />
         ) : (

@@ -3,6 +3,7 @@ import { useWorkspace } from '../../api/client.js';
 import { Notice, ObjectIcon, Page, RecordAvatar } from '../../ui/index.js';
 import { calendarDate } from '../calendars/record-calendar.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
+import { JobRecordButtons } from '../jobs/record-start.js';
 import { RoutineButtons } from '../routines/record-buttons.js';
 import { classLabel, failedToLoad, objectByName, QueryError, recordTitle } from '../state.js';
 import { RecordActions } from './actions.js';
@@ -52,6 +53,7 @@ export function RecordPage() {
       actions={
         <>
           <ExtensionRecordButtons object={r.object} recordId={r.id} />
+          <JobRecordButtons object={r.object} recordId={r.id} />
           <RoutineButtons object={r.object} recordId={r.id} />
           <RecordActions
             record={r}
