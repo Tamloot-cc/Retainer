@@ -5420,6 +5420,7 @@ export const jobBulkReviews = pgTable(
       columns: [t.workspaceId, t.planId, t.versionId],
       foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
     }).onDelete('cascade'),
+    index('job_bulk_reviews_version_idx').on(t.workspaceId, t.planId, t.versionId),
     index('job_bulk_reviews_requester_idx')
       .on(t.workspaceId, t.planId, t.requesterId, t.expiresAt)
       .where(sql`${t.receipt} is null`),
@@ -5452,6 +5453,7 @@ export const jobPreviews = pgTable(
       columns: [t.workspaceId, t.planId, t.versionId],
       foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
     }).onDelete('cascade'),
+    index('job_previews_version_idx').on(t.workspaceId, t.planId, t.versionId),
     index('job_previews_due_idx')
       .on(t.availableAt, t.workspaceId)
       .where(sql`${t.status} in ('queued','running')`),
