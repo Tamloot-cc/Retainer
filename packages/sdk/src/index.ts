@@ -1382,6 +1382,7 @@ export class RetainerClient {
       to: string[];
       occurredAt: string;
       messageId: string;
+      threadId?: string;
       sourceItemId: string;
     },
   ) {
@@ -1398,6 +1399,7 @@ export class RetainerClient {
       to: string[];
       messageId: string;
       threadId: string;
+      sent?: boolean;
       rfcMessageId?: string;
       occurredAt: string;
       originalDate?: string;

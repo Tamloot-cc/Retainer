@@ -385,7 +385,8 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
       c,
       gmailAddressesSchema.extend({
         occurredAt: isoDateTimeSchema,
-        messageId: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/),
+        messageId: providerId,
+        threadId: providerId.optional(),
         sourceItemId: z.uuid(),
       }),
     );

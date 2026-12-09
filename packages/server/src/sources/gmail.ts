@@ -20,6 +20,7 @@ export const gmailMessageSchema = gmailAddressesSchema
   .extend({
     messageId: providerId,
     threadId: providerId,
+    sent: z.boolean().optional(),
     rfcMessageId: z.string().max(500).optional(),
     occurredAt: isoDateTimeSchema,
     originalDate: isoDateTimeSchema.optional(),
