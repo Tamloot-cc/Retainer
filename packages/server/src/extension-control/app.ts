@@ -3,6 +3,7 @@ import type { AppDeps } from '../api/app.js';
 import { extensionDataRoutes } from '../api/routes/extension-data.js';
 import { runtimeRoutes } from '../api/routes/extension-runtime.js';
 import { extensionRoutes } from '../api/routes/extensions.js';
+import { jobRuntimeRoutes } from '../api/routes/job-runtime.js';
 import { webhookIngress, webhookRuntime } from '../api/routes/webhooks.js';
 import { authenticate } from '../auth/middleware.js';
 import { installationOAuthSettings } from '../auth/oauth-token.js';
@@ -29,6 +30,8 @@ export function createExtensionControlApp(deps: AppDeps) {
   });
   webhookIngress(app, deps.webhooks, deps.clientIp);
   mountModelRoutes(app, deps);
+  if (deps.jobRuntime && deps.runTokens && !deps.restricted)
+    jobRuntimeRoutes(app, deps.runTokens, deps.jobRuntime);
   const v1 = new Hono<AppEnv>();
   v1.use(
     '*',

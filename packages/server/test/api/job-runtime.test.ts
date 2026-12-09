@@ -9,20 +9,17 @@ import {
   type JobInvocation,
   jobReportSchema,
 } from '@retainer/shared';
-import { Hono } from 'hono';
 import { generateKeyPair } from 'jose';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { jobRuntimeRoutes } from '../../src/api/routes/job-runtime.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
-import { AppError } from '../../src/errors.js';
+import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { installedTools } from '../../src/extensions/tools.js';
-import { type AppEnv, errorResponse } from '../../src/http/response.js';
 import { requestHash } from '../../src/idempotency.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import type { ClaimedJobRun } from '../../src/job-runtime/types.js';
@@ -156,12 +153,7 @@ it('executes a checked plan and settles its typed model answer through the real 
     model: { enqueue: reserveModelAction },
     recordWrite: jobRecordActions(sql),
   });
-  const app = new Hono<AppEnv>();
-  app.onError((error, context) => {
-    if (error instanceof AppError) return errorResponse(context, error);
-    throw error;
-  });
-  jobRuntimeRoutes(app, tokens, broker);
+  const app = createExtensionControlApp({ sql, runTokens: tokens, jobRuntime: broker });
   expect((await app.request(`${JOB_RUNTIME_PREFIX}run`)).status).toBe(401);
   const stop = new AbortController();
   let providerCalls = 0;
