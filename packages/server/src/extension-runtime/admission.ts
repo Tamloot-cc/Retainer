@@ -5,7 +5,7 @@ import { admitStaff } from '../db/platform-admin.js';
 import type { Tx } from '../db/tx.js';
 import { lockExtension } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { admitExtensionJob } from '../job-runtime/extension-tools.js';
+import { admitCalendarCopyReceipt, admitExtensionJob } from '../job-runtime/extension-tools.js';
 import { admitRoutine } from '../routine-runtime/admission.js';
 import { isPartialReleaseJob } from './lifecycle.js';
 
@@ -15,9 +15,10 @@ export async function admitRun(
   workspace: string,
   run: RunBinding,
   write = false,
-  purpose: 'crm' | 'runtime' | 'authenticate' = 'crm',
+  purpose: 'crm' | 'runtime' | 'authenticate' | 'calendar_receipt' = 'crm',
 ): Promise<Pick<Caller, 'actor' | 'scopes'>> {
-  await admitExtensionJob(tx, workspace, run.jobId);
+  if (purpose === 'calendar_receipt') await admitCalendarCopyReceipt(tx, workspace, run);
+  else await admitExtensionJob(tx, workspace, run.jobId);
   // The registration ID comes from the signed binding; the workspace is the verified credential's.
   await lockExtension(tx, workspace, run.registrationId, true);
   const [installation] = await tx<
@@ -103,7 +104,10 @@ export async function admitRun(
   // A workspace being deleted runs only its extensions' cleanup (extensions spec 7).
   if (installation.deleting && !cleanup)
     throw new AppError(409, 'installation_disabled', 'the workspace is being deleted');
-  if (!ordinary && !configure && !(purpose !== 'crm' && (setup || cleanup)))
+  if (
+    !ordinary &&
+    (purpose === 'calendar_receipt' || (!configure && !(purpose !== 'crm' && (setup || cleanup))))
+  )
     throw new AppError(409, 'installation_disabled', 'this lifecycle run cannot access CRM data');
   if (!configure && run.scopes.some((scope) => !installation.granted_scopes.includes(scope)))
     throw new AppError(403, 'forbidden', 'run scopes exceed the current installation grant');

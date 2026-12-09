@@ -92,9 +92,8 @@ const calendarRefusals = new Set([
   'cannot_remove_organizer',
   'invalid_event_interval',
   'invalid_time_zone',
-  'not_on_calendar',
   'not_organizer',
-  'provider_calendar_refused',
+  'provider_calendar_rejected',
   'provider_event_changed',
   'provider_unauthorized',
 ]);
@@ -1402,7 +1401,13 @@ export class ExtensionQueue {
   private async withLease<T>(
     lease: Lease,
     fn: (tx: Tx, installation: Installation, job: Job) => Promise<T>,
-    { exclusive = false, settleParent = exclusive } = {},
+    {
+      exclusive = false,
+      settleParent = exclusive,
+    }: {
+      exclusive?: boolean;
+      settleParent?: boolean;
+    } = {},
   ) {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       await lockSchemaShared(tx, lease.workspaceId);

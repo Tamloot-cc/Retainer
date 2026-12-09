@@ -519,6 +519,18 @@ export class RunTokens {
     }
   }
   async authenticate(sql: Sql, token: string): Promise<Caller> {
+    return this.authenticateRun(sql, token, 'authenticate');
+  }
+
+  async calendarReceiptWorkspace(sql: Sql, token: string) {
+    return (await this.authenticateRun(sql, token, 'calendar_receipt')).workspaceId;
+  }
+
+  private async authenticateRun(
+    sql: Sql,
+    token: string,
+    purpose: 'authenticate' | 'calendar_receipt',
+  ): Promise<Caller> {
     try {
       if (!isRunToken(token)) throw new Error('wrong credential type');
       const { payload, protectedHeader } = await jwtVerify(
@@ -544,7 +556,7 @@ export class RunTokens {
         run = binding.parse(payload.run);
       return await inWorkspace(sql, workspaceId, async (tx) => {
         await lockSchemaShared(tx, workspaceId);
-        const authority = await admitRun(tx, workspaceId, run, false, 'authenticate');
+        const authority = await admitRun(tx, workspaceId, run, false, purpose);
         return { workspaceId, ...authority, run };
       });
     } catch (error) {

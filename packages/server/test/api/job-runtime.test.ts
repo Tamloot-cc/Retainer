@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { InputSchema, Invocation } from '@retainer/extension';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { ExtensionManifest, InputSchema, Invocation } from '@retainer/extension';
 import { executeGmail } from '@retainer/runner/gmail';
 import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
 import { checkJobPlan, executeJobPlan } from '@retainer/runner/job';
@@ -845,7 +848,11 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
   }
 });
 
-async function parityToolJob(effect: 'read' | 'write' | 'send', agent = false) {
+async function parityToolJob(
+  effect: 'read' | 'write' | 'send',
+  agent = false,
+  retainedCalendar?: ExtensionManifest,
+) {
   const owner = await member();
   const { workspaceId, userId } = owner;
   const calendar = effect === 'send';
@@ -857,33 +864,35 @@ async function parityToolJob(effect: 'read' | 'write' | 'send', agent = false) {
     required: ['name'],
   } satisfies InputSchema;
   const scopes = effect === 'read' ? (['read'] as const) : (['read', 'write'] as const);
-  const manifest = calendar
-    ? googleCalendarManifest({
-        packageDigest: 'a'.repeat(64),
-        handlerDigest: 'b'.repeat(64),
-        serverRange: `=${VERSION}`,
-        version: '1.0.0',
-      })
-    : extensionFixture({
-        scopes: [...scopes],
-        functions: [
-          {
-            universalId: randomUUID(),
-            name: toolName,
-            description: 'Look up an installed tool entry.',
-            handlerDigest: 'b'.repeat(64),
-            trigger: {
-              kind: 'tool',
-              title: 'Look up entry',
-              connection: 'workspace',
-              effect,
-              outputSchema: io,
+  const manifest =
+    retainedCalendar ??
+    (calendar
+      ? googleCalendarManifest({
+          packageDigest: 'a'.repeat(64),
+          handlerDigest: 'b'.repeat(64),
+          serverRange: `=${VERSION}`,
+          version: '1.0.0',
+        })
+      : extensionFixture({
+          scopes: [...scopes],
+          functions: [
+            {
+              universalId: randomUUID(),
+              name: toolName,
+              description: 'Look up an installed tool entry.',
+              handlerDigest: 'b'.repeat(64),
+              trigger: {
+                kind: 'tool',
+                title: 'Look up entry',
+                connection: 'workspace',
+                effect,
+                outputSchema: io,
+              },
+              timeoutSeconds: 30,
+              inputSchema: io,
             },
-            timeoutSeconds: 30,
-            inputSchema: io,
-          },
-        ],
-      });
+          ],
+        }));
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },
   ]);
@@ -1063,6 +1072,19 @@ async function runParityCalendar(
   { calendarId, catalog, sql }: Awaited<ReturnType<typeof parityToolJob>>,
   claim: ClaimedJob,
   google: (input: RequestInit) => Promise<Response>,
+  {
+    execute = executeGoogleCalendar,
+    checkCopy,
+    hostedSurface = false,
+  }: {
+    execute?: typeof executeGoogleCalendar;
+    checkCopy?: (
+      response: Response,
+      token: string,
+      app: ReturnType<typeof createExtensionControlApp>,
+    ) => Promise<void>;
+    hostedSurface?: boolean;
+  } = {},
 ) {
   const keys = await generateKeyPair('EdDSA');
   const tokens = new RunTokens({
@@ -1072,7 +1094,9 @@ async function runParityCalendar(
     verificationKey: keys.publicKey,
   });
   const runToken = await tokens.issue(sql, claim, claim.registrationId, claim.scopes);
-  const app = startTestApp(db, { extensionCatalog: catalog, runTokens: tokens });
+  const app = hostedSurface
+    ? createExtensionControlApp({ sql, extensionCatalog: catalog, runTokens: tokens })
+    : startTestApp(db, { extensionCatalog: catalog, runTokens: tokens }).app;
   const io: typeof fetch = async (url, init) => {
     const target = new URL(String(url));
     if (target.origin === 'https://www.googleapis.com') return google(init ?? {});
@@ -1099,9 +1123,12 @@ async function runParityCalendar(
         }),
         revision: 1,
       });
-    return app.inProcessFetch(url, init);
+    const response = await app.request(target.toString(), init);
+    if (target.pathname.endsWith('/calendar/copies'))
+      await checkCopy?.(response.clone(), runToken, app);
+    return response;
   };
-  return executeGoogleCalendar(
+  return execute(
     {
       protocolVersion: 1,
       runId: claim.jobId,
@@ -1118,6 +1145,15 @@ async function runParityCalendar(
     AbortSignal.timeout(20_000),
     io,
   );
+}
+
+async function expectNoCalendarWrites(workspaceId: string) {
+  expect(
+    await db.owner`select
+    (select count(*)::int from records where workspace_id=${workspaceId}) as records,
+    (select count(*)::int from calendar_copies where workspace_id=${workspaceId}) as copies,
+    (select count(*)::int from calendar_observations where workspace_id=${workspaceId} and closed_at is not null) as observations_closed`,
+  ).toEqual([{ records: 0, copies: 0, observations_closed: 0 }]);
 }
 
 it('charges and dispatches the approved Calendar invitation once and records a late acknowledgement', async () => {
@@ -1151,8 +1187,35 @@ it('charges and dispatches the approved Calendar invitation once and records a l
     expect(await queue.renew(child)).toBeDefined();
     return Response.json({ ...event, htmlLink: 'https://calendar.google.com' });
   });
-  const result = await runParityCalendar(fixture, child, provider);
+  const checkCopy = vi.fn(
+    async (
+      response: Response,
+      token: string,
+      app: ReturnType<typeof createExtensionControlApp>,
+    ) => {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ accepted: 0, entries: {} });
+      expect(await db.owner`select status from job_actions where id=${action.actionId}`).toEqual([
+        { status: 'unknown' },
+      ]);
+      await expectNoCalendarWrites(workspaceId);
+      const headers = { authorization: `Bearer ${token}` };
+      const observation = await app.request('/v1/extensions/calendar/observations', {
+        method: 'POST',
+        headers,
+      });
+      expect(observation.status).toBe(409);
+      const wrongWorkspace = await app.request('/v1/extensions/calendar/copies', {
+        method: 'POST',
+        headers: { ...headers, 'x-retainer-workspace': randomUUID() },
+      });
+      expect(wrongWorkspace.status).toBe(409);
+    },
+  );
+  const result = await runParityCalendar(fixture, child, provider, { checkCopy });
   expect(provider, JSON.stringify(result)).toHaveBeenCalledOnce();
+  expect(checkCopy).toHaveBeenCalledOnce();
+  await expect(checkCopy.mock.results[0]?.value).resolves.toBeUndefined();
   const completion = {
     entry: null,
     eventId: JSON.parse(String(provider.mock.calls[0]?.[0].body)).id,
@@ -1164,7 +1227,148 @@ it('charges and dispatches the approved Calendar invitation once and records a l
   expect(await db.owner`select status,result from job_actions where id=${action.actionId}`).toEqual(
     [{ status: 'done', result: completion }],
   );
+  await expectNoCalendarWrites(workspaceId);
   expect(await queue.claim(workspaceId, id, 'calendar-after-stop')).toBeNull();
+});
+
+it.each(['stale-execution', 'unsubmitted-action'] as const)(
+  'rejects the Calendar copy acknowledgement for %s',
+  async (mode) => {
+    const fixture = await parityToolJob('send');
+    const { owner, workspaceId, jobId, lease, request, childId, queue, jobs, broker } = fixture;
+    const action = await broker.invoke(lease, request);
+    const id = await childId(action.actionId);
+    const child = required(await queue.claim(workspaceId, id, 'invalid-calendar-receipt'));
+    const provider = vi.fn(async (input: RequestInit) => {
+      await jobs.stop(owner, jobId);
+      if (mode === 'stale-execution')
+        await db.owner`update extension_jobs set fence=fence+1 where id=${id}`;
+      else
+        await db.owner`update job_actions set dispatch_state='reserved', dispatch_nonce=null,
+          dispatch_at=null, status='pending', error_code=null, finished_at=null
+          where id=${action.actionId}`;
+      return Response.json(JSON.parse(String(input.body)));
+    });
+    const checkCopy = vi.fn(async (response: Response) => {
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: 'stale_lease' } });
+    });
+    await runParityCalendar(fixture, child, provider, { checkCopy });
+    expect(provider).toHaveBeenCalledOnce();
+    expect(checkCopy).toHaveBeenCalledOnce();
+    await expect(checkCopy.mock.results[0]?.value).resolves.toBeUndefined();
+    await expectNoCalendarWrites(workspaceId);
+    expect(
+      await db.owner`select status,result from job_actions where id=${action.actionId}`,
+    ).toEqual([{ status: mode === 'stale-execution' ? 'unknown' : 'pending', result: null }]);
+  },
+);
+
+it('leaves a malformed Calendar response after Stop unknown and never sends again', async () => {
+  const fixture = await parityToolJob('send');
+  const { owner, workspaceId, jobId, lease, request, childId, queue, jobs, broker } = fixture;
+  const action = await broker.invoke(lease, request);
+  const id = await childId(action.actionId);
+  const child = required(await queue.claim(workspaceId, id, 'malformed-calendar-receipt'));
+  const provider = vi.fn(async (_input: RequestInit) => {
+    await jobs.stop(owner, jobId);
+    return Response.json({ missingEventId: true });
+  });
+  const result = await runParityCalendar(fixture, child, provider);
+  expect(provider).toHaveBeenCalledOnce();
+  expect(result).toEqual({ status: 'failed', code: 'provider_invalid_response' });
+  await queue.complete(child, result);
+  expect(await db.owner`select status,result from job_actions where id=${action.actionId}`).toEqual(
+    [{ status: 'unknown', result: null }],
+  );
+  await expectNoCalendarWrites(workspaceId);
+  expect(await queue.claim(workspaceId, id, 'calendar-after-malformed')).toBeNull();
+});
+
+const retainedCalendarDir = process.env.RETAINER_TEST_RETAINED_CALENDAR_DIR;
+it
+  .runIf(!!retainedCalendarDir)
+  .each([
+    'late-receipt',
+    'lost-response-after-stop',
+    'revoked-connection',
+    'unconfirmed-reconciliation',
+  ] as const)('settles the retained Calendar artifact’s %s without resending', async (mode) => {
+  const root = required(retainedCalendarDir);
+  const manifest: ExtensionManifest = JSON.parse(
+    await readFile(join(root, 'manifest.json'), 'utf8'),
+  );
+  const release: { releaseDigest: string } = JSON.parse(
+    await readFile(join(root, 'bundle/release.json'), 'utf8'),
+  );
+  const moduleUrl = pathToFileURL(join(root, 'bundle/dist/google-calendar.js')).href;
+  const {
+    executeGoogleCalendar: retained,
+  }: { executeGoogleCalendar: typeof executeGoogleCalendar } = await import(
+    /* @vite-ignore */ moduleUrl
+  );
+  const fixture = await parityToolJob('send', false, manifest);
+  const { owner, workspaceId, jobId, connectionId, lease, request, childId, queue, jobs, broker } =
+    fixture;
+  const action = await broker.invoke(lease, request);
+  const id = await childId(action.actionId);
+  const child = required(await queue.claim(workspaceId, id, 'retained-calendar'));
+  expect(child.releaseDigest).toBe(release.releaseDigest);
+  const provider = vi.fn(async (input: RequestInit) => {
+    if (mode === 'unconfirmed-reconciliation')
+      return Response.json({}, { status: input.method === 'POST' ? 409 : 404 });
+    await jobs.stop(owner, jobId);
+    if (mode === 'lost-response-after-stop') throw new Error('fixture lost the response');
+    if (mode === 'revoked-connection')
+      await db.owner`update extension_connections set generation=generation+1 where id=${connectionId}`;
+    const sent = JSON.parse(String(input.body));
+    return Response.json({ ...sent, htmlLink: 'https://calendar.google.com' });
+  });
+  const result = await runParityCalendar(fixture, child, provider, {
+    execute: retained,
+    hostedSurface: true,
+  });
+  if (mode === 'late-receipt') {
+    expect(provider).toHaveBeenCalledOnce();
+    const sent = JSON.parse(String(provider.mock.calls[0]?.[0].body));
+    expect(result).toEqual({
+      status: 'succeeded',
+      output: {
+        eventId: sent.id,
+        entry: null,
+        googleLink: 'https://calendar.google.com',
+        meetingLink: null,
+      },
+    });
+    expect(await db.owner`select status from job_actions where id=${action.actionId}`).toEqual([
+      { status: 'unknown' },
+    ]);
+    await queue.complete(child, result);
+    expect(
+      await db.owner`select status,result from job_actions where id=${action.actionId}`,
+    ).toEqual([{ status: 'done', result: result.output }]);
+  } else if (mode === 'unconfirmed-reconciliation') {
+    expect(result).toEqual({ status: 'failed', code: 'not_on_calendar' });
+    await queue.complete(child, result);
+    expect(await broker.invoke(lease, request)).toMatchObject({
+      actionId: action.actionId,
+      status: 'unknown',
+    });
+  } else {
+    if (mode === 'revoked-connection') {
+      expect(result).toEqual({ status: 'failed', code: 'stale_lease' });
+      await expect(queue.complete(child, result)).rejects.toMatchObject({ code: 'lease_expired' });
+    } else {
+      expect(result).toMatchObject({ status: 'retry', code: 'provider_unavailable' });
+      await queue.complete(child, result);
+    }
+    expect(
+      await db.owner`select status,result from job_actions where id=${action.actionId}`,
+    ).toEqual([{ status: 'unknown', result: null }]);
+  }
+  expect(provider.mock.calls.filter(([input]) => input.method === 'POST')).toHaveLength(1);
+  await expectNoCalendarWrites(workspaceId);
+  expect(await queue.claim(workspaceId, id, 'calendar-after-evidence')).toBeNull();
 });
 
 it('records a definite Calendar refusal as failed and never redispatches it', async () => {
@@ -1176,12 +1380,12 @@ it('records a definite Calendar refusal as failed and never redispatches it', as
   const provider = vi.fn(async (_input: RequestInit) => Response.json({}, { status: 403 }));
   const result = await runParityCalendar(fixture, child, provider);
   expect(provider, JSON.stringify(result)).toHaveBeenCalledOnce();
-  expect(result).toEqual({ status: 'failed', code: 'provider_calendar_refused' });
+  expect(result).toEqual({ status: 'failed', code: 'provider_calendar_rejected' });
   await queue.complete(child, result);
   expect(await broker.invoke(lease, request)).toMatchObject({
     actionId: action.actionId,
     status: 'failed',
-    errorCode: 'provider_calendar_refused',
+    errorCode: 'provider_calendar_rejected',
   });
   expect(await queue.claim(workspaceId, id, 'calendar-after-refusal')).toBeNull();
 });

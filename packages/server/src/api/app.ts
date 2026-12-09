@@ -63,7 +63,11 @@ import { agentChatRoutes, agentRuntimeRoutes, agentStreamForward } from './route
 import { agentBriefingRoutes } from './routes/agent-briefing.js';
 import { agentWhatsAppIngress, agentWhatsAppRoutes } from './routes/agent-whatsapp.js';
 import { buildRoutes } from './routes/builds.js';
-import { calendarProviderRoutes, calendarReadRoutes } from './routes/calendars.js';
+import {
+  acknowledgeFencedCalendarCopy,
+  calendarProviderRoutes,
+  calendarReadRoutes,
+} from './routes/calendars.js';
 import { changeRoutes } from './routes/changes.js';
 import { commentRoutes } from './routes/comments.js';
 import { customerAgentRoutes, customerRuntimeRoutes } from './routes/customer-agents.js';
@@ -432,6 +436,8 @@ export function createApp(deps: AppDeps) {
     if (pause && c.get('caller').workspaceId === pause.workspaceId) return pause.reader(c.req.raw);
     return workspaceLimit(c, next);
   };
+  if (deps.runTokens)
+    v1.use('/extensions/calendar/copies', acknowledgeFencedCalendarCopy(deps.sql, deps.runTokens));
   v1.use(
     '*',
     authenticate(deps.sql, {

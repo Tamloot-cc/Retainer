@@ -7,14 +7,17 @@ import {
   calendarSourcesReportSchema,
   calendarTokenSchema,
 } from '@retainer/shared';
-import type { Hono } from 'hono';
+import type { Hono, MiddlewareHandler } from 'hono';
 import { z } from 'zod';
-import { requireScope } from '../../auth/middleware.js';
+import { WORKSPACE_HEADER } from '../../auth/account-session.js';
+import { bearerToken, requireScope } from '../../auth/middleware.js';
 import { recordCalendar } from '../../calendars/attachments.js';
 import { CalendarProvider } from '../../calendars/provider.js';
 import { queryCalendar } from '../../calendars/read.js';
 import { memberSources, saveSources } from '../../calendars/sources.js';
 import type { Sql } from '../../db/client.js';
+import { AppError } from '../../errors.js';
+import { isRunToken, type RunTokens } from '../../extension-runtime/tokens.js';
 import type { ExtensionCatalog } from '../../extensions/catalog.js';
 import { idParam, limitParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
@@ -34,6 +37,35 @@ const resourceSchema = z.strictObject({
   timeZone: z.string().max(100).optional(),
   syncInterval: memberSchema.shape.syncInterval.optional(),
 });
+
+/** A retained Calendar runner must finish its provider receipt after its copy is fenced. */
+export function acknowledgeFencedCalendarCopy(
+  sql: Sql,
+  tokens: RunTokens,
+): MiddlewareHandler<AppEnv> {
+  return async (c, next) => {
+    await next();
+    if (c.req.method !== 'POST' || c.res.status !== 409) return;
+    const token = bearerToken(c.req.header('authorization'));
+    if (!token || !isRunToken(token)) return;
+    const error = await c.res
+      .clone()
+      .json()
+      .catch(() => null);
+    if (!['stale_lease', 'job_authority_lost'].includes(error?.error?.code)) return;
+    try {
+      const workspaceId = await tokens.calendarReceiptWorkspace(sql, token);
+      const workspaceHeader = c.req.header(WORKSPACE_HEADER);
+      if (workspaceHeader !== undefined && workspaceHeader !== workspaceId) return;
+    } catch (error) {
+      if (error instanceof AppError) return;
+      throw error;
+    }
+    // The stale copy still writes nothing. Only the signed runner can submit
+    // the provider result through the original extension completion.
+    c.res = c.json({ accepted: 0, entries: {} }, 200, { 'Cache-Control': 'no-store' });
+  };
+}
 
 export function calendarProviderRoutes(
   app: Hono<AppEnv>,

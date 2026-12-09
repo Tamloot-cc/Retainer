@@ -4,6 +4,12 @@ import { admitJob, lockJobAdmission } from './authority.js';
 import { lockJob, staleLease } from './state.js';
 import type { JobAction, JobLease } from './types.js';
 
+const calendarMutations = new Set([
+  'google_calendar_create_event',
+  'google_calendar_update_event',
+  'google_calendar_cancel_event',
+]);
+
 /** Gmail records its submission at the provider boundary, after reserving the thread. */
 export async function extensionJobAction(tx: Tx, workspaceId: string, extensionJobId: string) {
   const [action] = await tx<JobAction[]>`select * from job_actions where workspace_id=${workspaceId}
@@ -33,9 +39,36 @@ export async function admitExtensionJob(tx: Tx, workspaceId: string, extensionJo
   if (!live) throw staleLease();
 }
 
+/** A submitted Calendar child may finish forming its receipt after its parent stops. */
+export async function admitCalendarCopyReceipt(tx: Tx, workspaceId: string, run: RunBinding) {
+  const parent = await extensionJobAction(tx, workspaceId, run.jobId);
+  if (parent) {
+    await lockExtensionJobParent(tx, parent.lease);
+    const action = (await extensionJobAction(tx, workspaceId, run.jobId))?.action;
+    const account = action?.account_binding;
+    if (
+      run.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID &&
+      run.scopes.includes('write') &&
+      action?.dispatch_state === 'submitted' &&
+      calendarMutations.has(action.operation) &&
+      (action.status === 'pending' || action.status === 'unknown') &&
+      account?.registrationId === run.registrationId &&
+      account.installationId === run.installationId &&
+      account.releaseDigest === run.releaseDigest &&
+      account.connectionId === run.connectionId &&
+      account.generation === run.connectionGeneration
+    )
+      return;
+  }
+  throw staleLease();
+}
+
 export function extensionJobFenced(error: unknown) {
   return (
     error instanceof AppError &&
     ['stale_lease', 'job_authority_lost', 'job_operation_forbidden'].includes(error.code)
   );
 }
+
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
+import type { RunBinding } from '../caller.js';
