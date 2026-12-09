@@ -52,7 +52,7 @@ export async function routeJobGmailMessage(
     left join jobs j on j.workspace_id=p.workspace_id and j.plan_id=p.id
       and j.focus_record_id=any(${participants}::uuid[])
       and j.state in ('running','waiting','needs_you','stuck')
-    where p.workspace_id=${workspaceId} and p.status='active' and exists(
+    where p.workspace_id=${workspaceId} and p.status in ('active','paused') and exists(
       select 1 from job_triggers t where t.workspace_id=p.workspace_id and t.plan_id=p.id
         and t.status='enabled' and t.source_kind='record_event' and t.mode='wake'
         and t.source_spec->>'objectTypeId'=${input.objectTypeId})

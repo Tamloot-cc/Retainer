@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
+import type { JobPreviewEvidence } from './job-runtime.js';
 
 const jsonObject = z.record(z.string(), z.json());
 type JobJson = z.infer<typeof jsonObject>;
@@ -60,6 +61,11 @@ export const jobGrantCeiling = z.strictObject({
     .optional(),
 });
 
+export const jobRecordActionConfig = z.strictObject({
+  objectTypeId: z.uuid(),
+  label: z.string().trim().min(1).max(80),
+});
+
 export const jobPlanVersionInput = z.strictObject({
   goal: z.string().trim().min(1).max(4000),
   completionCriteria: z.string().trim().min(1).max(4000),
@@ -70,6 +76,7 @@ export const jobPlanVersionInput = z.strictObject({
   inputSchema: jsonObject,
   grantCeiling: jobGrantCeiling,
   limits: jobLimits,
+  recordAction: jobRecordActionConfig.optional(),
   intentSteps: z.record(
     z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     z.strictObject({ scope: z.enum(['batch', 'job']), operation: z.string().min(1).max(200) }),
@@ -106,6 +113,19 @@ export const jobStartInput = jobPrepareInput.extend({
   approvalProof: z.string().min(1).max(8192).optional(),
 });
 
+export const jobBulkPrepareInput = jobPrepareInput.omit({ focusRecordId: true }).extend({
+  recordIds: z.array(z.uuid()).min(1).max(50),
+});
+
+export const jobBulkStartInput = jobBulkPrepareInput.extend({
+  approvalProof: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const jobBulkReviewConfirmInput = jobBulkStartInput.pick({ approvalProof: true });
+
+export const jobPreviewInput = jobPrepareInput.omit({ expectedVersionId: true });
+export const jobPlanControlInput = z.strictObject({ expectedVersionId: z.uuid() });
+export const jobRunNowInput = jobPlanControlInput.extend({ input: jsonObject });
+export const jobHeldInput = jobPlanControlInput.extend({ action: z.enum(['run', 'discard']) });
 export const jobApproveInput = z.strictObject({ expectedActiveVersionId: z.uuid().nullable() });
 export const jobConsentInput = z.strictObject({
   bindingDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -156,6 +176,14 @@ export type JobAccountBinding = z.infer<typeof jobAccountBinding>;
 export type JobPlanVersionInput = z.infer<typeof jobPlanVersionInput>;
 export type JobTriggerInput = z.infer<typeof jobTriggerInput>;
 export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
+export type JobBulkPrepareInput = z.infer<typeof jobBulkPrepareInput>;
+export type JobBulkStartInput = z.infer<typeof jobBulkStartInput>;
+export type JobPreviewInput = z.infer<typeof jobPreviewInput>;
+export type JobRunNowInput = z.infer<typeof jobRunNowInput>;
+export type JobHeldInput = z.infer<typeof jobHeldInput>;
+export type JobHeldResult = { planId: string; status: 'active' | 'paused'; affectedJobs: number };
+export type JobRecordActionConfig = z.infer<typeof jobRecordActionConfig>;
+export type JobRecordAction = JobRecordActionConfig & { planId: string; versionId: string };
 export type JobStartInput = z.infer<typeof jobStartInput>;
 export type JobRetryActionInput = z.infer<typeof jobRetryActionInput>;
 export type JobDraftInput = z.infer<typeof jobDraftInput>;
@@ -182,7 +210,7 @@ export type JobCapabilities = {
 export type JobPlan = {
   id: string;
   kind: JobPlanKind;
-  status: 'draft' | 'active' | 'archived';
+  status: 'draft' | 'active' | 'paused' | 'archived';
   activeVersionId: string | null;
   goal: string | null;
   createdAt: string;
@@ -213,9 +241,42 @@ export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {
   sourceLabel?: string;
 };
 
-export type JobPlanDetail = JobPlan & { versions: JobPlanVersion[]; triggers: JobTrigger[] };
+export type JobPlanDetail = JobPlan & {
+  versions: JobPlanVersion[];
+  triggers: JobTrigger[];
+  /** Plan detail includes whether the caller can edit, withdraw, or archive the plan. */
+  canEdit?: boolean;
+};
 
 export type JobStartReceipt = { jobId: string; receiptId: string };
+export type JobBulkStartReceipt = { items: (JobStartReceipt & { recordId: string })[] };
+export type JobBulkReviewLink = {
+  reviewId: string;
+  planId: string;
+  versionId: string;
+  path: string;
+};
+export type JobBulkReview = JobBulkReviewLink & {
+  input: JobBulkPrepareInput;
+  expiresAt: string;
+  status: 'pending' | 'confirmed' | 'expired';
+  receipt: JobBulkStartReceipt | null;
+};
+export type PreparedJobBatch = Omit<PreparedJob, 'focus'> & {
+  records: { requestedId: string; id: string; label: string | null }[];
+};
+export type JobPreviewReport = {
+  id: string;
+  planId: string;
+  versionId: string;
+  goal: string;
+  completionCriteria: string;
+  permissions: string[];
+  focusRecordId: string | null;
+  status: 'queued' | 'running' | JobPreviewEvidence['status'];
+  evidence: JobPreviewEvidence | null;
+  problems: string[];
+};
 
 export type PreparedJob = {
   planId: string;

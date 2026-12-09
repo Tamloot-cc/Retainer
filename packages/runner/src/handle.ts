@@ -13,6 +13,7 @@ import {
   routineInvocationSchema,
 } from '@retainer/shared';
 import { checkJobPlan, executeJobPlan } from './job.js';
+import { previewJobPlan } from './job-preview.js';
 import { settle } from './outcome.js';
 import { execute } from './registry.js';
 import { executeRoutine } from './routine.js';
@@ -63,11 +64,12 @@ export async function handle(
       const remaining = Date.parse(check.deadline) - Date.now();
       if (remaining <= 0 || remaining > JOB_CHECK_SECONDS * 1000)
         return { status: 'failed', code: 'invalid_deadline' };
-      const result = await checkJobPlan(
-        check.source,
-        check.description,
-        AbortSignal.timeout(remaining),
-      );
+      const signal = AbortSignal.timeout(remaining);
+      const result = await checkJobPlan(check.source, check.description, signal);
+      if (check.preview && result.artifact) {
+        const preview = await previewJobPlan(result.artifact, check.preview, signal);
+        return { status: 'succeeded', output: { problems: [], preview } };
+      }
       return {
         status: 'succeeded',
         output: { ...result, problems: result.problems.slice(0, 100) },

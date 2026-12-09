@@ -63,15 +63,26 @@ import type {
   GmailComposeInput,
   GmailComposeResult,
   JobActionView,
+  JobBulkPrepareInput,
+  JobBulkReview,
+  JobBulkReviewLink,
+  JobBulkStartInput,
+  JobBulkStartReceipt,
   JobCapabilities,
   JobDetail,
+  JobHeldInput,
+  JobHeldResult,
   JobPlan,
   JobPlanDetail,
   JobPlanKind,
   JobPlanVersion,
   JobPlanVersionInput,
   JobPrepareInput,
+  JobPreviewInput,
+  JobPreviewReport,
+  JobRecordAction,
   JobRetryActionInput,
+  JobRunNowInput,
   JobRunView,
   JobStartInput,
   JobStartReceipt,
@@ -88,6 +99,7 @@ import type {
   MoveEventsResult,
   Page,
   PreparedJob,
+  PreparedJobBatch,
   PresentedComment,
   PresentedFact,
   PresentedRecord,
@@ -1997,6 +2009,27 @@ export class RetainerClient {
   archiveJobPlan(planId: string) {
     return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/archive`, {});
   }
+  pauseJobPlan(planId: string, expectedVersionId: string) {
+    return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/pause`, {
+      expectedVersionId,
+    });
+  }
+  resumeJobPlan(planId: string, expectedVersionId: string) {
+    return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/resume`, {
+      expectedVersionId,
+    });
+  }
+  releaseHeldJobs(planId: string, input: JobHeldInput) {
+    return this.post<JobHeldResult>(`/v1/job-plans/${encodeURIComponent(planId)}/held`, input);
+  }
+  runJobScheduleNow(planId: string, input: JobRunNowInput, idempotencyKey: string) {
+    return this.post<JobStartReceipt>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/run-now`,
+      input,
+      undefined,
+      idempotencyKey,
+    );
+  }
   withdrawJobPlanVersion(planId: string, versionId: string) {
     return this.post<JobPlanVersion>(
       `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/withdraw`,
@@ -2012,10 +2045,64 @@ export class RetainerClient {
       `/v1/job-plans/${encodeURIComponent(planId)}/triggers/${encodeURIComponent(triggerId)}`,
     );
   }
+  jobRecordActions(objectTypeId: string, signal?: AbortSignal) {
+    return this.get<{ items: JobRecordAction[] }>(
+      '/v1/job-record-actions',
+      { objectTypeId },
+      signal,
+    );
+  }
+  prepareJobBulkStart(planId: string, input: JobBulkPrepareInput, signal?: AbortSignal) {
+    return this.post<PreparedJobBatch>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-prepare`,
+      input,
+      signal,
+    );
+  }
+  startJobsBulk(planId: string, input: JobBulkStartInput, idempotencyKey: string) {
+    return this.post<JobBulkStartReceipt>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-start`,
+      input,
+      undefined,
+      idempotencyKey,
+    );
+  }
+  stageJobBulkReview(planId: string, input: JobBulkPrepareInput) {
+    return this.post<JobBulkReviewLink>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews`,
+      input,
+    );
+  }
+  jobBulkReview(planId: string, reviewId: string, signal?: AbortSignal) {
+    return this.get<JobBulkReview>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}`,
+      {},
+      signal,
+    );
+  }
+  confirmJobBulkReview(planId: string, reviewId: string, approvalProof: string) {
+    return this.post<JobBulkStartReceipt>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}/confirm`,
+      { approvalProof },
+    );
+  }
   prepareJob(planId: string, input: JobPrepareInput, signal?: AbortSignal) {
     return this.post<PreparedJob>(
       `/v1/job-plans/${encodeURIComponent(planId)}/jobs/prepare`,
       input,
+      signal,
+    );
+  }
+  previewJob(planId: string, versionId: string, input: JobPreviewInput) {
+    return this.post<JobPreviewReport>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/preview`,
+      input,
+    );
+  }
+  jobPreview(planId: string, versionId: string, previewId: string, signal?: AbortSignal) {
+    return this.get<JobPreviewReport>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/preview/${encodeURIComponent(previewId)}`,
+      {},
       signal,
     );
   }

@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { checkJobPlan } from '@retainer/runner/job';
 import { enrollmentAnswerSchema, jobEndingSchema } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
+import { previewJobPlan } from '../../../runner/src/job-preview.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import {
@@ -32,11 +34,13 @@ import type {
   JobActionRequest,
   JobVersion,
 } from '../../src/job-runtime/types.js';
+import { processJobPreview } from '../../src/jobs/previews.js';
 import { Jobs, jobReviewDigest } from '../../src/jobs/service.js';
 import { logEventFor } from '../../src/memory/service.js';
 import { JobReads } from '../../src/reads/jobs.js';
 import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
+import { routeJobGmailMessage } from '../../src/sources/job-gmail.js';
 import { applyTemplate } from '../../src/templates/apply.js';
 import { useTestDatabase } from '../helpers/db.js';
 
@@ -52,7 +56,386 @@ const validInput = {
   additionalProperties: false as const,
   properties: {},
 };
+
+it('discovers approved record actions and admits concurrent bulk Starts exactly once', async () => {
+  const { caller, other, jobs, plan, version, workspaceId, owner, ...f } = await fixture(
+    4,
+    2,
+    true,
+  );
+  const { type, record } = await f.recordFixture();
+  const records = await Promise.all([record(), record(), record()]);
+  const [first, second, third] = records as [string, string, string];
+  const actionVersion = await jobs.createVersion(caller, plan.id, {
+    goal: 'Run on selected tasks',
+    completionCriteria: 'Done',
+    source: version.source,
+    inputSchema: validInput,
+    grantCeiling: emptyGrant,
+    limits: { maxRuns: 4, maxDays: 1, maxSends: 0 },
+    intentSteps: {},
+    recordAction: { objectTypeId: type, label: 'Run on tasks' },
+  });
+  expect(version.validation.status).toBe('valid');
+  if (version.validation.status !== 'valid') throw new Error('fixture has no artifact');
+  await jobs.recordValidation(workspaceId, plan.id, actionVersion.id, version.validation);
+  const reads = new JobReads(db.connect({ role: RUNTIME_ROLE }));
+  expect(await reads.recordActions(other, type)).toEqual({ items: [] });
+  await jobs.approveVersion(caller, plan.id, actionVersion.id, version.id);
+  expect(await reads.recordActions(other, type)).toEqual({
+    items: [
+      {
+        planId: plan.id,
+        versionId: actionVersion.id,
+        objectTypeId: type,
+        label: 'Run on tasks',
+      },
+    ],
+  });
+  const selection = { expectedVersionId: actionVersion.id, recordIds: [second, first], input: {} };
+  const prepared = await jobs.prepareBulkStart(other, plan.id, selection);
+  expect(prepared.records.map(({ id }) => id)).toEqual([first, second].sort());
+  expect(await owner`select id from jobs where workspace_id=${workspaceId}`).toHaveLength(0);
+  const input = { ...selection, approvalProof: prepared.approvalProof };
+  await expect(jobs.startBulk(caller, plan.id, input, 'foreign-proof')).rejects.toMatchObject({
+    code: 'job_approval_changed',
+  });
+  await expect(
+    jobs.startBulk(other, plan.id, { ...input, recordIds: [third] }, 'changed'),
+  ).rejects.toMatchObject({
+    code: 'job_approval_changed',
+  });
+  const [a, b] = await Promise.all([
+    jobs.startBulk(other, plan.id, input, 'same-batch'),
+    jobs.startBulk(other, plan.id, { ...input, recordIds: [first, second] }, 'same-batch'),
+  ]);
+  expect(a).toEqual(b);
+  expect(a.items.map(({ recordId }) => recordId)).toEqual([first, second].sort());
+  expect(await owner`select id from jobs where workspace_id=${workspaceId}`).toHaveLength(2);
+  expect(await owner`select seq from job_inbox where workspace_id=${workspaceId}`).toHaveLength(2);
+  const overlap = { ...selection, recordIds: [first, third] };
+  const overlapPrep = await jobs.prepareBulkStart(other, plan.id, overlap);
+  await expect(
+    jobs.startBulk(
+      other,
+      plan.id,
+      {
+        ...overlap,
+        approvalProof: overlapPrep.approvalProof,
+      },
+      'overlap',
+    ),
+  ).rejects.toMatchObject({ code: 'job_already_live' });
+  expect(await owner`select id from jobs where focus_record_id=${third}`).toHaveLength(0);
+  await expect(
+    jobs.startBulk(other, plan.id, { ...input, recordIds: [third] }, 'same-batch'),
+  ).rejects.toMatchObject({ code: 'idempotency_conflict' });
+
+  const reviewInput = { ...selection, recordIds: [third] };
+  const staged = await jobs.stageBulkStartReview(other, 'rest', plan.id, reviewInput);
+  expect(staged.path).toBe(
+    `/app/w/${workspaceId}/jobs/plans/${plan.id}?bulkReview=${staged.reviewId}`,
+  );
+  await expect(jobs.getBulkStartReview(caller, plan.id, staged.reviewId)).rejects.toMatchObject({
+    status: 404,
+  });
+  const review = await jobs.getBulkStartReview(other, plan.id, staged.reviewId);
+  expect(review).toMatchObject({ status: 'pending', input: reviewInput, receipt: null });
+  await expect(
+    jobs.confirmBulkStartReview(other, plan.id, review.reviewId, prepared.approvalProof),
+  ).rejects.toMatchObject({ code: 'job_approval_changed' });
+  const reviewed = await jobs.prepareBulkStart(other, plan.id, review.input);
+  const confirm = () =>
+    jobs.confirmBulkStartReview(other, plan.id, review.reviewId, reviewed.approvalProof);
+  const [confirmed, replay] = await Promise.all([confirm(), confirm()]);
+  expect(confirmed).toEqual(replay);
+  expect(await jobs.getBulkStartReview(other, plan.id, staged.reviewId)).toMatchObject({
+    status: 'confirmed',
+    receipt: confirmed,
+  });
+  expect(await owner`select id from jobs where focus_record_id=${third}`).toHaveLength(1);
+});
 const emptyGrant = { records: [], model: true, tools: [] };
+
+it('fences paused plan runs and preserves approved occurrences for resume', async () => {
+  const f = await fixture(4, 0, true);
+  const { type, stage, record } = await f.recordFixture();
+  const focus = await record();
+  await f.jobs.createTrigger(f.caller, f.plan.id, {
+    expectedVersionId: f.version.id,
+    mode: 'start',
+    keyMode: 'occurrence',
+    source: {
+      kind: 'record_change',
+      objectTypeId: type,
+      operation: 'update',
+      fieldKey: stage,
+      enteredValue: 'done',
+    },
+  });
+  const running = await f.start('running');
+  let claimed = required(await f.engine.claim(f.workspaceId, running));
+  for (let attempt = 1; attempt < 3; attempt++) {
+    await f.engine.fail(claimed.lease, 'interrupted');
+    claimed = required(await f.engine.claim(f.workspaceId, running));
+  }
+  const { lease } = claimed;
+  expect(claimed.run.attempt).toBe(3);
+  await expect(f.jobs.pause(f.other, f.plan.id, f.version.id, true)).rejects.toMatchObject({
+    status: 403,
+  });
+  await Promise.all([
+    f.jobs.pause(f.caller, f.plan.id, f.version.id, true),
+    f.jobs.pause(f.caller, f.plan.id, f.version.id, true),
+  ]);
+  expect(await f.owner`select fence::text as fence from job_runs where id=${lease.runId}`).toEqual([
+    { fence: String(BigInt(lease.fence) + 1n) },
+  ]);
+  await expect(f.engine.context(lease)).rejects.toMatchObject({ code: 'stale_lease' });
+  expect(await f.engine.claim(f.workspaceId, running)).toBeNull();
+  await expect(f.start('paused')).rejects.toMatchObject({ code: 'stale_version' });
+  await inWorkspace(f.sql, f.workspaceId, async (tx) => {
+    await lockSchemaShared(tx, f.workspaceId);
+    await lockJobConfiguration(tx, f.workspaceId);
+    await captureJobTransitions(tx, f.workspaceId, [
+      {
+        recordId: focus,
+        objectTypeId: type,
+        operation: 'update',
+        before: { [stage]: 'todo' },
+        after: { [stage]: 'done' },
+        cause: [],
+        causeDepth: 0,
+      },
+    ]);
+  });
+  expect(await f.jobs.sources.process(f.workspaceId)).toBe(0);
+  expect(
+    await f.owner`select version_id,routed_at from job_trigger_occurrences where plan_id=${f.plan.id}`,
+  ).toEqual([{ version_id: f.version.id, routed_at: null }]);
+
+  const held = await f.jobs.held(f.caller, f.plan.id, {
+    expectedVersionId: f.version.id,
+    action: 'run',
+  });
+  expect(held).toMatchObject({ status: 'active', affectedJobs: 1 });
+  const resumed = required(await f.engine.claim(f.workspaceId, running));
+  expect(resumed.lease.runId).toBe(lease.runId);
+  expect(resumed.lease.fence).not.toBe(lease.fence);
+  expect(resumed.run.attempt).toBe(3);
+  await Promise.all([f.jobs.sources.process(f.workspaceId), f.jobs.sources.process(f.workspaceId)]);
+  expect(await f.owner`select version_id from jobs where focus_record_id=${focus}`).toEqual([
+    { version_id: f.version.id },
+  ]);
+  await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
+  expect(
+    await f.jobs.held(f.caller, f.plan.id, { expectedVersionId: f.version.id, action: 'discard' }),
+  ).toMatchObject({ status: 'paused', affectedJobs: 2 });
+  expect((await f.jobs.get(f.caller, running)).state).toBe('stopped');
+});
+
+it('discards captured starts and overdue timers before a paused plan resumes', async () => {
+  const f = await fixture(4, 0, true);
+  const { type, stage, record } = await f.recordFixture();
+  const focus = await record();
+  await f.jobs.createTrigger(f.caller, f.plan.id, {
+    expectedVersionId: f.version.id,
+    mode: 'start',
+    keyMode: 'occurrence',
+    source: {
+      kind: 'record_change',
+      objectTypeId: type,
+      operation: 'update',
+      fieldKey: stage,
+      enteredValue: 'done',
+    },
+  });
+  const job = await f.start('held-timer');
+  const { lease } = required(await f.engine.claim(f.workspaceId, job));
+  await f.engine.settle(lease, {
+    ...report,
+    ending: { kind: 'wait', next: { delayMs: 60_000, reason: 'Check again' } },
+  });
+  await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
+  await f.owner`update jobs set timer_at=clock_timestamp() where id=${job}`;
+  await inWorkspace(f.sql, f.workspaceId, async (tx) => {
+    await lockSchemaShared(tx, f.workspaceId);
+    await lockJobConfiguration(tx, f.workspaceId);
+    await captureJobTransitions(tx, f.workspaceId, [
+      {
+        recordId: focus,
+        objectTypeId: type,
+        operation: 'update',
+        before: { [stage]: 'todo' },
+        after: { [stage]: 'done' },
+        cause: [],
+        causeDepth: 0,
+      },
+    ]);
+  });
+  const discard = { expectedVersionId: f.version.id, action: 'discard' } as const;
+  expect(
+    (
+      await Promise.all([
+        f.jobs.held(f.caller, f.plan.id, discard),
+        f.jobs.held(f.caller, f.plan.id, discard),
+      ])
+    )
+      .map(({ affectedJobs }) => affectedJobs)
+      .sort(),
+  ).toEqual([0, 1]);
+  await f.jobs.pause(f.caller, f.plan.id, f.version.id, false);
+  expect(await f.jobs.sources.process(f.workspaceId)).toBe(0);
+  expect(await f.engine.claim(f.workspaceId)).toBeNull();
+  expect(await f.jobs.get(f.caller, job)).toMatchObject({ state: 'stopped' });
+  expect(
+    await f.owner`select disposition from job_delivery_receipts
+    where plan_id=${f.plan.id} and source_kind='record_change'`,
+  ).toEqual([{ disposition: 'ignored' }]);
+});
+
+it.each(['archive', 'withdraw'] as const)(
+  'keeps paused work stopped when an admin chooses %s',
+  async (action) => {
+    const f = await fixture(4, 0, true);
+    const job = await f.start('held-on-close');
+    const { lease } = required(await f.engine.claim(f.workspaceId, job));
+    const reserved = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      reserveJobAction(tx, lease, modelAction),
+    );
+    await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
+    if (action === 'archive') {
+      await f.jobs.archive(f.caller, f.plan.id);
+    } else {
+      const next = await f.writeVersion();
+      await f.jobs.consentVersion(f.caller, f.plan.id, next.id, jobReviewDigest(next));
+      await f.jobs.approveVersion(f.caller, f.plan.id, next.id, f.version.id);
+      await f.jobs.withdrawVersion(f.caller, f.plan.id, next.id);
+    }
+    expect(await f.engine.claim(f.workspaceId, job)).toBeNull();
+    await expect(f.engine.context(lease)).rejects.toMatchObject({ code: 'stale_lease' });
+    expect(await f.jobs.get(f.caller, job)).toMatchObject({ state: 'stopped' });
+    expect(await f.owner`select state,failure_code from job_runs where id=${lease.runId}`).toEqual([
+      { state: 'fenced', failure_code: 'paused_plan_closed' },
+    ]);
+    expect(
+      await f.owner`select status,error_code from job_actions where id=${reserved.id}`,
+    ).toEqual([{ status: 'failed', error_code: 'job_closed_before_dispatch' }]);
+  },
+);
+
+it('runs an approved schedule now exactly once without moving the automatic tick', async () => {
+  const f = await fixture(4, 0, true, {
+    ...validInput,
+    properties: { optional: { type: 'string' } },
+  });
+  const trigger = required(
+    await f.jobs.createTrigger(f.caller, f.plan.id, {
+      expectedVersionId: f.version.id,
+      mode: 'start',
+      source: { kind: 'schedule', cron: '0 9 * * *' },
+    }),
+  );
+  const timing = () => f.owner`select next_tick_at,due_at from job_triggers where id=${trigger.id}`;
+  const before = await timing();
+  const input = { expectedVersionId: f.version.id, input: {} };
+  const [one, two] = await Promise.all([
+    f.jobs.runNow(f.caller, f.plan.id, input, 'schedule-key'),
+    f.jobs.runNow(f.caller, f.plan.id, input, 'schedule-key'),
+  ]);
+  expect(one).toEqual(two);
+  expect(await timing()).toEqual(before);
+  const job = await f.jobs.get(f.caller, required(one.jobId));
+  expect(job.authority).toMatchObject({ trigger: true, principalUserId: f.userId });
+  expect(job.started_by).toMatchObject({ type: 'user', id: f.userId });
+  await f.owner`update workspace_members set role='admin'
+    where workspace_id=${f.workspaceId} and user_id=${f.other.userId}`;
+  const changed = { ...input, input: { optional: 'Different input' } };
+  await expect(f.jobs.runNow(f.other, f.plan.id, changed, 'other-input')).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(f.jobs.runNow(f.other, f.plan.id, input, 'other-tick')).resolves.toMatchObject({
+    disposition: 'started',
+  });
+  await expect(f.jobs.runNow(f.caller, f.plan.id, changed, 'own-input')).resolves.toMatchObject({
+    disposition: 'started',
+  });
+  await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
+  await expect(f.jobs.runNow(f.caller, f.plan.id, input, 'new-key')).rejects.toMatchObject({
+    code: 'stale_version',
+  });
+  expect(await f.jobs.runNow(f.caller, f.plan.id, input, 'schedule-key')).toEqual(one);
+});
+
+it('previews an unapproved version in the sandbox and reports where live results are needed', async () => {
+  const { jobs, plan, caller, other, owner, workspaceId } = await fixture(4, 2, true);
+  const source = `export async function main({ retainer, deliveries }: JobContext): Promise<JobReport> {
+    await retainer.model({scope: 'batch', step: 'draft', item: deliveries[0].id}, {
+      instructions: 'Prepare a draft',
+      output: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] }
+    });
+    return { ending: {kind: 'finish', outcome: 'unreachable'}, notes: {}, log: '', changed: true };
+  }`;
+  const version = await jobs.createVersion(caller, plan.id, {
+    goal: 'Show the first effect',
+    completionCriteria: 'Has a draft',
+    source,
+    inputSchema: validInput,
+    grantCeiling: emptyGrant,
+    limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+    intentSteps: { draft: { scope: 'batch', operation: 'model.generate' } },
+  });
+  await expect(jobs.preview(other, plan.id, version.id, { input: {} })).rejects.toMatchObject({
+    status: 404,
+  });
+  const queued = await jobs.preview(caller, plan.id, version.id, { input: {} });
+  expect(queued).toMatchObject({
+    status: 'queued',
+    versionId: version.id,
+    permissions: ['Use a model'],
+  });
+  await expect(jobs.getPreview(other, plan.id, version.id, queued.id)).rejects.toMatchObject({
+    status: 404,
+  });
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  let invocations = 0;
+  const process = () =>
+    processJobPreview(sql, workspaceId, async (claim) => {
+      invocations++;
+      const deadline = AbortSignal.timeout(20_000);
+      const checked = await checkJobPlan(
+        claim.version.source,
+        {
+          input: validInput,
+          model: true,
+          tools: [],
+          objects: [],
+        },
+        deadline,
+      );
+      expect(checked.problems).toEqual([]);
+      return {
+        evidence: await previewJobPlan(required(checked.artifact), claim.preview, deadline),
+      };
+    });
+  await Promise.all([process(), process()]);
+  expect(invocations).toBe(1);
+  expect(await jobs.getPreview(caller, plan.id, version.id, queued.id)).toMatchObject({
+    status: 'incomplete',
+    evidence: {
+      code: 'requires_live_result',
+      operations: [{ operation: 'model.generate', disposition: 'requires_live_result' }],
+    },
+  });
+  expect(await owner`select input,attempt_id from job_previews where id=${queued.id}`).toEqual([
+    { input: null, attempt_id: null },
+  ]);
+  expect(
+    await owner`select id from job_plan_versions where id=${version.id} and approved_at is not null`,
+  ).toEqual([]);
+  expect(await owner`select id from jobs where workspace_id=${workspaceId}`).toEqual([]);
+  expect(await owner`select id from job_actions where workspace_id=${workspaceId}`).toEqual([]);
+});
 const modelAction: JobActionRequest = {
   intent: { scope: 'batch', step: 'summary', item: 'first' },
   operation: { kind: 'model', operation: 'summarize' },
@@ -64,7 +447,7 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 
-async function fixture(maxRuns = 4, maxSends = 2, shared = false) {
+async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = validInput) {
   const workspaceId = randomUUID(),
     org = randomUUID(),
     userId = randomUUID(),
@@ -98,7 +481,7 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false) {
         goal: 'Proceed',
         completionCriteria: 'Done',
         source: 'export function main() {}',
-        inputSchema: validInput,
+        inputSchema,
         grantCeiling: shared
           ? { ...emptyGrant, triggerMember: { userId, accounts: [] } }
           : emptyGrant,
@@ -182,6 +565,16 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false) {
 }
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+it('reports whether a signed-in member can edit the plan', async () => {
+  const f = await fixture(4, 0, true);
+  const reads = new JobReads(f.sql);
+  const personal = required(await f.jobs.createPlan(f.other, 'one_off'));
+  expect(await reads.plan(f.caller, f.plan.id)).toMatchObject({ canEdit: true });
+  expect(await reads.plan(f.other, f.plan.id)).toMatchObject({ canEdit: false });
+  expect(await reads.plan(f.caller, personal.id)).toMatchObject({ canEdit: false });
+  expect(await reads.plan(f.other, personal.id)).toMatchObject({ canEdit: true });
+});
 
 it('applies the legacy dispatch limit after excluding older Jobs tasks', async () => {
   const f = await fixture();
@@ -449,6 +842,32 @@ describe('Jobs transaction engine', () => {
     expect((await f.engine.settle(final.lease, report)).state).toBe('done');
   });
 
+  it('discovers a paused final job when its claimed report window ends', async () => {
+    const f = await fixture(4, 0, true);
+    const id = await f.start();
+    await f.owner`update jobs set expires_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    expect(await f.engine.tick(f.workspaceId)).toBe(1);
+    const final = required(await f.engine.claim(f.workspaceId, id));
+    await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
+    await f.owner`update jobs set final_due_at=clock_timestamp()-interval '140 seconds' where id=${id}`;
+
+    const executor = db.connect({ role: 'retainer_executor' });
+    const due = async () =>
+      (
+        await executor<
+          { workspace_id: string }[]
+        >`select workspace_id from retainer_jobs_due(null,500)`
+      ).some(({ workspace_id }) => workspace_id === f.workspaceId);
+    expect(await due()).toBe(false);
+
+    await f.owner`update job_runs set retry_until=clock_timestamp()-interval '1 second'
+      where id=${final.run.id}`;
+    expect(await due()).toBe(true);
+    expect(await f.engine.tick(f.workspaceId)).toBe(1);
+    expect(await f.jobs.get(f.caller, id)).toMatchObject({ state: 'expired' });
+    expect(await due()).toBe(false);
+  });
+
   it('binds each question to its recipient and atomically stores exactly one answer', async () => {
     const f = await fixture();
     const id = await f.start();
@@ -605,6 +1024,7 @@ describe('Jobs transaction engine', () => {
     const jobId = await f.start('wait-for-event', focus);
     const run = required(await f.engine.claim(f.workspaceId, jobId));
     await f.engine.settle(run.lease, { ...report, ending: { kind: 'wait' } });
+    await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
 
     expect(await due()).not.toContain(f.workspaceId);
 
@@ -621,9 +1041,36 @@ describe('Jobs transaction engine', () => {
     expect(await due()).toContain(f.workspaceId);
 
     expect(await f.jobs.sources.process(f.workspaceId)).toBe(1);
+    expect(await f.engine.claim(f.workspaceId, jobId)).toBeNull();
+    expect(await due()).not.toContain(f.workspaceId);
+    const gmailEvent = await logEventFor(f.sql, f.caller, {
+      type: 'conversation',
+      channel: 'gmail',
+      occurredAt: new Date().toISOString(),
+      title: 'New Gmail thread during the pause',
+      fields: {},
+      participants: [],
+      about: [focus],
+    });
+    await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      routeJobGmailMessage(tx, f.workspaceId, {
+        connectionId: randomUUID(),
+        messageId: 'first-message',
+        threadId: 'new-thread',
+        eventId: gmailEvent.id,
+        objectTypeId: conversation.id,
+        participantIds: [focus],
+        firstInThread: true,
+        owner: undefined,
+      }),
+    );
+    expect(await f.jobs.sources.process(f.workspaceId)).toBe(0);
+    expect(await f.engine.claim(f.workspaceId, jobId)).toBeNull();
+    await f.jobs.pause(f.caller, f.plan.id, f.version.id, false);
     const wake = required(await f.engine.claim(f.workspaceId, jobId));
     expect(wake.deliveries.map(({ kind, payload }) => ({ kind, payload }))).toEqual([
       { kind: 'event', payload: { recordId: event.id } },
+      { kind: 'event', payload: { recordId: gmailEvent.id } },
     ]);
     await f.engine.settle(wake.lease, report);
     expect(await due()).not.toContain(f.workspaceId);

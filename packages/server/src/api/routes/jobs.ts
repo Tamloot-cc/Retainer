@@ -1,14 +1,25 @@
 import {
   enrollmentAnswerSchema,
   type JobActionView,
+  type JobBulkPrepareInput,
+  type JobBulkReview,
+  type JobBulkReviewLink,
+  type JobBulkStartInput,
+  type JobBulkStartReceipt,
   type JobDetail,
+  type JobHeldInput,
+  type JobHeldResult,
   type JobPlan,
   type JobPlanDetail,
   type JobPlanKind,
   type JobPlanVersion,
   type JobPlanVersionInput,
   type JobPrepareInput,
+  type JobPreviewInput,
+  type JobPreviewReport,
+  type JobRecordAction,
   type JobRetryActionInput,
+  type JobRunNowInput,
   type JobRunView,
   type JobStartInput,
   type JobStartReceipt,
@@ -17,21 +28,30 @@ import {
   type JobTriggerInput,
   type JobView,
   jobApproveInput,
+  jobBulkPrepareInput,
+  jobBulkReviewConfirmInput,
+  jobBulkStartInput,
   jobConsentInput,
+  jobHeldInput,
   jobNoteInput,
+  jobPlanControlInput,
   jobPlanKind,
   jobPlanVersionInput,
   jobPrepareInput,
+  jobPreviewInput,
   jobRetryActionInput,
+  jobRunNowInput,
   jobStartInput,
   jobState,
   jobTriggerInput,
   type Page,
   type PreparedJob,
+  type PreparedJobBatch,
 } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { requireScope } from '../../auth/middleware.js';
+import type { BuildSurface } from '../../builds/service.js';
 import type { Caller } from '../../caller.js';
 import type { Sql } from '../../db/client.js';
 import { AppError } from '../../errors.js';
@@ -68,9 +88,59 @@ export interface JobsApi {
     expectedActiveVersionId: string | null,
   ): Promise<JobPlanVersion>;
   archive(caller: Caller, planId: string): Promise<JobPlan>;
+  pause(
+    caller: Caller,
+    planId: string,
+    expectedVersionId: string,
+    paused: boolean,
+  ): Promise<JobPlan>;
+  held(caller: Caller, planId: string, input: JobHeldInput): Promise<JobHeldResult>;
+  runNow(
+    caller: Caller,
+    planId: string,
+    input: JobRunNowInput,
+    key: string,
+  ): Promise<JobStartReceipt>;
   withdrawVersion(caller: Caller, planId: string, versionId: string): Promise<JobPlanVersion>;
   addTrigger(caller: Caller, planId: string, input: JobTriggerInput): Promise<JobTrigger>;
   disableTrigger(caller: Caller, planId: string, triggerId: string): Promise<void>;
+  recordActions(caller: Caller, objectTypeId: string): Promise<{ items: JobRecordAction[] }>;
+  prepareBulkStart(
+    caller: Caller,
+    planId: string,
+    input: JobBulkPrepareInput,
+  ): Promise<PreparedJobBatch>;
+  startBulk(
+    caller: Caller,
+    planId: string,
+    input: JobBulkStartInput,
+    key: string,
+  ): Promise<JobBulkStartReceipt>;
+  stageBulkStartReview(
+    caller: Caller,
+    surface: BuildSurface,
+    planId: string,
+    input: JobBulkPrepareInput,
+  ): Promise<JobBulkReviewLink>;
+  getBulkStartReview(caller: Caller, planId: string, id: string): Promise<JobBulkReview>;
+  confirmBulkStartReview(
+    caller: Caller,
+    planId: string,
+    id: string,
+    approvalProof: string,
+  ): Promise<JobBulkStartReceipt>;
+  preview(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    input: JobPreviewInput,
+  ): Promise<JobPreviewReport>;
+  getPreview(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    id: string,
+  ): Promise<JobPreviewReport>;
   prepare(caller: Caller, planId: string, input: JobPrepareInput): Promise<PreparedJob>;
   startReceipt(caller: Caller, planId: string, requestId: string): Promise<JobStartReceipt | null>;
   start(
@@ -153,6 +223,11 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.get('/jobs/capabilities', requireScope('read'), async (c) =>
     c.json(await jobs.capabilities(c.get('caller'))),
   );
+  app.get('/job-record-actions', requireScope('read'), async (c) => {
+    const object = z.uuid().safeParse(c.req.query('objectTypeId'));
+    if (!object.success) throw zodError(object.error);
+    return c.json(await jobs.recordActions(c.get('caller'), object.data));
+  });
   app.get('/job-plans', requireScope('read'), async (c) =>
     c.json(await jobs.listPlans(c.get('caller'), page(c))),
   );
@@ -193,6 +268,28 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       ),
     );
   });
+  app.post('/job-plans/:planId/versions/:versionId/preview', requireScope('write'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const planId = idParam(c, 'planId');
+    const versionId = idParam(c, 'versionId');
+    const input = await readBody(c, jobPreviewInput, maxDeliveryBody);
+    return c.json(await jobs.preview(c.get('caller'), planId, versionId, input), 202);
+  });
+  app.get(
+    '/job-plans/:planId/versions/:versionId/preview/:previewId',
+    requireScope('read'),
+    async (c) => {
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        await jobs.getPreview(
+          c.get('caller'),
+          idParam(c, 'planId'),
+          idParam(c, 'versionId'),
+          idParam(c, 'previewId'),
+        ),
+      );
+    },
+  );
   app.post('/job-plans/:planId/versions/:versionId/withdraw', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);
     return c.json(
@@ -202,6 +299,28 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.post('/job-plans/:planId/archive', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);
     return c.json(await jobs.archive(c.get('caller'), idParam(c, 'planId')));
+  });
+  for (const action of ['pause', 'resume'] as const) {
+    app.post(`/job-plans/:planId/${action}`, requireScope('admin'), async (c) => {
+      const { expectedVersionId } = await readBody(c, jobPlanControlInput, maxDeliveryBody);
+      return c.json(
+        await jobs.pause(
+          c.get('caller'),
+          idParam(c, 'planId'),
+          expectedVersionId,
+          action === 'pause',
+        ),
+      );
+    });
+  }
+  app.post('/job-plans/:planId/held', requireScope('admin'), async (c) => {
+    const input = await readBody(c, jobHeldInput, maxDeliveryBody);
+    return c.json(await jobs.held(c.get('caller'), idParam(c, 'planId'), input));
+  });
+  app.post('/job-plans/:planId/run-now', requireScope('admin'), async (c) => {
+    const key = requestKey(c);
+    const input = await readBody(c, jobRunNowInput, maxDeliveryBody);
+    return c.json(await jobs.runNow(c.get('caller'), idParam(c, 'planId'), input, key), 202);
   });
   app.post('/job-plans/:planId/triggers', requireScope('admin'), async (c) => {
     const input = await readBody(c, jobTriggerInput, maxDeliveryBody);
@@ -216,6 +335,46 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     c.header('Cache-Control', 'no-store');
     return c.json(await jobs.prepare(c.get('caller'), idParam(c, 'planId'), input));
   });
+  app.post('/job-plans/:planId/jobs/bulk-prepare', requireScope('write'), async (c) => {
+    const input = await readBody(c, jobBulkPrepareInput, maxDeliveryBody);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await jobs.prepareBulkStart(c.get('caller'), idParam(c, 'planId'), input));
+  });
+  app.post('/job-plans/:planId/jobs/bulk-start', requireScope('write'), async (c) => {
+    const key = requestKey(c);
+    const input = await readBody(c, jobBulkStartInput, maxDeliveryBody);
+    return c.json(await jobs.startBulk(c.get('caller'), idParam(c, 'planId'), input, key), 202);
+  });
+  app.post('/job-plans/:planId/jobs/bulk-reviews', requireScope('read'), async (c) => {
+    const input = await readBody(c, jobBulkPrepareInput, maxDeliveryBody);
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      await jobs.stageBulkStartReview(c.get('caller'), 'rest', idParam(c, 'planId'), input),
+      201,
+    );
+  });
+  app.get('/job-plans/:planId/jobs/bulk-reviews/:reviewId', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      await jobs.getBulkStartReview(c.get('caller'), idParam(c, 'planId'), idParam(c, 'reviewId')),
+    );
+  });
+  app.post(
+    '/job-plans/:planId/jobs/bulk-reviews/:reviewId/confirm',
+    requireScope('write'),
+    async (c) => {
+      const { approvalProof } = await readBody(c, jobBulkReviewConfirmInput, maxDeliveryBody);
+      return c.json(
+        await jobs.confirmBulkStartReview(
+          c.get('caller'),
+          idParam(c, 'planId'),
+          idParam(c, 'reviewId'),
+          approvalProof,
+        ),
+        202,
+      );
+    },
+  );
   app.post('/job-plans/:planId/jobs', requireScope('write'), async (c) => {
     const key = requestKey(c);
     const input = await readBody(c, jobStartInput, maxDeliveryBody);

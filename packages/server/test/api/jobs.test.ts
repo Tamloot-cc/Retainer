@@ -1,27 +1,39 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { checkJobPlan } from '@retainer/runner/job';
+import { RetainerClient } from '@retainer/sdk';
 import type {
+  JobBulkReviewLink,
+  JobBulkStartReceipt,
   JobDraftCard,
   JobPlan,
   JobPlanVersion,
+  JobRunnerArtifact,
   JobStartReceipt,
   PreparedJob,
 } from '@retainer/shared';
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { applyTemplate } from '../../src/templates/apply.js';
-import { createOrganization, setOrganizationMember } from '../../src/workspaces/organizations.js';
+import {
+  createOrganization,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
-const schema = { type: 'object', properties: {}, additionalProperties: false } as const;
+const schema = {
+  type: 'object',
+  properties: { parameter: { type: 'string' } },
+  additionalProperties: false,
+} as const;
 const source = `export async function main(_context: JobContext): Promise<JobReport> {
   return { ending: { kind: 'finish', outcome: 'Complete' }, notes: {}, log: 'Complete', changed: true };
 }`;
@@ -34,6 +46,189 @@ const versionInput = {
   intentSteps: {},
   limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
 };
+
+let artifact: JobRunnerArtifact;
+beforeAll(async () => {
+  const checked = await checkJobPlan(
+    source,
+    { objects: [], tools: [], model: false, input: schema },
+    AbortSignal.timeout(15_000),
+  );
+  expect(checked.problems).toEqual([]);
+  if (!checked.artifact) throw new Error('missing compiled fixture');
+  artifact = checked.artifact;
+});
+
+it('exposes Jobs plan controls and browser-held bulk approval through REST and the SDK', async () => {
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  const catalog = new ExtensionCatalog([]).runtime;
+  const service = new Jobs(sql, { catalog, approvalSecret: 'api-test-bulk-secret' });
+  const app = startAccountsApp(db, {
+    jobs: createJobsApi(sql, service, { catalog, model: false, agent: false }),
+  });
+  const profile = { name: 'Review owner', email: 'bulk-job@example.test', sub: 'demo-jobs-bulk' };
+  const person = await app.signIn(profile);
+  const organization = await createOrganization(db.owner, { name: 'Bulk review API' });
+  await setOrganizationMember(db.owner, {
+    organization: organization.id,
+    email: profile.email,
+    role: 'owner',
+  });
+  const workspace = await createWorkspace(db.owner, {
+    name: 'Bulk review API',
+    slug: 'bulk-review-api',
+    organization: organization.id,
+  });
+  const client = new RetainerClient({
+    baseUrl: ORIGIN,
+    workspace: workspace.id,
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      request.headers.set('cookie', person.cookie);
+      request.headers.set('origin', ORIGIN);
+      return app.api.request(request);
+    },
+  });
+  const req = (path: string, body?: unknown) =>
+    app.v1(path, {
+      cookie: person.cookie,
+      workspace: workspace.id,
+      ...(body === undefined ? {} : { method: 'POST', body }),
+    });
+  const template = await inWorkspace(sql, workspace.id, (tx) =>
+    applyTemplate(tx, {
+      workspaceId: workspace.id,
+      actor: { type: 'user', id: person.userId },
+      scopes: ['admin', 'schema:write'],
+      name: 'starter',
+      trusted: true,
+    }),
+  );
+  expect(template.status).toBe('applied');
+  const createdRecord = await req('/v1/objects/task/records', {
+    values: { title: 'Bulk selection' },
+  });
+  expect(createdRecord.status).toBe(201);
+  const { record } = (await createdRecord.json()) as { record: { id: string } };
+  const [object] = await db.owner<
+    { object_type_id: string }[]
+  >`select object_type_id from records where id=${record.id}`;
+  if (!object) throw new Error('missing fixture task');
+
+  const planResponse = await req('/v1/job-plans', { kind: 'shared' });
+  expect(planResponse.status).toBe(201);
+  const plan = (await planResponse.json()) as JobPlan;
+  const path = `/v1/job-plans/${plan.id}`;
+  const drafted = await req(`${path}/versions`, {
+    ...versionInput,
+    grantCeiling: {
+      ...versionInput.grantCeiling,
+      triggerMember: { userId: person.userId, accounts: [] },
+    },
+    recordAction: { objectTypeId: object.object_type_id, label: 'Run this job' },
+  });
+  expect(drafted.status).toBe(202);
+  const version = (await drafted.json()) as JobPlanVersion;
+  await service.recordValidation(workspace.id, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: artifact.sourceDigest,
+    sdkVersion: '1',
+    artifact,
+  });
+  const details = await client.jobPlan(plan.id);
+  expect(details.canEdit).toBe(true);
+  const checkedVersion = details.versions.find(({ id }) => id === version.id);
+  if (!checkedVersion) throw new Error('missing version');
+  await client.consentJobPlanVersion(plan.id, version.id, checkedVersion.approvalDigest);
+  expect(
+    (await req(`${path}/versions/${version.id}/approve`, { expectedActiveVersionId: null })).status,
+  ).toBe(200);
+  expect((await client.jobRecordActions(object.object_type_id)).items).toMatchObject([
+    { planId: plan.id, versionId: version.id },
+  ]);
+
+  const preview = await client.previewJob(plan.id, version.id, { input: {} });
+  expect(await client.jobPreview(plan.id, version.id, preview.id)).toMatchObject({
+    status: 'queued',
+  });
+  await client.createJobTrigger(plan.id, {
+    expectedVersionId: version.id,
+    mode: 'start',
+    source: { kind: 'schedule', cron: '0 9 * * *' },
+  });
+  const runNow = () =>
+    client.runJobScheduleNow(plan.id, { expectedVersionId: version.id, input: {} }, 'now');
+  expect((await client.pauseJobPlan(plan.id, version.id)).status).toBe('paused');
+  await expect(runNow()).rejects.toMatchObject({ status: 409 });
+  expect((await client.resumeJobPlan(plan.id, version.id)).status).toBe('active');
+  const [first, retried] = await Promise.all([runNow(), runNow()]);
+  expect(first).toEqual(retried);
+  const otherProfile = {
+    name: 'Schedule admin',
+    email: 'second-admin@example.test',
+    sub: 'demo-jobs-schedule-admin',
+  };
+  const other = await app.signIn(otherProfile);
+  await setOrganizationMember(db.owner, {
+    organization: organization.id,
+    email: otherProfile.email,
+    role: 'member',
+  });
+  await setWorkspaceMember(db.owner, {
+    workspace: workspace.id,
+    email: otherProfile.email,
+    role: 'admin',
+  });
+  const scheduleInput = { expectedVersionId: version.id, input: { parameter: 'manual input' } };
+  const runAsOtherAdmin = (input: Record<string, string>) =>
+    app.api.request(`${ORIGIN}${path}/run-now`, {
+      method: 'POST',
+      headers: {
+        cookie: other.cookie,
+        origin: ORIGIN,
+        'x-retainer-client': 'web',
+        'x-retainer-workspace': workspace.id,
+        'idempotency-key': 'other-admin',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ expectedVersionId: version.id, input }),
+    });
+  expect((await runAsOtherAdmin(scheduleInput.input)).status).toBe(403);
+  expect(await db.owner`select id from jobs where plan_id=${plan.id}`).toHaveLength(1);
+  expect((await runAsOtherAdmin({})).status).toBe(202);
+  expect(
+    (await client.runJobScheduleNow(plan.id, scheduleInput, 'consenting-admin')).jobId,
+  ).toEqual(expect.any(String));
+
+  const input = { expectedVersionId: version.id, recordIds: [record.id], input: {} };
+  const staged = await req(`${path}/jobs/bulk-reviews`, input);
+  expect(staged.status).toBe(201);
+  const link = (await staged.json()) as JobBulkReviewLink;
+  expect(link.path).toBe(
+    `/app/w/${workspace.slug}/jobs/plans/${plan.id}?bulkReview=${link.reviewId}`,
+  );
+  const reviewPath = `${path}/jobs/bulk-reviews/${link.reviewId}`;
+  const review = await client.jobBulkReview(plan.id, link.reviewId);
+  expect(review).toMatchObject({ status: 'pending', input });
+  const summary = await client.prepareJobBulkStart(plan.id, review.input);
+  expect(summary).toMatchObject({
+    versionId: version.id,
+    instructions: source,
+    input: {},
+    records: [{ id: record.id }],
+  });
+  expect((await req(`${reviewPath}/confirm`, { approvalProof: 'f'.repeat(64) })).status).toBe(409);
+  const confirmed = await req(`${reviewPath}/confirm`, { approvalProof: summary.approvalProof });
+  expect(confirmed.status).toBe(202);
+  const receipt = (await confirmed.json()) as JobBulkStartReceipt;
+  expect(receipt.items).toEqual([
+    { recordId: record.id, jobId: expect.any(String), receiptId: expect.any(String) },
+  ]);
+  expect(await client.confirmJobBulkReview(plan.id, link.reviewId, summary.approvalProof)).toEqual(
+    receipt,
+  );
+  expect(await (await req(reviewPath)).json()).toMatchObject({ status: 'confirmed', receipt });
+});
 
 async function setup() {
   const sql = db.connect({ role: RUNTIME_ROLE });
@@ -117,18 +312,11 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
   expect(versions[0]?.source).toBe(source);
   expect((await request(`/v1/job-plans/${planId}/jobs/prepare`, { body: start })).status).toBe(409);
 
-  const checked = await checkJobPlan(
-    source,
-    { objects: [], tools: [], model: false, input: schema },
-    AbortSignal.timeout(15_000),
-  );
-  expect(checked.problems).toEqual([]);
-  if (!checked.artifact) throw new Error('no compiled artifact');
   await service.recordValidation(workspace.id, planId, start.expectedVersionId, {
     status: 'valid',
-    sourceDigest: checked.artifact.sourceDigest,
+    sourceDigest: artifact.sourceDigest,
     sdkVersion: '1',
-    artifact: checked.artifact,
+    artifact,
   });
 
   const reviewed = await request(`/v1/job-plans/${planId}/jobs/prepare`, { body: start });

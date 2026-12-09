@@ -1,6 +1,14 @@
 import { requestHash } from '../idempotency.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import type { JobGrantCeiling } from './types.js';
+import type { JobGrantCeiling, PlanKind } from './types.js';
+
+export function canEditJobPlan(
+  plan: { kind: PlanKind; owner_user_id: string | null },
+  userId: string | null,
+  admin: boolean,
+) {
+  return plan.kind === 'shared' ? admin : userId !== null && plan.owner_user_id === userId;
+}
 
 const recordPermission = new Map([
   ['records.get', 'Read'],
@@ -35,6 +43,7 @@ type ReviewVersion = {
   intent_steps: unknown;
   grant_ceiling: unknown;
   limits: unknown;
+  record_action?: unknown;
 };
 
 export function jobReviewDigest(version: ReviewVersion) {
@@ -49,5 +58,6 @@ export function jobReviewDigest(version: ReviewVersion) {
     steps: version.intent_steps,
     grant: version.grant_ceiling,
     limits: version.limits,
+    ...(version.record_action ? { recordAction: version.record_action } : {}),
   });
 }

@@ -22,6 +22,7 @@ type Options = {
   discover: (limit: number, after: string | null) => Promise<string[]>;
   claim: (workspaceId: string, signal: AbortSignal) => Promise<JobExecution | null>;
   validate?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
+  preview?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
   settle: (lease: JobTokenLease, report: JobReport) => Promise<unknown>;
   fail: (lease: JobTokenLease, code: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
@@ -41,11 +42,13 @@ type Options = {
 
 const outputSchema = z.strictObject({ report: jobReportSchema, logs: z.array(z.string()) });
 const alreadyFenced = (error: unknown) => error instanceof AppError && error.code === 'stale_lease';
+const checks = ['validate', 'preview'] as const;
+type Check = (typeof checks)[number];
 
 /** Claims durable work and drives sandboxes outside any database transaction. */
 export class JobExecutor {
   private after: string | null = null;
-  private validationAfter: string | null = null;
+  private readonly checkAfter: Record<Check, string | null> = { validate: null, preview: null };
 
   constructor(private readonly options: Options) {}
 
@@ -120,18 +123,18 @@ export class JobExecutor {
   }) {
     const active = new Set<Promise<void>>();
     const canClaim = () => !signal.aborted && Date.now() < claimUntil;
-    let validation: Promise<void> | undefined;
+    const activeChecks = new Map<Check, Promise<void>>();
     let lastWorkAt = Date.now();
     let claimed = 0;
-    const validateNext = async (validate: NonNullable<Options['validate']>) => {
+    const runCheck = async (name: Check, check: NonNullable<Options[Check]>) => {
       const workspaces = await this.options.discover(
         this.options.concurrency * 4,
-        this.validationAfter,
+        this.checkAfter[name],
       );
       for (const workspace of workspaces) {
         if (!canClaim()) return;
-        this.validationAfter = workspace;
-        if (await validate(workspace, signal)) {
+        this.checkAfter[name] = workspace;
+        if (await check(workspace, signal)) {
           lastWorkAt = Date.now();
           return;
         }
@@ -139,13 +142,14 @@ export class JobExecutor {
     };
     try {
       while (canClaim()) {
-        if (!active.size && !validation && Date.now() - lastWorkAt >= idleTimeoutMs) break;
-        if (!validation && this.options.validate) {
-          validation = validateNext(this.options.validate)
+        if (!active.size && !activeChecks.size && Date.now() - lastWorkAt >= idleTimeoutMs) break;
+        for (const name of checks) {
+          const check = this.options[name];
+          if (!check || activeChecks.has(name)) continue;
+          const pending = runCheck(name, check)
             .catch(this.options.onError)
-            .finally(() => {
-              validation = undefined;
-            });
+            .finally(() => activeChecks.delete(name));
+          activeChecks.set(name, pending);
         }
         if (active.size < this.options.concurrency) {
           const workspaces: string[] = await this.options
@@ -178,7 +182,7 @@ export class JobExecutor {
         await Promise.race([...active, sleep]);
       }
     } finally {
-      await Promise.allSettled([...active, validation]);
+      await Promise.allSettled([...active, ...activeChecks.values()]);
     }
     return { claimed };
   }

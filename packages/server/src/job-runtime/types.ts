@@ -1,4 +1,9 @@
-import { type Actor, JOB_RUNTIME_LIMITS, reviewAnswerOptionSchema } from '@retainer/shared';
+import {
+  type Actor,
+  JOB_RUNTIME_LIMITS,
+  type JobRecordActionConfig,
+  reviewAnswerOptionSchema,
+} from '@retainer/shared';
 import { z } from 'zod';
 
 export const liveJobStates = ['running', 'waiting', 'needs_you', 'stuck'] as const;
@@ -186,6 +191,7 @@ export type JobRun = {
   retry_until: Date;
   available_at: Date;
   claimed_at: Date;
+  failure_code: string | null;
   final_reason: FinalReason | null;
   timer_at_claim: Date | null;
   timer_reason_at_claim: string | null;
@@ -325,6 +331,7 @@ export type JobVersion = {
   intent_steps: IntentSteps;
   grant_ceiling: JobGrantCeiling;
   limits: JobLimits;
+  record_action: JobRecordActionConfig | null;
   validation: JobValidation;
   consented_by: string | null;
   consent_digest: string | null;

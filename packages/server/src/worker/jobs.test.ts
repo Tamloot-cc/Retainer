@@ -104,45 +104,48 @@ it('honors the hosted claim cutoff and leaves an interrupted sandbox to lease re
   expect(options.fail).not.toHaveBeenCalled();
 });
 
-it('claims other workspaces while a plan check is in progress', async () => {
-  const stop = new AbortController();
-  const run = claim();
-  const draftWorkspace = randomUUID();
-  let markStarted!: () => void;
-  let finishCheck!: () => void;
-  const started = new Promise<void>((resolve) => {
-    markStarted = resolve;
-  });
-  const checkFinished = new Promise<void>((resolve) => {
-    finishCheck = resolve;
-  });
-  const validate = vi.fn(async (workspaceId: string) => {
-    expect(workspaceId).toBe(draftWorkspace);
-    markStarted();
-    await checkFinished;
-    return true;
-  });
-  const { executor, options } = configure({
-    discover: async () => [draftWorkspace, run.lease.workspaceId],
-    claim: async (workspaceId) => {
-      if (workspaceId !== run.lease.workspaceId) return null;
-      await started;
-      return run;
-    },
-    validate,
-    settle: async () => stop.abort(),
-  });
-  const done = executor.run({ signal: stop.signal, idleMs: 5 });
-  try {
-    await vi.waitFor(() => expect(stop.signal.aborted).toBe(true));
-  } finally {
-    finishCheck();
-    stop.abort();
-    await done;
-  }
-  expect(options.onError).not.toHaveBeenCalled();
-  expect(validate).toHaveBeenCalledOnce();
-});
+it.each(['validate', 'preview'] as const)(
+  'claims other workspaces while %s is in progress',
+  async (operation) => {
+    const stop = new AbortController();
+    const run = claim();
+    const draftWorkspace = randomUUID();
+    let markStarted!: () => void;
+    let finishCheck!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const checkFinished = new Promise<void>((resolve) => {
+      finishCheck = resolve;
+    });
+    const check = vi.fn(async (workspaceId: string) => {
+      expect(workspaceId).toBe(draftWorkspace);
+      markStarted();
+      await checkFinished;
+      return true;
+    });
+    const { executor, options } = configure({
+      discover: async () => [draftWorkspace, run.lease.workspaceId],
+      claim: async (workspaceId) => {
+        if (workspaceId !== run.lease.workspaceId) return null;
+        await started;
+        return run;
+      },
+      [operation]: check,
+      settle: async () => stop.abort(),
+    });
+    const done = executor.run({ signal: stop.signal, idleMs: 5 });
+    try {
+      await vi.waitFor(() => expect(stop.signal.aborted).toBe(true));
+    } finally {
+      finishCheck();
+      stop.abort();
+      await done;
+    }
+    expect(options.onError).not.toHaveBeenCalled();
+    expect(check).toHaveBeenCalledOnce();
+  },
+);
 
 it('rotates discovery from the final workspace it tried to claim', async () => {
   const stop = new AbortController();
@@ -164,4 +167,52 @@ it('rotates discovery from the final workspace it tried to claim', async () => {
     [4, null],
     [4, first.lease.workspaceId],
   ]);
+});
+
+it('claims live work and validates independently while one preview holds its rotating slot', async () => {
+  const stop = new AbortController();
+  const resumePreview = new AbortController();
+  const first = randomUUID();
+  const second = randomUUID();
+  const live = claim();
+  const pending = [live];
+  const preview = vi.fn(async (workspace: string) => {
+    if (workspace === first && !resumePreview.signal.aborted)
+      await new Promise<void>((resolve) => {
+        resumePreview.signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+    if (workspace === second) stop.abort();
+    return true;
+  });
+  const validate = vi.fn(async () => true);
+  const { executor, options } = configure({
+    concurrency: 1,
+    discover: async (_limit, after) =>
+      after === first ? [second, live.lease.workspaceId] : [first, live.lease.workspaceId],
+    claim: async (workspace) =>
+      workspace === live.lease.workspaceId && preview.mock.calls.length > 0
+        ? (pending.shift() ?? null)
+        : null,
+    preview,
+    validate,
+  });
+  const done = executor.run({ signal: stop.signal, idleMs: 10 });
+  try {
+    await vi.waitFor(() => {
+      expect(options.settle).toHaveBeenCalledWith(live.lease, report);
+      expect(validate).toHaveBeenCalled();
+    });
+    expect(preview.mock.calls).toEqual([[first, stop.signal]]);
+    resumePreview.abort();
+    await vi.waitFor(() => expect(stop.signal.aborted).toBe(true));
+  } finally {
+    resumePreview.abort();
+    stop.abort();
+    await done;
+  }
+  expect(preview.mock.calls).toEqual([
+    [first, stop.signal],
+    [second, stop.signal],
+  ]);
+  expect(options.onError).not.toHaveBeenCalled();
 });

@@ -48,6 +48,13 @@ type Occurrence = {
   cause_depth: number;
 };
 
+const occurrenceSource = {
+  sourceKind: 'record_change',
+  sourceScope: 'job_trigger_occurrences',
+} as const;
+const startHash = (recordId: string | null, versionId: string) =>
+  requestHash({ recordId, versionId });
+
 type Schedule = {
   id: string;
   plan_id: string;
@@ -121,13 +128,34 @@ export { jobScheduleDueAt as dueWithJitter };
 export class JobSources {
   constructor(private readonly sql: Sql) {}
 
+  async discardHeld(tx: Tx, workspaceId: string, planId: string) {
+    const occurrences = await tx<
+      Pick<Occurrence, 'id' | 'version_id' | 'focus_record_id'>[]
+    >`update job_trigger_occurrences set routed_at=clock_timestamp()
+      where workspace_id=${workspaceId} and plan_id=${planId} and routed_at is null
+      returning id,version_id,focus_record_id`;
+    if (occurrences.length) {
+      const ids = occurrences.map((row) => row.id);
+      const hashes = occurrences.map((row) => startHash(row.focus_record_id, row.version_id));
+      // One statement: callers hold the exclusive configuration lock that record writers wait on.
+      await tx`insert into job_delivery_receipts(workspace_id,plan_id,source_kind,source_scope,source_id,
+        request_hash,disposition)
+        select ${workspaceId}::uuid,${planId}::uuid,${occurrenceSource.sourceKind}::text,
+          ${occurrenceSource.sourceScope}::text,o.id,o.hash,'ignored'
+        from unnest(${ids}::text[],${hashes}::text[]) as o(id,hash)`;
+    }
+    await tx`update job_plans p set feed_position=c.position from change_counters c
+      where p.workspace_id=${workspaceId} and p.id=${planId} and c.workspace_id=p.workspace_id
+        and p.feed_error is null and p.feed_position<c.position`;
+  }
+
   async process(workspaceId: string, limit = 50) {
     const count = Math.min(500, Math.max(1, limit));
     const work = await inWorkspace(this.sql, workspaceId, async (tx) => ({
-      occurrences: await tx<
-        Occurrence[]
-      >`select * from job_trigger_occurrences where workspace_id=${workspaceId}
-        and routed_at is null order by captured_at,id limit ${count}`,
+      occurrences: await tx<Occurrence[]>`select o.* from job_trigger_occurrences o join job_plans p
+        on p.workspace_id=o.workspace_id and p.id=o.plan_id
+        where o.workspace_id=${workspaceId} and o.routed_at is null and p.status<>'paused'
+        order by o.captured_at,o.id limit ${count}`,
       schedules: await tx<
         Schedule[]
       >`select t.*,p.active_version_id as version_id,coalesce(w.settings->>'timeZone','UTC') as time_zone
@@ -136,7 +164,7 @@ export class JobSources {
         and t.source_kind='schedule' and t.due_at<=clock_timestamp() order by t.due_at,t.id limit ${count}`,
       feeds: await tx<
         { id: string }[]
-      >`select p.id from job_plans p where p.workspace_id=${workspaceId} and p.status='active'
+      >`select p.id from job_plans p where p.workspace_id=${workspaceId} and p.status in ('active','paused')
         and p.feed_error is null and p.feed_position<(select position from change_counters where workspace_id=${workspaceId})
         and exists(select 1 from job_triggers t where t.plan_id=p.id and t.status='enabled' and t.source_kind='record_event')
         order by p.feed_position,p.id limit ${count}`,
@@ -149,8 +177,7 @@ export class JobSources {
         triggerId: occurrence.trigger_id,
         keyMode: occurrence.key_mode,
         recordId: occurrence.focus_record_id,
-        sourceKind: 'record_change',
-        sourceScope: 'job_trigger_occurrences',
+        ...occurrenceSource,
         sourceId: occurrence.id,
         cause: occurrence.cause,
         causeDepth: occurrence.cause_depth,
@@ -184,7 +211,8 @@ export class JobSources {
     const [plan] = await tx<
       { position: string; feed_error: string | null }[]
     >`select feed_position::text as position,feed_error
-      from job_plans where workspace_id=${workspaceId} and id=${planId} and status='active' for update`;
+      from job_plans where workspace_id=${workspaceId} and id=${planId}
+      and status in ('active','paused') for update`;
     if (!plan || plan.feed_error) return 0;
     const [head] = await tx<
       { position: string; retained_after: string }[]
@@ -283,7 +311,7 @@ export class JobSources {
     >`select v.*,p.status as plan_status from job_plan_versions v join job_plans p
       on p.workspace_id=v.workspace_id and p.id=v.plan_id
       where v.workspace_id=${workspaceId} and v.id=${version.id} for share of v`;
-    if (!current) return 0;
+    if (!current || current.plan_status === 'paused') return 0;
     if (source.sourceKind === 'record_change') {
       const [locked] =
         await tx`select 1 from job_trigger_occurrences where workspace_id=${workspaceId} and id=${source.sourceId} and routed_at is null for update`;
@@ -313,7 +341,7 @@ export class JobSources {
       const next = nextInZone(schedule.source_spec.cron, tick, schedule.time_zone);
       await tx`update job_triggers set next_tick_at=${next},due_at=${jobScheduleDueAt(schedule.id, next)} where id=${schedule.id}`;
     }
-    const hash = requestHash({ recordId: source.recordId, versionId: source.versionId });
+    const hash = startHash(source.recordId, source.versionId);
     if (await findReceipt(tx, workspaceId, source, hash)) return 0;
     if (!authority || !member || current.withdrawn_at || (source.recordId && !focus)) {
       await saveReceipt(tx, workspaceId, source, hash, 'ignored');

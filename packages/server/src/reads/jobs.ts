@@ -7,6 +7,8 @@ import type {
   JobPlanDetail,
   JobPlanVersion,
   JobQuestion,
+  JobRecordAction,
+  JobRecordActionConfig,
   JobRunView,
   JobState,
   JobTrigger,
@@ -18,7 +20,7 @@ import { after, page } from '../db/pagination.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
+import { canEditJobPlan, jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 type Page = { limit: number; cursor?: string };
@@ -43,6 +45,7 @@ export type JobVersionProjection = {
   grant_ceiling: JobPlanVersion['grantCeiling'];
   limits: JobLimits;
   intent_steps: JobPlanVersion['intentSteps'];
+  record_action: JobRecordActionConfig | null;
   validation: { status: JobPlanVersion['validation']['status']; problems?: unknown };
   source_digest: string;
   source?: string | null;
@@ -142,6 +145,7 @@ export function presentJobVersion(
     grantCeiling: row.grant_ceiling,
     limits: row.limits,
     intentSteps: row.intent_steps,
+    ...(row.record_action ? { recordAction: row.record_action } : {}),
     validation: { status: row.validation.status, ...(problems.length ? { problems } : {}) },
     permissions: jobPermissions(schema, row.grant_ceiling),
     ...(row.source ? { source: row.source } : {}),
@@ -272,6 +276,24 @@ export class JobReads {
     return job;
   }
 
+  recordActions(caller: Caller, objectTypeId: string): Promise<{ items: JobRecordAction[] }> {
+    return this.read(caller, async (tx) => {
+      const { workspaceId } = caller;
+      if (!(await getSchema(tx, workspaceId)).visibleObjectIds.includes(objectTypeId))
+        throw missing();
+      const items = await tx<JobRecordAction[]>`
+        select p.id as "planId",v.id as "versionId",v.record_action->>'label' as label,
+          v.record_action->>'objectTypeId' as "objectTypeId"
+        from job_plans p join job_plan_versions v
+          on v.workspace_id=p.workspace_id and v.plan_id=p.id and v.id=p.active_version_id
+        where p.workspace_id=${workspaceId} and p.status='active' and p.kind='shared'
+          and v.record_action->>'objectTypeId'=${objectTypeId}
+          and v.approved_at is not null and v.withdrawn_at is null
+        order by label,p.id`;
+      return { items };
+    });
+  }
+
   listPlans(caller: Caller, { cursor, limit }: Page) {
     return this.read(caller, async (tx) => {
       const rows = await tx<PlanRow[]>`${planRows(tx, caller)}
@@ -294,7 +316,7 @@ export class JobReads {
       const versions = await tx<
         (JobVersionProjection & { member_name: string | null; account_labels: string[] })[]
       >`select v.id,v.plan_id,v.number,v.goal,
-        v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.validation-'artifact' as validation,v.source_digest,v.sdk_version,
+        v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.record_action,v.validation-'artifact' as validation,v.source_digest,v.sdk_version,
         case when ${canReviewCode} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
           then v.source end as source,
         v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.withdrawn_at,m.user_name as member_name,
@@ -328,6 +350,7 @@ export class JobReads {
         order by t.created_at,t.id`;
       return {
         ...presentPlan(plan),
+        canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
         versions: versions.map((version) => presentJobVersion(version, caller, schema)),
         triggers: triggers.map((trigger) => ({
           id: trigger.id,
