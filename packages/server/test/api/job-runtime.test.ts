@@ -393,6 +393,11 @@ it('waits on the scoped workspace agent and reuses its durable answer after an a
           ok: true,
           output: { items: [{ operation: 'agent.turn', status: 'pending' }] },
         });
+        const invalid = await app.request(`${url}/tools/job_history`, {
+          key,
+          body: { toolCallId: 'invalid-history', input: { cursor: 'wrong-format' } },
+        });
+        expect(invalid.body).toMatchObject({ ok: false, error: { code: 'invalid_job_request' } });
         const denied = await app.request(`${url}/tools/gmail_send_email`, {
           key,
           body: { toolCallId: 'fixture-denied', input: { slot: '0' } },

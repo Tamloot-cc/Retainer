@@ -932,6 +932,8 @@ export class AgentSessions {
       try {
         return await this.extensions.jobTool(caller.agent, name, input.input ?? {});
       } catch (error) {
+        if (error instanceof z.ZodError)
+          return toolError('invalid_job_request', 'the input does not match this job tool');
         if (error instanceof AppError) {
           if (['stale_lease', 'job_authority_lost', 'turn_cancelled'].includes(error.code))
             throw turnCancelled();

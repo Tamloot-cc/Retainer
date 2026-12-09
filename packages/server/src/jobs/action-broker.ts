@@ -90,6 +90,12 @@ export class JobActionBroker {
     try {
       return await work();
     } catch (error) {
+      if (error instanceof z.ZodError)
+        throw new AppError(
+          422,
+          'invalid_job_request',
+          'the action input does not match the job SDK',
+        );
       if (error instanceof AppError && error.code === 'job_authority_lost') {
         try {
           await this.options.engine.fail(lease, error.code);
