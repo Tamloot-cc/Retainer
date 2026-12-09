@@ -1,7 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { checkJobPlan } from '@retainer/runner/job';
-import type { JobBulkReviewLink, JobBulkStartReceipt, PreparedJobBatch } from '@retainer/shared';
+import type {
+  InputSchema,
+  JobBulkReviewLink,
+  JobBulkStartReceipt,
+  PreparedJobBatch,
+} from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
@@ -138,7 +143,7 @@ it('stages a bulk job review with OAuth while the signed-in browser retains Star
       properties: { reason: { type: 'string' } },
       required: ['reason'],
       additionalProperties: false,
-    } as const;
+    } satisfies InputSchema;
     const draft = await callTool<{ planId: string; versionId: string }>(client, 'prepare_job', {
       kind: 'shared',
       version: {
