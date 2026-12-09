@@ -39,6 +39,7 @@ const ROUTINE_TOOLS = [
   'list_routines',
   'get_routine',
 ];
+const JOB_DRAFT_TOOLS = ['get_job_capabilities', 'prepare_job'];
 const TOOLS = [
   'aggregate_records',
   'apply_template',
@@ -408,15 +409,17 @@ describe('the discover_schema guide', () => {
         'not_possible',
         'customer_agent',
         'find_times',
+        ...(name === 'jobs' ? [...JOB_DRAFT_TOOLS, 'one_off'] : []),
       ]);
       const named = new Set(res.body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));
-      const entry = {
-        dashboards: 'check_dashboard',
-        views: 'check_view',
-        routines: 'validate_routine',
-        customer_agents: 'check_customer_agent',
+      const entry: Record<string, string[]> = {
+        dashboards: ['check_dashboard'],
+        views: ['check_view'],
+        routines: ['validate_routine'],
+        jobs: JOB_DRAFT_TOOLS,
+        customer_agents: ['check_customer_agent'],
       };
-      expect(named).toContain(name in entry ? entry[name as keyof typeof entry] : 'log_event');
+      expect([...named]).toEqual(expect.arrayContaining(entry[name] ?? ['log_event']));
       expect([...named].filter((word) => !known.has(word))).toEqual([]);
     },
   );
