@@ -371,7 +371,7 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
         );
       return slot;
     });
-    const outcome = await broker.invoke(
+    let outcome = await broker.invoke(
       lease,
       {
         intent,
@@ -381,6 +381,7 @@ export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
       },
       guard,
     );
+    if (outcome.status === 'pending') outcome = await broker.poll(lease, outcome.actionId, guard);
     if (outcome.status === 'pending') {
       await delay(workerInterval);
       return { pending: true };
