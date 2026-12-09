@@ -6,6 +6,7 @@ import { staffIdentity, staffOwner } from '../db/platform-admin.js';
 import type { ApiKeyScope } from '../db/schema.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { admitJobAgentParent, readJobAgentParent } from './job-tasks.js';
 import { WHATSAPP_IDLE } from './whatsapp.js';
 
 /**
@@ -192,7 +193,7 @@ export async function agentCaller(
 }
 
 type TaskGrantRow = {
-  caller_kind: 'routine' | 'extension';
+  caller_kind: 'routine' | 'extension' | 'job';
   routine_run_id: string | null;
   routine_id: string | null;
   extension_job_id: string | null;
@@ -229,7 +230,19 @@ async function taskCaller(
     left join routine_versions v on v.id = r.version_id
     left join extension_installations i on i.id = t.installation_id
     where t.session_id = ${sessionId}`;
-  if (!task || task.state !== 'running') throw accessLost();
+  if (task?.state !== 'running') throw accessLost();
+  if (task.caller_kind === 'job') {
+    if (!('savepoint' in sql)) throw accessLost();
+    const parent = await readJobAgentParent(sql, sessionId);
+    if (!parent || parent.workspaceId !== workspaceId) throw accessLost();
+    const { grant } = await admitJobAgentParent(sql, parent);
+    return {
+      workspaceId,
+      actor: grant.actor,
+      scopes: grant.scopes,
+      ...(binding ? { agent: { ...binding, task: parent } } : {}),
+    };
+  }
   const writes =
     task.tool_groups.includes('retainer.write') && (task.mode === 'run' || task.mode === 'test');
   const parent =

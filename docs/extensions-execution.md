@@ -144,6 +144,32 @@ listed body fields and beta flags, so no request reaches anything stored in the
 Anthropic account. `retainer-ops model usage [--days <n>]` prints the tokens used
 per day across workspaces; each extension's Overview tab shows its month.
 
+## Jobs
+
+Jobs uses a separate first-party `job-runner` bundle. Register its entries from
+`artifacts/extensions/job-runner/executables.json` in
+`RETAINER_EXTENSION_EXECUTABLES` and its immutable image and `metadata.json`
+in `RETAINER_EXTENSION_BUNDLES`. Give the API and executor the same random
+`RETAINER_JOB_ENDING_SECRET` and configure the run signing keys. The API and
+executor use the extension overlay from `docker/compose.extensions.yml`.
+Plan checks start without a network. A run gets a fresh internal network
+with the API as its only peer.
+
+Fixed-step model calls use the model proxy. For agent visits, add
+`docker/compose.agent.yml` and set `RETAINER_AGENT_UPSTREAM=http://agent:8788`
+for the extension executor with the same `RETAINER_AGENT_RUNTIME_SECRET`.
+The chat can draft plans and show a Start card. Starting a one-off job
+requires the reviewing member's session.
+
+To verify the task-to-Done and Dana follow-up scenarios with disposable
+Postgres, the real sandbox and local provider fixtures, run:
+
+```sh
+pnpm build
+node scripts/build-extension-artifacts.mjs --development
+pnpm test:jobs:compose --build
+```
+
 ## Lifecycle and recovery
 
 Human approval atomically applies additive schema/views, adopts staged encrypted

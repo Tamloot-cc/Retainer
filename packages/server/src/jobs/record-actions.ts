@@ -1,0 +1,128 @@
+import { type JobEffectRequest, jobIntentKey } from '@retainer/shared';
+import { z } from 'zod';
+import type { Caller } from '../caller.js';
+import type { Sql } from '../db/client.js';
+import { AppError } from '../errors.js';
+import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import type { JobAction, JobActionRequest, JobLease } from '../job-runtime/types.js';
+import { lockSource } from '../memory/events.js';
+import { requireObject, withWrite } from '../records/service.js';
+import { prepareValues } from '../records/values.js';
+import { insertRecord, lockRecord, writeFields } from '../records/write.js';
+import type { JobActionGuard } from './action-broker.js';
+
+const recordAction = z.strictObject({
+  object: z.string().min(1),
+  id: z.uuid().optional(),
+  values: z.record(z.string(), z.json()),
+  source: z.uuid().optional(),
+});
+
+class RecordedAction extends Error {
+  constructor(readonly action: JobAction) {
+    super('job already recorded this action');
+  }
+}
+
+/** Shared record writer for sandbox and agent effects. */
+export function jobRecordActions(sql: Sql) {
+  return async (
+    lease: JobLease,
+    request: JobEffectRequest,
+    guard?: JobActionGuard,
+  ): Promise<JobAction> => {
+    const operation = request.operation;
+    if (operation !== 'records.patch' && operation !== 'records.upsert')
+      throw new AppError(422, 'invalid_operation', 'unknown record write operation');
+    const input = recordAction.parse(request.input);
+    if (operation === 'records.patch' && !input.id)
+      throw new AppError(422, 'invalid_request', 'a patch needs a record ID');
+    const caller: Caller = {
+      workspaceId: lease.workspaceId,
+      actor: { type: 'agent', id: lease.jobId },
+      scopes: ['write'],
+    };
+    try {
+      return await withWrite(
+        sql,
+        caller,
+        async (tx, context) => {
+          const object = requireObject(context.schema, input.object);
+          const action: JobActionRequest = {
+            intent: request.intent,
+            operation: { kind: 'record_write', operation, objectTypeId: object.id },
+            input,
+          };
+          const key = jobIntentKey(lease.runId, request.intent);
+          const [existing] = await tx<{ id: string }[]>`
+          select id from job_actions where workspace_id=${lease.workspaceId}
+            and job_id=${lease.jobId} and intent_key=${key}`;
+          if (existing) {
+            // Reuse an admitted intent even if its target now points at a merged or deleted record.
+            const reserved = await reserveJobAction(tx, lease, action);
+            await guard?.(tx);
+            return reserved;
+          }
+
+          const values = Object.fromEntries(
+            Object.entries(input.values).map(([key, value]) => {
+              const field = object.activeFields.find((candidate) => candidate.key === key);
+              if (!field)
+                throw new AppError(
+                  422,
+                  'unknown_field',
+                  `unknown field key "${key}" on ${object.name}`,
+                );
+              return [field.name, value];
+            }),
+          );
+          const cited = input.source ? await lockSource(tx, context, input.source) : undefined;
+          if (!input.id && object.isEvent)
+            throw new AppError(
+              422,
+              'use_log_event',
+              'create events through an approved event tool',
+            );
+          const writes = prepareValues(object, values, input.id ? 'update' : 'create');
+          const record = input.id
+            ? await lockRecord(tx, lease.workspaceId, input.id)
+            : await insertRecord(tx, context, object);
+          if (record.object_type_id !== object.id)
+            throw new AppError(
+              422,
+              'wrong_object',
+              'the record belongs to a different object type',
+            );
+          const fields = await writeFields(
+            tx,
+            context,
+            object,
+            record,
+            writes,
+            cited ? { sourceRecordId: cited.id, observedAt: cited.occurredAt } : {},
+          );
+
+          const reserved = await reserveJobAction(tx, lease, action);
+          await guard?.(tx);
+          const admitted = await submitJobAction(tx, lease, reserved.id);
+          if (!admitted.dispatchGranted || !admitted.dispatch_nonce)
+            throw new RecordedAction(admitted);
+          const keyed = Object.fromEntries(
+            Object.entries(fields).map(([name, status]) => [
+              object.fieldsByName.get(name)?.key ?? name,
+              status,
+            ]),
+          );
+          return resolveJobAction(tx, lease.workspaceId, admitted.id, admitted.dispatch_nonce, {
+            status: 'done',
+            result: { id: record.id, fields: keyed },
+          });
+        },
+        { asPerson: false, jobLease: lease },
+      );
+    } catch (error) {
+      if (!(error instanceof RecordedAction)) throw error;
+      return error.action;
+    }
+  };
+}

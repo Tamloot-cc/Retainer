@@ -115,6 +115,7 @@ describe('GmailProvider', () => {
         to: ['billing@example.com', 'support@example.com'],
       },
       '2023-11-14T22:13:20.001Z',
+      threadId,
     );
     expect(fetch).toHaveBeenCalledTimes(1);
 
@@ -127,6 +128,7 @@ describe('GmailProvider', () => {
     fetch.mockResolvedValueOnce(
       Response.json({
         ...metadata,
+        labelIds: ['SENT'],
         payload: {
           ...metadata.payload,
           mimeType: 'multipart/mixed',
@@ -147,6 +149,7 @@ describe('GmailProvider', () => {
         body: 'My & your update',
         messageId: id,
         threadId,
+        sent: true,
         from: ['dana@example.com'],
         to: ['billing@example.com', 'support@example.com'],
         subject: 'Renewal',

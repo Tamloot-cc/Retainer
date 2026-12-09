@@ -43,10 +43,12 @@ import { Files } from '../files/service.js';
 import { maintenanceResponse, readOnlyViolation } from '../http/maintenance.js';
 import { type RateLimit, rateLimit } from '../http/rate-limit.js';
 import { type AppEnv, errorResponse, toAppError } from '../http/response.js';
+import { Jobs } from '../jobs/service.js';
 import { agentToolHost } from '../mcp/agent-tools.js';
 import { hostedSetup } from '../mcp/hosted-setup.js';
 import type { InProcessMcpOptions } from '../mcp/in-process.js';
 import { mcpRoute, PINNED_MCP_ROUTE } from '../mcp/route.js';
+import type { JobDraftTools } from '../mcp/tools/jobs.js';
 import { mountModelRoutes } from '../model/mount.js';
 import { recallFrom } from '../recordings/recall.js';
 import type { RecordingOptions } from '../recordings/service.js';
@@ -73,6 +75,9 @@ import { runtimeRoutes } from './routes/extension-runtime.js';
 import { extensionRoutes } from './routes/extensions.js';
 import { featureActivityRoutes } from './routes/feature-activity.js';
 import { fileRoutes } from './routes/files.js';
+import { type JobRuntime, jobRuntimeRoutes } from './routes/job-runtime.js';
+import { type JobsApi, jobRoutes, reviewAnswerRoutes } from './routes/jobs.js';
+import { createJobsApi } from './routes/jobs-service.js';
 import { memoryRoutes } from './routes/memory.js';
 import { recordActionRoutes } from './routes/record-actions.js';
 import { recallDeliveryRoute, recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
@@ -158,6 +163,7 @@ export type AppDeps = {
   extensionCatalog?: ExtensionCatalog;
   extensionActivation?: ReadonlySet<string>;
   runTokens?: RunTokens;
+  jobRuntime?: JobRuntime | undefined;
   extensionSecrets?: SecretBroker;
   /** Operator OAuth clients for member connections (Tamloot connect spec 4.1). */
   extensionOAuthClients?: ExtensionOAuthClients;
@@ -224,6 +230,7 @@ export type AppDeps = {
   };
   /** The workspace agent's private WhatsApp channel; needs `agent` with a read store. */
   agentWhatsApp?: WhatsAppChannelConfig | undefined;
+  jobs?: (JobsApi & JobDraftTools) | undefined;
   routines?: {
     available?: boolean;
     modelAvailable?: boolean;
@@ -277,6 +284,24 @@ export function createApp(deps: AppDeps) {
     deps.extensionOAuthClients,
   );
   const routinesAvailable = deps.routines?.available === true && !!deps.runTokens;
+  const jobs = deps.restricted
+    ? undefined
+    : (deps.jobs ??
+      (deps.jobRuntime && deps.accountsSecret && deps.runTokens
+        ? createJobsApi(
+            deps.sql,
+            new Jobs(deps.sql, {
+              approvalSecret: deps.accountsSecret,
+              catalog: extensions.catalog.runtime,
+            }),
+            {
+              catalog: extensions.catalog.runtime,
+              model: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
+              agent: !!deps.jobRuntime.agentTool,
+            },
+          )
+        : undefined));
+  const jobsAvailable = !!jobs;
   const routineConfig = {
     catalog: extensions.catalog.runtime,
     modelAvailable: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
@@ -294,6 +319,7 @@ export function createApp(deps: AppDeps) {
     fileStorage: deps.fileStorage,
     fileQuota: deps.fileQuota,
     routines: routinesAvailable ? routineConfig : undefined,
+    jobs,
     accounts: !!deps.accountsSecret,
   };
 
@@ -316,8 +342,14 @@ export function createApp(deps: AppDeps) {
             platformAdmin: !!deps.accountsSecret && deps.platformAdmin === true && !deps.restricted,
             extensionWaitMs: deps.agent.extensionWaitMs,
             routines: routinesAvailable,
+            jobs: jobsAvailable,
           },
-          agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
+          {
+            ...agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
+            ...(!deps.restricted && deps.jobRuntime?.agentTool
+              ? { jobTool: deps.jobRuntime.agentTool }
+              : {}),
+          },
         )
       : undefined;
   const whatsapp =
@@ -376,6 +408,8 @@ export function createApp(deps: AppDeps) {
   speechDeliveryRoute(app, deps.sql, deps.speechWebhookSecret);
   recallDeliveryRoute(app, deps.sql, recordings.recallWebhookSecrets ?? []);
   mountModelRoutes(app, deps);
+  if (deps.jobRuntime && deps.runTokens && !deps.restricted)
+    jobRuntimeRoutes(app, deps.runTokens, deps.jobRuntime);
   // Chat works only with its read store and somewhere to stream to: the agent's own
   // origin (hosted) or the container this server forwards to (self-hosted).
   const agentAvailable =
@@ -383,7 +417,11 @@ export function createApp(deps: AppDeps) {
     !!deps.agent?.readStoreUrl &&
     !!(deps.agent.origin || deps.agent.upstream);
   if (!deps.accountsSecret)
-    sessionRoutes(app, deps.sql, publicOrigin, { routinesAvailable, agentAvailable });
+    sessionRoutes(app, deps.sql, publicOrigin, {
+      routinesAvailable,
+      jobsAvailable,
+      agentAvailable,
+    });
   const v1 = new Hono<AppEnv>();
   const workspaceLimit = deps.restricted
     ? admitRestrictedCredential(deps.restricted.rateLimit)
@@ -424,10 +462,13 @@ export function createApp(deps: AppDeps) {
   v1.use('*', limit);
   meRoute(v1, deps.sql, {
     routinesAvailable,
+    jobsAvailable,
     agentAvailable,
     restricted: deps.restricted !== undefined,
   });
-  webReadRoutes(v1, deps.sql);
+  webReadRoutes(v1, deps.sql, jobsAvailable);
+  if (jobs) jobRoutes(v1, jobs);
+  reviewAnswerRoutes(v1, deps.sql, routines, jobs);
   schemaRoutes(v1, deps.sql);
   templateRoutes(v1, deps.sql);
   recordRoutes(v1, deps.sql);

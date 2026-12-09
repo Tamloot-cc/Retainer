@@ -1,0 +1,79 @@
+import type { ReactNode } from 'react';
+import { Notice } from '../../ui/index.js';
+import { DraftCard } from '../agent/draft-card.js';
+
+type JobApprovalDetails = {
+  title: string;
+  goal: string;
+  completion: string;
+  instructions?: string;
+  focus?: string;
+  member: string;
+  account?: string;
+  trigger?: string;
+  permissions: readonly string[];
+  limits: { runs: number; days: number; sends: number };
+};
+
+/** The same immutable approval details are shown on a Start or shared-plan card. */
+export function JobApproval({
+  details,
+  actions,
+  error,
+  status,
+}: {
+  details: JobApprovalDetails;
+  actions?: ReactNode;
+  error?: string;
+  status?: string;
+}) {
+  return (
+    <DraftCard
+      actions={actions}
+      notice={error ? <Notice error>{error}</Notice> : status ? <Notice>{status}</Notice> : null}
+    >
+      <div>
+        <h3 className="font-semibold">{details.title}</h3>
+        <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{details.goal}</p>
+      </div>
+      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+        <dt className="font-medium">Finished when</dt>
+        <dd className="whitespace-pre-wrap break-words">{details.completion}</dd>
+        {details.focus ? (
+          <>
+            <dt className="font-medium">Works on</dt>
+            <dd className="break-words">{details.focus}</dd>
+          </>
+        ) : null}
+        {details.trigger ? (
+          <>
+            <dt className="font-medium">Starts when</dt>
+            <dd className="break-words">{details.trigger}</dd>
+          </>
+        ) : null}
+        <dt className="font-medium">Acts for</dt>
+        <dd className="break-words">{details.member}</dd>
+        {details.account ? (
+          <>
+            <dt className="font-medium">Sends from</dt>
+            <dd className="break-words">{details.account}</dd>
+          </>
+        ) : null}
+        <dt className="font-medium">Limits</dt>
+        <dd>
+          {details.limits.runs} {details.limits.runs === 1 ? 'run' : 'runs'}, {details.limits.days}{' '}
+          {details.limits.days === 1 ? 'day' : 'days'}, {details.limits.sends}{' '}
+          {details.limits.sends === 1 ? 'send' : 'sends'}
+        </dd>
+        <dt className="font-medium">Permissions</dt>
+        <dd className="min-w-0 break-words">{details.permissions.join(', ') || 'None'}</dd>
+      </dl>
+      {details.instructions ? (
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer font-medium">Agent instructions</summary>
+          <p className="mt-2 whitespace-pre-wrap break-words">{details.instructions}</p>
+        </details>
+      ) : null}
+    </DraftCard>
+  );
+}

@@ -13,6 +13,7 @@ import { AppError, notFound, profileNotSupported } from '../errors.js';
 import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-fields.js';
 import { attachFileReferences, validateFileReferences } from '../files/references.js';
 import { requestHash } from '../idempotency.js';
+import { stopJobsForRecords } from '../job-runtime/delivery.js';
 import { stopDeletedEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
@@ -895,6 +896,7 @@ export async function markDeleted(
   if (sorted.length && options.suppressCalendar !== false)
     await tx`update calendar_meetings set suppressed=true where record_id=any(${sorted}::uuid[])`;
   await stopDeletedEnrollments(tx, sorted);
+  await stopJobsForRecords(tx, context.workspaceId, sorted);
   await pruneHiddenViewGroups(tx, context.workspaceId, sorted, context.actor);
   if (sorted.length)
     await tx`update source_items set state='retracted',updated_at=clock_timestamp()

@@ -3,8 +3,10 @@ import { loadConfig, rateLimitPerMinute } from '../config.js';
 import { createApiSql } from '../db/client.js';
 import { createExtensionControlApp } from '../extension-control/app.js';
 import { extensionServices } from '../extension-control/configuration.js';
+import { jobRuntimeFrom } from '../extension-control/job-runtime.js';
 import { setLogLevel } from '../log.js';
 import { clientIpOf, requireEdge } from './edge.js';
+import { executorWake } from './executor-wake.js';
 import { hostedKapso } from './kapso-client.js';
 import { withHttpWriter } from './writer-admission.js';
 
@@ -20,6 +22,14 @@ async function createHandler() {
     extensionActivation: services.activationReady,
     webhooks: services.webhooks,
     ...(services.tokens ? { runTokens: services.tokens } : {}),
+    jobRuntime: jobRuntimeFrom(
+      config,
+      sql,
+      services.catalog.runtime,
+      config.RETAINER_EXECUTOR_FUNCTION
+        ? executorWake(config.RETAINER_EXECUTOR_FUNCTION)
+        : undefined,
+    ),
     ...(services.broker ? { extensionSecrets: services.broker } : {}),
     extensionOAuthClients: services.oauthClients,
     publicOrigin: config.RETAINER_PUBLIC_ORIGIN,

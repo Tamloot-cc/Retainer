@@ -14,6 +14,8 @@ import { tamlootManifest } from '../packages/runner/dist/tamloot-contract.js';
 import { whatsappManifest } from '../packages/runner/dist/whatsapp-contract.js';
 import { stableJson } from '../packages/server/dist/stable-json.js';
 import {
+  JOB_RUNNER_FUNCTION_ID,
+  JOB_RUNNER_REGISTRATION_ID,
   ROUTINE_RUNNER_FUNCTION_ID,
   ROUTINE_RUNNER_REGISTRATION_ID,
 } from '../packages/shared/dist/index.js';
@@ -517,47 +519,61 @@ writeGoogleCalendar(
   })),
 );
 
-// The routine runner (routines spec §3.3): first-party code that runs routine
-// code in a closed sandbox. It is not an extension, so it has no catalog
-// entry, only an executable the routine executor finds by its registration ID.
-const routineHandlerDigest = hash(
-  ['routine.js', 'routine-sandbox.js']
-    .map((file) => readFileSync(resolve(root, 'packages/runner/dist', file), 'utf8'))
-    .join('\n'),
-);
-const routineRunnerDigest = hash(
-  stableJson({
-    registrationId: ROUTINE_RUNNER_REGISTRATION_ID,
-    functionId: ROUTINE_RUNNER_FUNCTION_ID,
-    version,
-    handlerDigest: routineHandlerDigest,
-    packageDigest,
-  }),
-);
-const routineOut = resolve(root, 'artifacts/extensions/routine-runner');
-mkdirSync(routineOut, { recursive: true });
-const writeRoutine = (name, value) =>
-  writeFileSync(resolve(routineOut, name), `${JSON.stringify(value, null, 2)}\n`);
-writeRoutine('metadata.json', {
-  commit,
-  version,
-  development,
-  releaseDigest: routineRunnerDigest,
-  packageDigest,
-  bundleId: 'routine-runner',
-  functionIds: [ROUTINE_RUNNER_FUNCTION_ID],
-});
-writeRoutine('executables.json', [
+// The trusted plan and routine runners have executable metadata and no extension catalog entry.
+for (const { bundleId, registrationId, functionId, files } of [
   {
+    bundleId: 'routine-runner',
     registrationId: ROUTINE_RUNNER_REGISTRATION_ID,
-    releaseDigest: routineRunnerDigest,
     functionId: ROUTINE_RUNNER_FUNCTION_ID,
-    handlerDigest: routineHandlerDigest,
-    packageDigest,
-    runtimeVersion: 'node24',
-    driverTarget: 'routine-runner',
+    files: ['routine.js', 'routine-sandbox.js', 'sandbox-process.js'],
   },
-]);
+  {
+    bundleId: 'job-runner',
+    registrationId: JOB_RUNNER_REGISTRATION_ID,
+    functionId: JOB_RUNNER_FUNCTION_ID,
+    files: [
+      'job.js',
+      'job-sandbox.js',
+      'job-types.js',
+      'routine.js',
+      'routine-sandbox.js',
+      'sandbox-process.js',
+    ],
+  },
+]) {
+  const handlerDigest = hash(
+    files
+      .map((file) => readFileSync(resolve(root, 'packages/runner/dist', file), 'utf8'))
+      .join('\n'),
+  );
+  const releaseDigest = hash(
+    stableJson({ registrationId, functionId, version, handlerDigest, packageDigest }),
+  );
+  const out = resolve(root, 'artifacts/extensions', bundleId);
+  mkdirSync(out, { recursive: true });
+  const write = (name, value) =>
+    writeFileSync(resolve(out, name), `${JSON.stringify(value, null, 2)}\n`);
+  write('metadata.json', {
+    commit,
+    version,
+    development,
+    releaseDigest,
+    packageDigest,
+    bundleId,
+    functionIds: [functionId],
+  });
+  write('executables.json', [
+    {
+      registrationId,
+      releaseDigest,
+      functionId,
+      handlerDigest,
+      packageDigest,
+      runtimeVersion: 'node24',
+      driverTarget: bundleId,
+    },
+  ]);
+}
 // Hosted publication selects Gmail explicitly through its bundle list.
 {
   const gmail = gmailManifest({

@@ -1,0 +1,280 @@
+import { z } from 'zod';
+import { actorSchema } from './actor.js';
+import { agentOutputSchemaSchema } from './agent-tasks.js';
+import { FIELD_TYPES } from './field-types.js';
+import { inputSchema } from './input-schema.js';
+
+export const JOB_SDK_VERSION = 1 as const;
+export const JOB_RUNNER_REGISTRATION_ID = 'dc276a55-8145-4ad8-a366-71c668e539f1';
+export const JOB_RUNNER_FUNCTION_ID = '61f58aa3-87e1-407a-87a8-41a1a7214ca6';
+export const JOB_RUNTIME_PREFIX = '/v1/jobs/runtime/';
+export const JOB_RUNTIME_LIMITS = {
+  sourceBytes: 65_536,
+  compiledBytes: 131_072,
+  resultBytes: 32_768,
+  defaultRunSeconds: 120,
+  maxRunSeconds: 600,
+  reportMarginMs: 2_000,
+  calls: 1_000,
+} as const;
+
+const timestamp = z.iso.datetime({ offset: true });
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const boundedText = z.string().min(1).max(4_000);
+const jsonObject = z.record(z.string(), z.json());
+
+export const jobIntentSchema = z.strictObject({
+  scope: z.enum(['batch', 'job']),
+  step: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  item: z
+    .string()
+    .min(1)
+    .refine((item) => new TextEncoder().encode(item).length <= 160),
+});
+export type JobIntent = z.infer<typeof jobIntentSchema>;
+
+export function jobIntentKey(runId: string, intent: JobIntent) {
+  return JSON.stringify(
+    intent.scope === 'batch'
+      ? ['batch', runId, intent.step, intent.item]
+      : ['job', intent.step, intent.item],
+  );
+}
+
+const nextLook = z.union([
+  z.strictObject({ at: timestamp, reason: boundedText }),
+  z.strictObject({ delayMs: z.number().int().positive(), reason: boundedText }),
+]);
+
+export const jobEndingSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('wait'), next: nextLook.optional() }),
+  z.strictObject({
+    kind: z.literal('ask'),
+    question: boundedText,
+    options: z.array(boundedText).min(1).max(20).optional(),
+    next: nextLook.optional(),
+  }),
+  z.strictObject({ kind: z.literal('finish'), outcome: boundedText }),
+]);
+export type JobEnding = z.infer<typeof jobEndingSchema>;
+
+export const jobEndingValidationSchema = z.strictObject({
+  ending: jobEndingSchema,
+  proof: z.string().min(1).max(8_192),
+});
+
+export const jobReportSchema = z.strictObject({
+  ending: jobEndingSchema,
+  endingProof: jobEndingValidationSchema.shape.proof.optional(),
+  notes: jsonObject,
+  log: z.string().max(4_000),
+  changed: z.boolean(),
+});
+export type JobReport = z.infer<typeof jobReportSchema>;
+
+const deliveryFields = { id: z.uuid(), receivedAt: timestamp };
+const jobDeliverySchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('start'),
+    payload: z.strictObject({
+      receiptId: z.uuid(),
+      triggerId: z.uuid().optional(),
+      focusRecordId: z.uuid().optional(),
+    }),
+  }),
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('reply'),
+    payload: z.strictObject({
+      eventId: z.uuid(),
+      connectionId: z.uuid(),
+      threadId: z.string().min(1),
+    }),
+  }),
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('event'),
+    payload: z.strictObject({ recordId: z.uuid(), triggerId: z.uuid().optional() }),
+  }),
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('timer'),
+    payload: z.strictObject({ at: timestamp, reason: boundedText }),
+  }),
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('answer'),
+    payload: z.strictObject({
+      questionId: z.uuid(),
+      text: z.string().optional(),
+      option: z.string().optional(),
+    }),
+  }),
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('note'),
+    payload: z.strictObject({ author: actorSchema, text: z.string() }),
+  }),
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('action_retry'),
+    payload: z.strictObject({ actionId: z.uuid() }),
+  }),
+  z.strictObject({
+    ...deliveryFields,
+    kind: z.literal('expiry'),
+    payload: z.strictObject({ at: timestamp }),
+  }),
+]);
+export type JobDelivery = z.infer<typeof jobDeliverySchema>;
+
+const actionStatus = z.enum(['pending', 'done', 'failed', 'unknown']);
+const actionFields = {
+  actionId: z.uuid(),
+  status: actionStatus,
+  result: z.json().optional(),
+  errorCode: z.string().min(1).max(80).optional(),
+};
+export const jobActionResultSchema = z.strictObject(actionFields);
+export type JobActionResult = z.infer<typeof jobActionResultSchema>;
+
+export const jobRuntimeContextSchema = z.strictObject({
+  job: z.strictObject({
+    id: z.uuid(),
+    goal: z.string(),
+    completionCriteria: z.string(),
+    input: z.json(),
+    focusRecordId: z.uuid().nullable(),
+    notes: jsonObject,
+    timer: z.strictObject({ at: timestamp, reason: boundedText }).nullable(),
+  }),
+  run: z.strictObject({
+    id: z.uuid(),
+    now: timestamp,
+    timeZone: z.string(),
+    finalReason: z.enum(['time_limit', 'run_limit']).nullable(),
+  }),
+  deliveries: z.array(jobDeliverySchema),
+  history: z.strictObject({
+    items: z.array(
+      z.strictObject({
+        ...actionFields,
+        intentKey: z.string(),
+        operation: z.string(),
+      }),
+    ),
+    nextCursor: z.string().nullable(),
+  }),
+});
+export type JobRuntimeContext = z.infer<typeof jobRuntimeContextSchema>;
+
+export const jobReadRequestSchema = z.strictObject({
+  operation: z.enum(['records.get', 'records.query', 'events.content', 'history']),
+  args: jsonObject,
+});
+
+export const jobEffectRequestSchema = z.strictObject({
+  intent: jobIntentSchema,
+  kind: z.enum(['record_write', 'model', 'tool', 'agent_call']),
+  operation: z.string().min(1).max(160),
+  input: z.json(),
+});
+export type JobEffectRequest = z.infer<typeof jobEffectRequestSchema>;
+
+export const jobModelRequestSchema = z.strictObject({
+  instructions: boundedText,
+  input: z.json().optional(),
+  output: agentOutputSchemaSchema,
+});
+
+export const jobRunnerArtifactSchema = z.strictObject({
+  sdkVersion: z.literal(JOB_SDK_VERSION),
+  sourceDigest: digest,
+  sdkDigest: digest,
+  compiledDigest: digest,
+  javascript: z.string().min(1).max(JOB_RUNTIME_LIMITS.compiledBytes),
+});
+export type JobRunnerArtifact = z.infer<typeof jobRunnerArtifactSchema>;
+
+export const jobInvocationSchema = z.strictObject({
+  kind: z.literal('job_plan'),
+  protocolVersion: z.literal(1),
+  releaseDigest: digest,
+  jobId: z.uuid(),
+  runId: z.uuid(),
+  attempt: z.number().int().positive(),
+  deadline: timestamp,
+  apiOrigin: z.url({ protocol: /^https?$/ }),
+  runToken: z.string().min(1).max(8192),
+  artifact: jobRunnerArtifactSchema,
+});
+export type JobInvocation = z.infer<typeof jobInvocationSchema>;
+
+export const jobSdkDescriptionSchema = z.strictObject({
+  objects: z
+    .array(
+      z.strictObject({
+        schema: z.object({
+          name: z.string(),
+          isEvent: z.boolean(),
+          fields: z.array(
+            z.object({
+              key: z.string(),
+              type: z.enum(FIELD_TYPES),
+              nullable: z.boolean(),
+              required: z.boolean(),
+              acceptsNull: z.boolean(),
+              options: z.array(z.string()).optional(),
+              many: z.boolean().optional(),
+              readOnly: z.boolean().optional(),
+            }),
+          ),
+        }),
+        get: z.boolean().optional(),
+        query: z.boolean().optional(),
+        upsert: z.boolean().optional(),
+        patch: z.boolean().optional(),
+      }),
+    )
+    .max(100),
+  tools: z
+    .array(z.strictObject({ name: z.string(), input: inputSchema, output: inputSchema }))
+    .max(20),
+  input: inputSchema,
+  model: z.boolean(),
+  agent: z.boolean().optional(),
+});
+export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;
+
+export const JOB_CHECK_SECONDS = 30;
+export const JOB_CHECK_OUTPUT_BYTES = 256 * 1024;
+export const jobCheckInvocationSchema = z.strictObject({
+  kind: z.literal('job_check'),
+  protocolVersion: z.literal(1),
+  releaseDigest: digest,
+  apiOrigin: jobInvocationSchema.shape.apiOrigin,
+  deadline: timestamp,
+  source: z.string().min(1).max(JOB_RUNTIME_LIMITS.sourceBytes),
+  description: jobSdkDescriptionSchema,
+});
+export type JobCheckInvocation = z.infer<typeof jobCheckInvocationSchema>;
+
+export const jobCheckResultSchema = z.strictObject({
+  problems: z
+    .array(
+      z.strictObject({
+        part: z.enum(['manifest', 'code']),
+        code: z.string(),
+        message: z.string(),
+        at: z.string().optional(),
+      }),
+    )
+    .max(100),
+  artifact: jobRunnerArtifactSchema.optional(),
+});
+
+export const jobCheckExecutionResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('succeeded'), output: jobCheckResultSchema }),
+  z.strictObject({ status: z.literal('failed'), code: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/) }),
+]);

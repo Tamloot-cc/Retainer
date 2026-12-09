@@ -144,7 +144,7 @@ export class GmailProvider {
   /** A qualifying message is fetched independently, with its envelope checked again after the full read. */
   async qualifiedMessage(
     id: string,
-    qualifies: (envelope: GmailEnvelope, occurredAt: string) => Promise<boolean>,
+    qualifies: (envelope: GmailEnvelope, occurredAt: string, threadId: string) => Promise<boolean>,
     range?: { from: number; through?: number },
   ) {
     const metadata = await this.metadata(id);
@@ -161,7 +161,7 @@ export class GmailProvider {
     const envelope = gmailEnvelope(first.payload.headers);
     if (
       (!envelope.from.length && !envelope.to.length) ||
-      !(await qualifies(envelope, new Date(first.internalDate).toISOString()))
+      !(await qualifies(envelope, new Date(first.internalDate).toISOString(), first.threadId))
     )
       return { kind: 'ineligible' as const };
 
@@ -190,6 +190,7 @@ export class GmailProvider {
         ...gmailMessageDetails(first.payload.headers),
         messageId: id,
         threadId: first.threadId,
+        sent: full.labelIds.includes('SENT'),
         occurredAt: new Date(first.internalDate).toISOString(),
         body,
       },

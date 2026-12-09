@@ -14,6 +14,7 @@ import {
   type RoutineRunContext,
 } from '@retainer/shared';
 import { SANDBOX_PRELUDE } from './routine-sandbox.js';
+import { startSandbox } from './sandbox-process.js';
 
 /**
  * The routine runner (routines spec §3.3): a first-party bundle that runs
@@ -262,6 +263,7 @@ export async function typeCheck(
   check: boolean,
   signal: AbortSignal,
   contextType = 'never',
+  returnType = 'unknown',
 ): Promise<Checked> {
   // The permission model matches real paths; macOS's tmpdir is a symlink.
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'routine-')));
@@ -275,7 +277,7 @@ export async function typeCheck(
   if (check)
     await writeFile(
       join(dir, MAIN_CHECK),
-      `import { main } from './${source}.js';\nexport const routineMain: (context: ${contextType}) => unknown = main;\n`,
+      `import { main } from './${source}.js';\nexport const routineMain: (context: ${contextType}) => ${returnType} = main;\n`,
     );
   await writeFile(
     join(dir, 'tsconfig.json'),
@@ -398,27 +400,10 @@ export async function runSandboxed(
   deadline: number,
   parent: AbortSignal,
 ): Promise<RoutineOutcome> {
-  await writeFile(join(dir, 'routine.mjs'), js);
-  await writeFile(join(dir, 'run.mjs'), SANDBOX_PRELUDE);
   const logs: string[] = [];
   const controller = new AbortController();
   const signal = AbortSignal.any([parent, controller.signal]);
-  const child = spawn(
-    process.execPath,
-    [
-      '--permission',
-      `--allow-fs-read=${dir}`,
-      '--disallow-code-generation-from-strings',
-      '--max-old-space-size=192',
-      '--no-warnings',
-      join(dir, 'run.mjs'),
-    ],
-    { cwd: dir, env: {}, stdio: ['pipe', 'pipe', 'pipe'] },
-  );
-  // A process that died, or was killed, before the runner saw it exit makes
-  // the next write fail with EPIPE. Its 'close' already ends the run, so a
-  // lost answer needs nothing more; unheard, the error would crash the runner.
-  child.stdin.on('error', () => {});
+  const child = await startSandbox(dir, js, SANDBOX_PRELUDE);
   const reply = (message: unknown) => {
     if (!child.stdin.destroyed) child.stdin.write(`${JSON.stringify(message)}\n`);
   };

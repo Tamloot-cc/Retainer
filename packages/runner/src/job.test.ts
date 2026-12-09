@@ -1,0 +1,219 @@
+import { randomUUID } from 'node:crypto';
+import { JOB_RUNTIME_PREFIX, type JobInvocation, type JobRuntimeContext } from '@retainer/shared';
+import { expect, it, vi } from 'vitest';
+import { handle } from './handle.js';
+import { checkJobPlan, executeJobPlan, type JobSdkDescription } from './job.js';
+
+const description: JobSdkDescription = {
+  input: { type: 'object', properties: {}, additionalProperties: false },
+  objects: [],
+  model: true,
+  agent: true,
+  tools: [
+    {
+      name: 'gmail_send_email',
+      input: {
+        type: 'object',
+        properties: { body: { type: 'string' } },
+        required: ['body'],
+      },
+      output: {
+        type: 'object',
+        properties: { threadId: { type: 'string' } },
+        required: ['threadId'],
+      },
+    },
+  ],
+};
+const done =
+  "{ ending: { kind: 'finish', outcome: 'sent' }, notes: {}, log: 'Finished', changed: true }";
+const deadline = () => new Date(Date.now() + 30_000).toISOString();
+
+it.skipIf(process.versions.node.split('.')[0] !== '24')(
+  'compiles a plan through the private Node 24 runner protocol',
+  async () => {
+    const releaseDigest = 'a'.repeat(64);
+    vi.stubEnv('RETAINER_BUNDLED_RELEASE_DIGEST', releaseDigest);
+    try {
+      const check = JSON.stringify({
+        kind: 'job_check',
+        protocolVersion: 1,
+        releaseDigest,
+        apiOrigin: 'https://retainer.invalid',
+        deadline: deadline(),
+        source: `export async function main(): Promise<JobReport> { return ${done}; }`,
+        description,
+      });
+      await expect(handle(check, 'job')).resolves.toMatchObject({
+        status: 'succeeded',
+        output: { problems: [], artifact: { sdkVersion: 1 } },
+      });
+      await expect(handle(check, 'verify')).resolves.toEqual({
+        status: 'failed',
+        code: 'invalid_invocation',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+async function fixture(source: string) {
+  const check = await checkJobPlan(source, description, AbortSignal.timeout(10_000));
+  expect(check.problems).toEqual([]);
+  if (!check.artifact) throw new Error('expected compiled plan');
+  const now = new Date().toISOString();
+  const jobId = randomUUID();
+  const runId = randomUUID();
+  const deliveryId = randomUUID();
+  const context: JobRuntimeContext = {
+    job: {
+      id: jobId,
+      goal: 'Summarize the task',
+      completionCriteria: 'Email accepted',
+      input: {},
+      focusRecordId: null,
+      notes: {},
+      timer: null,
+    },
+    run: { id: runId, now, timeZone: 'UTC', finalReason: null },
+    deliveries: [
+      { id: deliveryId, kind: 'start', receivedAt: now, payload: { receiptId: randomUUID() } },
+    ],
+    history: { items: [], nextCursor: null },
+  };
+  const invocation: JobInvocation = {
+    kind: 'job_plan',
+    protocolVersion: 1,
+    releaseDigest: 'a'.repeat(64),
+    jobId,
+    runId,
+    attempt: 1,
+    deadline: deadline(),
+    apiOrigin: 'https://retainer.invalid',
+    runToken: 'job-fixture',
+    artifact: check.artifact,
+  };
+  return { context, invocation, deliveryId };
+}
+
+it('rejects a main without a report and checks the types of granted tools', async () => {
+  const signal = AbortSignal.timeout(10_000);
+  const missing = await checkJobPlan('export async function main() {}', description, signal);
+  expect(missing.artifact).toBeUndefined();
+  expect(missing.problems).toEqual(
+    expect.arrayContaining([expect.objectContaining({ part: 'code' })]),
+  );
+  const wrongBody = await checkJobPlan(
+    `export async function main({ retainer }: JobContext): Promise<JobReport> {
+      await retainer.tools.call({scope: 'job', step: 'send', item: 'one'}, 'gmail_send_email', { body: 8 });
+      return ${done};
+    }`,
+    description,
+    signal,
+  );
+  expect(wrongBody.artifact).toBeUndefined();
+}, 15_000);
+
+it('runs fixed steps in a fresh child on every attempt and keeps logical intent keys', async () => {
+  const { context, invocation, deliveryId } = await fixture(`
+    let starts = 0;
+    export async function main({ retainer, deliveries, run }: JobContext): Promise<JobReport> {
+      if (++starts !== 1 || Date.now() !== Date.parse(run.now)) throw Error('dirty child');
+      for (const delivery of deliveries) {
+        const summary = await retainer.model({scope: 'batch', step: 'summarize', item: delivery.id}, {
+          instructions: 'Summarize', output: {type: 'object', properties: {text: {type: 'string'}}, required: ['text']},
+        });
+        if (summary.status !== 'done') throw Error('summary unavailable');
+        const sent = await retainer.tools.call({scope: 'job', step: 'send', item: delivery.id},
+          'gmail_send_email', { body: summary.result.text });
+        if (sent.status !== 'done') throw Error('send not confirmed');
+      }
+      return ${done};
+    }`);
+  const requests: unknown[] = [];
+  const modelId = randomUUID();
+  const sendId = randomUUID();
+  let firstSend = true;
+  const transport: typeof fetch = async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer job-fixture');
+    if (path === `${JOB_RUNTIME_PREFIX}run`) return Response.json(context);
+    if (path === `${JOB_RUNTIME_PREFIX}effects/${sendId}`)
+      return Response.json({
+        actionId: sendId,
+        status: 'done',
+        result: { threadId: 'thread-one' },
+      });
+    expect(path).toBe(`${JOB_RUNTIME_PREFIX}effects`);
+    const request = JSON.parse(String(init?.body));
+    requests.push(request);
+    if (request.kind === 'model')
+      return Response.json({ actionId: modelId, status: 'done', result: { text: 'Summary' } });
+    if (firstSend) {
+      firstSend = false;
+      return Response.json({ actionId: sendId, status: 'pending' });
+    }
+    return Response.json({ actionId: sendId, status: 'done', result: { threadId: 'thread-one' } });
+  };
+  for (const attempt of [1, 2]) {
+    const result = await executeJobPlan(
+      { ...invocation, attempt },
+      AbortSignal.timeout(10_000),
+      transport,
+    );
+    expect(result).toMatchObject({
+      status: 'succeeded',
+      output: { report: { ending: { kind: 'finish', outcome: 'sent' } } },
+    });
+  }
+  expect(requests.slice(0, 2)).toEqual(requests.slice(2));
+  expect(requests[1]).toMatchObject({
+    intent: { scope: 'job', step: 'send', item: deliveryId },
+    input: { body: 'Summary' },
+  });
+}, 15_000);
+
+it('passes normalized ending proofs through the private report channel', async () => {
+  const { context, invocation } = await fixture(`
+    export async function main({ retainer }: JobContext): Promise<JobReport> {
+      const { ending, proof } = await retainer.validateEnding({ kind: 'wait', next: { reason: 'check', delayMs: 60000 } });
+      return { ending, endingProof: proof, notes: {}, log: 'Waiting', changed: false };
+    }`);
+  const at = new Date(Date.now() + 60_000).toISOString();
+  const transport: typeof fetch = async (url) =>
+    new URL(String(url)).pathname.endsWith('/run')
+      ? Response.json(context)
+      : Response.json({
+          ending: { kind: 'wait', next: { at, reason: 'check' } },
+          proof: 'server-proof',
+        });
+  await expect(
+    executeJobPlan(invocation, AbortSignal.timeout(10_000), transport),
+  ).resolves.toMatchObject({
+    status: 'succeeded',
+    output: { report: { ending: { kind: 'wait', next: { at } }, endingProof: 'server-proof' } },
+  });
+});
+
+it('checks the artifact and the report even if compilation was bypassed by plan code', async () => {
+  const { context, invocation } = await fixture(`
+    export async function main(): Promise<JobReport> { return {} as JobReport; }
+  `);
+  const transport: typeof fetch = async () => Response.json(context);
+  const signal = AbortSignal.timeout(10_000);
+  await expect(executeJobPlan(invocation, signal, transport)).resolves.toEqual({
+    status: 'failed',
+    code: 'invalid_job_report',
+  });
+  await expect(
+    executeJobPlan(
+      {
+        ...invocation,
+        artifact: { ...invocation.artifact, javascript: 'export function main() {}' },
+      },
+      signal,
+      transport,
+    ),
+  ).resolves.toEqual({ status: 'failed', code: 'invalid_job_artifact' });
+});

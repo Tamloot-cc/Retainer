@@ -1,7 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { decodeInvocation, decodeVerification } from '@retainer/extension';
-import { routineInvocationSchema } from '@retainer/shared';
+import {
+  jobCheckInvocationSchema,
+  jobInvocationSchema,
+  routineInvocationSchema,
+} from '@retainer/shared';
 import { z } from 'zod';
 import { bundleSchema, DockerSandbox } from './launcher/docker.js';
 
@@ -74,7 +78,7 @@ const server = createServer(async (req, res) => {
     let bytes = 0;
     for await (const chunk of req) {
       bytes += chunk.length;
-      if (bytes > (verifying ? 1048576 : 131072)) {
+      if (bytes > (verifying ? 1048576 : 524288)) {
         res.writeHead(413);
         res.end();
         return;
@@ -84,6 +88,12 @@ const server = createServer(async (req, res) => {
     const parsed = z
       .strictObject({ bundleId: z.string(), invocation: z.unknown() })
       .parse(JSON.parse(Buffer.concat(chunks).toString()));
+    const kind = (parsed.invocation as { kind?: unknown })?.kind;
+    if (!verifying && kind !== 'job_plan' && kind !== 'job_check' && bytes > 131072) {
+      res.writeHead(413);
+      res.end();
+      return;
+    }
     const result = verifying
       ? await sandbox.verify(
           parsed.bundleId,
@@ -92,9 +102,13 @@ const server = createServer(async (req, res) => {
         )
       : await sandbox.run(
           parsed.bundleId,
-          (parsed.invocation as { kind?: unknown })?.kind === 'routine'
-            ? routineInvocationSchema.parse(parsed.invocation)
-            : decodeInvocation(JSON.stringify(parsed.invocation)),
+          kind === 'job_check'
+            ? jobCheckInvocationSchema.parse(parsed.invocation)
+            : kind === 'job_plan'
+              ? jobInvocationSchema.parse(parsed.invocation)
+              : kind === 'routine'
+                ? routineInvocationSchema.parse(parsed.invocation)
+                : decodeInvocation(JSON.stringify(parsed.invocation)),
           controller.signal,
         );
     if (res.writableEnded || res.destroyed) return;

@@ -1,5 +1,6 @@
 import type { Actor } from './actor.js';
 import type { FieldType, MoneyValue, TextFieldFormat } from './field-types.js';
+import type { JobQuestion } from './jobs-api.js';
 import type {
   CoreRole,
   EventColumn,
@@ -26,6 +27,8 @@ export type Session = {
   person: boolean;
   /** Present when this deployment can execute Routines. */
   routinesAvailable?: true;
+  /** Present when this deployment can execute Jobs. */
+  jobsAvailable?: true;
   /** Present when this deployment runs the workspace agent's chat (agent spec §6). */
   agentAvailable?: true;
 };
@@ -414,14 +417,18 @@ export type ReviewCollection =
   | 'pendingAssertions'
   | 'unresolvedParticipants'
   | 'mergeSuggestions'
-  | 'agentQuestions';
+  | 'agentQuestions'
+  | 'jobQuestions';
 export type ReviewQueue = {
   pendingAssertions: AssertionView[];
   unresolvedParticipants: UnresolvedParticipant[];
   mergeSuggestions: MergeSuggestion[];
   agentQuestions: AgentQuestion[];
-  totals: Record<ReviewCollection, number>;
-  nextCursors: Record<ReviewCollection, string | null>;
+  jobQuestions?: JobQuestion[];
+  totals: Record<Exclude<ReviewCollection, 'jobQuestions'>, number> & { jobQuestions?: number };
+  nextCursors: Record<Exclude<ReviewCollection, 'jobQuestions'>, string | null> & {
+    jobQuestions?: string | null;
+  };
 };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 /**

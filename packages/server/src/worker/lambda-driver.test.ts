@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Invocation, VerificationInvocation } from '@retainer/extension';
+import { JOB_CHECK_OUTPUT_BYTES, type JobCheckInvocation } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../config.js';
 import type { Executable } from './extensions.js';
@@ -113,6 +114,46 @@ describe('operator-selected Lambda drivers', () => {
         }).invoke(executable, invocation, signal),
       ).rejects.toBe(error);
     }
+  });
+  it('carries the private Jobs check result without raising the effect response limit', async () => {
+    const check: JobCheckInvocation = {
+      kind: 'job_check',
+      protocolVersion: 1,
+      releaseDigest: executable.releaseDigest,
+      apiOrigin: invocation.apiOrigin,
+      deadline: invocation.deadline,
+      source: 'export async function main() {}',
+      description: {
+        objects: [],
+        tools: [],
+        model: false,
+        input: { type: 'object', properties: {}, additionalProperties: false },
+      },
+    };
+    const digest = 'a'.repeat(64);
+    const declared = {
+      status: 'succeeded',
+      output: {
+        problems: [],
+        artifact: {
+          sdkVersion: 1,
+          sourceDigest: digest,
+          compiledDigest: digest,
+          sdkDigest: digest,
+          javascript: 'a'.repeat(70_000),
+        },
+      },
+    };
+    const transport = vi.fn<LambdaInvoke>(async () => payload(declared));
+    const driver = new LambdaDriver(prefix, transport);
+    await expect(driver.invoke(executable, check, signal)).resolves.toEqual(declared);
+    expect(JSON.parse(Buffer.from(transport.mock.calls[0]?.[1] ?? []).toString())).toEqual(check);
+    await expect(driver.invoke(executable, invocation, signal)).rejects.toThrow('size limit');
+    const overLimit = new LambdaDriver(prefix, async () => ({
+      StatusCode: 200,
+      Payload: Buffer.alloc(JOB_CHECK_OUTPUT_BYTES + 1),
+    }));
+    await expect(overLimit.invoke(executable, check, signal)).rejects.toThrow('size limit');
   });
   it('pins verifier identity, caps results, bounds deadlines and refuses the job namespace', async () => {
     const verifier = { ...executable, driverTarget: `${verifierPrefix}bundle:12` };

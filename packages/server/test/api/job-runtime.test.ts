@@ -1,0 +1,650 @@
+import { randomUUID } from 'node:crypto';
+import type { Invocation } from '@retainer/extension';
+import { executeGmail } from '@retainer/runner/gmail';
+import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
+import { checkJobPlan, executeJobPlan } from '@retainer/runner/job';
+import {
+  JOB_RUNTIME_PREFIX,
+  type JobEffectRequest,
+  type JobInvocation,
+  jobReportSchema,
+} from '@retainer/shared';
+import { generateKeyPair } from 'jose';
+import { expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import type { Caller } from '../../src/caller.js';
+import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { inWorkspace } from '../../src/db/tx.js';
+import { createExtensionControlApp } from '../../src/extension-control/app.js';
+import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
+import { RunTokens } from '../../src/extension-runtime/tokens.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { installedTools } from '../../src/extensions/tools.js';
+import { requestHash } from '../../src/idempotency.js';
+import { JobEngine } from '../../src/job-runtime/engine.js';
+import type { ClaimedJobRun } from '../../src/job-runtime/types.js';
+import { JobActionBroker } from '../../src/jobs/action-broker.js';
+import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/agent-bridge.js';
+import { jobGmailActions } from '../../src/jobs/gmail-actions.js';
+import { jobModelWorker, reserveModelAction } from '../../src/jobs/model-actions.js';
+import { jobRecordActions } from '../../src/jobs/record-actions.js';
+import { Jobs } from '../../src/jobs/service.js';
+import { createModelProxy } from '../../src/model/proxy.js';
+import { VERSION } from '../../src/version.js';
+import { startTestApp } from '../helpers/app.js';
+import { useTestDatabase } from '../helpers/db.js';
+
+const db = useTestDatabase();
+const inputSchema = { type: 'object', additionalProperties: false, properties: {} } as const;
+const origin = 'https://retainer.invalid';
+
+function required<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error('fixture row missing');
+  return value;
+}
+
+async function member() {
+  const workspaceId = randomUUID();
+  const organizationId = randomUUID();
+  const userId = randomUUID();
+  const sessionToken = randomUUID();
+  await db.owner`insert into organizations(id,name) values(${organizationId},'Jobs runtime')`;
+  await db.owner`insert into workspaces(id,organization_id,slug,name)
+    values(${workspaceId},${organizationId},${workspaceId},'Jobs runtime')`;
+  await db.owner`insert into users(id,name,email) values(${userId},'Operator',${`${userId}@example.test`})`;
+  await db.owner`insert into organization_members(organization_id,user_id,role)
+    values(${organizationId},${userId},'member')`;
+  await db.owner`insert into workspace_members(organization_id,workspace_id,user_id,role)
+    values(${organizationId},${workspaceId},${userId},'admin')`;
+  await db.owner`insert into sessions(token,user_id,expires_at)
+    values(${sessionToken},${userId},now()+interval '1 hour')`;
+  return {
+    workspaceId,
+    userId,
+    actor: { type: 'user', id: userId },
+    scopes: ['read', 'write', 'admin'],
+    person: { id: userId, name: 'Operator', check: { kind: 'session', token: sessionToken } },
+  } satisfies Caller;
+}
+
+it('executes a checked plan and settles its typed model answer through the real lease and ledger', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  const jobs = new Jobs(sql, { approvalSecret: 'job-runtime-test-approval-secret' });
+  const engine = new JobEngine(sql, 'job-runtime-test-ending-secret');
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+  const tokens = new RunTokens({
+    issuer: origin,
+    keyId: 'test',
+    signingKey: privateKey,
+    verificationKey: publicKey,
+  });
+  const source = `
+    export async function main({ retainer, deliveries }: JobContext): Promise<JobReport> {
+      const answer = await retainer.model({ scope: 'batch', step: 'summarize', item: deliveries[0].id }, {
+        instructions: 'Summarize the task.',
+        output: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
+      });
+      if (answer.status !== 'done') throw Error('summary unavailable');
+      return { ending: { kind: 'finish', outcome: answer.result.summary }, notes: {}, log: 'Summarized', changed: true };
+    }
+  `;
+  const { artifact } = await checkJobPlan(
+    source,
+    {
+      input: inputSchema,
+      model: true,
+      objects: [],
+      tools: [],
+    },
+    AbortSignal.timeout(10_000),
+  );
+  const checked = required(artifact);
+  const plan = required(await jobs.createPlan(owner, 'one_off'));
+  const version = required(
+    await jobs.createVersion(owner, plan.id, {
+      goal: 'Summarize',
+      completionCriteria: 'A typed summary is recorded',
+      source,
+      inputSchema,
+      grantCeiling: { records: [], model: true, tools: [] },
+      limits: { maxRuns: 3, maxDays: 1, maxSends: 0 },
+      intentSteps: { summarize: { scope: 'batch', operation: 'model.generate' } },
+    }),
+  );
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: checked,
+  });
+  const input = { expectedVersionId: version.id, input: {} };
+  const prepared = await jobs.prepareStart(owner, plan.id, input);
+  const accepted = await jobs.start(
+    owner,
+    plan.id,
+    { ...input, approvalProof: prepared.approvalProof },
+    'start',
+  );
+  const jobId = required(accepted.jobId);
+  const claim = required(await engine.claim(workspaceId, jobId));
+  const { lease } = claim;
+  const effectsUntil = required(claim.run.effects_until);
+  const invocation: JobInvocation = {
+    kind: 'job_plan',
+    protocolVersion: 1,
+    releaseDigest: 'a'.repeat(64),
+    jobId,
+    runId: lease.runId,
+    attempt: claim.run.attempt,
+    apiOrigin: origin,
+    runToken: await tokens.issueJob(lease, effectsUntil),
+    deadline: effectsUntil.toISOString(),
+    artifact: checked,
+  };
+  const denyTool = async () => {
+    throw new Error('fixture has no extension tools');
+  };
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: { enqueue: denyTool, retry: denyTool },
+    model: { enqueue: reserveModelAction },
+    recordWrite: jobRecordActions(sql),
+  });
+  const app = createExtensionControlApp({ sql, runTokens: tokens, jobRuntime: broker });
+  expect((await app.request(`${JOB_RUNTIME_PREFIX}run`)).status).toBe(401);
+  const stop = new AbortController();
+  let providerCalls = 0;
+  const record = vi.fn(async () => {});
+  const trace = vi.fn(async () => {});
+  const proxy = createModelProxy({
+    tokens,
+    apiKey: 'fixture-provider-key',
+    upstream: 'https://anthropic.invalid',
+    record,
+    trace,
+    fetch: async (url, options) => {
+      providerCalls++;
+      expect(String(url)).toBe('https://anthropic.invalid/v1/messages');
+      expect(new Headers(options?.headers).get('x-api-key')).toBe('fixture-provider-key');
+      return Response.json({
+        model: 'fixture-model',
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: JSON.stringify({ summary: 'Task finished' }) }],
+        usage: { input_tokens: 8, output_tokens: 4 },
+      });
+    },
+  });
+  const drive = jobModelWorker({
+    sql,
+    tokens,
+    origin: new URL('https://model.invalid'),
+    model: 'fixture-model',
+    dailyLimit: 5,
+    transport: async (url, options) => {
+      const token = required(new Headers(options?.headers).get('x-api-key'));
+      expect(await tokens.verifyModel(token)).toMatchObject({
+        kind: 'job',
+        jobId,
+        runId: lease.runId,
+      });
+      const request = new Request(url, options);
+      return proxy(request, new URL(request.url).pathname);
+    },
+  });
+  const worker = drive(modelRun(claim), stop.signal);
+  try {
+    const sandboxFetch: typeof fetch = async (url, options) =>
+      app.request(new Request(String(url), options));
+    const execution = await executeJobPlan(invocation, AbortSignal.timeout(15_000), sandboxFetch);
+    expect(execution).toMatchObject({
+      status: 'succeeded',
+      output: { report: { ending: { kind: 'finish', outcome: 'Task finished' } } },
+    });
+    const { report: usable } = z.object({ report: jobReportSchema }).parse(execution.output);
+    await expect(engine.settle(lease, usable)).resolves.toMatchObject({ state: 'done' });
+    expect(providerCalls).toBe(1);
+    expect(record).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        kind: 'job',
+        jobId,
+        runId: lease.runId,
+      }),
+      expect.objectContaining({ inputTokens: 8, outputTokens: 4 }),
+    );
+    expect(trace).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        kind: 'job',
+        jobId,
+        runId: lease.runId,
+      }),
+      expect.objectContaining({ outcome: 'completed' }),
+    );
+    expect(
+      await inWorkspace(
+        sql,
+        workspaceId,
+        (tx) => tx`select status,result from job_actions where job_id=${jobId}`,
+      ),
+    ).toEqual([{ status: 'done', result: { summary: 'Task finished' } }]);
+    expect(
+      (
+        await app.request(`${JOB_RUNTIME_PREFIX}run`, {
+          headers: { authorization: `Bearer ${invocation.runToken}` },
+        })
+      ).status,
+    ).toBe(409);
+  } finally {
+    stop.abort();
+    await worker;
+  }
+});
+
+function modelRun(claim: ClaimedJobRun) {
+  return {
+    lease: claim.lease,
+    attempt: claim.run.attempt,
+    effectsUntil: required(claim.run.effects_until),
+  };
+}
+
+it('waits on the scoped workspace agent and reuses its durable answer after an attempt restarts', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  const jobs = new Jobs(sql, { approvalSecret: 'job-runtime-test-approval-secret' });
+  const engine = new JobEngine(sql, 'job-runtime-test-ending-secret');
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+  const tokens = new RunTokens({
+    issuer: origin,
+    keyId: 'test',
+    signingKey: privateKey,
+    verificationKey: publicKey,
+  });
+  const unavailable = async () => {
+    throw new Error('this job has no approved extension tools');
+  };
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: { enqueue: unavailable, retry: unavailable },
+    agent: { enqueue: enqueueJobAgent },
+    recordWrite: jobRecordActions(sql),
+  });
+  const runtimeSecret = 'job-agent-fixture-runtime-secret';
+  const app = startTestApp(db, {
+    runTokens: tokens,
+    jobRuntime: Object.assign(broker, { agentTool: jobAgentTool(sql, broker) }),
+    agent: { runtimeSecret },
+  });
+  const source = `
+    export async function main({ retainer }: JobContext): Promise<JobReport> {
+      const agent = await retainer.agent({ scope: 'batch', step: 'followUp', item: 'primary' }, {
+        instructions: 'Follow up with Dana until she confirms.',
+      });
+      if (agent.status !== 'done') throw Error('agent unavailable');
+      return agent.result;
+    }
+  `;
+  const { artifact } = await checkJobPlan(
+    source,
+    {
+      input: inputSchema,
+      objects: [],
+      tools: [],
+      model: false,
+      agent: true,
+    },
+    AbortSignal.timeout(10_000),
+  );
+  const checked = required(artifact);
+  const plan = required(await jobs.createPlan(owner, 'one_off'));
+  const version = required(
+    await jobs.createVersion(owner, plan.id, {
+      goal: 'Follow up with Dana',
+      completionCriteria: 'Dana has confirmed',
+      source,
+      inputSchema,
+      grantCeiling: { records: [], model: true, tools: [] },
+      limits: { maxRuns: 3, maxDays: 1, maxSends: 0, runSeconds: 600 },
+      intentSteps: { followUp: { scope: 'batch', operation: 'agent.turn' } },
+    }),
+  );
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: checked,
+  });
+  const input = { expectedVersionId: version.id, input: {} };
+  const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
+  const jobId = required(
+    (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
+  );
+  const execute = async (claim: ClaimedJobRun, signal = AbortSignal.timeout(10_000)) => {
+    const effectsUntil = required(claim.run.effects_until);
+    const invocation: JobInvocation = {
+      kind: 'job_plan',
+      protocolVersion: 1,
+      releaseDigest: 'a'.repeat(64),
+      jobId,
+      runId: claim.lease.runId,
+      attempt: claim.run.attempt,
+      apiOrigin: origin,
+      deadline: effectsUntil.toISOString(),
+      artifact: checked,
+      runToken: await tokens.issueJob(claim.lease, effectsUntil),
+    };
+    return executeJobPlan(invocation, signal, app.inProcessFetch);
+  };
+  let deliveries = 0;
+  let markFirstTurn!: (turn: { url: string; key: string }) => void;
+  const firstTurn = new Promise<{ url: string; key: string }>((resolve) => {
+    markFirstTurn = resolve;
+  });
+  const step = {
+    stepId: 'job-agent-fixture-step',
+    usage: { input: 12, output: 2, cacheRead: 0, cacheWrite: 0 },
+    webSearches: 0,
+    toolCalls: 1,
+  };
+  const output = {
+    ending: { kind: 'finish', outcome: 'Confirmed' },
+    notes: { confirmed: true },
+    log: 'Dana confirmed',
+    changed: true,
+  };
+  const drive = jobAgentWorker({
+    sql,
+    context: (lease) => broker.context(lease),
+    driver: {
+      deliverCustomer: unavailable,
+      async deliver({ sessionId, jobToken }) {
+        deliveries++;
+        const url = `/v1/agent/runtime/sessions/${sessionId}`;
+        const claim = await app.request(`${url}/claim`, {
+          key: runtimeSecret,
+          body: { job: jobToken },
+        });
+        expect(claim.status, JSON.stringify(claim.body)).toBe(200);
+        expect(claim.body.session.tools.map(({ name }: { name: string }) => name)).toEqual([
+          'job_history',
+        ]);
+        const key = claim.body.turnToken;
+        const budget = await app.request(`${url}/report`, { key, body: step });
+        expect(budget.body).toMatchObject({ action: 'continue' });
+        const history = await app.request(`${url}/tools/job_history`, {
+          key,
+          body: { toolCallId: 'fixture-history', input: {} },
+        });
+        expect(history.body).toMatchObject({
+          ok: true,
+          output: { items: [{ operation: 'agent.turn', status: 'pending' }] },
+        });
+        const invalid = await app.request(`${url}/tools/job_history`, {
+          key,
+          body: { toolCallId: 'invalid-history', input: { cursor: 'wrong-format' } },
+        });
+        expect(invalid.body).toMatchObject({ ok: false, error: { code: 'invalid_job_request' } });
+        const denied = await app.request(`${url}/tools/gmail_send_email`, {
+          key,
+          body: { toolCallId: 'fixture-denied', input: { slot: '0' } },
+        });
+        expect(denied.body).toMatchObject({ ok: false, error: { code: 'tool_not_available' } });
+        if (deliveries === 1) {
+          markFirstTurn({ url, key });
+          return;
+        }
+        const { notes, ...report } = output;
+        const close = await app.request(`${url}/close`, {
+          key,
+          body: {
+            status: 'completed',
+            durationMs: 1,
+            answer: { ...report, notesJson: JSON.stringify(notes) },
+          },
+        });
+        expect(close.status, JSON.stringify(close.body)).toBe(200);
+      },
+    },
+  });
+  const claim = required(await engine.claim(workspaceId, jobId));
+  const firstAbort = new AbortController();
+  const firstWorker = drive(modelRun(claim), firstAbort.signal);
+  const firstRun = execute(
+    claim,
+    AbortSignal.any([firstAbort.signal, AbortSignal.timeout(10_000)]),
+  );
+  const first = await Promise.race([
+    firstTurn,
+    firstRun.then(() => {
+      throw new Error('sandbox ended before the agent claimed');
+    }),
+  ]).finally(async () => {
+    firstAbort.abort();
+    await Promise.all([firstWorker, firstRun]);
+  });
+  await engine.fail(claim.lease, 'execution_unavailable');
+  const restarted = required(await engine.claim(workspaceId, jobId));
+  expect(restarted.lease.runId).toBe(claim.lease.runId);
+  expect(restarted.lease.fence).not.toBe(claim.lease.fence);
+  const fencedTool = await app.request(`${first.url}/tools/job_history`, {
+    key: first.key,
+    body: { toolCallId: 'stale-tool', input: {} },
+  });
+  expect(fencedTool.body).toMatchObject({ ok: false, error: { code: 'stale_lease' } });
+  expect(
+    (await app.request(`${first.url}/report`, { key: first.key, body: step })).body,
+  ).toMatchObject({ action: 'stop', reason: 'cancelled' });
+  await app.request(`${first.url}/close`, {
+    key: first.key,
+    body: {
+      status: 'completed',
+      durationMs: 1,
+      answer: {
+        ending: { kind: 'finish', outcome: 'Stale' },
+        notesJson: '{}',
+        log: '',
+        changed: true,
+      },
+    },
+  });
+  const stop = new AbortController();
+  const worker = drive(modelRun(restarted), stop.signal);
+  try {
+    await expect(execute(restarted)).resolves.toMatchObject({
+      status: 'succeeded',
+      output: { report: output },
+    });
+  } finally {
+    stop.abort();
+    await worker;
+  }
+  await engine.fail(restarted.lease, 'execution_unavailable');
+  const recovered = required(await engine.claim(workspaceId, jobId));
+  const next = await execute(recovered);
+  expect(next).toMatchObject({ status: 'succeeded', output: { report: output } });
+  const { report } = z.object({ report: jobReportSchema }).parse(next.output);
+  await expect(engine.settle(recovered.lease, report)).resolves.toMatchObject({ state: 'done' });
+  expect(deliveries).toBe(2);
+  expect(await db.owner`select kind,status,result from job_actions where job_id=${jobId}`).toEqual([
+    { kind: 'agent_call', status: 'done', result: output },
+  ]);
+}, 25_000);
+
+it('claims the Gmail thread before sending and keeps a provider acknowledgment after Stop', async () => {
+  const owner = await member();
+  const { workspaceId, userId } = owner;
+  const manifest = gmailManifest({
+    packageDigest: 'a'.repeat(64),
+    handlerDigest: 'b'.repeat(64),
+    serverRange: `=${VERSION}`,
+  });
+  const catalog = new ExtensionCatalog([
+    { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+  ]);
+  const release = required(catalog.list()[0]);
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+  const tokens = new RunTokens({
+    issuer: origin,
+    keyId: 'test',
+    signingKey: privateKey,
+    verificationKey: publicKey,
+  });
+  const app = startTestApp(db, {
+    runTokens: tokens,
+    extensionCatalog: catalog,
+    extensionActivation: new Set([release.digest]),
+  });
+  const { sql } = app;
+  const jobs = new Jobs(sql, {
+    catalog: catalog.runtime,
+    approvalSecret: 'job-runtime-test-approval-secret',
+  });
+  const engine = new JobEngine(sql);
+  const installationId = randomUUID();
+  const connectionId = randomUUID();
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,
+    granted_actor,granted_scopes,created_by) values(${installationId},${workspaceId},${GMAIL.registration},${manifest.version},
+    ${release.digest},'active','ok','agent','["read","write"]',${db.owner.json(owner.actor)})`;
+  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health,settings)
+    values(${connectionId},${workspaceId},${installationId},${db.owner.json(owner.actor)},${userId},'active','ok',${db.owner.json(
+      {
+        gmailCompose: true,
+        gmailConnectionId: 'ca_fixture',
+        gmailComposioUserId: `retainer-gmail-${'a'.repeat(64)}`,
+        gmailAddress: 'operator@example.test',
+      },
+    )})`;
+  const tool = required(
+    await inWorkspace(sql, workspaceId, async (tx) =>
+      (await installedTools(tx, catalog.runtime)).find(({ name }) => name === 'gmail_send_email'),
+    ),
+  );
+  const source = `export async function main(): Promise<JobReport> {
+    return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false };
+  }`;
+  const compiled = required(
+    (
+      await checkJobPlan(
+        source,
+        { objects: [], tools: [], input: inputSchema, model: false },
+        AbortSignal.timeout(10_000),
+      )
+    ).artifact,
+  );
+  const plan = required(await jobs.createPlan(owner, 'one_off'));
+  const version = required(
+    await jobs.createVersion(owner, plan.id, {
+      goal: 'Mail the summary',
+      completionCriteria: 'Mail accepted',
+      source,
+      inputSchema,
+      grantCeiling: {
+        records: [],
+        model: false,
+        tools: [
+          {
+            operation: tool.name,
+            registrationId: tool.registrationId,
+            functionId: tool.functionId,
+            connection: tool.connection,
+            model: tool.model,
+            effectClass: tool.effect,
+            inputDigest: requestHash(tool.inputSchema),
+            outputDigest: requestHash(tool.outputSchema),
+          },
+        ],
+      },
+      limits: { maxRuns: 1, maxDays: 1, maxSends: 1 },
+      intentSteps: { send: { scope: 'job', operation: tool.name } },
+    }),
+  );
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: compiled,
+  });
+  const input = { expectedVersionId: version.id, input: {} };
+  const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
+  const jobId = required(
+    (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
+  );
+  const { lease } = required(await engine.claim(workspaceId, jobId));
+  const queue = new ExtensionQueue(sql, catalog.runtime);
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: jobGmailActions(catalog.runtime, queue),
+    recordWrite: jobRecordActions(sql),
+  });
+  const request: JobEffectRequest = {
+    intent: { scope: 'job', step: 'send', item: 'summary' },
+    kind: 'tool',
+    operation: tool.name,
+    input: { to: [{ email: 'dana@example.test' }], subject: 'Summary', body: 'The task is done.' },
+  };
+  const action = await broker.invoke(lease, request);
+  expect(action.status).toBe('pending');
+  const [ledger] = await db.owner<
+    { extension_job_id: string }[]
+  >`select extension_job_id from job_actions where id=${action.actionId}`;
+  const leased = required(
+    await queue.claim(workspaceId, required(ledger).extension_job_id, 'gmail-job-test'),
+  );
+  const runToken = await tokens.issue(sql, leased, GMAIL.registration, leased.scopes);
+  const inv: Invocation = {
+    protocolVersion: 1,
+    runId: leased.jobId,
+    installationId,
+    attempt: leased.attempt,
+    functionId: leased.functionId,
+    apiOrigin: origin,
+    runToken,
+    deadline: leased.deadline.toISOString(),
+    input: leased.input as Invocation['input'],
+    releaseDigest: leased.releaseDigest,
+  };
+  let sends = 0;
+  vi.stubEnv('COMPOSIO_API_KEY', 'stubbed-job-gmail-key');
+  vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+    expect(new URL(url).origin).toBe('https://backend.composio.dev');
+    const proxy = JSON.parse(String(init.body));
+    expect(proxy.connected_account_id).toBe('ca_fixture');
+    const endpoint = new URL(proxy.endpoint).pathname;
+    if (endpoint.endsWith('/drafts'))
+      return Response.json({
+        status: 200,
+        data: { id: 'draft-test', message: { id: 'draft-message', threadId: 'thread-one' } },
+      });
+    expect(endpoint.endsWith('/drafts/send')).toBe(true);
+    sends++;
+    const [before] =
+      await db.owner`select dispatch_state,provider_thread_id from job_actions where id=${action.actionId}`;
+    expect(before).toMatchObject({ dispatch_state: 'submitted', provider_thread_id: 'thread-one' });
+    await jobs.stop(owner, jobId);
+    return Response.json({ status: 200, data: { id: 'message-one', threadId: 'thread-one' } });
+  });
+  try {
+    const result = await executeGmail(inv, AbortSignal.timeout(10_000), async (url, options) =>
+      app.inProcessFetch(url, options),
+    );
+    expect(result.status).toBe('succeeded');
+    expect(sends).toBe(1);
+    expect(
+      await db.owner`select status,provider_message_id from job_actions where id=${action.actionId}`,
+    ).toEqual([{ status: 'done', provider_message_id: 'message-one' }]);
+    await expect(broker.poll(lease, action.actionId)).rejects.toMatchObject({
+      code: 'stale_lease',
+    });
+    await expect(jobs.get(owner, jobId)).resolves.toMatchObject({ state: 'stopped' });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});

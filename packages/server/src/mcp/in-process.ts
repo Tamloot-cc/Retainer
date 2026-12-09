@@ -7,6 +7,7 @@ import type { FileStorage } from '../file-storage/contract.js';
 import { log } from '../log.js';
 import type { RoutineConfig } from '../routines/capabilities.js';
 import { createMcpServer } from './server.js';
+import type { JobDraftTools } from './tools/jobs.js';
 
 export type InProcessMcpOptions = {
   extensionCatalog?: ExtensionCatalog | undefined;
@@ -14,6 +15,7 @@ export type InProcessMcpOptions = {
   fileStorage?: FileStorage | undefined;
   fileQuota?: number | undefined;
   routines?: RoutineConfig | undefined;
+  jobs?: JobDraftTools | undefined;
   publicOrigin?: string | undefined;
   buildSurface?: BuildSurface | undefined;
   accounts?: boolean | undefined;

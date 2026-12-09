@@ -1401,6 +1401,30 @@ retain their existing idempotency contract (4.7).
 Admission is global in protocol 1. Compatible serving requires a separate
 side-effect audit and a read-only transaction for each supported path.
 
+### 4.9 Jobs
+
+A [job](docs/specs/jobs.md) pins a checked plan version and the authority its
+starter approved. Shared triggers need the named member's consent. A chat
+can propose a plan while the Start card requires the member's session and a
+signed approval bound to that session and the exact review.
+
+- **Delivery.** The record write captures matching transitions and their
+  approved versions before committing. A later worker routes each occurrence
+  separately. Gmail routes by account and provider thread before considering
+  record listeners. Merge and deletion change the job in the CRM transaction.
+- **Execution.** Postgres stores the inbox, timer, run fence and action
+  ledger. The worker claims a stable batch and starts a fresh sandbox. A
+  settlement commits its ending, notes, timer and handled deliveries
+  together. New deliveries stay pending for a later run.
+- **Effects.** Each effect checks the current lease, membership, grant and
+  account. The ledger binds the logical intent to the operation and input
+  before dispatch. Gmail's accepted message can settle the ledger after a
+  job stops. An uncertain send needs provider evidence or a person's
+  explicit approval before another attempt.
+- **Deployment.** The sandbox launcher checks a plan in a container with
+  networking disabled. Runs reach the API over an isolated network. The
+  hosted product entry uses the same runner protocol and Postgres engine.
+
 ## 5. Read paths
 
 | Operation                          | What it returns                                                                                                                                    |
@@ -2254,10 +2278,10 @@ from its own layer and the ones below it:
 | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Entry      | `index`, `cli`, `migrate`, `lambda`, `egress-proxy`, `extension-launcher`, `file-server`                                                                              | Starting the server, the CLI and the Lambda functions                             |
 | Interfaces | `api`, `mcp`, `worker`, `operator`, `auth`, `http`, `accounts`, `egress`, `model`, `launcher`, `extension-control`, `webhooks`                                        | The ways in: REST, MCP, jobs, operators, people signing in, and handling requests |
-| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `routines`, `agent-sessions`, `customer-agents`, `builds`                                                                                | Changing a schema, creating workspaces, extensions and routines; agent sessions and feature builds   |
+| Admin      | `schema-engine`, `templates`, `workspaces`, `extensions`, `jobs`, `routines`, `agent-sessions`, `customer-agents`, `builds`                                                                        | Changing a schema, creating workspaces, extensions, jobs and routines, agent sessions and feature builds |
 | Features   | `views`, `dashboards`, `comments`, `retrieval`, `reads`                                                                                                                             | Built on records and memory                                                       |
 | Core       | `calendars`, `recordings`, `records`, `memory`, `files`, `sources`, `changes`                                                                                                      | The write rules                                                                   |
-| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `routine-runtime`, `agent-runtime`, `customer-agent-runtime`, `file-storage` | The database and reading a schema                                                 |
+| Foundation | `db`, `schema`, `caller`, `idempotency`, `stable-json`, `config`, `errors`, `log`, `version`, `extension-runtime`, `job-runtime`, `routine-runtime`, `agent-runtime`, `customer-agent-runtime`, `file-storage` | The database, runtime admission and reading a schema                              |
 
 The schema engine sits above the records because a schema change rewrites
 records and views, while records only need to read a schema: `schema` holds the

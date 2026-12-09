@@ -353,6 +353,7 @@ describe('SECURITY DEFINER functions', () => {
     retainer_routine_enrollments_due: 'retainer_executor',
     retainer_routine_retention_due: 'retainer_executor',
     retainer_routine_runs_due: 'retainer_executor',
+    retainer_jobs_due: 'retainer_executor',
     retainer_routine_schedules_due: 'retainer_executor',
     retainer_session_access: RUNTIME_ROLE,
     // Validate a signed browser session's internal reference, and lock an active grant for a write.

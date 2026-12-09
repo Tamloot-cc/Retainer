@@ -1,0 +1,333 @@
+import { type Actor, JOB_RUNTIME_LIMITS } from '@retainer/shared';
+import { z } from 'zod';
+
+export const liveJobStates = ['running', 'waiting', 'needs_you', 'stuck'] as const;
+export type JobState = (typeof liveJobStates)[number] | 'done' | 'stopped' | 'expired';
+export type KeyMode = 'record' | 'occurrence';
+export type PlanKind = 'shared' | 'one_off';
+export type Json = z.infer<typeof jsonSchema>;
+export const jsonSchema = z.json();
+export const objectSchema = z.record(z.string(), jsonSchema);
+export type JobInput = z.infer<typeof objectSchema>;
+export const limitsSchema = z.strictObject({
+  maxRuns: z.int().positive().max(2_147_483_647),
+  maxDays: z.int().positive().max(36500),
+  maxSends: z.int().nonnegative().max(2_147_483_647),
+  runSeconds: z
+    .int()
+    .positive()
+    .max(JOB_RUNTIME_LIMITS.maxRunSeconds)
+    .default(JOB_RUNTIME_LIMITS.defaultRunSeconds),
+});
+export type JobLimits = z.infer<typeof limitsSchema>;
+export const bindingSchema = z.strictObject({
+  provider: z.string().min(1),
+  installationId: z.uuid(),
+  registrationId: z.uuid(),
+  connectionId: z.uuid().nullable(),
+  ownerId: z.uuid().nullable(),
+  generation: z.int().positive().nullable(),
+  releaseDigest: z.string().min(1),
+});
+export type JobAccountBinding = z.infer<typeof bindingSchema>;
+export const toolSchema = z.strictObject({
+  operation: z.string().min(1),
+  functionId: z.uuid(),
+  effectClass: z.enum(['read', 'write', 'send']),
+  inputDigest: z.string().min(1),
+  outputDigest: z.string().min(1),
+  registrationId: z.uuid(),
+  connection: z.enum(['member', 'workspace']),
+  model: z.boolean().default(false),
+});
+const recordGrant = z.strictObject({ operation: z.string().min(1), objectTypeId: z.uuid() });
+export const ceilingSchema = z.strictObject({
+  records: z.array(recordGrant).max(100),
+  model: z.boolean(),
+  tools: z.array(toolSchema).max(20),
+  triggerMember: z
+    .strictObject({ userId: z.uuid(), accounts: z.array(bindingSchema).max(20) })
+    .optional(),
+});
+export type JobGrantCeiling = z.infer<typeof ceilingSchema>;
+export type JobAuthority = {
+  basis: 'member' | 'shared_plan';
+  principalUserId: string;
+  questionRecipientUserId: string;
+  trigger: boolean;
+  scopes: ('read' | 'write')[];
+  records: JobGrantCeiling['records'];
+  model: boolean;
+  tools: JobGrantCeiling['tools'];
+  accounts: JobAccountBinding[];
+};
+export const stepSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const intentStepsSchema = z.record(
+  stepSchema,
+  z.strictObject({
+    scope: z.enum(['batch', 'job']),
+    operation: z.string().min(1),
+  }),
+);
+export type IntentSteps = z.infer<typeof intentStepsSchema>;
+export type JobIntent = { scope: 'batch' | 'job'; step: string; item: string };
+export type JobLease = { workspaceId: string; jobId: string; runId: string; fence: string };
+export type JobOperation =
+  | { kind: 'record_read' | 'record_write'; operation: string; objectTypeId: string }
+  | { kind: 'model' | 'agent_call'; operation: string }
+  | { kind: 'tool'; operation: string };
+export type JobAdmission = {
+  actor: Actor;
+  authority: JobAuthority;
+  account: JobAccountBinding | null;
+  scopes: readonly ('read' | 'write')[];
+};
+export type JobThreadIdentity = {
+  provider: string;
+  connectionId: string;
+  providerThreadId: string;
+};
+export type RecordTransition = {
+  recordId: string;
+  objectTypeId: string;
+  operation: 'create' | 'update';
+  before: Readonly<Record<string, unknown>>;
+  after: Readonly<Record<string, unknown>>;
+  cause: readonly string[];
+  causeDepth: number;
+};
+export const triggerSourceSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('record_change'),
+    objectTypeId: z.uuid(),
+    operation: z.enum(['create', 'update']),
+    fieldKey: z.string().min(1).optional(),
+    enteredValue: jsonSchema.optional(),
+  }),
+  z.strictObject({ kind: z.literal('record_event'), objectTypeId: z.uuid() }),
+  z.strictObject({ kind: z.literal('schedule'), cron: z.string().min(1) }),
+]);
+export type TriggerSource = z.infer<typeof triggerSourceSchema>;
+export type DeliveryKind =
+  | 'start'
+  | 'reply'
+  | 'event'
+  | 'timer'
+  | 'answer'
+  | 'note'
+  | 'action_retry'
+  | 'expiry';
+export type DeliveryReceipt = {
+  id: string;
+  planId: string;
+  disposition: 'started' | 'delivered' | 'ignored' | 'active_job_conflict';
+  jobId: string | null;
+  actionId: string | null;
+};
+export type JobDeliverySource = {
+  planId: string;
+  sourceKind: 'record_event' | 'gmail' | 'timer' | 'expiry' | 'answer' | 'note' | 'action_retry';
+  sourceScope: string;
+  sourceId: string;
+  kind: Exclude<DeliveryKind, 'start'>;
+  payload: JobInput;
+  jobIds: readonly string[];
+  cause?: readonly string[];
+  causeDepth?: number;
+};
+export type JobDelivery = {
+  id: string;
+  seq: string;
+  kind: DeliveryKind;
+  payload: JobInput;
+  received_at: Date;
+  cause: string[];
+  cause_depth: number;
+};
+export type JobView = {
+  id: string;
+  plan_id: string;
+  plan_kind: PlanKind;
+  version_id: string;
+  key_mode: KeyMode;
+  focus_record_id: string | null;
+  input: JobInput;
+  state: JobState;
+  authority: JobAuthority;
+  started_by: Actor;
+  started_at: Date;
+  expires_at: Date;
+  limits: JobLimits;
+  runs_started: number;
+  send_count: number;
+  failure_streak: number;
+  final_due_at: Date | null;
+  final_run_id: string | null;
+  notes: JobInput;
+  timer_generation: string;
+  timer_at: Date | null;
+  timer_reason: string | null;
+  next_run_at: Date | null;
+  retry_after: Date | null;
+  ended_at: Date | null;
+  outcome: string | null;
+  state_reason: string | null;
+};
+export type FinalReason = 'time_limit' | 'run_limit';
+export type JobRun = {
+  id: string;
+  job_id: string;
+  number: number;
+  state: 'leased' | 'retry_due' | 'settled' | 'failed' | 'fenced';
+  attempt: number;
+  fence: string;
+  lease_until: Date | null;
+  effects_until: Date | null;
+  retry_until: Date;
+  available_at: Date;
+  claimed_at: Date;
+  final_reason: FinalReason | null;
+  timer_at_claim: Date | null;
+  timer_reason_at_claim: string | null;
+  notes_at_claim: JobInput;
+  focus_at_claim: string | null;
+  cause: string[];
+  cause_depth: number;
+  report_hash: string | null;
+  settlement_result: JobSettlement | null;
+};
+export type ClaimedJobRun = {
+  lease: JobLease;
+  job: JobView;
+  run: JobRun;
+  deliveries: JobDelivery[];
+  version: JobVersion;
+  actor: Actor;
+  now: Date;
+  timeZone: string;
+};
+const reason = z.string().min(1).max(4000);
+const nextLook = z.union([
+  z.strictObject({ at: z.iso.datetime({ offset: true }), reason }),
+  z.strictObject({ delayMs: z.int().min(60000), reason }),
+]);
+export const endingSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('wait'), next: nextLook.optional() }),
+  z.strictObject({
+    kind: z.literal('ask'),
+    question: reason,
+    options: z.array(reason).max(20).optional(),
+    next: nextLook.optional(),
+  }),
+  z.strictObject({ kind: z.literal('finish'), outcome: reason }),
+]);
+export const reportSchema = z.strictObject({
+  ending: endingSchema,
+  endingProof: z.string().optional(),
+  notes: objectSchema,
+  log: z.string().max(4000),
+  changed: z.boolean(),
+});
+export type JobReport = z.infer<typeof reportSchema>;
+export type JobAnswer = { text: string } | { option: string };
+export type JobSettlement = { jobId: string; runId: string; state: JobState; retrying: boolean };
+export type JobActionRequest = {
+  intent: JobIntent;
+  operation: JobOperation;
+  input: Json;
+  resolvedInput?: Json;
+  extensionJobId?: string;
+  account?: JobAccountBinding;
+};
+export type JobDispatch = {
+  providerIdempotencyKey?: string;
+  providerDraftId?: string;
+  extensionJobId?: string;
+};
+export type JobActionOutcome = {
+  status: 'done' | 'failed' | 'unknown';
+  result?: Json;
+  errorCode?: string;
+  providerMessageId?: string;
+  providerThreadId?: string;
+};
+export type JobAction = {
+  id: string;
+  job_id: string;
+  first_run_id: string;
+  intent_key: string;
+  kind: string;
+  operation: string;
+  request_hash: string;
+  request: Json;
+  resolved_input: Json | null;
+  account_binding: JobAccountBinding | null;
+  status: 'pending' | JobActionOutcome['status'];
+  effect_class: 'read' | 'write' | 'send';
+  dispatch_state: 'reserved' | 'submitted';
+  dispatch_nonce: string | null;
+  dispatch_run_id: string | null;
+  dispatch_fence: string | null;
+  provider_idempotency_key: string | null;
+  provider_draft_id: string | null;
+  provider_message_id: string | null;
+  provider_thread_id: string | null;
+  extension_job_id: string | null;
+  result: Json | null;
+  error_code: string | null;
+  retry_of: string | null;
+  dispatchGranted?: boolean;
+};
+export type PrepareJobStart = {
+  expectedVersionId: string;
+  focusRecordId?: string | null;
+  input: JobInput;
+};
+export type StartJob = PrepareJobStart & { approvalProof?: string };
+export type PreparedJobStart = {
+  versionId: string;
+  focusRecordId: string | null;
+  principalUserId: string;
+  goal: string;
+  completionCriteria: string;
+  principalName: string;
+  focusLabel: string | null;
+  permissions: string[];
+  input: JobInput;
+  accounts: JobAccountBinding[];
+  limits: JobLimits;
+  approvalProof: string;
+};
+export type ActionRetry = { expectedRequestHash: string; acknowledgeUnknown: true };
+export type JobCompiledArtifact = {
+  sdkVersion: 1;
+  sourceDigest: string;
+  sdkDigest: string;
+  compiledDigest: string;
+  javascript: string;
+};
+export type JobValidation =
+  | { status: 'pending' }
+  | { status: 'valid'; sourceDigest: string; sdkVersion: string; artifact: JobCompiledArtifact }
+  | { status: 'invalid'; sourceDigest: string; sdkVersion: string; problems?: unknown };
+
+export type JobVersion = {
+  id: string;
+  plan_id: string;
+  number: number;
+  goal: string;
+  completion_criteria: string;
+  source: string;
+  source_digest: string;
+  sdk_version: string;
+  input_schema: JobInput;
+  intent_steps: IntentSteps;
+  grant_ceiling: JobGrantCeiling;
+  limits: JobLimits;
+  validation: JobValidation;
+  consented_by: string | null;
+  consent_digest: string | null;
+  consent_withdrawn_at: Date | null;
+  approved_at: Date | null;
+  withdrawn_at: Date | null;
+};

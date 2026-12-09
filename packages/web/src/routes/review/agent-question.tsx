@@ -1,4 +1,4 @@
-import type { AgentQuestion } from '@retainer/shared';
+import type { AgentQuestion, JobQuestion } from '@retainer/shared';
 import { useMutation } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { MessageSquareText } from 'lucide-react';
@@ -13,7 +13,7 @@ export function AgentQuestionCard({
   writable,
   onAnswered,
 }: {
-  item: AgentQuestion;
+  item: AgentQuestion | JobQuestion;
   writable: boolean;
   onAnswered: () => void;
 }) {
@@ -31,13 +31,27 @@ export function AgentQuestionCard({
     <ReviewCard>
       <ReviewCardHeader
         leading={<ReviewIcon icon={MessageSquareText} />}
-        title={<RecordLink id={item.record.id}>{item.record.label ?? item.record.id}</RecordLink>}
+        title={
+          item.record ? (
+            <RecordLink id={item.record.id}>{item.record.label ?? 'Untitled record'}</RecordLink>
+          ) : (
+            'Question'
+          )
+        }
         meta={
           <>
-            <Link to="/routines/$id" params={{ id: item.routine.id }}>
-              {item.routine.name}
-            </Link>
-            <span>Started by {actorLabel(item.startedBy)}</span>
+            {'job' in item ? (
+              <Link to="/jobs/$jobId" params={{ jobId: item.job.id }}>
+                {item.job.goal}
+              </Link>
+            ) : (
+              <>
+                <Link to="/routines/$id" params={{ id: item.routine.id }}>
+                  {item.routine.name}
+                </Link>
+                <span>Started by {actorLabel(item.startedBy)}</span>
+              </>
+            )}
             <RelativeTime at={item.createdAt} />
           </>
         }

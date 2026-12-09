@@ -1,5 +1,4 @@
 import {
-  enrollmentAnswerSchema,
   enrollmentStartSchema,
   ROUTINE_READ_OPERATIONS,
   routineEffectRequestSchema,
@@ -173,15 +172,6 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
   );
   app.post('/enrollments/:id/stop', requireScope('write'), async (c) =>
     c.json(await routines.enrollments.stop(c.get('caller'), idParam(c))),
-  );
-  app.post('/review/requests/:id/answer', requireScope('write'), async (c) =>
-    c.json(
-      await routines.enrollments.answer(
-        c.get('caller'),
-        idParam(c),
-        await readBody(c, enrollmentAnswerSchema),
-      ),
-    ),
   );
   app.post('/routines/:id/run', requireScope('write'), async (c) => {
     const { recordIds, expectedVersionId } = await readBody(

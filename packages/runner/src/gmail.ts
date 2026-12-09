@@ -192,12 +192,13 @@ export async function executeGmail(
         const item = await sdk.sourceItem(id, input.sourceItemId);
         const candidate = await provider.qualifiedMessage(
           item.externalId,
-          async (envelope, occurredAt) =>
+          async (envelope, occurredAt, threadId) =>
             (
               await sdk.prepareGmailMessage(id, {
                 ...envelope,
                 occurredAt,
                 messageId: item.externalId,
+                threadId,
                 sourceItemId: input.sourceItemId,
               })
             ).prepared,

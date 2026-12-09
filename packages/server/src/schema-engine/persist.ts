@@ -167,7 +167,7 @@ export async function persistSchema(
   actor: Actor,
   bindings?: WorkspaceBindingsInput,
 ): Promise<number> {
-  const changes = ChangeCollector.forSchema(tx, workspaceId, compileSchema(current, 0));
+  const changes = await ChangeCollector.forSchema(tx, workspaceId, compileSchema(current, 0));
   // One schema-level change per affected object type, never one per record:
   // no record lock or snapshot is taken here, so a large object stays
   // writable as soon as the schema lock is released.
