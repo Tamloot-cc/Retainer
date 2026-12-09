@@ -282,10 +282,12 @@ export async function executeJobPlan(
   )
     return { status: 'failed', code: 'invalid_job_artifact' };
 
-  const remaining =
-    Date.parse(invocation.deadline) - Date.now() - JOB_RUNTIME_LIMITS.reportMarginMs;
-  if (parent.aborted || !Number.isFinite(remaining) || remaining <= 0)
+  const available = Date.parse(invocation.deadline) - Date.now();
+  if (parent.aborted || !Number.isFinite(available) || available <= 0)
     return { status: 'failed', code: 'execution_timeout' };
+  const reportMargin = Math.min(JOB_RUNTIME_LIMITS.reportMarginMs, Math.ceil(available / 5));
+  const remaining = available - reportMargin;
+  if (remaining <= 0) return { status: 'failed', code: 'execution_timeout' };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), remaining);
   const signal = AbortSignal.any([parent, controller.signal]);
