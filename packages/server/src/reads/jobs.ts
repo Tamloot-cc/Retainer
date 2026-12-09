@@ -20,6 +20,7 @@ import { after, page } from '../db/pagination.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
+import { hasJobCliElevation } from '../job-runtime/cli-access.js';
 import { canEditJobPlan, jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
@@ -381,7 +382,10 @@ export class JobReads {
     return this.read(caller, async (tx) => {
       const job = await this.visibleJob(tx, caller, id);
       const [question] = await tx<QuestionRow[]>`${questions(tx, caller)} and q.job_id=${id}`;
-      const canControl = editor(caller) && (admin(caller) || job.principal === member(caller));
+      const ownsJob = job.principal === member(caller);
+      const canControl =
+        (editor(caller) && (admin(caller) || ownsJob)) ||
+        (ownsJob && !job.ended_at && (await hasJobCliElevation(tx, caller)));
       return {
         ...presentJob(job),
         completionCriteria: job.completion_criteria,

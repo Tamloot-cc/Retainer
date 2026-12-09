@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -30,6 +31,24 @@ async function command(...args: string[]) {
   return { code, data: JSON.parse(stdout) };
 }
 
+async function saveFixtureLogin(origin: string, workspace: string) {
+  const directory = join(config, 'retainer');
+  await mkdir(directory, { recursive: true });
+  await writeFile(
+    join(directory, 'credentials.json'),
+    JSON.stringify({
+      servers: {
+        [origin]: {
+          accessToken: 'fixture-token',
+          refreshToken: 'unused',
+          accessExpiresAt: Date.now() + 600_000,
+          workspace,
+        },
+      },
+    }),
+  );
+}
+
 it('produces one complete machine-readable help document in a buffered shell', async () => {
   const result = await command('--help');
   expect(result).toMatchObject({
@@ -37,6 +56,17 @@ it('produces one complete machine-readable help document in a buffered shell', a
     data: {
       commands: expect.arrayContaining([
         expect.objectContaining({ command: 'invite', example: expect.stringContaining('--org') }),
+        expect.objectContaining({ command: 'jobs', args: expect.stringContaining('--plan') }),
+        expect.objectContaining({
+          command: 'job bulk-prepare',
+          target: expect.stringContaining('browser review link'),
+        }),
+        expect.objectContaining({
+          command: 'job-plan approve',
+          target: expect.stringContaining('web app'),
+        }),
+        expect.objectContaining({ command: 'job-plan preview-status' }),
+        expect.objectContaining({ command: 'enrollment show' }),
         expect.objectContaining({
           command: 'workspace delete',
           target: expect.stringContaining('click'),
@@ -44,6 +74,8 @@ it('produces one complete machine-readable help document in a buffered shell', a
       ]),
     },
   });
+  const names = result.data.commands.map(({ command }: { command: string }) => command);
+  expect(names).toContain('enrollment start');
 });
 
 it('reports wrong usage and a missing login without a prompt', async () => {
@@ -75,6 +107,170 @@ it('explains key mode and returns a nonzero exit code', async () => {
       code: 1,
       data: { error: 'key_mode', next: 'retainer-ops --help' },
     });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+it.each([
+  [['job', 'note', 'job', '--message', 'Ready'], '--idempotency-key'],
+  [['job-plan', 'held', 'plan'], '--file'],
+  [['jobs', '--state', 'unknown-state'], 'Choose a job state'],
+] as const)('validates Jobs usage before login for %j', async (args, message) => {
+  await expect(command(...args)).resolves.toMatchObject({
+    code: 2,
+    data: { message: expect.stringContaining(message) },
+  });
+});
+
+it('passes Jobs filters and stages review without using an execution route', async () => {
+  const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
+  const received: {
+    url?: string | undefined;
+    method?: string | undefined;
+    key?: string | string[] | undefined;
+    body?: unknown;
+  }[] = [];
+  const server = createServer(async (request, response) => {
+    const body = await text(request);
+    received.push({
+      url: request.url,
+      method: request.method,
+      key: request.headers['idempotency-key'],
+      body: body ? JSON.parse(body) : undefined,
+    });
+    const data =
+      request.url === '/account'
+        ? { organizations: [{ workspaces: [workspace] }] }
+        : request.method === 'POST'
+          ? {
+              reviewId: 'review-1',
+              planId: 'plan-id',
+              versionId: 'version-1',
+              path: '/app/w/sales/jobs/plans/plan-id?bulkReview=review-1',
+            }
+          : { items: [], nextCursor: null };
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify(data));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const origin = `http://127.0.0.1:${address.port}`;
+    await saveFixtureLogin(origin, workspace.slug);
+    const reviewed = {
+      expectedVersionId: 'version-1',
+      recordIds: ['record-1', 'record-2'],
+      input: { day: 'Tuesday' },
+    };
+    const reviewedFile = join(config, 'reviewed.json');
+    await writeFile(reviewedFile, JSON.stringify(reviewed));
+
+    await expect(
+      command(
+        'jobs',
+        '--server',
+        origin,
+        '--plan',
+        'plan-id',
+        '--record',
+        'record-1',
+        '--state',
+        'waiting',
+      ),
+    ).resolves.toMatchObject({ code: 0, data: { workspace, result: { items: [] } } });
+    await expect(
+      command('job', 'bulk-prepare', 'plan-id', '--server', origin, '--file', reviewedFile),
+    ).resolves.toMatchObject({
+      code: 6,
+      data: { url: `${origin}/app/w/sales/jobs/plans/plan-id?bulkReview=review-1` },
+    });
+    await expect(
+      command('job-plan', 'approve', 'plan-id', 'version-1', '--server', origin),
+    ).resolves.toMatchObject({
+      code: 6,
+      data: { url: `${origin}/app/w/sales/jobs/plans/plan-id?version=version-1` },
+    });
+    const calls = received.filter(({ url }) => url !== '/account');
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.method).toBe('GET');
+    expect(Object.fromEntries(new URL(calls[0]?.url ?? '', origin).searchParams)).toEqual({
+      planId: 'plan-id',
+      focusRecordId: 'record-1',
+      state: 'waiting',
+    });
+    expect(calls[1]).toMatchObject({
+      url: '/v1/job-plans/plan-id/jobs/bulk-reviews',
+      method: 'POST',
+      body: reviewed,
+    });
+    expect(calls[1]?.key).toBeUndefined();
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+it('paginates review items without requiring Jobs routes', async () => {
+  const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
+  const pairs: (string | null)[][] = [];
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    response.setHeader('content-type', 'application/json');
+    if (url.pathname === '/account') {
+      response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
+      return;
+    }
+    if (url.pathname.startsWith('/v1/jobs/') || url.pathname.startsWith('/v1/job-plans/')) {
+      response.writeHead(403).end(
+        JSON.stringify({
+          error: { code: 'forbidden', message: 'The Retainer CLI cannot call this route.' },
+        }),
+      );
+      return;
+    }
+    if (url.pathname !== '/v1/review') {
+      response.writeHead(404).end('{}');
+      return;
+    }
+    const merge = url.searchParams.get('mergeSuggestionsCursor');
+    const question = url.searchParams.get('jobQuestionsCursor');
+    pairs.push([merge, question]);
+    if (pairs.length > 4) {
+      response.writeHead(500).end('{}');
+      return;
+    }
+    const nextQuestion = question === 'q3' ? null : `q${pairs.length}`;
+    response.end(
+      JSON.stringify({
+        mergeSuggestions: [],
+        jobQuestions: [],
+        nextCursors: { mergeSuggestions: merge ? null : 'm1', jobQuestions: nextQuestion },
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const origin = `http://127.0.0.1:${address.port}`;
+    await saveFixtureLogin(origin, workspace.slug);
+    await expect(
+      command('review', 'show', '00000000-0000-4000-8000-000000000001', '--server', origin),
+    ).resolves.toMatchObject({
+      code: 2,
+      data: { message: 'That review item was not found. Run retainer review.' },
+    });
+    expect(pairs).toEqual([
+      [null, null],
+      ['m1', 'q1'],
+      [null, 'q2'],
+      [null, 'q3'],
+    ]);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

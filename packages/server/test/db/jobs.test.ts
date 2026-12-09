@@ -3,7 +3,9 @@ import { checkJobPlan } from '@retainer/runner/job';
 import { enrollmentAnswerSchema, jobEndingSchema } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { previewJobPlan } from '../../../runner/src/job-preview.js';
+import { ensureCliClient } from '../../src/accounts/cli-logins.js';
 import type { Caller } from '../../src/caller.js';
+import { CLI_VIA } from '../../src/db/cli.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import {
   inWorkspace,
@@ -42,7 +44,7 @@ import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { routeJobGmailMessage } from '../../src/sources/job-gmail.js';
 import { applyTemplate } from '../../src/templates/apply.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
 const report = {
@@ -56,6 +58,182 @@ const validInput = {
   additionalProperties: false as const,
   properties: {},
 };
+
+async function cliLogin(person: Caller, role: 'admin' | 'editor') {
+  await ensureCliClient(db.owner, 'https://fixture.invalid');
+  const userId = required(person.userId);
+  const userName = required(person.person).name;
+  const [login] = await db.owner<{ id: string }[]>`
+    insert into cli_logins(user_id,machine_name) values(${userId},'Jobs fixture') returning id`;
+  const loginId = required(login).id;
+  const cli = { userId, loginId, role, userName };
+  const decision: Caller = {
+    ...person,
+    cli,
+    actor: { type: 'user', id: userId, name: userName, via: CLI_VIA },
+    person: { id: userId, name: userName, check: { kind: 'cli', userId, loginId } },
+  };
+  const { userId: _userId, ...asLogin } = decision;
+  const read: Caller = {
+    ...asLogin,
+    actor: { type: 'agent', id: `cli:${loginId}` },
+    scopes: ['read'],
+  };
+  async function elevate() {
+    const [row] = await db.owner<{ id: string }[]>`
+      insert into cli_approvals(login_id,kind,workspace_id,action,action_hash,status,expires_at,decided_by,decided_at)
+      values(${loginId},'elevation',${person.workspaceId},'{}','fixture','approved',
+        clock_timestamp()+interval '1 hour',${userId},clock_timestamp()) returning id`;
+    return required(row).id;
+  }
+  return { decision, read, elevate };
+}
+
+it('limits first-party CLI write controls to elevated owned Jobs and keeps browser review gated', async () => {
+  const f = await fixture(4, 0, true);
+  const cli = await cliLogin(f.other, 'editor');
+  const input = { expectedVersionId: f.version.id, input: {} };
+  const job = required((await f.jobs.start(f.other, f.plan.id, input, 'owner-start')).jobId);
+  const adminJob = await f.start('admin-start');
+  const reads = new JobReads(f.sql);
+  expect((await reads.job(cli.read, job)).canControl).toBe(false);
+  await expect(f.jobs.note(cli.decision, job, 'Waiting', 'no-elevation')).rejects.toMatchObject({
+    code: 'elevation_required',
+  });
+  const approval = await cli.elevate();
+  expect((await reads.job(cli.read, job)).canControl).toBe(true);
+  await expect(f.jobs.stop(cli.read, job)).rejects.toMatchObject({ status: 403 });
+  await expect(f.jobs.stop(cli.decision, adminJob)).rejects.toMatchObject({ status: 404 });
+  await expect(f.jobs.pause(cli.decision, f.plan.id, f.version.id, true)).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(f.jobs.prepareStart(cli.decision, f.plan.id, input)).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(f.jobs.start(cli.decision, f.plan.id, input, 'cli-start')).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(f.jobs.startReceipt(cli.decision, f.plan.id, 'owner-start')).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(
+    f.jobs.approveVersion(cli.decision, f.plan.id, f.version.id, f.version.id),
+  ).rejects.toMatchObject({ status: 403 });
+  const external: Caller = {
+    ...f.other,
+    person: {
+      id: required(f.other.userId),
+      name: 'OAuth',
+      check: {
+        kind: 'oauth',
+        subject: required(f.other.userId),
+        workspace: f.workspaceId,
+        client: 'external',
+      },
+    },
+  };
+  await expect(f.jobs.stop(external, job)).rejects.toMatchObject({ status: 403 });
+  await expect(
+    f.jobs.stop(
+      {
+        ...external,
+        apiKey: { hash: 'fixture' },
+        person: {
+          id: required(f.other.userId),
+          name: 'Key',
+          check: { kind: 'key', hash: 'fixture' },
+        },
+      },
+      job,
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+
+  const preview = await f.jobs.preview(cli.decision, f.plan.id, f.version.id, { input: {} });
+  expect(await f.jobs.getPreview(cli.read, f.plan.id, f.version.id, preview.id)).toMatchObject({
+    id: preview.id,
+    status: 'queued',
+  });
+  const draft = await f.writeVersion(required(f.other.userId));
+  await expect(
+    f.jobs.preview(cli.decision, f.plan.id, draft.id, { input: {} }),
+  ).rejects.toMatchObject({ status: 404 });
+  const browserPreview = await f.jobs.preview(f.other, f.plan.id, draft.id, { input: {} });
+  await expect(
+    f.jobs.getPreview(cli.read, f.plan.id, draft.id, browserPreview.id),
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(f.jobs.note(cli.decision, job, 'Waiting', 'allowed')).resolves.toMatchObject({
+    jobId: job,
+    disposition: 'delivered',
+  });
+  await f.owner`update jobs set state='stuck' where id=${job}`;
+  await expect(f.jobs.retry(cli.decision, job)).resolves.toMatchObject({ state: 'waiting' });
+
+  const held = await holdLock(db, (tx) => tx`select id from jobs where id=${job} for update`);
+  const rejected = expect(f.jobs.stop(cli.decision, job)).rejects.toMatchObject({
+    code: 'elevation_required',
+  });
+  try {
+    await lockWaiters(db, 1);
+    await f.owner`update cli_approvals set status='ended' where id=${approval}`;
+  } finally {
+    await held.release();
+  }
+  await rejected;
+  expect(await reads.job(cli.read, job)).toMatchObject({ canControl: false, state: 'waiting' });
+  expect(await f.jobs.getPreview(cli.read, f.plan.id, f.version.id, preview.id)).toMatchObject({
+    id: preview.id,
+  });
+});
+
+it('requires elevated live CLI admin access for shared plan controls', async () => {
+  const f = await fixture(4, 0, true, {
+    ...validInput,
+    properties: { description: { type: 'string' } },
+  });
+  const cli = await cliLogin(f.caller, 'admin');
+  const input = { expectedVersionId: f.version.id, input: {} };
+  await f.jobs.createTrigger(f.caller, f.plan.id, {
+    expectedVersionId: f.version.id,
+    mode: 'start',
+    source: { kind: 'schedule', cron: '0 9 * * *' },
+  });
+  await expect(f.jobs.runNow(cli.decision, f.plan.id, input, 'not-elevated')).rejects.toMatchObject(
+    { code: 'elevation_required' },
+  );
+  await cli.elevate();
+  await f.jobs.pause(cli.decision, f.plan.id, f.version.id, true);
+  await expect(
+    f.jobs.held(cli.decision, f.plan.id, { ...input, action: 'run' }),
+  ).resolves.toMatchObject({ status: 'active' });
+  const otherUser = required(f.other.userId);
+  await f.owner`update workspace_members set role='admin' where workspace_id=${f.workspaceId}
+    and user_id=${otherUser}`;
+  const otherAdmin = await cliLogin(f.other, 'admin');
+  await otherAdmin.elevate();
+  const changed = { ...input, input: { description: 'Use the reviewed input' } };
+  await expect(
+    f.jobs.runNow(otherAdmin.decision, f.plan.id, changed, 'admin-changed-input'),
+  ).rejects.toMatchObject({ status: 403 });
+  const tick = await f.jobs.runNow(otherAdmin.decision, f.plan.id, input, 'admin-tick');
+  expect(await f.jobs.get(f.caller, required(tick.jobId))).toMatchObject({
+    started_by: otherAdmin.decision.actor,
+    authority: { principalUserId: f.userId },
+    input: {},
+  });
+  const delivery = await f.jobs.runNow(cli.decision, f.plan.id, changed, 'member-run');
+  expect((await f.jobs.get(f.caller, required(delivery.jobId))).started_by).toEqual(
+    cli.decision.actor,
+  );
+  expect(await f.jobs.get(f.caller, required(delivery.jobId))).toMatchObject({
+    authority: { principalUserId: f.userId },
+    input: changed.input,
+  });
+  await f.owner`update workspace_members set role='editor' where workspace_id=${f.workspaceId}
+    and user_id=${f.userId}`;
+  await expect(f.jobs.pause(cli.decision, f.plan.id, f.version.id, true)).rejects.toMatchObject({
+    status: 403,
+  });
+});
 
 it('discovers approved record actions and admits concurrent bulk Starts exactly once', async () => {
   const { caller, other, jobs, plan, version, workspaceId, owner, ...f } = await fixture(
@@ -475,7 +653,7 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = 
   const jobs = new Jobs(sql, { approvalSecret: 'jobs-test-secret' });
   const engine = new JobEngine(sql, 'jobs-test-ending-secret');
   const plan = required(await jobs.createPlan(caller, shared ? 'shared' : 'one_off'));
-  const writeVersion = async () => {
+  const writeVersion = async (triggerUserId: string = userId) => {
     const version = required(
       await jobs.createVersion(caller, plan.id, {
         goal: 'Proceed',
@@ -483,7 +661,7 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = 
         source: 'export function main() {}',
         inputSchema,
         grantCeiling: shared
-          ? { ...emptyGrant, triggerMember: { userId, accounts: [] } }
+          ? { ...emptyGrant, triggerMember: { userId: triggerUserId, accounts: [] } }
           : emptyGrant,
         limits: { maxRuns, maxDays: 5, maxSends },
         intentSteps: { summary: { operation: 'summarize', scope: 'batch' } },

@@ -42,6 +42,8 @@ const ROUTINE_TOOLS = [
 const JOB_GUIDE_TOOLS = [
   'get_job_capabilities',
   'prepare_job',
+  'preview_job_plan',
+  'get_job_preview',
   'list_job_record_actions',
   'prepare_job_bulk_start',
 ];

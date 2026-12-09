@@ -1,8 +1,21 @@
+import { createHash } from 'node:crypto';
 import type { Actor, WorkspaceRole } from '@retainer/shared';
 import type { CliIdentity } from './db/cli.js';
 import type { StaffBinding } from './db/platform-admin.js';
 import type { RecorderIdentity } from './db/recorder.js';
 import type { ApiKeyScope } from './db/schema.js';
+
+/** A stable actor ID for one OAuth app acting for one person. */
+export function oauthActorId(clientId: string, userId: string): string {
+  const client = createHash('sha256').update(clientId).digest('hex').slice(0, 12);
+  return `oauth-${client}-${userId}`;
+}
+
+export function isOAuthActorFor(actor: Actor, userId: string): boolean {
+  if (actor.type !== 'agent') return false;
+  const match = /^oauth-[a-f0-9]{12}-(.+)$/.exec(actor.id);
+  return match?.[1] === userId;
+}
 
 /**
  * Who is making a request: taken from the credential (an API key, or in

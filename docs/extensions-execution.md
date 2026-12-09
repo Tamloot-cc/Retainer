@@ -159,7 +159,10 @@ Fixed-step model calls use the model proxy. For agent visits, add
 `docker/compose.agent.yml` and set `RETAINER_AGENT_UPSTREAM=http://agent:8788`
 for the extension executor with the same `RETAINER_AGENT_RUNTIME_SECRET`.
 The chat can draft plans and show a Start card. Starting a one-off job
-requires the reviewing member's session.
+requires the reviewing member's session. A shared plan can offer a record
+action. Before starting, Retainer shows the exact records, pinned version,
+inputs, permissions, and accounts. CLI and MCP can stage the same review
+for the member to confirm in their browser.
 
 To verify the task-to-Done and Dana follow-up scenarios with disposable
 Postgres, the real sandbox and local provider fixtures, run:
@@ -169,6 +172,19 @@ pnpm build
 node scripts/build-extension-artifacts.mjs --development
 pnpm test:jobs:compose --build
 ```
+
+Add `--phase3` to exercise Jobs in Chromium. The browser checks the dry-run
+report, approval, record and bulk starts, a durable chat review, answers in
+Review, and the schedule controls. Install the repository's Playwright
+Chromium first. The acceptance build uses the committed Git tree and the
+runner artifacts generated for that commit.
+
+Existing routines and enrollments keep their schedules, runtime, and history.
+Keep the routine runner registered wherever they still need to execute.
+Jobs currently support Gmail sends through their action ledger. Legacy
+routines that call Google Calendar or other extension tools still need the
+routine runner. Extension-owned agent tasks use change maintenance and can
+continue even on a server configured without the routine runner.
 
 ## Lifecycle and recovery
 

@@ -507,6 +507,24 @@ following the existing
 [routine route](../../packages/server/src/api/routes/routines.ts) and
 [`RetainerClient`](../../packages/sdk/src/index.ts) patterns.
 
+First-party Retainer CLI decisions use the existing workspace elevation.
+An elevated admin can pause, resume, run or discard held Jobs, and run an
+enabled schedule once with its approved member's live authority. An
+elevated editor can stop, retry, or add a note to their own Jobs and queue
+a sandbox preview for an owned one-off or the active approved shared version.
+A first-party CLI login can read its own preview result within that scope.
+Control writes recheck membership and elevation inside the transaction after
+taking the domain locks. CLI and MCP can stage bulk Starts through the
+workspace-pinned review link. The browser session handles plan approval,
+account consent, Start confirmation, one-off Start receipts, Review answers,
+and authorization to repeat an Unknown send.
+
+MCP sandbox previews use a connected member's live workspace grant. A member
+with an editor or admin role can queue a preview for their own one-off plan,
+an active approved shared version, or an unapproved shared version that the
+same OAuth app authored for them. A preview report is private to its requester
+and polling rechecks the connection and version access.
+
 ### Runtime transport and sandbox SDK
 
 | Runtime route | Contract |
@@ -641,6 +659,12 @@ Product routes pass the authenticated `Caller`.
 | `jobs/model` | `changes/collect.ts`, record merge/delete call sites, `sources/gmail.ts` and `sources/job-gmail.ts`, Gmail observations and `routines/job-schedule.ts` with the time-zone hook. Owns source qualification, schedule calendar math and ingress fixtures. The calendar helpers are called by `jobs/sources.ts`. |
 | Runtime lane | Runner, worker driver and execution loop, lease transport and the provider/action broker. The broker reserves thread ownership through `claimJobThread`. |
 | Product lane | `packages/shared/src/jobs-api.ts`, the public REST/MCP/chat/UI adapters and `packages/sdk`. Shared sandbox and transport contracts live separately in `packages/shared/src/job-runtime.ts`. |
+
+Keep `agent_tasks` for the extension and Jobs agent callers and
+`routine_model_days` for the shared workspace model quota used by Jobs.
+Keep stored routine and enrollment history available through the runtime
+handoff. Agree on the no-new-claims boundary and how to verify the drain
+before changing the legacy workers' claim or retention behavior.
 
 ### Capture, routing and record lifecycle
 
