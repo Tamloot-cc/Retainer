@@ -4,6 +4,7 @@ import { executeGmail } from '@retainer/runner/gmail';
 import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
 import { checkJobPlan, executeJobPlan } from '@retainer/runner/job';
 import {
+  type InputSchema,
   JOB_RUNTIME_PREFIX,
   type JobEffectRequest,
   type JobInvocation,
@@ -291,7 +292,7 @@ it('runs a scoped agent on selected input from a large batch and reuses its dura
     ...inputSchema,
     properties: { contact: { type: 'string' } },
     required: ['contact'],
-  } as const;
+  } satisfies InputSchema;
   const confirmation = 'Dana confirmed she can attend Friday.';
   const source = `
     export async function main({ job, deliveries, retainer }: JobContext): Promise<JobReport> {
