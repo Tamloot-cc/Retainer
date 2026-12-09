@@ -13,7 +13,7 @@ import { JobPreview } from './preview.js';
 
 export function JobPlanPage() {
   const { planId } = useParams({ from: '/jobs/plans/$planId' });
-  const { bulkReview } = useSearch({ from: '/jobs/plans/$planId' });
+  const { bulkReview, version: selectedVersion } = useSearch({ from: '/jobs/plans/$planId' });
   const { session } = useWorkspace();
   const key = jobsKey(session.workspace.id);
   const query = useQuery({
@@ -25,6 +25,9 @@ export function JobPlanPage() {
         : false,
   });
   const plan = query.data;
+  const visibleVersions = (plan?.versions ?? []).filter(
+    ({ id }) => !selectedVersion || id === selectedVersion,
+  );
   return (
     <Page title={plan?.goal ?? 'Job plan'}>
       <Stack>
@@ -35,9 +38,24 @@ export function JobPlanPage() {
         {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}
         {plan ? <JobPlanControls plan={plan} /> : null}
-        {plan?.versions.map((version) => (
-          <VersionReview key={version.id} plan={plan} version={version} />
-        ))}
+        {plan && selectedVersion ? (
+          <Link
+            className="w-fit text-sm underline"
+            to="/jobs/plans/$planId"
+            params={{ planId }}
+            search={{ bulkReview, version: undefined }}
+          >
+            View all plan versions
+          </Link>
+        ) : null}
+        {plan && selectedVersion && !visibleVersions.length ? (
+          <Notice error>This plan version is unavailable.</Notice>
+        ) : null}
+        {plan
+          ? visibleVersions.map((version) => (
+              <VersionReview key={version.id} plan={plan} version={version} />
+            ))
+          : null}
         {plan?.triggers.length ? <Triggers planId={plan.id} triggers={plan.triggers} /> : null}
       </Stack>
     </Page>

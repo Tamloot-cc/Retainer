@@ -54,7 +54,11 @@ export function JobBulkReviewCard({ planId, reviewId }: { planId: string; review
       error={confirm.error}
       onStart={() => confirm.mutate(evidence.approvalProof)}
       cancel={
-        <Link to="/jobs/plans/$planId" params={{ planId }} search={{ bulkReview: undefined }}>
+        <Link
+          to="/jobs/plans/$planId"
+          params={{ planId }}
+          search={{ bulkReview: undefined, version: undefined }}
+        >
           View plan
         </Link>
       }
