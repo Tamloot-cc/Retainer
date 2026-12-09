@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   cappedScopes,
   pinnedMcpAddress,
@@ -6,7 +5,7 @@ import {
   type WorkspaceRole,
 } from '@retainer/shared';
 import { decodeJwt, decodeProtectedHeader, importJWK, type JWK, jwtVerify } from 'jose';
-import type { Caller } from '../caller.js';
+import { type Caller, oauthActorId } from '../caller.js';
 import { CLI_CLIENT_ID, CLI_LOGIN_CLAIM, type CliIdentity } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
@@ -115,11 +114,7 @@ export function tokenNamesAudience(token: string, audience: string): boolean {
 export const looksLikeJwt = (value: string) =>
   /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value);
 
-/** A stable actor ID for one app acting for one person (4.7). */
-export function oauthActorId(clientId: string, userId: string): string {
-  const client = createHash('sha256').update(clientId).digest('hex').slice(0, 12);
-  return `oauth-${client}-${userId}`;
-}
+export { oauthActorId } from '../caller.js';
 
 const refused = (message: string) => new AppError(401, 'unauthorized', message);
 

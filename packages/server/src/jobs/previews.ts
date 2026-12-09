@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type Actor,
   JOB_CHECK_SECONDS,
   type JobPlan,
   type JobPreviewEvidence,
   type JobPreviewReport,
   type JobPreviewSample,
 } from '@retainer/shared';
+import { isOAuthActorFor } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
@@ -187,17 +189,23 @@ export async function processJobPreview(
       returning *`;
     if (!row) return;
     const member = await liveJobMember(tx, workspaceId, row.requester_id);
-    const [version] = await tx<(JobVersion & PreviewPlan)[]>`
+    const [version] = await tx<(JobVersion & PreviewPlan & { created_by: Actor })[]>`
       select v.*,p.kind,p.owner_user_id,p.active_version_id from job_plan_versions v
       join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
       where v.workspace_id=${workspaceId} and v.id=${row.version_id}
       and v.withdrawn_at is null and p.status<>'archived'`;
+    // The OAuth request already matched the exact app's actor. The worker
+    // rechecks the current role and the immutable draft's authoring member.
+    const ownDraft =
+      version?.kind === 'shared' &&
+      !version.approved_at &&
+      isOAuthActorFor(version.created_by, row.requester_id);
     if (
       row.attempts > 2 ||
       !version ||
       !member ||
       member.role === 'viewer' ||
-      !jobPreviewAccess(version, version, row.requester_id, member.role === 'admin')
+      (!ownDraft && !jobPreviewAccess(version, version, row.requester_id, member.role === 'admin'))
     ) {
       await finish(
         tx,

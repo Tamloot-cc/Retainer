@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import type { JobPreviewEvidence } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { lookupOAuthToken, oauthSettings } from '../../src/auth/oauth-token.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { processJobPreview } from '../../src/jobs/previews.js';
 import { Jobs } from '../../src/jobs/service.js';
-import { createOrganization, setOrganizationMember } from '../../src/workspaces/organizations.js';
+import {
+  createOrganization,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -36,10 +42,11 @@ it('allows MCP previews only for a live OAuth connection with access to the exac
     slug: `jobs-preview-${randomUUID().slice(0, 8)}`,
     organization: org.id,
   });
-  async function connectMember() {
+  async function connectMember(role: 'admin' | 'editor') {
     const email = `${randomUUID()}@example.test`;
     const member = await app.signIn({ email });
-    await setOrganizationMember(db.owner, { organization: org.id, email, role: 'owner' });
+    await setOrganizationMember(db.owner, { organization: org.id, email, role: 'member' });
+    await setWorkspaceMember(db.owner, { workspace: workspace.id, email, role });
     const token = await connect(app.accounts, {
       cookie: member.cookie,
       workspaceId: workspace.id,
@@ -48,8 +55,8 @@ it('allows MCP previews only for a live OAuth connection with access to the exac
     const caller = await lookupOAuthToken(sql, token.access_token, oauthSettings(ORIGIN));
     return { caller, member };
   }
-  const { caller, member } = await connectMember();
-  const { caller: other } = await connectMember();
+  const { caller, member } = await connectMember('editor');
+  const { caller: other, member: admin } = await connectMember('admin');
   const draft = await service.proposeDraft(caller, 'mcp', { kind: 'shared', version }, version);
   if (draft.kind !== 'job_plan') throw new Error('expected a shared plan draft');
   const { planId, versionId } = draft;
@@ -63,13 +70,24 @@ it('allows MCP previews only for a live OAuth connection with access to the exac
   expect(queued).toMatchObject({ planId, versionId, status: 'queued' });
   expect(queued).not.toHaveProperty('source');
   expect(await api.getMcpPreview(caller, planId, versionId, queued.id)).toEqual(queued);
+  const evidence: JobPreviewEvidence = { status: 'complete', ending: 'finish', operations: [] };
+  expect(
+    await processJobPreview(sql, workspace.id, async (claim) => {
+      expect(claim).toMatchObject({ id: queued.id, version: { id: versionId } });
+      return { evidence };
+    }),
+  ).toBe(true);
+  expect(await api.getMcpPreview(caller, planId, versionId, queued.id)).toMatchObject({
+    status: 'complete',
+    evidence,
+  });
   await expect(api.getMcpPreview(other, planId, versionId, queued.id)).rejects.toMatchObject({
     status: 404,
   });
 
   const newVersion = await app.v1(`/v1/job-plans/${planId}/versions`, {
     method: 'POST',
-    cookie: member.cookie,
+    cookie: admin.cookie,
     workspace: workspace.id,
     body: version,
   });
@@ -79,7 +97,7 @@ it('allows MCP previews only for a live OAuth connection with access to the exac
     api.previewMcp(caller, planId, privateVersionId, { input: {} }),
   ).rejects.toMatchObject({ status: 404 });
 
-  await db.owner`delete from oauth_consents where user_id=${caller.person?.id}`;
+  await db.owner`delete from oauth_consents where user_id=${member.userId}`;
   await expect(api.getMcpPreview(caller, planId, versionId, queued.id)).rejects.toMatchObject({
     status: 403,
   });
