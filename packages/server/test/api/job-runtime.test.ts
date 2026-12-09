@@ -35,6 +35,7 @@ import { JobEngine } from '../../src/job-runtime/engine.js';
 import type { ClaimedJobRun } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
 import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/agent-bridge.js';
+import { jobCapabilities } from '../../src/jobs/capabilities.js';
 import { jobSdkDescription } from '../../src/jobs/check.js';
 import { jobExtensionTools } from '../../src/jobs/extension-tools.js';
 import { jobGmailActions } from '../../src/jobs/gmail-actions.js';
@@ -1517,8 +1518,12 @@ it('lets a record transaction lock the Job before a competing tool takes both fe
 });
 
 it('lets the named member consent to an installed tool using its advertised binding', async () => {
-  const { api, owner } = await parityToolJob('read');
-  const { tools } = await api.capabilities(owner);
+  const { api, owner, sql, catalog } = await parityToolJob('read');
+  const { tools } = await jobCapabilities(sql, owner, {
+    catalog: catalog.runtime,
+    model: false,
+    agent: false,
+  });
   const {
     account,
     label: _label,
@@ -1553,9 +1558,12 @@ it('keeps Gmail draft creation outside Jobs discovery and the approved SDK', asy
   const sql = db.connect({ role: RUNTIME_ROLE });
   await connectGmailFixture(owner, catalog, sql);
   const service = new Jobs(sql, { catalog: catalog.runtime });
-  const api = createJobsApi(sql, service, { catalog: catalog.runtime, model: false, agent: false });
-  const tools = await api.capabilities(owner);
-  expect(tools.tools.map(({ operation }) => operation)).toEqual(['gmail_send_email']);
+  const { tools } = await jobCapabilities(sql, owner, {
+    catalog: catalog.runtime,
+    model: false,
+    agent: false,
+  });
+  expect(tools.map(({ operation }) => operation)).toEqual(['gmail_send_email']);
   const draft = await inWorkspace(sql, owner.workspaceId, async (tx) =>
     jobToolGrant(
       required(
