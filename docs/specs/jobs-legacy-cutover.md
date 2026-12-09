@@ -19,14 +19,16 @@ passed the cutover checks.
 
 ## Cutover checks
 
-1. Run `routineRetirementReadiness(sql, workspaceId)` from
-   `packages/server/src/routine-runtime/retirement.ts` for every workspace in the
-   deployment. It reads a single database snapshot and reports enabled or parked
-   routines, extension-linked versions, proposals and reviews, held and active
+1. Run `retainer-ops routine retirement-readiness --workspace <slug|id>` for
+   every workspace in the deployment. Like other `retainer-ops` commands, it uses
+   the operator's owner database connection. It reads a single snapshot and
+   reports enabled or parked routines, extension-linked versions, proposals and reviews, held and active
    runs, live enrollments, open questions, routine agent tasks, and routine-owned
    extension children. Historical receipts and extension-owned agent work can
-   remain after the runner is removed. The function only reads, and registration
-   stays under deployment control.
+   remain after the runner is removed. Add `--json` for `workspace`, `ready`,
+   and `blockers`. Exit status `0` means the workspace has zero database blockers.
+   Status `1` means blockers remain or the command could not complete.
+   Registration stays under deployment control.
 2. Run each needed replacement through approval and a real tool invocation.
    Verify an interrupted call against its original action ledger before switching
    the caller. A Calendar fixture can verify member selection and a late

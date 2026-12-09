@@ -63,6 +63,65 @@ describe('retainer-ops workspace', () => {
   });
 });
 
+describe('retainer-ops routine retirement-readiness', () => {
+  it('reports blockers for the selected workspace and leaves pending work in place', async () => {
+    const busy = JSON.parse(
+      (await cli('workspace', 'create', '--name', 'Legacy Active', '--json')).out,
+    ) as {
+      id: string;
+      slug: string;
+    };
+    const clean = JSON.parse(
+      (await cli('workspace', 'create', '--name', 'Legacy Clear', '--json')).out,
+    ) as {
+      id: string;
+      slug: string;
+    };
+    const routineId = randomUUID();
+    await db.owner`insert into routines (id,workspace_id,name,description,status,next_fire_at,created_by)
+      values (${routineId},${busy.id},'Standing schedule','Still waiting for its next tick','active',
+        clock_timestamp()+interval '1 day','{"type":"system","id":"operator"}')`;
+
+    const command = ['routine', 'retirement-readiness', '--workspace'];
+    const blocked = await cli(...command, busy.slug, '--json');
+    expect(blocked).toMatchObject({ code: 1, err: '' });
+    expect(JSON.parse(blocked.out)).toMatchObject({
+      workspace: { id: busy.id, slug: busy.slug },
+      ready: false,
+      blockers: { activeRoutines: 1, enabledSchedules: 1 },
+    });
+    const byId = await cli(...command, busy.id);
+    expect(byId.code).toBe(1);
+    expect(byId.out).toContain('enabled schedules: 1');
+    const cleared = await cli(...command, clean.id, '--json');
+    expect(cleared).toMatchObject({ code: 0, err: '' });
+    expect(JSON.parse(cleared.out)).toMatchObject({
+      workspace: { id: clean.id, slug: clean.slug },
+      ready: true,
+      blockers: { activeRoutines: 0, enabledSchedules: 0 },
+    });
+    expect(await db.owner`select status,next_fire_at from routines where id=${routineId}`).toEqual([
+      { status: 'active', next_fire_at: expect.any(Date) },
+    ]);
+  });
+
+  it('advertises the command and requires an existing workspace', async () => {
+    const help = await cli('routine', 'retirement-readiness', '--help');
+    expect(help.code).toBe(0);
+    expect(help.out).toContain('retainer-ops routine retirement-readiness --workspace <slug|id>');
+    expect(await cli('routine', 'retirement-readiness')).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('missing --workspace'),
+    });
+    expect(
+      await cli('routine', 'retirement-readiness', '--workspace', 'missing-legacy-workspace'),
+    ).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('not found'),
+    });
+  });
+});
+
 describe('retainer-ops key', () => {
   it('creates a key that authenticates as its actor, then revokes it', async () => {
     const created = await cli(
