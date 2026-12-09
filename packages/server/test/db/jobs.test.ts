@@ -18,6 +18,8 @@ import { admitJob } from '../../src/job-runtime/authority.js';
 import {
   captureJobTransitions,
   lockJobConfiguration,
+  lockJobThread,
+  lockThread,
   moveJobsForRecord,
   routeJobDelivery,
   stopJobsForRecords,
@@ -410,6 +412,29 @@ describe('Jobs transaction engine', () => {
       await f.owner`select source_id from job_delivery_receipts where plan_id=${f.plan.id} and source_kind='schedule'`;
     expect(receipts).toHaveLength(1);
     expect(Date.now() - Date.parse(String(receipts[0]?.source_id))).toBeLessThan(8 * 86400000);
+  });
+
+  it('takes the same advisory lock for provider claims and existing Gmail imports', async () => {
+    const { sql, workspaceId } = await fixture();
+    const identity = { provider: 'gmail', connectionId: randomUUID(), providerThreadId: 'thread' };
+    await inWorkspace(sql, workspaceId, async (tx) => {
+      const locks = () => tx<{ classid: string; objid: string }[]>`
+        select classid::text,objid::text from pg_locks where locktype='advisory' and pid=pg_backend_pid()
+        order by classid,objid`;
+      await lockJobThread(tx, workspaceId, identity);
+      const claimed = await locks();
+      expect(claimed).toHaveLength(1);
+      await lockThread(
+        tx,
+        workspaceId,
+        identity.provider,
+        identity.connectionId,
+        identity.providerThreadId,
+      );
+      expect(await locks()).toEqual(claimed);
+      await lockJobThread(tx, workspaceId, { ...identity, connectionId: randomUUID() });
+      expect(await locks()).toHaveLength(2);
+    });
   });
 
   it('charges one concurrent send, fences lost dispatch and permits late provider evidence', async () => {

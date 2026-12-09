@@ -628,7 +628,7 @@ receipt types are from `job-runtime/types.ts`.
 ```ts
 lockJobConfiguration(tx: Tx, workspaceId: string, exclusive?: boolean): Promise<void>
 captureJobTransitions(tx: Tx, workspaceId: string, changes: readonly RecordTransition[]): Promise<void>
-lockThread(tx: Tx, workspaceId: string, provider: string, account: string, thread: string): Promise<void>
+lockJobThread(tx: Tx, workspaceId: string, identity: JobThreadIdentity): Promise<void>
 findJobThreadOwner(tx: Tx, workspaceId: string, provider: string, account: string, thread: string):
   Promise<{ jobId: string; planId: string; live: boolean; focusRecordId: string | null } | undefined>
 lockPlanRouting(tx: Tx, workspaceId: string, planId: string): Promise<void>
@@ -669,7 +669,7 @@ stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise
 - **Gmail.** Header qualification may use `findJobThreadOwner` as a read.
   In the admitted evidence-write transaction, Gmail holds the exclusive
   schema lock and shared Jobs configuration lock before taking
-  `lockThread(tx, workspaceId, 'gmail', connectionId, providerThreadId)`.
+  `lockJobThread(tx, workspaceId, { provider: 'gmail', connectionId, providerThreadId })`.
   Recheck ownership there and keep the thread lock through evidence and
   routing. Use the connection ID as `account` and the provider thread ID as
   `thread`. An owned inbound message routes only to the owner with payload

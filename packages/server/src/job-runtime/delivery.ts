@@ -10,6 +10,7 @@ import type {
   JobDeliverySource,
   JobInput,
   JobLimits,
+  JobThreadIdentity,
   JobView,
   KeyMode,
   PlanKind,
@@ -45,14 +46,29 @@ export async function lockJobConfiguration(tx: Tx, workspaceId: string, exclusiv
   else await tx`select pg_advisory_xact_lock_shared(21435,hashtext(${workspaceId}))`;
 }
 
-export async function lockThread(
+/** Gmail import and provider thread claims serialize on this account-scoped key. */
+export async function lockJobThread(
+  tx: Tx,
+  workspaceId: string,
+  { provider, connectionId, providerThreadId }: JobThreadIdentity,
+) {
+  const key = JSON.stringify([workspaceId, provider, connectionId, providerThreadId]);
+  await tx`select pg_advisory_xact_lock(21437,hashtext(${key}))`;
+}
+
+/** The positional form keeps existing source adapters on the same lock during integration. */
+export function lockThread(
   tx: Tx,
   workspaceId: string,
   provider: string,
   account: string,
   thread: string,
 ) {
-  await tx`select pg_advisory_xact_lock(21437,hashtext(${JSON.stringify([workspaceId, provider, account, thread])}))`;
+  return lockJobThread(tx, workspaceId, {
+    provider,
+    connectionId: account,
+    providerThreadId: thread,
+  });
 }
 
 /** Serializes distinct input paths for the same plan without a workspace-global queue lock. */
