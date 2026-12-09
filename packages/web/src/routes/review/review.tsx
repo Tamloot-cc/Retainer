@@ -27,7 +27,6 @@ import {
 import {
   MetaDot,
   MetaStrong,
-  REVIEW_CATEGORIES,
   ReviewActions,
   ReviewCard,
   ReviewCardBody,
@@ -44,6 +43,7 @@ import {
   ReviewSelect,
   ReviewText,
   ReviewWelcome,
+  reviewCategories,
 } from '../../ui/review.js';
 import { usePageShortcuts } from '../../ui/shortcut-page.js';
 import { MergeSuggestionCard } from '../records/merge.js';
@@ -153,9 +153,8 @@ export function ReviewPage() {
     client = useQueryClient(),
     { search, setSearch } = useView();
   const [answerStatus, setAnswerStatus] = useState('');
-  const requestedTab = REVIEW_CATEGORIES.find(
-    (item) => item.value === search.tab && (item.value !== 'jobQuestions' || session.jobsAvailable),
-  )?.value;
+  const categories = reviewCategories(session.jobsAvailable);
+  const requestedTab = categories.find((item) => item.value === search.tab)?.value;
   const tab = requestedTab ?? 'pendingAssertions';
   const cursor = search.cursor;
   const wid = session.workspace.id;
@@ -179,9 +178,10 @@ export function ReviewPage() {
       return;
     const counts = { ...review.data.totals, schema: changes.data.total };
     const first =
-      REVIEW_CATEGORIES.find((item) => (counts[item.value] ?? 0) > 0)?.value ?? 'pendingAssertions';
+      categories.find((item) => (counts[item.value] ?? 0) > 0)?.value ?? 'pendingAssertions';
     void setSearch({ tab: first, cursor: undefined }, { replace: true });
   }, [
+    categories,
     requestedTab,
     search.assertion,
     review.data,

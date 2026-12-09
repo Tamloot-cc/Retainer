@@ -50,15 +50,18 @@ export const REVIEW_CATEGORIES = [
     description: 'Questions from ongoing routines.',
     explanation: 'Answer a question to give the routine what it needs for its next run.',
   },
-  {
-    value: 'jobQuestions',
-    label: 'Job questions',
-    icon: MessageSquareText,
-    description: 'Jobs waiting for your input.',
-    explanation: 'Answer to give the job context for its next run.',
-  },
 ] as const;
-export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'];
+const JOB_QUESTIONS = {
+  value: 'jobQuestions',
+  label: 'Job questions',
+  icon: MessageSquareText,
+  description: 'Jobs waiting for your input.',
+  explanation: 'Answer to give the job context for its next run.',
+} as const;
+const REVIEW_WITH_JOBS = [...REVIEW_CATEGORIES, JOB_QUESTIONS] as const;
+export const reviewCategories = (jobsAvailable = false) =>
+  jobsAvailable ? REVIEW_WITH_JOBS : REVIEW_CATEGORIES;
+export type ReviewCategory = (typeof REVIEW_WITH_JOBS)[number]['value'];
 
 export function ReviewScroll({ children }: { children: ReactNode }) {
   return (
@@ -86,7 +89,7 @@ export function ReviewCategories({
   value,
   counts,
   onChange,
-  jobsAvailable = true,
+  jobsAvailable = false,
 }: {
   value: ReviewCategory;
   counts: Partial<Record<ReviewCategory, number>>;
@@ -95,45 +98,43 @@ export function ReviewCategories({
 }) {
   return (
     <nav aria-label="Review categories" className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-      {REVIEW_CATEGORIES.filter(({ value }) => value !== 'jobQuestions' || jobsAvailable).map(
-        ({ value: id, label, description, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={value === id}
-            aria-label={`${label}${counts[id] === undefined ? '' : ` (${counts[id]})`}`}
-            aria-describedby={`review-category-${id}`}
-            onClick={() => onChange(id)}
-            className={cn(
-              'flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4',
-              value === id ? 'border-accent bg-selection' : 'border-border bg-card hover:bg-hover',
-            )}
-          >
-            <span className="flex w-full items-center justify-between gap-2">
-              <Icon
-                size={17}
-                aria-hidden
-                className={value === id ? 'text-accent' : 'text-muted-foreground'}
-              />
-              <span
-                className={cn(
-                  'min-w-6 rounded-full px-1.5 py-px text-center text-xs font-medium tabular-nums',
-                  counts[id] ? 'bg-accent/10 text-accent' : 'text-muted-foreground',
-                )}
-              >
-                {counts[id] ?? '—'}
-              </span>
-            </span>
-            <span className="text-sm font-medium leading-snug">{label}</span>
+      {reviewCategories(jobsAvailable).map(({ value: id, label, description, icon: Icon }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={value === id}
+          aria-label={`${label}${counts[id] === undefined ? '' : ` (${counts[id]})`}`}
+          aria-describedby={`review-category-${id}`}
+          onClick={() => onChange(id)}
+          className={cn(
+            'flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4',
+            value === id ? 'border-accent bg-selection' : 'border-border bg-card hover:bg-hover',
+          )}
+        >
+          <span className="flex w-full items-center justify-between gap-2">
+            <Icon
+              size={17}
+              aria-hidden
+              className={value === id ? 'text-accent' : 'text-muted-foreground'}
+            />
             <span
-              id={`review-category-${id}`}
-              className="text-xs leading-relaxed text-muted-foreground"
+              className={cn(
+                'min-w-6 rounded-full px-1.5 py-px text-center text-xs font-medium tabular-nums',
+                counts[id] ? 'bg-accent/10 text-accent' : 'text-muted-foreground',
+              )}
             >
-              {description}
+              {counts[id] ?? '—'}
             </span>
-          </button>
-        ),
-      )}
+          </span>
+          <span className="text-sm font-medium leading-snug">{label}</span>
+          <span
+            id={`review-category-${id}`}
+            className="text-xs leading-relaxed text-muted-foreground"
+          >
+            {description}
+          </span>
+        </button>
+      ))}
     </nav>
   );
 }
@@ -145,7 +146,7 @@ export function ReviewIntroduction({
   category: ReviewCategory;
   readOnly: boolean;
 }) {
-  const item = REVIEW_CATEGORIES.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0];
+  const item = REVIEW_WITH_JOBS.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0];
   return (
     <div className="space-y-1.5">
       <h2 className="text-base font-semibold">{item.label}</h2>

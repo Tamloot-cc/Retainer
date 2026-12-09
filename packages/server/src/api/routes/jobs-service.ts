@@ -92,16 +92,11 @@ export function createJobsApi(
     disableTrigger: (caller, plan, trigger) => service.disableTrigger(caller, plan, trigger),
     prepare: async (caller, planId, input) => {
       const prepared = await service.prepareStart(caller, planId, input);
-      const version = await getVersion(caller, planId, prepared.versionId);
-      const { focus, accounts } = await inWorkspace(
+      const accounts = await inWorkspace(
         sql,
         caller.workspaceId,
-        async (tx) => {
-          const [record] = prepared.focusRecordId
-            ? await tx<{ id: string; label: string | null }[]>`
-          select id,label from records where workspace_id=${caller.workspaceId} and id=${prepared.focusRecordId}`
-            : [];
-          const accounts = await Promise.all(
+        (tx) =>
+          Promise.all(
             prepared.accounts.map(async (binding) => {
               const [row] = await tx<{ identity: string | null; name: string }[]>`
             select a.identity,i.registration_id::text as name from extension_installations i
@@ -113,31 +108,26 @@ export function createJobsApi(
                 label: row?.identity ?? row?.name ?? binding.provider,
               };
             }),
-          );
-          return { focus: record ?? null, accounts };
-        },
+          ),
         caller.userId,
       );
-      const { grantCeiling } = version;
       return {
         planId,
         versionId: prepared.versionId,
         approvalProof: prepared.approvalProof,
-        goal: version.goal,
-        completionCriteria: version.completionCriteria,
-        focus,
+        goal: prepared.goal,
+        completionCriteria: prepared.completionCriteria,
+        focus: prepared.focusRecordId
+          ? { id: prepared.focusRecordId, label: prepared.focusLabel }
+          : null,
         member: {
           id: prepared.principalUserId,
-          name: caller.person?.name ?? caller.actor.name ?? 'Workspace member',
+          name: prepared.principalName,
         },
         accounts,
         limits: prepared.limits,
-        input: input.input,
-        permissions: [
-          ...new Set(grantCeiling.records.map((grant) => grant.operation)),
-          ...grantCeiling.tools.map((grant) => grant.operation),
-          ...(grantCeiling.model ? ['Model calls'] : []),
-        ],
+        input: prepared.input,
+        permissions: prepared.permissions,
       };
     },
     start: async (caller, plan, input, key) =>
