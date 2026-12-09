@@ -17,6 +17,7 @@ import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
+import { guideText } from '../../src/mcp/guides.js';
 import { applyTemplate } from '../../src/templates/apply.js';
 import {
   createOrganization,
@@ -57,6 +58,23 @@ beforeAll(async () => {
   expect(checked.problems).toEqual([]);
   if (!checked.artifact) throw new Error('missing compiled fixture');
   artifact = checked.artifact;
+});
+
+it('compiles the source example shown by the Jobs guide against the sandbox SDK', async () => {
+  const example = guideText('jobs').split('```ts\n')[1]?.split('\n```')[0];
+  if (!example) throw new Error('expected a TypeScript example in the Jobs guide');
+  const checked = await checkJobPlan(
+    example,
+    {
+      objects: [{ schema: { name: 'task', isEvent: false, fields: [] }, get: true, query: true }],
+      tools: [],
+      model: false,
+      input: schema,
+    },
+    AbortSignal.timeout(15_000),
+  );
+  expect(checked.problems).toEqual([]);
+  expect(checked.artifact).toBeDefined();
 });
 
 it('exposes Jobs plan controls and browser-held bulk approval through REST and the SDK', async () => {
@@ -299,13 +317,86 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
     session: { tools: { name: string }[] };
   };
   expect(session.tools.map(({ name }) => name)).toEqual(
-    expect.arrayContaining(['prepare_job', 'list_job_record_actions', 'prepare_job_bulk_start']),
+    expect.arrayContaining([
+      'prepare_job',
+      'get_job_draft_status',
+      'list_job_record_actions',
+      'prepare_job_bulk_start',
+    ]),
   );
-  const staged = await agent(`/v1/agent/runtime/sessions/${chat.id}/tools/prepare_job`, turnToken, {
-    toolCallId: randomUUID(),
-    input: { kind: 'one_off', input: {}, version: versionInput },
+  const callTool = async (name: string, input: unknown) =>
+    (
+      await agent(`/v1/agent/runtime/sessions/${chat.id}/tools/${name}`, turnToken, {
+        toolCallId: randomUUID(),
+        input,
+      })
+    ).json();
+  const status = (planId: string, versionId: string) =>
+    callTool('get_job_draft_status', { planId, versionId });
+
+  const invalidSource =
+    'async function main(context) { return retainer.records.get("person", context.input.id); }';
+  const bad = (await callTool('prepare_job', {
+    kind: 'shared',
+    version: { ...versionInput, source: invalidSource },
+  })) as { ok: boolean; output: JobDraftCard };
+  expect(bad.ok).toBe(true);
+  if (bad.output.kind !== 'job_plan') throw new Error('expected a shared draft');
+  const { planId: badPlanId, versionId: badVersionId } = bad.output;
+  const badStatus = () => status(badPlanId, badVersionId);
+  expect(await badStatus()).toEqual({
+    ok: true,
+    output: { status: 'pending' },
   });
-  const answer = (await staged.json()) as { ok?: boolean; output?: JobDraftCard };
+  const checked = await checkJobPlan(
+    invalidSource,
+    { objects: [], tools: [], model: false, input: schema },
+    AbortSignal.timeout(15_000),
+  );
+  expect(checked.artifact).toBeUndefined();
+  expect(checked.problems.map(({ message }) => message)).toEqual(
+    expect.arrayContaining([expect.stringContaining('export a function named main')]),
+  );
+  await service.recordValidation(workspace.id, badPlanId, badVersionId, {
+    status: 'invalid',
+    sourceDigest: createHash('sha256').update(invalidSource).digest('hex'),
+    sdkVersion: '1',
+    problems: checked.problems,
+  });
+  expect(await badStatus()).toEqual({
+    ok: true,
+    output: { status: 'invalid', problems: checked.problems },
+  });
+  expect(
+    (await request(`/v1/job-plans/${badPlanId}/versions/${badVersionId}/withdraw`, { body: {} }))
+      .status,
+  ).toBe(200);
+  expect(await badStatus()).toEqual({
+    ok: true,
+    output: { status: 'withdrawn' },
+  });
+  expect((await request(`/v1/job-plans/${badPlanId}/archive`, { body: {} })).status).toBe(200);
+  expect(await badStatus()).toEqual({
+    ok: true,
+    output: { status: 'archived' },
+  });
+
+  const humanPlan = await request('/v1/job-plans', { body: { kind: 'shared' } });
+  const { id: humanPlanId } = (await humanPlan.json()) as JobPlan;
+  const humanVersion = await request(`/v1/job-plans/${humanPlanId}/versions`, {
+    body: versionInput,
+  });
+  const { id: humanVersionId } = (await humanVersion.json()) as JobPlanVersion;
+  expect(await status(humanPlanId, humanVersionId)).toMatchObject({
+    ok: false,
+    error: { code: 'not_found' },
+  });
+
+  const answer = (await callTool('prepare_job', {
+    kind: 'one_off',
+    input: {},
+    version: versionInput,
+  })) as { ok?: boolean; output?: JobDraftCard };
   expect(answer.ok, JSON.stringify(answer)).toBe(true);
   expect(answer.output?.kind).toBe('job_start');
   if (answer.output?.kind !== 'job_start') throw new Error('no Start card');
@@ -325,6 +416,10 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
     artifact,
   });
 
+  expect(await status(planId, start.expectedVersionId)).toEqual({
+    ok: true,
+    output: { status: 'valid' },
+  });
   const reviewed = await request(`/v1/job-plans/${planId}/jobs/prepare`, { body: start });
   expect(reviewed.status).toBe(200);
   const prepared = (await reviewed.json()) as PreparedJob;
