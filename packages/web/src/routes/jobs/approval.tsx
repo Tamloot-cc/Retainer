@@ -9,7 +9,6 @@ type JobApprovalDetails = {
   completion: string;
   instructions?: string;
   source?: string;
-  input?: string;
   focus?: string;
   member: string;
   account?: string;
@@ -91,8 +90,8 @@ export function JobApproval({
       </dl>
       {input && Object.keys(input).length ? (
         <details className="text-sm">
-          <summary className="w-fit cursor-pointer font-medium">Job inputs</summary>
-          <pre className="mt-2 whitespace-pre-wrap break-words">
+          <summary className="w-fit cursor-pointer font-medium">Starting inputs</summary>
+          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             {JSON.stringify(input, null, 2)}
           </pre>
         </details>
@@ -103,14 +102,6 @@ export function JobApproval({
           <p className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             {details.instructions}
           </p>
-        </details>
-      ) : null}
-      {details.input ? (
-        <details open={reviewing} className="text-sm">
-          <summary className="w-fit cursor-pointer font-medium">Starting inputs</summary>
-          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
-            {details.input}
-          </pre>
         </details>
       ) : null}
       {details.source ? (

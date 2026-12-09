@@ -158,9 +158,6 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
         completion: prepared.completionCriteria,
         ...(prepared.instructions ? { instructions: prepared.instructions } : {}),
         ...(prepared.source ? { source: prepared.source } : {}),
-        ...(prepared.input && Object.keys(prepared.input).length
-          ? { input: JSON.stringify(prepared.input, null, 2) }
-          : {}),
         ...(prepared.focus ? { focus: prepared.focus.label ?? 'Untitled record' } : {}),
         member: prepared.member.name,
         ...(prepared.accounts.length
@@ -173,6 +170,7 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
           sends: prepared.limits.maxSends,
         },
       }}
+      input={prepared.input}
       {...(start.error ? { error: start.error.message } : {})}
       actions={
         <>
