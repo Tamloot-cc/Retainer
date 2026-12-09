@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { Invocation } from '@retainer/extension';
+import type { InputSchema, Invocation } from '@retainer/extension';
 import { executeGmail } from '@retainer/runner/gmail';
 import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
 import { checkJobPlan, executeJobPlan } from '@retainer/runner/job';
@@ -840,16 +840,17 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
   }
 });
 
-async function parityToolJob(effect: 'read' | 'write' | 'send') {
+async function parityToolJob(effect: 'read' | 'write' | 'send', agent = false) {
   const owner = await member();
   const { workspaceId, userId } = owner;
   const calendar = effect === 'send';
   const toolName = calendar ? 'google_calendar_create_event' : 'workspace_lookup';
   const io = {
     type: 'object',
+    additionalProperties: false,
     properties: { name: { type: 'string' } },
     required: ['name'],
-  } as const;
+  } satisfies InputSchema;
   const scopes = effect === 'read' ? (['read'] as const) : (['read', 'write'] as const);
   const manifest = calendar
     ? googleCalendarManifest({
@@ -903,6 +904,7 @@ async function parityToolJob(effect: 'read' | 'write' | 'send') {
     engine,
     tool: jobExtensionTools(catalog.runtime, queue),
     recordWrite: jobRecordActions(sql),
+    agent: { enqueue: enqueueJobAgent },
   });
   const grant = await inWorkspace(sql, workspaceId, async (tx) =>
     jobToolGrant(
@@ -917,12 +919,15 @@ async function parityToolJob(effect: 'read' | 'write' | 'send') {
     completionCriteria: 'A result is stored',
     source,
     inputSchema,
-    grantCeiling: { records: [], model: false, tools: [grant] },
+    grantCeiling: { records: [], model: agent, tools: [grant] },
     limits: { maxRuns: 2, maxDays: 1, maxSends: calendar ? 1 : 0 },
-    intentSteps: { call: { scope: 'job', operation: toolName } },
+    intentSteps: {
+      call: { scope: 'job', operation: toolName },
+      ...(agent ? { visit: { scope: 'batch', operation: 'agent.turn' } } : {}),
+    },
   });
   const description = await jobSdkDescription(sql, workspaceId, version, catalog.runtime, {
-    agent: false,
+    agent,
     model: false,
   });
   expect(description.tools.map(({ name }) => name)).toEqual([toolName]);
@@ -944,7 +949,8 @@ async function parityToolJob(effect: 'read' | 'write' | 'send') {
   const jobId = required(
     (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
   );
-  const { lease } = required(await engine.claim(workspaceId, jobId));
+  const run = required(await engine.claim(workspaceId, jobId));
+  const { lease } = run;
   const request: JobEffectRequest = {
     intent: { scope: 'job', step: 'call', item: 'one' },
     operation: toolName,
@@ -967,6 +973,9 @@ async function parityToolJob(effect: 'read' | 'write' | 'send') {
   };
   return {
     owner,
+    sql,
+    catalog,
+    run,
     workspaceId,
     installationId,
     connectionId,
@@ -1075,4 +1084,78 @@ it('keeps a queued extension call from dispatching after revocation of the revie
   expect(
     await db.owner`select dispatch_state,dispatch_nonce from job_actions where id=${action.actionId}`,
   ).toEqual([{ dispatch_state: 'reserved', dispatch_nonce: null }]);
+});
+
+it('gives the job agent the same installed-tool intent and durable result as the sandbox', async () => {
+  const { sql, catalog, run, workspaceId, lease, request, childId, queue, broker } =
+    await parityToolJob('read', true);
+  const runtimeSecret = 'job-agent-fixture-runtime-secret';
+  const app = startTestApp(db, {
+    jobRuntime: Object.assign(broker, { agentTool: jobAgentTool(sql, broker) }),
+    agent: { runtimeSecret },
+  });
+  const visit = await broker.invoke(lease, {
+    kind: 'agent_call',
+    operation: 'agent.turn',
+    intent: { scope: 'batch', step: 'visit', item: 'one' },
+    input: { instructions: 'Look up the reviewed entry.', slots: [request.intent] },
+  });
+  type Delivery = { sessionId: string; jobToken: string };
+  let deliver!: (task: Delivery) => void;
+  const delivery = new Promise<Delivery>((resolve) => {
+    deliver = resolve;
+  });
+  const stop = new AbortController();
+  const drive = jobAgentWorker({
+    sql,
+    catalog: catalog.runtime,
+    context: (binding) => broker.context(binding),
+    driver: {
+      async deliver(task) {
+        deliver(task);
+      },
+      async deliverCustomer() {
+        throw new Error('unexpected customer agent');
+      },
+    },
+  })(modelRun(run), stop.signal);
+  try {
+    const { sessionId, jobToken } = await Promise.race([
+      delivery,
+      drive.then(() => {
+        throw new Error('job agent worker ended before delivery');
+      }),
+    ]);
+    const url = `/v1/agent/runtime/sessions/${sessionId}`;
+    const claimed = await app.request(`${url}/claim`, {
+      key: runtimeSecret,
+      body: { job: jobToken },
+    });
+    expect(claimed.status).toBe(200);
+    expect(claimed.body.session.tools.map(({ name }: { name: string }) => name)).toEqual([
+      'job_history',
+      request.operation,
+    ]);
+    const key = claimed.body.turnToken;
+    const tool = `${url}/tools/${request.operation}`;
+    const body = { toolCallId: 'lookup', input: { slot: '0', input: request.input } };
+    expect((await app.request(tool, { key, body })).body).toEqual({ pending: true });
+    const action = await broker.invoke(lease, request);
+    const child = required(
+      await queue.claim(workspaceId, await childId(action.actionId), 'agent-lookup'),
+    );
+    await queue.complete(child, { status: 'succeeded', output: { name: 'Found' } });
+    expect((await app.request(tool, { key, body })).body).toEqual({
+      ok: true,
+      output: { name: 'Found' },
+    });
+    expect(await broker.poll(lease, action.actionId)).toMatchObject({
+      status: 'done',
+      result: { name: 'Found' },
+    });
+    expect(await broker.poll(lease, visit.actionId)).toMatchObject({ status: 'pending' });
+  } finally {
+    stop.abort();
+    await drive;
+  }
 });
