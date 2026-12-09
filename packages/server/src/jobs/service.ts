@@ -79,6 +79,7 @@ import {
 } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
+import { matchesToolGrant } from './capabilities.js';
 import { supportsJobTool } from './gmail-actions.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
 import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
@@ -455,18 +456,7 @@ export class Jobs {
     for (const grant of version.grant_ceiling.tools) {
       if (!supportsJobTool(grant.operation, grant.registrationId))
         throw fieldError(`Jobs cannot call ${grant.operation}`);
-      const tool = installed.find(
-        (item) =>
-          item.name === grant.operation &&
-          item.status !== 'conflict' &&
-          item.registrationId === grant.registrationId &&
-          item.functionId === grant.functionId &&
-          item.effect === grant.effectClass &&
-          item.connection === grant.connection &&
-          item.model === grant.model &&
-          requestHash(item.inputSchema) === grant.inputDigest &&
-          requestHash(item.outputSchema) === grant.outputDigest,
-      );
+      const tool = installed.find((item) => matchesToolGrant(item, grant));
       if (!tool)
         throw conflict(
           'job_tool_changed',
@@ -1277,7 +1267,7 @@ export class Jobs {
             existing.id,
           );
       }
-      const authority = authorityFor(version, identity.userId, false, prepared.accounts, true);
+      const authority = authorityFor(version, identity.userId, false, prepared.accounts);
       authority.basis = current.kind === 'shared' ? 'shared_plan' : 'member';
       const job = await createJob(tx, caller.workspaceId, {
         planId,

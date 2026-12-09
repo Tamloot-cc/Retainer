@@ -38,7 +38,14 @@ type Delivery = { id: string; receivedAt: string } & (
 type EffectResult<T> =
   | { actionId: string; status: 'done'; result: T }
   | { actionId: string; status: 'failed' | 'unknown'; errorCode?: string };
-type History = { items: (EffectResult<JsonValue> & { intentKey: string; operation: string })[]; nextCursor: string | null };
+type HistoryItem = {
+  actionId: string;
+  intentKey: string;
+  operation: string;
+  status: 'pending' | 'done' | 'failed' | 'unknown';
+  errorCode?: string;
+};
+type History = { items: HistoryItem[]; nextCursor: string | null };
 type RecordFields = { id: string; createdAt: string; updatedAt: string };
 type EventFields = RecordFields & { occurredAt: string; participants: string[]; about: string[] };
 type RecordPage<T> = { records: T[]; count: number; nextCursor: string | null };

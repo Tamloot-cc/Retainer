@@ -5,7 +5,7 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requireBindingCreation, type StoredBindingPlan } from '../extension-runtime/bindings.js';
 import { requestHash } from '../idempotency.js';
-import { findJobThreadOwner, lockThread } from '../job-runtime/delivery.js';
+import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
 import { joinEventThreads, storeEventBody } from '../memory/event-bodies.js';
 import { addEventLinks, logEvent } from '../memory/events.js';
 import { normalizeEmail } from '../records/derive.js';
@@ -133,7 +133,11 @@ export async function appendGmailMessage(
 ) {
   const { workspaceId } = context;
   const { object, medium, value } = gmailConversationSchema(context.schema, binding.plan);
-  await lockThread(tx, workspaceId, channel, binding.connectionId, input.threadId);
+  await lockJobThread(tx, workspaceId, {
+    provider: channel,
+    connectionId: binding.connectionId,
+    providerThreadId: input.threadId,
+  });
   const owner = await findJobThreadOwner(
     tx,
     workspaceId,

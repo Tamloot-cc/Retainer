@@ -1,1 +1,0 @@
-ALTER TABLE "job_plan_versions" ADD COLUMN "record_action" jsonb;

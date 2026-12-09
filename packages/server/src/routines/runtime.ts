@@ -31,7 +31,7 @@ import { lockSource, logEvent, logEventInputSchema } from '../memory/events.js';
 import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts.js';
 import { readEventContent } from '../memory/service.js';
 import { aggregateInputSchema, aggregateRecords } from '../records/aggregate.js';
-import { keyed } from '../records/plan-data.js';
+import { fieldFor, keyed, mapFilter } from '../records/plan-data.js';
 import { queryInputSchema, queryRecords } from '../records/query.js';
 import { getRecord } from '../records/read.js';
 import { withRead, withWrite } from '../records/service.js';
@@ -66,11 +66,9 @@ import {
   performEnrollmentEffect,
   validateEnrollmentEffect,
 } from './enrollment-effects.js';
-import { contextTypeFor, fieldFor, mapFilter, objectFor } from './manifest.js';
+import { contextTypeFor, objectFor } from './manifest.js';
 import { pauseRoutine, useUp } from './runs.js';
 import { workspaceZone } from './service.js';
-
-export { keyed } from '../records/plan-data.js';
 
 export type RuntimeConfig = RoutineConfig & {
   tokens: RunTokens;

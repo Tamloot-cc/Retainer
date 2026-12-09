@@ -10,7 +10,7 @@ import { installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { reserveJobAction } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
-import { findJobThreadOwner, lockThread } from '../job-runtime/delivery.js';
+import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
 import type { JobAction, JobAuthority, JobLease, JobRun } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { providerId } from '../sources/gmail.js';
@@ -177,7 +177,11 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
         : null;
       if (reply) {
         // Match the claim path's order: grant locks, then thread, then job and action.
-        await lockThread(tx, lease.workspaceId, 'gmail', account.connectionId, reply.threadId);
+        await lockJobThread(tx, lease.workspaceId, {
+          provider: 'gmail',
+          connectionId: account.connectionId,
+          providerThreadId: reply.threadId,
+        });
         const owner = await findJobThreadOwner(
           tx,
           lease.workspaceId,

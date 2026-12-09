@@ -1,13 +1,14 @@
 import type { JobActionView, JobDetail } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { byCursor, QueryError } from '../state.js';
 import { JobStateBadge, jobsKey } from './list.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const isLive = (job: JobDetail) => !['done', 'stopped', 'expired'].includes(job.state);
 
 function JobTime({ value }: { value: string }) {
   return <time dateTime={value}>{date.format(new Date(value))}</time>;
@@ -16,8 +17,23 @@ function JobTime({ value }: { value: string }) {
 export function JobPage() {
   const { jobId } = useParams({ from: '/jobs/$jobId' });
   const { session } = useWorkspace();
-  const queryKey = [...jobsKey(session.workspace.id), jobId];
-  const query = useQuery({ queryKey, queryFn: ({ signal }) => api.job(jobId, signal) });
+  const workspaceId = session.workspace.id;
+  const client = useQueryClient();
+  const queryKey = useMemo(() => [...jobsKey(workspaceId), jobId], [workspaceId, jobId]);
+  const query = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => api.job(jobId, signal),
+    refetchInterval: ({ state }) => (state.data && isLive(state.data) ? 5000 : false),
+  });
+  const { dataUpdatedAt } = query;
+  useEffect(() => {
+    if (!dataUpdatedAt) return;
+    // The final background update also refreshes history before polling stops.
+    void client.invalidateQueries(
+      { queryKey, predicate: (entry) => entry.queryKey.length > queryKey.length },
+      { cancelRefetch: false },
+    );
+  }, [client, queryKey, dataUpdatedAt]);
   if (!query.data)
     return (
       <Page title="Job">
@@ -42,7 +58,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       void refresh();
     },
   });
-  const live = !['done', 'stopped', 'expired'].includes(job.state);
+  const live = isLive(job);
   return (
     <Page
       title={job.goal}

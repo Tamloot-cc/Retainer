@@ -108,7 +108,7 @@ export function authorityFor(
   userId: string,
   trigger: boolean,
   accounts: JobAuthority['accounts'],
-  write: boolean,
+  write = true,
 ): JobAuthority {
   return {
     basis: trigger ? 'shared_plan' : 'member',
@@ -301,7 +301,7 @@ export class JobSources {
       and plan_id=${source.planId} and id=${source.versionId}`;
     if (!version) return 0;
     const member = version.grant_ceiling.triggerMember;
-    const authority = member && authorityFor(version, member.userId, true, member.accounts, true);
+    const authority = member && authorityFor(version, member.userId, true, member.accounts);
     if (authority) await lockAuthority(tx, workspaceId, authority);
     await lockJobConfiguration(tx, workspaceId);
     const [plan] = await tx<{ status: string }[]>`
@@ -310,8 +310,10 @@ export class JobSources {
     const focus = await lockJobFocus(tx, workspaceId, source.recordId);
     await lockPlanRouting(tx, workspaceId, source.planId);
     const [current] = await tx<
-      JobVersion[]
-    >`select * from job_plan_versions where workspace_id=${workspaceId} and id=${version.id} for share`;
+      (JobVersion & { plan_status: string })[]
+    >`select v.*,p.status as plan_status from job_plan_versions v join job_plans p
+      on p.workspace_id=v.workspace_id and p.id=v.plan_id
+      where v.workspace_id=${workspaceId} and v.id=${version.id} for share of v`;
     if (!current) return 0;
     if (source.sourceKind === 'record_change') {
       const [locked] =
@@ -354,6 +356,14 @@ export class JobSources {
       await saveReceipt(tx, workspaceId, source, hash, 'ignored');
       return 1;
     }
+    const old =
+      source.keyMode === 'record'
+        ? await findLiveRecordJob(tx, workspaceId, source.planId, focus)
+        : undefined;
+    if (current.plan_status === 'archived' && !old) {
+      await saveReceipt(tx, workspaceId, source, hash, 'ignored');
+      return 1;
+    }
     const role = (await liveJobMember(tx, workspaceId, member.userId))?.role;
     let available =
       current.consented_by === member.userId &&
@@ -365,10 +375,6 @@ export class JobSources {
       );
       if (!(await checkJobAccount(tx, workspaceId, binding, send))) available = false;
     }
-    const old =
-      source.keyMode === 'record'
-        ? await findLiveRecordJob(tx, workspaceId, source.planId, focus)
-        : undefined;
     const job =
       old ??
       (await createJob(tx, workspaceId, {

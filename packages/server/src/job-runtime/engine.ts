@@ -36,6 +36,8 @@ const REPORT_GRACE_MS = 15_000;
 const MAX_ATTEMPTS = 3;
 const FALLBACK_MS = 300_000;
 const WORKSPACE_CONCURRENCY = 4;
+// Leave room for context metadata and JSON escaping on 8,000-character notes.
+const RUNTIME_DELIVERY_PAGE_SIZE = 12;
 const shifted = (date: Date, ms: number) => new Date(date.getTime() + ms);
 const earlier = (a: Date, b: Date) => (a < b ? a : b);
 
@@ -113,6 +115,9 @@ export class JobEngine {
     if (run?.lease_until && run.lease_until > now) return null;
     if (run?.available_at && run.available_at > now) return null;
     if (!run && (!job.next_run_at || job.next_run_at > now)) return null;
+    const windowMs = job.limits.runSeconds * 1000;
+    const finalWindowMs = windowMs + REPORT_GRACE_MS;
+    if (!run && job.final_due_at && shifted(job.final_due_at, finalWindowMs) <= now) return null;
     let actor: ClaimedJobRun['actor'];
     try {
       ({ actor } = await checkLiveAuthority(tx, workspaceId, job));
@@ -125,9 +130,8 @@ export class JobEngine {
       JobVersion[]
     >`select * from job_plan_versions where workspace_id=${workspaceId} and id=${job.version_id}`;
     if (!version) throw new Error('missing pinned job version');
-    const windowMs = job.limits.runSeconds * 1000;
     const deadline = job.final_due_at
-      ? shifted(job.final_due_at, windowMs + REPORT_GRACE_MS)
+      ? (run?.retry_until ?? shifted(now, finalWindowMs))
       : job.expires_at;
     const effectsUntil = earlier(
       shifted(now, windowMs),
@@ -189,7 +193,7 @@ export class JobEngine {
     );
   }
 
-  async context(lease: JobLease): Promise<ClaimedJobRun> {
+  async context(lease: JobLease, deliveryAfter?: string) {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       const { actor } = await admitJob(tx, lease);
       const job = await lockJob(tx, lease.workspaceId, lease.jobId);
@@ -201,7 +205,7 @@ export class JobEngine {
         JobVersion[]
       >`select * from job_plan_versions where workspace_id=${lease.workspaceId} and id=${job.version_id}`;
       if (!version) throw new Error('missing pinned job version');
-      return this.snapshot(tx, lease, job, run, version, actor);
+      return this.snapshot(tx, lease, job, run, version, actor, deliveryAfter);
     });
   }
 
@@ -212,11 +216,16 @@ export class JobEngine {
     run: JobRun,
     version: JobVersion,
     actor: ClaimedJobRun['actor'],
-  ): Promise<ClaimedJobRun> {
+    deliveryAfter?: string,
+  ): Promise<ClaimedJobRun & { nextDeliveryCursor?: string | null }> {
+    const pageSize = deliveryAfter === undefined ? null : RUNTIME_DELIVERY_PAGE_SIZE;
     const deliveries = await tx<
       JobDelivery[]
     >`select id,seq::text,kind,payload,received_at,cause,cause_depth from job_inbox
-      where workspace_id=${lease.workspaceId} and job_id=${job.id} and run_id=${run.id} order by seq`;
+      where workspace_id=${lease.workspaceId} and job_id=${job.id} and run_id=${run.id}
+      and (${deliveryAfter ?? null}::bigint is null or seq>${deliveryAfter ?? null}::bigint)
+      order by job_inbox.seq limit ${pageSize === null ? null : pageSize + 1}`;
+    const page = pageSize === null ? deliveries : deliveries.slice(0, pageSize);
     const [workspace] = await tx<
       { time_zone: string | null }[]
     >`select settings->>'timeZone' as time_zone from workspaces where id=${lease.workspaceId}`;
@@ -224,7 +233,12 @@ export class JobEngine {
       lease,
       job,
       run,
-      deliveries,
+      deliveries: page,
+      ...(pageSize === null
+        ? {}
+        : {
+            nextDeliveryCursor: deliveries.length > page.length ? (page.at(-1)?.seq ?? null) : null,
+          }),
       version,
       actor,
       now: await jobClock(tx),
@@ -239,8 +253,11 @@ export class JobEngine {
       (tx) => tx<{ id: string; plan_id: string; generation: string }[]>`
       select j.id,j.plan_id,j.timer_generation::text as generation from jobs j join job_plans p
         on p.workspace_id=j.workspace_id and p.id=j.plan_id
+      left join job_runs r on r.workspace_id=j.workspace_id and r.id=j.final_run_id
       where j.workspace_id=${workspaceId} and j.state in ('running','waiting','needs_you','stuck')
-      and ((j.final_due_at is null and j.expires_at<=clock_timestamp()) or j.final_due_at+(j.limits->>'runSeconds')::integer*interval '1 second'+interval '15 seconds'<=clock_timestamp()
+      and ((j.final_due_at is null and j.expires_at<=clock_timestamp())
+        or (j.final_due_at is not null and coalesce(r.retry_until,
+          j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + ${REPORT_GRACE_MS / 1000}))<=clock_timestamp())
         or (p.status<>'paused' and j.state<>'stuck' and j.timer_at<=clock_timestamp()))
       order by least(j.timer_at,j.expires_at),j.id limit ${Math.max(1, Math.min(limit, 500))}`,
     );
@@ -266,7 +283,13 @@ export class JobEngine {
     if (!job || !isLiveJob(job.state)) return 0;
     const now = await jobClock(tx);
     if (job.final_due_at) {
-      if (shifted(job.final_due_at, job.limits.runSeconds * 1000 + REPORT_GRACE_MS) > now) return 0;
+      const [finalRun] = await tx<
+        Pick<JobRun, 'retry_until'>[]
+      >`select retry_until from job_runs where workspace_id=${workspaceId} and id=${job.final_run_id}`;
+      const cutoff =
+        finalRun?.retry_until ??
+        shifted(job.final_due_at, job.limits.runSeconds * 1000 + REPORT_GRACE_MS);
+      if (cutoff > now) return 0;
       await closeJob(tx, job, 'expired', 'final_window_expired');
       return 1;
     }

@@ -1,6 +1,6 @@
 {
-  "id": "494c42c2-65ea-4445-a4bf-d3c4e2576afd",
-  "prevId": "9b4c41f9-4f59-4f93-aaca-d9062314351b",
+  "id": "00eaf4ef-7886-4abc-8d36-14df3e80d06e",
+  "prevId": "8ea22d1a-6f6f-409a-b0b8-91e3d9878a51",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13395,6 +13395,153 @@
       },
       "isRLSEnabled": true
     },
+    "public.job_bulk_reviews": {
+      "name": "job_bulk_reviews",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_id": {
+          "name": "requester_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input": {
+          "name": "input",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "receipt": {
+          "name": "receipt",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()+interval '30 minutes'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "job_bulk_reviews_requester_idx": {
+          "name": "job_bulk_reviews_requester_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "plan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "requester_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "where": "\"job_bulk_reviews\".\"receipt\" is null",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "job_bulk_reviews_workspace_id_workspaces_id_fk": {
+          "name": "job_bulk_reviews_workspace_id_workspaces_id_fk",
+          "tableFrom": "job_bulk_reviews",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "tableTo": "workspaces",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "job_bulk_reviews_version_fk": {
+          "name": "job_bulk_reviews_version_fk",
+          "tableFrom": "job_bulk_reviews",
+          "columnsFrom": [
+            "workspace_id",
+            "plan_id",
+            "version_id"
+          ],
+          "tableTo": "job_plan_versions",
+          "columnsTo": [
+            "workspace_id",
+            "plan_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "job_bulk_reviews_workspace": {
+          "name": "job_bulk_reviews_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "retainer_app"
+          ],
+          "using": "\"job_bulk_reviews\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "\"job_bulk_reviews\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "public.job_delivery_receipts": {
       "name": "job_delivery_receipts",
       "schema": "",
@@ -14183,7 +14330,7 @@
         },
         "job_plans_status": {
           "name": "job_plans_status",
-          "value": "\"job_plans\".\"status\" in ('draft','active','archived') and (\"job_plans\".\"status\" <> 'active' or \"job_plans\".\"active_version_id\" is not null)"
+          "value": "\"job_plans\".\"status\" in ('draft','active','paused','archived')\n        and (\"job_plans\".\"status\" not in ('active','paused') or \"job_plans\".\"active_version_id\" is not null)\n        and (\"job_plans\".\"status\"<>'paused' or \"job_plans\".\"kind\"='shared')"
         }
       },
       "isRLSEnabled": true

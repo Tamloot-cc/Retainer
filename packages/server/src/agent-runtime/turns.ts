@@ -4,7 +4,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { type AgentAccess, agentAccessSchema } from './access.js';
-import { admitJobAgentParent, readJobAgentParent } from './job-tasks.js';
+import { admitJobAgentParent, jobAgentFenced, readJobAgentParent } from './job-tasks.js';
 import { mintToken, parseToken, secretMatches, TURN_TOKEN_PREFIX } from './tokens.js';
 
 /**
@@ -271,11 +271,7 @@ export async function turnState(sql: Sql, token: string, sessionId: string) {
           if (!parent) throw turnCancelled();
           await admitJobAgentParent(tx, parent);
         } catch (error) {
-          if (
-            !(error instanceof AppError) ||
-            !['stale_lease', 'job_authority_lost', 'turn_cancelled'].includes(error.code)
-          )
-            throw error;
+          if (!jobAgentFenced(error)) throw error;
           return { status: 'cancelled' as const, current: false };
         }
       }

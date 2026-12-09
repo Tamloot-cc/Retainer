@@ -65,10 +65,11 @@ export const enrollmentStartSchema = z.strictObject({
   recordIds: z.array(z.uuid()).min(1).max(20),
   input: enrollmentInputSchema,
 });
+export const reviewAnswerOptionSchema = z.string().trim().min(1).max(500);
 export const enrollmentAnswerSchema = z
   .strictObject({
     text: z.string().trim().max(2000).default(''),
-    option: z.string().trim().min(1).max(500).optional(),
+    option: reviewAnswerOptionSchema.optional(),
   })
   .refine(({ text, option }) => !!(text || option), 'enter an answer or choose an option');
 

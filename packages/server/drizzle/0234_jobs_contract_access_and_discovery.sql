@@ -1,11 +1,17 @@
+GRANT SELECT, INSERT, UPDATE ON public.job_previews TO retainer_app;
+--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE ON public.job_bulk_reviews TO retainer_app;
+--> statement-breakpoint
 CREATE OR REPLACE FUNCTION public.retainer_jobs_due(after_workspace uuid, batch_limit integer)
 RETURNS TABLE(workspace_id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
   SELECT due.workspace_id FROM (
     SELECT j.workspace_id FROM public.jobs j
       JOIN public.job_plans p ON p.workspace_id=j.workspace_id AND p.id=j.plan_id
+      LEFT JOIN public.job_runs final_run ON final_run.workspace_id=j.workspace_id AND final_run.id=j.final_run_id
       WHERE j.state IN ('running','waiting','needs_you','stuck')
       AND ((j.final_due_at IS NULL AND j.expires_at<=now())
-        OR j.final_due_at+(j.limits->>'runSeconds')::integer*interval '1 second'+interval '15 seconds'<=now()
+        OR (j.final_due_at IS NOT NULL AND coalesce(final_run.retry_until,
+          j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + 15))<=now())
         OR (p.status<>'paused' AND j.state<>'stuck' AND least(j.next_run_at,j.timer_at)<=now()))
     UNION
     SELECT r.workspace_id FROM public.job_runs r

@@ -1629,64 +1629,22 @@
     {
       "idx": 232,
       "version": "7",
-      "when": 1796780485899,
-      "tag": "0232_jobs_record_actions",
+      "when": 1796784978967,
+      "tag": "0232_legacy_agent_tasks_due",
       "breakpoints": true
     },
     {
       "idx": 233,
       "version": "7",
-      "when": 1796780821219,
-      "tag": "0233_jobs_previews",
+      "when": 1796787378131,
+      "tag": "0233_jobs_phase3_contract",
       "breakpoints": true
     },
     {
       "idx": 234,
       "version": "7",
-      "when": 1796780834884,
-      "tag": "0234_jobs_preview_discovery",
-      "breakpoints": true
-    },
-    {
-      "idx": 235,
-      "version": "7",
-      "when": 1796781099265,
-      "tag": "0235_jobs_paused_plans",
-      "breakpoints": true
-    },
-    {
-      "idx": 236,
-      "version": "7",
-      "when": 1796781124629,
-      "tag": "0236_jobs_paused_discovery",
-      "breakpoints": true
-    },
-    {
-      "idx": 237,
-      "version": "7",
-      "when": 1796781516882,
-      "tag": "0237_jobs_bulk_reviews",
-      "breakpoints": true
-    },
-    {
-      "idx": 238,
-      "version": "7",
-      "when": 1796781541398,
-      "tag": "0238_jobs_bulk_review_access",
-      "breakpoints": true
-    },
-    {
-      "idx": 239,
-      "version": "7",
-      "when": 1796782498100,
-      "tag": "0239_jobs_agent_task_discovery",
-      "breakpoints": true
-    },
-    {
-      "idx": 240,
-      "version": "7",
-      "when": 1796783619134,
-      "tag": "0240_jobs_paused_feed",
+      "when": 1796787381680,
+      "tag": "0234_jobs_contract_access_and_discovery",
       "breakpoints": true
     }
   ]

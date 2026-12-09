@@ -115,6 +115,89 @@ it('rejects a main without a report and checks the types of granted tools', asyn
   expect(wrongBody.artifact).toBeUndefined();
 }, 15_000);
 
+it('types both history surfaces as action metadata', async () => {
+  await fixture(`
+    export async function main({ history, retainer }: JobContext): Promise<JobReport> {
+      for (const page of [history, await retainer.history()]) {
+        for (const item of page.items) {
+          if (item.status === 'pending') continue;
+          if (item.status === 'done') {
+            // @ts-expect-error History does not include stored effect results.
+            console.log(item.result);
+          }
+          console.log(item.actionId, item.intentKey, item.operation, item.errorCode);
+        }
+      }
+      return ${done};
+    }
+  `);
+}, 15_000);
+
+it('assembles a complete delivery batch larger than one runtime response', async () => {
+  const { context, invocation } = await fixture(`
+    export async function main({ deliveries }: JobContext): Promise<JobReport> {
+      if (deliveries.length !== 320) throw Error('incomplete batch');
+      for (let index = 0; index < deliveries.length; index++) {
+        const delivery = deliveries[index];
+        if (delivery.kind !== 'note' || !delivery.payload.text.startsWith(index + ':')) {
+          throw Error('delivery order changed');
+        }
+      }
+      return ${done};
+    }
+  `);
+  const deliveries: JobRuntimeContext['deliveries'] = Array.from({ length: 320 }, (_, index) => ({
+    id: randomUUID(),
+    kind: 'note',
+    receivedAt: context.run.now,
+    payload: { author: { type: 'user', id: randomUUID() }, text: `${index}: ${'x'.repeat(3900)}` },
+  }));
+  expect(Buffer.byteLength(JSON.stringify(deliveries))).toBeGreaterThan(1_048_576);
+  const transport: typeof fetch = async (url) => {
+    const after = new URL(String(url)).searchParams.get('deliveryAfter');
+    if (after === null) return Response.json({ ...context, deliveries });
+    const start = Number(after);
+    const end = Math.min(start + 12, deliveries.length);
+    return Response.json({
+      ...context,
+      deliveries: deliveries.slice(start, end),
+      nextDeliveryCursor: end < deliveries.length ? String(end) : null,
+    });
+  };
+  await expect(
+    executeJobPlan(invocation, AbortSignal.timeout(10_000), transport),
+  ).resolves.toMatchObject({ status: 'succeeded' });
+}, 15_000);
+
+it('executes one- and two-second plans but never loads an expired attempt', async () => {
+  const { context, invocation } = await fixture(`
+    export async function main(): Promise<JobReport> { return ${done}; }
+  `);
+  const transport = vi.fn<typeof fetch>(async () => Response.json(context));
+  for (const milliseconds of [1000, 2000]) {
+    await expect(
+      executeJobPlan(
+        { ...invocation, deadline: new Date(Date.now() + milliseconds).toISOString() },
+        AbortSignal.timeout(10_000),
+        transport,
+      ),
+    ).resolves.toMatchObject({
+      status: 'succeeded',
+      output: { report: { ending: { kind: 'finish' } } },
+    });
+  }
+  expect(transport).toHaveBeenCalledTimes(2);
+  transport.mockClear();
+  await expect(
+    executeJobPlan(
+      { ...invocation, deadline: new Date(Date.now() - 1).toISOString() },
+      AbortSignal.timeout(10_000),
+      transport,
+    ),
+  ).resolves.toEqual({ status: 'failed', code: 'execution_timeout' });
+  expect(transport).not.toHaveBeenCalled();
+}, 15_000);
+
 it('runs fixed steps in a fresh child on every attempt and keeps logical intent keys', async () => {
   const { context, invocation, deliveryId } = await fixture(`
     let starts = 0;

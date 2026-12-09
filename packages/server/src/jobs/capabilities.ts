@@ -22,6 +22,21 @@ function toolGrant(tool: InstalledTool): JobGrantCeiling['tools'][number] {
   };
 }
 
+/** Whether an installed tool still has the contract a plan's grant approved. */
+export function matchesToolGrant(tool: InstalledTool, grant: JobGrantCeiling['tools'][number]) {
+  return (
+    tool.name === grant.operation &&
+    tool.status !== 'conflict' &&
+    tool.registrationId === grant.registrationId &&
+    tool.functionId === grant.functionId &&
+    tool.effect === grant.effectClass &&
+    tool.connection === grant.connection &&
+    tool.model === grant.model &&
+    requestHash(tool.inputSchema) === grant.inputDigest &&
+    requestHash(tool.outputSchema) === grant.outputDigest
+  );
+}
+
 export function jobCapabilities(
   sql: Sql,
   caller: Caller,

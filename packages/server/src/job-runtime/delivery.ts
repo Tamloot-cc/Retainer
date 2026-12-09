@@ -2,7 +2,7 @@ import type { Actor } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { closeJob, fenceJobRun, isLiveJob, lockJob } from './state.js';
+import { closeJob, fenceJobRun } from './state.js';
 import type {
   DeliveryKind,
   DeliveryReceipt,
@@ -328,11 +328,4 @@ export async function findJobThreadOwner(
       j.focus_record_id as "focusRecordId" from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
     where t.workspace_id=${workspaceId} and t.provider=${provider} and t.connection_id=${account} and t.provider_thread_id=${thread}`;
   return row;
-}
-
-export async function requireLiveJob(tx: Tx, workspaceId: string, jobId: string) {
-  const job = await lockJob(tx, workspaceId, jobId);
-  if (!job || !isLiveJob(job.state))
-    throw new AppError(409, 'job_closed', 'the job is no longer live');
-  return job;
 }

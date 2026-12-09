@@ -16,8 +16,6 @@ import { compileFilter } from '../records/query.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import type { Capabilities } from './capabilities.js';
 
-export { fieldFor, mapFilter } from '../records/plan-data.js';
-
 /** An object by API name or universal ID; hidden and inactive ones are not found. */
 export function objectFor(schema: CompiledSchema, ref: string): CompiledObject | undefined {
   const byId = schema.objectsByUniversalId.get(ref);
