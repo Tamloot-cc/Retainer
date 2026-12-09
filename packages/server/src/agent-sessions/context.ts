@@ -63,6 +63,11 @@ export function chatContext(input: {
           '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job to show the person what they will authorize.',
         ]
       : []),
+    ...(input.jobs && input.client === 'web'
+      ? [
+          '- For a request to run an existing Jobs record action, use list_job_record_actions and prepare_job_bulk_start to show the person the selected records and exact Start card. When preview_job_plan is available, report the dry run and where it needed a live result.',
+        ]
+      : []),
     ...(input.client === 'web'
       ? [
           input.builds

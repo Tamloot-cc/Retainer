@@ -4,6 +4,7 @@ import {
   enrollmentLimitsSchema,
   type JobDraftCard,
   jobDraftCard,
+  jobPrepareInput,
   type PreparedEnrollment,
 } from '@retainer/shared';
 import { lazy, Suspense } from 'react';
@@ -28,6 +29,9 @@ const EnrollmentStartCard = lazy(() =>
 const JobDraftReview = lazy(() =>
   import('../jobs/start-card.js').then((module) => ({ default: module.JobDraftReview })),
 );
+const JobBulkReviewCard = lazy(() =>
+  import('../jobs/bulk-review.js').then((module) => ({ default: module.JobBulkReviewCard })),
+);
 
 type BuildResult = {
   type: 'build';
@@ -39,6 +43,7 @@ type BuildResult = {
 export type ToolCard =
   | BuildResult
   | { type: 'job'; draft: JobDraftCard; draftId: string }
+  | { type: 'job-bulk'; planId: string; draftId: string }
   | { type: 'run'; action: PreparedRoutineRun; stored?: boolean }
   | { type: 'enrollment'; action: PreparedEnrollment; stored?: boolean };
 
@@ -91,6 +96,15 @@ export function toolCards(message: ChatMessage): ToolCard[] {
   return message.parts.flatMap((part): ToolCard[] => {
     if (!isToolPart(part) || part.state !== 'output-available') return [];
     const name = toolName(part);
+    if (name === 'prepare_job_bulk_start') {
+      const output = part.output as { planId?: unknown; reviewId?: unknown } | null;
+      const uuid = jobPrepareInput.shape.expectedVersionId;
+      const plan = uuid.safeParse(output?.planId);
+      const review = uuid.safeParse(output?.reviewId);
+      return plan.success && review.success
+        ? [{ type: 'job-bulk', planId: plan.data, draftId: review.data }]
+        : [];
+    }
     if (name === 'prepare_job') {
       const parsed = jobDraftCard.safeParse(part.output);
       if (!parsed.success) return [];
@@ -159,6 +173,8 @@ export function ToolResultCards({
         />
       ) : answering ? null : card.type === 'job' ? (
         <JobDraftReview draft={card.draft} />
+      ) : card.type === 'job-bulk' ? (
+        <JobBulkReviewCard planId={card.planId} reviewId={card.draftId} />
       ) : card.stored ? (
         <RoutineActionCard actionId={card.action.actionId} />
       ) : card.type === 'enrollment' ? (

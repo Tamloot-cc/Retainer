@@ -1,17 +1,19 @@
 import type { JobPlanDetail, JobPlanVersion, JobTrigger } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useParams, useSearch } from '@tanstack/react-router';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobApproval } from './approval.js';
+import { JobBulkReviewCard } from './bulk-review.js';
 import { jobsKey } from './list.js';
 import { JobPlanControls, JobVersionControls } from './plan-controls.js';
 import { JobPreview } from './preview.js';
 
 export function JobPlanPage() {
   const { planId } = useParams({ from: '/jobs/plans/$planId' });
+  const { bulkReview } = useSearch({ from: '/jobs/plans/$planId' });
   const { session } = useWorkspace();
   const key = jobsKey(session.workspace.id);
   const query = useQuery({
@@ -29,6 +31,7 @@ export function JobPlanPage() {
         <Link className="w-fit text-sm underline" to="/jobs">
           All jobs
         </Link>
+        {bulkReview ? <JobBulkReviewCard planId={planId} reviewId={bulkReview} /> : null}
         {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}
         {plan ? <JobPlanControls plan={plan} /> : null}

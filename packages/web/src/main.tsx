@@ -1,5 +1,5 @@
 import { RetainerApiError } from '@retainer/sdk';
-import { isOrganizationManager, type Session } from '@retainer/shared';
+import { isOrganizationManager, jobPrepareInput, type Session } from '@retainer/shared';
 import {
   QueryClient,
   QueryClientProvider,
@@ -635,6 +635,10 @@ const routeTree = rootRoute.addChildren([
     createRoute({
       getParentRoute: () => jobsRoute,
       path: 'plans/$planId',
+      validateSearch: (search: Record<string, unknown>) => {
+        const review = jobPrepareInput.shape.expectedVersionId.safeParse(search.bulkReview);
+        return { bulkReview: review.success ? review.data : undefined };
+      },
       component: lazyRouteComponent(() => import('./routes/jobs/plan.js'), 'JobPlanPage'),
     }),
   ]),
