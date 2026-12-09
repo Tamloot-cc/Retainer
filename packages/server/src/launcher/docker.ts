@@ -18,6 +18,7 @@ import {
   JOB_RUNTIME_LIMITS,
   type JobCheckInvocation,
   type JobInvocation,
+  jobCheckExecutionResultSchema,
   jobCheckInvocationSchema,
   jobInvocationSchema,
   ROUTINE_RUNNER_FUNCTION_ID,
@@ -114,7 +115,7 @@ class DockerEngine {
             while (buffered.length >= 8) {
               const stream = buffered[0],
                 length = buffered.readUInt32BE(4);
-              if (length > 65536) {
+              if (length > (stream === 1 ? outputLimit : 65536)) {
                 socket.destroy();
                 fail(new Error('execution frame exceeds limit'));
                 return;
@@ -313,7 +314,10 @@ export class DockerSandbox {
       origin.hash
     )
       throw new Error('execution API origin differs from configuration');
-    return executionResultSchema.parse(await this.launch(bundleId, invocation, signal, false));
+    const result = await this.launch(bundleId, invocation, signal, false);
+    return kind === 'job_check'
+      ? jobCheckExecutionResultSchema.parse(result)
+      : executionResultSchema.parse(result);
   }
   async verify(
     bundleId: string,
@@ -495,9 +499,7 @@ export class DockerSandbox {
       ]);
       if (exit.StatusCode !== 0) throw new Error('runner failed');
       try {
-        return verifying
-          ? verificationResultSchema.parse(JSON.parse(output.toString()))
-          : executionResultSchema.parse(JSON.parse(output.toString()));
+        return JSON.parse(output.toString()) as unknown;
       } catch {
         throw new Error('invalid runner result');
       }

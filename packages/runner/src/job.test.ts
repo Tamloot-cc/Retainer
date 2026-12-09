@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { JOB_RUNTIME_PREFIX, type JobInvocation, type JobRuntimeContext } from '@retainer/shared';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { handle } from './handle.js';
 import { checkJobPlan, executeJobPlan, type JobSdkDescription } from './job.js';
 
 const description: JobSdkDescription = {
@@ -27,6 +28,35 @@ const description: JobSdkDescription = {
 const done =
   "{ ending: { kind: 'finish', outcome: 'sent' }, notes: {}, log: 'Finished', changed: true }";
 const deadline = () => new Date(Date.now() + 30_000).toISOString();
+
+it.skipIf(process.versions.node.split('.')[0] !== '24')(
+  'compiles a plan through the private Node 24 runner protocol',
+  async () => {
+    const releaseDigest = 'a'.repeat(64);
+    vi.stubEnv('RETAINER_BUNDLED_RELEASE_DIGEST', releaseDigest);
+    try {
+      const check = JSON.stringify({
+        kind: 'job_check',
+        protocolVersion: 1,
+        releaseDigest,
+        apiOrigin: 'https://retainer.invalid',
+        deadline: deadline(),
+        source: `export async function main(): Promise<JobReport> { return ${done}; }`,
+        description,
+      });
+      await expect(handle(check, 'job')).resolves.toMatchObject({
+        status: 'succeeded',
+        output: { problems: [], artifact: { sdkVersion: 1 } },
+      });
+      await expect(handle(check, 'verify')).resolves.toEqual({
+        status: 'failed',
+        code: 'invalid_invocation',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 async function fixture(source: string) {
   const check = await checkJobPlan(source, description, AbortSignal.timeout(10_000));

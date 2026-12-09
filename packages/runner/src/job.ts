@@ -48,7 +48,14 @@ export async function checkJobPlan(
   const types = jobSdkDeclarations(description);
   const checked = await typeCheck(types, source, true, signal, 'JobContext', 'Promise<JobReport>');
   try {
-    if (checked.problems.length || !checked.js) return { problems: checked.problems };
+    if (checked.problems.length || !checked.js) {
+      return {
+        problems: checked.problems.slice(0, 40).map((problem) => ({
+          ...problem,
+          message: problem.message.slice(0, 1_024),
+        })),
+      };
+    }
     const artifact: JobRunnerArtifact = {
       sdkVersion: JOB_SDK_VERSION,
       sourceDigest: hash(source),

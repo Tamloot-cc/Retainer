@@ -273,3 +273,8 @@ export const jobCheckResultSchema = z.strictObject({
     .max(100),
   artifact: jobRunnerArtifactSchema.optional(),
 });
+
+export const jobCheckExecutionResultSchema = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('succeeded'), output: jobCheckResultSchema }),
+  z.strictObject({ status: z.literal('failed'), code: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/) }),
+]);

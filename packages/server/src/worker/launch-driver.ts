@@ -3,6 +3,7 @@ import {
   JOB_CHECK_OUTPUT_BYTES,
   type JobCheckInvocation,
   type JobInvocation,
+  jobCheckExecutionResultSchema,
   type RoutineInvocation,
 } from '@retainer/shared';
 import type { Executable, ExecutionDriver } from './extensions.js';
@@ -44,15 +45,18 @@ export class LauncherDriver implements ExecutionDriver {
     if (!response.body) throw new Error('launcher returned no result');
     const chunks: Uint8Array[] = [];
     let bytes = 0;
-    const outputLimit =
-      'kind' in invocation && invocation.kind === 'job_check' ? JOB_CHECK_OUTPUT_BYTES : 65536;
+    const checking = 'kind' in invocation && invocation.kind === 'job_check';
+    const outputLimit = checking ? JOB_CHECK_OUTPUT_BYTES : 65536;
     for await (const chunk of response.body) {
       bytes += chunk.length;
       if (bytes > outputLimit) throw new Error('launcher result exceeds the allowed size');
       chunks.push(chunk);
     }
     try {
-      return executionResultSchema.parse(JSON.parse(Buffer.concat(chunks).toString()));
+      const result: unknown = JSON.parse(Buffer.concat(chunks).toString());
+      return checking
+        ? jobCheckExecutionResultSchema.parse(result)
+        : executionResultSchema.parse(result);
     } catch {
       throw new Error('invalid launcher result');
     }

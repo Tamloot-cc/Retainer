@@ -10,6 +10,7 @@ import {
   JOB_RUNTIME_LIMITS,
   type JobCheckInvocation,
   type JobInvocation,
+  jobCheckExecutionResultSchema,
   type RoutineInvocation,
 } from '@retainer/shared';
 import type { Sql } from '../db/client.js';
@@ -120,24 +121,26 @@ export class LambdaDriver implements ExecutionDriver {
     invocation: Invocation | RoutineInvocation | JobInvocation | JobCheckInvocation,
     signal: AbortSignal,
   ) {
-    return executionResultSchema.parse(
-      await this.request(
-        executable.driverTarget,
-        invocation,
-        signal,
-        'kind' in invocation && invocation.kind === 'job_check' ? JOB_CHECK_OUTPUT_BYTES : 65536,
-        'installationId' in invocation
-          ? `extension-run:${invocation.runId}`
-          : invocation.kind === 'job_plan'
-            ? `job-run:${invocation.runId}:${invocation.attempt}`
-            : invocation.kind === 'routine'
-              ? `routine-run:${invocation.runId}`
-              : undefined,
-        'kind' in invocation && invocation.kind === 'job_plan'
-          ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000 + 20_000
-          : undefined,
-      ),
+    const checking = 'kind' in invocation && invocation.kind === 'job_check';
+    const result = await this.request(
+      executable.driverTarget,
+      invocation,
+      signal,
+      checking ? JOB_CHECK_OUTPUT_BYTES : 65536,
+      'installationId' in invocation
+        ? `extension-run:${invocation.runId}`
+        : invocation.kind === 'job_plan'
+          ? `job-run:${invocation.runId}:${invocation.attempt}`
+          : invocation.kind === 'routine'
+            ? `routine-run:${invocation.runId}`
+            : undefined,
+      'kind' in invocation && invocation.kind === 'job_plan'
+        ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000 + 20_000
+        : undefined,
     );
+    return checking
+      ? jobCheckExecutionResultSchema.parse(result)
+      : executionResultSchema.parse(result);
   }
   async health(target: string, signal: AbortSignal) {
     return this.request(target, { kind: 'health' }, signal, 16384);
