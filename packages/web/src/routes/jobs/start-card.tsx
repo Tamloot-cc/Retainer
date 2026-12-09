@@ -175,12 +175,17 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
       }}
       {...(start.error ? { error: start.error.message } : {})}
       actions={
-        <Button
-          disabled={!writable || start.isPending || review.isFetching}
-          onClick={() => start.mutate(prepared.approvalProof)}
-        >
-          {start.isPending ? 'Starting…' : 'Start job'}
-        </Button>
+        <>
+          <Link to="/jobs/plans/$planId" params={{ planId: draft.planId }}>
+            Review plan
+          </Link>
+          <Button
+            disabled={!writable || start.isPending || review.isFetching}
+            onClick={() => start.mutate(prepared.approvalProof)}
+          >
+            {start.isPending ? 'Starting…' : 'Start job'}
+          </Button>
+        </>
       }
     />
   );

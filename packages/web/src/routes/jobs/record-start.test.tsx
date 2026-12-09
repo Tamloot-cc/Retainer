@@ -16,10 +16,29 @@ afterEach(() => vi.restoreAllMocks());
 it('reviews the whole batch before Start and retries with the same request key', async () => {
   const action = { planId: 'plan', versionId: 'v2', objectTypeId: 'person', label: 'Follow up' };
   const recordIds = ['a', 'b'];
-  vi.spyOn(api, 'jobPlan').mockResolvedValue({
+  const plan: JobPlanDetail = {
+    id: 'plan',
+    kind: 'shared',
+    status: 'active',
+    activeVersionId: 'v2',
+    goal: 'Follow up with each person',
+    createdAt: '2026-12-09T00:00:00Z',
+    triggers: [],
     versions: [
       {
         id: 'v2',
+        planId: 'plan',
+        number: 2,
+        validation: { status: 'valid' },
+        permissions: [],
+        approvalDigest: 'approved',
+        approvedAt: '2026-12-09T00:00:00Z',
+        withdrawnAt: null,
+        goal: 'Follow up with each person',
+        completionCriteria: 'They confirm',
+        grantCeiling: { records: [], model: false, tools: [] },
+        limits: { maxDays: 10, maxRuns: 3, maxSends: 1 },
+        intentSteps: {},
         inputSchema: {
           type: 'object',
           additionalProperties: false,
@@ -28,7 +47,8 @@ it('reviews the whole batch before Start and retries with the same request key',
         },
       },
     ],
-  } as JobPlanDetail);
+  };
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(plan);
   const prepared: PreparedJobBatch = {
     planId: 'plan',
     versionId: 'v2',

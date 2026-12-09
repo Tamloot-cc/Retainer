@@ -7,6 +7,7 @@ import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobApproval } from './approval.js';
 import { jobsKey } from './list.js';
+import { JobPreview } from './preview.js';
 
 export function JobPlanPage() {
   const { planId } = useParams({ from: '/jobs/plans/$planId' });
@@ -110,6 +111,9 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
           ) : undefined
         }
       />
+      {valid && !version.withdrawnAt && plan.status !== 'archived' && canMutate(session) ? (
+        <JobPreview version={version} />
+      ) : null}
     </section>
   );
 }

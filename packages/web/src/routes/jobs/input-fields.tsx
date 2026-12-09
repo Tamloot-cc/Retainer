@@ -6,12 +6,10 @@ type JobInput = JobPrepareInput['input'];
 
 export function JobInputForm({
   schema,
-  formId,
   children,
   onSubmit,
 }: {
   schema: InputSchema;
-  formId?: string;
   children?: ReactNode;
   onSubmit: (input: JobInput) => void;
 }) {
@@ -33,7 +31,7 @@ export function JobInputForm({
     }
   }
   return (
-    <form id={formId} className="space-y-3" onSubmit={submit}>
+    <form className="space-y-3" onSubmit={submit}>
       {Object.entries(schema.properties ?? {}).map(([key, field]) => (
         <JobInputField
           key={key}
