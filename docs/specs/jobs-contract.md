@@ -7,6 +7,9 @@ when a task moves to Done.” PR 2 adds the blocking agent call and the Start
 card on the same admission and effect contracts. Existing routines,
 enrollments and agent tasks stay in service during both PRs.
 
+[Authoring Jobs in Chat, MCP, and CLI](jobs-authoring.md) proposes the
+shared preparation and browser review flow for new plans and revisions.
+
 ## 1. Storage
 
 Use Drizzle and generated migrations in

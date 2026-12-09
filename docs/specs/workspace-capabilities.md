@@ -15,6 +15,9 @@ The first release covers building views, dashboards, and routines and
 starting enrollments and manual routine runs. Records, events, and memory
 follow. The work uses the existing domain services and write rules.
 
+[Authoring Jobs in Chat, MCP, and CLI](jobs-authoring.md) applies this
+policy to one-off Jobs and shared Job plans.
+
 ## 2. Access policy
 
 In accounts mode, effective access is the intersection of the caller's
