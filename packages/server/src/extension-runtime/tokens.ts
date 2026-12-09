@@ -125,6 +125,17 @@ export type RoutineBinding = z.infer<typeof routineBinding>;
 const routineAudience = 'retainer:routine-run';
 const routinePrefix = 'rt_routine_';
 export const isRoutineToken = (token: string) => token.startsWith(routinePrefix);
+
+const jobLease = z.strictObject({
+  workspaceId: z.uuid(),
+  jobId: z.uuid(),
+  runId: z.uuid(),
+  fence: z.string().regex(/^[1-9][0-9]{0,18}$/),
+});
+const jobAudience = 'retainer:job-run';
+const jobPrefix = 'rt_job_';
+const jobTokenType = 'retainer-job-run+jwt';
+export type JobTokenLease = z.infer<typeof jobLease>;
 /** A verified model token: its claims, and when it expires (seconds since the epoch). */
 export type VerifiedModelToken = ModelClaims & { expiresAt: number };
 
@@ -376,6 +387,53 @@ export class RunTokens {
       };
     } catch {
       throw new AppError(401, 'unauthorized', 'routine credential is invalid or expired');
+    }
+  }
+
+  /** A workspace job credential, valid only for the runtime's lease-checked routes. */
+  async issueJob(lease: JobTokenLease, until: Date) {
+    const key = this.options.signingKey;
+    if (!key) throw new Error('run signing key is unavailable');
+    const expiry = Math.floor(until.getTime() / 1000);
+    const now = Math.floor(Date.now() / 1000);
+    if (!Number.isFinite(expiry) || expiry <= now || expiry - now > 300)
+      throw new AppError(409, 'stale_lease', 'the job attempt deadline is invalid or has passed');
+    const token = await new SignJWT({ job: jobLease.parse(lease) })
+      .setProtectedHeader({ alg: 'EdDSA', typ: jobTokenType, kid: this.options.keyId })
+      .setIssuer(this.options.issuer)
+      .setAudience(jobAudience)
+      .setIssuedAt(now)
+      .setExpirationTime(expiry)
+      .setJti(randomUUID())
+      .sign(key);
+    return jobPrefix + token;
+  }
+
+  async verifyJob(token: string): Promise<JobTokenLease> {
+    try {
+      if (!token.startsWith(jobPrefix)) throw new Error('wrong credential type');
+      const { payload, protectedHeader } = await jwtVerify(
+        token.slice(jobPrefix.length),
+        this.options.verificationKey,
+        {
+          algorithms: ['EdDSA'],
+          issuer: this.options.issuer,
+          audience: jobAudience,
+          maxTokenAge: '5m',
+          requiredClaims: ['iat', 'exp', 'jti'],
+        },
+      );
+      if (
+        protectedHeader.typ !== jobTokenType ||
+        protectedHeader.kid !== this.options.keyId ||
+        typeof payload.iat !== 'number' ||
+        typeof payload.exp !== 'number' ||
+        payload.exp - payload.iat > 300
+      )
+        throw new Error('invalid job token header or lifetime');
+      return jobLease.parse(payload.job);
+    } catch {
+      throw new AppError(401, 'unauthorized', 'job credential is invalid or expired');
     }
   }
   /**

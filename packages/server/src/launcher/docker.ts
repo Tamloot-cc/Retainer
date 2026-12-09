@@ -12,6 +12,10 @@ import {
   verificationResultSchema,
 } from '@retainer/extension';
 import {
+  JOB_RUNNER_FUNCTION_ID,
+  JOB_RUNTIME_LIMITS,
+  type JobInvocation,
+  jobInvocationSchema,
   ROUTINE_RUNNER_FUNCTION_ID,
   type RoutineInvocation,
   routineInvocationSchema,
@@ -216,6 +220,8 @@ export class DockerSandbox {
       if (this.bundles.has(bundle.id)) throw new Error('duplicate bundle');
       if (!options.apiContainer && bundle.functionIds.includes(ROUTINE_RUNNER_FUNCTION_ID))
         throw new Error('the routine runner requires a local API container');
+      if (!options.apiContainer && bundle.functionIds.includes(JOB_RUNNER_FUNCTION_ID))
+        throw new Error('the job runner requires a local API container');
       const ids = [...bundle.functionIds, ...bundle.verifierFunctionIds];
       if (!ids.length || new Set(ids).size !== ids.length)
         throw new Error('duplicate or empty bundle functions');
@@ -279,15 +285,18 @@ export class DockerSandbox {
   }
   async run(
     bundleId: string,
-    input: Invocation | RoutineInvocation,
+    input: Invocation | RoutineInvocation | JobInvocation,
     signal: AbortSignal,
   ): Promise<ExecutionResult> {
     // A routine run is closed (routines spec §3.3): its network reaches the
     // API and nothing else, with no egress proxy.
+    const kind = (input as { kind?: unknown }).kind;
     const invocation =
-      (input as { kind?: unknown }).kind === 'routine'
-        ? routineInvocationSchema.parse(input)
-        : decodeInvocation(JSON.stringify(input));
+      kind === 'job_plan'
+        ? jobInvocationSchema.parse(input)
+        : kind === 'routine'
+          ? routineInvocationSchema.parse(input)
+          : decodeInvocation(JSON.stringify(input));
     const origin = new URL(invocation.apiOrigin);
     if (
       origin.origin !== new URL(this.options.apiOrigin).origin ||
@@ -311,15 +320,19 @@ export class DockerSandbox {
   }
   private async launch(
     bundleId: string,
-    invocation: Invocation | VerificationInvocation | RoutineInvocation,
+    invocation: Invocation | VerificationInvocation | RoutineInvocation | JobInvocation,
     signal: AbortSignal,
     verifying: boolean,
   ) {
     const bundle = this.bundles.get(bundleId);
-    // Routine bundles are registered only with a local, isolated API endpoint.
-    const closed = 'kind' in invocation && invocation.kind === 'routine';
+    const jobPlan = 'kind' in invocation && invocation.kind === 'job_plan';
+    const closed = jobPlan || ('kind' in invocation && invocation.kind === 'routine');
     const functionId =
-      'functionId' in invocation ? invocation.functionId : ROUTINE_RUNNER_FUNCTION_ID;
+      'functionId' in invocation
+        ? invocation.functionId
+        : jobPlan
+          ? JOB_RUNNER_FUNCTION_ID
+          : ROUTINE_RUNNER_FUNCTION_ID;
     if (
       !bundle ||
       bundle.releaseDigest !== invocation.releaseDigest ||
@@ -328,7 +341,12 @@ export class DockerSandbox {
       throw new Error('unknown execution bundle');
     const deadline = new Date(invocation.deadline).getTime();
     const remaining = deadline - Date.now();
-    if (signal.aborted || remaining <= 0 || remaining > (verifying ? 5000 : 300000))
+    const maxDuration = jobPlan
+      ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000
+      : verifying
+        ? 5000
+        : 300000;
+    if (signal.aborted || remaining <= 0 || remaining > maxDuration)
       throw new Error('invalid execution deadline');
     const pool = verifying ? 'verify' : 'run';
     if (this.stopped || this.slots[pool] >= this.capacity[pool])

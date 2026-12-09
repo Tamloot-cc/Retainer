@@ -1,5 +1,5 @@
 import { executionResultSchema, type Invocation } from '@retainer/extension';
-import type { RoutineInvocation } from '@retainer/shared';
+import type { JobInvocation, RoutineInvocation } from '@retainer/shared';
 import type { Executable, ExecutionDriver } from './extensions.js';
 
 /** Talks only to a trusted configured launcher; target selection stays outside invocation JSON. */
@@ -25,7 +25,7 @@ export class LauncherDriver implements ExecutionDriver {
   /** An extension run, or a routine run of the routine runner bundle (routines spec §3.3). */
   async invoke(
     executable: Executable,
-    invocation: Invocation | RoutineInvocation,
+    invocation: Invocation | RoutineInvocation | JobInvocation,
     signal: AbortSignal,
   ) {
     const response = await fetch(`${this.origin}/run`, {
