@@ -17,7 +17,9 @@ import {
 } from '../job-runtime/delivery.js';
 import { jobClock } from '../job-runtime/state.js';
 import type { JobAuthority, JobVersion, KeyMode, TriggerSource } from '../job-runtime/types.js';
+import { MAX_MERGE_HOPS } from '../records/participant-matches.js';
 import { nextInZone } from '../routines/cron.js';
+import { jobScheduleDueAt, latestJobScheduleTick } from '../routines/job-schedule.js';
 import { getSchema } from '../schema/compiled.js';
 
 export const systemActor: Actor = { type: 'system', id: 'retainer' };
@@ -114,27 +116,7 @@ export function authorityFor(
   };
 }
 
-export function dueWithJitter(id: string, tick: Date) {
-  const seconds = Number.parseInt(requestHash([id, tick.toISOString()]).slice(0, 8), 16) % 60;
-  return new Date(tick.getTime() + seconds * 1000);
-}
-
-function latestTick(schedule: Schedule, now: Date) {
-  // Five-field recurrence has minute precision. Search directly near the
-  // current time, then binary-search the last valid occurrence if necessary.
-  let low = schedule.next_tick_at.getTime();
-  let high = now.getTime();
-  let latest = schedule.next_tick_at;
-  while (low < high) {
-    const middle = Math.floor((low + high + 1) / 2);
-    const next = nextInZone(schedule.source_spec.cron, new Date(middle - 1), schedule.time_zone);
-    if (next <= now) {
-      if (next > latest) latest = next;
-      low = middle;
-    } else high = middle - 1;
-  }
-  return latest;
-}
+export { jobScheduleDueAt as dueWithJitter };
 
 export class JobSources {
   constructor(private readonly sql: Sql) {}
@@ -227,17 +209,26 @@ export class JobSources {
       }[]
     >`
       select c.position::text,c.record_id,c.object_type_id,c.related_record_ids,c.cause,coalesce(c.cause_depth,0) as cause_depth
-      from record_changes c where c.workspace_id=${workspaceId} and c.position>${plan.position}::bigint and c.position<=${head.position}::bigint
+      from record_changes c join event_records e on e.workspace_id=c.workspace_id and e.record_id=c.record_id
+      where e.channel is distinct from 'gmail' and c.workspace_id=${workspaceId} and c.position>${plan.position}::bigint and c.position<=${head.position}::bigint
       and c.operation='create' and c.merged_from_id is null and exists(select 1 from job_triggers t where t.workspace_id=c.workspace_id
         and t.plan_id=${planId} and t.status='enabled' and t.source_kind='record_event'
         and t.after_position<c.position and t.source_spec->>'objectTypeId'=c.object_type_id::text)
       and not exists(select 1 from gmail_deliveries g where g.workspace_id=c.workspace_id and g.message_id=c.record_id)
       order by c.position limit ${batch}`;
     for (const event of events) {
-      const recipients = await tx<
-        { id: string }[]
-      >`select id from jobs where workspace_id=${workspaceId} and plan_id=${planId}
-        and focus_record_id=any(${event.related_record_ids}::uuid[]) and state in ('running','waiting','needs_you','stuck')`;
+      const recipients = await tx<{ id: string }[]>`
+        with recursive focus as (
+          select id,merged_into_id,deleted_at,0 as hops from records where workspace_id=${workspaceId}
+            and id=any(${event.related_record_ids}::uuid[]) and private_to_user is null
+          union all
+          select r.id,r.merged_into_id,r.deleted_at,focus.hops+1 from focus
+          join records r on r.workspace_id=${workspaceId} and r.id=focus.merged_into_id
+          where focus.hops<${MAX_MERGE_HOPS} and r.private_to_user is null
+        )
+        select id from jobs where workspace_id=${workspaceId} and plan_id=${planId}
+          and focus_record_id in (select id from focus where merged_into_id is null and deleted_at is null)
+          and state in ('running','waiting','needs_you','stuck') order by id`;
       await routeJobDelivery(tx, workspaceId, {
         planId,
         sourceKind: 'record_event',
@@ -305,15 +296,20 @@ export class JobSources {
         and p.active_version_id=${source.versionId} and t.due_at<=clock_timestamp() for update of t`;
       if (!schedule) return 0;
       const now = await jobClock(tx);
-      const tick = latestTick(schedule, now);
-      const dueAt = dueWithJitter(schedule.id, tick);
+      const tick = latestJobScheduleTick(
+        schedule.source_spec.cron,
+        schedule.time_zone,
+        schedule.next_tick_at,
+        now,
+      );
+      const dueAt = jobScheduleDueAt(schedule.id, tick);
       if (dueAt > now) {
         await tx`update job_triggers set next_tick_at=${tick},due_at=${dueAt} where id=${schedule.id}`;
         return 0;
       }
       source = { ...source, sourceId: tick.toISOString() };
       const next = nextInZone(schedule.source_spec.cron, tick, schedule.time_zone);
-      await tx`update job_triggers set next_tick_at=${next},due_at=${dueWithJitter(schedule.id, next)} where id=${schedule.id}`;
+      await tx`update job_triggers set next_tick_at=${next},due_at=${jobScheduleDueAt(schedule.id, next)} where id=${schedule.id}`;
     }
     const hash = requestHash({ recordId: source.recordId, versionId: source.versionId });
     if (await findReceipt(tx, workspaceId, source, hash)) return 0;

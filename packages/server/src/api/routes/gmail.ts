@@ -24,6 +24,7 @@ import {
 import type { ExtensionCatalog } from '../../extensions/catalog.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
+import { findJobThreadOwner } from '../../job-runtime/delivery.js';
 import { withRead, withWrite } from '../../records/service.js';
 import { getSchema } from '../../schema/compiled.js';
 import {
@@ -414,9 +415,19 @@ export function gmailRuntimeRoutes(app: Hono<AppEnv>, sql: Sql, catalog: Extensi
             connectionId: binding.connectionId,
             occurredAt: input.occurredAt,
           });
+          const owner = input.threadId
+            ? await findJobThreadOwner(
+                tx,
+                caller.workspaceId,
+                'gmail',
+                binding.connectionId,
+                input.threadId,
+              )
+            : undefined;
           if (
-            !people.length ||
+            (!people.length && !owner) ||
             (target.kind === 'targeted' &&
+              owner?.focusRecordId !== target.record_id &&
               !people.some((p) => p.handle === target.email && p.recordId === target.record_id))
           )
             return { prepared: false };
