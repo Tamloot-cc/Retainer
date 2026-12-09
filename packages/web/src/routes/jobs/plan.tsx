@@ -37,8 +37,8 @@ export function JobPlanPage() {
         {bulkReview ? <JobBulkReviewCard planId={planId} reviewId={bulkReview} /> : null}
         {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}
-        {plan ? <JobPlanControls plan={plan} /> : null}
-        {plan && selectedVersion ? (
+        {plan && !selectedVersion && !bulkReview ? <JobPlanControls plan={plan} /> : null}
+        {plan && selectedVersion && !bulkReview ? (
           <Link
             className="w-fit text-sm underline"
             to="/jobs/plans/$planId"
@@ -48,15 +48,17 @@ export function JobPlanPage() {
             View all plan versions
           </Link>
         ) : null}
-        {plan && selectedVersion && !visibleVersions.length ? (
+        {plan && selectedVersion && !bulkReview && !visibleVersions.length ? (
           <Notice error>This plan version is unavailable.</Notice>
         ) : null}
-        {plan
+        {plan && !bulkReview
           ? visibleVersions.map((version) => (
               <VersionReview key={version.id} plan={plan} version={version} />
             ))
           : null}
-        {plan?.triggers.length ? <Triggers planId={plan.id} triggers={plan.triggers} /> : null}
+        {plan && !selectedVersion && !bulkReview && plan.triggers.length ? (
+          <Triggers planId={plan.id} triggers={plan.triggers} />
+        ) : null}
       </Stack>
     </Page>
   );
