@@ -37,7 +37,7 @@ export function datePart(date: { words: string; zone: string }): string {
   return `Today is ${date.words} (${date.zone}).`;
 }
 
-export const MANUAL_CUTOVER_CONTEXT =
+const MANUAL_CUTOVER_CONTEXT =
   'This workspace starts new manual work in Jobs. Use the Jobs review flow when available. If this chat cannot prepare a Job, direct the person to Jobs in Retainer. Use the legacy routine tools for existing history and admitted work.';
 
 export function chatContext(input: {

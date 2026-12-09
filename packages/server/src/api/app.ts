@@ -352,7 +352,7 @@ export function createApp(deps: AppDeps) {
             routines: routinesAvailable,
             jobs: jobsAvailable,
             manualWorkMovedToJobs: (workspaceId) =>
-              !admitsManualRoutineWork(routineConfig, workspaceId),
+              routinesAvailable && !admitsManualRoutineWork(routineConfig, workspaceId),
           },
           {
             ...agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),

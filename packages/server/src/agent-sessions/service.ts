@@ -72,7 +72,7 @@ import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, memberSendTool } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { getSchema } from '../schema/compiled.js';
-import { chatContext, datePart, MANUAL_CUTOVER_CONTEXT, workspaceDate } from './context.js';
+import { chatContext, datePart, workspaceDate } from './context.js';
 import { TASK_RETENTION } from './maintenance.js';
 import {
   CHAT_LIMITS,
@@ -834,19 +834,10 @@ export class AgentSessions {
     const [workspace] = await tx<{ name: string; settings: WorkspaceSettings }[]>`
       select name, settings from workspaces where id = ${session.workspace_id}`;
     const date = workspaceDate(new Date(), workspace?.settings.timeZone);
+    if (!first && session.last_date === date.day) return [];
+    if (!first) return [datePart(date)];
     const manualWorkMovedToJobs = this.config.manualWorkMovedToJobs?.(caller.workspaceId) ?? false;
     const tools = session.tools as { name: string }[];
-    if (!first) {
-      const pinnedLegacyStart = tools.some(
-        ({ name }) => name === 'prepare_routine_run' || name === 'prepare_enrollment',
-      );
-      return [
-        ...(session.last_date === date.day ? [] : [datePart(date)]),
-        ...(manualWorkMovedToJobs && pinnedLegacyStart
-          ? [`Workspace guidance from Retainer: ${MANUAL_CUTOVER_CONTEXT}`]
-          : []),
-      ];
-    }
     const schema = await getSchema(tx, session.workspace_id);
     const names = (ids: string[]) =>
       ids.map((id) => schema.objectsById.get(id)?.name).filter((name): name is string => !!name);
