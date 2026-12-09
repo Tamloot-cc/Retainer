@@ -1,7 +1,10 @@
 import { whatsAppWorker } from '../agent-sessions/whatsapp-configuration.js';
 import { type Config, EXECUTOR_ROLE, loadConfig, ownerDatabaseUrl } from '../config.js';
 import { createRuntimeSql, createSql } from '../db/client.js';
-import { agentTasks, extensionServices } from '../extension-control/configuration.js';
+import {
+  configuredAgentMaintenance,
+  extensionServices,
+} from '../extension-control/configuration.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
 import { log } from '../log.js';
 import { ChangeMaintenance } from '../worker/changes.js';
@@ -33,12 +36,8 @@ export async function createChangeMaintenanceHandler(config: Config) {
       discovery,
       queue,
       undefined,
-      new RoutineMaintenance(
-        sql,
-        discovery,
-        services.routinesAvailable,
-        agentTasks(config, sql, discovery),
-      ),
+      new RoutineMaintenance(sql, discovery, services.routinesAvailable),
+      configuredAgentMaintenance(config, sql, discovery),
     ),
     deployLock = createRuntimeSql(config, { max: 1, keepConnections: true });
   const whatsapp = whatsAppWorker(

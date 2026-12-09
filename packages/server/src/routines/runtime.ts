@@ -1,6 +1,5 @@
 import type { EnrollmentSnapshot, EnrollmentTrigger } from '@retainer/shared';
 import {
-  type PresentedRecord,
   ROUTINE_LIMITS,
   type RoutineEffectRequest,
   type RoutineEffectResponse,
@@ -32,6 +31,7 @@ import { lockSource, logEvent, logEventInputSchema } from '../memory/events.js';
 import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts.js';
 import { readEventContent } from '../memory/service.js';
 import { aggregateInputSchema, aggregateRecords } from '../records/aggregate.js';
+import { fieldFor, keyed, mapFilter } from '../records/plan-data.js';
 import { queryInputSchema, queryRecords } from '../records/query.js';
 import { getRecord } from '../records/read.js';
 import { withRead, withWrite } from '../records/service.js';
@@ -55,7 +55,7 @@ import {
   lockEnrollmentRun,
   settleEnrollmentRun,
 } from '../routine-runtime/enrollments.js';
-import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
+import type { CompiledObject } from '../schema/compiled.js';
 import { getSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 import { type CalendarOwner, ownerConnection } from './calendar-owner.js';
@@ -66,7 +66,7 @@ import {
   performEnrollmentEffect,
   validateEnrollmentEffect,
 } from './enrollment-effects.js';
-import { contextTypeFor, fieldFor, mapFilter, objectFor } from './manifest.js';
+import { contextTypeFor, objectFor } from './manifest.js';
 import { pauseRoutine, useUp } from './runs.js';
 import { workspaceZone } from './service.js';
 
@@ -144,38 +144,6 @@ class ReplayWrite extends Error {
 }
 
 const WRITE_OPERATIONS = ['record.create', 'record.update', 'events.log', 'remember'];
-
-/** A record as routine code sees it: values by field key (§4.4). */
-export function keyed(schema: CompiledSchema, record: PresentedRecord): RoutineRecord {
-  const object = schema.objectsByName.get(record.object);
-  const values: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(record.fields)) {
-    const field = object?.fieldsByName.get(name);
-    values[field?.key ?? name] = value;
-  }
-  // The generated types say every field is present (`T | null`), so a value
-  // never written reads as null and a relation with no members as [], not
-  // as a missing property.
-  for (const field of object?.activeFields ?? []) {
-    if (Object.hasOwn(values, field.key)) continue;
-    const many = field.type === 'relation' && field.settings.relationCardinality !== 'many_to_one';
-    values[field.key] = many ? [] : null;
-  }
-  return {
-    ...values,
-    id: record.id,
-    object: record.object,
-    createdAt: record.createdAt,
-    updatedAt: record.updatedAt,
-    ...(record.event
-      ? {
-          occurredAt: record.event.occurredAt,
-          participants: record.event.participants.matched.map((p) => p.recordId),
-          about: record.event.about,
-        }
-      : {}),
-  };
-}
 
 /** Values by key (or name) as the write path takes them: by name. */
 function named(object: CompiledObject, values: Record<string, unknown>) {

@@ -9,11 +9,11 @@ import {
   type ToolContract,
 } from '@retainer/shared';
 import { recordFirstLiveRun } from '../agent-runtime/feature-activity.js';
-import { maintainAgents } from '../agent-sessions/maintenance.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import type { RunTokens } from '../extension-runtime/tokens.js';
 import { installedTools, sameContract, toolContract } from '../extensions/tools.js';
+import { keyed, mapFilter } from '../records/plan-data.js';
 import { matchingRecords } from '../records/query.js';
 import { getRecord } from '../records/read.js';
 import { resolveRecordId } from '../records/write.js';
@@ -27,10 +27,9 @@ import {
 import { type CalendarOwner, calendarTools, ownerConnection } from '../routines/calendar-owner.js';
 import type { RoutineConfig } from '../routines/capabilities.js';
 import { dispatchEnrollments } from '../routines/enrollments.js';
-import { manifestResolves, mapFilter, objectFor } from '../routines/manifest.js';
+import { manifestResolves, objectFor } from '../routines/manifest.js';
 import { dispatchRoutines, fireSchedule } from '../routines/matcher.js';
 import { RUN_GRACE_SECONDS as GRACE_SECONDS, pauseRoutine, usedUp } from '../routines/runs.js';
-import { keyed } from '../routines/runtime.js';
 import { getSchema } from '../schema/compiled.js';
 import type { Executable } from './extensions.js';
 
@@ -528,8 +527,6 @@ export class RoutineMaintenance {
     private readonly sql: Sql,
     private readonly discoverySql: Sql,
     private readonly dispatchEnabled = true,
-    /** Hands task jobs to the agent runtime (agent spec §9.3), where one is configured. */
-    private readonly agentTasks?: { tick(deadline: number): Promise<unknown> },
   ) {}
   stop() {
     this.stopped = true;
@@ -580,9 +577,6 @@ export class RoutineMaintenance {
       }
     }
     await this.retention(deadline).catch(() => failed++);
-    // The workspace agent's upkeep rides the same tick (agent spec §5.4, §6.3).
-    await maintainAgents(this.sql, this.discoverySql, deadline).catch(() => failed++);
-    await this.agentTasks?.tick(deadline).catch(() => failed++);
     return { queued, failed };
   }
 

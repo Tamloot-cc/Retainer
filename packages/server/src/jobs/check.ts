@@ -5,7 +5,7 @@ import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
 import type { JobVersion } from '../job-runtime/types.js';
-import { describeObjects } from '../routines/capabilities.js';
+import { describeObjects } from '../records/plan-data.js';
 import { getSchema } from '../schema/compiled.js';
 import { matchesToolGrant } from './capabilities.js';
 import { supportsJobTool } from './gmail-actions.js';

@@ -1,4 +1,4 @@
-import { SANDBOX_IPC } from './routine-sandbox.js';
+import { SANDBOX_IPC } from './sandbox-ipc.js';
 
 export const JOB_SANDBOX_PRELUDE =
   SANDBOX_IPC +

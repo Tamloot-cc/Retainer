@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jobScheduleDueAt, latestJobScheduleTick } from './job-schedule.js';
+import { jobScheduleDueAt, latestJobScheduleTick } from './schedule.js';
 
 describe('job schedule ingress', () => {
   it('coalesces missed weekly ticks in the workspace time zone', () => {

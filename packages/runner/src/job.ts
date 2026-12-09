@@ -23,9 +23,10 @@ import {
   type RoutineProblem,
 } from '@retainer/shared';
 import { z } from 'zod';
+import { ApiError } from './api-error.js';
 import { JOB_SANDBOX_PRELUDE } from './job-sandbox.js';
 import { type JobSdkDescription, jobSdkDeclarations } from './job-types.js';
-import { ApiError, typeCheck } from './routine.js';
+import { typeCheck } from './sandbox-compiler.js';
 import { startSandbox } from './sandbox-process.js';
 
 export type { JobSdkDescription } from './job-types.js';

@@ -11,7 +11,7 @@ import { requireScope } from '../../auth/middleware.js';
 import { AppError } from '../../errors.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import { validTimeZone } from '../../routines/cron.js';
+import { validTimeZone } from '../../job-runtime/cron.js';
 import type { RoutineRuntime } from '../../routines/runtime.js';
 import {
   checkAnswer,

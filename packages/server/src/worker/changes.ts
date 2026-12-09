@@ -30,6 +30,8 @@ export class ChangeMaintenance {
     private readonly upgrades?: Pick<Extensions, 'upgradeDue'>,
     /** Routine matching and schedules (routines spec §6.1), with their own budget. */
     private readonly routines?: Pick<RoutineMaintenance, 'maintain'>,
+    /** Workspace agent delivery and upkeep have a budget independent of routine matching. */
+    private readonly agents?: (deadline: number) => Promise<number>,
   ) {}
   /**
    * Deletes expired feed rows in bounded transactions until none are left,
@@ -75,8 +77,9 @@ export class ChangeMaintenance {
     if (!Number.isInteger(budget) || budget < 1 || budget > 240000)
       throw new Error('invalid change maintenance budget');
     const deadline = Date.now() + budget;
-    const routineReserve = this.routines ? Math.min(30_000, Math.floor(budget / 3)) : 0;
-    const extensionDeadline = deadline - routineReserve;
+    const maintenanceReserve =
+      this.routines || this.agents ? Math.min(30_000, Math.floor(budget / 3)) : 0;
+    const extensionDeadline = deadline - maintenanceReserve;
     let queued = 0,
       blocked = 0,
       pruned = 0,
@@ -90,6 +93,15 @@ export class ChangeMaintenance {
         const result = await this.queue?.dispatchChanges(item.workspace_id, item.installation_id);
         queued += result?.queued ?? 0;
         blocked += result?.blocked ?? 0;
+      } catch {
+        failed++;
+      }
+    }
+    if (this.agents && !this.stopped && Date.now() < deadline) {
+      const remaining = Math.min(30_000, deadline - Date.now());
+      const agentBudget = this.routines ? Math.ceil(remaining / 2) : remaining;
+      try {
+        failed += await this.agents(Date.now() + agentBudget);
       } catch {
         failed++;
       }

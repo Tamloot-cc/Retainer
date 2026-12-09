@@ -11,13 +11,17 @@ import {
   type TaskResult,
 } from '../../src/agent-runtime/tasks.js';
 import { AgentTaskDispatcher } from '../../src/agent-sessions/dispatch.js';
-import { maintainAgents } from '../../src/agent-sessions/maintenance.js';
+import { agentMaintenance, maintainAgents } from '../../src/agent-sessions/maintenance.js';
+import { loadConfig } from '../../src/config.js';
 import { inWorkspace, lockExtension, type Tx } from '../../src/db/tx.js';
+import { configuredAgentMaintenance } from '../../src/extension-control/configuration.js';
 import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { pauseRoutine } from '../../src/routines/runs.js';
+import { ChangeMaintenance } from '../../src/worker/changes.js';
+import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { RoutineExecutor } from '../../src/worker/routines.js';
 import { RUNTIME_SECRET, saveChatHistory } from '../helpers/agent.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
@@ -609,6 +613,26 @@ describe('agent tasks from a routine', () => {
     expect(await s.effect(runId)).toMatchObject({ state: 'failed', code: 'timed_out' });
   });
 
+  it('expires a legacy routine wait with the configured change worker alone', async () => {
+    const s = await setup();
+    const { runId, taskId } = await s.park();
+    await db.owner`update routine_runs set expires_at = now() - interval '1 second' where id = ${runId}`;
+    const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+    const worker = new ChangeMaintenance(
+      s.app.sql,
+      discovery,
+      undefined,
+      undefined,
+      undefined,
+      configuredAgentMaintenance(loadConfig({ DATABASE_URL: db.url }), s.app.sql, discovery),
+    );
+    expect((await worker.tick()).failed).toBe(0);
+    expect(await s.run(runId)).toMatchObject({ status: 'expired', code: 'run_expired' });
+    expect(
+      await db.owner`select state, code from agent_tasks where session_id = ${taskId}`,
+    ).toEqual([{ state: 'cancelled', code: 'run_expired' }]);
+  });
+
   it('ends a task blocked by the day’s limit at once, with limit_reached', async () => {
     const s = await setup();
     const { runId, taskId } = await s.park();
@@ -782,6 +806,8 @@ describe('agent tasks from an extension', () => {
     );
     return {
       app,
+      catalog,
+      manifest,
       workspace: workspace.id,
       keys,
       installationId,
@@ -834,6 +860,98 @@ describe('agent tasks from an extension', () => {
     const [parent] = await db.owner<{ status: string }[]>`
       select status from extension_jobs where id = ${job.jobId}`;
     expect(parent?.status).toBe('succeeded');
+  });
+
+  it('delivers an extension task and resumes the invocation without a routine worker', async () => {
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+
+    const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+    const worker = new ChangeMaintenance(
+      e.app.sql,
+      discovery,
+      undefined,
+      undefined,
+      undefined,
+      agentMaintenance(e.app.sql, discovery, e.dispatcher),
+    );
+    expect((await worker.tick()).failed).toBe(0);
+    const delivery = e.delivered.find(({ sessionId }) => sessionId === taskId);
+    if (!delivery) throw new Error('the extension task was not delivered');
+
+    const claimed = await e.app.request(`${runtimeBase(taskId)}/claim`, {
+      key: RUNTIME_SECRET,
+      body: { job: delivery.jobToken },
+    });
+    expect(claimed.status).toBe(200);
+    const answer = { round: 'Series A' };
+    expect(
+      (await close(e, taskId, claimed.body.turnToken, { status: 'completed', answer })).status,
+    ).toBe(200);
+    expect(
+      await db.owner`select state, answer from agent_tasks where session_id = ${taskId}`,
+    ).toEqual([{ state: 'completed', answer }]);
+
+    const children = await db.owner<{ id: string; status: string }[]>`
+      select id, status from extension_jobs where agent_task_id = ${taskId} and id <> ${job.jobId}`;
+    expect(children).toHaveLength(1);
+    const [child] = children;
+    expect(child?.status).toBe('queued');
+    if (!child) throw new Error('the extension invocation was not resumed');
+    const fn = e.manifest.functions.find(({ universalId }) => universalId === job.functionId);
+    if (!fn) throw new Error('the fixture function is missing');
+    const resumed = await e.queue.claim(e.workspace, child.id, 'test-extension-worker');
+    if (!resumed) throw new Error('the resumed invocation was not claimable');
+    const answers: unknown[] = [];
+    const executor = new ExtensionExecutor({
+      sql: e.app.sql,
+      discoverySql: discovery,
+      catalog: e.catalog,
+      registry: new ExecutionRegistry([
+        {
+          registrationId: job.registrationId,
+          releaseDigest: job.releaseDigest,
+          functionId: job.functionId,
+          handlerDigest: fn.handlerDigest,
+          packageDigest: e.manifest.packageDigest,
+          runtimeVersion: 'node24',
+          driverTarget: 'test-extension-worker',
+        },
+      ]),
+      tokens,
+      driver: {
+        invoke: async (_executable, invocation) => {
+          answers.push(invocation.agentResult);
+          return { status: 'succeeded' };
+        },
+      },
+      apiOrigin: 'http://retainer.test',
+      owner: 'test-extension-worker',
+    });
+    expect(await executor.execute(resumed)).toBe('succeeded');
+    expect(answers).toEqual([{ taskId, status: 'completed', answer }]);
+  });
+
+  it('expires overdue extension tasks before attempting more deliveries', async () => {
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+    await db.owner`update agent_tasks set expires_at = now() - interval '1 second' where session_id = ${taskId}`;
+
+    const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+    let stateAtDispatch: { state: string; code: string } | undefined;
+    const maintenance = agentMaintenance(e.app.sql, discovery, {
+      tick: async () => {
+        [stateAtDispatch] = await db.owner<{ state: string; code: string }[]>`
+          select state, code from agent_tasks where session_id = ${taskId}`;
+        return { delivered: 0 };
+      },
+    });
+    expect(await maintenance(Date.now() + 10_000)).toBe(0);
+    expect(stateAtDispatch).toEqual({ state: 'failed', code: 'timed_out' });
   });
 
   it('drops a staged task its invocation ends without waiting for', async () => {

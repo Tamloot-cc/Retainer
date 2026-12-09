@@ -520,25 +520,24 @@ writeGoogleCalendar(
 );
 
 // The trusted plan and routine runners have executable metadata and no extension catalog entry.
+const planSandboxFiles = [
+  'api-error.js',
+  'sandbox-compiler.js',
+  'sandbox-ipc.js',
+  'sandbox-process.js',
+];
 for (const { bundleId, registrationId, functionId, files } of [
   {
     bundleId: 'routine-runner',
     registrationId: ROUTINE_RUNNER_REGISTRATION_ID,
     functionId: ROUTINE_RUNNER_FUNCTION_ID,
-    files: ['routine.js', 'routine-sandbox.js', 'sandbox-process.js'],
+    files: ['routine.js', 'routine-sandbox.js', ...planSandboxFiles],
   },
   {
     bundleId: 'job-runner',
     registrationId: JOB_RUNNER_REGISTRATION_ID,
     functionId: JOB_RUNNER_FUNCTION_ID,
-    files: [
-      'job.js',
-      'job-sandbox.js',
-      'job-types.js',
-      'routine.js',
-      'routine-sandbox.js',
-      'sandbox-process.js',
-    ],
+    files: ['job.js', 'job-sandbox.js', 'job-types.js', ...planSandboxFiles],
   },
 ]) {
   const handlerDigest = hash(

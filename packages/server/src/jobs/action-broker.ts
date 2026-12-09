@@ -14,11 +14,10 @@ import { readAction } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
 import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
+import { keyed, mapFilter } from '../records/plan-data.js';
 import { queryInputSchema, queryRecords } from '../records/query.js';
 import { getRecord } from '../records/read.js';
 import { requireObject } from '../records/service.js';
-import { mapFilter } from '../routines/manifest.js';
-import { keyed } from '../routines/runtime.js';
 import { type CompiledObject, getSchema } from '../schema/compiled.js';
 import { readJobEventContent } from './evidence.js';
 
