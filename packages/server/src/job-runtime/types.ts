@@ -87,8 +87,8 @@ export type RecordTransition = {
   recordId: string;
   objectTypeId: string;
   operation: 'create' | 'update';
-  before: JobInput;
-  after: JobInput;
+  before: Readonly<Record<string, unknown>>;
+  after: Readonly<Record<string, unknown>>;
   cause: readonly string[];
   causeDepth: number;
 };
@@ -284,6 +284,12 @@ export type PreparedJobStart = {
   versionId: string;
   focusRecordId: string | null;
   principalUserId: string;
+  goal: string;
+  completionCriteria: string;
+  principalName: string;
+  focusLabel: string | null;
+  permissions: string[];
+  input: JobInput;
   accounts: JobAccountBinding[];
   limits: JobLimits;
   approvalProof: string;

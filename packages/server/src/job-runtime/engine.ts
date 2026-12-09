@@ -384,7 +384,7 @@ export class JobEngine {
   async settle(lease: JobLease, raw: JobReport): Promise<JobSettlement> {
     const parsed = reportSchema.safeParse(raw);
     if (!parsed.success || Buffer.byteLength(JSON.stringify(raw)) > 65536)
-      throw new AppError(422, 'invalid_job_report', 'return a valid job ending, notes and log');
+      return this.fail(lease, 'invalid_job_report');
     const report = parsed.data;
     const hash = requestHash(report);
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
@@ -404,7 +404,13 @@ export class JobEngine {
         };
       }
       const ending = report.ending;
-      const timer = this.timer(ending, job, run, this.proofTime(lease, report, now));
+      let timer: ReturnType<JobEngine['timer']>;
+      try {
+        timer = this.timer(ending, job, run, this.proofTime(lease, report, now));
+      } catch (error) {
+        if (!(error instanceof AppError) || error.status !== 422) throw error;
+        return this.failAttempt(tx, job, run, now, error.code);
+      }
       const [late] =
         await tx`select 1 from job_inbox where workspace_id=${lease.workspaceId} and job_id=${job.id}
         and handled_at is null and run_id is null limit 1`;
@@ -465,13 +471,23 @@ export class JobEngine {
           retrying: false,
         };
       }
-      if (run.attempt < MAX_ATTEMPTS && run.retry_until > now) {
-        await abandonDispatches(tx, run);
-        await tx`update job_runs set state='retry_due',lease_until=null,effects_until=null,available_at=${now},failure_code=${code} where id=${run.id}`;
-        return { jobId: job.id, runId: run.id, state: 'running', retrying: true };
-      }
-      return this.endFailedRun(tx, job, run, code);
+      return this.failAttempt(tx, job, run, now, code);
     });
+  }
+
+  private async failAttempt(
+    tx: Tx,
+    job: JobView,
+    run: JobRun,
+    now: Date,
+    code: string,
+  ): Promise<JobSettlement> {
+    if (run.attempt < MAX_ATTEMPTS && run.retry_until > now) {
+      await abandonDispatches(tx, run);
+      await tx`update job_runs set state='retry_due',lease_until=null,effects_until=null,available_at=${now},failure_code=${code} where id=${run.id}`;
+      return { jobId: job.id, runId: run.id, state: 'running', retrying: true };
+    }
+    return this.endFailedRun(tx, job, run, code);
   }
 
   private async endFailedRun(

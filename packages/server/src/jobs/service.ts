@@ -654,6 +654,11 @@ export class Jobs {
     await lockJobConfiguration(tx, caller.workspaceId);
     const focus = await lockJobFocus(tx, caller.workspaceId, input.focusRecordId ?? null);
     if (input.focusRecordId && !focus) throw notFound('job focus');
+    const [record] = focus
+      ? await tx<{ label: string | null }[]>`
+      select label from records where workspace_id=${caller.workspaceId} and id=${focus}`
+      : [];
+    const member = await liveJobMember(tx, caller.workspaceId, identity.userId);
     const prepared = {
       versionId: version.id,
       focusRecordId: focus,
@@ -663,6 +668,16 @@ export class Jobs {
     };
     return {
       ...prepared,
+      goal: version.goal,
+      completionCriteria: version.completion_criteria,
+      focusLabel: record?.label ?? null,
+      principalName: member?.user_name ?? identity.userId,
+      permissions: [
+        ...version.grant_ceiling.records.map((grant) => grant.operation),
+        ...version.grant_ceiling.tools.map((grant) => grant.operation),
+        ...(version.grant_ceiling.model ? ['model'] : []),
+      ],
+      input: normalizedInput,
       version,
       normalizedInput,
       approvalProof: this.signature({
@@ -1029,9 +1044,18 @@ export class Jobs {
       if (!caller.scopes.includes('read') && !caller.scopes.includes('admin'))
         throw forbidden('read scope required');
       const plan = await this.plan(tx, caller, id, this.humanAdmin(caller));
-      const versions =
-        await tx`select id,number,goal,completion_criteria,source_digest,sdk_version,validation,approved_at,withdrawn_at
-        from job_plan_versions where workspace_id=${caller.workspaceId} and plan_id=${id} order by number desc limit 100`;
+      const rows = await tx<
+        JobVersion[]
+      >`select * from job_plan_versions where workspace_id=${caller.workspaceId}
+        and plan_id=${id} order by number desc limit 100`;
+      const versions = rows.map(({ source: _source, validation, ...version }) => ({
+        ...version,
+        validation: {
+          status: validation.status,
+          ...(validation.status === 'invalid' ? { problems: validation.problems } : {}),
+        },
+        approvalDigest: jobReviewDigest({ ...version, source: _source, validation }),
+      }));
       const triggers =
         await tx`select id,mode,source_kind,source_spec,status,key_mode,next_tick_at,due_at,blocked_code
         from job_triggers where workspace_id=${caller.workspaceId} and plan_id=${id} order by created_at,id limit 100`;
@@ -1085,7 +1109,13 @@ export class Jobs {
       const [question] =
         await tx`select id,question,options,created_at from job_questions where workspace_id=${caller.workspaceId}
         and job_id=${jobId} and recipient_user_id=${caller.userId ?? null} and closed_at is null`;
-      return { ...job, question: question ?? null };
+      const [metadata] = await tx<
+        { goal: string; completion_criteria: string; focus_label: string | null }[]
+      >`
+        select v.goal,v.completion_criteria,r.label as focus_label from job_plan_versions v left join records r
+        on r.workspace_id=v.workspace_id and r.id=${job.focus_record_id}
+        where v.workspace_id=${caller.workspaceId} and v.id=${job.version_id}`;
+      return { ...job, ...metadata, question: question ?? null };
     });
   }
 

@@ -2,7 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
-import { inWorkspace, lockSchemaShared, lockWhatsAppAuthorization } from '../../src/db/tx.js';
+import {
+  inWorkspace,
+  lockExtension,
+  lockSchemaShared,
+  lockWhatsAppAuthorization,
+} from '../../src/db/tx.js';
 import {
   claimJobThread,
   reserveJobAction,
@@ -370,6 +375,43 @@ describe('Jobs transaction engine', () => {
     await expect(reserve(recovered.lease)).rejects.toMatchObject({ code: 'stale_lease' });
   });
 
+  it('serializes Stop with effect admission and leaves a consistent ledger', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    const [admission, stop] = await Promise.allSettled([
+      inWorkspace(f.sql, f.workspaceId, (tx) => reserveJobAction(tx, run.lease, modelAction)),
+      f.jobs.stop(f.caller, id),
+    ]);
+    expect(stop.status).toBe('fulfilled');
+    const actions = await f.owner`select status from job_actions where job_id=${id}`;
+    if (admission.status === 'fulfilled') expect(actions).toEqual([{ status: 'failed' }]);
+    else {
+      expect(admission.reason).toMatchObject({ code: 'stale_lease' });
+      expect(actions).toEqual([]);
+    }
+  });
+
+  it('routes only the latest missed tick', async () => {
+    const f = await fixture(4, 0, true);
+    const trigger = required(
+      await f.jobs.createTrigger(f.caller, f.plan.id, {
+        expectedVersionId: f.version.id,
+        mode: 'start',
+        source: { kind: 'schedule', cron: '0 9 * * 1' },
+      }),
+    );
+    await f.owner`update job_triggers set next_tick_at=clock_timestamp()-interval '5 weeks',due_at=clock_timestamp()-interval '5 weeks' where id=${String(trigger.id)}`;
+    await Promise.all([
+      f.jobs.sources.process(f.workspaceId),
+      f.jobs.sources.process(f.workspaceId),
+    ]);
+    const receipts =
+      await f.owner`select source_id from job_delivery_receipts where plan_id=${f.plan.id} and source_kind='schedule'`;
+    expect(receipts).toHaveLength(1);
+    expect(Date.now() - Date.parse(String(receipts[0]?.source_id))).toBeLessThan(8 * 86400000);
+  });
+
   it('charges one concurrent send, fences lost dispatch and permits late provider evidence', async () => {
     const f = await fixture(4, 1);
     const id = await f.start();
@@ -415,6 +457,39 @@ describe('Jobs transaction engine', () => {
       inWorkspace(f.sql, f.workspaceId, (tx) => admitJob(tx, run.lease)),
     ).rejects.toMatchObject({ code: 'job_authority_lost' });
     expect((await f.engine.fail(run.lease, 'job_authority_lost')).state).toBe('stuck');
+  });
+
+  it('orders a provider dispatch against connection revocation', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const { binding, request } = await sandboxTool(f, id);
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    const action = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      reserveJobAction(tx, run.lease, request),
+    );
+    await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      claimJobThread(tx, run.lease, action.id, {
+        provider: 'gmail',
+        connectionId: required(binding.connectionId),
+        providerThreadId: 'thread',
+      }),
+    );
+    const send = () =>
+      inWorkspace(f.sql, f.workspaceId, (tx) =>
+        submitJobAction(tx, run.lease, action.id, { providerDraftId: 'draft' }),
+      );
+    const [submitted, revoked] = await Promise.allSettled([
+      send(),
+      inWorkspace(f.owner, f.workspaceId, async (tx) => {
+        await lockSchemaShared(tx, f.workspaceId);
+        await lockExtension(tx, f.workspaceId, binding.registrationId);
+        await tx`update extension_connections set generation=generation+1,state='disconnected' where id=${binding.connectionId}`;
+      }),
+    ]);
+    expect(revoked.status).toBe('fulfilled');
+    if (submitted.status === 'fulfilled') expect(submitted.value.dispatchGranted).toBe(true);
+    else expect(submitted.reason).toMatchObject({ code: 'job_authority_lost' });
+    await expect(send()).rejects.toMatchObject({ code: 'job_authority_lost' });
   });
 
   it('captures two occurrences before dispatch and holds the historical plan version', async () => {
