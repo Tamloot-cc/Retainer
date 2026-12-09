@@ -1,6 +1,6 @@
 import { type InputSchema, type JobPrepareInput, jobPrepareInput } from '@retainer/shared';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
-import { Input, Label, Notice, Textarea } from '../../ui/index.js';
+import { Checkbox, Input, Label, Notice, Textarea } from '../../ui/index.js';
 
 type JobInput = JobPrepareInput['input'];
 
@@ -96,15 +96,16 @@ function JobInputField({
       {required ? (
         <Label htmlFor={isNull ? `${id}-null` : id}>{fieldLabel(name)}</Label>
       ) : (
-        <Label>
-          <input
-            type="checkbox"
-            checked={included}
-            onChange={(event) => setIncluded(event.target.checked)}
-            aria-describedby={description}
-          />
-          {fieldLabel(name)} <span className="text-muted-foreground">(optional)</span>
-        </Label>
+        <Checkbox
+          checked={included}
+          onChange={(event) => setIncluded(event.target.checked)}
+          aria-describedby={description}
+          label={
+            <>
+              {fieldLabel(name)} <span className="text-muted-foreground">(optional)</span>
+            </>
+          }
+        />
       )}
       {field.description ? (
         <p id={description} className="text-sm text-muted-foreground">
@@ -114,18 +115,18 @@ function JobInputField({
       {included ? (
         <>
           {field.nullable || onlyNull ? (
-            <Label htmlFor={`${id}-null`}>
-              <input
+            <>
+              <Checkbox
                 id={`${id}-null`}
-                type="checkbox"
                 name={`null:${name}`}
+                label="No value"
+                aria-label={required ? `${fieldLabel(name)}, No value` : undefined}
                 checked={isNull}
                 disabled={onlyNull}
                 onChange={(event) => setIsNull(event.target.checked)}
               />
-              No value
               {onlyNull ? <input type="hidden" name={`null:${name}`} value="true" /> : null}
-            </Label>
+            </>
           ) : null}
           {isNull ? null : (
             <>
