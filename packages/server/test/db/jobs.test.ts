@@ -778,8 +778,23 @@ describe('Jobs transaction engine', () => {
         })),
       );
     });
-    await f.jobs.archive(f.caller, f.plan.id);
-    expect(await f.jobs.sources.process(f.workspaceId)).toBe(2);
+    const { archive, dispatch } = await inWorkspace(f.owner, f.workspaceId, async (tx) => {
+      await lockJobConfiguration(tx, f.workspaceId, true);
+      const [blocker] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      const waitForBlocked = (count: number) =>
+        vi.waitFor(async () => {
+          const [locks] = await f.owner<{ count: number }[]>`select count(*)::int
+            from pg_stat_activity where ${required(blocker).pid}=any(pg_blocking_pids(pid))`;
+          expect(locks?.count).toBe(count);
+        });
+      const archive = f.jobs.archive(f.caller, f.plan.id);
+      await waitForBlocked(1);
+      const dispatch = f.jobs.sources.process(f.workspaceId);
+      await waitForBlocked(2);
+      return { archive, dispatch };
+    });
+    expect(await archive).toMatchObject({ status: 'archived' });
+    expect(await dispatch).toBe(2);
     expect(await f.jobs.sources.process(f.workspaceId)).toBe(0);
     expect(await f.owner`select id from jobs where plan_id=${f.plan.id}`).toEqual([{ id }]);
     expect(
