@@ -16,6 +16,7 @@ import {
   type JobRunNowInput,
   jobBulkPrepareInput,
   jobRecordActionConfig,
+  sameActor,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
@@ -243,26 +244,24 @@ export class Jobs {
       select role from retainer_cli_access(${cli.userId}::uuid, ${CLI_CLIENT_ID},
         ${cli.loginId}::uuid, ${caller.workspaceId}::uuid)`;
     const role = access?.role;
-    if (
-      !role ||
-      (scope === 'admin' && role !== 'admin') ||
-      (scope === 'write' && role !== 'admin' && role !== 'editor')
-    )
+    const canWrite = role === 'admin' || role === 'editor';
+    if (!role || (scope === 'admin' && role !== 'admin') || (scope === 'write' && !canWrite))
       throw forbidden('the CLI login cannot make this job control decision');
     // CLI job-level controls act on owned jobs. Plan-level admin decisions are separate.
-    return {
-      userId: cli.userId,
-      admin: scope === 'admin',
-      canWrite: role === 'admin' || role === 'editor',
-      cli,
-    };
+    return { userId: cli.userId, admin: scope === 'admin', canWrite, cli };
   }
 
-  private async plan(tx: Tx, caller: Caller, planId: string, admin = false) {
+  private async plan(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    admin = false,
+    userId = caller.userId,
+  ) {
     const [plan] = await tx<
       Plan[]
     >`select * from job_plans where workspace_id=${caller.workspaceId} and id=${requireUuid.parse(planId)}`;
-    if (!plan || (plan.kind === 'one_off' && caller.userId !== plan.owner_user_id && !admin))
+    if (!plan || (plan.kind === 'one_off' && userId !== plan.owner_user_id && !admin))
       throw notFound('job plan');
     return plan;
   }
@@ -905,13 +904,7 @@ export class Jobs {
     if (plan.status === 'archived' || version.withdrawn_at) throw notFound('job plan version');
     if (plan.kind === 'one_off') return;
     if (plan.active_version_id === version.id && version.approved_at) return;
-    if (
-      !version.approved_at &&
-      draftAuthor &&
-      draftAuthor.type === version.created_by.type &&
-      draftAuthor.id === version.created_by.id
-    )
-      return;
+    if (!version.approved_at && draftAuthor && sameActor(draftAuthor, version.created_by)) return;
     throw notFound('job plan version');
   }
 
@@ -934,7 +927,7 @@ export class Jobs {
       const identity = await this.previewIdentity(tx, caller, 'write', mcp);
       const { workspaceId } = caller;
       await lockJobConfiguration(tx, workspaceId);
-      const plan = await this.plan(tx, { ...caller, userId: identity.userId }, planId);
+      const plan = await this.plan(tx, caller, planId, false, identity.userId);
       if (!mcp && plan.status === 'archived') throw staleVersion();
       const version = await this.version(tx, workspaceId, planId, versionId);
       if (mcp || identity.cli)
@@ -975,7 +968,7 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.previewIdentity(tx, caller, 'read', mcp);
       await lockJobConfiguration(tx, caller.workspaceId);
-      const plan = await this.plan(tx, { ...caller, userId: identity.userId }, planId);
+      const plan = await this.plan(tx, caller, planId, false, identity.userId);
       // Clients poll this, so skip the stored source and compiled artifact.
       const [version] = await tx<PreviewVersion[]>`
         select id,grant_ceiling,approved_at,withdrawn_at,created_by from job_plan_versions
@@ -985,7 +978,8 @@ export class Jobs {
       if (mcp || identity.cli)
         this.requirePreviewVersion(plan, version, mcp ? caller.actor : undefined);
       const access =
-        jobPreviewAccess(plan, version, identity.userId, identity.admin) ?? (mcp ? 'details' : null);
+        jobPreviewAccess(plan, version, identity.userId, identity.admin) ??
+        (mcp ? 'details' : null);
       if (!identity.canWrite || !access) throw notFound('job preview');
       const report = await readJobPreview(
         tx,

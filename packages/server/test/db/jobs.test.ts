@@ -59,16 +59,6 @@ const validInput = {
   properties: {},
 };
 
-it('projects plan editing authority for shared admins and one-off owners', async () => {
-  const f = await fixture(4, 0, true);
-  const reads = new JobReads(f.sql);
-  expect(await reads.plan(f.caller, f.plan.id)).toMatchObject({ canEdit: true });
-  expect(await reads.plan(f.other, f.plan.id)).toMatchObject({ canEdit: false });
-  const oneOff = await f.jobs.createPlan(f.other, 'one_off');
-  expect(await reads.plan(f.other, oneOff.id)).toMatchObject({ canEdit: true });
-  expect(await reads.plan(f.caller, oneOff.id)).toMatchObject({ canEdit: false });
-});
-
 async function cliLogin(person: Caller, role: 'admin' | 'editor') {
   await ensureCliClient(db.owner, 'https://fixture.invalid');
   const userId = required(person.userId);

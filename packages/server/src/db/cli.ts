@@ -15,11 +15,14 @@ export async function recheckElevation(
   cli: CliDecision | undefined,
   requiredRole: 'admin' | 'editor',
 ): Promise<void> {
-  if (!cli) return;
+  if (cli && !(await hasElevation(tx, cli, requiredRole))) throw elevationRequired();
+}
+
+export async function hasElevation(tx: Tx, cli: CliDecision, requiredRole: 'admin' | 'editor') {
   const [row] = await tx<{ allowed: boolean }[]>`
     select retainer_cli_elevation(${cli.userId}::uuid, ${cli.loginId}::uuid,
       ${cli.elevationId ?? null}::uuid, ${requiredRole}) as allowed`;
-  if (!row?.allowed) throw elevationRequired();
+  return row?.allowed === true;
 }
 
 function elevationRequired() {

@@ -373,8 +373,9 @@ async function getReview(ctx: CommandContext, id?: string) {
     if (assertion) return { workspace, assertion, record: await api.record(assertion.recordId) };
     if (schemaChange || routine || extension)
       return { workspace, schemaChange, routine, extension };
-    let mergeCursor: string | undefined;
-    let questionCursor: string | undefined;
+    // null once a list ends: asking again without a cursor would restart it.
+    let mergeCursor: string | null | undefined;
+    let questionCursor: string | null | undefined;
     do {
       const page = await api.review({
         limit: 100,
@@ -395,8 +396,8 @@ async function getReview(ctx: CommandContext, id?: string) {
           suggestion,
           records: await Promise.all(suggestion.recordIds.map((recordId) => api.record(recordId))),
         };
-      mergeCursor = page.nextCursors.mergeSuggestions ?? undefined;
-      questionCursor = page.nextCursors.jobQuestions ?? undefined;
+      if (mergeCursor !== null) mergeCursor = page.nextCursors.mergeSuggestions;
+      if (questionCursor !== null) questionCursor = page.nextCursors.jobQuestions ?? null;
     } while (mergeCursor || questionCursor);
   }
   if (id) throw new Usage('That review item was not found. Run retainer review.');
@@ -840,19 +841,14 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
         versionId: jobVersion(),
       });
     case 'job-plan pause':
+    case 'job-plan resume': {
+      const version = required(options['expected-version'], '--expected-version <version>');
       return wrap(
-        await api.pauseJobPlan(
-          first(),
-          required(options['expected-version'], '--expected-version <version>'),
-        ),
+        command === 'job-plan pause'
+          ? await api.pauseJobPlan(first(), version)
+          : await api.resumeJobPlan(first(), version),
       );
-    case 'job-plan resume':
-      return wrap(
-        await api.resumeJobPlan(
-          first(),
-          required(options['expected-version'], '--expected-version <version>'),
-        ),
-      );
+    }
     case 'job-plan run-now':
       return wrap(await api.runJobScheduleNow(first(), await readInput(), jobRequestKey()));
     case 'job-plan held':

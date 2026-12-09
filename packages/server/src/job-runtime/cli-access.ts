@@ -1,5 +1,5 @@
 import type { Caller } from '../caller.js';
-import { CLI_VIA, type CliIdentity } from '../db/cli.js';
+import { CLI_VIA, type CliIdentity, hasElevation } from '../db/cli.js';
 import type { Tx } from '../db/tx.js';
 
 export function jobCliIdentity(caller: Caller): CliIdentity | undefined {
@@ -36,8 +36,5 @@ export function isJobCliDecision(caller: Caller, cli: CliIdentity) {
 /** Projects controls on an owned Job without granting any browser-only actions. */
 export async function hasJobCliElevation(tx: Tx, caller: Caller) {
   const cli = jobCliIdentity(caller);
-  if (!cli) return false;
-  const [row] = await tx<{ allowed: boolean }[]>`
-    select retainer_cli_elevation(${cli.userId}::uuid, ${cli.loginId}::uuid, null::uuid, 'editor') as allowed`;
-  return row?.allowed === true;
+  return cli ? hasElevation(tx, cli, 'editor') : false;
 }
