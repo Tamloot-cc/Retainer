@@ -169,6 +169,35 @@ it('assembles a complete delivery batch larger than one runtime response', async
   ).resolves.toMatchObject({ status: 'succeeded' });
 }, 15_000);
 
+it('executes one- and two-second plans but never loads an expired attempt', async () => {
+  const { context, invocation } = await fixture(`
+    export async function main(): Promise<JobReport> { return ${done}; }
+  `);
+  const transport = vi.fn<typeof fetch>(async () => Response.json(context));
+  for (const milliseconds of [1000, 2000]) {
+    await expect(
+      executeJobPlan(
+        { ...invocation, deadline: new Date(Date.now() + milliseconds).toISOString() },
+        AbortSignal.timeout(10_000),
+        transport,
+      ),
+    ).resolves.toMatchObject({
+      status: 'succeeded',
+      output: { report: { ending: { kind: 'finish' } } },
+    });
+  }
+  expect(transport).toHaveBeenCalledTimes(2);
+  transport.mockClear();
+  await expect(
+    executeJobPlan(
+      { ...invocation, deadline: new Date(Date.now() - 1).toISOString() },
+      AbortSignal.timeout(10_000),
+      transport,
+    ),
+  ).resolves.toEqual({ status: 'failed', code: 'execution_timeout' });
+  expect(transport).not.toHaveBeenCalled();
+}, 15_000);
+
 it('runs fixed steps in a fresh child on every attempt and keeps logical intent keys', async () => {
   const { context, invocation, deliveryId } = await fixture(`
     let starts = 0;

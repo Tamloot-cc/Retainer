@@ -229,8 +229,9 @@ Without a proof, it validates against the settlement clock. A timer that
 becomes due between validation and settlement is admitted on the next due pass.
 A fallback timer and any existing timer at `expires_at` converge with the
 single expiry decision. Final runs cannot schedule a later timer or question.
-Jobs use a 120-second default, a 600-second maximum and a report margin per
-attempt. Each attempt gets a lease and an execution
+Jobs use a 120-second default and a 600-second maximum. The runner reserves
+one fifth of the remaining time to report, capped at two seconds. Each
+attempt gets a lease and an execution
 window at claim. `retry_until` is the job expiry for an ordinary run. For the
 time-limit final run it is the first claim time plus `runSeconds` and
 reporting grace. Recovery cannot extend that final window. The scheduler
