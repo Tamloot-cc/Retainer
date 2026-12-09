@@ -4,9 +4,13 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { EXECUTOR_ROLE } from '../../src/config.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
-import { inWorkspace } from '../../src/db/tx.js';
+import { inWorkspace, validateAtCommit } from '../../src/db/tx.js';
 import { admitJob } from '../../src/job-runtime/authority.js';
-import { createJob, routeJobDelivery } from '../../src/job-runtime/delivery.js';
+import {
+  createJob,
+  lockJobConfiguration,
+  routeJobDelivery,
+} from '../../src/job-runtime/delivery.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import type { JobAuthority, JobLimits } from '../../src/job-runtime/types.js';
 import { JobSources } from '../../src/jobs/sources.js';
@@ -16,11 +20,12 @@ import {
   deleteRecord,
   mergeRecord,
   patchRecord,
+  readRecord,
   withWrite,
 } from '../../src/records/service.js';
 import { prepareValues } from '../../src/records/values.js';
 import { lockRecord, objectOf, writeFields } from '../../src/records/write.js';
-import { useTestDatabase } from '../helpers/db.js';
+import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 import { setupGmailEvidence } from '../helpers/gmail-evidence.js';
 import { type Team, team } from '../helpers/people.js';
 
@@ -148,17 +153,50 @@ describe('Jobs ingress against Postgres', () => {
     await patchRecord(sql, caller, task.id, { values: { status: 'todo' } });
 
     const nextVersion = randomUUID();
-    await db.owner.begin(async (tx) => {
-      await tx`insert into job_plan_versions(id,workspace_id,plan_id,number,goal,completion_criteria,
+    await db.owner`insert into job_plan_versions(id,workspace_id,plan_id,number,goal,completion_criteria,
           source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,validation,
           consented_by,consent_digest,consented_at,approved_by,approved_at,created_by)
         select ${nextVersion},workspace_id,plan_id,2,goal,completion_criteria,source,source_digest,sdk_version,
           input_schema,intent_steps,grant_ceiling,limits,validation,consented_by,consent_digest,
           consented_at,approved_by,now(),created_by from job_plan_versions where id=${owner.versionId}`;
-      await tx`update job_plans set active_version_id=${nextVersion} where id=${owner.planId}`;
-    });
-    await patchRecord(sql, caller, task.id, { values: { status: 'done' } });
+    const approval = await holdLock(
+      db,
+      (tx) => lockJobConfiguration(tx, owner.workspaceId, true),
+      (tx) => tx`update job_plans set active_version_id=${nextVersion} where id=${owner.planId}`,
+    );
+    const concurrentWrite = patchRecord(sql, caller, task.id, { values: { status: 'done' } });
+    try {
+      await lockWaiters(db, 1);
+    } finally {
+      await approval.release();
+      await concurrentWrite;
+    }
     await patchRecord(sql, caller, task.id, { values: { status: 'todo' } });
+
+    await expect(
+      withWrite(sql, caller, async (tx, context) => {
+        const record = await lockRecord(tx, owner.workspaceId, task.id);
+        const object = objectOf(context.schema, record);
+        await writeFields(
+          tx,
+          context,
+          object,
+          record,
+          prepareValues(object, { status: 'done' }, 'update'),
+        );
+        validateAtCommit(tx, async () => {
+          const rows = await tx`select version_id from job_trigger_occurrences
+            where plan_id=${owner.planId} order by captured_at,id`;
+          expect(rows.map((row) => row.version_id)).toEqual([
+            owner.versionId,
+            nextVersion,
+            nextVersion,
+          ]);
+          throw new Error('abort the record transaction after publication');
+        });
+      }),
+    ).rejects.toThrow('abort the record transaction after publication');
+    expect((await readRecord(sql, caller, task.id)).fields.status).toBe('todo');
 
     const occurrences = await db.owner<{ id: string; version_id: string }[]>`
       select id,version_id from job_trigger_occurrences where plan_id=${owner.planId} order by captured_at,id`;
