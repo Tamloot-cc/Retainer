@@ -50,13 +50,20 @@ export function JobsPage() {
     <Page
       title="Jobs"
       actions={
-        inChat ? (
-          <Button asChild>
-            <Link to="/chat" search={{ new: 'job' }}>
-              <MessageSquarePlus size={14} /> New job
-            </Link>
-          </Button>
-        ) : undefined
+        <>
+          {session.routinesAvailable ? (
+            <Button asChild variant="outline">
+              <Link to="/routines">Existing routines</Link>
+            </Button>
+          ) : null}
+          {inChat ? (
+            <Button asChild>
+              <Link to="/chat" search={{ new: 'job' }}>
+                <MessageSquarePlus size={14} /> New job
+              </Link>
+            </Button>
+          ) : null}
+        </>
       }
     >
       <Stack>
