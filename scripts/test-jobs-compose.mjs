@@ -4,7 +4,7 @@
 // Build local packages and development artifacts first, then run
 // pnpm test:jobs:compose --build. Omit --build to use the same local images again.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -26,6 +26,7 @@ const origin = `http://127.0.0.1:${port}`;
 const providerHost = process.env.RETAINER_JOBS_TEST_HOST ?? 'host.docker.internal';
 const artifacts = 'artifacts/extensions';
 const appImage = process.env.RETAINER_JOBS_TEST_IMAGE ?? 'retainer:jobs-integration-review';
+const runnerImagePrefix = process.env.RETAINER_JOBS_TEST_RUNNERS ?? 'retainer:jobs-fixture';
 const buildImages = process.argv.includes('--build');
 
 async function freePort() {
@@ -42,27 +43,46 @@ function json(path) {
 
 const command = async (args, env) =>
   (await exec('docker', args, { env, maxBuffer: 4 * 1024 * 1024 })).stdout;
+const productCommit = (await exec('git', ['rev-parse', 'HEAD'])).stdout.trim();
+async function build(args) {
+  const archive = spawn('git', ['archive', '--format=tar', productCommit], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const docker = spawn('docker', ['build', ...args, '-'], {
+    stdio: ['pipe', 'inherit', 'inherit'],
+  });
+  const completed = (child) =>
+    new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`${child.spawnfile} exited with code ${code}`));
+      });
+    });
+  docker.stdin.on('error', (error) => {
+    if (error.code !== 'EPIPE') archive.kill();
+  });
+  archive.stdout.pipe(docker.stdin);
+  await Promise.all([completed(archive), completed(docker)]);
+}
 if (buildImages) {
-  const { stdout } = await exec('git', ['rev-parse', 'HEAD']);
-  await command([
-    'build',
+  await build([
     '-f',
     'docker/Dockerfile',
     '--build-arg',
-    `PRODUCT_COMMIT=${stdout.trim()}`,
+    `PRODUCT_COMMIT=${productCommit}`,
     '-t',
     appImage,
-    '.',
   ]);
 }
 const bundles = [];
 const executables = [];
 for (const bundleId of ['job-runner', 'gmail']) {
   const metadata = json(`${artifacts}/${bundleId}/metadata.json`);
-  const tag = `retainer:jobs-fixture-${bundleId}`;
+  const tag = `${runnerImagePrefix}-${bundleId}`;
   if (buildImages) {
-    await command([
-      'build',
+    assert.equal(metadata.commit, productCommit, `rebuild the ${bundleId} fixture artifact first`);
+    await build([
       '-f',
       'docker/Dockerfile.extension-runner',
       '-t',
@@ -71,7 +91,6 @@ for (const bundleId of ['job-runner', 'gmail']) {
       `BUNDLE_ID=${bundleId}`,
       '--build-arg',
       `RELEASE_DIGEST=${metadata.releaseDigest}`,
-      '.',
     ]);
   }
   const [image] = JSON.parse(await command(['image', 'inspect', tag]));
