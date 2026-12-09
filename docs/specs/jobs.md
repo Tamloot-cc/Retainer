@@ -2,8 +2,20 @@
 
 Status: **proposed**, 2026-12-08. Nothing here is built. This is a
 design-level spec. It fixes the parts and how work moves between them. Table
-columns, routes, the SDK and the delivery order are left out until the stress
-tests in §12 settle.
+columns, routes and the SDK are left out until the stress tests in §12
+settle. §16 has the proposed delivery order.
+
+Revised the same day after a critical review of the first draft. It found
+five gaps. Their fixes are in §4.1 (a one-off job), §5 (three routing rules
+in place of one key), §6 (`finish` and a late reply) and §10 (action
+outcomes, the pinned version, and access checked at each run).
+
+Revised again after the product owner's answers: a plan is always code, and
+the code calls the agent (§9.1). The first drafts had two kinds of plan,
+code or an agent, which was not what the owner meant.
+
+On 2026-12-09 the owner accepted the proposed answers to eight open
+questions. They are listed in §2 and written into their sections.
 
 It comes from the design discussion on
 [#342](https://github.com/Tamloot-cc/Retainer/issues/342). A visual version is
@@ -15,8 +27,8 @@ If accepted, it replaces these as one feature:
 - [routines.md](routines.md): a routine becomes a plan with a trigger.
 - [routine-enrollments.md](routine-enrollments.md): an enrollment becomes a
   job.
-- [agent.md](agent.md) §9: an agent task becomes a run. The chat stays as it
-  is.
+- [agent.md](agent.md) §9: an agent task becomes the agent call that a
+  plan's code makes. The chat stays as it is.
 - The agent-first routines proposal in #342.
 
 [customer-agents.md](customer-agents.md) is not changed by this version (§15).
@@ -42,14 +54,14 @@ flowchart LR
   T["Trigger"] -->|"delivery"| J["Job"]
   S["A person presses Start"] -->|"delivery"| J
   PL -->|"each job is one use of the plan"| J
-  J -->|"starts"| R["Run: code or an agent"]
+  J -->|"starts"| R["Run: the plan's code"]
   R -->|"wait, ask or finish"| J
 ```
 
 - **The person** writes the goal and approves the plan.
-- **The builder** turns the goal into a plan and picks how it runs: code when
-  the steps are known in advance, an agent when the next step depends on
-  what happens.
+- **The builder** turns the goal into a plan. The plan's process is always
+  code. The code may be fixed steps only, an agent call between fixed steps,
+  or nothing but an agent call (§9.1).
 - **Retainer** stores plans, routes deliveries, starts runs, checks every
   call a run makes and enforces the limits. All of that is fixed logic.
 - **A run** does the work. It starts fresh each time, reads the job's notes
@@ -63,51 +75,75 @@ Decided with the product owner on 2026-12-08:
 
 - **One feature.** Routines, enrollments and agent tasks become one way to
   hand work to Retainer.
-- **The input is a goal in free text.** Retainer builds the process, which
-  may be deterministic code or an agent.
+- **The input is a goal in free text.** Retainer builds the process from it,
+  as code.
 - **Four parts:** plan, trigger, job and run.
 - **The job holds the state, and each run starts fresh.** No run is replayed
   or resumed from where an earlier one stopped (§13).
 - **Our own engine on Postgres.** Nothing off the shelf (§11).
-- **The agent is one way a run executes.** It does not shape the structure.
+- **A plan is always code, and the code calls the agent.** The code may be
+  fixed steps only, an agent call between fixed steps, or nothing but an
+  agent call. The agent is a call, not a second kind of plan (§9.1).
 - **Authority belongs to the job.** A job acts for the workspace or for a
   member (§10).
 - **A run can schedule the job's next look itself** (§7).
+- **A member's one-off job may send without an admin's approval** (§4.1).
+- **A merged record keeps its job, and a deleted record stops it** (§8).
+- **Built beside routines.** Routines, enrollments and agent tasks are
+  deleted once jobs cover them (§16).
 - **Deferred:** customer agents, and privacy and hidden instructions. They
   must not shape this version.
 
-Proposed here, open to change: the key and the "start or wake only" setting
-(§5), the inbox rules (§6), the timer rules (§7), the states and the last
-run before expiry (§8), the three endings and the "nothing changed" mark
-(§9), and the six tables (§11).
+Decided on 2026-12-09:
+
+- **The run waits while the agent works,** for up to about ten minutes. No
+  run is parked and replayed (§9.1).
+- **A shared plan names a member.** A job that a trigger started asks that
+  member its questions and sends from that member's account (§10).
+- **A person can tell a live job something new.** It is a delivery (§5.2).
+- **A new thread about a record wakes every job that listens to it.** Each
+  run judges whether the message is its business (§5.2).
+- **The last run at a time limit may send,** inside the send limits (§8).
+- **After a merge, one record keeps one live job per plan.** The job that
+  came with the merged-away record stops (§8).
+- **Every run starts in the sandbox,** also when the code is nothing but an
+  agent call (§9).
+- **A chat is not a job.** The chat is where plans are built and jobs are
+  started, on the same agent engine.
+
+Proposed here, open to change: the two ways to delegate (§4.1), the routing
+rules (§5), the inbox rules (§6), the timer rules (§7), the states (§8), the
+three endings and the "nothing changed" mark (§9), the action log and the
+pinned plan version (§10), the six tables (§11) and the delivery order
+(§16).
 
 ## 3. Vocabulary
 
-| Term         | Meaning                                                                        |
-| ------------ | ------------------------------------------------------------------------------ |
-| Plan         | What the builder made from a goal: how it runs, permissions, limits, ending    |
-| Trigger      | A standing rule that sends deliveries to a plan                                |
-| Job          | One piece of work under a plan. It holds everything that lasts                 |
-| Run          | One visit to a job. It handles the deliveries waiting and keeps nothing        |
-| Delivery     | One thing arriving for a job: its start, a trigger, a timer, a person's answer |
-| Key          | What a delivery is about, such as a record. It decides which job gets it       |
-| Inbox        | The deliveries waiting on a job                                                |
-| Timer        | The job's next look: a time and a reason, set by a run                         |
-| Notes        | What a run saves for the next one                                              |
-| Log          | One line per run: what woke it, what it did, how it ended                      |
-| Action log   | Each send or booking a run made, written before it happens                     |
-| Ending       | How a run ends: `wait`, `ask` or `finish`                                      |
-| Focus record | The record a job is about, if it has one                                       |
-| Authority    | Who the job acts for, and what it may use                                      |
+| Term         | Meaning                                                                                |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Plan         | What the builder made from a goal: code, permissions, limits, ending                   |
+| Trigger      | A standing rule on a plan. It starts jobs or wakes them                                |
+| Job          | One piece of work under a plan. It holds everything that lasts                         |
+| Run          | One visit to a job. It handles the deliveries waiting and keeps nothing                |
+| Delivery     | One thing arriving for a job: its start, a reply, an event, a timer, a person's answer |
+| Delivery ID  | What makes a delivery the same one if it arrives twice. Each is accepted once          |
+| Inbox        | The deliveries waiting on a job                                                        |
+| Timer        | The job's next look: a time and a reason, set by a run                                 |
+| Notes        | What a run saves for the next one                                                      |
+| Log          | One line per run: what woke it, what it did, how it ended                              |
+| Action log   | Each send or booking a run tried, written before it happens, with how it ended         |
+| Ending       | How a run ends: `wait`, `ask` or `finish`                                              |
+| Focus record | The record a job is about, if it has one                                               |
+| Authority    | Who the job acts for, and what it may use                                              |
 
 ## 4. The four parts
 
-| Part    | Holds                                                   | Lives                     |
-| ------- | ------------------------------------------------------- | ------------------------- |
-| Plan    | Goal, code or instructions, permissions, limits, ending | Until archived. Versioned |
-| Trigger | When, filter, key, start or wake only                   | Until switched off        |
-| Job     | Focus record, notes, log, inbox, timer, authority       | Minutes to months         |
-| Run     | What woke it, its token, its trace                      | Seconds to minutes        |
+| Part    | Holds                                                           | Lives                     |
+| ------- | --------------------------------------------------------------- | ------------------------- |
+| Plan    | Goal, code, permissions, limits, ending                         | Until archived. Versioned |
+| Trigger | When, filter, starts or wakes, one job per                      | Until switched off        |
+| Job     | Plan version, focus record, notes, log, inbox, timer, authority | Minutes to months         |
+| Run     | What woke it, its token, its trace                              | Seconds to minutes        |
 
 - **A plan can have no trigger.** An admin approves "consultation follow-up"
   once, and members start it for one person at a time.
@@ -116,63 +152,130 @@ run before expiry (§8), the three endings and the "nothing changed" mark
 - **The run holds nothing that lasts.** If it did, nothing would carry from
   a job's first email to the reply.
 
-The same shape covers different requests:
+### 4.1 Two ways to delegate
 
-| The person says                        | Started by      | One job per  | Runs          | Handled by |
-| -------------------------------------- | --------------- | ------------ | ------------- | ---------- |
-| Email me a summary when a task is Done | Record change   | Task         | 1             | Code       |
-| Follow up with Dana until she books    | A person        | Dana         | Many          | Agent      |
-| Follow up with every new lead          | Record created  | Lead         | Many          | Agent      |
-| Send me the pipeline every Monday      | Schedule        | Week         | 1             | Code       |
-| Answer customers on WhatsApp           | Inbound message | Conversation | 1 per message | Later      |
-| Answer the phone                       | Inbound call    | Call         | 1, live       | Later      |
+"Follow up with Dana" and "follow up with every new lead" are different
+commitments. The first authorizes work for Dana. The second authorizes
+Retainer to start work for people nobody has seen yet.
+
+| The person's action | What it creates                                      | Who approves                      | Whose authority         |
+| ------------------- | ---------------------------------------------------- | --------------------------------- | ----------------------- |
+| Start this job      | One job with a plan of its own, not listed for reuse | The person, on a card in the chat | That member's           |
+| Save it for reuse   | A shared plan that members can start                 | An admin                          | What the admin approved |
+| Add a trigger       | The shared plan starts jobs by itself                | An admin                          | What the admin approved |
+
+- **A one-off job still has a plan.** The builder makes it the same way. It
+  belongs to that job only.
+- **Saving comes later, if at all.** A one-off that worked can be saved for
+  reuse, which sends it to an admin.
+- **The goal says what counts as finished.** For "book and confirm", booking
+  is progress and confirmation ends the job. The builder writes that ending
+  into the plan, and the person sees it before starting.
+
+### 4.2 Two examples, end to end
+
+|                            | Email me each time a task moves to Done                                                                | Follow up with Dana until she confirms                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| What the person authorizes | A shared plan with a trigger: summarize and email me, for every task from now on. An admin approves it | One job for Dana, with my access and my mailbox, up to 30 emails and 60 days     |
+| What makes a distinct job  | Each move to Done. A task reopened and done again gets a second job                                    | Dana. A second Start for Dana is refused and shows the first job                 |
+| What wakes it              | Nothing. It is done in one run                                                                         | A reply in the thread it wrote, its own timer, my answer to its question         |
+| What counts as finished    | The summary was sent                                                                                   | Dana confirmed she will attend. A decline also finishes it, with another outcome |
+| Runs                       | One                                                                                                    | Many                                                                             |
+| The code is                | Fixed steps, with one model call for the summary                                                       | Nothing but an agent call                                                        |
+
+The same shape covers other requests:
+
+| The person says                        | Started by      | One job per  | Runs          | The code is   |
+| -------------------------------------- | --------------- | ------------ | ------------- | ------------- |
+| Email me a summary when a task is Done | Record change   | Move to Done | 1             | Fixed steps   |
+| Follow up with Dana until she books    | A person        | Dana         | Many          | An agent call |
+| Follow up with every new lead          | Record created  | Lead         | Many          | An agent call |
+| Send me the pipeline every Monday      | Schedule        | Monday       | 1             | Fixed steps   |
+| Answer customers on WhatsApp           | Inbound message | Conversation | 1 per message | Later         |
+| Answer the phone                       | Inbound call    | Call         | 1, live       | Later         |
 
 ## 5. Deliveries and routing
 
-There are four kinds of delivery:
+There are five kinds of delivery:
 
-| Kind    | Comes from                            | Addressed by       |
-| ------- | ------------------------------------- | ------------------ |
-| Start   | A person pressing Start               | The plan and a key |
-| Trigger | A trigger that matched                | The plan and a key |
-| Timer   | The job's own timer coming due (§7)   | The job            |
-| Answer  | A person answering the job's question | The job            |
+| Kind   | Comes from                                                                         | Goes to                    |
+| ------ | ---------------------------------------------------------------------------------- | -------------------------- |
+| Start  | A person pressing Start, or a trigger that starts jobs                             | A new job                  |
+| Reply  | Someone answering a message a job sent                                             | That job                   |
+| Event  | A trigger that wakes jobs, when something new is logged about a job's focus record | Each live job that listens |
+| Timer  | The job's own timer coming due (§7)                                                | The job                    |
+| Answer | A person answering the job's question                                              | The job                    |
 
-One rule routes a delivery that carries a plan and a key:
+Routing answers three questions, in order. The first draft answered all
+three with one key, and three cases broke it (§12).
 
 ```mermaid
-flowchart LR
-  D["A delivery: plan and key"] --> Q1{"A live job has this key?"}
-  Q1 -->|"yes"| I["Joins that job's inbox"]
-  Q1 -->|"no"| Q2{"May this trigger start jobs?"}
-  Q2 -->|"yes"| N["Starts a new job"]
-  Q2 -->|"no"| X["Ignored"]
+flowchart TD
+  E["Something happens"] --> Q1{"1. Has this exact one arrived before?"}
+  Q1 -->|"yes"| X1["Dropped"]
+  Q1 -->|"no"| Q2{"2. Does it belong to a live job?"}
+  Q2 -->|"yes"| I["Joins that job's inbox"]
+  Q2 -->|"no"| Q3{"3. Does a trigger that starts jobs match?"}
+  Q3 -->|"yes"| N["Starts a new job"]
+  Q3 -->|"no"| X2["Nothing"]
 ```
 
-- **One rule covers starting and waking.** The only setting is what a
-  trigger does when no live job has the key: start one, or ignore the
-  delivery.
-- **Why the setting is needed.** "Follow up with every new lead" has two
-  triggers. "Lead created" may start a job. "New email about the person" may
-  only wake one. Without the setting, every email from anyone would start a
-  follow-up.
-- **One live job per plan and key.** Pressing Start for Dana twice gives one
-  job.
+### 5.1 Has this one arrived before?
+
+Every delivery has an ID from its source: the change's ID, the provider's
+message ID, the schedule's tick, or the Start request's key. Retainer
+accepts each ID once for a plan. A second arrival changes nothing, whether
+or not the job it started is still live.
+
+### 5.2 Does it belong to a live job?
+
+- **A reply goes to the job that wrote.** The action log records the thread
+  each job wrote in. A message in that thread reaches that job and no other.
+  It does not matter who replied. When a parent answers about their child's
+  appointment, the child is the focus record and the parent is the sender,
+  and the job still gets the reply.
+- **An event goes to the jobs that listen.** A trigger that wakes jobs names
+  a kind of event, such as a new conversation about the focus record. Every
+  live job of that plan on that record gets it. With no live job it is
+  ignored. Such a trigger never starts a job. If it could, every email from
+  anyone would start a follow-up.
+- **A new thread wakes every job that listens.** If two plans follow Dana
+  and she starts a new thread, both jobs wake. Each run judges whether the
+  message is its business, and marks "nothing changed" if not (§9).
+  Accepted for the first version.
+- **A person can tell a live job something new,** such as "also mention the
+  discount". It is a delivery from a person, like an answer with no
+  question, and the job gets a run.
 - **A job's own change does not come back to it.** An email it sent that the
   mailbox sync imports later can wake it once. The run finds nothing new
   and says so (§9).
+
+### 5.3 Does it start a job?
+
+A trigger that starts jobs says what makes a distinct job:
+
+| One job per | Meaning                                                                                           | Example                                  |
+| ----------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Occurrence  | Every accepted delivery starts its own job                                                        | Each move of a task to Done. Each Monday |
+| Record      | At most one live job for a plan and a record. A later delivery for that record joins the live job | A lead's follow-up                       |
+
+- **A person's Start is refused when the record has a live job** of that
+  plan. The person is shown that job and who started it. Joining silently
+  would put their request under another member's mailbox.
 - **A schedule does not catch up.** If the worker was down over two Mondays,
   one job starts, for the latest. A schedule also fires a little late, by a
   random amount, so that every workspace's 09:00 does not land in the same
   second.
 
-| Source                          | Key            | With no live job |
-| ------------------------------- | -------------- | ---------------- |
-| A lead is created               | The lead       | Starts one       |
-| A new email about a person      | The person     | Ignored          |
-| Monday 09:00                    | That Monday    | Starts one       |
-| A person presses Start for Dana | Dana           | Starts one       |
-| A timer, or a person's answer   | The job itself | Cannot happen    |
+| What happens                                | Its ID          | Result                                |
+| ------------------------------------------- | --------------- | ------------------------------------- |
+| A task moves to Done                        | The change      | A new job, every time                 |
+| The same change is delivered again          | The same change | Dropped                               |
+| A lead is created                           | The change      | A new job for that lead               |
+| Monday 09:00                                | That Monday     | A new job                             |
+| A person presses Start for Dana             | The request     | A new job, or refused if Dana has one |
+| Dana replies in the job's thread            | The message     | That job's inbox                      |
+| A new email about Dana, outside that thread | The message     | Each live job on Dana that listens    |
 
 ## 6. The inbox
 
@@ -186,6 +289,10 @@ Different jobs run side by side. One job never has two runs at once.
    the next one.
 3. **One commit at the end.** The ending, the notes, the log line and the
    timer are saved together, or not at all.
+4. **`finish` needs a clear inbox.** If a delivery arrived after the run
+   claimed the inbox, the run's notes, log line and actions are saved, but
+   the job does not end. It gets one more run, which sees the new delivery
+   and can finish again.
 
 The cases behind the rules:
 
@@ -194,7 +301,13 @@ The cases behind the rules:
 - **A run that fails.** Its deliveries go back to the inbox, and nothing it
   meant to save is saved. Sends it already made stay in the action log, so
   the next run sees them.
-- **An ended job** drops its timer and refuses new deliveries.
+- **A reply while a run finishes.** The run reads "confirmed" and decides to
+  finish. Before it commits, Dana writes "actually, I need to reschedule".
+  Rule 4 gives the job another run. Without it the job would be Done with an
+  unread reply. A person's Stop still ends the job at once.
+- **An ended job** drops its timer and takes no new deliveries. A message
+  that arrives later is still an event on the record's timeline. It wakes
+  nothing.
 
 Enrollments work this way today, and their states were checked with TLA+
 (`docs/tla/`). One thing changes: a run sees every delivery, where an
@@ -230,7 +343,7 @@ The rules:
 - **A delivery wakes the job sooner.** The timer is the latest the job
   looks, never the earliest. So a run that expects a reply sets a long
   fallback and does not check back every hour. Retainer's fixed
-  instructions to every agent run say so.
+  instructions to every agent call say so.
 - **A timer still ahead survives an early wake.** If Dana's own assistant
   writes on the 10th, a run handles that. If it ends with `wait` and no
   time, the timer for the 16th stays. A run replaces the timer by giving a
@@ -248,19 +361,18 @@ The rules:
   timer fires within about a minute.
 - **An ending cancels it.** Done, Stopped and Expired all drop the timer.
 
-Not every run picks a next look. Picking one takes no model call of its own,
-unless a plan's code asks for one:
+Not every run picks a next look. Picking one takes no model call of its own:
 
-| The run                                | Its next look                                                         | Model call for it        |
-| -------------------------------------- | --------------------------------------------------------------------- | ------------------------ |
-| A job that is done in one run          | None. It ends with `finish`                                           | None                     |
-| Code that continues                    | The code computes a time, such as three days from now                 | None                     |
-| Code that wants judgment on the timing | One of its steps asks a model for a typed answer: a time and a reason | One, written in the code |
-| An agent                               | Part of the turn's final answer, beside the ending                    | None extra               |
+| The plan's code                              | Its next look                                                 | Model call for it        |
+| -------------------------------------------- | ------------------------------------------------------------- | ------------------------ |
+| Done in one run                              | None. It ends with `finish`                                   | None                     |
+| Fixed steps that continue                    | The code computes a time, such as three days from now         | None                     |
+| Fixed steps that want judgment on the timing | One step asks a model for a typed answer: a time and a reason | One, written in the code |
+| A call to the agent                          | Part of the agent's answer, which the code returns            | None extra               |
 
-For an agent, the turn that read the prospect's reply is the same turn that
-says when to look again. Its final answer has a fixed shape: the ending, the
-time, the reason, the notes and a line for the log.
+When the code calls the agent, the turn that read the prospect's reply is
+the same turn that says when to look again. Its answer has a fixed shape:
+the ending, the time, the reason, the notes and a line for the log.
 
 Not covered, on purpose:
 
@@ -287,15 +399,15 @@ stateDiagram-v2
 Stopped and Expired can follow any live state. The diagram draws them from
 Waiting only.
 
-| State     | Live | Means                                                          |
-| --------- | ---- | -------------------------------------------------------------- |
-| Running   | Yes  | A run is working                                               |
-| Waiting   | Yes  | Sleeping until a delivery or its timer                         |
-| Needs you | Yes  | A question is open in the Review inbox                         |
-| Stuck     | Yes  | Two runs in a row failed. It stops waking until a person looks |
-| Done      | No   | A run finished it, with an outcome                             |
-| Stopped   | No   | A person stopped it                                            |
-| Expired   | No   | It reached its limit of days or runs                           |
+| State     | Live | Means                                                                                 |
+| --------- | ---- | ------------------------------------------------------------------------------------- |
+| Running   | Yes  | A run is working                                                                      |
+| Waiting   | Yes  | Sleeping until a delivery or its timer                                                |
+| Needs you | Yes  | A question is open in the Review inbox                                                |
+| Stuck     | Yes  | Two runs in a row failed, or its access is gone. It stops waking until a person looks |
+| Done      | No   | A run finished it, with an outcome                                                    |
+| Stopped   | No   | A person stopped it, or its focus record was deleted                                  |
+| Expired   | No   | It reached its limit of days or runs                                                  |
 
 - **Done is the plan's own ending.** "Booked and confirmed" and "she
   declined" are both Done, with different outcomes.
@@ -303,25 +415,39 @@ Waiting only.
   that is still working.
 - **Needs you also has a timer.** If nobody answers, the job looks again and
   can ask someone else or carry on.
-- **A limit gives one last run.** When a job reaches its limit of days or
-  runs, it gets one run that is told it is the last. That run can tell the
-  person, record an outcome or hand the work over. If it ends with `finish`
-  the job is Done. With any other ending the job is Expired. A Stuck job
-  gets no last run.
+- **The last run is inside the limits.** The final run a job is allowed is
+  told it is the last. A job that reaches its time limit with a run left
+  gets that run at once. The run can tell the person, record an outcome or
+  hand the work over. It may send, and its sends still count against the
+  send limits. If
+  it ends with `finish` the job is Done. With any other ending the job is
+  Expired. A Stuck job gets no last run.
+- **Stuck also covers lost access.** If the member a job acts for has left,
+  or the connected account is gone, the job cannot run and waits for a
+  person (§10).
+- **A merged record keeps its job.** The job follows the record that
+  survives the merge and carries on. In one case it cannot: if that record
+  already has a live job of the same plan, the job that came with the
+  merged-away record stops and says why.
+- **A deleted record stops its job.** The job ends as Stopped, with the
+  reason.
 
 ## 9. A run
 
-The contract is the same for code and for an agent.
+Every run executes the plan's code in the sandbox. That includes a plan
+whose code is nothing but an agent call, so there is one path. A shortcut
+that skips the sandbox's start-up for such plans can come later. The
+contract:
 
-| It gets, from the job      | It does, with its token | It gives back            |
-| -------------------------- | ----------------------- | ------------------------ |
-| The goal and the input     | Reads live data         | New notes                |
-| The focus record           | Writes records          | One log line             |
-| The notes and the log      | Calls tools             | One ending               |
-| The deliveries it claimed  |                         | Whether anything changed |
-| The timer and its reason   |                         |                          |
-| What the job already sent  |                         |                          |
-| The time and the time zone |                         |                          |
+| It gets, from the job                          | It does, with its token | It gives back            |
+| ---------------------------------------------- | ----------------------- | ------------------------ |
+| The goal and the input                         | Reads live data         | New notes                |
+| The focus record                               | Writes records          | One log line             |
+| The notes and the log                          | Calls tools             | One ending               |
+| The deliveries it claimed                      |                         | Whether anything changed |
+| The timer and its reason                       |                         |                          |
+| What the job already tried, and how each ended |                         |                          |
+| The time and the time zone                     |                         |                          |
 
 A run ends in exactly one of three ways:
 
@@ -334,48 +460,124 @@ A run ends in exactly one of three ways:
 - **A run that gives no ending** is a fault. Retainer sets a fallback timer
   and counts a miss. Two in a row make the job Stuck.
 - **The ending is hard to forget.** Code must return one from `main`, and
-  the type check at build time refuses code that does not. An agent's final
-  answer has a fixed shape that includes it.
+  the type check at build time refuses code that does not. When the code
+  calls the agent, the agent's answer has a fixed shape that includes the
+  ending, and the code can return it as it is.
 - **A run says whether anything changed.** A run woken by its own email
   syncing back finds nothing new and says so. The job's log folds such runs
   together and shows how many came in a row. Retainer takes no action on a
   streak in this version. It is there so a person can see a job that wakes
   too often.
-- **A plan that is code** is a TypeScript module that runs in the sandbox.
-  It may call a model for one typed answer, such as a summary.
-- **A plan that is an agent** is instructions, tools and limits. The agent
-  runtime runs one turn, and the turn's final answer is the ending.
-- **The builder picks,** and the review shows which. The person never
-  chooses.
+- **The builder writes the code,** and the person never does. The review
+  shows the instructions the code gives the agent, the tools and the limits.
+
+### 9.1 The plan's code
+
+A plan's process is one TypeScript module. It takes one of three shapes:
+
+| Shape                             | Example                                                                             | Model use                                 |
+| --------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------- |
+| Fixed steps only                  | When a deal is won, create the onboarding tasks                                     | None                                      |
+| An agent call between fixed steps | Skip leads that already booked, let the agent write to the rest, then set the stage | The agent, for the judgment in the middle |
+| Nothing but an agent call         | Follow up with Dana until she confirms                                              | The agent, for everything                 |
+
+Fixed steps may also ask a model for one typed answer, such as a summary,
+without the agent.
+
+```ts
+// Nothing but an agent call
+export async function main({ retainer }) {
+  return retainer.agent({ instructions: GOAL });
+}
+
+// An agent call between fixed steps
+export async function main({ job, retainer }) {
+  if (await alreadyBooked(retainer, job.focus)) return finish('booked');
+  const turn = await retainer.agent({ instructions: GOAL });
+  await retainer.records.update(job.focus, { stage: turn.stage });
+  return turn.ending;
+}
+```
+
+This is a sketch, not the final SDK.
+
+- **The agent call is one call.** The agent gets what the run got, works
+  with the tools the plan allows, and may send and book itself. Its answer
+  is typed: the ending, the time and reason for the next look, the notes,
+  and anything else the code asked for.
+- **The agent decides, or the code does.** Code can return the agent's
+  ending as it is, or check it and change it first.
+- **The run waits while the agent works.** The call returns when the
+  agent's turn ends, so the code reads top to bottom, with no parking and
+  no replay. A run may last about ten minutes, where a routine run today
+  has 300 seconds. The earlier design parked the run and replayed it from
+  the top, which is where `diverged` runs came from.
+- **If the worker dies while the run waits,** the run is retried, and the
+  agent call returns the answer it already has (§10).
+- **Why always code.** There is one kind of plan, one contract, and one
+  place to add a fixed step later. A plan that starts as nothing but an
+  agent call can gain a guard without changing kind.
 
 ## 10. Authority
 
 This section is brief on purpose. Its privacy side is deferred (§15).
 
-- **Authority is on the job, fixed at its start.** It says who the job acts
-  for, which tools and accounts it may use, and its limits.
-- **Two sources.** A member: the job does what that member could do in a
-  chat, unattended. An admin's approval of the plan: the job does what was
-  approved, for anyone.
-- **The run's token carries it,** and the API checks every call.
-- **Each send is logged before it happens** and counted against its limit
-  in the same transaction. A run that crashes after sending leaves a record
-  the next run can read.
+- **Authority is on the job, set at its start.** It says who the job acts
+  for, which tools and accounts it may use, and its limits. It is a ceiling:
+  nothing later raises it.
+- **Two sources.** A member: a one-off job does what that member could do in
+  a chat, unattended, sends included (§4.1). An admin's approval of a shared
+  plan: the job does what was approved, for anyone.
+- **A shared plan names a member.** A job that a person starts asks that
+  person its questions and sends from their account. A job that a trigger
+  starts has no such person, so the plan names one member for both. That
+  member agrees when the admin approves the plan.
+- **Checked again at each run.** The grant alone is not enough. Before a run
+  starts, Retainer checks that the member the job acts for still has that
+  access and that the account it uses is still connected. If not, the job
+  becomes Stuck and says why.
+- **A job is pinned to the plan version it started on.** A new version
+  applies to jobs that start after it. Moving live jobs to it is a separate
+  step by the person who approves the version, who is shown how many are
+  live. So a change from "one reminder after a week" to "a reminder every
+  morning" never reaches Dana's follow-up unnoticed.
+- **The run's token carries the authority,** and the API checks every call.
 - **Limits are ceilings:** runs, days and sends. The run is free inside
   them.
+
+The action log:
+
+- **Each action is logged before it happens,** and counted against its limit
+  in the same transaction.
+- **Its outcome is recorded after.** A row that says only "about to send"
+  cannot tell a send that happened from one that did not.
+
+| Outcome | Means                                                                 |
+| ------- | --------------------------------------------------------------------- |
+| Pending | Logged. The provider has not answered yet                             |
+| Done    | The provider accepted it                                              |
+| Failed  | The provider refused it, or it was never handed over                  |
+| Unknown | The worker died around the hand-over. It may or may not have happened |
+
+- **Unknown is shown, not hidden.** The next run is told which actions are
+  unknown. An agent checks before repeating, for example by reading the
+  mailbox's sent messages, or asks a person.
+- **A retried run repeats nothing.** In code, each action has a key from its
+  place in the code, so a retry gets the first outcome back, as routines do
+  today.
 
 ## 11. Storage and the engine
 
 Six tables on Postgres. Their columns come in the next level of this spec.
 
-| Table       | Holds                                                    |
-| ----------- | -------------------------------------------------------- |
-| `plans`     | Plans and their versions                                 |
-| `triggers`  | When, filter, key, start or wake only, and the plan      |
-| `jobs`      | Plan, key, state, notes, timer and its reason, authority |
-| `job_inbox` | Deliveries waiting on a job                              |
-| `runs`      | Each run: what it claimed, its trace, its ending         |
-| `actions`   | The action log                                           |
+| Table       | Holds                                                                     |
+| ----------- | ------------------------------------------------------------------------- |
+| `plans`     | Plans and their versions                                                  |
+| `triggers`  | When, filter, starts or wakes, one job per, and the plan                  |
+| `jobs`      | Plan version, focus record, state, notes, timer and its reason, authority |
+| `job_inbox` | Deliveries, waiting and handled, each with its ID                         |
+| `runs`      | Each run: what it claimed, its trace, its ending                          |
+| `actions`   | The action log: each action, its outcome and the thread it wrote in       |
 
 No new service is added. The queue is Postgres itself, as it is today
 (`ARCHITECTURE.md`).
@@ -387,7 +589,7 @@ Why not an engine off the shelf:
    outside engine keeps job state in its own store, so each of these becomes
    a handshake between two systems.
 2. **Most engines sell replay,** which this design does not use. What is
-   left is a queue, timers and one run at a time per key.
+   left is a queue, timers and one run at a time per job.
 3. **Retainer deploys two ways,** Docker Compose and Lambda. Most engines
    need an always-on server or long-lived workers in both.
 4. **The hard parts are Retainer's own:** triggers from the change feed,
@@ -398,22 +600,35 @@ Why not an engine off the shelf:
 Each scenario is walked through the design. A scenario that bends ends as a
 rule or as an open question in §14.
 
-| Scenario                                                       | Verdict | Where it lands                                                |
-| -------------------------------------------------------------- | ------- | ------------------------------------------------------------- |
-| A prospect says "write to me after the 15th"                   | Holds   | The run sets the timer and its reason (§7)                    |
-| Something else wakes the job before that timer                 | Holds   | The timer survives an early wake (§7)                         |
-| A prospect says "try me in March" on a job with a 60-day limit | Holds   | The time is refused, and the run asks or finishes (§7)        |
-| The Monday job is still live the next Monday                   | Holds   | The key is that Monday, so a new job starts (§5)              |
-| A job is done in one run, or its plan calls no model           | Holds   | `finish`, or a time the code computes (§7)                    |
-| A job is woken by its own email syncing back                   | Holds   | The run is marked as nothing changed (§9)                     |
-| A job reaches its limit in the middle of a conversation        | Holds   | One last run to wrap up (§8)                                  |
-| The worker was down over two schedule ticks                    | Holds   | One job, for the latest tick (§5)                             |
-| Start for 400 leads at once                                    | Holds   | 400 jobs. Needs a workspace cap on runs at once               |
-| A job's write starts another plan's job, which writes back     | Holds   | Borrow the routines' cause chain and its hop limit            |
-| Dana has jobs under two plans, and she replies                 | Bends   | Both wake and both may answer. Open question 5                |
-| A plan gets a new version while 40 jobs are live               | Bends   | Open question 2                                               |
-| Code needs an agent halfway through a run                      | Bends   | A fresh-start run cannot pause in the middle. Open question 3 |
-| The focus record is merged or deleted while its job is live    | Bends   | Open question 6                                               |
+| Scenario                                                       | Verdict | Where it lands                                                          |
+| -------------------------------------------------------------- | ------- | ----------------------------------------------------------------------- |
+| A prospect says "write to me after the 15th"                   | Holds   | The run sets the timer and its reason (§7)                              |
+| Something else wakes the job before that timer                 | Holds   | The timer survives an early wake (§7)                                   |
+| A prospect says "try me in March" on a job with a 60-day limit | Holds   | The time is refused, and the run asks or finishes (§7)                  |
+| The Monday job is still live the next Monday                   | Holds   | One job per occurrence, so a new job starts (§5.3)                      |
+| A job is done in one run, or its plan calls no model           | Holds   | `finish`, or a time the code computes (§7)                              |
+| A job is woken by its own email syncing back                   | Holds   | The run is marked as nothing changed (§9)                               |
+| A job reaches its limit in the middle of a conversation        | Holds   | Its last run wraps up (§8)                                              |
+| The worker was down over two schedule ticks                    | Holds   | One job, for the latest tick (§5.3)                                     |
+| Start for 400 leads at once                                    | Holds   | 400 jobs. Needs a workspace cap on runs at once                         |
+| A job's write starts another plan's job, which writes back     | Holds   | Borrow the routines' cause chain and its hop limit                      |
+| The same change is delivered twice                             | Holds   | Each ID is accepted once (§5.1). Found in review                        |
+| A task is reopened and done again while its first summary runs | Holds   | Each move is its own job (§5.3). Found in review                        |
+| Two teammates press Start for Dana from different mailboxes    | Holds   | The second is refused and shown the first job (§5.3). Found in review   |
+| A parent replies about their child's appointment               | Holds   | A reply goes to the job that wrote (§5.2). Found in review              |
+| Dana has jobs under two plans, and she replies to one          | Holds   | Only the job that wrote in that thread wakes (§5.2)                     |
+| Dana writes again while a run is finishing                     | Holds   | `finish` needs a clear inbox (§6). Found in review                      |
+| A worker dies just before or just after a send                 | Holds   | The outcome is Unknown, and the next run is told (§10). Found in review |
+| A plan gets a new version while 40 jobs are live               | Holds   | Live jobs stay on their version (§10). Found in review                  |
+| The member a job acts for leaves the workspace                 | Holds   | The job becomes Stuck (§10)                                             |
+| Dana starts a new thread while two plans follow her            | Bends   | Both jobs wake. Accepted for the first version (§5.2)                   |
+| Code needs an agent halfway through a run                      | Holds   | The code calls the agent, and the run waits (§9.1)                      |
+| The focus record is merged or deleted while its job is live    | Holds   | The job follows a merge and stops on a delete (§8)                      |
+
+The first draft used one key for three decisions: whether a delivery was
+already handled, whether two requests share a job, and which job owns a
+reply. The review's first four cases above each need a different answer, so
+§5 now has a rule for each.
 
 ## 13. Prior art
 
@@ -471,7 +686,7 @@ Taken from Retainer's own specs:
   timer as a fallback.
 - **The workspace agent:** one turn in the agent runtime, authority from the
   caller.
-- **#342:** the action log written before each send.
+- **#342:** the action log written before each send, with its outcome.
 - **Customer agents:** the API compiling what a runtime needs into one
   answer, and a token bound to one piece of work.
 
@@ -479,20 +694,11 @@ Taken from Retainer's own specs:
 
 1. **A better name for "plan".** It can be confused with the plan an agent
    keeps while it works.
-2. **Does a live job follow a new plan version?** Proposed: its code or
-   instructions follow the new version from the next run. Its limits and
-   authority stay as they were approved at its start.
-3. **How does code get an agent's help?** Proposed: as a child job that the
-   parent waits on, like waiting for an email. The other option is one long
-   run that waits inline.
-4. **Is a chat a job?** Proposed: no. The chat is where plans are built and
-   jobs are started, on the same agent engine.
-5. **What is the key for a reply: the person or the email thread?** With
-   the person as the key, two plans that both follow Dana both wake on her
-   reply and both may answer.
-6. **What happens to a job when its focus record is merged or deleted?**
-7. **Should the builder propose plans that mix code and an agent,** or is a
-   plan always one of the two?
+2. **Is ten minutes enough for an agent's turn?** Nobody has measured how
+   long turns take. Measure it in the second PR (§16) and set the run limit
+   from that.
+
+The other questions were answered on 2026-12-09 (§2).
 
 ## 15. Later
 
@@ -501,6 +707,29 @@ Taken from Retainer's own specs:
   stands behind a customer's message.
 - **Privacy and hidden instructions.**
 - **The build flow in the chat,** including the honest report and the dry
-  run.
+  run. It is built in the third PR (§16) and needs its own design first.
+- **A webhook or an API call as a trigger.** Today an extension turns a
+  webhook into a record, and a trigger can match that record.
 - **Screens.**
 - **Child jobs and fan-out,** such as "enrich these 400 companies".
+
+## 16. Delivery
+
+Decided: jobs are built beside routines, as a new feature. Routines,
+enrollments and agent tasks keep working until jobs cover them, and are then
+deleted. Nothing is migrated.
+
+Proposed order:
+
+| PR  | Contents                                                                                                      | Done when                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 1   | The engine: the tables, routing, the inbox, the states, the timer, and runs of the plan's code in the sandbox | "Email me a summary when a task is Done" works end to end |
+| 2   | The agent call, the action log, limits, and the Start card                                                    | "Follow up with Dana until she confirms" works end to end |
+| 3   | Building in the chat, the screens, then deleting routines, enrollments and agent tasks                        | Nothing depends on the old code                           |
+
+Reused as they are, from below the routine layer: the sandbox, extension
+tools, the agent runtime's turn, the change feed and the type check.
+
+Before PR 1: the next level of this spec (columns, routes and the SDK) and a
+TLA+ model of the job's states and inbox.
+
