@@ -78,9 +78,11 @@ describe('retainer-ops routine retirement-readiness', () => {
       slug: string;
     };
     const routineId = randomUUID();
-    await db.owner`insert into routines (id,workspace_id,name,description,status,next_fire_at,created_by)
+    const standing =
+      await db.owner`insert into routines (id,workspace_id,name,description,status,next_fire_at,created_by)
       values (${routineId},${busy.id},'Standing schedule','Still waiting for its next tick','active',
-        clock_timestamp()+interval '1 day','{"type":"system","id":"operator"}')`;
+        clock_timestamp()+interval '1 day','{"type":"system","id":"operator"}')
+      returning status,next_fire_at`;
 
     const command = ['routine', 'retirement-readiness', '--workspace'];
     const blocked = await cli(...command, busy.slug, '--json');
@@ -90,9 +92,17 @@ describe('retainer-ops routine retirement-readiness', () => {
       ready: false,
       blockers: { activeRoutines: 1, enabledSchedules: 1 },
     });
-    const byId = await cli(...command, busy.id);
-    expect(byId.code).toBe(1);
-    expect(byId.out).toContain('enabled schedules: 1');
+    const readOnly = db.connect({ readOnly: true, max: 1 });
+    const readOnlyOutput: string[] = [];
+    const readOnlyErrors: string[] = [];
+    const byId = await runCli([...command, busy.id], {
+      sql: readOnly,
+      out: (line) => readOnlyOutput.push(line),
+      err: (line) => readOnlyErrors.push(line),
+    });
+    expect(byId).toBe(1);
+    expect(readOnlyErrors).toEqual([]);
+    expect(readOnlyOutput.join('\n')).toContain('enabled schedules: 1');
     const cleared = await cli(...command, clean.id, '--json');
     expect(cleared).toMatchObject({ code: 0, err: '' });
     expect(JSON.parse(cleared.out)).toMatchObject({
@@ -100,9 +110,9 @@ describe('retainer-ops routine retirement-readiness', () => {
       ready: true,
       blockers: { activeRoutines: 0, enabledSchedules: 0 },
     });
-    expect(await db.owner`select status,next_fire_at from routines where id=${routineId}`).toEqual([
-      { status: 'active', next_fire_at: expect.any(Date) },
-    ]);
+    expect(await db.owner`select status,next_fire_at from routines where id=${routineId}`).toEqual(
+      Array.from(standing),
+    );
   });
 
   it('advertises the command and requires an existing workspace', async () => {

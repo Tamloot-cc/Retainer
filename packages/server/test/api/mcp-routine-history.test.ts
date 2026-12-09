@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { AgentBriefing } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -11,7 +12,11 @@ it('keeps external MCP routine history readable when the runner is absent', asyn
   const agent = { type: 'agent', id: 'legacy-reader', name: 'Reader' } as const;
   const { workspace, keys } = await app.setupWorkspace(
     { name: 'Legacy workspace' },
-    { operator: { actor, scopes: ['admin'] }, reader: { actor: agent, scopes: ['read'] } },
+    {
+      operator: { actor, scopes: ['admin'] },
+      reader: { actor: agent, scopes: ['read'] },
+      noRead: { actor: agent, scopes: ['write'] },
+    },
   );
   const other = await app.setupWorkspace(
     { name: 'Separate workspace' },
@@ -59,6 +64,7 @@ it('keeps external MCP routine history readable when the runner is absent', asyn
   const reader = await app.mcpClient(keys.reader);
   const operator = await app.mcpClient(keys.operator);
   const outsider = await app.mcpClient(other.keys.reader);
+  const noRead = await app.mcpClient(keys.noRead);
   try {
     const { tools } = await operator.listTools();
     const legacy = tools.filter(({ name }) => /routine|enrollment/.test(name));
@@ -72,6 +78,15 @@ it('keeps external MCP routine history readable when the runner is absent', asyn
       'list_routines',
     ]);
     expect(legacy.every(({ annotations }) => annotations?.readOnlyHint === true)).toBe(true);
+    const readerTools = (await reader.listTools()).tools.map(({ name }) => name).sort();
+    const briefing = await app.request<AgentBriefing>('/v1/agent-briefing', { key: keys.reader });
+    expect(briefing.status).toBe(200);
+    expect(briefing.body.tools.map(({ name }) => name).sort()).toEqual(readerTools);
+    expect((await app.request('/v1/agent-briefing', { key: keys.noRead })).status).toBe(403);
+    expect(await noRead.call('get_routine', { id: routineId })).toMatchObject({
+      isError: true,
+      body: { error: { code: 'forbidden' } },
+    });
 
     const reads = [
       ['list_routines', {}, { routines: [{ id: routineId }] }],
@@ -98,6 +113,6 @@ it('keeps external MCP routine history readable when the runner is absent', asyn
       body: { error: { code: 'not_found' } },
     });
   } finally {
-    await Promise.all([reader.close(), operator.close(), outsider.close()]);
+    await Promise.all([reader.close(), operator.close(), outsider.close(), noRead.close()]);
   }
 });

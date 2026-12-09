@@ -2,15 +2,15 @@
 
 Jobs and their agent bridge can run without a registered routine runner. The
 runner registration applies to the deployment. Removing it stops legacy
-dispatch and execution controls. The authenticated REST history remains
-readable. Keep the registration until workspaces using legacy execution have
-passed the cutover checks.
+dispatch and execution controls. Authenticated REST and external MCP history
+remain readable. Keep the registration until workspaces using legacy execution
+have passed the cutover checks.
 
 ## Callers to retain
 
 | Caller | Current binding | Cutover seam |
 | --- | --- | --- |
-| Web, CLI, SDK, and MCP | `routineHistoryRoutes` and `routineActionHistoryRoutes` serve authenticated REST reads of routine details and versions, run and agent-task history, enrollment history, and start and review receipts. Browser history uses the existing REST reads. Routine MCP tools and executable chat and record actions still use execution availability. External clients can also start legacy work through REST. | Preserve the existing history shapes and check each client that opens saved IDs and receipts. Verify real execution callers before disabling their commands, record buttons, chat actions or review confirmation. |
+| Web, CLI, SDK, and MCP | `routineHistoryRoutes` and `routineActionHistoryRoutes` serve authenticated REST reads of routine details and versions, run and agent-task history, enrollment history, and start and review receipts. Browser history uses the existing REST reads. External MCP also serves routine, run, enrollment, and sandbox history. Executable tools, chat actions, and record controls require the legacy runtime. External REST clients can still start legacy work where manual admission remains open. | Preserve the existing history shapes and check each client that opens saved IDs and receipts. Verify real execution callers before disabling their commands, record buttons, chat actions or review confirmation. |
 | Review, schedule, and enrollment controls | Start, confirm, pause, resume, answer, and Stop act on the legacy version or enrollment and its pending wake or question. `worker/routines.ts` admits record and schedule matches and runs pending enrollment wakes. | Separate admission of new legacy work from controls for already-admitted work. Keep the scheduler and executor for schedules and enrollments still owned by legacy plans. |
 | Pinned Calendar and installed tools | `routines/runtime.ts` compares the installed tool to the version's `tool_contracts`. Calendar resolves the named member and source account in `account_owner`. Other member tools resolve the authorized initiator for a manual run or enrollment. `extension_jobs.caller_run_id` binds outstanding calls to their routine run. | Verify replacements against the same installed tool, schema, account, and permissions. Let callbacks for existing children settle through the legacy runtime. Preserve the old source, manifest, version, and account binding in history. |
 | Agent calls | Routine-assigned waits still complete under the routine-run fence and write the legacy effect result. Extension tasks retain `extension_job_id` and resume their installation’s invocation. Jobs tasks have their own mapped parent and discovery path. | Retire routine task settlement only after legacy waits drain. Keep extension completion, its returned answer, and its resume path under change maintenance. |
@@ -22,10 +22,10 @@ passed the cutover checks.
 1. Run `retainer-ops routine retirement-readiness --workspace <slug|id>` for
    every workspace in the deployment. Like other `retainer-ops` commands, it uses
    the operator's owner database connection. It reads a single snapshot and
-   reports enabled or parked routines, extension-linked versions, proposals and reviews, held and active
-   runs, live enrollments, open questions, routine agent tasks, and routine-owned
-   extension children. Historical receipts and extension-owned agent work can
-   remain after the runner is removed. Add `--json` for `workspace`, `ready`,
+   reports enabled or parked routines, extension-linked versions, proposals and
+   reviews, held and active runs, live enrollments, open questions, routine agent
+   tasks, and routine-owned extension children. Historical receipts and extension-owned
+   agent work can remain after the runner is removed. Add `--json` for `workspace`, `ready`,
    and `blockers`. Exit status `0` means the workspace has zero database blockers.
    Status `1` means blockers remain or the command could not complete.
    Registration stays under deployment control.

@@ -553,8 +553,13 @@ export function createApp(deps: AppDeps) {
     routineHistoryRoutes(v1, history, routinesAvailable, agent);
     if (routines) routineActionRoutes(v1, actions);
   }
-  // /mcp and the agent briefing build the same server as the chat's tools.
-  const mcpOptions: InProcessMcpOptions = { ...toolOptions, publicOrigin, buildSurface: 'mcp' };
+  // The briefing lists the tools of the same external server as /mcp.
+  const mcpOptions: InProcessMcpOptions = {
+    ...toolOptions,
+    publicOrigin,
+    buildSurface: 'mcp',
+    routineHistory: deps.restricted ? undefined : routineConfig,
+  };
   agentBriefingRoutes(v1, deps.sql, mcpOptions);
   app.route('/v1', v1);
 
@@ -640,12 +645,7 @@ export function createApp(deps: AppDeps) {
       });
     });
   }
-  mcpRoute(app, deps.sql, {
-    ...mcpOptions,
-    routineHistory: deps.restricted ? undefined : routineConfig,
-    oauth,
-    rateLimit: limit,
-  });
+  mcpRoute(app, deps.sql, { ...mcpOptions, oauth, rateLimit: limit });
 
   if (deps.webDir) {
     const root = resolve(deps.webDir);
