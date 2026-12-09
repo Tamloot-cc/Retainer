@@ -214,6 +214,19 @@ it('stages a bulk job review with OAuth while the signed-in browser retains Star
     const review = await request(`${reviews}/bulk-reviews/${reviewId}`);
     expect(review.status).toBe(200);
     expect(await review.json()).toMatchObject({ status: 'pending', input });
+    const changed = await request(`${reviews}/bulk-prepare`, {
+      ...input,
+      input: { reason: 'Changed after review' },
+    });
+    expect(changed.status).toBe(200);
+    const changedProof = ((await changed.json()) as PreparedJobBatch).approvalProof;
+    expect(
+      (
+        await request(`${reviews}/bulk-reviews/${reviewId}/confirm`, {
+          approvalProof: changedProof,
+        })
+      ).status,
+    ).toBe(409);
     const prepared = await request(`${reviews}/bulk-prepare`, input);
     expect(prepared.status).toBe(200);
     const { approvalProof } = (await prepared.json()) as PreparedJobBatch;
