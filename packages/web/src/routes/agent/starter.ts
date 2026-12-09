@@ -42,6 +42,12 @@ export function chatStarter(
           'Describe what the agent should do for your customers. Try the draft in a test call or by typing, then propose it for an admin to publish.',
         skill: { kind: 'customer_agent' },
       };
+    case 'job':
+      return {
+        about:
+          'Describe the work and what should count as finished. The agent prepares the job for you to review and start.',
+        skill: { kind: 'job' },
+      };
     case 'routine':
       return {
         about:

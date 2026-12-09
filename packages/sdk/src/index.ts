@@ -63,6 +63,7 @@ import type {
   GmailComposeInput,
   GmailComposeResult,
   JobActionView,
+  JobCapabilities,
   JobDetail,
   JobPlan,
   JobPlanDetail,
@@ -1960,6 +1961,9 @@ export class RetainerClient {
   }
 
   // Jobs (jobs-contract.md §6).
+  jobCapabilities(signal?: AbortSignal) {
+    return this.get<JobCapabilities>('/v1/jobs/capabilities', {}, signal);
+  }
   jobPlans({ signal, ...params }: PageOptions = {}) {
     return this.get<Page<JobPlan>>('/v1/job-plans', params, signal);
   }

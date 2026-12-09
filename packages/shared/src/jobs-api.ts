@@ -15,10 +15,49 @@ export const jobState = z.enum([
   'expired',
 ]);
 export const jobLimits = z.strictObject({
-  maxRuns: z.int().positive(),
-  maxDays: z.int().positive(),
-  maxSends: z.int().nonnegative(),
+  maxRuns: z.int().positive().max(2_147_483_647),
+  maxDays: z.int().positive().max(36500),
+  maxSends: z.int().nonnegative().max(2_147_483_647),
   runSeconds: z.int().positive().max(600).optional(),
+});
+
+const jobAccountBinding = z.strictObject({
+  provider: z.string().min(1),
+  installationId: z.uuid(),
+  registrationId: z.uuid(),
+  connectionId: z.uuid().nullable(),
+  ownerId: z.uuid().nullable(),
+  generation: z.int().positive().nullable(),
+  releaseDigest: z.string().min(1),
+});
+
+export const jobGrantCeiling = z.strictObject({
+  records: z
+    .array(
+      z.strictObject({
+        operation: z.enum(['records.get', 'records.query', 'records.upsert', 'records.patch']),
+        objectTypeId: z.uuid(),
+      }),
+    )
+    .max(100),
+  model: z.boolean(),
+  tools: z
+    .array(
+      z.strictObject({
+        operation: z.string().min(1),
+        functionId: z.uuid(),
+        effectClass: z.enum(['read', 'write', 'send']),
+        inputDigest: z.string().min(1),
+        outputDigest: z.string().min(1),
+        registrationId: z.uuid(),
+        connection: z.enum(['member', 'workspace']),
+        model: z.boolean(),
+      }),
+    )
+    .max(20),
+  triggerMember: z
+    .strictObject({ userId: z.uuid(), accounts: z.array(jobAccountBinding).max(20) })
+    .optional(),
 });
 
 export const jobPlanVersionInput = z.strictObject({
@@ -29,32 +68,23 @@ export const jobPlanVersionInput = z.strictObject({
     .min(1)
     .max(64 * 1024),
   inputSchema: jsonObject,
-  grantCeiling: jsonObject,
+  grantCeiling: jobGrantCeiling,
   limits: jobLimits,
   intentSteps: z.record(
-    z.string().min(1).max(100),
+    z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     z.strictObject({ scope: z.enum(['batch', 'job']), operation: z.string().min(1).max(200) }),
   ),
 });
 
-export const jobTriggerSource = z.union([
+export const jobTriggerSource = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('record_change'),
-    objectId: z.uuid(),
-    operation: z.literal('create'),
+    objectTypeId: z.uuid(),
+    operation: z.enum(['create', 'update']),
+    fieldKey: z.string().min(1).optional(),
+    enteredValue: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
   }),
-  z.strictObject({
-    kind: z.literal('record_change'),
-    objectId: z.uuid(),
-    operation: z.literal('update'),
-    transition: z
-      .strictObject({
-        fieldKey: z.string().min(1),
-        enteredValue: z.union([z.string(), z.number(), z.boolean(), z.null()]),
-      })
-      .optional(),
-  }),
-  z.strictObject({ kind: z.literal('record_event'), objectId: z.uuid() }),
+  z.strictObject({ kind: z.literal('record_event'), objectTypeId: z.uuid() }),
   z.strictObject({ kind: z.literal('schedule'), cron: z.string().trim().min(1).max(100) }),
 ]);
 
@@ -64,10 +94,11 @@ export const jobTriggerInput = z.strictObject({
   source: jobTriggerSource,
   keyMode: z.enum(['occurrence', 'record']).optional(),
 });
+const jobTriggerDraft = jobTriggerInput.omit({ expectedVersionId: true });
 
 export const jobPrepareInput = z.strictObject({
   expectedVersionId: z.uuid(),
-  focusRecordId: z.uuid().nullable().optional(),
+  focusRecordId: z.uuid().optional(),
   input: jsonObject,
 });
 
@@ -86,6 +117,21 @@ export const jobRetryActionInput = z.strictObject({
 });
 
 /** A draft tool may emit review references. Start itself takes the person's credential. */
+export const jobDraftInput = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('one_off'),
+    version: jobPlanVersionInput,
+    focusRecordId: z.uuid().optional(),
+    input: jsonObject,
+  }),
+  z.strictObject({
+    kind: z.literal('shared'),
+    planId: z.uuid().optional(),
+    version: jobPlanVersionInput,
+    triggers: z.array(jobTriggerDraft).max(10).optional(),
+  }),
+]);
+
 export const jobDraftCard = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('job_start'),
@@ -98,18 +144,40 @@ export const jobDraftCard = z.discriminatedUnion('kind', [
     planId: z.uuid(),
     versionId: z.uuid(),
     goal: z.string(),
+    triggers: z.array(jobTriggerDraft).max(10).optional(),
   }),
 ]);
 
 export type JobPlanKind = z.infer<typeof jobPlanKind>;
 export type JobState = z.infer<typeof jobState>;
 export type JobLimits = z.infer<typeof jobLimits>;
+export type JobGrantCeiling = z.infer<typeof jobGrantCeiling>;
+export type JobAccountBinding = z.infer<typeof jobAccountBinding>;
 export type JobPlanVersionInput = z.infer<typeof jobPlanVersionInput>;
 export type JobTriggerInput = z.infer<typeof jobTriggerInput>;
 export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
 export type JobStartInput = z.infer<typeof jobStartInput>;
 export type JobRetryActionInput = z.infer<typeof jobRetryActionInput>;
+export type JobDraftInput = z.infer<typeof jobDraftInput>;
 export type JobDraftCard = z.infer<typeof jobDraftCard>;
+
+export type JobCapabilities = {
+  objects: {
+    id: string;
+    name: string;
+    event: boolean;
+    fields: { key: string; name: string; type: string }[];
+  }[];
+  member: { id: string; name: string } | null;
+  model: boolean;
+  agent: boolean;
+  tools: (JobGrantCeiling['tools'][number] & {
+    label: string;
+    inputSchema: unknown;
+    outputSchema: unknown;
+    account: JobAccountBinding | null;
+  })[];
+};
 
 export type JobPlan = {
   id: string;

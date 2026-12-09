@@ -74,6 +74,7 @@ import {
   type ExtensionToolRef,
   pinnedTools,
   pinsBuilds,
+  pinsJobs,
   pinsRoutines,
   type RetainerToolHost,
   type RetainerToolResult,
@@ -112,6 +113,7 @@ export type AgentConfig = {
   extensionWaitMs?: number | undefined;
   /** Routines are enabled: chats pin the routine tools (routines-in-chat spec §3.1). */
   routines?: boolean | undefined;
+  jobs?: boolean | undefined;
 };
 
 /** A saved chat message as the read endpoint returns it. */
@@ -278,6 +280,7 @@ export class AgentSessions {
       this.config.routines,
       client === 'web' || client === 'whatsapp',
       client === 'cli' && !!caller.cli,
+      this.config.jobs === true && client === 'web' && !!caller.person && !caller.staff,
     );
     const [row] = await tx<SessionRow[]>`
       insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, tools, extension_tools, system_blocks, limits)
@@ -832,6 +835,7 @@ export class AgentSessions {
         date,
         client: session.client,
         routines: pinsRoutines(session.tools as { name: string }[]),
+        jobs: pinsJobs(session.tools as { name: string }[]),
         builds: pinsBuilds(session.tools as { name: string }[]),
       }),
     ];

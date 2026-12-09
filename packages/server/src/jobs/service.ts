@@ -1,7 +1,13 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
-import { checkInputSchema, inputSchema } from '@retainer/shared';
+import {
+  checkInputSchema,
+  inputSchema,
+  type JobDraftCard,
+  type JobDraftInput,
+} from '@retainer/shared';
 import { z } from 'zod';
+import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
@@ -15,6 +21,7 @@ import { readAction, reserveActionReplacement } from '../job-runtime/actions.js'
 import {
   checkJobAccount,
   checkLiveAuthority,
+  liveJobMember,
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
@@ -28,6 +35,7 @@ import {
   routeJobDelivery,
   saveReceipt,
 } from '../job-runtime/delivery.js';
+import { jobReviewDigest } from '../job-runtime/review.js';
 import {
   closeJob,
   isLiveJob,
@@ -108,19 +116,20 @@ function fieldError(message: string) {
   return new AppError(422, 'invalid_job_spec', message);
 }
 
-export function jobReviewDigest(version: JobVersion) {
-  return requestHash({
-    id: version.id,
-    planId: version.plan_id,
-    goal: version.goal,
-    completionCriteria: version.completion_criteria,
-    sourceDigest: version.source_digest,
-    sdkVersion: version.sdk_version,
-    inputSchema: version.input_schema,
-    steps: version.intent_steps,
-    grant: version.grant_ceiling,
-    limits: version.limits,
-  });
+export { jobReviewDigest } from '../job-runtime/review.js';
+
+function normalizeVersion(input: unknown) {
+  const parsed = sourceSchema.safeParse(input);
+  if (!parsed.success || Buffer.byteLength(parsed.data.source) > 65536)
+    throw fieldError('the plan version is invalid or exceeds source limits');
+  const version = parsed.data;
+  try {
+    checkInputSchema(version.inputSchema);
+  } catch (error) {
+    throw fieldError(String(error));
+  }
+  if (version.inputSchema.type !== 'object') throw fieldError('job input schema must be an object');
+  return version;
 }
 
 export class Jobs {
@@ -186,49 +195,101 @@ export class Jobs {
   async createPlan(caller: Caller, kind: PlanKind) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { userId } = await this.human(tx, caller, kind === 'shared' ? 'admin' : 'write');
-      const [plan] = await tx<
-        Plan[]
-      >`insert into job_plans(workspace_id,kind,owner_user_id,created_by)
-        values(${caller.workspaceId},${kind},${kind === 'one_off' ? userId : null},${tx.json(jsonValue(caller.actor))}) returning *`;
-      return plan;
+      return this.insertPlan(tx, caller, kind, userId);
     });
   }
 
+  private async insertPlan(tx: Tx, caller: Caller, kind: PlanKind, userId: string) {
+    const [plan] = await tx<
+      Plan[]
+    >`insert into job_plans(workspace_id,kind,owner_user_id,created_by)
+      values(${caller.workspaceId},${kind},${kind === 'one_off' ? userId : null},${tx.json(jsonValue(caller.actor))}) returning *`;
+    if (!plan) throw new Error('job plan insert returned no row');
+    return plan;
+  }
+
   async createVersion(caller: Caller, planId: string, input: unknown) {
-    const parsed = sourceSchema.safeParse(input);
-    if (!parsed.success || Buffer.byteLength(parsed.data.source) > 65536)
-      throw fieldError('the plan version is invalid or exceeds source limits');
-    const version = parsed.data;
-    try {
-      checkInputSchema(version.inputSchema);
-    } catch (error) {
-      throw fieldError(String(error));
-    }
-    if (version.inputSchema.type !== 'object')
-      throw fieldError('job input schema must be an object');
+    const version = normalizeVersion(input);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { userId, admin } = await this.human(tx, caller, 'write');
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const plan = await this.plan(tx, caller, planId, admin);
       this.checkEditor(plan, userId, admin);
-      if (plan.status === 'archived') throw conflict('job_plan_archived', 'the plan is archived');
-      const schema = await getSchema(tx, caller.workspaceId);
-      if (
-        version.grantCeiling.records.some(
-          (op) => !schema.visibleObjectIds.includes(op.objectTypeId),
-        )
-      )
-        throw fieldError('the plan grants an unavailable record type');
-      if (plan.kind === 'one_off' && version.grantCeiling.triggerMember)
-        throw fieldError('a one-off version cannot run from a trigger');
-      const [saved] = await tx<
-        JobVersion[]
-      >`insert into job_plan_versions(workspace_id,plan_id,number,goal,completion_criteria,
+      return this.insertVersion(tx, caller, plan, version);
+    });
+  }
+
+  private async insertVersion(
+    tx: Tx,
+    caller: Caller,
+    plan: Plan,
+    version: ReturnType<typeof normalizeVersion>,
+  ) {
+    if (plan.status === 'archived') throw conflict('job_plan_archived', 'the plan is archived');
+    const schema = await getSchema(tx, caller.workspaceId);
+    if (
+      version.grantCeiling.records.some((op) => !schema.visibleObjectIds.includes(op.objectTypeId))
+    )
+      throw fieldError('the plan grants an unavailable record type');
+    if (plan.kind === 'one_off' && version.grantCeiling.triggerMember)
+      throw fieldError('a one-off version cannot run from a trigger');
+    const [saved] = await tx<
+      JobVersion[]
+    >`insert into job_plan_versions(workspace_id,plan_id,number,goal,completion_criteria,
         source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
-        values(${caller.workspaceId},${planId},(select coalesce(max(number),0)+1 from job_plan_versions where plan_id=${planId}),
+        values(${caller.workspaceId},${plan.id},(select coalesce(max(number),0)+1 from job_plan_versions where plan_id=${plan.id}),
         ${version.goal},${version.completionCriteria},${version.source},${createHash('sha256').update(version.source).digest('hex')},${version.sdkVersion},
         ${tx.json(jsonValue(version.inputSchema))},${tx.json(jsonValue(version.intentSteps))},${tx.json(jsonValue(version.grantCeiling))},${tx.json(jsonValue(version.limits))},${tx.json(jsonValue(caller.actor))}) returning *`;
-      return saved;
+    if (!saved) throw new Error('job plan version insert returned no row');
+    return saved;
+  }
+
+  /** A builder may stage an immutable version while the member retains the approval. */
+  async proposeDraft(
+    caller: Caller,
+    surface: BuildSurface,
+    draft: JobDraftInput,
+    input: unknown,
+  ): Promise<JobDraftCard> {
+    if (!caller.person || caller.staff) throw forbidden('job drafts need a workspace member');
+    const userId = caller.person.id;
+    const version = normalizeVersion(input);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, caller.workspaceId);
+      await lockJobMember(tx, caller.workspaceId, userId);
+      await prepareAccess(tx, caller, surface, true);
+      const member = await liveJobMember(tx, caller.workspaceId, userId);
+      if (!member || member.role === 'viewer')
+        throw forbidden('the member cannot propose job plans');
+      await lockJobConfiguration(tx, caller.workspaceId, true);
+      const plan =
+        draft.kind === 'shared' && draft.planId
+          ? await this.plan(tx, caller, draft.planId, member.role === 'admin')
+          : await this.insertPlan(tx, caller, draft.kind, userId);
+      if (
+        draft.kind === 'shared' &&
+        (plan.kind !== 'shared' || (draft.planId && member.role !== 'admin'))
+      )
+        throw forbidden('only an admin can edit this shared job plan');
+      const saved = await this.insertVersion(tx, caller, plan, version);
+      if (draft.kind === 'shared')
+        return {
+          kind: 'job_plan',
+          planId: plan.id,
+          versionId: saved.id,
+          goal: saved.goal,
+          ...(draft.triggers ? { triggers: draft.triggers } : {}),
+        };
+      return {
+        kind: 'job_start',
+        planId: plan.id,
+        requestId: randomUUID(),
+        start: {
+          expectedVersionId: saved.id,
+          input: draft.input,
+          ...(draft.focusRecordId ? { focusRecordId: draft.focusRecordId } : {}),
+        },
+      };
     });
   }
 
@@ -502,6 +563,10 @@ export class Jobs {
       )
         throw fieldError('trigger mode and key mode do not match its source');
       const keyMode = source.kind === 'schedule' ? 'occurrence' : (input.keyMode ?? null);
+      const [enabled] = await tx`select * from job_triggers where workspace_id=${caller.workspaceId}
+        and plan_id=${planId} and status='enabled' and mode=${input.mode}
+        and source_spec=${tx.json(jsonValue(source))}::jsonb and key_mode is not distinct from ${keyMode}`;
+      if (enabled) return enabled;
       if (source.kind !== 'schedule') {
         const schema = await getSchema(tx, caller.workspaceId);
         const object = schema.objectsById.get(source.objectTypeId);
@@ -624,6 +689,22 @@ export class Jobs {
         ...prepared
       } = await this.prepare(tx, caller, plan, input, identity);
       return prepared;
+    });
+  }
+
+  async startReceipt(caller: Caller, planId: string, key: string): Promise<DeliveryReceipt | null> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const plan = await this.plan(tx, caller, planId, identity.admin);
+      const credential = plan.kind === 'one_off' ? identity.credential : null;
+      const [row] = await tx<{ id: string; result_job_id: string }[]>`
+        select id,result_job_id from job_delivery_receipts where workspace_id=${caller.workspaceId}
+        and plan_id=${planId} and source_kind='manual_start' and source_scope=${identity.userId}
+        and source_id=${keySchema.parse(key)} and approval_credential_ref is not distinct from ${credential}
+        and disposition='started'`;
+      return row
+        ? { id: row.id, planId, disposition: 'started', jobId: row.result_job_id, actionId: null }
+        : null;
     });
   }
 

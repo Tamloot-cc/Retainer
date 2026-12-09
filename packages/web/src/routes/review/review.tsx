@@ -153,7 +153,9 @@ export function ReviewPage() {
     client = useQueryClient(),
     { search, setSearch } = useView();
   const [answerStatus, setAnswerStatus] = useState('');
-  const requestedTab = REVIEW_CATEGORIES.find((item) => item.value === search.tab)?.value;
+  const requestedTab = REVIEW_CATEGORIES.find(
+    (item) => item.value === search.tab && (item.value !== 'jobQuestions' || session.jobsAvailable),
+  )?.value;
   const tab = requestedTab ?? 'pendingAssertions';
   const cursor = search.cursor;
   const wid = session.workspace.id;
@@ -177,7 +179,7 @@ export function ReviewPage() {
       return;
     const counts = { ...review.data.totals, schema: changes.data.total };
     const first =
-      REVIEW_CATEGORIES.find((item) => counts[item.value] > 0)?.value ?? 'pendingAssertions';
+      REVIEW_CATEGORIES.find((item) => (counts[item.value] ?? 0) > 0)?.value ?? 'pendingAssertions';
     void setSearch({ tab: first, cursor: undefined }, { replace: true });
   }, [
     requestedTab,
@@ -319,6 +321,7 @@ export function ReviewPage() {
       <ReviewScroll>
         <ReviewWelcome />
         <ReviewCategories
+          jobsAvailable={session.jobsAvailable === true}
           value={tab}
           counts={{
             pendingAssertions: review.data?.totals.pendingAssertions,
@@ -326,6 +329,7 @@ export function ReviewPage() {
             mergeSuggestions: review.data?.totals.mergeSuggestions,
             unresolvedParticipants: review.data?.totals.unresolvedParticipants,
             agentQuestions: review.data?.totals.agentQuestions,
+            jobQuestions: review.data?.totals.jobQuestions,
           }}
           onChange={(tab) => {
             setSelected([]);
@@ -635,6 +639,27 @@ export function ReviewPage() {
             ))}
             {review.data && !review.data.agentQuestions?.length ? (
               <Empty quiet title="No agent questions." />
+            ) : null}
+          </Stack>
+        ) : null}
+        {tab === 'jobQuestions' ? (
+          <Stack>
+            <p role="status" className={answerStatus ? 'text-sm' : 'sr-only'}>
+              {answerStatus}
+            </p>
+            {(review.data?.jobQuestions ?? []).map((item) => (
+              <AgentQuestionCard
+                key={item.id}
+                item={item}
+                writable={canWrite}
+                onAnswered={() => {
+                  setAnswerStatus(`Answered the question for ${item.job.goal}.`);
+                  void refresh();
+                }}
+              />
+            ))}
+            {review.data && !review.data.jobQuestions?.length ? (
+              <Empty quiet title="No job questions." />
             ) : null}
           </Stack>
         ) : null}
