@@ -34,7 +34,7 @@ const waitMs = (value: string | undefined) =>
   value === undefined ? 0 : Math.min(20000, Math.max(0, Number(value) * 1000 || 0));
 
 /** Routines for people and their agents (routines spec §5, §6). */
-export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: AgentSessions) {
+export function routineRoutes(app: Hono<AppEnv>, routines: Routines) {
   app.get('/routines/capabilities', requireScope('read'), async (c) =>
     c.json(await routines.capabilities(c.get('caller'))),
   );
@@ -51,27 +51,6 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
   app.post('/routines/preview', requireScope('read'), async (c) =>
     c.json(await routines.preview(c.get('caller'), await readBody(c, previewInputSchema))),
   );
-  // A chat's draft card (routines-in-chat spec §4.1): it only reads.
-  app.get('/routines/drafts/:id', requireScope('read'), async (c) => {
-    const optional = z.uuid().optional();
-    const previewId = optional.safeParse(c.req.query('preview') || undefined);
-    const routineId = optional.safeParse(c.req.query('routine') || undefined);
-    if (!previewId.success || !routineId.success)
-      throw new AppError(422, 'invalid_request', 'preview and routine must be IDs');
-    return c.json(
-      await routines.draft(c.get('caller'), idParam(c), {
-        previewId: previewId.data,
-        routineId: routineId.data,
-      }),
-    );
-  });
-  app.get('/routines/previews/:id', requireScope('read'), async (c) =>
-    c.json(await routines.getPreview(c.get('caller'), idParam(c))),
-  );
-  app.get('/routines/jobs/:id', requireScope('read'), async (c) => {
-    const job = await routines.getJob(c.get('caller'), idParam(c));
-    return c.json(job.mode === 'check' ? { ...job, ...checkAnswer(job) } : job);
-  });
   app.post('/routines', requireScope('write'), async (c) => {
     const { build, ...input } = await readBody(
       c,
@@ -79,31 +58,9 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
     );
     return c.json(await routines.propose(c.get('caller'), input, build), 201);
   });
-  app.get('/routines', requireScope('read'), async (c) =>
-    c.json(await routines.list(c.get('caller'))),
-  );
   app.get('/routines/buttons', requireScope('read'), async (c) =>
     c.json(await routines.buttons(c.get('caller'), c.req.query('object') ?? '')),
   );
-  app.get('/routines/:id', requireScope('read'), async (c) =>
-    c.json(await routines.get(c.get('caller'), idParam(c))),
-  );
-  app.get('/routines/:id/runs/:run', requireScope('read'), async (c) =>
-    c.json(await routines.getRun(c.get('caller'), idParam(c), idParam(c, 'run'))),
-  );
-  // The agent tasks the run started, with their saved messages (agent spec §5.3):
-  // for whoever may see the run, which getRun checks first.
-  app.get('/routines/:id/runs/:run/agent-tasks', requireScope('read'), async (c) => {
-    const caller = c.get('caller');
-    const run = await routines.getRun(caller, idParam(c), idParam(c, 'run'));
-    if (!agent)
-      throw new AppError(
-        503,
-        'agent_unavailable',
-        'the workspace agent is not set up on this server',
-      );
-    return c.json(await agent.runTasks(caller, run.id));
-  });
   app.post('/routines/:id/versions/:version/approve', requireScope('admin'), async (c) =>
     c.json(await routines.approve(c.get('caller'), idParam(c), idParam(c, 'version'))),
   );
@@ -136,9 +93,6 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
   app.post('/routines/:id/run-now', requireScope('admin'), async (c) =>
     c.json(await routines.runNow(c.get('caller'), idParam(c)), 202),
   );
-  app.get('/routines/:id/enrollments', requireScope('read'), async (c) =>
-    c.json(await routines.enrollments.list(c.get('caller'), { routineId: idParam(c) })),
-  );
   app.post('/routines/:id/enrollments', requireScope('write'), async (c) => {
     const input = await readBody(
       c,
@@ -148,18 +102,6 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
     requireCliExecution(c.get('caller'), input.expectedVersionId, key);
     return c.json(await routines.enrollments.start(c.get('caller'), idParam(c), input, key), 202);
   });
-  app.get('/enrollments', requireScope('read'), async (c) => {
-    const record = z.uuid().safeParse(c.req.query('record'));
-    if (!record.success) throw new AppError(400, 'invalid_request', 'record must be an ID');
-    return c.json(await routines.enrollments.list(c.get('caller'), { recordId: record.data }));
-  });
-  app.get('/enrollments/starts/:id', requireScope('read'), async (c) => {
-    c.header('Cache-Control', 'no-store');
-    return c.json(await routines.enrollments.startReceipt(c.get('caller'), idParam(c)));
-  });
-  app.get('/enrollments/:id', requireScope('read'), async (c) =>
-    c.json(await routines.enrollments.get(c.get('caller'), idParam(c))),
-  );
   app.post('/enrollments/:id/stop', requireScope('write'), async (c) =>
     c.json(await routines.enrollments.stop(c.get('caller'), idParam(c))),
   );
@@ -181,6 +123,68 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
       202,
     );
   });
+}
+
+/** Persisted routine and enrollment history has no dependency on the runner. */
+export function routineHistoryRoutes(app: Hono<AppEnv>, routines: Routines, agent?: AgentSessions) {
+  // A chat's draft card (routines-in-chat spec §4.1): it only reads.
+  app.get('/routines/drafts/:id', requireScope('read'), async (c) => {
+    const optional = z.uuid().optional();
+    const previewId = optional.safeParse(c.req.query('preview') || undefined);
+    const routineId = optional.safeParse(c.req.query('routine') || undefined);
+    if (!previewId.success || !routineId.success)
+      throw new AppError(422, 'invalid_request', 'preview and routine must be IDs');
+    return c.json(
+      await routines.draft(c.get('caller'), idParam(c), {
+        previewId: previewId.data,
+        routineId: routineId.data,
+      }),
+    );
+  });
+  app.get('/routines/previews/:id', requireScope('read'), async (c) =>
+    c.json(await routines.getPreview(c.get('caller'), idParam(c))),
+  );
+  app.get('/routines/jobs/:id', requireScope('read'), async (c) => {
+    const job = await routines.getJob(c.get('caller'), idParam(c));
+    return c.json(job.mode === 'check' ? { ...job, ...checkAnswer(job) } : job);
+  });
+  app.get('/routines', requireScope('read'), async (c) =>
+    c.json(await routines.list(c.get('caller'))),
+  );
+  app.get('/routines/:id', requireScope('read'), async (c) =>
+    c.json(await routines.get(c.get('caller'), idParam(c))),
+  );
+  app.get('/routines/:id/runs/:run', requireScope('read'), async (c) =>
+    c.json(await routines.getRun(c.get('caller'), idParam(c), idParam(c, 'run'))),
+  );
+  // The agent tasks the run started, with their saved messages (agent spec §5.3):
+  // for whoever may see the run, which getRun checks first.
+  app.get('/routines/:id/runs/:run/agent-tasks', requireScope('read'), async (c) => {
+    const caller = c.get('caller');
+    const run = await routines.getRun(caller, idParam(c), idParam(c, 'run'));
+    if (!agent)
+      throw new AppError(
+        503,
+        'agent_unavailable',
+        'the workspace agent is not set up on this server',
+      );
+    return c.json(await agent.runTasks(caller, run.id));
+  });
+  app.get('/routines/:id/enrollments', requireScope('read'), async (c) =>
+    c.json(await routines.enrollments.list(c.get('caller'), { routineId: idParam(c) })),
+  );
+  app.get('/enrollments', requireScope('read'), async (c) => {
+    const record = z.uuid().safeParse(c.req.query('record'));
+    if (!record.success) throw new AppError(400, 'invalid_request', 'record must be an ID');
+    return c.json(await routines.enrollments.list(c.get('caller'), { recordId: record.data }));
+  });
+  app.get('/enrollments/starts/:id', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await routines.enrollments.startReceipt(c.get('caller'), idParam(c)));
+  });
+  app.get('/enrollments/:id', requireScope('read'), async (c) =>
+    c.json(await routines.enrollments.get(c.get('caller'), idParam(c))),
+  );
 }
 
 function requireCliExecution(caller: { cli?: unknown }, version?: string, key?: string) {
