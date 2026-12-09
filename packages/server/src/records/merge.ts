@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { recheckElevation } from '../db/cli.js';
 import { lockCalendarParticipants, type Tx } from '../db/tx.js';
 import { AppError, notFound, requireUser } from '../errors.js';
+import { moveJobsForRecord } from '../job-runtime/delivery.js';
 import { moveEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import { moveRoutineRecord } from '../routine-runtime/merge.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
@@ -300,6 +301,7 @@ export async function mergeRecords(
   await tx`update records set merged_into_id = ${a} where merged_into_id = ${b}`;
   await moveEnrollments(tx, b, a);
   await moveRoutineRecord(tx, workspaceId, b, a);
+  await moveJobsForRecord(tx, workspaceId, b, a);
   await tx`
     update merge_suggestions set status = 'accepted', decided_by = ${tx.json(context.actor)},
       decided_at = clock_timestamp()

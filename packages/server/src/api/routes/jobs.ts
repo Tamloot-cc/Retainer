@@ -1,0 +1,280 @@
+import {
+  enrollmentAnswerSchema,
+  type JobActionView,
+  type JobDetail,
+  type JobPlan,
+  type JobPlanDetail,
+  type JobPlanKind,
+  type JobPlanVersion,
+  type JobPlanVersionInput,
+  type JobPrepareInput,
+  type JobRetryActionInput,
+  type JobRunView,
+  type JobStartInput,
+  type JobStartReceipt,
+  type JobState,
+  type JobTrigger,
+  type JobTriggerInput,
+  type JobView,
+  jobApproveInput,
+  jobConsentInput,
+  jobNoteInput,
+  jobPlanKind,
+  jobPlanVersionInput,
+  jobPrepareInput,
+  jobRetryActionInput,
+  jobStartInput,
+  jobState,
+  jobTriggerInput,
+  type Page,
+  type PreparedJob,
+} from '@retainer/shared';
+import type { Context, Hono } from 'hono';
+import { z } from 'zod';
+import { requireScope } from '../../auth/middleware.js';
+import type { Caller } from '../../caller.js';
+import type { Sql } from '../../db/client.js';
+import { AppError } from '../../errors.js';
+import { idParam, limitParam, readBody, zodError } from '../../http/request.js';
+import type { AppEnv } from '../../http/response.js';
+import { ownsJobQuestion } from '../../reads/jobs.js';
+import type { Routines } from '../../routines/service.js';
+
+type Pagination = { limit: number; cursor?: string };
+type JobListQuery = Pagination & { planId?: string; focusRecordId?: string; state?: JobState };
+
+/** The public job service used by both REST and the builder's tools. */
+export interface JobsApi {
+  capabilities(caller: Caller): Promise<object>;
+  listPlans(caller: Caller, page: Pagination): Promise<Page<JobPlan>>;
+  plan(caller: Caller, planId: string): Promise<JobPlanDetail>;
+  createPlan(caller: Caller, kind: JobPlanKind): Promise<JobPlan>;
+  createVersion(
+    caller: Caller,
+    planId: string,
+    input: JobPlanVersionInput,
+  ): Promise<JobPlanVersion>;
+  consent(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    digest: string,
+  ): Promise<JobPlanVersion>;
+  withdrawConsent(caller: Caller, planId: string, versionId: string): Promise<void>;
+  approve(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    expectedActiveVersionId: string | null,
+  ): Promise<JobPlanVersion>;
+  archive(caller: Caller, planId: string): Promise<JobPlan>;
+  withdrawVersion(caller: Caller, planId: string, versionId: string): Promise<JobPlanVersion>;
+  addTrigger(caller: Caller, planId: string, input: JobTriggerInput): Promise<JobTrigger>;
+  disableTrigger(caller: Caller, planId: string, triggerId: string): Promise<void>;
+  prepare(caller: Caller, planId: string, input: JobPrepareInput): Promise<PreparedJob>;
+  startReceipt(caller: Caller, planId: string, requestId: string): Promise<JobStartReceipt | null>;
+  start(
+    caller: Caller,
+    planId: string,
+    input: JobStartInput,
+    key: string,
+  ): Promise<JobStartReceipt>;
+  listJobs(caller: Caller, query: JobListQuery): Promise<Page<JobView>>;
+  job(caller: Caller, jobId: string): Promise<JobDetail>;
+  runs(caller: Caller, jobId: string, page: Pagination): Promise<Page<JobRunView>>;
+  actions(caller: Caller, jobId: string, page: Pagination): Promise<Page<JobActionView>>;
+  deliver(caller: Caller, jobId: string, text: string, key: string): Promise<{ receiptId: string }>;
+  stop(caller: Caller, jobId: string): Promise<JobDetail>;
+  retry(caller: Caller, jobId: string): Promise<JobDetail>;
+  answer(
+    caller: Caller,
+    questionId: string,
+    answer: z.infer<typeof enrollmentAnswerSchema>,
+  ): Promise<unknown>;
+  retryAction(
+    caller: Caller,
+    jobId: string,
+    actionId: string,
+    input: JobRetryActionInput,
+    key: string,
+  ): Promise<{ actionId: string }>;
+}
+
+export function reviewAnswerRoutes(
+  app: Hono<AppEnv>,
+  sql: Sql,
+  routines?: Routines,
+  jobs?: JobsApi,
+) {
+  if (!routines && !jobs) return;
+  app.post('/review/requests/:id/answer', requireScope('write'), async (c) => {
+    const caller = c.get('caller');
+    const id = idParam(c);
+    const input = await readBody(c, enrollmentAnswerSchema, maxDeliveryBody);
+    if (jobs && (!routines || (await ownsJobQuestion(sql, caller, id)))) {
+      await jobs.answer(caller, id, input);
+      return c.json({ id, status: 'answered' as const });
+    }
+    if (!routines) throw new AppError(404, 'not_found', 'review request not found');
+    return c.json(await routines.enrollments.answer(caller, id, input));
+  });
+}
+
+const planInput = z.strictObject({ kind: jobPlanKind });
+const empty = z.strictObject({});
+const filters = z.object({
+  planId: z.uuid().optional(),
+  focusRecordId: z.uuid().optional(),
+  state: jobState.optional(),
+});
+const maxPlanBody = 256 * 1024;
+const maxDeliveryBody = 32 * 1024;
+
+function page(c: Context): Pagination {
+  const cursor = c.req.query('cursor');
+  if (cursor !== undefined && (cursor.length === 0 || cursor.length > 512))
+    throw new AppError(400, 'invalid_cursor', 'the cursor is invalid');
+  return { limit: limitParam(c, 50, 100), ...(cursor ? { cursor } : {}) };
+}
+
+function requestKey(c: Context) {
+  const key = c.req.header('idempotency-key');
+  if (!key || key.length > 200)
+    throw new AppError(
+      400,
+      'invalid_idempotency_key',
+      'send an Idempotency-Key of 1–200 characters',
+    );
+  return key;
+}
+
+/** Job routes only parse the request. The service enforces member and workspace authority. */
+export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
+  app.get('/jobs/capabilities', requireScope('read'), async (c) =>
+    c.json(await jobs.capabilities(c.get('caller'))),
+  );
+  app.get('/job-plans', requireScope('read'), async (c) =>
+    c.json(await jobs.listPlans(c.get('caller'), page(c))),
+  );
+  app.post('/job-plans', requireScope('write'), async (c) => {
+    const { kind } = await readBody(c, planInput, maxDeliveryBody);
+    return c.json(await jobs.createPlan(c.get('caller'), kind), 201);
+  });
+  app.get('/job-plans/:planId', requireScope('read'), async (c) =>
+    c.json(await jobs.plan(c.get('caller'), idParam(c, 'planId'))),
+  );
+  app.post('/job-plans/:planId/versions', requireScope('write'), async (c) => {
+    const input = await readBody(c, jobPlanVersionInput, maxPlanBody);
+    return c.json(await jobs.createVersion(c.get('caller'), idParam(c, 'planId'), input), 202);
+  });
+  app.post('/job-plans/:planId/versions/:versionId/consent', requireScope('write'), async (c) => {
+    const { bindingDigest } = await readBody(c, jobConsentInput, maxDeliveryBody);
+    return c.json(
+      await jobs.consent(
+        c.get('caller'),
+        idParam(c, 'planId'),
+        idParam(c, 'versionId'),
+        bindingDigest,
+      ),
+    );
+  });
+  app.delete('/job-plans/:planId/versions/:versionId/consent', requireScope('write'), async (c) => {
+    await jobs.withdrawConsent(c.get('caller'), idParam(c, 'planId'), idParam(c, 'versionId'));
+    return c.body(null, 204);
+  });
+  app.post('/job-plans/:planId/versions/:versionId/approve', requireScope('admin'), async (c) => {
+    const { expectedActiveVersionId } = await readBody(c, jobApproveInput, maxDeliveryBody);
+    return c.json(
+      await jobs.approve(
+        c.get('caller'),
+        idParam(c, 'planId'),
+        idParam(c, 'versionId'),
+        expectedActiveVersionId,
+      ),
+    );
+  });
+  app.post('/job-plans/:planId/versions/:versionId/withdraw', requireScope('write'), async (c) => {
+    await readBody(c, empty, maxDeliveryBody);
+    return c.json(
+      await jobs.withdrawVersion(c.get('caller'), idParam(c, 'planId'), idParam(c, 'versionId')),
+    );
+  });
+  app.post('/job-plans/:planId/archive', requireScope('write'), async (c) => {
+    await readBody(c, empty, maxDeliveryBody);
+    return c.json(await jobs.archive(c.get('caller'), idParam(c, 'planId')));
+  });
+  app.post('/job-plans/:planId/triggers', requireScope('admin'), async (c) => {
+    const input = await readBody(c, jobTriggerInput, maxDeliveryBody);
+    return c.json(await jobs.addTrigger(c.get('caller'), idParam(c, 'planId'), input), 201);
+  });
+  app.delete('/job-plans/:planId/triggers/:triggerId', requireScope('admin'), async (c) => {
+    await jobs.disableTrigger(c.get('caller'), idParam(c, 'planId'), idParam(c, 'triggerId'));
+    return c.body(null, 204);
+  });
+  app.post('/job-plans/:planId/jobs/prepare', requireScope('write'), async (c) => {
+    const input = await readBody(c, jobPrepareInput, maxDeliveryBody);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await jobs.prepare(c.get('caller'), idParam(c, 'planId'), input));
+  });
+  app.post('/job-plans/:planId/jobs', requireScope('write'), async (c) => {
+    const key = requestKey(c);
+    const input = await readBody(c, jobStartInput, maxDeliveryBody);
+    return c.json(await jobs.start(c.get('caller'), idParam(c, 'planId'), input, key), 202);
+  });
+  app.get('/job-plans/:planId/jobs/starts/:requestId', requireScope('write'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const key = c.req.param('requestId');
+    if (!key || key.length > 200)
+      throw new AppError(400, 'invalid_idempotency_key', 'the Start request key is invalid');
+    return c.json(await jobs.startReceipt(c.get('caller'), idParam(c, 'planId'), key));
+  });
+  app.get('/jobs', requireScope('read'), async (c) => {
+    const parsed = filters.safeParse(c.req.query());
+    if (!parsed.success) throw zodError(parsed.error);
+    const { planId, focusRecordId, state } = parsed.data;
+    return c.json(
+      await jobs.listJobs(c.get('caller'), {
+        ...page(c),
+        ...(planId ? { planId } : {}),
+        ...(focusRecordId ? { focusRecordId } : {}),
+        ...(state ? { state } : {}),
+      }),
+    );
+  });
+  app.get('/jobs/:jobId', requireScope('read'), async (c) =>
+    c.json(await jobs.job(c.get('caller'), idParam(c, 'jobId'))),
+  );
+  app.get('/jobs/:jobId/runs', requireScope('read'), async (c) =>
+    c.json(await jobs.runs(c.get('caller'), idParam(c, 'jobId'), page(c))),
+  );
+  app.get('/jobs/:jobId/actions', requireScope('read'), async (c) =>
+    c.json(await jobs.actions(c.get('caller'), idParam(c, 'jobId'), page(c))),
+  );
+  app.post('/jobs/:jobId/deliveries', requireScope('write'), async (c) => {
+    const key = requestKey(c);
+    const { text } = await readBody(c, jobNoteInput, maxDeliveryBody);
+    return c.json(await jobs.deliver(c.get('caller'), idParam(c, 'jobId'), text, key), 202);
+  });
+  app.post('/jobs/:jobId/stop', requireScope('write'), async (c) => {
+    await readBody(c, empty, maxDeliveryBody);
+    return c.json(await jobs.stop(c.get('caller'), idParam(c, 'jobId')));
+  });
+  app.post('/jobs/:jobId/retry', requireScope('write'), async (c) => {
+    await readBody(c, empty, maxDeliveryBody);
+    return c.json(await jobs.retry(c.get('caller'), idParam(c, 'jobId')));
+  });
+  app.post('/jobs/:jobId/actions/:actionId/retry', requireScope('write'), async (c) => {
+    const key = requestKey(c);
+    const input = await readBody(c, jobRetryActionInput, maxDeliveryBody);
+    return c.json(
+      await jobs.retryAction(
+        c.get('caller'),
+        idParam(c, 'jobId'),
+        idParam(c, 'actionId'),
+        input,
+        key,
+      ),
+      202,
+    );
+  });
+}

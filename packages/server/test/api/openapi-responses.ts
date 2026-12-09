@@ -523,12 +523,14 @@ const mergeSuggestion = response<MergeSuggestion>()(
     createdAt: timestamp,
   }),
 );
-const reviewCollection = z.enum([
-  'pendingAssertions',
-  'unresolvedParticipants',
-  'mergeSuggestions',
-  'agentQuestions',
-]);
+const reviewCollection = <T extends z.ZodType>(value: T) =>
+  z.object({
+    pendingAssertions: value,
+    unresolvedParticipants: value,
+    mergeSuggestions: value,
+    agentQuestions: value,
+    jobQuestions: value.optional(),
+  });
 const linkedRecord = z.object({
   id,
   title: text.nullable(),
@@ -719,6 +721,7 @@ const responses = {
       scopes: z.array(z.enum(['read', 'write', 'schema:write', 'admin'])),
       person: z.boolean(),
       routinesAvailable: z.literal(true).optional(),
+      jobsAvailable: z.literal(true).optional(),
       agentAvailable: z.literal(true).optional(),
     }),
   ),
@@ -967,8 +970,20 @@ const responses = {
           createdAt: timestamp,
         }),
       ),
-      totals: z.record(reviewCollection, z.int()),
-      nextCursors: z.record(reviewCollection, text.nullable()),
+      jobQuestions: z
+        .array(
+          z.object({
+            id,
+            job: z.object({ id, goal: text }),
+            record: z.object({ id, label: text.nullable() }).nullable(),
+            question: text,
+            options: z.array(text),
+            createdAt: timestamp,
+          }),
+        )
+        .optional(),
+      totals: reviewCollection(z.int()),
+      nextCursors: reviewCollection(text.nullable()),
     }),
   ),
   LinkedRecordPage: response<LinkedRecordPage>()(

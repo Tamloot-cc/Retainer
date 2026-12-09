@@ -26,6 +26,8 @@ import {
   type StoredBindingPlan,
 } from '../extension-runtime/bindings.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
+import { lockJobAdmission } from '../job-runtime/authority.js';
+import type { JobLease } from '../job-runtime/types.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
 import { admitRoutine } from '../routine-runtime/admission.js';
@@ -102,6 +104,8 @@ export type TransactionOptions = {
   asPerson?: boolean;
   /** An enrollment effect checks its lease again after acquiring CRM locks. */
   deferEnrollmentLock?: boolean;
+  /** Trusted effect transport. The action broker rechecks the fence after the CRM locks. */
+  jobLease?: JobLease;
 };
 
 export async function withWrite<T>(
@@ -112,10 +116,13 @@ export async function withWrite<T>(
     schema: schemaLock = 'shared',
     asPerson = true,
     deferEnrollmentLock = false,
+    jobLease,
   }: TransactionOptions = {},
 ): Promise<T> {
   const person =
-    !caller.run && !caller.installation && !caller.routine && asPerson ? caller.person : undefined;
+    !jobLease && !caller.run && !caller.installation && !caller.routine && asPerson
+      ? caller.person
+      : undefined;
   const effect = deferEnrollmentLock && caller.routine?.effect ? caller.routine : undefined;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -132,10 +139,11 @@ export async function withWrite<T>(
           if (routine)
             await admitRoutine(tx, caller.workspaceId, routine, { write: true, lock: false });
           else await admitCaller(tx, caller, !caller.agent?.cli);
+          if (jobLease) await lockJobAdmission(tx, jobLease);
           const schema = await getSchema(tx, caller.workspaceId);
           const [workspace] = await tx<{ settings: WorkspaceSettings }[]>`
             select settings from workspaces where id = ${caller.workspaceId}`;
-          const changes = await ChangeCollector.forCaller(tx, caller, schema);
+          const changes = await ChangeCollector.forCaller(tx, caller, schema, jobLease);
           const result = await fn(tx, {
             ...(caller.cli ? { cli: caller.cli } : {}),
             workspaceId: caller.workspaceId,

@@ -1,0 +1,185 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { type ExecutionResult, executionResultSchema } from '@retainer/extension';
+import {
+  type JobInvocation,
+  type JobReport,
+  type JobRunnerArtifact,
+  jobReportSchema,
+} from '@retainer/shared';
+import { z } from 'zod';
+import { AppError } from '../errors.js';
+import type { JobTokenLease, RunTokens } from '../extension-runtime/tokens.js';
+import type { Executable } from './extensions.js';
+
+export type JobExecution = {
+  lease: JobTokenLease;
+  attempt: number;
+  effectsUntil: Date;
+  artifact: JobRunnerArtifact;
+};
+
+type Options = {
+  discover: (limit: number, after: string | null) => Promise<string[]>;
+  claim: (workspaceId: string, signal: AbortSignal) => Promise<JobExecution | null>;
+  validate?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
+  settle: (lease: JobTokenLease, report: JobReport) => Promise<unknown>;
+  fail: (lease: JobTokenLease, code: string) => Promise<unknown>;
+  tokens: Pick<RunTokens, 'issueJob'>;
+  runActions?: (claim: JobExecution, signal: AbortSignal) => Promise<void>;
+  driver: {
+    invoke(
+      executable: Executable,
+      invocation: JobInvocation,
+      signal: AbortSignal,
+    ): Promise<ExecutionResult>;
+  };
+  executable: Executable;
+  apiOrigin: string;
+  concurrency: number;
+  onError: (error: unknown) => void;
+};
+
+const outputSchema = z.strictObject({ report: jobReportSchema, logs: z.array(z.string()) });
+const alreadyFenced = (error: unknown) => error instanceof AppError && error.code === 'stale_lease';
+
+/** Claims durable work and drives sandboxes outside any database transaction. */
+export class JobExecutor {
+  private after: string | null = null;
+  private validationAfter: string | null = null;
+
+  constructor(private readonly options: Options) {}
+
+  async execute(claim: JobExecution, stop: AbortSignal) {
+    if (stop.aborted) return;
+    const { lease, effectsUntil } = claim;
+    const remaining = effectsUntil.getTime() - Date.now();
+    let result: ExecutionResult;
+    if (remaining < 1) result = { status: 'failed', code: 'execution_timeout' };
+    else {
+      const actions = new AbortController();
+      const signal = AbortSignal.any([stop, AbortSignal.timeout(remaining), actions.signal]);
+      const pending = this.options.runActions?.(claim, signal).catch((error) => {
+        if (!signal.aborted) this.options.onError(error);
+        actions.abort();
+      });
+      try {
+        const runToken = await this.options.tokens.issueJob(lease, effectsUntil);
+        signal.throwIfAborted();
+        const invocation: JobInvocation = {
+          kind: 'job_plan',
+          protocolVersion: 1,
+          releaseDigest: this.options.executable.releaseDigest,
+          jobId: lease.jobId,
+          runId: lease.runId,
+          attempt: claim.attempt,
+          deadline: effectsUntil.toISOString(),
+          apiOrigin: new URL(this.options.apiOrigin).origin,
+          runToken,
+          artifact: claim.artifact,
+        };
+        result = executionResultSchema.parse(
+          await this.options.driver.invoke(this.options.executable, invocation, signal),
+        );
+      } catch (error) {
+        if (!signal.aborted) this.options.onError(error);
+        result = {
+          status: 'failed',
+          code: signal.aborted ? 'execution_timeout' : 'execution_unavailable',
+        };
+      } finally {
+        actions.abort();
+        await pending;
+      }
+    }
+    // Container shutdown leaves the current attempt for lease recovery.
+    if (stop.aborted) return;
+    try {
+      const output =
+        result.status === 'succeeded' ? outputSchema.safeParse(result.output) : undefined;
+      if (output?.success) await this.options.settle(lease, output.data.report);
+      else await this.options.fail(lease, result.code ?? 'invalid_job_report');
+    } catch (error) {
+      if (!alreadyFenced(error)) throw error;
+    }
+  }
+
+  /**
+   * A finished run frees its slot while the others keep running. Hosted
+   * callers stop claiming early enough to settle their full last run.
+   */
+  async run({
+    signal,
+    claimUntil = Number.POSITIVE_INFINITY,
+    idleMs = 1_000,
+    idleTimeoutMs = Number.POSITIVE_INFINITY,
+  }: {
+    signal: AbortSignal;
+    claimUntil?: number;
+    idleMs?: number;
+    idleTimeoutMs?: number;
+  }) {
+    const active = new Set<Promise<void>>();
+    const canClaim = () => !signal.aborted && Date.now() < claimUntil;
+    let validation: Promise<void> | undefined;
+    let lastWorkAt = Date.now();
+    let claimed = 0;
+    const validateNext = async (validate: NonNullable<Options['validate']>) => {
+      const workspaces = await this.options.discover(
+        this.options.concurrency * 4,
+        this.validationAfter,
+      );
+      for (const workspace of workspaces) {
+        if (!canClaim()) return;
+        this.validationAfter = workspace;
+        if (await validate(workspace, signal)) {
+          lastWorkAt = Date.now();
+          return;
+        }
+      }
+    };
+    try {
+      while (canClaim()) {
+        if (!active.size && !validation && Date.now() - lastWorkAt >= idleTimeoutMs) break;
+        if (!validation && this.options.validate) {
+          validation = validateNext(this.options.validate)
+            .catch(this.options.onError)
+            .finally(() => {
+              validation = undefined;
+            });
+        }
+        if (active.size < this.options.concurrency) {
+          const workspaces: string[] = await this.options
+            .discover(this.options.concurrency * 4, this.after)
+            .catch((error) => {
+              this.options.onError(error);
+              return [];
+            });
+          for (const workspaceId of workspaces) {
+            if (!canClaim() || active.size >= this.options.concurrency) break;
+            this.after = workspaceId;
+            const run = await this.options.claim(workspaceId, signal).catch((error) => {
+              this.options.onError(error);
+              return null;
+            });
+            if (!run) continue;
+            claimed++;
+            const work = this.execute(run, signal)
+              .catch(this.options.onError)
+              .finally(() => {
+                active.delete(work);
+                lastWorkAt = Date.now();
+              });
+            active.add(work);
+          }
+        }
+        const sleep = delay(idleMs, undefined, { signal }).catch((error) => {
+          if (!signal.aborted) throw error;
+        });
+        await Promise.race([...active, sleep]);
+      }
+    } finally {
+      await Promise.allSettled([...active, validation]);
+    }
+    return { claimed };
+  }
+}

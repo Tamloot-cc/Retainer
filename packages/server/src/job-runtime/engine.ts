@@ -1,0 +1,545 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import { admitJob, checkLiveAuthority, lockAuthority, lockJobAdmission } from './authority.js';
+import { lockJobConfiguration, lockPlanRouting, routeJobDelivery } from './delivery.js';
+import {
+  abandonDispatches,
+  closeJob,
+  closeQuestions,
+  fenceJobRun,
+  isLiveJob,
+  jobClock,
+  lockJob,
+  openRun,
+  staleLease,
+  stickJob,
+} from './state.js';
+import {
+  type ClaimedJobRun,
+  endingSchema,
+  type FinalReason,
+  type JobDelivery,
+  type JobLease,
+  type JobReport,
+  type JobRun,
+  type JobSettlement,
+  type JobState,
+  type JobVersion,
+  type JobView,
+  reportSchema,
+} from './types.js';
+
+const REPORT_GRACE_MS = 15_000;
+const MAX_ATTEMPTS = 3;
+const FALLBACK_MS = 300_000;
+const WORKSPACE_CONCURRENCY = 4;
+// Leave room for context metadata and JSON escaping on 8,000-character notes.
+const RUNTIME_DELIVERY_PAGE_SIZE = 12;
+const shifted = (date: Date, ms: number) => new Date(date.getTime() + ms);
+const earlier = (a: Date, b: Date) => (a < b ? a : b);
+
+export async function discoverJobWorkspaces(
+  executor: Sql,
+  limit: number,
+  afterId: string | null = null,
+) {
+  const rows = await executor<{ workspace_id: string }[]>`
+    select workspace_id from retainer_jobs_due(${afterId}::uuid,${limit}::integer)`;
+  return rows.map((row) => row.workspace_id);
+}
+
+export class JobEngine {
+  constructor(
+    private readonly sql: Sql,
+    private readonly endingSecret: string | Buffer = randomBytes(32),
+  ) {}
+
+  async claim(workspaceId: string, jobId?: string): Promise<ClaimedJobRun | null> {
+    const candidates = await inWorkspace(
+      this.sql,
+      workspaceId,
+      (tx) => tx<{ id: string }[]>`
+      select j.id from jobs j left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
+      where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
+      and j.state in ('running','waiting','needs_you')
+      and (r.lease_until<=clock_timestamp() or r.available_at<=clock_timestamp() and r.state='retry_due'
+        or (r.id is null and j.next_run_at<=clock_timestamp()))
+      order by coalesce(r.lease_until,j.next_run_at,r.available_at),j.id limit 20`,
+    );
+    for (const { id } of candidates) {
+      const claimed = await inWorkspace(this.sql, workspaceId, (tx) =>
+        this.claimOne(tx, workspaceId, id),
+      );
+      if (claimed) return claimed;
+    }
+    return null;
+  }
+
+  private async claimOne(
+    tx: Tx,
+    workspaceId: string,
+    jobId: string,
+  ): Promise<ClaimedJobRun | null> {
+    await lockSchemaShared(tx, workspaceId);
+    const [candidate] = await tx<
+      JobView[]
+    >`select * from jobs where workspace_id=${workspaceId} and id=${jobId}`;
+    if (!candidate) return null;
+    await lockAuthority(tx, workspaceId, candidate.authority);
+    await lockJobConfiguration(tx, workspaceId);
+    await tx`select pg_advisory_xact_lock(21438,hashtext(${workspaceId}))`;
+    const [count] = await tx<
+      { n: number }[]
+    >`select count(*)::integer as n from job_runs where workspace_id=${workspaceId}
+      and state='leased' and lease_until>clock_timestamp()`;
+    if (!count || count.n >= WORKSPACE_CONCURRENCY) return null;
+    const [job] = await tx<
+      JobView[]
+    >`select * from jobs where workspace_id=${workspaceId} and id=${jobId} for update skip locked`;
+    if (!job || !isLiveJob(job.state) || job.state === 'stuck') return null;
+    const now = await jobClock(tx);
+    if (job.expires_at <= now && !job.final_due_at) return null;
+    let run = await openRun(tx, job);
+    if (run?.lease_until && run.lease_until > now) return null;
+    if (run?.available_at && run.available_at > now) return null;
+    if (!run && (!job.next_run_at || job.next_run_at > now)) return null;
+    const windowMs = job.limits.runSeconds * 1000;
+    const finalWindowMs = windowMs + REPORT_GRACE_MS;
+    if (!run && job.final_due_at && shifted(job.final_due_at, finalWindowMs) <= now) return null;
+    let actor: ClaimedJobRun['actor'];
+    try {
+      ({ actor } = await checkLiveAuthority(tx, workspaceId, job));
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'job_authority_lost') throw error;
+      await stickJob(tx, job, error.code);
+      return null;
+    }
+    const [version] = await tx<
+      JobVersion[]
+    >`select * from job_plan_versions where workspace_id=${workspaceId} and id=${job.version_id}`;
+    if (!version) throw new Error('missing pinned job version');
+    const deadline = job.final_due_at
+      ? (run?.retry_until ?? shifted(now, finalWindowMs))
+      : job.expires_at;
+    const effectsUntil = earlier(
+      shifted(now, windowMs),
+      job.final_due_at ? shifted(deadline, -REPORT_GRACE_MS) : deadline,
+    );
+    const leaseUntil = earlier(
+      shifted(effectsUntil, REPORT_GRACE_MS),
+      job.final_due_at ? deadline : shifted(deadline, REPORT_GRACE_MS),
+    );
+    if (effectsUntil <= now) return null;
+    if (run) {
+      if (run.attempt >= MAX_ATTEMPTS || run.retry_until <= now) {
+        await this.endFailedRun(tx, job, run, 'lease_expired');
+        return null;
+      }
+      await abandonDispatches(tx, run);
+      [run] = await tx<JobRun[]>`update job_runs set state='leased',attempt=attempt+1,fence=fence+1,
+        lease_until=${leaseUntil},effects_until=${effectsUntil},failure_code=null where id=${run.id} returning *`;
+    } else {
+      if (job.runs_started >= job.limits.maxRuns) {
+        await closeJob(tx, job, 'expired', 'run_limit');
+        return null;
+      }
+      const number = job.runs_started + 1;
+      const finalReason: FinalReason | null = job.final_due_at
+        ? 'time_limit'
+        : number >= job.limits.maxRuns
+          ? 'run_limit'
+          : null;
+      const pending = await tx<
+        { cause: string[]; cause_depth: number }[]
+      >`select cause,cause_depth from job_inbox
+        where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null`;
+      if (!pending.length) return null;
+      const cause = [...new Set(pending.flatMap((row) => row.cause))].sort();
+      const depth = Math.max(0, ...pending.map((row) => row.cause_depth));
+      [run] = await tx<
+        JobRun[]
+      >`insert into job_runs(workspace_id,job_id,number,state,lease_until,effects_until,retry_until,
+        available_at,claimed_at,final_reason,timer_at_claim,timer_reason_at_claim,notes_at_claim,focus_at_claim,cause,cause_depth)
+        values(${workspaceId},${jobId},${number},'leased',${leaseUntil},${effectsUntil},${deadline},${now},${now},${finalReason},
+          ${job.timer_at},${job.timer_reason},${tx.json(jsonValue(job.notes))},${job.focus_record_id},${tx.json(cause)},${depth}) returning *`;
+      if (!run) throw new Error('job run insert returned no row');
+      await tx`update job_inbox set run_id=${run.id} where workspace_id=${workspaceId} and job_id=${jobId} and handled_at is null and run_id is null`;
+      job.runs_started = number;
+      if (finalReason) job.final_run_id = run.id;
+    }
+    if (!run) throw new Error('job run claim returned no row');
+    await tx`update jobs set state='running',next_run_at=null,runs_started=${job.runs_started},final_run_id=${job.final_run_id} where id=${jobId}`;
+    return this.snapshot(
+      tx,
+      { workspaceId, jobId, runId: run.id, fence: run.fence },
+      { ...job, state: 'running', next_run_at: null },
+      run,
+      version,
+      actor,
+    );
+  }
+
+  async context(lease: JobLease, deliveryAfter?: string) {
+    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      const { actor } = await admitJob(tx, lease);
+      const job = await lockJob(tx, lease.workspaceId, lease.jobId);
+      const [run] = await tx<
+        JobRun[]
+      >`select * from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}`;
+      if (!job || !run) throw staleLease();
+      const [version] = await tx<
+        JobVersion[]
+      >`select * from job_plan_versions where workspace_id=${lease.workspaceId} and id=${job.version_id}`;
+      if (!version) throw new Error('missing pinned job version');
+      return this.snapshot(tx, lease, job, run, version, actor, deliveryAfter);
+    });
+  }
+
+  private async snapshot(
+    tx: Tx,
+    lease: JobLease,
+    job: JobView,
+    run: JobRun,
+    version: JobVersion,
+    actor: ClaimedJobRun['actor'],
+    deliveryAfter?: string,
+  ): Promise<ClaimedJobRun & { nextDeliveryCursor?: string | null }> {
+    const pageSize = deliveryAfter === undefined ? null : RUNTIME_DELIVERY_PAGE_SIZE;
+    const deliveries = await tx<
+      JobDelivery[]
+    >`select id,seq::text,kind,payload,received_at,cause,cause_depth from job_inbox
+      where workspace_id=${lease.workspaceId} and job_id=${job.id} and run_id=${run.id}
+      and (${deliveryAfter ?? null}::bigint is null or seq>${deliveryAfter ?? null}::bigint)
+      order by job_inbox.seq limit ${pageSize === null ? null : pageSize + 1}`;
+    const page = pageSize === null ? deliveries : deliveries.slice(0, pageSize);
+    const [workspace] = await tx<
+      { time_zone: string | null }[]
+    >`select settings->>'timeZone' as time_zone from workspaces where id=${lease.workspaceId}`;
+    return {
+      lease,
+      job,
+      run,
+      deliveries: page,
+      ...(pageSize === null
+        ? {}
+        : {
+            nextDeliveryCursor: deliveries.length > page.length ? (page.at(-1)?.seq ?? null) : null,
+          }),
+      version,
+      actor,
+      now: await jobClock(tx),
+      timeZone: workspace?.time_zone ?? 'UTC',
+    };
+  }
+
+  async tick(workspaceId: string, limit = 50): Promise<number> {
+    const candidates = await inWorkspace(
+      this.sql,
+      workspaceId,
+      (tx) => tx<{ id: string; plan_id: string; generation: string }[]>`
+      select j.id,j.plan_id,j.timer_generation::text as generation from jobs j
+      left join job_runs r on r.workspace_id=j.workspace_id and r.id=j.final_run_id
+      where j.workspace_id=${workspaceId} and j.state in ('running','waiting','needs_you','stuck')
+      and ((j.final_due_at is null and j.expires_at<=clock_timestamp())
+        or (j.final_due_at is not null and coalesce(r.retry_until,
+          j.final_due_at+make_interval(secs => (j.limits->>'runSeconds')::integer + ${REPORT_GRACE_MS / 1000}))<=clock_timestamp())
+        or (j.state<>'stuck' and j.timer_at<=clock_timestamp()))
+      order by least(j.timer_at,j.expires_at),j.id limit ${Math.max(1, Math.min(limit, 500))}`,
+    );
+    let changed = 0;
+    for (const candidate of candidates) {
+      changed += await inWorkspace(this.sql, workspaceId, (tx) =>
+        this.tickOne(tx, workspaceId, candidate),
+      );
+    }
+    return changed;
+  }
+
+  private async tickOne(
+    tx: Tx,
+    workspaceId: string,
+    candidate: { id: string; plan_id: string; generation: string },
+  ) {
+    // Receipt insertion takes the same plan-routing lock as the source paths, before the job lock.
+    await lockPlanRouting(tx, workspaceId, candidate.plan_id);
+    const job = await lockJob(tx, workspaceId, candidate.id);
+    if (!job || !isLiveJob(job.state)) return 0;
+    const now = await jobClock(tx);
+    if (job.final_due_at) {
+      const [finalRun] = await tx<
+        Pick<JobRun, 'retry_until'>[]
+      >`select retry_until from job_runs where workspace_id=${workspaceId} and id=${job.final_run_id}`;
+      const cutoff =
+        finalRun?.retry_until ??
+        shifted(job.final_due_at, job.limits.runSeconds * 1000 + REPORT_GRACE_MS);
+      if (cutoff > now) return 0;
+      await closeJob(tx, job, 'expired', 'final_window_expired');
+      return 1;
+    }
+    if (job.expires_at <= now) {
+      if (job.state === 'stuck' || job.runs_started >= job.limits.maxRuns) {
+        await closeJob(tx, job, 'expired', 'time_limit');
+        return 1;
+      }
+      const prior = await fenceJobRun(tx, job, 'time_limit');
+      if (prior)
+        await tx`update job_inbox set run_id=null where run_id=${prior.id} and handled_at is null`;
+      await tx`update jobs set final_due_at=${now},timer_at=null,timer_reason=null,timer_generation=timer_generation+1,
+        retry_after=null,next_run_at=${now} where id=${job.id}`;
+      await routeJobDelivery(tx, workspaceId, {
+        planId: job.plan_id,
+        sourceKind: 'expiry',
+        sourceScope: job.id,
+        sourceId: 'expiry',
+        kind: 'expiry',
+        payload: { at: job.expires_at.toISOString() },
+        jobIds: [job.id],
+      });
+      return 1;
+    }
+    if (
+      job.state === 'stuck' ||
+      !job.timer_at ||
+      job.timer_at > now ||
+      job.timer_generation !== candidate.generation
+    )
+      return 0;
+    await tx`update jobs set timer_at=null,timer_reason=null,timer_generation=timer_generation+1 where id=${job.id}`;
+    await routeJobDelivery(tx, workspaceId, {
+      planId: job.plan_id,
+      sourceKind: 'timer',
+      sourceScope: job.id,
+      sourceId: job.timer_generation,
+      kind: 'timer',
+      payload: { at: job.timer_at.toISOString(), reason: job.timer_reason },
+      jobIds: [job.id],
+    });
+    return 1;
+  }
+
+  private async leaseRows(tx: Tx, lease: JobLease, lockFocus = false) {
+    await lockJobAdmission(tx, lease);
+    // Inserting a question takes a foreign-key lock on the focus. Take it
+    // before the job lock, in the same order as record merge and deletion.
+    if (lockFocus)
+      await tx`select id from records where workspace_id=${lease.workspaceId} and id=(
+        select focus_record_id from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}
+      ) for key share`;
+    const job = await lockJob(tx, lease.workspaceId, lease.jobId);
+    const [run] = await tx<
+      JobRun[]
+    >`select * from job_runs where workspace_id=${lease.workspaceId} and id=${lease.runId}
+      and job_id=${lease.jobId} and fence=${lease.fence}::bigint for update`;
+    if (!job || !run) throw staleLease();
+    return { job, run, now: await jobClock(tx) };
+  }
+
+  private ensureSettleable(job: JobView, run: JobRun, now: Date) {
+    if (
+      run.state !== 'leased' ||
+      !run.lease_until ||
+      now >= run.lease_until ||
+      job.state !== 'running' ||
+      (run.final_reason !== 'time_limit' && now >= job.expires_at)
+    )
+      throw staleLease();
+  }
+
+  async validateEnding(lease: JobLease, raw: JobReport['ending']) {
+    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      const { job, run, now } = await this.leaseRows(tx, lease);
+      this.ensureSettleable(job, run, now);
+      await checkLiveAuthority(tx, lease.workspaceId, job);
+      const ending = endingSchema.parse(raw);
+      const next = this.timer(ending, job, run, now);
+      const normalized =
+        ending.kind !== 'finish' && next
+          ? { ...ending, next: { at: next.at.toISOString(), reason: next.reason } }
+          : ending;
+      const at = now.toISOString();
+      const signature = this.signEnding(lease, normalized, at);
+      return { ending: normalized, proof: `${at}/${signature}` };
+    });
+  }
+
+  private signEnding(lease: JobLease, ending: JobReport['ending'], at: string) {
+    return createHmac('sha256', this.endingSecret)
+      .update(requestHash({ lease, ending, at }))
+      .digest('hex');
+  }
+
+  private proofTime(lease: JobLease, report: JobReport, now: Date) {
+    if (!report.endingProof) return now;
+    const [at, signature, extra] = report.endingProof.split('/');
+    if (
+      at &&
+      signature &&
+      !extra &&
+      /^[0-9a-f]{64}$/.test(signature) &&
+      Date.parse(at) <= now.getTime() &&
+      timingSafeEqual(
+        Buffer.from(signature, 'hex'),
+        Buffer.from(this.signEnding(lease, report.ending, at), 'hex'),
+      )
+    )
+      return new Date(at);
+    throw new AppError(
+      422,
+      'invalid_ending_proof',
+      'validate this ending on the current job lease',
+    );
+  }
+
+  private timer(ending: JobReport['ending'], job: JobView, run: JobRun, validatedAt: Date) {
+    const next = ending.kind !== 'finish' ? ending.next : undefined;
+    if (!next) return undefined;
+    const at = 'at' in next ? new Date(next.at) : shifted(validatedAt, next.delayMs);
+    if (
+      run.final_reason ||
+      !Number.isFinite(at.getTime()) ||
+      at < shifted(validatedAt, 60_000) ||
+      at > job.expires_at
+    )
+      throw new AppError(
+        422,
+        'invalid_job_timer',
+        'the timer must be at least one minute away and within the remaining job window',
+      );
+    return { at, reason: next.reason };
+  }
+
+  async settle(lease: JobLease, raw: JobReport): Promise<JobSettlement> {
+    const parsed = reportSchema.safeParse(raw);
+    if (!parsed.success || Buffer.byteLength(JSON.stringify(raw)) > 65536)
+      return this.fail(lease, 'invalid_job_report');
+    const report = parsed.data;
+    const hash = requestHash(report);
+    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      const { job, run, now } = await this.leaseRows(tx, lease, report.ending.kind === 'ask');
+      if (run.report_hash === hash && run.settlement_result) return run.settlement_result;
+      this.ensureSettleable(job, run, now);
+      try {
+        await checkLiveAuthority(tx, lease.workspaceId, job);
+      } catch (error) {
+        if (!(error instanceof AppError) || error.code !== 'job_authority_lost') throw error;
+        await stickJob(tx, job, error.code);
+        return {
+          jobId: job.id,
+          runId: run.id,
+          state: job.final_run_id ? 'expired' : 'stuck',
+          retrying: false,
+        };
+      }
+      const ending = report.ending;
+      let timer: ReturnType<JobEngine['timer']>;
+      try {
+        timer = this.timer(ending, job, run, this.proofTime(lease, report, now));
+      } catch (error) {
+        if (!(error instanceof AppError) || error.status !== 422) throw error;
+        return this.failAttempt(tx, job, run, now, error.code);
+      }
+      const [late] =
+        await tx`select 1 from job_inbox where workspace_id=${lease.workspaceId} and job_id=${job.id}
+        and handled_at is null and run_id is null limit 1`;
+      let state: JobState = 'waiting';
+      if (ending.kind === 'finish' && !late) state = 'done';
+      else if (run.final_reason) state = 'expired';
+      else if (late) state = 'running';
+      else if (ending.kind === 'ask') state = 'needs_you';
+      else if (ending.kind === 'wait') {
+        const [question] =
+          await tx`select 1 from job_questions where job_id=${job.id} and closed_at is null`;
+        if (question) state = 'needs_you';
+      }
+      const result = { jobId: job.id, runId: run.id, state, retrying: false };
+      await abandonDispatches(tx, run);
+      await tx`update job_runs set state='settled',lease_until=null,effects_until=null,finished_at=${now},reported_ending=${tx.json(jsonValue(ending))},
+        report_hash=${hash},settlement_result=${tx.json(jsonValue(result))},log_line=${report.log},changed=${report.changed} where id=${run.id}`;
+      await tx`update job_inbox set handled_at=${now} where run_id=${run.id} and handled_at is null`;
+      await tx`update jobs set notes=${tx.json(jsonValue(report.notes))},failure_streak=0,retry_after=null where id=${job.id}`;
+      if (state === 'done' || state === 'expired') {
+        await closeJob(
+          tx,
+          job,
+          state,
+          state === 'expired' ? run.final_reason : null,
+          ending.kind === 'finish' ? ending.outcome : null,
+        );
+        return result;
+      }
+      let next = timer;
+      if (ending.kind === 'ask') {
+        await closeQuestions(tx, job.id);
+        await tx`insert into job_questions(workspace_id,job_id,record_id,recipient_user_id,question,options)
+          values(${lease.workspaceId},${job.id},${job.focus_record_id},${job.authority.questionRecipientUserId},${ending.question},${tx.json(ending.options ?? [])})`;
+        if (!next && !job.timer_at)
+          next = {
+            at: earlier(shifted(now, FALLBACK_MS), job.expires_at),
+            reason: 'check for an answer',
+          };
+      }
+      await tx`update jobs set state=${state},state_reason=null,next_run_at=${late ? now : null},
+        timer_generation=timer_generation+${next ? 1 : 0},timer_at=coalesce(${next?.at ?? null}::timestamptz,timer_at),
+        timer_reason=coalesce(${next?.reason ?? null},timer_reason) where id=${job.id}`;
+      return result;
+    });
+  }
+
+  async fail(lease: JobLease, code: string): Promise<JobSettlement> {
+    return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
+      const { job, run, now } = await this.leaseRows(tx, lease);
+      this.ensureSettleable(job, run, now);
+      if (code === 'job_authority_lost') {
+        await stickJob(tx, job, code);
+        return {
+          jobId: job.id,
+          runId: run.id,
+          state: job.final_run_id ? 'expired' : 'stuck',
+          retrying: false,
+        };
+      }
+      return this.failAttempt(tx, job, run, now, code);
+    });
+  }
+
+  private async failAttempt(
+    tx: Tx,
+    job: JobView,
+    run: JobRun,
+    now: Date,
+    code: string,
+  ): Promise<JobSettlement> {
+    if (run.attempt < MAX_ATTEMPTS && run.retry_until > now) {
+      await abandonDispatches(tx, run);
+      await tx`update job_runs set state='retry_due',lease_until=null,effects_until=null,available_at=${now},failure_code=${code} where id=${run.id}`;
+      return { jobId: job.id, runId: run.id, state: 'running', retrying: true };
+    }
+    return this.endFailedRun(tx, job, run, code);
+  }
+
+  private async endFailedRun(
+    tx: Tx,
+    job: JobView,
+    run: JobRun,
+    code: string,
+  ): Promise<JobSettlement> {
+    await abandonDispatches(tx, run);
+    await tx`update job_runs set state='failed',lease_until=null,effects_until=null,failure_code=${code},finished_at=clock_timestamp() where id=${run.id}`;
+    let state: JobState;
+    if (run.final_reason) {
+      state = 'expired';
+      await closeJob(tx, job, state, code);
+    } else {
+      await tx`update job_inbox set run_id=null where run_id=${run.id} and handled_at is null`;
+      state = job.failure_streak >= 1 ? 'stuck' : 'waiting';
+      const now = await jobClock(tx);
+      const retry = state === 'stuck' ? null : earlier(shifted(now, FALLBACK_MS), job.expires_at);
+      if (state === 'stuck') await closeQuestions(tx, job.id);
+      await tx`update jobs set state=${state},failure_streak=failure_streak+1,state_reason=${code},next_run_at=${retry},retry_after=${retry} where id=${job.id}`;
+    }
+    return { jobId: job.id, runId: run.id, state, retrying: false };
+  }
+}

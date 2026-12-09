@@ -1,0 +1,142 @@
+import {
+  type JobSdkDescription,
+  jsonSchemaTypeScript,
+  routineFieldTypeScript,
+} from '@retainer/shared';
+
+export type { JobSdkDescription } from '@retainer/shared';
+
+const sharedTypes = `
+type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;
+type JsonObject = { [key: string]: JsonValue };
+type RecordId = string;
+type FileId = string;
+type Money = { amountMicros: number; currency: string };
+type Emails = { primary: string | null; additional?: string[] };
+type Phones = { primary: { number: string; countryCode?: string } | null; additional?: { number: string; countryCode?: string }[] };
+type Links = { primary: { url: string; label?: string } | null; additional?: { url: string; label?: string }[] };
+type FullName = { first?: string; last?: string };
+type Address = { street1?: string; street2?: string; city?: string; state?: string; postalCode?: string; country?: string };
+type Actor = { type: 'user' | 'integration' | 'agent' | 'system'; id: string; name?: string; via?: string };
+type Intent = { scope: 'batch' | 'job'; step: string; item: string };
+type NextLook = { reason: string } & ({ at: string } | { delayMs: number });
+type Ending =
+  | { kind: 'wait'; next?: NextLook }
+  | { kind: 'ask'; question: string; options?: string[]; next?: NextLook }
+  | { kind: 'finish'; outcome: string };
+type JobReport = { ending: Ending; endingProof?: string; notes: JsonObject; log: string; changed: boolean };
+type Delivery = { id: string; receivedAt: string } & (
+  | { kind: 'start'; payload: { receiptId: string; triggerId?: string; focusRecordId?: string } }
+  | { kind: 'reply'; payload: { eventId: string; connectionId: string; threadId: string } }
+  | { kind: 'event'; payload: { recordId: string; triggerId?: string } }
+  | { kind: 'timer'; payload: { at: string; reason: string } }
+  | { kind: 'answer'; payload: { questionId: string; text?: string; option?: string } }
+  | { kind: 'note'; payload: { author: Actor; text: string } }
+  | { kind: 'action_retry'; payload: { actionId: string } }
+  | { kind: 'expiry'; payload: { at: string } }
+);
+type EffectResult<T> =
+  | { actionId: string; status: 'done'; result: T }
+  | { actionId: string; status: 'failed' | 'unknown'; errorCode?: string };
+type HistoryItem = {
+  actionId: string;
+  intentKey: string;
+  operation: string;
+  status: 'pending' | 'done' | 'failed' | 'unknown';
+  errorCode?: string;
+};
+type History = { items: HistoryItem[]; nextCursor: string | null };
+type RecordFields = { id: string; createdAt: string; updatedAt: string };
+type EventFields = RecordFields & { occurredAt: string; participants: string[]; about: string[] };
+type RecordPage<T> = { records: T[]; count: number; nextCursor: string | null };
+type RecordQuery = { filter?: JsonObject; sort?: { field: string; direction?: 'asc' | 'desc' }[]; limit?: number; cursor?: string };
+type RecordWrite = { id: string; fields: Record<string, 'applied' | 'pending_review' | 'superseded'> };
+type OutputSchema =
+  | { type: 'string' | 'number' | 'integer' | 'boolean' | 'null'; enum?: readonly (string | number)[]; description?: string }
+  | { type: 'array'; items: OutputSchema; maxItems?: number; description?: string }
+  | { type: 'object'; properties: Readonly<Record<string, OutputSchema>>; required?: readonly string[]; description?: string };
+type Output<S> = S extends { type: 'object'; properties: infer P; required?: infer R }
+  ? { [K in keyof P as R extends readonly string[] ? K extends R[number] ? K : never : never]: Output<P[K]> }
+    & { [K in keyof P as R extends readonly string[] ? K extends R[number] ? never : K : K]?: Output<P[K]> }
+  : S extends { type: 'array'; items: infer I } ? Output<I>[]
+  : S extends { enum: readonly (infer V)[] } ? V
+  : S extends { type: 'null' } ? null
+  : S extends { type: 'boolean' } ? boolean
+  : S extends { type: 'integer' | 'number' } ? number
+  : S extends { type: 'string' } ? string : never;
+`;
+
+/** Types include only operations and tool contracts exposed by this version. */
+export function jobSdkDeclarations(description: JobSdkDescription): string {
+  const aliases: string[] = [];
+  const get: string[] = [];
+  const evidence: string[] = [];
+  const query: string[] = [];
+  const upsert: string[] = [];
+  const patch: string[] = [];
+  const objects = description.objects.toSorted((a, b) =>
+    a.schema.name.localeCompare(b.schema.name),
+  );
+  for (const [index, object] of objects.entries()) {
+    const name = JSON.stringify(object.schema.name);
+    const record = `JobRecord${index}`;
+    const values = `JobValues${index}`;
+    const read = object.schema.fields.map(
+      (field) =>
+        `${JSON.stringify(field.key)}: ${routineFieldTypeScript(field)}${field.nullable || field.type === 'files' || field.type === 'relation' ? ' | null' : ''}`,
+    );
+    const write = object.schema.fields
+      .filter((field) => !field.readOnly)
+      .map(
+        (field) =>
+          `${JSON.stringify(field.key)}${field.required ? '' : '?'}: ${routineFieldTypeScript(field)}${field.acceptsNull && field.type !== 'json' ? ' | null' : ''}`,
+      );
+    aliases.push(
+      `type ${record} = ${object.schema.isEvent ? 'EventFields' : 'RecordFields'} & { ${read.join('; ')} };`,
+      `type ${values} = { ${write.join('; ')} };`,
+    );
+    if (object.get) get.push(`(object: ${name}, id: string): Promise<${record} | null>`);
+    if (object.get && object.schema.isEvent)
+      evidence.push(`(object: ${name}, id: string): Promise<string | null>`);
+    if (object.query)
+      query.push(`(object: ${name}, input?: RecordQuery): Promise<RecordPage<${record}>>`);
+    if (object.upsert)
+      upsert.push(
+        `(intent: Intent, object: ${name}, values: ${values}, source?: string): Promise<EffectResult<RecordWrite>>`,
+      );
+    if (object.patch)
+      patch.push(
+        `(intent: Intent, object: ${name}, id: string, values: Partial<${values}>, source?: string): Promise<EffectResult<RecordWrite>>`,
+      );
+  }
+  const calls = description.tools
+    .toSorted((a, b) => a.name.localeCompare(b.name))
+    .map(
+      (tool) =>
+        `(intent: Intent, name: ${JSON.stringify(tool.name)}, input: ${jsonSchemaTypeScript(tool.input)}): Promise<EffectResult<${jsonSchemaTypeScript(tool.output)}>>`,
+    );
+  const methods = Object.entries({ get, query, upsert, patch }).flatMap(([method, signatures]) =>
+    signatures.length ? [`${method}: { ${signatures.join('; ')} };`] : [],
+  );
+  return `${sharedTypes}
+${aliases.join('\n')}
+type JobContext = {
+  job: { id: string; goal: string; completionCriteria: string; input: ${jsonSchemaTypeScript(description.input)}; focusRecordId: string | null; notes: JsonObject; timer: { at: string; reason: string } | null };
+  run: { id: string; now: string; timeZone: string; finalReason: 'time_limit' | 'run_limit' | null };
+  deliveries: Delivery[];
+  history: History;
+  retainer: {
+    records: { ${methods.join('\n')} };
+    ${evidence.length ? `events: { content: { ${evidence.join('; ')} } };` : ''}
+    tools: {
+      ${calls.length ? `call: { ${calls.join('; ')} };` : ''}
+      dispatchRetry(actionId: string): Promise<EffectResult<JsonValue>>;
+    };
+    ${description.model ? 'model<const S extends OutputSchema>(intent: Intent, request: { instructions: string; input?: JsonValue; output: S }): Promise<EffectResult<Output<S>>>;' : ''}
+    ${description.agent ? "agent<const S extends OutputSchema>(intent: Intent & { scope: 'batch' }, request: { instructions: string; input?: JsonValue; includeRunContext?: boolean; output?: S; slots?: Intent[] }): Promise<EffectResult<JobReport & { output?: Output<S> }>>;" : ''}
+    history(cursor?: string): Promise<History>;
+    validateEnding(ending: Ending): Promise<{ ending: Ending; proof: string }>;
+  };
+};
+`;
+}

@@ -118,6 +118,7 @@ type ShellProps = {
   objects: ShellObject[];
   inboxCount?: number;
   routinesAvailable?: boolean;
+  jobsAvailable?: boolean;
   /** The workspace agent's chat runs on this server (agent spec §6). */
   agentAvailable?: boolean;
   /** Apps installed in the workspace that people open signed in, each on its own site. */
@@ -399,6 +400,7 @@ function Sidebar({
   onToggleFavorite,
   inboxCount,
   routinesAvailable,
+  jobsAvailable,
   agentAvailable,
   apps,
   viewLevel,
@@ -654,6 +656,9 @@ function Sidebar({
         >
           {(navigate) => (
             <>
+              {jobsAvailable ? (
+                <NavLink to="/jobs" icon={workflowAnimation} label="Jobs" onNavigate={navigate} />
+              ) : null}
               {routinesAvailable ? (
                 <NavLink
                   to="/routines"
@@ -1121,6 +1126,7 @@ function NavLink({
     | '/activity'
     | '/extensions'
     | '/routines'
+    | '/jobs'
     | '/customer-agents'
     | '/chat'
     | '/dashboards'

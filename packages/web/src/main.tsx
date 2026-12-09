@@ -246,6 +246,7 @@ function Layout() {
             preferenceScope={preferenceScope}
             workspace={session.workspace.name}
             routinesAvailable={session.routinesAvailable === true}
+            jobsAvailable={session.jobsAvailable === true}
             agentAvailable={session.agentAvailable === true}
             user={{
               name: session.actor.name || session.actor.id,
@@ -376,6 +377,21 @@ const routinesRoute = createRoute({
       <Outlet />
     ) : (
       <Page title="Routines are unavailable">
+        <Link to="/">Go home</Link>
+      </Page>
+    );
+  },
+});
+
+const jobsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/jobs',
+  component: function JobsLayout() {
+    const { session } = useAuth();
+    return session.jobsAvailable ? (
+      <Outlet />
+    ) : (
+      <Page title="Jobs are unavailable">
         <Link to="/">Go home</Link>
       </Page>
     );
@@ -601,6 +617,23 @@ const routeTree = rootRoute.addChildren([
       getParentRoute: () => routinesRoute,
       path: '$id/runs/$run',
       component: lazyRouteComponent(() => import('./routes/routines/run.js'), 'RoutineRunPage'),
+    }),
+  ]),
+  jobsRoute.addChildren([
+    createRoute({
+      getParentRoute: () => jobsRoute,
+      path: '/',
+      component: lazyRouteComponent(() => import('./routes/jobs/list.js'), 'JobsPage'),
+    }),
+    createRoute({
+      getParentRoute: () => jobsRoute,
+      path: '$jobId',
+      component: lazyRouteComponent(() => import('./routes/jobs/detail.js'), 'JobPage'),
+    }),
+    createRoute({
+      getParentRoute: () => jobsRoute,
+      path: 'plans/$planId',
+      component: lazyRouteComponent(() => import('./routes/jobs/plan.js'), 'JobPlanPage'),
     }),
   ]),
   chatRoute.addChildren([

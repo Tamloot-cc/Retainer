@@ -51,7 +51,17 @@ export const REVIEW_CATEGORIES = [
     explanation: 'Answer a question to give the routine what it needs for its next run.',
   },
 ] as const;
-export type ReviewCategory = (typeof REVIEW_CATEGORIES)[number]['value'];
+const JOB_QUESTIONS = {
+  value: 'jobQuestions',
+  label: 'Job questions',
+  icon: MessageSquareText,
+  description: 'Jobs waiting for your input.',
+  explanation: 'Answer to give the job context for its next run.',
+} as const;
+const REVIEW_WITH_JOBS = [...REVIEW_CATEGORIES, JOB_QUESTIONS] as const;
+export const reviewCategories = (jobsAvailable = false) =>
+  jobsAvailable ? REVIEW_WITH_JOBS : REVIEW_CATEGORIES;
+export type ReviewCategory = (typeof REVIEW_WITH_JOBS)[number]['value'];
 
 export function ReviewScroll({ children }: { children: ReactNode }) {
   return (
@@ -79,14 +89,16 @@ export function ReviewCategories({
   value,
   counts,
   onChange,
+  jobsAvailable = false,
 }: {
   value: ReviewCategory;
   counts: Partial<Record<ReviewCategory, number>>;
   onChange: (value: ReviewCategory) => void;
+  jobsAvailable?: boolean;
 }) {
   return (
     <nav aria-label="Review categories" className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-      {REVIEW_CATEGORIES.map(({ value: id, label, description, icon: Icon }) => (
+      {reviewCategories(jobsAvailable).map(({ value: id, label, description, icon: Icon }) => (
         <button
           key={id}
           type="button"
@@ -134,7 +146,7 @@ export function ReviewIntroduction({
   category: ReviewCategory;
   readOnly: boolean;
 }) {
-  const item = REVIEW_CATEGORIES.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0];
+  const item = REVIEW_WITH_JOBS.find((item) => item.value === category) ?? REVIEW_CATEGORIES[0];
   return (
     <div className="space-y-1.5">
       <h2 className="text-base font-semibold">{item.label}</h2>

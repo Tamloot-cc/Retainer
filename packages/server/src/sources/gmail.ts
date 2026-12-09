@@ -5,11 +5,13 @@ import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requireBindingCreation, type StoredBindingPlan } from '../extension-runtime/bindings.js';
 import { requestHash } from '../idempotency.js';
+import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
 import { joinEventThreads, storeEventBody } from '../memory/event-bodies.js';
 import { addEventLinks, logEvent } from '../memory/events.js';
 import { normalizeEmail } from '../records/derive.js';
 import type { WriteContext } from '../records/write.js';
 import type { CompiledSchema } from '../schema/compiled.js';
+import { routeJobGmailMessage } from './job-gmail.js';
 
 const channel = 'gmail';
 /** A Gmail message, thread or draft ID. */
@@ -20,6 +22,7 @@ export const gmailMessageSchema = gmailAddressesSchema
   .extend({
     messageId: providerId,
     threadId: providerId,
+    sent: z.boolean().optional(),
     rfcMessageId: z.string().max(500).optional(),
     occurredAt: isoDateTimeSchema,
     originalDate: isoDateTimeSchema.optional(),
@@ -130,13 +133,26 @@ export async function appendGmailMessage(
 ) {
   const { workspaceId } = context;
   const { object, medium, value } = gmailConversationSchema(context.schema, binding.plan);
+  await lockJobThread(tx, workspaceId, {
+    provider: channel,
+    connectionId: binding.connectionId,
+    providerThreadId: input.threadId,
+  });
+  const owner = await findJobThreadOwner(
+    tx,
+    workspaceId,
+    channel,
+    binding.connectionId,
+    input.threadId,
+  );
   const participants = await matchGmailPeople(tx, context, input, binding.plan, {
     connectionId: binding.connectionId,
     occurredAt: input.occurredAt,
   });
   if (
-    !participants.length ||
+    (!participants.length && !owner) ||
     (input.targetEmail &&
+      owner?.focusRecordId !== input.targetPersonId &&
       !participants.some(
         (p) =>
           p.handle === normalizeEmail(input.targetEmail ?? '') &&
@@ -144,6 +160,16 @@ export async function appendGmailMessage(
       ))
   )
     return { kind: 'no_match' as const };
+  const ownedFocus = owner?.focusRecordId;
+  const [ownedRecord] =
+    !participants.length && ownedFocus
+      ? await tx<
+          { id: string }[]
+        >`select r.id from records r join object_types o on o.id=r.object_type_id
+        where r.workspace_id=${workspaceId} and r.id=${ownedFocus} and r.deleted_at is null
+          and r.merged_into_id is null and r.private_to_user is null and o.status='active'`
+      : [];
+  const links = ownedRecord ? [{ recordId: ownedRecord.id }] : participants;
 
   const identity = gmailIdentity(input, binding);
   const [prior] = await tx<{ id: string; object_type_id: string; deleted_at: Date | null }[]>`
@@ -151,6 +177,27 @@ export async function appendGmailMessage(
     join records r on r.id = d.message_id and r.workspace_id = d.workspace_id
     where d.workspace_id=${workspaceId} and d.connection_id=${binding.connectionId}
       and d.provider_message_id=${input.messageId}`;
+  const [threadObserved] =
+    prior || owner
+      ? [true]
+      : await tx`select 1 from gmail_deliveries where workspace_id=${workspaceId}
+        and connection_id=${binding.connectionId} and provider_thread_id=${input.threadId} limit 1`;
+  const observe = async (eventId: string, objectTypeId: string) => {
+    // The delivery row and inbox write share a commit, including for a Gmail
+    // observation that matched no job. Old mailbox copies stay consumed.
+    if (prior) return;
+    await routeJobGmailMessage(tx, workspaceId, {
+      connectionId: binding.connectionId,
+      messageId: input.messageId,
+      threadId: input.threadId,
+      sent: input.sent,
+      eventId,
+      objectTypeId,
+      participantIds: participants.map(({ recordId }) => recordId),
+      firstInThread: !threadObserved,
+      owner,
+    });
+  };
   const [duplicate] = await tx<{ id: string; object_type_id: string; deleted_at: Date | null }[]>`
     select r.id,r.object_type_id,r.deleted_at from event_records e
       join records r on r.id=e.record_id and r.workspace_id=e.workspace_id
@@ -162,6 +209,7 @@ export async function appendGmailMessage(
     if (!prior)
       await tx`insert into gmail_deliveries(workspace_id,installation_id,connection_id,message_id,provider_message_id,provider_thread_id)
         values(${workspaceId},${binding.installationId},${binding.connectionId},${existing.id},${input.messageId},${input.threadId})`;
+    await observe(existing.id, existing.object_type_id);
     return {
       kind: 'imported' as const,
       messageId: existing.id,
@@ -197,7 +245,7 @@ export async function appendGmailMessage(
       tx,
       context,
       messageId,
-      { participants, about: [] },
+      { participants: links, about: [] },
       { resolveHandles: false },
     );
   } else {
@@ -212,7 +260,7 @@ export async function appendGmailMessage(
         occurredAt: input.occurredAt,
         title: input.subject || '(No subject)',
         fields: { [medium.name]: value },
-        participants,
+        participants: links,
         about: [],
       },
       { resolveHandles: false },
@@ -255,5 +303,6 @@ export async function appendGmailMessage(
       participants: people.map(({ record_id }) => ({ recordId: record_id })),
       about: [],
     });
+  await observe(messageId, object.id);
   return { kind: 'imported' as const, messageId, eventId: representative.id, created: !existingId };
 }

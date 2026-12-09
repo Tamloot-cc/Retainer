@@ -1,0 +1,253 @@
+import { randomUUID } from 'node:crypto';
+import { jobIntentKey } from '@retainer/shared';
+import { jsonValue, type Tx } from '../db/tx.js';
+import { AppError, notFound } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import { admitJob, lockJobAdmission } from './authority.js';
+import { findJobThreadOwner, lockJobThread } from './delivery.js';
+import { lockJob } from './state.js';
+import {
+  type IntentSteps,
+  type JobAction,
+  type JobActionOutcome,
+  type JobActionRequest,
+  type JobDispatch,
+  type JobLease,
+  type JobOperation,
+  type JobThreadIdentity,
+  type Json,
+  stepSchema,
+} from './types.js';
+
+const intentConflict = () =>
+  new AppError(409, 'intent_conflict', 'this job intent is already bound to a different request');
+
+export async function reserveJobAction(
+  tx: Tx,
+  lease: JobLease,
+  request: JobActionRequest,
+): Promise<JobAction> {
+  const admission = await admitJob(tx, lease, request.operation);
+  const [version] = await tx<{ intent_steps: IntentSteps; max_sends: number }[]>`
+    select v.intent_steps,(j.limits->>'maxSends')::integer as max_sends from jobs j join job_plan_versions v
+    on v.workspace_id=j.workspace_id and v.id=j.version_id where j.id=${lease.jobId}`;
+  const { intent, operation, input } = request;
+  const declared = version?.intent_steps[intent.step];
+  if (
+    !version ||
+    !stepSchema.safeParse(intent.step).success ||
+    !intent.item ||
+    Buffer.byteLength(intent.item) > 160 ||
+    declared?.scope !== intent.scope ||
+    declared.operation !== operation.operation ||
+    operation.kind === 'record_read'
+  ) {
+    throw new AppError(422, 'invalid_intent', 'use a declared step, scope and stable item ID');
+  }
+  const effect =
+    operation.kind === 'tool'
+      ? admission.authority.tools.find((tool) => tool.operation === operation.operation)
+          ?.effectClass
+      : operation.kind === 'record_write'
+        ? 'write'
+        : 'read';
+  if (!effect || (effect === 'send' && intent.scope !== 'job'))
+    throw new AppError(422, 'invalid_intent', 'send intents require job scope');
+  if (request.account && requestHash(request.account) !== requestHash(admission.account))
+    throw intentConflict();
+  const intentKey = jobIntentKey(lease.runId, intent);
+  const body = { operation, input };
+  const hash = requestHash({ ...body, account: admission.account });
+  const [prior] = await tx<
+    JobAction[]
+  >`select * from job_actions where workspace_id=${lease.workspaceId}
+    and job_id=${lease.jobId} and intent_key=${intentKey} for update`;
+  if (prior) {
+    if (prior.request_hash !== hash) throw intentConflict();
+    return prior;
+  }
+  if (effect === 'send') await chargeSend(tx, lease.jobId, version.max_sends);
+  const [action] = await tx<
+    JobAction[]
+  >`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,
+    request_hash,request,resolved_input,account_binding,effect_class,extension_job_id,created_by)
+    values(${lease.workspaceId},${lease.jobId},${lease.runId},${intentKey},${operation.kind},${operation.operation},
+      ${hash},${tx.json(jsonValue(body))},${tx.json(jsonValue(request.resolvedInput ?? input))},${tx.json(jsonValue(admission.account))},${effect},
+      ${request.extensionJobId ?? null},${tx.json(jsonValue(admission.actor))}) returning *`;
+  if (!action) throw new Error('job action insert returned no row');
+  return action;
+}
+
+export async function chargeSend(tx: Tx, jobId: string, ceiling: number) {
+  const [charged] =
+    await tx`update jobs set send_count=send_count+1 where id=${jobId} and send_count<${ceiling} returning id`;
+  if (!charged) throw new AppError(409, 'job_send_limit', 'the job has reached its send limit');
+}
+
+export async function readAction(
+  tx: Tx,
+  workspaceId: string,
+  jobId: string,
+  actionId: string,
+  locked = false,
+) {
+  const [action] = await tx<JobAction[]>`select * from job_actions where workspace_id=${workspaceId}
+    and job_id=${jobId} and id=${actionId} ${locked ? tx`for update` : tx``}`;
+  if (!action) throw notFound('job action');
+  return action;
+}
+
+function actionOperation(action: JobAction): JobOperation {
+  // The transaction that reserved this row saved a checked operation, not provider input.
+  return (action.request as { operation: JobOperation }).operation;
+}
+
+export async function submitJobAction(
+  tx: Tx,
+  lease: JobLease,
+  actionId: string,
+  dispatch: JobDispatch = {},
+): Promise<JobAction> {
+  const initial = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
+  await admitJob(tx, lease, actionOperation(initial));
+  const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
+  if (action.status !== 'pending' || action.dispatch_state !== 'reserved')
+    return { ...action, dispatchGranted: false };
+  if (action.retry_of) {
+    const [authorized] =
+      await tx`select 1 from job_inbox where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+      and run_id=${lease.runId} and kind='action_retry' and payload->>'actionId'=${action.id}`;
+    if (!authorized)
+      throw new AppError(
+        403,
+        'job_retry_not_claimed',
+        'this batch did not claim the authorized retry',
+      );
+  }
+  if (action.effect_class === 'send') {
+    const [conflict] =
+      await tx`select 1 from job_actions where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+      and error_code='provider_thread_mismatch' limit 1`;
+    if (conflict)
+      throw new AppError(
+        409,
+        'job_thread_reconciliation_required',
+        'resolve the unexpected provider thread before sending again',
+      );
+  }
+  if (action.account_binding?.provider === 'gmail' && action.effect_class === 'send') {
+    if (!dispatch.providerDraftId || !action.provider_thread_id)
+      throw new AppError(
+        409,
+        'job_thread_required',
+        'reserve the Gmail draft and its provider thread before submitting',
+      );
+  }
+  if (
+    dispatch.extensionJobId &&
+    action.extension_job_id &&
+    action.extension_job_id !== dispatch.extensionJobId
+  )
+    throw intentConflict();
+  const [submitted] = await tx<
+    JobAction[]
+  >`update job_actions set dispatch_state='submitted',dispatch_nonce=${randomUUID()},
+    dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_at=clock_timestamp(),
+    provider_idempotency_key=${dispatch.providerIdempotencyKey ?? null},provider_draft_id=${dispatch.providerDraftId ?? null},
+    extension_job_id=coalesce(extension_job_id,${dispatch.extensionJobId ?? null}::uuid)
+    where id=${actionId} returning *`;
+  if (!submitted) throw notFound('job action');
+  return { ...submitted, dispatchGranted: true };
+}
+
+export async function resolveJobAction(
+  tx: Tx,
+  workspaceId: string,
+  actionId: string,
+  nonce: string,
+  outcome: JobActionOutcome,
+): Promise<JobAction> {
+  const [ref] = await tx<
+    { job_id: string }[]
+  >`select job_id from job_actions where workspace_id=${workspaceId} and id=${actionId}`;
+  if (!ref) throw notFound('job action');
+  await lockJob(tx, workspaceId, ref.job_id);
+  const action = await readAction(tx, workspaceId, ref.job_id, actionId, true);
+  if (action.dispatch_nonce !== nonce || action.dispatch_state !== 'submitted')
+    throw new AppError(409, 'stale_dispatch', 'the provider outcome is for a different dispatch');
+  if (
+    action.status === 'done' ||
+    action.status === 'failed' ||
+    (action.status === 'unknown' && outcome.status === 'unknown')
+  )
+    return action;
+  const mismatch =
+    outcome.providerThreadId &&
+    action.provider_thread_id &&
+    outcome.providerThreadId !== action.provider_thread_id;
+  const [saved] = await tx<
+    JobAction[]
+  >`update job_actions set status=${outcome.status},result=${tx.json(jsonValue(outcome.result ?? null))},
+    error_code=${mismatch ? 'provider_thread_mismatch' : (outcome.errorCode ?? null)},
+    provider_message_id=coalesce(${outcome.providerMessageId ?? null},provider_message_id),
+    provider_thread_id=coalesce(provider_thread_id,${outcome.providerThreadId ?? null}),finished_at=clock_timestamp()
+    where id=${actionId} returning *`;
+  if (!saved) throw notFound('job action');
+  if (saved.status === 'done')
+    await tx`update job_actions set status='failed',error_code='original_send_confirmed',finished_at=clock_timestamp()
+    where workspace_id=${workspaceId} and job_id=${action.job_id} and retry_of=${action.id} and status='pending' and dispatch_state='reserved'`;
+  return saved;
+}
+
+export async function claimJobThread(
+  tx: Tx,
+  lease: JobLease,
+  actionId: string,
+  identity: JobThreadIdentity,
+): Promise<void> {
+  await lockJobAdmission(tx, lease);
+  await lockJobThread(tx, lease.workspaceId, identity);
+  const initial = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
+  const { account } = await admitJob(tx, lease, actionOperation(initial));
+  const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
+  if (
+    !account ||
+    account.connectionId !== identity.connectionId ||
+    account.provider !== identity.provider ||
+    action.effect_class !== 'send'
+  )
+    throw new AppError(403, 'job_account_forbidden', 'this thread is outside the job account');
+  if (action.provider_thread_id && action.provider_thread_id !== identity.providerThreadId)
+    throw intentConflict();
+  const owner = await findJobThreadOwner(
+    tx,
+    lease.workspaceId,
+    identity.provider,
+    identity.connectionId,
+    identity.providerThreadId,
+  );
+  if (owner && owner.jobId !== lease.jobId)
+    throw new AppError(409, 'job_thread_owned', 'the thread belongs to a different job');
+  await tx`insert into job_threads(workspace_id,provider,connection_id,provider_thread_id,job_id,first_action_id)
+    values(${lease.workspaceId},${identity.provider},${identity.connectionId},${identity.providerThreadId},${lease.jobId},${actionId}) on conflict do nothing`;
+  await tx`update job_actions set provider_thread_id=${identity.providerThreadId} where id=${actionId}`;
+}
+
+export async function reserveActionReplacement(
+  tx: Tx,
+  action: JobAction,
+  workspaceId: string,
+  maxSends: number,
+  actor: Json,
+) {
+  await chargeSend(tx, action.job_id, maxSends);
+  const [replacement] = await tx<
+    JobAction[]
+  >`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,
+    request_hash,request,resolved_input,account_binding,effect_class,retry_of,created_by)
+    select workspace_id,job_id,first_run_id,${JSON.stringify(['retry', action.id])},kind,operation,
+      request_hash,request,resolved_input,account_binding,effect_class,id,${tx.json(jsonValue(actor))}
+    from job_actions where id=${action.id} and workspace_id=${workspaceId} returning *`;
+  if (!replacement) throw notFound('job action');
+  return replacement;
+}

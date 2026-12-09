@@ -147,7 +147,7 @@ const ROUTINE_BODY_FIELDS: ReadonlySet<string> = new Set([
  */
 export function refusedRoutineBody(
   body: unknown,
-  claims: { model: string; maxTokens: number; kind?: 'routine' | 'notes' },
+  claims: { model: string; maxTokens: number; kind?: 'routine' | 'notes' | 'job' },
 ): Refusal | undefined {
   const value = body as Record<string, unknown>;
   for (const key of Object.keys(value))

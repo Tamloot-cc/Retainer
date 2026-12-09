@@ -15,6 +15,12 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { lockEnrollmentRun, settleEnrollmentRun } from '../routine-runtime/enrollments.js';
+import {
+  completeJobAgentAction,
+  type JobAgentParent,
+  lockJobAgentParent,
+  readJobAgentParent,
+} from './job-tasks.js';
 import { JOB_TOKEN_PREFIX, mintToken } from './tokens.js';
 import { GRACE_MS, lockSession, TURN_MS } from './turns.js';
 
@@ -33,6 +39,8 @@ export const TASK_ATTEMPTS = 3;
 export const TASK_EXPIRY_MARGIN_MS = 15 * 60_000;
 /** A handed-out delivery that never claims is handed out again after this. */
 export const TASK_DELIVERY_MS = 2 * 60_000;
+/** A lease-bound agent has time for another delivery inside a default Jobs attempt. */
+const JOB_TASK_DELIVERY_MS = 30_000;
 /** After a claim, the delivery's lease runs to the turn's deadline, the grace and this. */
 const TASK_LEASE_SLACK_MS = 30_000;
 
@@ -49,13 +57,14 @@ export const TASK_LIMITS = {
 /** Who waits for a task's answer. */
 export type TaskParent =
   | { kind: 'routine'; runId: string; routineId: string | null; position: number }
-  | { kind: 'extension'; jobId: string; installationId: string };
+  | { kind: 'extension'; jobId: string; installationId: string }
+  | JobAgentParent;
 
 export type TaskRow = {
   session_id: string;
   workspace_id: string;
   task_key: string;
-  caller_kind: 'routine' | 'extension';
+  caller_kind: TaskParent['kind'];
   routine_run_id: string | null;
   routine_id: string | null;
   position: number | null;
@@ -171,10 +180,16 @@ export async function createTask(
       ${tx.json([input.baseSystemPrompt, taskSystemBlock(input.request.instructions)])},
       ${tx.json(jsonValue(limits))})`;
   const parent = input.parent;
+  const jobColumns =
+    parent.kind === 'job' ? tx`,job_action_id,job_run_id,job_fence,job_dispatch_nonce` : tx``;
+  const jobValues =
+    parent.kind === 'job'
+      ? tx`,${parent.actionId},${parent.runId},${parent.fence}::bigint,${parent.dispatchNonce}`
+      : tx``;
   const inserted = await tx`
     insert into agent_tasks (session_id, workspace_id, task_key, caller_kind, routine_run_id, routine_id,
       position, extension_job_id, installation_id, mode, state, tool_groups, output_schema, input,
-      cause, cause_depth, expires_at)
+      cause, cause_depth, expires_at${jobColumns})
     values (${sessionId}, ${workspaceId}, ${input.key}, ${parent.kind},
       ${parent.kind === 'routine' ? parent.runId : null}, ${parent.kind === 'routine' ? parent.routineId : null},
       ${parent.kind === 'routine' ? parent.position : null},
@@ -183,7 +198,7 @@ export async function createTask(
       ${input.mode}, ${input.state}, ${tx.json(input.request.tools)},
       ${tx.json(jsonValue(input.request.output))},
       ${input.request.input === undefined ? null : tx.json(jsonValue(input.request.input))},
-      ${tx.json(input.cause)}, ${input.causeDepth}, ${input.expiresAt})
+      ${tx.json(input.cause)}, ${input.causeDepth}, ${input.expiresAt}${jobValues})
     on conflict (workspace_id, task_key) do nothing
     returning session_id`;
   if (inserted.length === 0) {
@@ -217,10 +232,12 @@ export async function dropStagedTasks(tx: Tx, jobId: string) {
 export async function deliverTask(
   tx: Tx,
   sessionId: string,
+  caller: 'job' | 'legacy' = 'legacy',
 ): Promise<{ jobToken: string; attempt: number } | null> {
   // A normal delivery only reserves a task row. Claim acquires its caller's
   // locks and checks authority before it can start work.
   const due = tx`session_id = ${sessionId} and expires_at > clock_timestamp()
+    and (caller_kind = 'job') = ${caller === 'job'}
     and ((state = 'queued' and available_at <= clock_timestamp())
       or (state = 'running' and lease_until <= clock_timestamp()))`;
   const [task] = await tx<TaskRow[]>`select * from agent_tasks
@@ -235,9 +252,10 @@ export async function deliverTask(
     return null;
   }
   const { token, hash } = mintToken(JOB_TOKEN_PREFIX, task.workspace_id, sessionId);
+  const deliveryMs = caller === 'job' ? JOB_TASK_DELIVERY_MS : TASK_DELIVERY_MS;
   const [row] = await tx<{ attempts: number }[]>`
     update agent_tasks set state = 'running', attempts = attempts + 1, job_token_hash = ${hash},
-      lease_until = clock_timestamp() + make_interval(secs => ${TASK_DELIVERY_MS / 1000})
+      lease_until = clock_timestamp() + make_interval(secs => ${deliveryMs / 1000})
     where session_id = ${sessionId} returning attempts`;
   return { jobToken: token, attempt: row?.attempts ?? task.attempts + 1 };
 }
@@ -270,13 +288,23 @@ export function taskDeadline(task: Pick<TaskRow, 'expires_at'>, notAfter?: Date)
  */
 async function lockTaskCaller(tx: Tx, sessionId: string) {
   const [owner] = await tx<
-    { workspace_id: string; routine_run_id: string | null; registration_id: string | null }[]
+    {
+      workspace_id: string;
+      routine_run_id: string | null;
+      registration_id: string | null;
+      caller_kind: TaskParent['kind'];
+    }[]
   >`
-    select t.workspace_id, t.routine_run_id, i.registration_id from agent_tasks t
+    select t.workspace_id, t.routine_run_id, i.registration_id,t.caller_kind from agent_tasks t
     left join extension_jobs j on j.id = t.extension_job_id
     left join extension_installations i on i.id = j.installation_id
     where t.session_id = ${sessionId}`;
   if (!owner) return null;
+  if (owner.caller_kind === 'job') {
+    const parent = await readJobAgentParent(tx, sessionId);
+    if (!parent) return null;
+    await lockJobAgentParent(tx, parent);
+  }
   if (owner.routine_run_id) {
     await lockEnrollmentRun(tx, owner.routine_run_id);
     await tx`select id from routine_runs where id = ${owner.routine_run_id} for update`;
@@ -320,7 +348,10 @@ export async function completeTask(tx: Tx, sessionId: string, result: TaskResult
   // The answer is kept only where a caller still waits for it: a run that
   // was cancelled or expired meanwhile drops it (§9.2).
   let delivered = false;
-  if (task.caller_kind === 'routine' && task.routine_run_id && task.position !== null) {
+  if (task.caller_kind === 'job') {
+    const parent = await readJobAgentParent(tx, sessionId);
+    if (parent) await completeJobAgentAction(tx, parent, result);
+  } else if (task.caller_kind === 'routine' && task.routine_run_id && task.position !== null) {
     const stored = await tx`
       update routine_run_results x set state = ${result.status === 'completed' ? 'done' : 'failed'},
         result = ${result.status === 'completed' ? tx.json(answer) : tx.json({ error: `the agent task ended as ${code}` })},

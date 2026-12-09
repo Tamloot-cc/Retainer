@@ -12,6 +12,7 @@ import {
 } from '../config.js';
 import { createApiSql, type Sql } from '../db/client.js';
 import { extensionServices } from '../extension-control/configuration.js';
+import { jobRuntimeFrom } from '../extension-control/job-runtime.js';
 import { setLogLevel } from '../log.js';
 import { hostedWhatsApp } from './agent-whatsapp.js';
 import { hostedCustomerEgress } from './customer-egress.js';
@@ -49,9 +50,15 @@ export function createApiHandler(
   restricted?: AppDeps['restricted'],
 ) {
   setLogLevel(config.LOG_LEVEL);
+  const wakeExecutor = config.RETAINER_EXECUTOR_FUNCTION
+    ? executorWake(config.RETAINER_EXECUTOR_FUNCTION)
+    : undefined;
   const app = createApp({
     sql,
     ...extensions,
+    jobRuntime: extensions.extensionCatalog
+      ? jobRuntimeFrom(config, sql, extensions.extensionCatalog.runtime, wakeExecutor)
+      : undefined,
     ...(restricted ? { restricted } : {}),
     webDir: config.RETAINER_WEB_DIR,
     publicOrigin: config.RETAINER_PUBLIC_ORIGIN,
@@ -75,9 +82,7 @@ export function createApiHandler(
       modelName: config.RETAINER_ROUTINE_MODEL,
       modelCallsPerDay: config.RETAINER_ROUTINE_MODEL_CALLS_PER_DAY,
       // A queued run starts now, not at the executor's next minute pass.
-      wake: config.RETAINER_EXECUTOR_FUNCTION
-        ? executorWake(config.RETAINER_EXECUTOR_FUNCTION)
-        : undefined,
+      wake: wakeExecutor,
     },
   });
   return requireEdge(config.RETAINER_EDGE_SECRET, handle(app));

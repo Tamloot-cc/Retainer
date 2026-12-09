@@ -1590,6 +1590,55 @@
       "when": 1796634598566,
       "tag": "0226_capture_existing_recording_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 227,
+      "version": "7",
+      "when": 1796776490584,
+      "tag": "0227_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 228,
+      "version": "7",
+      "when": 1796776561205,
+      "tag": "0228_jobs_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 229,
+      "version": "7",
+      "when": 1796779316086,
+      "tag": "0229_jobs_agent_action_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 230,
+      "version": "7",
+      "when": 1796779318226,
+      "tag": "0230_jobs_agent_task_parent",
+      "breakpoints": true
+    },
+    {
+      "idx": 231,
+      "version": "7",
+      "when": 1796779536091,
+      "tag": "0231_jobs_model_attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1796784978967,
+      "tag": "0232_legacy_agent_tasks_due",
+      "breakpoints": true
+    },
+    {
+      "idx": 233,
+      "version": "7",
+      "when": 1796788087962,
+      "tag": "0233_jobs_fk_lookup_indexes",
+      "breakpoints": true
     }
   ]
 }

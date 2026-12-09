@@ -4,6 +4,7 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { type AgentAccess, agentAccessSchema } from './access.js';
+import { admitJobAgentParent, jobAgentFenced, readJobAgentParent } from './job-tasks.js';
 import { mintToken, parseToken, secretMatches, TURN_TOKEN_PREFIX } from './tokens.js';
 
 /**
@@ -260,6 +261,21 @@ export async function turnState(sql: Sql, token: string, sessionId: string) {
   return inWorkspace(sql, turnTokenWorkspace(token), async (tx) => {
     const verified = await verifyTurnToken(tx, token, sessionId);
     const { status } = verified.turn;
+    if (verified.live && verified.access.kind === 'task') {
+      const [task] = await tx<
+        { caller_kind: string }[]
+      >`select caller_kind from agent_tasks where session_id=${sessionId}`;
+      if (task?.caller_kind === 'job') {
+        const parent = await readJobAgentParent(tx, sessionId);
+        try {
+          if (!parent) throw turnCancelled();
+          await admitJobAgentParent(tx, parent);
+        } catch (error) {
+          if (!jobAgentFenced(error)) throw error;
+          return { status: 'cancelled' as const, current: false };
+        }
+      }
+    }
     // `closed` once the runtime's own close was recorded for a turn it ended.
     return {
       status:
@@ -292,6 +308,7 @@ export async function timeOutTurns(tx: Tx): Promise<number> {
  * write (§6.7), checked by the caller with `recheckElevation`.
  */
 export async function admitAgentTurn(tx: Tx, binding: AgentBinding): Promise<void> {
+  if (binding.task?.kind === 'job') await admitJobAgentParent(tx, binding.task);
   const [row] = await tx<{ ok: boolean }[]>`
     select t.status = 'running' and t.generation = ${binding.generation}
       and s.generation = t.generation and t.deadline > clock_timestamp() as ok
@@ -301,7 +318,11 @@ export async function admitAgentTurn(tx: Tx, binding: AgentBinding): Promise<voi
   if (!row?.ok) throw turnCancelled();
   // A task's grant is bound to its waiting parent (spec §9.2): a run that was
   // cancelled, erased or expired, or replayed past the effect, ends it.
-  if (binding.task) {
+  if (binding.task?.kind === 'job') {
+    const [task] = await tx`select 1 from agent_tasks where session_id=${binding.sessionId}
+      and caller_kind='job' and state='running' and expires_at>clock_timestamp() for share`;
+    if (!task) throw turnCancelled();
+  } else if (binding.task) {
     const [grant] = await tx<{ ok: boolean }[]>`
       select t.state = 'running' and t.expires_at > clock_timestamp() and (
         (t.caller_kind = 'routine' and exists (

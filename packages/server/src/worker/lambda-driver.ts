@@ -5,7 +5,14 @@ import {
   type VerificationInvocation,
   verificationResultSchema,
 } from '@retainer/extension';
-import type { RoutineInvocation } from '@retainer/shared';
+import {
+  JOB_CHECK_OUTPUT_BYTES,
+  JOB_RUNTIME_LIMITS,
+  type JobCheckInvocation,
+  type JobInvocation,
+  jobCheckExecutionResultSchema,
+  type RoutineInvocation,
+} from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { HOSTED_WRITER_BUILD } from '../db/writer-build.js';
 import { acquireWriterLease, settleWriterLease } from '../db/writer-lease.js';
@@ -68,6 +75,7 @@ export class LambdaDriver implements ExecutionDriver {
     signal: AbortSignal,
     cap: number,
     effect?: string,
+    holdMs = 320_000,
   ) {
     assertLambdaTarget(target, this.prefix);
     // An aborted socket does not stop a request Lambda accepted. Leave the
@@ -75,7 +83,7 @@ export class LambdaDriver implements ExecutionDriver {
     const sql = HOSTED_WRITER_BUILD && effect ? this.leaseSql : undefined;
     const lease =
       sql &&
-      (await acquireWriterLease(sql, 320_000, {
+      (await acquireWriterLease(sql, holdMs, {
         effect,
       }));
     if (signal.aborted) {
@@ -110,20 +118,29 @@ export class LambdaDriver implements ExecutionDriver {
   /** An extension run, or a routine run of the routine runner bundle (routines spec §3.3). */
   async invoke(
     executable: Executable,
-    invocation: Invocation | RoutineInvocation,
+    invocation: Invocation | RoutineInvocation | JobInvocation | JobCheckInvocation,
     signal: AbortSignal,
   ) {
-    return executionResultSchema.parse(
-      await this.request(
-        executable.driverTarget,
-        invocation,
-        signal,
-        65536,
-        'installationId' in invocation
-          ? `extension-run:${invocation.runId}`
-          : `routine-run:${invocation.runId}`,
-      ),
+    const checking = 'kind' in invocation && invocation.kind === 'job_check';
+    const result = await this.request(
+      executable.driverTarget,
+      invocation,
+      signal,
+      checking ? JOB_CHECK_OUTPUT_BYTES : 65536,
+      'installationId' in invocation
+        ? `extension-run:${invocation.runId}`
+        : invocation.kind === 'job_plan'
+          ? `job-run:${invocation.runId}:${invocation.attempt}`
+          : invocation.kind === 'routine'
+            ? `routine-run:${invocation.runId}`
+            : undefined,
+      'kind' in invocation && invocation.kind === 'job_plan'
+        ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000 + 20_000
+        : undefined,
     );
+    return checking
+      ? jobCheckExecutionResultSchema.parse(result)
+      : executionResultSchema.parse(result);
   }
   async health(target: string, signal: AbortSignal) {
     return this.request(target, { kind: 'health' }, signal, 16384);

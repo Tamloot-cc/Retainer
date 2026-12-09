@@ -2,6 +2,8 @@ import type { FeatureBuildKind, PreparedRoutineRun } from '@retainer/sdk';
 import {
   enrollmentInputSchema,
   enrollmentLimitsSchema,
+  type JobDraftCard,
+  jobDraftCard,
   type PreparedEnrollment,
 } from '@retainer/shared';
 import { lazy, Suspense } from 'react';
@@ -23,6 +25,9 @@ const EnrollmentStartCard = lazy(() =>
     default: module.EnrollmentStartCard,
   })),
 );
+const JobDraftReview = lazy(() =>
+  import('../jobs/start-card.js').then((module) => ({ default: module.JobDraftReview })),
+);
 
 type BuildResult = {
   type: 'build';
@@ -33,6 +38,7 @@ type BuildResult = {
 
 export type ToolCard =
   | BuildResult
+  | { type: 'job'; draft: JobDraftCard; draftId: string }
   | { type: 'run'; action: PreparedRoutineRun; stored?: boolean }
   | { type: 'enrollment'; action: PreparedEnrollment; stored?: boolean };
 
@@ -85,6 +91,18 @@ export function toolCards(message: ChatMessage): ToolCard[] {
   return message.parts.flatMap((part): ToolCard[] => {
     if (!isToolPart(part) || part.state !== 'output-available') return [];
     const name = toolName(part);
+    if (name === 'prepare_job') {
+      const parsed = jobDraftCard.safeParse(part.output);
+      if (!parsed.success) return [];
+      const draft = parsed.data;
+      return [
+        {
+          type: 'job',
+          draft,
+          draftId: draft.kind === 'job_start' ? draft.requestId : draft.versionId,
+        },
+      ];
+    }
     const stored =
       typeof (part.output as { previewPath?: unknown } | null)?.previewPath === 'string';
     if (name === 'prepare_routine_run')
@@ -128,7 +146,7 @@ export function ToolResultCards({
 }) {
   return cards.map((card) => (
     <Suspense
-      key={card.type === 'build' ? card.draftId : card.action.actionId}
+      key={'draftId' in card ? card.draftId : card.action.actionId}
       fallback={<Notice>Loading preview…</Notice>}
     >
       {card.type === 'build' ? (
@@ -139,7 +157,9 @@ export function ToolResultCards({
           chatId={chatId}
           historical={latest[card.feature] !== card.draftId}
         />
-      ) : answering ? null : card.stored ? (
+      ) : answering ? null : card.type === 'job' ? (
+        <JobDraftReview draft={card.draft} />
+      ) : card.stored ? (
         <RoutineActionCard actionId={card.action.actionId} />
       ) : card.type === 'enrollment' ? (
         <EnrollmentStartCard action={card.action} />

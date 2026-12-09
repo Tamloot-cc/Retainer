@@ -17,6 +17,7 @@ import { registerBuildTools } from './tools/builds.js';
 import { registerChangeTools } from './tools/changes.js';
 import { registerExtensionTools } from './tools/extensions.js';
 import { registerFileTools } from './tools/files.js';
+import { type JobDraftTools, registerJobTools } from './tools/jobs.js';
 import { registerReadTools } from './tools/read.js';
 import { registerRoutineTools } from './tools/routines.js';
 import { registerSetupTools } from './tools/setup.js';
@@ -42,6 +43,7 @@ export function createMcpServer(
     fileQuota?: number | undefined;
     extensionActivation?: ReadonlySet<string> | undefined;
     routines?: RoutineConfig | undefined;
+    jobs?: JobDraftTools | undefined;
     /** Where pinned MCP addresses live, for list_workspaces (accounts spec 4.7). */
     publicOrigin?: string | undefined;
     buildSurface?: BuildSurface | undefined;
@@ -67,6 +69,8 @@ export function createMcpServer(
   registerReadTools(server, sql, caller);
   if (options.buildSurface === 'mcp')
     registerWorkspaceTools(server, sql, caller, options.publicOrigin);
+  if (options.jobs && options.buildSurface)
+    registerJobTools(server, caller, options.jobs, options.buildSurface);
   const routines = options.routines ? new Routines(sql, options.routines) : undefined;
   if (options.buildSurface)
     registerBuildTools(

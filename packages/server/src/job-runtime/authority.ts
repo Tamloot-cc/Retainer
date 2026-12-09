@@ -1,0 +1,155 @@
+import { WORKSPACE_ROLE_SCOPES, type WorkspaceRole } from '@retainer/shared';
+import { lockExtension, lockSchemaShared, lockWhatsAppAuthorization, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { getSchema } from '../schema/compiled.js';
+import { lockJobConfiguration } from './delivery.js';
+import { isLiveJob, lockJob, staleLease } from './state.js';
+import type {
+  JobAccountBinding,
+  JobAdmission,
+  JobAuthority,
+  JobLease,
+  JobOperation,
+  JobView,
+} from './types.js';
+
+export const accessLost = (reason: string) => new AppError(409, 'job_authority_lost', reason);
+
+export async function lockJobMember(tx: Tx, workspaceId: string, userId: string) {
+  // The same lock is taken exclusively by workspace/organization role changes.
+  await lockWhatsAppAuthorization(tx, workspaceId, userId);
+}
+
+export async function liveJobMember(tx: Tx, workspaceId: string, userId: string) {
+  const [row] = await tx<{ role: WorkspaceRole; user_name: string }[]>`
+    select role,user_name from retainer_agent_access(${userId}::uuid,${workspaceId}::uuid,null) where role is not null`;
+  return row;
+}
+
+export async function lockAuthority(tx: Tx, workspaceId: string, authority: JobAuthority) {
+  await lockJobMember(tx, workspaceId, authority.principalUserId);
+  const registrations = [...new Set(authority.accounts.map((a) => a.registrationId))].sort();
+  for (const registration of registrations)
+    await lockExtension(tx, workspaceId, registration, true);
+}
+
+export async function checkJobAccount(
+  tx: Tx,
+  workspaceId: string,
+  binding: JobAccountBinding,
+  send: boolean,
+) {
+  const [row] = await tx<{ allowed: boolean }[]>`select
+    i.state='active' and i.registration_id=${binding.registrationId} and i.release_digest=${binding.releaseDigest}
+    and coalesce(i.granted_scopes ? 'write',false)
+    and (case when ${binding.connectionId}::uuid is null then i.connection_health='ok'
+      else coalesce(c.state='active' and c.health='ok' and c.generation=${binding.generation}
+        and c.owner_id=${binding.ownerId}
+        and (not ${send && binding.provider === 'gmail'} or coalesce(c.settings->'gmailCompose'='true'::jsonb,false)),false) end) as allowed
+    from extension_installations i left join extension_connections c
+      on c.workspace_id=i.workspace_id and c.installation_id=i.id and c.id=${binding.connectionId}
+    where i.workspace_id=${workspaceId} and i.id=${binding.installationId}`;
+  return row?.allowed === true;
+}
+
+export async function checkLiveAuthority(
+  tx: Tx,
+  workspaceId: string,
+  job: JobView,
+): Promise<JobAdmission> {
+  const [version] = await tx<{ available: boolean }[]>`select v.withdrawn_at is null
+    and v.approved_at is not null and w.deletion_scheduled_at is null
+    and (not ${job.authority.trigger} or (v.consented_by=${job.authority.principalUserId} and v.consented_at is not null and v.consent_withdrawn_at is null)) as available
+    from job_plan_versions v join workspaces w on w.id=v.workspace_id
+    where v.workspace_id=${workspaceId} and v.plan_id=${job.plan_id} and v.id=${job.version_id}`;
+  if (!version?.available)
+    throw accessLost('the pinned plan approval or member consent is unavailable');
+  const member = await liveJobMember(tx, workspaceId, job.authority.principalUserId);
+  if (!member) throw accessLost('the acting member no longer has workspace access');
+  const scopes = job.authority.scopes.filter((scope) =>
+    WORKSPACE_ROLE_SCOPES[member.role].includes(scope),
+  );
+  if (scopes.length !== job.authority.scopes.length)
+    throw accessLost('the acting member lost an approved scope');
+  for (const account of job.authority.accounts) {
+    const send = job.authority.tools.some(
+      (tool) => tool.registrationId === account.registrationId && tool.effectClass === 'send',
+    );
+    if (!(await checkJobAccount(tx, workspaceId, account, send)))
+      throw accessLost('an approved account or tool release is unavailable');
+  }
+  return {
+    actor: { type: 'agent', id: job.id, name: `Job for ${member.user_name}` },
+    authority: job.authority,
+    account: null,
+    scopes,
+  };
+}
+
+export async function checkOperation(
+  tx: Tx,
+  workspaceId: string,
+  admission: JobAdmission,
+  op: JobOperation,
+): Promise<JobAdmission> {
+  const { authority, scopes } = admission;
+  if (op.kind === 'record_read' || op.kind === 'record_write') {
+    const object = (await getSchema(tx, workspaceId)).visibleObjectIds.includes(op.objectTypeId);
+    if (
+      object &&
+      scopes.includes(op.kind === 'record_write' ? 'write' : 'read') &&
+      authority.records.some(
+        (grant) => grant.operation === op.operation && grant.objectTypeId === op.objectTypeId,
+      )
+    )
+      return admission;
+  } else if (op.kind === 'tool') {
+    const tool = authority.tools.find((grant) => grant.operation === op.operation);
+    const account =
+      tool && authority.accounts.find((binding) => binding.registrationId === tool.registrationId);
+    if (tool && account && scopes.includes(tool.effectClass === 'read' ? 'read' : 'write'))
+      return { ...admission, account };
+  } else if (
+    (op.kind === 'model' || (op.kind === 'agent_call' && op.operation === 'agent.turn')) &&
+    authority.model &&
+    scopes.includes('read')
+  ) {
+    return admission;
+  }
+  throw new AppError(
+    403,
+    'job_operation_forbidden',
+    'the approved job grant does not include this operation',
+  );
+}
+
+/** Lock grant dependencies before callers take CRM locks. The final gate must run after them. */
+export async function lockJobAdmission(tx: Tx, lease: JobLease) {
+  await lockSchemaShared(tx, lease.workspaceId);
+  const [candidate] = await tx<
+    { authority: JobAuthority }[]
+  >`select authority from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}`;
+  if (!candidate) throw staleLease();
+  await lockAuthority(tx, lease.workspaceId, candidate.authority);
+  await lockJobConfiguration(tx, lease.workspaceId);
+}
+
+export async function admitJob(
+  tx: Tx,
+  lease: JobLease,
+  operation?: JobOperation,
+): Promise<JobAdmission> {
+  await lockJobAdmission(tx, lease);
+  // Withdrawal shares this version row with all approvals and admissions.
+  await tx`select 1 from job_plan_versions v join jobs j on j.workspace_id=v.workspace_id and j.version_id=v.id
+    where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId} for share of v`;
+  const job = await lockJob(tx, lease.workspaceId, lease.jobId);
+  if (!job || !isLiveJob(job.state) || job.state === 'stuck') throw staleLease();
+  const [run] = await tx`select 1 from job_runs where workspace_id=${lease.workspaceId}
+    and job_id=${lease.jobId} and id=${lease.runId} and fence=${lease.fence}::bigint and state='leased'
+    and effects_until>clock_timestamp() and lease_until>clock_timestamp()
+    and (${job.expires_at}>clock_timestamp() or final_reason='time_limit') for update`;
+  if (!run) throw staleLease();
+  const authority = await checkLiveAuthority(tx, lease.workspaceId, job);
+  return operation ? checkOperation(tx, lease.workspaceId, authority, operation) : authority;
+}

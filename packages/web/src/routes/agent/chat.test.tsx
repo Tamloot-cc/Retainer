@@ -131,6 +131,88 @@ afterEach(() => {
 });
 
 describe('ChatPage', () => {
+  it('shows the pinned plan, input and authority before starting a saved Jobs draft', async () => {
+    await import('../jobs/start-card.js');
+    router.params = { id: 'chat-1' };
+    const planId = '238938bc-4d79-4734-b7b8-2c39eea372c4';
+    const requestId = 'dbe22c35-1d71-452a-8d32-04d91d7ef86c';
+    const input = { contact: 'Dana Reed', message: 'Confirm the Friday appointment' };
+    const start = {
+      expectedVersionId: '28bc4967-cc2c-4e12-a218-9d05383a2d1b',
+      focusRecordId: '19347f6c-e752-425b-9ad9-c7c88d6c27dc',
+      input,
+    };
+    const source = `export async function main(): Promise<JobReport> {
+  return { ending: { kind: 'finish', outcome: 'Friday appointment confirmed' }, notes: {}, log: '', changed: false };
+}`;
+    const permissions = 'Read admitted email and send Gmail messages';
+    chat({
+      messages: [
+        {
+          id: 'draft',
+          role: 'assistant',
+          parts: [
+            {
+              type: 'tool-prepare_job',
+              toolCallId: 'job-draft',
+              state: 'output-available',
+              output: { kind: 'job_start', planId, requestId, start },
+            },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(api, 'jobStartReceipt').mockResolvedValue(null);
+    vi.spyOn(api, 'prepareJob').mockResolvedValue({
+      planId,
+      versionId: start.expectedVersionId,
+      approvalProof: 'reviewed-proof',
+      goal: 'Follow up with Dana',
+      completionCriteria: 'Dana confirms',
+      source,
+      focus: { id: start.focusRecordId, label: 'Dana Reed' },
+      member: { id: 'owner', name: 'Ada' },
+      accounts: [{ label: 'ada@example.test', provider: 'gmail' }],
+      permissions: [permissions],
+      limits: { maxDays: 2, maxRuns: 4, maxSends: 1 },
+      input,
+    });
+    const begin = vi
+      .spyOn(api, 'startJob')
+      .mockResolvedValue({ jobId: 'job-1', receiptId: 'receipt' });
+    show(<ChatPage />, { session: { jobsAvailable: true } });
+
+    const submit = await screen.findByRole('button', { name: 'Start job' });
+    expect(screen.getByText('Dana Reed', { selector: 'dd' })).toBeTruthy();
+    expect(screen.getByText('Ada')).toBeTruthy();
+    expect(screen.getByText('ada@example.test')).toBeTruthy();
+    expect(screen.getByText(permissions)).toBeTruthy();
+    expect(screen.getByText('4 runs, 2 days, 1 send')).toBeTruthy();
+    const user = userEvent.setup();
+    const inputSummary = screen.getByText('Starting inputs');
+    const codeSummary = screen.getByText('Plan code');
+    expect(inputSummary.closest('details')?.open).toBe(true);
+    expect(inputSummary.closest('details')?.querySelector('pre')?.textContent).toBe(
+      JSON.stringify(input, null, 2),
+    );
+    expect(codeSummary.closest('details')?.open).toBe(true);
+    expect(codeSummary.closest('details')?.querySelector('code')?.textContent).toBe(source);
+    await user.click(codeSummary);
+    expect(codeSummary.closest('details')?.open).toBe(false);
+    await user.click(codeSummary);
+    expect(codeSummary.closest('details')?.open).toBe(true);
+    expect(begin).not.toHaveBeenCalled();
+    await user.click(submit);
+    expect(begin).toHaveBeenCalledWith(
+      planId,
+      { ...start, approvalProof: 'reviewed-proof' },
+      requestId,
+    );
+    expect((await screen.findByRole('link', { name: 'Open job' })).getAttribute('href')).toBe(
+      '/jobs/job-1',
+    );
+  });
+
   it('shows saved messages: the question, the steps folded into one line, and the answer', async () => {
     router.params = { id: 'chat-1' };
     chat();

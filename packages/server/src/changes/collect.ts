@@ -1,6 +1,9 @@
 import type { Caller } from '../caller.js';
 import { jsonValue, publishAtCommit, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
+import { captureJobTransitions, lockJobConfiguration } from '../job-runtime/delivery.js';
+import { staleLease } from '../job-runtime/state.js';
+import type { JobInput, JobLease, RecordTransition } from '../job-runtime/types.js';
 import type { CompiledSchema } from '../schema/compiled.js';
 import { stableJson } from '../stable-json.js';
 
@@ -19,7 +22,7 @@ type Snapshot = {
   id: string;
   object_type_id: string;
   private_to_user: string | null;
-  data: Record<string, unknown>;
+  data: JobInput;
   deleted: boolean;
   merged_into_id: string | null;
   current_evidence: boolean;
@@ -69,9 +72,24 @@ export class ChangeCollector {
     /** Server-derived trigger hops behind these writes (extensions spec §9.4). */
     private readonly depth = cause.length,
   ) {}
-  static async forCaller(tx: Tx, caller: Caller, schema: CompiledSchema) {
+  static async forCaller(tx: Tx, caller: Caller, schema: CompiledSchema, jobLease?: JobLease) {
     const existing = ChangeCollector.transactions.get(tx);
     if (existing) return existing;
+    await lockJobConfiguration(tx, caller.workspaceId);
+    if (jobLease) {
+      if (jobLease.workspaceId !== caller.workspaceId) throw staleLease();
+      const [run] = await tx<{ plan_id: string; cause: string[]; cause_depth: number }[]>`
+        select j.plan_id,r.cause,r.cause_depth from job_runs r
+        join jobs j on j.workspace_id=r.workspace_id and j.id=r.job_id
+        where r.workspace_id=${caller.workspaceId} and r.job_id=${jobLease.jobId}
+          and r.id=${jobLease.runId} and r.fence=${jobLease.fence}::bigint and r.state='leased'`;
+      if (!run) throw staleLease();
+      const cause = [...new Set([...run.cause, run.plan_id])];
+      return ChangeCollector.attach(
+        tx,
+        new ChangeCollector(caller.workspaceId, schema, null, cause, run.cause_depth + 1),
+      );
+    }
     const [job] = caller.run
       ? await tx<
           { cause: string[]; cause_depth: number | null }[]
@@ -147,11 +165,11 @@ export class ChangeCollector {
     const collector = new ChangeCollector(caller.workspaceId, schema, origin, chain, depth);
     return ChangeCollector.attach(tx, collector);
   }
-  static forSchema(tx: Tx, workspace: string, schema: CompiledSchema) {
-    return (
-      ChangeCollector.transactions.get(tx) ??
-      ChangeCollector.attach(tx, new ChangeCollector(workspace, schema, null, []))
-    );
+  static async forSchema(tx: Tx, workspace: string, schema: CompiledSchema) {
+    const existing = ChangeCollector.transactions.get(tx);
+    if (existing) return existing;
+    await lockJobConfiguration(tx, workspace);
+    return ChangeCollector.attach(tx, new ChangeCollector(workspace, schema, null, []));
   }
   private static attach(tx: Tx, collector: ChangeCollector) {
     ChangeCollector.transactions.set(tx, collector);
@@ -220,6 +238,7 @@ export class ChangeCollector {
   private async publish(tx: Tx) {
     if (this.published) throw new Error('feed already published');
     this.published = true;
+    const jobChanges: RecordTransition[] = [];
     const changes: {
       workspace_id: string;
       record_id: string | null;
@@ -250,6 +269,32 @@ export class ChangeCollector {
         .sort();
       const linksChanged = !equal(prior?.participants ?? [], current?.participants ?? []);
       const moved = prior && current && prior.object_type_id !== current.object_type_id;
+      if (
+        !this.mergedFrom &&
+        current?.type_active &&
+        !current.deleted &&
+        !current.merged_into_id &&
+        (!prior || moved || (!prior.deleted && prior.type_active))
+      ) {
+        const operation = !prior || moved ? 'create' : 'update';
+        const changed =
+          !equal(prior?.label, current.label) ||
+          Object.keys({ ...before, ...after }).some(
+            (key) =>
+              Object.hasOwn(before, key) !== Object.hasOwn(after, key) ||
+              !equal(before[key], after[key]),
+          );
+        if (operation === 'create' || changed)
+          jobChanges.push({
+            recordId: id,
+            objectTypeId: current.object_type_id,
+            operation,
+            before,
+            after,
+            cause: this.cause,
+            causeDepth: this.depth,
+          });
+      }
       if (moved)
         changes.push({
           workspace_id: this.workspace,
@@ -318,6 +363,7 @@ export class ChangeCollector {
         merged_from_id: this.mergedFrom,
       });
     }
+    await captureJobTransitions(tx, this.workspace, jobChanges);
     if (!changes.length) return;
     const candidates = [...new Set(changes.flatMap((change) => change.related_record_ids))];
     const authorized = candidates.length

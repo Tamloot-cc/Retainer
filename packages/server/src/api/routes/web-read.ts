@@ -6,24 +6,31 @@ import { AppError, notFound } from '../../errors.js';
 import { idParam, limitParam, recordParam } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 import { attachedEventPage } from '../../memory/events.js';
+import { jobQuestionsPage } from '../../reads/jobs.js';
 import { assertionById, assertions, enrichedRecord } from '../../reads/records.js';
 import { currentFactsPage, factsPage, reviewPage } from '../../reads/review.js';
 import { findLiveRecord, getRecord } from '../../records/read.js';
 import { withRead } from '../../records/service.js';
 
-export function webReadRoutes(app: Hono<AppEnv>, sql: Sql) {
+export function webReadRoutes(app: Hono<AppEnv>, sql: Sql, jobsAvailable = false) {
   app.get('/review', requireScope('read'), (c) =>
-    withRead(sql, c.get('caller'), async (tx, schema) =>
-      c.json(
-        await reviewPage(
-          tx,
-          c.get('caller').workspaceId,
-          schema,
-          limitParam(c, 100, 500),
-          c.req.query(),
-        ),
-      ),
-    ),
+    withRead(sql, c.get('caller'), async (tx, schema) => {
+      const caller = c.get('caller');
+      const limit = limitParam(c, 100, 500);
+      const queue = await reviewPage(tx, caller.workspaceId, schema, limit, c.req.query());
+      if (!jobsAvailable) return c.json(queue);
+      const cursor = c.req.query('jobQuestionsCursor');
+      const questions = await jobQuestionsPage(tx, caller, {
+        limit,
+        ...(cursor ? { cursor } : {}),
+      });
+      return c.json({
+        ...queue,
+        jobQuestions: questions.items,
+        totals: { ...queue.totals, jobQuestions: questions.total },
+        nextCursors: { ...queue.nextCursors, jobQuestions: questions.nextCursor },
+      });
+    }),
   );
   app.get('/assertions/:id', requireScope('read'), (c) =>
     withRead(sql, c.get('caller'), async (tx, schema) =>

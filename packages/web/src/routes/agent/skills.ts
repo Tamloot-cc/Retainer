@@ -6,6 +6,7 @@ import {
   Play,
   Repeat,
   UsersRound,
+  Workflow,
 } from 'lucide-react';
 import type { SkillKind } from './chats-search.js';
 
@@ -42,6 +43,14 @@ export const CHAT_SKILLS: Record<SkillKind, ChatSkill> = {
     placeholder: 'Describe a routine…',
     instruction: 'Help me build a routine using the routines guide.',
     icon: Repeat,
+  },
+  job: {
+    command: '/job',
+    label: 'Job',
+    description: 'Hand off work that may take several steps',
+    placeholder: 'Describe what you want done…',
+    instruction: 'Help me prepare a job for review using the jobs guide.',
+    icon: Workflow,
   },
   customer_agent: {
     command: '/customer-agent',

@@ -23,6 +23,12 @@ import {
 import { applyLogins } from './db/logins.js';
 import { createExtensionControlApp } from './extension-control/app.js';
 import { extensionServices } from './extension-control/configuration.js';
+import {
+  createJobExecutor,
+  jobDiscoverySql,
+  jobExecutable,
+} from './extension-control/job-execution.js';
+import { jobRuntimeFrom } from './extension-control/job-runtime.js';
 import { log, setLogLevel } from './log.js';
 import { bootstrap, firstBootBanner } from './operator/bootstrap.js';
 import { rebuildSearchText } from './records/rebuild-search.js';
@@ -125,6 +131,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           extensionActivation: extensions.activationReady,
           webhooks: extensions.webhooks,
           ...(extensions.tokens ? { runTokens: extensions.tokens } : {}),
+          jobRuntime: jobRuntimeFrom(config, extensionApiSql as Sql, extensions.catalog.runtime),
           ...(extensions.broker ? { extensionSecrets: extensions.broker } : {}),
           extensionOAuthClients: extensions.oauthClients,
           webDir: config.RETAINER_WEB_DIR,
@@ -332,6 +339,24 @@ if (extensions.routineExecutor) {
   stops.push(async () => {
     clearInterval(timer);
     routines.stop();
+    await running;
+  });
+}
+
+if ((role === 'worker' || role === 'all') && extensionWorkerSql && jobExecutable(config)) {
+  if (!extensions.tokens) throw new Error('job run credentials are not configured');
+  const jobs = createJobExecutor(
+    config,
+    extensionWorkerSql,
+    pool(jobDiscoverySql(config)),
+    extensions.tokens,
+  );
+  const stop = new AbortController();
+  const running = jobs
+    .run({ signal: stop.signal })
+    .catch(() => log.error('Job executor stopped unexpectedly'));
+  stops.push(async () => {
+    stop.abort();
     await running;
   });
 }

@@ -1,0 +1,290 @@
+import { z } from 'zod';
+import type { Actor } from './actor.js';
+
+const jsonObject = z.record(z.string(), z.json());
+type JobJson = z.infer<typeof jsonObject>;
+
+export const jobPlanKind = z.enum(['one_off', 'shared']);
+export const jobState = z.enum([
+  'running',
+  'waiting',
+  'needs_you',
+  'stuck',
+  'done',
+  'stopped',
+  'expired',
+]);
+export const jobLimits = z.strictObject({
+  maxRuns: z.int().positive().max(2_147_483_647),
+  maxDays: z.int().positive().max(36500),
+  maxSends: z.int().nonnegative().max(2_147_483_647),
+  runSeconds: z.int().positive().max(600).optional(),
+});
+
+const jobAccountBinding = z.strictObject({
+  provider: z.string().min(1),
+  installationId: z.uuid(),
+  registrationId: z.uuid(),
+  connectionId: z.uuid().nullable(),
+  ownerId: z.uuid().nullable(),
+  generation: z.int().positive().nullable(),
+  releaseDigest: z.string().min(1),
+});
+
+export const jobGrantCeiling = z.strictObject({
+  records: z
+    .array(
+      z.strictObject({
+        operation: z.enum(['records.get', 'records.query', 'records.upsert', 'records.patch']),
+        objectTypeId: z.uuid(),
+      }),
+    )
+    .max(100),
+  model: z.boolean(),
+  tools: z
+    .array(
+      z.strictObject({
+        operation: z.string().min(1),
+        functionId: z.uuid(),
+        effectClass: z.enum(['read', 'write', 'send']),
+        inputDigest: z.string().min(1),
+        outputDigest: z.string().min(1),
+        registrationId: z.uuid(),
+        connection: z.enum(['member', 'workspace']),
+        model: z.boolean(),
+      }),
+    )
+    .max(20),
+  triggerMember: z
+    .strictObject({ userId: z.uuid(), accounts: z.array(jobAccountBinding).max(20) })
+    .optional(),
+});
+
+export const jobPlanVersionInput = z.strictObject({
+  goal: z.string().trim().min(1).max(4000),
+  completionCriteria: z.string().trim().min(1).max(4000),
+  source: z
+    .string()
+    .min(1)
+    .max(64 * 1024),
+  inputSchema: jsonObject,
+  grantCeiling: jobGrantCeiling,
+  limits: jobLimits,
+  intentSteps: z.record(
+    z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+    z.strictObject({ scope: z.enum(['batch', 'job']), operation: z.string().min(1).max(200) }),
+  ),
+});
+
+export const jobTriggerSource = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('record_change'),
+    objectTypeId: z.uuid(),
+    operation: z.enum(['create', 'update']),
+    fieldKey: z.string().min(1).optional(),
+    enteredValue: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+  }),
+  z.strictObject({ kind: z.literal('record_event'), objectTypeId: z.uuid() }),
+  z.strictObject({ kind: z.literal('schedule'), cron: z.string().trim().min(1).max(100) }),
+]);
+
+export const jobTriggerInput = z.strictObject({
+  expectedVersionId: z.uuid(),
+  mode: z.enum(['start', 'wake']),
+  source: jobTriggerSource,
+  keyMode: z.enum(['occurrence', 'record']).optional(),
+});
+const jobTriggerDraft = jobTriggerInput.omit({ expectedVersionId: true });
+
+export const jobPrepareInput = z.strictObject({
+  expectedVersionId: z.uuid(),
+  focusRecordId: z.uuid().optional(),
+  input: jsonObject,
+});
+
+export const jobStartInput = jobPrepareInput.extend({
+  approvalProof: z.string().min(1).max(8192).optional(),
+});
+
+export const jobApproveInput = z.strictObject({ expectedActiveVersionId: z.uuid().nullable() });
+export const jobConsentInput = z.strictObject({
+  bindingDigest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const jobNoteInput = z.strictObject({ text: z.string().trim().min(1).max(4000) });
+export const jobRetryActionInput = z.strictObject({
+  expectedRequestHash: z.string().regex(/^[a-f0-9]{64}$/),
+  acknowledgeUnknown: z.literal(true),
+});
+
+/** A draft tool may emit review references. Start itself takes the person's credential. */
+export const jobDraftInput = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('one_off'),
+    version: jobPlanVersionInput,
+    focusRecordId: z.uuid().optional(),
+    input: jsonObject,
+  }),
+  z.strictObject({
+    kind: z.literal('shared'),
+    planId: z.uuid().optional(),
+    version: jobPlanVersionInput,
+    triggers: z.array(jobTriggerDraft).max(10).optional(),
+  }),
+]);
+
+export const jobDraftCard = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('job_start'),
+    planId: z.uuid(),
+    requestId: z.uuid(),
+    start: jobPrepareInput,
+  }),
+  z.strictObject({
+    kind: z.literal('job_plan'),
+    planId: z.uuid(),
+    versionId: z.uuid(),
+    goal: z.string(),
+    triggers: z.array(jobTriggerDraft).max(10).optional(),
+  }),
+]);
+
+export type JobPlanKind = z.infer<typeof jobPlanKind>;
+export type JobState = z.infer<typeof jobState>;
+export type JobLimits = z.infer<typeof jobLimits>;
+export type JobGrantCeiling = z.infer<typeof jobGrantCeiling>;
+export type JobAccountBinding = z.infer<typeof jobAccountBinding>;
+export type JobPlanVersionInput = z.infer<typeof jobPlanVersionInput>;
+export type JobTriggerInput = z.infer<typeof jobTriggerInput>;
+export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
+export type JobStartInput = z.infer<typeof jobStartInput>;
+export type JobRetryActionInput = z.infer<typeof jobRetryActionInput>;
+export type JobDraftInput = z.infer<typeof jobDraftInput>;
+export type JobDraftCard = z.infer<typeof jobDraftCard>;
+
+export type JobCapabilities = {
+  objects: {
+    id: string;
+    name: string;
+    event: boolean;
+    fields: { key: string; name: string; type: string }[];
+  }[];
+  member: { id: string; name: string } | null;
+  model: boolean;
+  agent: boolean;
+  tools: (JobGrantCeiling['tools'][number] & {
+    label: string;
+    inputSchema: unknown;
+    outputSchema: unknown;
+    account: JobAccountBinding | null;
+  })[];
+};
+
+export type JobPlan = {
+  id: string;
+  kind: JobPlanKind;
+  status: 'draft' | 'active' | 'archived';
+  activeVersionId: string | null;
+  goal: string | null;
+  createdAt: string;
+};
+
+export type JobPlanVersion = Omit<JobPlanVersionInput, 'source'> & {
+  id: string;
+  planId: string;
+  number: number;
+  validation: { status: 'pending' | 'valid' | 'invalid'; problems?: string[] };
+  permissions: string[];
+  source?: string;
+  approvalDigest: string;
+  consent?: {
+    bindingDigest: string;
+    member: string;
+    accounts: string[];
+    granted: boolean;
+    canGrant: boolean;
+  };
+  approvedAt: string | null;
+  withdrawnAt: string | null;
+};
+
+export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {
+  id: string;
+  status: 'enabled' | 'disabled' | 'blocked';
+  sourceLabel?: string;
+};
+
+export type JobPlanDetail = JobPlan & { versions: JobPlanVersion[]; triggers: JobTrigger[] };
+
+export type JobStartReceipt = { jobId: string; receiptId: string };
+
+export type PreparedJob = {
+  planId: string;
+  versionId: string;
+  approvalProof: string;
+  goal: string;
+  completionCriteria: string;
+  source?: string;
+  instructions?: string;
+  focus: { id: string; label: string | null } | null;
+  member: { id: string; name: string };
+  accounts: { label: string; provider: string }[];
+  permissions: string[];
+  limits: JobLimits;
+  input: JobJson;
+};
+
+export type JobView = {
+  id: string;
+  planId: string;
+  versionId: string;
+  goal: string;
+  focus: { id: string; label: string | null } | null;
+  state: JobState;
+  startedBy: Actor;
+  startedAt: string;
+  outcome: string | null;
+};
+
+export type JobDetail = JobView & {
+  completionCriteria: string;
+  stateReason: string | null;
+  endedAt: string | null;
+  expiresAt: string;
+  timer: { at: string; reason: string } | null;
+  question: JobQuestion | null;
+  notes: JobJson;
+  limits: JobLimits;
+  runsStarted: number;
+  sendCount: number;
+  canControl: boolean;
+};
+
+export type JobRunView = {
+  id: string;
+  number: number;
+  state: 'leased' | 'retry_due' | 'settled' | 'failed' | 'fenced';
+  claimedAt: string;
+  finishedAt: string | null;
+  logLine: string | null;
+  changed: boolean | null;
+  failureCode: string | null;
+};
+
+export type JobActionView = {
+  id: string;
+  operation: string;
+  status: 'pending' | 'done' | 'failed' | 'unknown';
+  createdAt: string;
+  finishedAt: string | null;
+  errorCode: string | null;
+  retryRequestHash: string | null;
+};
+
+export type JobQuestion = {
+  id: string;
+  job: { id: string; goal: string };
+  record: { id: string; label: string | null } | null;
+  question: string;
+  options: string[];
+  createdAt: string;
+};

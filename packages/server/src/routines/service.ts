@@ -31,6 +31,7 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { calendarOwnerTool, toolContract } from '../extensions/tools.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
+import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { matchingRecords } from '../records/query.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
 import {
@@ -50,6 +51,7 @@ import {
 import { type Capabilities, capabilities, type RoutineConfig } from './capabilities.js';
 import { nextInZone } from './cron.js';
 import { checkEnrollmentInput, Enrollments } from './enrollments.js';
+import { rescheduleJobsInZone } from './job-schedule.js';
 import { checkCode, checkManifest, fieldFor, mapFilter, objectFor } from './manifest.js';
 import { fireTick, previewTargets, recentTriggerCount, scheduleTargets } from './matcher.js';
 import { pauseRoutine, queueRun } from './runs.js';
@@ -1213,6 +1215,7 @@ export class Routines {
   async setTimeZone(caller: Caller, zone: string) {
     requireAdmin(caller);
     return this.tx(caller, async (tx) => {
+      await lockJobConfiguration(tx, caller.workspaceId, true);
       await tx`select retainer_set_workspace_time_zone(${zone})`;
       // Each schedule's next time is read in the new zone.
       const rows = await tx<{ id: string; manifest: RoutineManifest }[]>`
@@ -1221,6 +1224,7 @@ export class Routines {
       for (const row of rows)
         if (row.manifest.when.kind === 'schedule')
           await tx`update routines set next_fire_at=${nextInZone(row.manifest.when.cron, new Date(), zone)} where id=${row.id}`;
+      await rescheduleJobsInZone(tx, caller.workspaceId, zone);
       return { timeZone: zone };
     });
   }

@@ -1,0 +1,417 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  AGENT_TASK_LIMITS,
+  gmailComposeInputSchema,
+  JOB_RUNTIME_LIMITS,
+  type JobEffectRequest,
+  type JobRuntimeContext,
+  jobAgentAnswerSchema,
+  jobAgentRequestSchema,
+} from '@retainer/shared';
+import { z } from 'zod';
+import {
+  admitJobAgentParent,
+  type JobAgentParent,
+  jobAgentLease,
+} from '../agent-runtime/job-tasks.js';
+import { createTask, deliverTask } from '../agent-runtime/tasks.js';
+import { admitAgentTurn } from '../agent-runtime/turns.js';
+import type { AgentTaskDriver } from '../agent-sessions/dispatch.js';
+import type { RetainerToolResult } from '../agent-sessions/tools.js';
+import type { AgentBinding } from '../caller.js';
+import type { Sql } from '../db/client.js';
+import { inWorkspace, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
+import { admitJob } from '../job-runtime/authority.js';
+import type {
+  IntentSteps,
+  JobAction,
+  JobAuthority,
+  JobLease,
+  JobRun,
+} from '../job-runtime/types.js';
+import type { JobActionBroker } from './action-broker.js';
+
+const turnOperation = 'agent.turn';
+const gmail = 'gmail_send_email';
+const slotRequest = z.strictObject({ slot: z.string(), input: z.json() });
+const workerInterval = 500;
+const visitReportMarginMs = 5_000;
+const visitStartWindowMs = JOB_RUNTIME_LIMITS.shortRunWindowMs;
+
+export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffectRequest) {
+  if (request.operation !== turnOperation || request.intent.scope !== 'batch')
+    throw new AppError(422, 'invalid_intent', 'an agent call requires a declared batch intent');
+  const parsed = jobAgentRequestSchema.safeParse(request.input);
+  if (!parsed.success)
+    throw new AppError(422, 'invalid_agent_request', 'the agent request must match the plan SDK');
+  const input = parsed.data;
+  const [version] = await tx<{ intent_steps: IntentSteps }[]>`select v.intent_steps from jobs j
+    join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
+    where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
+  const slots = input.slots ?? [];
+  const slotKeys = new Set(
+    slots.map(({ scope, step, item }) => JSON.stringify([scope, step, item])),
+  );
+  if (slotKeys.size !== slots.length)
+    throw new AppError(422, 'invalid_agent_slots', 'agent effect intents must be distinct');
+  if (
+    slots.some((slot) => {
+      const step = version?.intent_steps[slot.step];
+      return (
+        !step ||
+        step.scope !== slot.scope ||
+        ![gmail, 'records.patch', 'records.upsert'].includes(step.operation)
+      );
+    })
+  )
+    throw new AppError(
+      422,
+      'invalid_agent_slots',
+      'agent effects must select from declared job intents',
+    );
+  const action = await reserveJobAction(tx, lease, {
+    intent: request.intent,
+    operation: { kind: 'agent_call', operation: turnOperation },
+    input: request.input,
+  });
+  if (action.status === 'done' || action.status === 'failed') return action;
+  if (action.dispatch_state === 'submitted' && action.dispatch_fence === lease.fence) return action;
+  // Only the agent call can restart after fence loss. Its nested effects keep their ledger entries.
+  const [saved] = await tx<
+    JobAction[]
+  >`update job_actions set status='pending',dispatch_state='reserved',
+    dispatch_run_id=${lease.runId},dispatch_fence=${lease.fence}::bigint,dispatch_nonce=null,
+    dispatch_at=null,error_code=null,finished_at=null
+    where workspace_id=${lease.workspaceId} and id=${action.id} returning *`;
+  if (!saved) throw new Error('reserved agent call disappeared');
+  return saved;
+}
+
+type AgentWorkerOptions = {
+  sql: Sql;
+  driver: AgentTaskDriver;
+  context: (lease: JobLease) => Promise<JobRuntimeContext>;
+};
+type Run = { lease: JobLease; effectsUntil: Date };
+const recordReadTools = [
+  {
+    name: 'records_get',
+    operation: 'records.get',
+    description: 'Read one record by object name and ID.',
+  },
+  {
+    name: 'records_query',
+    operation: 'records.query',
+    description: 'Query an approved object by field key.',
+  },
+  {
+    name: 'events_content',
+    operation: 'events.content',
+    description: 'Read the text of a reply or event delivered to this job by its event ID.',
+  },
+] as const;
+const historyTool = {
+  kind: 'retainer',
+  name: 'job_history',
+  description:
+    'Read another page of this job’s action outcomes. Reuse intent slots already attempted.',
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: { cursor: { type: 'string' } },
+  },
+};
+const mutations = [
+  {
+    name: 'records_patch',
+    operation: 'records.patch',
+    description: 'Patch an approved record using a supplied intent slot.',
+  },
+  {
+    name: 'records_upsert',
+    operation: 'records.upsert',
+    description: 'Write an approved record using a supplied intent slot.',
+  },
+  {
+    name: gmail,
+    operation: gmail,
+    description: 'Send a reviewed email from the pinned mailbox using a supplied intent slot.',
+  },
+] as const;
+
+function availableTools(
+  authority: JobAuthority,
+  steps: IntentSteps,
+  slots: NonNullable<z.infer<typeof jobAgentRequestSchema>['slots']>,
+) {
+  const reads = recordReadTools.filter(({ operation }) =>
+    authority.records.some(
+      (grant) => grant.operation === (operation === 'events.content' ? 'records.get' : operation),
+    ),
+  );
+  const writes = mutations.flatMap((tool) => {
+    if (tool.name === gmail && !authority.tools.some((grant) => grant.operation === gmail))
+      return [];
+    if (
+      tool.name !== gmail &&
+      !authority.records.some((grant) => grant.operation === tool.operation)
+    )
+      return [];
+    const eligible = slots.flatMap((slot, index) =>
+      steps[slot.step]?.operation === tool.operation ? [String(index)] : [],
+    );
+    if (!eligible.length) return [];
+    const input =
+      tool.name === gmail
+        ? z.toJSONSchema(gmailComposeInputSchema)
+        : {
+            type: 'object',
+            required: ['object', 'values'],
+            properties: {
+              object: { type: 'string' },
+              id: { type: 'string' },
+              values: { type: 'object' },
+              source: { type: 'string' },
+            },
+          };
+    return [
+      {
+        kind: 'retainer',
+        name: tool.name,
+        description: tool.description,
+        inputSchema: {
+          type: 'object',
+          required: ['slot', 'input'],
+          additionalProperties: false,
+          properties: {
+            slot: { type: 'string', enum: eligible },
+            input,
+          },
+        },
+      },
+    ];
+  });
+  return [
+    historyTool,
+    ...reads.map(({ name, description }) => ({
+      kind: 'retainer',
+      name,
+      description,
+      inputSchema:
+        name !== 'records_query'
+          ? {
+              type: 'object',
+              required: ['object', 'id'],
+              additionalProperties: false,
+              properties: { object: { type: 'string' }, id: { type: 'string' } },
+            }
+          : {
+              type: 'object',
+              required: ['object'],
+              additionalProperties: false,
+              properties: {
+                object: { type: 'string' },
+                filter: { type: 'object' },
+                limit: { type: 'integer' },
+                cursor: { type: 'string' },
+              },
+            },
+    })),
+    ...writes,
+  ];
+}
+
+async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitDeadline: Date) {
+  const [candidate] = await inWorkspace(
+    options.sql,
+    lease.workspaceId,
+    (tx) =>
+      tx<
+        JobAction[]
+      >`select * from job_actions where workspace_id=${lease.workspaceId} and job_id=${lease.jobId}
+      and dispatch_run_id=${lease.runId} and dispatch_fence=${lease.fence}::bigint
+      and kind='agent_call' and status='pending' and dispatch_state='reserved' order by id limit 1`,
+  );
+  if (!candidate) return;
+  const request = jobAgentRequestSchema.parse(candidate.resolved_input);
+  const context = request.includeRunContext === false ? null : await options.context(lease);
+  await inWorkspace(options.sql, lease.workspaceId, async (tx) => {
+    const [data] = await tx<{ authority: JobAuthority; intent_steps: IntentSteps; run: JobRun }[]>`
+      select j.authority,v.intent_steps,row_to_json(r) as run from jobs j
+      join job_plan_versions v on v.id=j.version_id and v.workspace_id=j.workspace_id
+      join job_runs r on r.job_id=j.id and r.id=${lease.runId}
+      where j.id=${lease.jobId}`;
+    if (!data || visitDeadline.getTime() <= Date.now()) return;
+    const action = await submitJobAction(tx, lease, candidate.id);
+    if (!action.dispatchGranted || !action.dispatch_nonce) return;
+    const agentInput = z.json().parse({ context, input: request.input ?? null });
+    if (Buffer.byteLength(JSON.stringify(agentInput)) > AGENT_TASK_LIMITS.inputBytes) {
+      await resolveJobAction(tx, lease.workspaceId, action.id, action.dispatch_nonce, {
+        status: 'failed',
+        errorCode: 'agent_context_too_large',
+      });
+      return;
+    }
+    const parent: JobAgentParent = {
+      ...lease,
+      kind: 'job',
+      mode: 'run',
+      actionId: action.id,
+      dispatchNonce: action.dispatch_nonce,
+    };
+    const tools = availableTools(data.authority, data.intent_steps, request.slots ?? []);
+    await createTask(tx, lease.workspaceId, {
+      key: `job-action:${action.id}:${lease.fence}`,
+      parent,
+      mode: 'run',
+      state: 'queued',
+      request: {
+        instructions: request.instructions,
+        input: agentInput,
+        output: jobAgentAnswerSchema(request.output),
+        tools: ['retainer.read'],
+      },
+      owner: `job:${lease.jobId}`,
+      tools,
+      extensionTools: {},
+      baseSystemPrompt: [
+        'Work on this job for one bounded visit. Use only the offered tools and intent slots.',
+        'An Unknown send may have happened. Do not repeat it or use a new slot to send it again.',
+        'When expecting a reply, rely on the incoming message to wake the job. Choose a later fallback instead of checking repeatedly.',
+      ].join('\n'),
+      expiresAt: visitDeadline,
+      cause: data.run.cause,
+      causeDepth: data.run.cause_depth,
+    });
+  });
+}
+
+/** A freshly fenced agent task runs using the existing agent turn and settles the pending action. */
+export function jobAgentWorker(options: AgentWorkerOptions) {
+  return async (run: Run, signal: AbortSignal) => {
+    const { lease } = run;
+    const effectsUntil = run.effectsUntil.getTime();
+    const available = effectsUntil - Date.now();
+    if (available <= 0) return;
+
+    // Preserve the usual reserves, but leave room for a visit on short leases.
+    const short = available <= visitStartWindowMs;
+    const reportMargin = short ? Math.ceil(available / 4) : visitReportMarginMs;
+    const startWindow = short ? Math.ceil(available / 2) : visitStartWindowMs;
+    const visitDeadline = new Date(effectsUntil - reportMargin);
+    const pollInterval = short
+      ? Math.min(workerInterval, Math.max(1, Math.floor(available / 10)))
+      : workerInterval;
+
+    while (!signal.aborted && effectsUntil - Date.now() > startWindow) {
+      await reservedCall(options, lease, visitDeadline);
+      const delivery = await inWorkspace(options.sql, lease.workspaceId, async (tx) => {
+        const [pending] = await tx`select 1 from job_actions where job_id=${lease.jobId}
+          and dispatch_run_id=${lease.runId} and dispatch_fence=${lease.fence}::bigint
+          and kind='agent_call' and status='pending' and dispatch_state='submitted'`;
+        if (!pending) return undefined;
+        const [task] = await tx<{ session_id: string }[]>`
+          select t.session_id from agent_tasks t join job_actions a
+            on a.workspace_id=t.workspace_id and a.id=t.job_action_id and a.dispatch_nonce=t.job_dispatch_nonce
+          where t.workspace_id=${lease.workspaceId} and a.job_id=${lease.jobId}
+            and t.job_run_id=${lease.runId} and t.job_fence=${lease.fence}::bigint
+            and t.caller_kind='job' and a.status='pending' and t.expires_at>clock_timestamp()
+            and ((t.state='queued' and t.available_at<=clock_timestamp()) or
+              (t.state='running' and t.lease_until<=clock_timestamp()))
+          order by t.available_at,t.session_id limit 1`;
+        if (!task) return undefined;
+        await admitJob(tx, lease);
+        const started = await deliverTask(tx, task.session_id, 'job');
+        return started && { sessionId: task.session_id, jobToken: started.jobToken };
+      });
+      if (delivery && !signal.aborted)
+        await options.driver.deliver(delivery).catch(() => {
+          // The existing task delivery lease makes a transient refusal recoverable.
+        });
+      await delay(pollInterval, undefined, { signal }).catch((error) => {
+        if (!signal.aborted) throw error;
+      });
+    }
+  };
+}
+
+/** A model chooses a slot. Only the plan supplies its logical intent and operation. */
+export function jobAgentTool(sql: Sql, broker: JobActionBroker) {
+  return async (
+    binding: AgentBinding,
+    name: string,
+    input: unknown,
+  ): Promise<RetainerToolResult | { pending: true }> => {
+    if (binding.task?.kind !== 'job')
+      throw new AppError(403, 'forbidden', 'a job agent turn is required');
+    const parent = binding.task;
+    const lease = jobAgentLease(parent);
+    const guard = (tx: Tx) => admitAgentTurn(tx, binding);
+    if (name === historyTool.name)
+      return {
+        ok: true,
+        output: await broker.read(
+          lease,
+          { operation: 'history', args: z.record(z.string(), z.json()).parse(input) },
+          guard,
+        ),
+      };
+    const read = recordReadTools.find((tool) => tool.name === name);
+    if (read)
+      return {
+        ok: true,
+        output: await broker.read(
+          lease,
+          { operation: read.operation, args: z.record(z.string(), z.json()).parse(input) },
+          guard,
+        ),
+      };
+    const mutation = mutations.find((tool) => tool.name === name);
+    if (!mutation)
+      throw new AppError(403, 'job_tool_unavailable', 'the job agent tool is unavailable');
+    const selected = slotRequest.parse(input);
+    const intent = await inWorkspace(sql, lease.workspaceId, async (tx) => {
+      const { action } = await admitJobAgentParent(tx, parent);
+      await guard(tx);
+      const request = jobAgentRequestSchema.parse(action.resolved_input);
+      const slot = /^\d+$/.test(selected.slot) ? request.slots?.[Number(selected.slot)] : undefined;
+      const [version] = await tx<{ intent_steps: IntentSteps }[]>`select v.intent_steps from jobs j
+        join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id where j.id=${lease.jobId}`;
+      if (!slot || version?.intent_steps[slot.step]?.operation !== mutation.operation)
+        throw new AppError(
+          403,
+          'job_slot_forbidden',
+          'select an approved intent slot for this tool',
+        );
+      return slot;
+    });
+    let outcome = await broker.invoke(
+      lease,
+      {
+        intent,
+        kind: mutation.name === gmail ? 'tool' : 'record_write',
+        operation: mutation.operation,
+        input: selected.input,
+      },
+      guard,
+    );
+    if (outcome.status === 'pending') outcome = await broker.poll(lease, outcome.actionId, guard);
+    if (outcome.status === 'pending') {
+      await delay(workerInterval);
+      return { pending: true };
+    }
+    if (outcome.status === 'done') return { ok: true, output: outcome.result ?? null };
+    return {
+      ok: false,
+      error: {
+        code: outcome.errorCode ?? 'job_effect_failed',
+        message:
+          outcome.status === 'unknown'
+            ? 'The effect may already have happened. Keep this slot and report the uncertainty.'
+            : 'The job could not apply this effect.',
+      },
+    };
+  };
+}
