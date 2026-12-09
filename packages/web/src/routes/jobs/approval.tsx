@@ -83,7 +83,7 @@ export function JobApproval({
         <dd className="break-words">{details.member}</dd>
         {details.account ? (
           <>
-            <dt className="font-medium">Sends from</dt>
+            <dt className="font-medium">Connected accounts</dt>
             <dd className="break-words">{details.account}</dd>
           </>
         ) : null}
