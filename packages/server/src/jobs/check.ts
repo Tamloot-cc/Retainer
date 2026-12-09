@@ -8,6 +8,7 @@ import { requestHash } from '../idempotency.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { describeObjects } from '../routines/capabilities.js';
 import { getSchema } from '../schema/compiled.js';
+import { supportsJobTool } from './gmail-actions.js';
 
 export function jobSdkDescription(
   sql: Sql,
@@ -31,6 +32,8 @@ export function jobSdkDescription(
       );
     const declared = await installedTools(tx, catalog);
     const tools = grant.tools.map((entry) => {
+      if (!supportsJobTool(entry.operation, entry.registrationId))
+        throw new AppError(422, 'job_tool_unavailable', `Jobs cannot call ${entry.operation}`);
       const tool = declared.find(
         (candidate) =>
           candidate.name === entry.operation &&

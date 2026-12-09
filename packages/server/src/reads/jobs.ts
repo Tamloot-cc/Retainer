@@ -45,6 +45,7 @@ export type JobVersionProjection = {
   intent_steps: JobPlanVersion['intentSteps'];
   validation: { status: JobPlanVersion['validation']['status']; problems?: unknown };
   source_digest: string;
+  source?: string | null;
   sdk_version: string;
   consented_by: string | null;
   consent_digest: string | null;
@@ -143,6 +144,7 @@ export function presentJobVersion(
     intentSteps: row.intent_steps,
     validation: { status: row.validation.status, ...(problems.length ? { problems } : {}) },
     permissions: jobPermissions(schema, row.grant_ceiling),
+    ...(row.source ? { source: row.source } : {}),
     approvalDigest: digest,
     approvedAt: row.approved_at?.toISOString() ?? null,
     withdrawnAt: row.withdrawn_at?.toISOString() ?? null,
@@ -286,11 +288,15 @@ export class JobReads {
       if (!plan) throw missing();
       const canReview =
         admin(caller) || (plan.owner_user_id !== null && plan.owner_user_id === member(caller));
+      const canReviewCode = human(caller) && canReview;
+      const consentingViewer = editor(caller) ? member(caller) : null;
       const schema = await getSchema(tx, caller.workspaceId);
       const versions = await tx<
         (JobVersionProjection & { member_name: string | null; account_labels: string[] })[]
       >`select v.id,v.plan_id,v.number,v.goal,
         v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.validation,v.source_digest,v.sdk_version,
+        case when ${canReviewCode} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
+          then v.source end as source,
         v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.withdrawn_at,m.user_name as member_name,
         coalesce(accounts.labels,'{}'::text[]) as account_labels
         from job_plan_versions v

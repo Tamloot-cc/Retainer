@@ -296,8 +296,14 @@ export class JobEngine {
     return 1;
   }
 
-  private async leaseRows(tx: Tx, lease: JobLease) {
+  private async leaseRows(tx: Tx, lease: JobLease, lockFocus = false) {
     await lockJobAdmission(tx, lease);
+    // Inserting a question takes a foreign-key lock on the focus. Take it
+    // before the job lock, in the same order as record merge and deletion.
+    if (lockFocus)
+      await tx`select id from records where workspace_id=${lease.workspaceId} and id=(
+        select focus_record_id from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId}
+      ) for key share`;
     const job = await lockJob(tx, lease.workspaceId, lease.jobId);
     const [run] = await tx<
       JobRun[]
@@ -388,7 +394,7 @@ export class JobEngine {
     const report = parsed.data;
     const hash = requestHash(report);
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
-      const { job, run, now } = await this.leaseRows(tx, lease);
+      const { job, run, now } = await this.leaseRows(tx, lease, report.ending.kind === 'ask');
       if (run.report_hash === hash && run.settlement_result) return run.settlement_result;
       this.ensureSettleable(job, run, now);
       try {

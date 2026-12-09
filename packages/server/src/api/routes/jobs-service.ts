@@ -117,6 +117,7 @@ export function createJobsApi(
         approvalProof: prepared.approvalProof,
         goal: prepared.goal,
         completionCriteria: prepared.completionCriteria,
+        source: prepared.source,
         focus: prepared.focusRecordId
           ? { id: prepared.focusRecordId, label: prepared.focusLabel }
           : null,

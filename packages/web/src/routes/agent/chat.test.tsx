@@ -132,10 +132,14 @@ afterEach(() => {
 
 describe('ChatPage', () => {
   it('shows the approved mailbox and limits before starting a saved Jobs draft', async () => {
+    await import('../jobs/start-card.js');
     router.params = { id: 'chat-1' };
     const planId = '238938bc-4d79-4734-b7b8-2c39eea372c4';
     const requestId = 'dbe22c35-1d71-452a-8d32-04d91d7ef86c';
-    const start = { expectedVersionId: '28bc4967-cc2c-4e12-a218-9d05383a2d1b', input: {} };
+    const start = {
+      expectedVersionId: '28bc4967-cc2c-4e12-a218-9d05383a2d1b',
+      input: { contact: 'Dana' },
+    };
     chat({
       messages: [
         {
@@ -159,12 +163,13 @@ describe('ChatPage', () => {
       approvalProof: 'reviewed-proof',
       goal: 'Follow up with Dana',
       completionCriteria: 'Dana confirms',
+      source: 'export function main() {}',
       focus: { id: 'dana', label: 'Dana' },
       member: { id: 'owner', name: 'Ada' },
       accounts: [{ label: 'ada@example.test', provider: 'gmail' }],
       permissions: ['Read admitted email and send Gmail messages'],
       limits: { maxDays: 2, maxRuns: 4, maxSends: 1 },
-      input: {},
+      input: start.input,
     });
     const begin = vi
       .spyOn(api, 'startJob')
@@ -174,6 +179,8 @@ describe('ChatPage', () => {
     const submit = await screen.findByRole('button', { name: 'Start job' });
     expect(screen.getByText('ada@example.test')).toBeTruthy();
     expect(screen.getByText('4 runs, 2 days, 1 send')).toBeTruthy();
+    expect(screen.getByText('Starting inputs')).toBeTruthy();
+    expect(screen.getByText('Plan code')).toBeTruthy();
     expect(begin).not.toHaveBeenCalled();
     await userEvent.setup().click(submit);
     expect(begin).toHaveBeenCalledWith(

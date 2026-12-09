@@ -25,6 +25,8 @@ import { LambdaDriver } from '../worker/lambda-driver.js';
 import { LauncherDriver } from '../worker/launch-driver.js';
 import { jobRuntimeFrom } from './job-runtime.js';
 
+const MAX_VALIDATION_ATTEMPTS = 3;
+
 export function jobExecutable(config: Config) {
   if (!config.RETAINER_EXTENSION_EXECUTABLES) return undefined;
   const entries: unknown = JSON.parse(config.RETAINER_EXTENSION_EXECUTABLES);
@@ -81,7 +83,6 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
       ? [jobAgentWorker({ sql, driver: agentDriver, context: (lease) => runtime.context(lease) })]
       : []),
   ];
-  let after: string | null = null;
   const driver = (() => {
     if (config.RETAINER_EXTENSION_DRIVER === 'lambda')
       return new LambdaDriver(config.RETAINER_EXTENSION_LAMBDA_PREFIX, undefined, sql);
@@ -94,70 +95,79 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
   })();
 
   const validate = async (workspaceId: string, signal: AbortSignal) => {
-    const [version] = await plans.pendingValidations(workspaceId, 1);
-    if (!version) return;
+    const version = await plans.claimValidation(workspaceId);
+    if (!version) return false;
+    const { attempt } = version.validation;
     const identity = { sourceDigest: version.source_digest, sdkVersion: version.sdk_version };
-    try {
-      const description = await jobSdkDescription(sql, workspaceId, version, catalog, {
-        model: !!modelOrigin,
-        agent: !!runtime,
-      });
-      const duration = JOB_CHECK_SECONDS * 1000;
-      const result = await driver.invoke(
-        executable,
-        {
-          kind: 'job_check',
-          protocolVersion: 1,
-          releaseDigest: executable.releaseDigest,
-          apiOrigin: new URL(apiOrigin).origin,
-          deadline: new Date(Date.now() + duration).toISOString(),
-          source: version.source,
-          description,
-        },
-        AbortSignal.any([signal, AbortSignal.timeout(duration)]),
-      );
-      if (result.status !== 'succeeded') return;
-      const checked = jobCheckResultSchema.parse(result.output);
-      if (checked.artifact && !checked.problems.length) {
-        await plans.recordValidation(workspaceId, version.plan_id, version.id, {
-          status: 'valid',
-          ...identity,
-          artifact: checked.artifact,
+    let result: Parameters<Jobs['recordValidation']>[3] | undefined;
+    if (attempt <= MAX_VALIDATION_ATTEMPTS) {
+      try {
+        const description = await jobSdkDescription(sql, workspaceId, version, catalog, {
+          model: !!modelOrigin,
+          agent: !!runtime,
         });
-      } else if (checked.problems.length) {
-        await plans.recordValidation(workspaceId, version.plan_id, version.id, {
-          status: 'invalid',
-          ...identity,
-          problems: checked.problems,
-        });
+        const duration = JOB_CHECK_SECONDS * 1000;
+        const response = await driver.invoke(
+          executable,
+          {
+            kind: 'job_check',
+            protocolVersion: 1,
+            releaseDigest: executable.releaseDigest,
+            apiOrigin: new URL(apiOrigin).origin,
+            deadline: new Date(Date.now() + duration).toISOString(),
+            source: version.source,
+            description,
+          },
+          AbortSignal.any([signal, AbortSignal.timeout(duration)]),
+        );
+        if (response.status === 'succeeded') {
+          const checked = jobCheckResultSchema.parse(response.output);
+          if (checked.artifact && !checked.problems.length)
+            result = { status: 'valid', ...identity, artifact: checked.artifact };
+          else if (checked.problems.length)
+            result = { status: 'invalid', ...identity, problems: checked.problems };
+        }
+      } catch (error) {
+        if (error instanceof AppError && error.status === 422)
+          result = {
+            status: 'invalid',
+            ...identity,
+            problems: [{ part: 'manifest', code: error.code, message: error.message }],
+          };
+        else if (!signal.aborted) log.warn('Job plan check failed');
       }
-    } catch (error) {
-      if (error instanceof AppError && error.code === 'stale_version') return;
-      if (error instanceof AppError && error.status === 422) {
-        await plans.recordValidation(workspaceId, version.plan_id, version.id, {
-          status: 'invalid',
-          ...identity,
-          problems: [{ part: 'manifest', code: error.code, message: error.message }],
-        });
-        return;
-      }
-      if (!signal.aborted) throw error;
     }
+    if (!result && !signal.aborted && attempt >= MAX_VALIDATION_ATTEMPTS) {
+      result = {
+        status: 'invalid',
+        ...identity,
+        problems: [
+          {
+            part: 'source',
+            code: 'check_unavailable',
+            message:
+              'The sandbox could not complete the plan check. Draft a new version to try again.',
+          },
+        ],
+      };
+    }
+    if (result) {
+      try {
+        await plans.recordValidation(workspaceId, version.plan_id, version.id, result, attempt);
+      } catch (error) {
+        if (!(error instanceof AppError && error.code === 'stale_version')) throw error;
+      }
+    }
+    return true;
   };
   return new JobExecutor({
-    discover: async (limit) => {
-      const due = await discoverJobWorkspaces(discovery, limit, after);
-      after = due.at(-1) ?? null;
-      return due;
-    },
-    claim: async (workspaceId, signal) => {
+    discover: (limit, after) => discoverJobWorkspaces(discovery, limit, after),
+    validate,
+    claim: async (workspaceId) => {
       await sources.process(workspaceId, 10);
       await engine.tick(workspaceId, 10);
       const claimed = await engine.claim(workspaceId);
-      if (!claimed) {
-        await validate(workspaceId, signal);
-        return null;
-      }
+      if (!claimed) return null;
       const { lease, run, version } = claimed;
       const validation = version.validation;
       const artifact = jobRunnerArtifactSchema.safeParse(

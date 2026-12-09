@@ -46,7 +46,7 @@ Expose due workspace IDs only to the executor discovery role, following
 Version limits require `{ maxRuns, maxDays, maxSends }` as integers. Runs
 and days are positive and sends may be zero. `expires_at` is Start time
 plus `maxDays` elapsed days. Optional `runSeconds` defaults to 120 and is
-bounded by 300 in PR 1. A grant ceiling lists operation/object pairs, model
+bounded by 600 seconds. A grant ceiling lists operation/object pairs, model
 permission, and allowed tool contracts. Its optional `triggerMember` lists
 the user ID and exact account bindings for automatic starts. `intent_steps`
 is a map from step name to the allowed operation and scope. These fields and
@@ -226,8 +226,8 @@ Without a proof, it validates against the settlement clock. A timer that
 becomes due between validation and settlement is admitted on the next due pass.
 A fallback timer and any existing timer at `expires_at` converge with the
 single expiry decision. Final runs cannot schedule a later timer or question.
-PR 1 uses the sandbox's existing 120-second default, 300-second maximum and
-report margin per attempt. Each attempt gets a lease and an execution
+Jobs use a 120-second default, a 600-second maximum and a report margin per
+attempt. Each attempt gets a lease and an execution
 window at claim. `retry_until` is the job expiry for an ordinary run. For the
 time-limit final run it is the first claim time plus `runSeconds` and
 reporting grace. Recovery cannot extend that final window. The scheduler
@@ -475,7 +475,7 @@ payloads in collection views.
 | `POST /v1/job-plans/:planId/versions/:versionId/withdraw` | `{}` → `200` with withdrawn version. Clear the active pointer if it still selects this version and stop its feed/schedule admissions. | Owner of one-off, human admin for shared |
 | `POST /v1/job-plans/:planId/triggers` | `{ expectedVersionId, mode, source, keyMode? }` → `201` with enabled trigger. | Human admin, active shared plan |
 | `DELETE /v1/job-plans/:planId/triggers/:triggerId` | `204`, disable the trigger and keep its identity/history. | Human admin |
-| `POST /v1/job-plans/:planId/jobs/prepare` | `{ expectedVersionId, focusRecordId?, input }` → `200` with version, normalized focus, member and account summary, limits and `approvalProof`. Evaluates proposed authority without starting work. | Same as Start |
+| `POST /v1/job-plans/:planId/jobs/prepare` | `{ expectedVersionId, focusRecordId?, input }` → `200` with version, exact source, normalized input and focus, member and account summary, limits and `approvalProof`. Evaluates proposed authority without starting work. | Same as Start |
 | `POST /v1/job-plans/:planId/jobs` | `Idempotency-Key`, `{ expectedVersionId, focusRecordId?, input, approvalProof? }` → `202 { jobId, receiptId }`. One-off Start requires the signed proof for the review the member saw. Shared Start with a focus uses record mode. | Human write scope, permitted plan and account |
 | `GET /v1/job-plans/:planId/jobs/starts/:requestId` | Return the accepted Start's `{ jobId, receiptId }` or `null`. One-off receipts require the credential that approved the Start. | Same as Start |
 | `GET /v1/jobs/capabilities` | List workspace object and field IDs, eligible tools and bindings, and enabled runtime features. | Read scope |
@@ -759,8 +759,8 @@ Jobs.answer(caller: Caller, questionId: string, answer: JobAnswer): Promise<Deli
 Jobs.stop(caller: Caller, jobId: string): Promise<JobView>
 Jobs.retry(caller: Caller, jobId: string): Promise<JobView>
 Jobs.authorizeActionRetry(caller: Caller, jobId: string, actionId: string, input: ActionRetry, key: string): Promise<JobAction>
-Jobs.pendingValidations(workspaceId: string, limit?: number): Promise<JobVersion[]>
-Jobs.recordValidation(workspaceId: string, planId: string, versionId: string, validation: Exclude<JobValidation, { status: 'pending' }>): Promise<JobVersion>
+Jobs.claimValidation(workspaceId: string): Promise<JobVersion | undefined>
+Jobs.recordValidation(workspaceId: string, planId: string, versionId: string, validation: Exclude<JobValidation, { status: 'pending' }>, attempt?: number): Promise<JobVersion>
 ```
 
 `PlanRow` and `TriggerRow` above name the internal database results for this
