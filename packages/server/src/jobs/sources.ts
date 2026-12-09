@@ -304,9 +304,6 @@ export class JobSources {
     const authority = member && authorityFor(version, member.userId, true, member.accounts);
     if (authority) await lockAuthority(tx, workspaceId, authority);
     await lockJobConfiguration(tx, workspaceId);
-    const [plan] = await tx<{ status: string }[]>`
-      select status from job_plans where workspace_id=${workspaceId} and id=${source.planId}`;
-    if (!plan || plan.status === 'paused') return 0;
     const focus = await lockJobFocus(tx, workspaceId, source.recordId);
     await lockPlanRouting(tx, workspaceId, source.planId);
     const [current] = await tx<
@@ -314,7 +311,7 @@ export class JobSources {
     >`select v.*,p.status as plan_status from job_plan_versions v join job_plans p
       on p.workspace_id=v.workspace_id and p.id=v.plan_id
       where v.workspace_id=${workspaceId} and v.id=${version.id} for share of v`;
-    if (!current) return 0;
+    if (!current || current.plan_status === 'paused') return 0;
     if (source.sourceKind === 'record_change') {
       const [locked] =
         await tx`select 1 from job_trigger_occurrences where workspace_id=${workspaceId} and id=${source.sourceId} and routed_at is null for update`;
@@ -346,13 +343,7 @@ export class JobSources {
     }
     const hash = startHash(source.recordId, source.versionId);
     if (await findReceipt(tx, workspaceId, source, hash)) return 0;
-    if (
-      plan.status === 'archived' ||
-      !authority ||
-      !member ||
-      current.withdrawn_at ||
-      (source.recordId && !focus)
-    ) {
+    if (!authority || !member || current.withdrawn_at || (source.recordId && !focus)) {
       await saveReceipt(tx, workspaceId, source, hash, 'ignored');
       return 1;
     }
