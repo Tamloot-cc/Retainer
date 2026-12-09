@@ -130,6 +130,10 @@ export function createJobsApi(
       };
     },
     startBulk: (caller, planId, input, key) => service.startBulk(caller, planId, input, key),
+    preview: (caller, planId, versionId, input) =>
+      service.preview(caller, planId, versionId, input),
+    getPreview: (caller, planId, versionId, id) =>
+      service.getPreview(caller, planId, versionId, id),
     prepare: async (caller, planId, input) => {
       const prepared = await service.prepareStart(caller, planId, input);
       const accounts = await accountLabels(caller, prepared.accounts);

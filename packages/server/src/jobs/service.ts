@@ -8,6 +8,7 @@ import {
   type JobBulkStartReceipt,
   type JobDraftCard,
   type JobDraftInput,
+  type JobPreviewInput,
   jobBulkPrepareInput,
   jobRecordActionConfig,
 } from '@retainer/shared';
@@ -73,6 +74,7 @@ import {
 } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { supportsJobTool } from './gmail-actions.js';
+import { createJobPreview, readJobPreview } from './previews.js';
 import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
 
 const sourceSchema = z.strictObject({
@@ -684,6 +686,36 @@ export class Jobs {
 
   private signature(data: unknown) {
     return createHmac('sha256', this.secret).update(requestHash(data)).digest('hex');
+  }
+
+  async preview(caller: Caller, planId: string, versionId: string, input: JobPreviewInput) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const { workspaceId } = caller;
+      await lockJobConfiguration(tx, workspaceId);
+      const plan = await this.plan(tx, caller, planId);
+      if (plan.status === 'archived') throw staleVersion();
+      const version = await this.version(tx, workspaceId, planId, versionId);
+      if (version.withdrawn_at) throw staleVersion();
+      const data = normalizedStartInput(version, input.input);
+      const focus = await lockJobFocus(tx, workspaceId, input.focusRecordId ?? null);
+      if (input.focusRecordId && !focus) throw notFound('job preview focus');
+      await lockPlanRouting(tx, workspaceId, planId);
+      const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
+        from job_previews where workspace_id=${workspaceId} and plan_id=${planId}
+        and requester_id=${identity.userId} and status in ('queued','running')`;
+      if ((pending?.count ?? 0) >= 3)
+        throw new AppError(429, 'job_preview_limit', 'wait for one of your pending previews');
+      const permissions = jobPermissions(await getSchema(tx, workspaceId), version.grant_ceiling);
+      return createJobPreview(tx, workspaceId, identity.userId, version, focus, data, permissions);
+    });
+  }
+
+  async getPreview(caller: Caller, planId: string, versionId: string, id: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'read');
+      return readJobPreview(tx, caller.workspaceId, identity.userId, planId, versionId, id);
+    });
   }
 
   private async prepare(

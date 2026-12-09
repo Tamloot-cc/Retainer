@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Actor } from './actor.js';
+import type { JobPreviewEvidence } from './job-runtime.js';
 
 const jsonObject = z.record(z.string(), z.json());
 type JobJson = z.infer<typeof jsonObject>;
@@ -120,6 +121,7 @@ export const jobBulkStartInput = jobBulkPrepareInput.extend({
   approvalProof: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
+export const jobPreviewInput = jobPrepareInput.omit({ expectedVersionId: true });
 export const jobApproveInput = z.strictObject({ expectedActiveVersionId: z.uuid().nullable() });
 export const jobConsentInput = z.strictObject({
   bindingDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -172,6 +174,7 @@ export type JobTriggerInput = z.infer<typeof jobTriggerInput>;
 export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
 export type JobBulkPrepareInput = z.infer<typeof jobBulkPrepareInput>;
 export type JobBulkStartInput = z.infer<typeof jobBulkStartInput>;
+export type JobPreviewInput = z.infer<typeof jobPreviewInput>;
 export type JobRecordActionConfig = z.infer<typeof jobRecordActionConfig>;
 export type JobRecordAction = JobRecordActionConfig & { planId: string; versionId: string };
 export type JobStartInput = z.infer<typeof jobStartInput>;
@@ -237,6 +240,18 @@ export type JobStartReceipt = { jobId: string; receiptId: string };
 export type JobBulkStartReceipt = { items: (JobStartReceipt & { recordId: string })[] };
 export type PreparedJobBatch = Omit<PreparedJob, 'focus'> & {
   records: { requestedId: string; id: string; label: string | null }[];
+};
+export type JobPreviewReport = {
+  id: string;
+  planId: string;
+  versionId: string;
+  goal: string;
+  completionCriteria: string;
+  permissions: string[];
+  focusRecordId: string | null;
+  status: 'queued' | 'running' | JobPreviewEvidence['status'];
+  evidence: JobPreviewEvidence | null;
+  problems: string[];
 };
 
 export type PreparedJob = {

@@ -4,6 +4,7 @@ import type {
   ExtensionRunFieldStatus,
   FieldSettings,
   FieldType,
+  JobPreviewEvidence,
   JobRecordActionConfig,
   ObjectClass,
   OrganizationRole,
@@ -5391,6 +5392,47 @@ export const jobPlanVersions = pgTable(
     ),
     check('job_version_number', sql`${t.number}>0`),
     tenantPolicy('job_versions_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+export const jobPreviews = pgTable(
+  'job_previews',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    planId: uuid('plan_id').notNull(),
+    versionId: uuid('version_id').notNull(),
+    requesterId: uuid('requester_id').notNull(),
+    focusRecordId: uuid('focus_record_id'),
+    input: jsonb('input'),
+    permissions: jsonb('permissions').$type<string[]>().notNull(),
+    status: text('status').notNull().default('queued'),
+    evidence: jsonb('evidence').$type<JobPreviewEvidence>(),
+    problems: jsonb('problems').$type<string[]>().notNull().default([]),
+    attemptId: uuid('attempt_id'),
+    attempts: integer('attempts').notNull().default(0),
+    availableAt: timestamptz('available_at').notNull().default(sql`clock_timestamp()`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'job_previews_version_fk',
+      columns: [t.workspaceId, t.planId, t.versionId],
+      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
+    }).onDelete('cascade'),
+    index('job_previews_due_idx')
+      .on(t.availableAt, t.workspaceId)
+      .where(sql`${t.status} in ('queued','running')`),
+    check(
+      'job_previews_status',
+      sql`${t.status} in ('queued','running','complete','incomplete','failed')`,
+    ),
+    check(
+      'job_previews_pending',
+      sql`(${t.status} in ('queued','running'))=(${t.input} is not null)`,
+    ),
+    check('job_previews_lease', sql`(${t.status}='running')=(${t.attemptId} is not null)`),
+    tenantPolicy('job_previews_workspace', t.workspaceId),
   ],
 ).enableRLS();
 

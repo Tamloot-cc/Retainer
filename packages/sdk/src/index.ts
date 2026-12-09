@@ -74,6 +74,8 @@ import type {
   JobPlanVersion,
   JobPlanVersionInput,
   JobPrepareInput,
+  JobPreviewInput,
+  JobPreviewReport,
   JobRecordAction,
   JobRetryActionInput,
   JobRunView,
@@ -2043,6 +2045,19 @@ export class RetainerClient {
     return this.post<PreparedJob>(
       `/v1/job-plans/${encodeURIComponent(planId)}/jobs/prepare`,
       input,
+      signal,
+    );
+  }
+  previewJob(planId: string, versionId: string, input: JobPreviewInput) {
+    return this.post<JobPreviewReport>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/preview`,
+      input,
+    );
+  }
+  jobPreview(planId: string, versionId: string, previewId: string, signal?: AbortSignal) {
+    return this.get<JobPreviewReport>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/versions/${encodeURIComponent(versionId)}/preview/${encodeURIComponent(previewId)}`,
+      {},
       signal,
     );
   }

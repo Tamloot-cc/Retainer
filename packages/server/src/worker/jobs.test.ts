@@ -104,13 +104,13 @@ it('honors the hosted claim cutoff and leaves an interrupted sandbox to lease re
   expect(options.fail).not.toHaveBeenCalled();
 });
 
-it('claims other workspaces while a plan check is in progress', async () => {
+it.each(['validate', 'preview'] as const)('claims other workspaces while %s is in progress', async (operation) => {
   const stop = new AbortController();
   const run = claim();
   const draftWorkspace = randomUUID();
   const started = Promise.withResolvers<void>();
   const finishCheck = Promise.withResolvers<void>();
-  const validate = vi.fn(async (workspaceId: string) => {
+  const check = vi.fn(async (workspaceId: string) => {
     expect(workspaceId).toBe(draftWorkspace);
     started.resolve();
     await finishCheck.promise;
@@ -123,7 +123,7 @@ it('claims other workspaces while a plan check is in progress', async () => {
       await started.promise;
       return run;
     },
-    validate,
+    [operation]: check,
     settle: async () => stop.abort(),
   });
   const done = executor.run({ signal: stop.signal, idleMs: 5 });
@@ -135,7 +135,7 @@ it('claims other workspaces while a plan check is in progress', async () => {
     await done;
   }
   expect(options.onError).not.toHaveBeenCalled();
-  expect(validate).toHaveBeenCalledOnce();
+  expect(check).toHaveBeenCalledOnce();
 });
 
 it('rotates discovery from the final workspace it tried to claim', async () => {

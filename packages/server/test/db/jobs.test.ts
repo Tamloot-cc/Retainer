@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { checkJobPlan } from '@retainer/runner/job';
 import { describe, expect, it, vi } from 'vitest';
+import { previewJobPlan } from '../../../runner/src/job-preview.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import {
@@ -31,6 +33,7 @@ import type {
   JobActionRequest,
   JobVersion,
 } from '../../src/job-runtime/types.js';
+import { processJobPreview } from '../../src/jobs/previews.js';
 import { Jobs, jobReviewDigest } from '../../src/jobs/service.js';
 import { logEventFor } from '../../src/memory/service.js';
 import { JobReads } from '../../src/reads/jobs.js';
@@ -127,6 +130,73 @@ it('discovers approved record actions and admits concurrent bulk Starts exactly 
   ).rejects.toMatchObject({ code: 'idempotency_conflict' });
 });
 const emptyGrant = { records: [], model: true, tools: [] };
+
+it('previews an unapproved version in the sandbox and reports where live results are needed', async () => {
+  const { jobs, plan, caller, other, owner, workspaceId } = await fixture();
+  const source = `export async function main({ retainer, deliveries }: JobContext): Promise<JobReport> {
+    await retainer.model({scope: 'batch', step: 'draft', item: deliveries[0].id}, {
+      instructions: 'Prepare a draft',
+      output: { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] }
+    });
+    return { ending: {kind: 'finish', outcome: 'unreachable'}, notes: {}, log: '', changed: true };
+  }`;
+  const version = await jobs.createVersion(caller, plan.id, {
+    goal: 'Show the first effect',
+    completionCriteria: 'Has a draft',
+    source,
+    inputSchema: validInput,
+    grantCeiling: emptyGrant,
+    limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+    intentSteps: { draft: { scope: 'batch', operation: 'model.generate' } },
+  });
+  const queued = await jobs.preview(caller, plan.id, version.id, { input: {} });
+  expect(queued).toMatchObject({
+    status: 'queued',
+    versionId: version.id,
+    permissions: ['Use a model'],
+  });
+  await expect(jobs.getPreview(other, plan.id, version.id, queued.id)).rejects.toMatchObject({
+    status: 404,
+  });
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  let invocations = 0;
+  const process = () =>
+    processJobPreview(sql, workspaceId, async (claim) => {
+      invocations++;
+      const deadline = AbortSignal.timeout(20_000);
+      const checked = await checkJobPlan(
+        claim.version.source,
+        {
+          input: validInput,
+          model: true,
+          tools: [],
+          objects: [],
+        },
+        deadline,
+      );
+      expect(checked.problems).toEqual([]);
+      return {
+        evidence: await previewJobPlan(required(checked.artifact), claim.preview, deadline),
+      };
+    });
+  await Promise.all([process(), process()]);
+  expect(invocations).toBe(1);
+  expect(await jobs.getPreview(caller, plan.id, version.id, queued.id)).toMatchObject({
+    status: 'incomplete',
+    evidence: {
+      code: 'requires_live_result',
+      operations: [{ operation: 'model.generate', disposition: 'requires_live_result' }],
+    },
+  });
+  expect(await owner`select input,attempt_id from job_previews where id=${queued.id}`).toEqual([
+    { input: null, attempt_id: null },
+  ]);
+  expect(
+    await owner`select id from job_plan_versions where id=${version.id} and approved_at is not null`,
+  ).toEqual([]);
+  expect(await owner`select id from jobs where workspace_id=${workspaceId}`).toEqual([]);
+  expect(await owner`select id from job_actions where workspace_id=${workspaceId}`).toEqual([]);
+});
 const modelAction: JobActionRequest = {
   intent: { scope: 'batch', step: 'summary', item: 'first' },
   operation: { kind: 'model', operation: 'summarize' },

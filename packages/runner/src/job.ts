@@ -137,7 +137,9 @@ const sandboxMessageSchema = z.discriminatedUnion('kind', [
 type SandboxMessage = z.infer<typeof sandboxMessageSchema>;
 type SandboxCall = Extract<SandboxMessage, { id: number }>;
 
-async function answer(api: JobRuntimeApi, call: SandboxCall) {
+type JobSandboxApi = Pick<JobRuntimeApi, 'request' | 'action'>;
+
+async function answer(api: JobSandboxApi, call: SandboxCall) {
   switch (call.kind) {
     case 'read':
       return z.object({ result: z.json() }).parse(await api.request('POST', 'read', call.request))
@@ -153,10 +155,10 @@ async function answer(api: JobRuntimeApi, call: SandboxCall) {
   }
 }
 
-async function runJobSandbox(
+export async function runJobSandbox(
   dir: string,
   javascript: string,
-  api: JobRuntimeApi,
+  api: JobSandboxApi,
   context: JobRuntimeContext,
   signal: AbortSignal,
 ): Promise<ExecutionResult> {

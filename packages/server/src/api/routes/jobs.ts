@@ -11,6 +11,8 @@ import {
   type JobPlanVersion,
   type JobPlanVersionInput,
   type JobPrepareInput,
+  type JobPreviewInput,
+  type JobPreviewReport,
   type JobRecordAction,
   type JobRetryActionInput,
   type JobRunView,
@@ -28,6 +30,7 @@ import {
   jobPlanKind,
   jobPlanVersionInput,
   jobPrepareInput,
+  jobPreviewInput,
   jobRetryActionInput,
   jobStartInput,
   jobState,
@@ -90,6 +93,18 @@ export interface JobsApi {
     input: JobBulkStartInput,
     key: string,
   ): Promise<JobBulkStartReceipt>;
+  preview(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    input: JobPreviewInput,
+  ): Promise<JobPreviewReport>;
+  getPreview(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    id: string,
+  ): Promise<JobPreviewReport>;
   prepare(caller: Caller, planId: string, input: JobPrepareInput): Promise<PreparedJob>;
   startReceipt(caller: Caller, planId: string, requestId: string): Promise<JobStartReceipt | null>;
   start(
@@ -217,6 +232,30 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       ),
     );
   });
+  app.post('/job-plans/:planId/versions/:versionId/preview', requireScope('write'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    const { planId, versionId } = {
+      planId: idParam(c, 'planId'),
+      versionId: idParam(c, 'versionId'),
+    };
+    const input = await readBody(c, jobPreviewInput, maxDeliveryBody);
+    return c.json(await jobs.preview(c.get('caller'), planId, versionId, input), 202);
+  });
+  app.get(
+    '/job-plans/:planId/versions/:versionId/preview/:previewId',
+    requireScope('read'),
+    async (c) => {
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        await jobs.getPreview(
+          c.get('caller'),
+          idParam(c, 'planId'),
+          idParam(c, 'versionId'),
+          idParam(c, 'previewId'),
+        ),
+      );
+    },
+  );
   app.post('/job-plans/:planId/versions/:versionId/withdraw', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);
     return c.json(

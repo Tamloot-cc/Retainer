@@ -249,6 +249,24 @@ export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;
 
 export const JOB_CHECK_SECONDS = 30;
 export const JOB_CHECK_OUTPUT_BYTES = 256 * 1024;
+const jobPreviewOperationSchema = z.strictObject({
+  operation: z.string().min(1).max(160),
+  disposition: z.enum(['sample_read', 'requires_live_result']),
+});
+export const jobPreviewEvidenceSchema = z.strictObject({
+  status: z.enum(['complete', 'incomplete', 'failed']),
+  operations: z.array(jobPreviewOperationSchema).max(100),
+  ending: z.enum(['finish', 'wait', 'ask']).optional(),
+  code: z.string().max(80).optional(),
+});
+export type JobPreviewEvidence = z.infer<typeof jobPreviewEvidenceSchema>;
+
+export const jobPreviewSampleSchema = z.strictObject({
+  context: jobRuntimeContextSchema,
+  record: z.strictObject({ id: z.uuid(), object: z.string(), value: z.json() }).optional(),
+});
+export type JobPreviewSample = z.infer<typeof jobPreviewSampleSchema>;
+
 export const jobCheckInvocationSchema = z.strictObject({
   kind: z.literal('job_check'),
   protocolVersion: z.literal(1),
@@ -257,6 +275,7 @@ export const jobCheckInvocationSchema = z.strictObject({
   deadline: timestamp,
   source: z.string().min(1).max(JOB_RUNTIME_LIMITS.sourceBytes),
   description: jobSdkDescriptionSchema,
+  preview: jobPreviewSampleSchema.optional(),
 });
 export type JobCheckInvocation = z.infer<typeof jobCheckInvocationSchema>;
 
@@ -272,6 +291,7 @@ export const jobCheckResultSchema = z.strictObject({
     )
     .max(100),
   artifact: jobRunnerArtifactSchema.optional(),
+  preview: jobPreviewEvidenceSchema.optional(),
 });
 
 export const jobCheckExecutionResultSchema = z.discriminatedUnion('status', [

@@ -16,6 +16,7 @@ import { discoverJobWorkspaces, JobEngine } from '../job-runtime/engine.js';
 import { jobAgentWorker } from '../jobs/agent-bridge.js';
 import { jobSdkDescription } from '../jobs/check.js';
 import { jobModelWorker } from '../jobs/model-actions.js';
+import { processJobPreview } from '../jobs/previews.js';
 import { Jobs } from '../jobs/service.js';
 import { JobSources } from '../jobs/sources.js';
 import { log } from '../log.js';
@@ -160,9 +161,53 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     }
     return true;
   };
+  const preview = (workspaceId: string, signal: AbortSignal) =>
+    processJobPreview(sql, workspaceId, async ({ version, preview }) => {
+      const failure = (code: string) => ({
+        evidence: { status: 'failed' as const, code, operations: [] },
+      });
+      try {
+        const description = await jobSdkDescription(sql, workspaceId, version, catalog, {
+          model: !!modelOrigin,
+          agent: !!runtime,
+        });
+        const duration = JOB_CHECK_SECONDS * 1000;
+        const result = await driver.invoke(
+          executable,
+          {
+            kind: 'job_check',
+            protocolVersion: 1,
+            releaseDigest: executable.releaseDigest,
+            apiOrigin: new URL(apiOrigin).origin,
+            deadline: new Date(Date.now() + duration).toISOString(),
+            source: version.source,
+            description,
+            preview,
+          },
+          AbortSignal.any([signal, AbortSignal.timeout(duration)]),
+        );
+        if (result.status !== 'succeeded') return failure('preview_runner_failed');
+        const checked = jobCheckResultSchema.parse(result.output);
+        if (checked.problems.length)
+          return {
+            ...failure('preview_invalid_plan'),
+            problems: checked.problems
+              .slice(0, 40)
+              .map((problem) => problem.message.slice(0, 1024)),
+          };
+        if (!checked.preview) return failure('preview_runner_unavailable');
+        return { evidence: checked.preview };
+      } catch (error) {
+        if (error instanceof AppError && error.status === 422)
+          return { ...failure(error.code), problems: [error.message.slice(0, 1024)] };
+        if (signal.aborted) throw error;
+        return failure('preview_runner_unavailable');
+      }
+    });
   return new JobExecutor({
     discover: (limit, after) => discoverJobWorkspaces(discovery, limit, after),
     validate,
+    preview,
     claim: async (workspaceId) => {
       await sources.process(workspaceId, 10);
       await engine.tick(workspaceId, 10);
