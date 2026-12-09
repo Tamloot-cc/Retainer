@@ -44,10 +44,16 @@ export async function verifyJobsPhase3({
     assert.equal((await client.jobs({ planId: taskPlan.id })).items.length, 2);
 
     const plan = await client.createJobPlan('shared');
-    const version = await client.createJobPlanVersion(plan.id, {
+    const inputs = { reason: 'Confirm the handoff', priority: 2 };
+    const decisionVersion = {
       goal: 'Get a decision on the selected tasks',
       completionCriteria: 'A person answers the question in Review.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      inputSchema: {
+        type: 'object',
+        properties: { reason: { type: 'string' }, priority: { type: 'integer' } },
+        required: ['reason', 'priority'],
+        additionalProperties: false,
+      },
       grantCeiling: { records: [], model: false, tools: [] },
       limits: { maxRuns: 2, maxDays: 1, maxSends: 0 },
       intentSteps: {},
@@ -63,25 +69,61 @@ export async function verifyJobsPhase3({
     notes: {}, log: 'Waiting for a decision.', changed: true
   };
 }`,
+    };
+    const version = await client.createJobPlanVersion(plan.id, decisionVersion);
+    await client.createJobPlanVersion(plan.id, {
+      ...decisionVersion,
+      goal: 'Draft alternative version',
     });
     await until('the checked record action plan', async () => {
       const current = (await client.jobPlan(plan.id)).versions.find(({ id }) => id === version.id);
       assert.notEqual(current?.validation.status, 'invalid', JSON.stringify(current?.validation));
       return current?.validation.status === 'valid';
     });
-    await page.goto(`${origin}/app/jobs/plans/${plan.id}`);
-    await page.getByRole('button', { name: 'Approve version' }).click();
+    await page.goto(`${origin}/app/jobs/plans/${plan.id}?version=${version.id}`);
+    await expect(page.getByRole('link', { name: 'View all plan versions' })).toBeVisible();
+    const versionReview = page.getByRole('region', { name: 'Version 1' });
+    await expect(versionReview).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Version 2' })).toHaveCount(0);
+    await versionReview.getByText('Plan code', { exact: true }).click();
+    await expect(versionReview.locator('code')).toHaveText(decisionVersion.source);
+    await versionReview.getByRole('button', { name: 'Approve version' }).click();
     await expect(page.getByText('Active version', { exact: true })).toBeVisible();
+    assert.equal((await client.jobPlan(plan.id)).activeVersionId, version.id);
+
+    async function fillInputs(dialog) {
+      await dialog.getByLabel('Reason', { exact: true }).fill(inputs.reason);
+      await dialog.getByLabel('Priority', { exact: true }).fill(String(inputs.priority));
+    }
+
+    async function expectStartingInputs(card) {
+      const summary = card.getByText('Starting inputs', { exact: true });
+      await expect(summary).toHaveCount(1);
+      await summary.click();
+      const evidence = summary.locator('..').locator('pre');
+      await expect(evidence).toBeVisible();
+      assert.deepEqual(JSON.parse(await evidence.textContent()), inputs);
+    }
 
     const added = [];
     for (const title of ['Decision fixture one', 'Decision fixture two', 'Decision fixture three'])
       added.push((await client.createRecord('task', { values: { title, status: 'todo' } })).record);
-    const [first] = added;
-    await page.goto(`${origin}/app/r/${first.id}`);
-    await page.getByRole('button', { name: 'Request a decision' }).click();
+    await page.goto(`${origin}/app/o/task`);
+    await page.getByRole('link', { name: 'Decision fixture one', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Decision fixture one' });
+    const launch = sheet.getByRole('button', { name: 'Request a decision' });
+    await launch.click();
     let approval = page.getByRole('dialog', { name: 'Request a decision' });
+    await expect(approval).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(approval).not.toBeVisible();
+    await expect(sheet).toBeVisible();
+    await expect(launch).toBeFocused();
+    await launch.click();
+    await fillInputs(approval);
     await approval.getByRole('button', { name: 'Review job' }).click();
     await expect(approval.getByText('Decision fixture one')).toBeVisible();
+    await expectStartingInputs(approval);
     await approval.getByRole('button', { name: 'Start job' }).click();
     await expect(approval.getByText('Job started', { exact: true })).toBeVisible();
 
@@ -91,9 +133,11 @@ export async function verifyJobsPhase3({
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await page.getByRole('menuitem', { name: /Request a decision on 2/ }).click();
     approval = page.getByRole('dialog', { name: 'Request a decision' });
+    await fillInputs(approval);
     await approval.getByRole('button', { name: 'Review 2 jobs' }).click();
     await expect(approval.getByText('Decision fixture two')).toBeVisible();
     await expect(approval.getByText('Decision fixture three')).toBeVisible();
+    await expectStartingInputs(approval);
     await approval.getByRole('button', { name: 'Start 2 jobs' }).click();
     await expect(approval.getByText('2 jobs started', { exact: true })).toBeVisible();
 
@@ -125,16 +169,19 @@ export async function verifyJobsPhase3({
       planId: plan.id,
       expectedVersionId: version.id,
       recordIds: added.slice(1).map(({ id }) => id),
-      input: {},
+      input: inputs,
     });
     assert.equal((await client.jobs({ planId: plan.id })).items.length, 3);
     await page.goto(`${origin}/app/chat/${linked.chatId}`);
     await expect(page.getByText('Decision fixture two', { exact: true })).toBeVisible();
     await expect(page.getByText('Decision fixture three', { exact: true })).toBeVisible();
+    await expectStartingInputs(page);
     await page.getByRole('button', { name: 'Start 2 jobs' }).click();
     await expect(page.getByText('2 jobs started', { exact: true })).toBeVisible();
     await page.goto(new URL(linked.path, origin).href);
     await expect(page.getByText('2 jobs started', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Decision fixture two' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Decision fixture three' })).toBeVisible();
     assert.equal((await client.jobs({ planId: plan.id })).items.length, 5);
     const schedule = await client.createJobPlan('shared');
     const scheduledVersion = await client.createJobPlanVersion(schedule.id, {
@@ -172,6 +219,16 @@ export async function verifyJobsPhase3({
       },
     });
     await page.goto(`${origin}/app/jobs/plans/${schedule.id}`);
+    await page.getByRole('button', { name: 'Change time zone' }).click();
+    const timeZoneDialog = page.getByRole('dialog', { name: 'Workspace time zone' });
+    await timeZoneDialog.getByRole('button', { name: /^Time zone/ }).click();
+    await page.getByRole('option', { name: 'America/New York', exact: true }).click();
+    await timeZoneDialog.getByRole('button', { name: 'Save time zone' }).click();
+    await expect(
+      page.getByText('Schedules follow the workspace time zone, America/New_York.'),
+    ).toBeVisible();
+    assert.deepEqual(await client.workspaceTimeZone(), { timeZone: 'America/New_York' });
+
     await page.getByRole('button', { name: 'Pause plan' }).click();
     await expect(page.getByRole('button', { name: 'Resume plan' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0);
@@ -191,9 +248,20 @@ export async function verifyJobsPhase3({
       .getByRole('button', { name: 'Archive plan' })
       .click();
     await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Revoke account consent' }).click();
+    await page
+      .getByRole('dialog', { name: 'Revoke account consent' })
+      .getByRole('button', { name: 'Revoke account consent' })
+      .click();
+    await expect(page.getByRole('button', { name: 'Revoke account consent' })).toHaveCount(0);
+    assert.equal(
+      (await client.jobPlan(schedule.id)).versions.find(({ id }) => id === scheduled.id)?.consent
+        ?.granted,
+      false,
+    );
     assert.equal((await client.jobs({ planId: schedule.id })).items.length, 1);
     console.log(
-      'Jobs Phase 3 browser passed: sandbox dry run, plan approval, record, bulk and chat starts, Review answers, and schedule lifecycle.',
+      'Jobs Phase 3 browser passed: sandbox dry run, exact version, approved inputs, record, bulk and chat starts, Review answers, schedule lifecycle and workspace time zone.',
     );
   } finally {
     await browser.close();

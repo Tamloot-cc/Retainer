@@ -75,13 +75,6 @@ it('reviews the whole batch before Start and retries with the same request key',
         { jobId: 'job-b', recordId: 'b', receiptId: 'receipt-b' },
       ],
     });
-  if (!HTMLDialogElement.prototype.showModal)
-    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.open = true;
-      },
-    });
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={new QueryClient()}>

@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactNode, useState } from 'react';
+import { Dialog } from '../../ui/index.js';
 
 export function JobDialog({
   title,
@@ -11,25 +12,23 @@ export function JobDialog({
   children: ReactNode;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const id = useId();
-  useEffect(() => {
-    if (ref.current && !ref.current.open) ref.current.showModal();
-  }, []);
+  const [previousFocus] = useState(() => document.activeElement);
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={id}
-      onClose={onClose}
-      onCancel={(event) => {
-        if (pending) event.preventDefault();
+    <Dialog
+      open
+      title={title}
+      closeDisabled={pending}
+      onOpenChange={(open) => {
+        if (!open && !pending) onClose();
       }}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl space-y-3 overflow-y-auto rounded-lg border border-border bg-popover p-5 text-foreground backdrop:bg-black/45 modal:overscroll-contain"
+      onCloseAutoFocus={(event) => {
+        if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+          event.preventDefault();
+          previousFocus.focus();
+        }
+      }}
     >
-      <h2 id={id} className="text-lg font-semibold">
-        {title}
-      </h2>
       {children}
-    </dialog>
+    </Dialog>
   );
 }

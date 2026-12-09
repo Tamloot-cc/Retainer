@@ -47,6 +47,7 @@ export function chatContext(input: {
   /** The chat pinned the routine tools (routines-in-chat spec §3.2). */
   routines?: boolean;
   jobs?: boolean;
+  jobBatchReview?: boolean;
   builds?: boolean;
   date: { words: string; zone: string };
 }): string {
@@ -63,9 +64,9 @@ export function chatContext(input: {
           '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job to show the person what they will authorize.',
         ]
       : []),
-    ...(input.jobs && input.client === 'web'
+    ...(input.jobBatchReview && input.client === 'web'
       ? [
-          '- For a request to run an existing Jobs record action, use list_job_record_actions and prepare_job_bulk_start to show the person the selected records and exact Start card. When preview_job_plan is available, report the dry run and where it needed a live result.',
+          '- For a request to run an existing Jobs record action, use list_job_record_actions and prepare_job_bulk_start to show the person the selected records and exact Start card. The plan’s review page has a Dry run button for the person to preview the pinned version.',
         ]
       : []),
     ...(input.client === 'web'

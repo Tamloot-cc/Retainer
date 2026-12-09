@@ -46,7 +46,11 @@ function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan
     <DraftCard
       actions={
         <>
-          <Link to="/jobs/plans/$planId" params={{ planId: draft.planId }}>
+          <Link
+            to="/jobs/plans/$planId"
+            params={{ planId: draft.planId }}
+            search={{ bulkReview: undefined, version: draft.versionId }}
+          >
             Review plan
           </Link>
           {ready ? (
@@ -174,7 +178,11 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
       {...(start.error ? { error: start.error.message } : {})}
       actions={
         <>
-          <Link to="/jobs/plans/$planId" params={{ planId: draft.planId }}>
+          <Link
+            to="/jobs/plans/$planId"
+            params={{ planId: draft.planId }}
+            search={{ bulkReview: undefined, version: draft.start.expectedVersionId }}
+          >
             Review plan
           </Link>
           <Button

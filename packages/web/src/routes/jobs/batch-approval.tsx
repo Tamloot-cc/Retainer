@@ -1,8 +1,11 @@
 import type { JobBulkStartReceipt, PreparedJobBatch } from '@retainer/shared';
+import { useQueries } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { api, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { JobApproval } from './approval.js';
+import { jobsKey } from './list.js';
 
 export function JobBatchApproval({
   evidence,
@@ -24,6 +27,7 @@ export function JobBatchApproval({
         title: count === 1 ? 'Start this job' : `Start ${count} jobs`,
         goal: evidence.goal,
         completion: evidence.completionCriteria,
+        ...(evidence.source ? { source: evidence.source } : {}),
         ...(evidence.instructions ? { instructions: evidence.instructions } : {}),
         member: evidence.member.name,
         ...(evidence.accounts.length
@@ -58,16 +62,30 @@ export function JobBatchStarted({
   receipt: JobBulkStartReceipt;
   records?: PreparedJobBatch['records'];
 }) {
+  const { session } = useWorkspace();
+  const labels = new Map(records.map(({ id, label }) => [id, label]));
+  const missing = receipt.items.filter(({ recordId }) => !labels.has(recordId));
+  const jobs = useQueries({
+    queries: missing.map(({ jobId }) => ({
+      queryKey: [...jobsKey(session.workspace.id), jobId],
+      queryFn: ({ signal }) => api.job(jobId, signal),
+    })),
+  });
+  for (const [index, result] of jobs.entries()) {
+    const recordId = missing[index]?.recordId;
+    if (recordId && result.data?.focus) labels.set(recordId, result.data.focus.label);
+  }
   return (
     <>
       <Notice>
         {receipt.items.length === 1 ? 'Job started' : `${receipt.items.length} jobs started`}
       </Notice>
       <ul className="space-y-1 text-sm">
-        {receipt.items.map(({ jobId, recordId }) => (
+        {receipt.items.map(({ jobId, recordId }, index) => (
           <li key={jobId}>
             <Link className="underline" to="/jobs/$jobId" params={{ jobId }}>
-              {records.find(({ id }) => id === recordId)?.label ?? 'Open job'}
+              {labels.get(recordId) ??
+                (receipt.items.length === 1 ? 'Open job' : `Open job ${index + 1}`)}
             </Link>
           </li>
         ))}

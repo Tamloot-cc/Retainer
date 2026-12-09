@@ -201,6 +201,9 @@ describe('ChatPage', () => {
     expect(codeSummary.closest('details')?.open).toBe(false);
     await user.click(codeSummary);
     expect(codeSummary.closest('details')?.open).toBe(true);
+    const reviewLink = (screen.getByRole('link', { name: 'Review plan' }) as HTMLAnchorElement)
+      .href;
+    expect(new URL(reviewLink).searchParams.get('version')).toBe(start.expectedVersionId);
     expect(begin).not.toHaveBeenCalled();
     await user.click(submit);
     expect(begin).toHaveBeenCalledWith(

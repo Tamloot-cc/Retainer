@@ -99,9 +99,9 @@ export function JobRecordStart({
       {start.data && review ? (
         <div className="space-y-3">
           <JobBatchStarted receipt={start.data} records={review.evidence.records} />
-          <form method="dialog">
-            <Button type="submit">Done</Button>
-          </form>
+          <Button type="button" onClick={onClose}>
+            Done
+          </Button>
         </div>
       ) : review ? (
         <JobBatchApproval
@@ -110,11 +110,15 @@ export function JobRecordStart({
           error={start.error}
           onStart={() => start.mutate(review)}
           cancel={
-            <form method="dialog">
-              <Button type="submit" variant="outline" autoFocus disabled={start.isPending}>
-                Cancel
-              </Button>
-            </form>
+            <Button
+              type="button"
+              variant="outline"
+              autoFocus
+              disabled={start.isPending}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
           }
         />
       ) : (
@@ -138,11 +142,9 @@ export function JobRecordStart({
               </Button>
             </JobInputForm>
           )}
-          <form method="dialog">
-            <Button type="submit" autoFocus variant="outline">
-              Cancel
-            </Button>
-          </form>
+          <Button type="button" autoFocus variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
         </div>
       )}
     </JobDialog>

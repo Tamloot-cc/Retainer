@@ -89,7 +89,7 @@ export function JobApproval({
         <dd className="min-w-0 break-words">{details.permissions.join(', ') || 'None'}</dd>
       </dl>
       {input && Object.keys(input).length ? (
-        <details className="text-sm">
+        <details open={reviewing} className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Starting inputs</summary>
           <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
             {JSON.stringify(input, null, 2)}

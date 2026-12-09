@@ -4,6 +4,7 @@ import {
   type JobPlanDetail,
   type JobPlanVersion,
   type JobRunNowInput,
+  objectInput,
 } from '@retainer/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -80,7 +81,11 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
         {editable && plan.status !== 'archived' ? (
           <PlanConfirmation
             label="Archive plan"
-            description="This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue."
+            description={
+              plan.status === 'paused'
+                ? 'This turns off the plan’s triggers, closes it to new starts, and stops its live jobs.'
+                : 'This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue.'
+            }
             decide={async () => {
               await api.archiveJobPlan(plan.id);
               await client.invalidateQueries({ queryKey });
@@ -102,7 +107,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
 function heldResult(result: JobHeldResult): string {
   const count = result.affectedJobs;
   return count === 0
-    ? 'No held jobs to discard'
+    ? 'Discarded held work'
     : count === 1
       ? 'Discarded 1 held job'
       : `Discarded ${count} held jobs`;
@@ -176,11 +181,9 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
               <Link to="/jobs/$jobId" params={{ jobId: start.data.jobId }} className="underline">
                 Open job
               </Link>
-              <form method="dialog">
-                <Button type="submit" className="mt-3">
-                  Done
-                </Button>
-              </form>
+              <Button type="button" className="mt-3 w-fit" onClick={close}>
+                Done
+              </Button>
             </>
           ) : (
             <>
@@ -189,6 +192,7 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
                   title: version.goal,
                   goal: 'Start one job using the active schedule’s approval.',
                   completion: version.completionCriteria,
+                  ...(version.source ? { source: version.source } : {}),
                   member: version.consent?.member ?? 'The schedule’s consenting member',
                   ...(version.consent?.accounts.length
                     ? { account: version.consent.accounts.join(', ') }
@@ -201,17 +205,25 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
                   },
                 }}
               />
-              <JobInputForm schema={schema.data} onSubmit={(input) => start.mutate(input)}>
+              <JobInputForm
+                schema={version.consent?.canGrant ? schema.data : objectInput({})}
+                onSubmit={(input) => start.mutate(input)}
+              >
                 {start.error ? <Notice error>{start.error.message}</Notice> : null}
                 <Button type="submit" disabled={start.isPending}>
                   {start.isPending ? 'Starting…' : 'Run schedule'}
                 </Button>
               </JobInputForm>
-              <form method="dialog">
-                <Button type="submit" variant="outline" autoFocus disabled={start.isPending}>
-                  Cancel
-                </Button>
-              </form>
+              <Button
+                type="button"
+                className="w-fit"
+                variant="outline"
+                autoFocus
+                disabled={start.isPending}
+                onClick={close}
+              >
+                Cancel
+              </Button>
             </>
           )}
         </JobDialog>
@@ -247,8 +259,14 @@ function PlanConfirmation({
         <JobDialog title={label} pending={mutation.isPending} onClose={() => setOpen(false)}>
           <p className="text-sm">{description}</p>
           {mutation.error ? <Notice error>{mutation.error.message}</Notice> : null}
-          <form method="dialog" className="flex flex-wrap justify-end gap-2">
-            <Button type="submit" variant="outline" autoFocus disabled={mutation.isPending}>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              autoFocus
+              disabled={mutation.isPending}
+              onClick={() => setOpen(false)}
+            >
               Cancel
             </Button>
             <Button
@@ -259,7 +277,7 @@ function PlanConfirmation({
             >
               {mutation.isPending ? 'Saving…' : label}
             </Button>
-          </form>
+          </div>
         </JobDialog>
       ) : null}
     </>

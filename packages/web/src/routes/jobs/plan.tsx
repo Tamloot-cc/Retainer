@@ -29,7 +29,11 @@ export function JobPlanPage() {
     ({ id }) => !selectedVersion || id === selectedVersion,
   );
   return (
-    <Page title={plan?.goal ?? 'Job plan'}>
+    <Page
+      title={
+        selectedVersion ? (visibleVersions[0]?.goal ?? 'Job plan') : (plan?.goal ?? 'Job plan')
+      }
+    >
       <Stack>
         <Link className="w-fit text-sm underline" to="/jobs">
           All jobs
@@ -131,12 +135,10 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
                 Approve version
               </Button>
             ) : null}
-            {plan.status !== 'archived' ? (
-              <JobVersionControls
-                version={version}
-                canEdit={canMutate(session, 'admin') || plan.kind === 'one_off'}
-              />
-            ) : null}
+            <JobVersionControls
+              version={version}
+              canEdit={canMutate(session, 'admin') || plan.kind === 'one_off'}
+            />
           </>
         }
       />
