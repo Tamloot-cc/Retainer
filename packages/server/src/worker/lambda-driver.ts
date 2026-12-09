@@ -7,6 +7,7 @@ import {
 } from '@retainer/extension';
 import {
   JOB_CHECK_OUTPUT_BYTES,
+  JOB_RUNTIME_LIMITS,
   type JobCheckInvocation,
   type JobInvocation,
   type RoutineInvocation,
@@ -73,6 +74,7 @@ export class LambdaDriver implements ExecutionDriver {
     signal: AbortSignal,
     cap: number,
     effect?: string,
+    holdMs = 320_000,
   ) {
     assertLambdaTarget(target, this.prefix);
     // An aborted socket does not stop a request Lambda accepted. Leave the
@@ -80,7 +82,7 @@ export class LambdaDriver implements ExecutionDriver {
     const sql = HOSTED_WRITER_BUILD && effect ? this.leaseSql : undefined;
     const lease =
       sql &&
-      (await acquireWriterLease(sql, 320_000, {
+      (await acquireWriterLease(sql, holdMs, {
         effect,
       }));
     if (signal.aborted) {
@@ -131,6 +133,9 @@ export class LambdaDriver implements ExecutionDriver {
             : invocation.kind === 'routine'
               ? `routine-run:${invocation.runId}`
               : undefined,
+        'kind' in invocation && invocation.kind === 'job_plan'
+          ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000 + 20_000
+          : undefined,
       ),
     );
   }

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { JOB_RUNTIME_LIMITS } from '@retainer/shared';
 import { decodeProtectedHeader, importJWK, jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import type { Caller, RunBinding } from '../caller.js';
@@ -427,7 +428,11 @@ export class RunTokens {
     if (!key) throw new Error('run signing key is unavailable');
     const expiry = Math.floor(until.getTime() / 1000);
     const now = Math.floor(Date.now() / 1000);
-    if (!Number.isFinite(expiry) || expiry <= now || expiry - now > 300)
+    if (
+      !Number.isFinite(expiry) ||
+      expiry <= now ||
+      expiry - now > JOB_RUNTIME_LIMITS.maxRunSeconds
+    )
       throw new AppError(409, 'stale_lease', 'the job attempt deadline is invalid or has passed');
     const token = await new SignJWT({ job: jobLease.parse(lease) })
       .setProtectedHeader({ alg: 'EdDSA', typ: jobTokenType, kid: this.options.keyId })
@@ -450,7 +455,7 @@ export class RunTokens {
           algorithms: ['EdDSA'],
           issuer: this.options.issuer,
           audience: jobAudience,
-          maxTokenAge: '5m',
+          maxTokenAge: JOB_RUNTIME_LIMITS.maxRunSeconds,
           requiredClaims: ['iat', 'exp', 'jti'],
         },
       );
@@ -459,7 +464,7 @@ export class RunTokens {
         protectedHeader.kid !== this.options.keyId ||
         typeof payload.iat !== 'number' ||
         typeof payload.exp !== 'number' ||
-        payload.exp - payload.iat > 300
+        payload.exp - payload.iat > JOB_RUNTIME_LIMITS.maxRunSeconds
       )
         throw new Error('invalid job token header or lifetime');
       return jobLease.parse(payload.job);

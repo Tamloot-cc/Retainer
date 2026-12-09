@@ -13,7 +13,7 @@ export const JOB_RUNTIME_LIMITS = {
   compiledBytes: 131_072,
   resultBytes: 32_768,
   defaultRunSeconds: 120,
-  maxRunSeconds: 300,
+  maxRunSeconds: 600,
   reportMarginMs: 2_000,
   calls: 1_000,
 } as const;

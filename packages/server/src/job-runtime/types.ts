@@ -1,4 +1,4 @@
-import type { Actor } from '@retainer/shared';
+import { type Actor, JOB_RUNTIME_LIMITS } from '@retainer/shared';
 import { z } from 'zod';
 
 export const liveJobStates = ['running', 'waiting', 'needs_you', 'stuck'] as const;
@@ -13,7 +13,11 @@ export const limitsSchema = z.strictObject({
   maxRuns: z.int().positive().max(2_147_483_647),
   maxDays: z.int().positive().max(36500),
   maxSends: z.int().nonnegative().max(2_147_483_647),
-  runSeconds: z.int().positive().max(300).default(120),
+  runSeconds: z
+    .int()
+    .positive()
+    .max(JOB_RUNTIME_LIMITS.maxRunSeconds)
+    .default(JOB_RUNTIME_LIMITS.defaultRunSeconds),
 });
 export type JobLimits = z.infer<typeof limitsSchema>;
 export const bindingSchema = z.strictObject({
