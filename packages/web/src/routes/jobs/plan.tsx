@@ -53,7 +53,6 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
   const ready = valid && !version.approvedAt && !version.withdrawnAt && plan.status !== 'archived';
   const active = plan.activeVersionId === version.id;
   const grant = version.consent;
-  const tools = Object.keys(version.intentSteps);
   const error = approve.error ?? consent.error;
   const status = active
     ? 'Active version'
@@ -76,9 +75,8 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
           goal: version.goal,
           completion: version.completionCriteria,
           member: grant?.member ?? 'The member who starts the job',
-          permissions: [
-            ...new Set(tools.map((step) => version.intentSteps[step]?.operation ?? step)),
-          ],
+          ...(grant?.accounts.length ? { account: grant.accounts.join(', ') } : {}),
+          permissions: version.permissions,
           limits: {
             runs: version.limits.maxRuns,
             days: version.limits.maxDays,

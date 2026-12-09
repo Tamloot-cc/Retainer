@@ -18,7 +18,8 @@ import { after, page } from '../db/pagination.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { jobReviewDigest } from '../job-runtime/review.js';
+import { jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
+import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 type Page = { limit: number; cursor?: string };
 type JobFilters = Page & { planId?: string; focusRecordId?: string; state?: JobState };
@@ -112,9 +113,9 @@ function presentPlan(row: PlanRow): JobPlan {
 }
 
 export function presentJobVersion(
-  row: JobVersionProjection,
+  row: JobVersionProjection & { member_name: string | null; account_labels: string[] },
   caller: Caller,
-  memberName?: string,
+  schema: CompiledSchema,
 ): JobPlanVersion {
   const digest = jobReviewDigest(row);
   const triggerMember = row.grant_ceiling.triggerMember;
@@ -141,6 +142,7 @@ export function presentJobVersion(
     limits: row.limits,
     intentSteps: row.intent_steps,
     validation: { status: row.validation.status, ...(problems.length ? { problems } : {}) },
+    permissions: jobPermissions(schema, row.grant_ceiling),
     approvalDigest: digest,
     approvedAt: row.approved_at?.toISOString() ?? null,
     withdrawnAt: row.withdrawn_at?.toISOString() ?? null,
@@ -148,7 +150,8 @@ export function presentJobVersion(
       ? {
           consent: {
             bindingDigest: digest,
-            member: memberName ?? 'Named workspace member',
+            member: row.member_name ?? 'Named workspace member',
+            accounts: row.account_labels,
             granted:
               row.consented_by === triggerMember.userId &&
               row.consent_digest === digest &&
@@ -283,13 +286,23 @@ export class JobReads {
       if (!plan) throw missing();
       const canReview =
         admin(caller) || (plan.owner_user_id !== null && plan.owner_user_id === member(caller));
+      const schema = await getSchema(tx, caller.workspaceId);
       const versions = await tx<
-        (JobVersionProjection & { member_name: string | null })[]
+        (JobVersionProjection & { member_name: string | null; account_labels: string[] })[]
       >`select v.id,v.plan_id,v.number,v.goal,
         v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.validation,v.source_digest,v.sdk_version,
-        v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.withdrawn_at,m.user_name as member_name
+        v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.withdrawn_at,m.user_name as member_name,
+        coalesce(accounts.labels,'{}'::text[]) as account_labels
         from job_plan_versions v
         left join lateral retainer_agent_access((v.grant_ceiling#>>'{triggerMember,userId}')::uuid,v.workspace_id,null) m on m.role is not null
+        left join lateral (
+          select array_agg(coalesce(a.identity,binding->>'provider') order by ordinality) as labels
+          from jsonb_array_elements(v.grant_ceiling#>'{triggerMember,accounts}') with ordinality as b(binding,ordinality)
+          left join extension_connections c on c.workspace_id=v.workspace_id and c.id::text=binding->>'connectionId'
+            and c.owner_id::text=binding->>'ownerId' and c.generation::text=binding->>'generation'
+          left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
+            and (${canReview} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
+        ) accounts on true
         where v.workspace_id=${caller.workspaceId} and v.plan_id=${id}
           and (${canReview} or v.id=${plan.active_version_id} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
         order by v.number desc limit 100`;
@@ -309,9 +322,7 @@ export class JobReads {
         order by t.created_at,t.id`;
       return {
         ...presentPlan(plan),
-        versions: versions.map((version) =>
-          presentJobVersion(version, caller, version.member_name ?? undefined),
-        ),
+        versions: versions.map((version) => presentJobVersion(version, caller, schema)),
         triggers: triggers.map((trigger) => ({
           id: trigger.id,
           status: trigger.status,

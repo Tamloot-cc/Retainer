@@ -35,7 +35,7 @@ import {
   routeJobDelivery,
   saveReceipt,
 } from '../job-runtime/delivery.js';
-import { jobReviewDigest } from '../job-runtime/review.js';
+import { jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
 import {
   closeJob,
   isLiveJob,
@@ -672,11 +672,7 @@ export class Jobs {
       completionCriteria: version.completion_criteria,
       focusLabel: record?.label ?? null,
       principalName: member?.user_name ?? identity.userId,
-      permissions: [
-        ...version.grant_ceiling.records.map((grant) => grant.operation),
-        ...version.grant_ceiling.tools.map((grant) => grant.operation),
-        ...(version.grant_ceiling.model ? ['model'] : []),
-      ],
+      permissions: jobPermissions(await getSchema(tx, caller.workspaceId), version.grant_ceiling),
       input: normalizedInput,
       version,
       normalizedInput,

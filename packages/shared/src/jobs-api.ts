@@ -193,8 +193,15 @@ export type JobPlanVersion = Omit<JobPlanVersionInput, 'source'> & {
   planId: string;
   number: number;
   validation: { status: 'pending' | 'valid' | 'invalid'; problems?: string[] };
+  permissions: string[];
   approvalDigest: string;
-  consent?: { bindingDigest: string; member: string; granted: boolean; canGrant: boolean };
+  consent?: {
+    bindingDigest: string;
+    member: string;
+    accounts: string[];
+    granted: boolean;
+    canGrant: boolean;
+  };
   approvedAt: string | null;
   withdrawnAt: string | null;
 };
