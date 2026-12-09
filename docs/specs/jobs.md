@@ -165,7 +165,10 @@ Retainer to start work for people nobody has seen yet.
 | Add a trigger       | The shared plan starts jobs by itself                | An admin                          | What the admin approved |
 
 - **A one-off job still has a plan.** The builder makes it the same way. It
-  belongs to that job only.
+  belongs to that job only. The Start card binds the approving credential,
+  immutable plan version, focus, sending account and limits to one durable
+  request. Retrying that card returns the original result even after the job
+  ends. Separately approved private plans have distinct identities.
 - **Saving comes later, if at all.** A one-off that worked can be saved for
   reuse, which sends it to an admin.
 - **The goal says what counts as finished.** For "book and confirm", booking
@@ -237,7 +240,7 @@ or not the job it started is still live.
   each job wrote in. A message in that thread reaches that job and no other.
   Scope thread ownership to the workspace, provider and connected account.
   A second live job must start a separate thread if the first owns the thread.
-  An unrecognized reply to an ended job stays on the timeline without being
+  A reply in a thread owned by an ended job stays on the timeline without being
   reassigned by record matching. It does not matter who replied. When a parent answers about their child's
   appointment, the child is the focus record and the parent is the sender,
   and the job still gets the reply.
@@ -540,7 +543,10 @@ This section is brief on purpose. Its privacy side is deferred (§15).
 
 - **Authority is on the job, set at its start.** It says who the job acts
   for, which tools and accounts it may use, and its limits. It is a ceiling:
-  nothing later raises it.
+  nothing later raises it. Only an authenticated, authorized person may
+  start, steer, answer, retry or stop a job. Bind an answer to its open
+  question and designated member. Inbound mail is a reply delivery and
+  cannot exercise any of these controls.
 - **Two sources.** A member: a one-off job does what that member could do in
   a chat, unattended, sends included (§4.1). An admin's approval of a shared
   plan: the job does what was approved, for anyone.
@@ -553,9 +559,13 @@ This section is brief on purpose. Its privacy side is deferred (§15).
   access and that the account it uses is still connected. If not, the job
   becomes Stuck and says why.
 - **A job is pinned to the plan version it started on.** A new version
-  applies to jobs that start after it. Moving live jobs to it is a separate
+  applies to jobs that start after its approval. Approval binds the exact
+  code, tool identities and permissions shown on the card. An edit requires
+  fresh approval before activation. Moving live jobs to it is a separate
   step by the person who approves the version, who is shown how many are
-  live. So a change from "one reminder after a week" to "a reminder every
+  live. Migration takes effect between runs, keeps spent budgets and the
+  original job authority ceiling, and requires the acting member's renewed
+  consent for changed uses of their account. So a change from "one reminder after a week" to "a reminder every
   morning" never reaches Dana's follow-up unnoticed.
 - **The run's token carries the authority,** and the API checks every call
   against the current lease, live grants and account binding. Nested agent
