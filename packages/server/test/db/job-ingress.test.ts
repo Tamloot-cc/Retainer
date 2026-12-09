@@ -4,11 +4,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { EXECUTOR_ROLE } from '../../src/config.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
-import { inWorkspace, validateAtCommit } from '../../src/db/tx.js';
+import { inWorkspace, type Tx, validateAtCommit } from '../../src/db/tx.js';
 import { admitJob } from '../../src/job-runtime/authority.js';
 import {
   createJob,
   lockJobConfiguration,
+  lockPlanRouting,
   routeJobDelivery,
 } from '../../src/job-runtime/delivery.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
@@ -201,10 +202,20 @@ describe('Jobs ingress against Postgres', () => {
     const occurrences = await db.owner<{ id: string; version_id: string }[]>`
       select id,version_id from job_trigger_occurrences where plan_id=${owner.planId} order by captured_at,id`;
     expect(occurrences.map((o) => o.version_id)).toEqual([owner.versionId, nextVersion]);
-    const outcomes = await Promise.all([
+    const routing = await holdLock(db, (tx) =>
+      lockPlanRouting(tx, owner.workspaceId, owner.planId),
+    );
+    const dispatch = Promise.all([
       new JobSources(sql).process(owner.workspaceId),
       new JobSources(sql).process(owner.workspaceId),
     ]);
+    try {
+      await lockWaiters(db, 2);
+    } finally {
+      await routing.release();
+      await dispatch;
+    }
+    const outcomes = await dispatch;
     expect(outcomes.reduce((sum, count) => sum + count, 0)).toBe(2);
     const jobs = await db.owner`select version_id,focus_record_id from jobs
       where plan_id=${owner.planId} order by version_id`;
@@ -225,6 +236,60 @@ describe('Jobs ingress against Postgres', () => {
           disposition: 'started',
         })),
     );
+  });
+
+  it('publishes only the net transition of rapid edits in one record write', async () => {
+    const owner = await plan();
+    const taskObject = await objectId('task');
+    const [field] = await db.owner<{ key: string }[]>`
+      select key from fields where object_type_id=${taskObject} and name='status'`;
+    if (!field) throw new Error('task status field missing');
+    await trigger(
+      owner,
+      {
+        kind: 'record_change',
+        objectTypeId: taskObject,
+        operation: 'update',
+        fieldKey: field.key,
+        enteredValue: 'done',
+      },
+      'occurrence',
+    );
+    const task = await createRecord(sql, caller, 'task', { title: 'Rapid edits', status: 'todo' });
+    const [clock] = await db.owner<{ now: Date }[]>`select clock_timestamp() as now`;
+    if (!clock) throw new Error('database clock missing');
+    let observedAt = clock.now.getTime();
+    const occurrences = (scope: Sql | Tx) => scope<{ version_id: string }[]>`
+      select version_id from job_trigger_occurrences
+      where plan_id=${owner.planId} and focus_record_id=${task.id}`;
+    const update = (statuses: string[], expected: { version_id: string }[]) =>
+      withWrite(sql, caller, async (tx, context) => {
+        const record = await lockRecord(tx, owner.workspaceId, task.id);
+        const object = objectOf(context.schema, record);
+        for (const status of statuses) {
+          const written = await writeFields(
+            tx,
+            context,
+            object,
+            record,
+            prepareValues(object, { status }, 'update'),
+            { observedAt: new Date(++observedAt) },
+          );
+          expect(written.status).toBe('applied');
+        }
+        validateAtCommit(tx, async () => {
+          expect(await occurrences(tx)).toEqual(expected);
+        });
+      });
+
+    await update(['done', 'todo'], []);
+    expect(await occurrences(db.owner)).toEqual([]);
+    const captured = [{ version_id: owner.versionId }];
+    await update(['done', 'todo', 'done'], captured);
+    expect(await occurrences(db.owner)).toEqual(captured);
+    await new JobSources(sql).process(owner.workspaceId);
+    const jobs = await db.owner`select version_id from jobs where plan_id=${owner.planId}`;
+    expect(jobs).toEqual(captured);
   });
 
   it('fires only the latest nominal schedule tick when two workers race after an outage', async () => {
