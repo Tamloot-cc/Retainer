@@ -145,6 +145,8 @@ plan has a wake match but no live listener, record it as ignored. For a
 captured transition, the dispatcher uses the saved version even if a newer
 version is now active. Disabling capture preserves occurrences already
 committed. A withdrawn version or deleted focus produces an ignored receipt.
+An archived plan can route a captured occurrence to an existing record job.
+If admission would create a new job, record an ignored receipt.
 Resolve a merged focus to its survivor under record locks. All enabled
 record-change start triggers of a plan must use the same key mode. In record
 mode an automatic start joins an existing job and keeps
@@ -194,8 +196,9 @@ An **attempt** is a fresh sandbox execution of that batch under a new fence.
 Assign every inbox row waiting at first claim to `job_runs.id` in inbox
 sequence order, snapshot notes, timer and focus, increment `runs_started`,
 and store its lease in the same transaction. A competing claim returns no
-work. The worker may recover a failed or expired attempt up to three times
-total on that same run and batch, with a new fence, until its cutoff. New
+work. A run has at most three attempts, including recovery after a failure,
+expired lease, authority loss or record merge. Recovery keeps the same run
+and batch under a new fence until its cutoff. New
 inbox rows remain unclaimed. Exhausting attempts closes this run as failed
 and increments the consecutive failed-run count once. Clear its inbox
 assignments for a subsequent run, keeping the original inbox IDs. Mark a
@@ -213,7 +216,7 @@ newer rows waiting.
 | Failed run | Preserve committed effects and discard uncommitted notes, question and ending. On the first failure, set `retry_after` to five minutes from now, clamped to expiry. After two failed runs, set `stuck`, close the question and suspend the timer. Successful settlement clears the backoff and failure streak. |
 | Live authority lost | Fence the active attempt and set `stuck` with a reason. Retain its batch if recovery remains possible. The person can retry after the same pinned authority is live again. Clear the failure streak and backoff on explicit retry, without restoring spent runs or sends. |
 | Stop or record deletion | Set `stopped`, fence the open attempt, close the question, clear the timer and keep unprocessed inbox rows as history. A later delivery cannot reopen it. |
-| Merge | Move jobs onto the canonical survivor under the record locks. If both records have a live record-mode job for one plan, stop the incoming one with `focus_merged_into_active_job`. Occurrence jobs move independently. Fence and re-lease a moved job's active batch under its same run ID, refreshing the focus in its snapshot. |
+| Merge | Move jobs onto the canonical survivor under the record locks. If both records have a live record-mode job for one plan, stop the incoming one with `focus_merged_into_active_job`. Occurrence jobs move independently. Fence a moved job's active batch and refresh its focus snapshot. If an attempt remains, re-lease it under its same run ID. |
 | Expiry | At `expires_at`, fence pre-expiry attempts and close their run rows. If the job has a run left and is wakeable, make one final batch due with an expiry delivery. Release any abandoned batch's unhandled rows for it. A run is also final when its first claim spends the last run slot. A final run gets one bounded execution window, including any recovery, and may send within the same grant and budget. Only the time-limit final run may execute past `expires_at`. Deliveries may still arrive while it runs. `finish` with a clear inbox becomes `done`. Any other outcome, failure, or newer unhandled work becomes `expired`. A Stuck job or a job with no slot left expires directly at the time limit. |
 
 A `wait` or `ask` may carry an absolute RFC 3339 `at` or a relative
@@ -565,10 +568,13 @@ record data from `retainer.records.get/query`. `records.upsert/patch`,
 return a typed effect result. `retainer.tools.dispatchRetry(actionId)` uses
 the preauthorized replacement intent already in the ledger.
 `retainer.validateEnding(ending)` surfaces a
-timer validation error to code. Read or runtime limits use the current
-sandbox bounds for source bytes, result bytes and call counts. History
-read pages carry outcomes and intent keys so a resumed run can branch on an
-Unknown result. Missing or invalid `JobReport` counts as a failed attempt.
+timer validation error to code. `ask` options are trimmed, nonempty strings
+up to 500 characters, matching the Review answer endpoint. Read or runtime
+limits use the current sandbox bounds for source bytes, result bytes and call
+counts. History pages carry action IDs, operations, intent keys, statuses and
+optional error codes so a resumed run can branch on an Unknown result. Saved
+effect payloads are available through the original effect intent's replay.
+Missing or invalid `JobReport` counts as a failed attempt.
 The PR 2 `retainer.agent` takes a batch intent and typed instructions/input,
 returns a validated `JobReport` plus optional declared output, and remains
 bounded by the parent's lease.

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { enrollmentAnswerSchema, jobEndingSchema } from '@retainer/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
@@ -394,20 +395,50 @@ describe('Jobs transaction engine', () => {
     expect((await f.engine.settle(final.lease, report)).state).toBe('done');
   });
 
+  it('gives a delayed final claim a full window and expires unclaimed final work', async () => {
+    const f = await fixture(4, 0, true);
+    const id = await f.start();
+    const unclaimed = await f.start('unclaimed');
+    await f.owner`update jobs set expires_at=clock_timestamp()-interval '1 second'
+      where id in (${id},${unclaimed})`;
+    await f.engine.tick(f.workspaceId);
+    await f.owner`update jobs set final_due_at=clock_timestamp()-interval '90 seconds' where id=${id}`;
+    const final = required(await f.engine.claim(f.workspaceId, id));
+    expect(final.run.final_reason).toBe('time_limit');
+    expect(final.run.effects_until?.getTime()).toBe(final.run.claimed_at.getTime() + 120_000);
+    expect(final.run.retry_until.getTime()).toBe(final.run.claimed_at.getTime() + 135_000);
+
+    await f.owner`update jobs set final_due_at=clock_timestamp()-interval '140 seconds'
+      where id in (${id},${unclaimed})`;
+    expect(await f.engine.claim(f.workspaceId, unclaimed)).toBeNull();
+    expect(await f.engine.tick(f.workspaceId)).toBe(1);
+    expect(await f.jobs.get(f.caller, unclaimed)).toMatchObject({ state: 'expired' });
+    expect((await f.engine.settle(final.lease, report)).state).toBe('done');
+  });
+
   it('binds each question to its recipient and atomically stores exactly one answer', async () => {
     const f = await fixture();
     const id = await f.start();
     const run = required(await f.engine.claim(f.workspaceId, id));
+    for (const option of [' '.repeat(10), 'x'.repeat(501)]) {
+      const ending = { kind: 'ask' as const, question: 'Proceed?', options: [option] };
+      expect(jobEndingSchema.safeParse(ending).success).toBe(false);
+      await expect(f.engine.validateEnding(run.lease, ending)).rejects.toMatchObject({
+        name: 'ZodError',
+      });
+    }
     await f.engine.settle(run.lease, {
       ...report,
-      ending: { kind: 'ask', question: 'Proceed?', options: ['yes', 'no'] },
+      ending: { kind: 'ask', question: 'Proceed?', options: [' yes ', 'no'] },
     });
     const question = required((await f.jobs.get(f.caller, id)).question);
+    expect(question.options).toEqual(['yes', 'no']);
+    const answer = enrollmentAnswerSchema.parse({ option: ' yes ' });
     await expect(
       f.jobs.answer(f.other, String(question.id), { option: 'yes' }),
     ).rejects.toMatchObject({ status: 404 });
     const answers = await Promise.allSettled([
-      f.jobs.answer(f.caller, String(question.id), { option: 'yes' }),
+      f.jobs.answer(f.caller, String(question.id), { option: required(answer.option) }),
       f.jobs.answer(f.caller, String(question.id), { option: 'no' }),
     ]);
     expect(answers.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
@@ -711,6 +742,50 @@ describe('Jobs transaction engine', () => {
     ]);
     const rows = await f.owner`select version_id from jobs where plan_id=${f.plan.id}`;
     expect(rows).toEqual([{ version_id: f.version.id }, { version_id: f.version.id }]);
+  });
+
+  it('drains captured changes after archive without creating new jobs', async () => {
+    const f = await fixture(4, 0, true);
+    const { type, stage, record } = await f.recordFixture();
+    const existing = await record();
+    const fresh = await record();
+    await f.jobs.createTrigger(f.caller, f.plan.id, {
+      expectedVersionId: f.version.id,
+      mode: 'start',
+      keyMode: 'record',
+      source: {
+        kind: 'record_change',
+        objectTypeId: type,
+        operation: 'update',
+        fieldKey: stage,
+        enteredValue: 'done',
+      },
+    });
+    const id = await f.start('start-existing', existing);
+    await inWorkspace(f.sql, f.workspaceId, async (tx) => {
+      await lockJobConfiguration(tx, f.workspaceId);
+      await captureJobTransitions(
+        tx,
+        f.workspaceId,
+        [existing, fresh].map((recordId) => ({
+          recordId,
+          objectTypeId: type,
+          operation: 'update',
+          before: { [stage]: 'open' },
+          after: { [stage]: 'done' },
+          cause: [],
+          causeDepth: 0,
+        })),
+      );
+    });
+    await f.jobs.archive(f.caller, f.plan.id);
+    expect(await f.jobs.sources.process(f.workspaceId)).toBe(2);
+    expect(await f.jobs.sources.process(f.workspaceId)).toBe(0);
+    expect(await f.owner`select id from jobs where plan_id=${f.plan.id}`).toEqual([{ id }]);
+    expect(
+      await f.owner`select disposition from job_delivery_receipts where plan_id=${f.plan.id}
+      and source_kind='record_change' order by disposition`,
+    ).toEqual([{ disposition: 'delivered' }, { disposition: 'ignored' }]);
   });
 
   it('requires the active version to carry an approval before capturing a transition', async () => {

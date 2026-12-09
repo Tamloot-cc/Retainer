@@ -1,4 +1,4 @@
-import { type Actor, JOB_RUNTIME_LIMITS } from '@retainer/shared';
+import { type Actor, JOB_RUNTIME_LIMITS, reviewAnswerOptionSchema } from '@retainer/shared';
 import { z } from 'zod';
 
 export const liveJobStates = ['running', 'waiting', 'needs_you', 'stuck'] as const;
@@ -216,7 +216,7 @@ export const endingSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('ask'),
     question: reason,
-    options: z.array(reason).max(20).optional(),
+    options: z.array(reviewAnswerOptionSchema).min(1).max(20).optional(),
     next: nextLook.optional(),
   }),
   z.strictObject({ kind: z.literal('finish'), outcome: reason }),

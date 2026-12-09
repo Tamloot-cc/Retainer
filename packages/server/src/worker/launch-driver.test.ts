@@ -39,7 +39,10 @@ it('waits for the launcher to send the job result and obeys the execution signal
       javascript: 'export function main() {}',
     },
   };
-  const received = Promise.withResolvers<void>();
+  let markReceived!: () => void;
+  const received = new Promise<void>((resolve) => {
+    markReceived = resolve;
+  });
   const controller = new AbortController();
   const result = { status: 'succeeded', output: { handled: true } };
   let requests = 0;
@@ -55,7 +58,7 @@ it('waits for the launcher to send the job result and obeys the execution signal
       res.writeHead(400).end();
       return;
     }
-    if (++requests === 2) received.resolve();
+    if (++requests === 2) markReceived();
     await delay(20);
     res.end(JSON.stringify(result));
   });
@@ -65,7 +68,7 @@ it('waits for the launcher to send the job result and obeys the execution signal
     const driver = new LauncherDriver(`http://127.0.0.1:${port}`, token);
     expect(await driver.invoke(executable, invocation, AbortSignal.timeout(2_000))).toEqual(result);
     const interrupted = driver.invoke(executable, invocation, controller.signal);
-    await received.promise;
+    await received;
     controller.abort();
     await expect(interrupted).rejects.toMatchObject({ name: 'AbortError' });
   } finally {

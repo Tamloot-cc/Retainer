@@ -594,15 +594,17 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
       slots: [{ scope: 'job', step: 'send', item: 'follow-up' }],
     },
   });
-
   const stop = new AbortController();
-  const delivery = Promise.withResolvers<{ sessionId: string; jobToken: string }>();
+  let onDelivery!: (task: { sessionId: string; jobToken: string }) => void;
+  const delivery = new Promise<{ sessionId: string; jobToken: string }>((resolve) => {
+    onDelivery = resolve;
+  });
   const drive = jobAgentWorker({
     sql,
     context: (lease) => broker.context(lease),
     driver: {
       async deliver(task) {
-        delivery.resolve(task);
+        onDelivery(task);
       },
       async deliverCustomer() {
         throw new Error('unexpected customer task');
@@ -612,11 +614,20 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
   const worker = drive(modelRun(claim), stop.signal);
   try {
     const { sessionId, jobToken } = await Promise.race([
-      delivery.promise,
+      delivery,
       worker.then(() => {
         throw new Error('agent worker stopped before delivering the task');
       }),
     ]);
+    await db.owner.begin(async (tx) => {
+      const [task] = await tx<{ lease_until: Date }[]>`
+        select lease_until from agent_tasks where session_id=${sessionId} for update`;
+      await tx`update agent_tasks set lease_until=now()-interval '1 second'
+        where session_id=${sessionId}`;
+      expect(await tx`select * from retainer_agent_tasks_due(1)`).toEqual([]);
+      await tx`update agent_tasks set lease_until=${required(task).lease_until}
+        where session_id=${sessionId}`;
+    });
     const url = `/v1/agent/runtime/sessions/${sessionId}`;
     const turn = await app.request(`${url}/claim`, { key: runtimeSecret, body: { job: jobToken } });
     expect(turn.status, JSON.stringify(turn.body)).toBe(200);
