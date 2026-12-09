@@ -31,6 +31,14 @@ export const jobIntentSchema = z.strictObject({
 });
 export type JobIntent = z.infer<typeof jobIntentSchema>;
 
+export function jobIntentKey(runId: string, intent: JobIntent) {
+  return JSON.stringify(
+    intent.scope === 'batch'
+      ? ['batch', runId, intent.step, intent.item]
+      : ['job', intent.step, intent.item],
+  );
+}
+
 const nextLook = z.union([
   z.strictObject({ at: timestamp, reason: boundedText }),
   z.strictObject({ delayMs: z.number().int().positive(), reason: boundedText }),

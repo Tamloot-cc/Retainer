@@ -24,6 +24,7 @@ type Options = {
   settle: (lease: JobTokenLease, report: JobReport) => Promise<unknown>;
   fail: (lease: JobTokenLease, code: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
+  runActions?: (claim: JobExecution, signal: AbortSignal) => Promise<void>;
   driver: {
     invoke(
       executable: Executable,
@@ -51,7 +52,12 @@ export class JobExecutor {
     let result: ExecutionResult;
     if (remaining < 1) result = { status: 'failed', code: 'execution_timeout' };
     else {
-      const signal = AbortSignal.any([stop, AbortSignal.timeout(remaining)]);
+      const actions = new AbortController();
+      const signal = AbortSignal.any([stop, AbortSignal.timeout(remaining), actions.signal]);
+      const pending = this.options.runActions?.(claim, signal).catch((error) => {
+        if (!signal.aborted) this.options.onError(error);
+        actions.abort();
+      });
       try {
         const runToken = await this.options.tokens.issueJob(lease, effectsUntil);
         signal.throwIfAborted();
@@ -76,6 +82,9 @@ export class JobExecutor {
           status: 'failed',
           code: signal.aborted ? 'execution_timeout' : 'execution_unavailable',
         };
+      } finally {
+        actions.abort();
+        await pending;
       }
     }
     // Container shutdown leaves the current attempt for lease recovery.

@@ -32,10 +32,12 @@ export const ownerOf = (claims: ModelClaims) =>
     ? { kind: 'routine' as const, id: claims.runId }
     : claims.kind === 'notes'
       ? { kind: 'notes' as const, id: claims.recordingId ?? claims.workspaceId }
-      : { kind: 'extension' as const, id: claims.jobId };
+      : claims.kind === 'job'
+        ? { kind: 'job' as const, id: claims.runId }
+        : { kind: 'extension' as const, id: claims.jobId };
 
 const credentialText =
-  /(?:\bBearer\s+[A-Za-z0-9._~-]+|\bsk-ant-|\brt_(?:model|routine)_|\bgh[pousr]_|\bAKIA[A-Z0-9]{12})/i;
+  /(?:\bBearer\s+[A-Za-z0-9._~-]+|\bsk-ant-|\brt_(?:model|routine|job)_|\bgh[pousr]_|\bAKIA[A-Z0-9]{12})/i;
 
 /** Credential-bearing requests are skipped completely. */
 function hasCredentialFields(content: unknown): boolean {
@@ -66,7 +68,7 @@ export function captureFor(
   request: Uint8Array | undefined,
   parsed: unknown,
 ) {
-  if (!request) return;
+  if (!request || claims.kind === 'job') return;
   let expires = Infinity;
   if (!workspaces?.has(claims.workspaceId.toLowerCase())) {
     if (!policy || policy.workspaceId !== claims.workspaceId) return;

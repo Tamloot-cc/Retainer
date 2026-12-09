@@ -116,7 +116,7 @@ export function createModelProxy(options: ModelProxyOptions) {
       return anthropicError(
         404,
         'not_found_error',
-        `${request.method} ${path} is not available with ${claims.kind === 'routine' ? "a routine's" : 'a recording notes'} model token`,
+        `${request.method} ${path} is not available with ${claims.kind === 'routine' ? "a routine's" : claims.kind === 'job' ? "a job's" : 'a recording notes'} model token`,
       );
     const beta = refusedBeta(request.headers.get('anthropic-beta'));
     if (beta) return anthropicError(beta.status, beta.type, beta.message);

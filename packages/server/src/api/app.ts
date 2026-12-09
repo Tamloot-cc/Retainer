@@ -163,6 +163,7 @@ export type AppDeps = {
   extensionCatalog?: ExtensionCatalog;
   extensionActivation?: ReadonlySet<string>;
   runTokens?: RunTokens;
+  jobRuntime?: JobRuntime | undefined;
   extensionSecrets?: SecretBroker;
   /** Operator OAuth clients for member connections (Tamloot connect spec 4.1). */
   extensionOAuthClients?: ExtensionOAuthClients;
@@ -230,9 +231,7 @@ export type AppDeps = {
   /** The workspace agent's private WhatsApp channel; needs `agent` with a read store. */
   agentWhatsApp?: WhatsAppChannelConfig | undefined;
   jobs?: (JobsApi & JobDraftTools) | undefined;
-  jobExecution?:
-    | { runtime: JobRuntime; agentAvailable?: boolean; modelAvailable?: boolean }
-    | undefined;
+  jobAgentAvailable?: boolean | undefined;
   routines?: {
     available?: boolean;
     modelAvailable?: boolean;
@@ -286,11 +285,10 @@ export function createApp(deps: AppDeps) {
     deps.extensionOAuthClients,
   );
   const routinesAvailable = deps.routines?.available === true && !!deps.runTokens;
-  const jobExecution = deps.restricted ? undefined : deps.jobExecution;
   const jobs = deps.restricted
     ? undefined
     : (deps.jobs ??
-      (jobExecution && deps.accountsSecret
+      (deps.jobRuntime && deps.accountsSecret && deps.runTokens
         ? createJobsApi(
             deps.sql,
             new Jobs(deps.sql, {
@@ -299,13 +297,12 @@ export function createApp(deps: AppDeps) {
             }),
             {
               catalog: extensions.catalog.runtime,
-              model: jobExecution.modelAvailable ?? !!deps.model?.apiKey,
-              agent: jobExecution.agentAvailable === true,
+              model: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
+              agent: deps.jobAgentAvailable === true,
             },
           )
         : undefined));
   const jobsAvailable = !!jobs;
-  if (jobExecution && deps.runTokens) jobRuntimeRoutes(app, deps.runTokens, jobExecution.runtime);
   const routineConfig = {
     catalog: extensions.catalog.runtime,
     modelAvailable: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
@@ -407,6 +404,8 @@ export function createApp(deps: AppDeps) {
   speechDeliveryRoute(app, deps.sql, deps.speechWebhookSecret);
   recallDeliveryRoute(app, deps.sql, recordings.recallWebhookSecrets ?? []);
   mountModelRoutes(app, deps);
+  if (deps.jobRuntime && deps.runTokens && !deps.restricted)
+    jobRuntimeRoutes(app, deps.runTokens, deps.jobRuntime);
   // Chat works only with its read store and somewhere to stream to: the agent's own
   // origin (hosted) or the container this server forwards to (self-hosted).
   const agentAvailable =

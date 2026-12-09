@@ -66,6 +66,17 @@ const routineModelClaims = z.strictObject({
   model: z.string().min(1).max(200),
   maxTokens: z.number().int().positive().max(4096),
 });
+const jobModelClaims = z.strictObject({
+  kind: z.literal('job'),
+  workspaceId: z.uuid(),
+  jobId: z.uuid(),
+  runId: z.uuid(),
+  actionId: z.uuid(),
+  attempt: z.number().int().positive(),
+  model: z.string().min(1).max(200),
+  maxTokens: z.number().int().positive().max(4096),
+});
+export type JobModelClaims = z.infer<typeof jobModelClaims>;
 export const NOTES_MODEL_SECONDS = 660;
 export const NOTES_PLAN_MAX_TOKENS = 2048;
 const notesModelClaims = z
@@ -81,6 +92,7 @@ const notesModelClaims = z
 const modelClaims = z.discriminatedUnion('kind', [
   extensionModelClaims,
   routineModelClaims,
+  jobModelClaims,
   notesModelClaims,
 ]);
 export type NotesModelClaims = z.infer<typeof notesModelClaims>;
@@ -269,6 +281,25 @@ export class RunTokens {
       .setIssuer(this.options.issuer)
       .setAudience(routineKey ? routineModelAudience : modelAudience)
       .setIssuedAt()
+      .setExpirationTime(expiry)
+      .setJti(randomUUID())
+      .sign(key);
+    return modelPrefix + token;
+  }
+
+  /** Only the trusted job worker receives the token for a submitted model action. */
+  async issueJobModel(claims: JobModelClaims, until: Date) {
+    const key = this.options.signingKey;
+    if (!key) throw new Error('run signing key is unavailable');
+    const now = Math.floor(Date.now() / 1000);
+    const expiry = Math.min(now + 300, Math.floor(until.getTime() / 1000));
+    if (!Number.isFinite(expiry) || expiry <= now)
+      throw new AppError(409, 'stale_lease', 'the model action deadline passed');
+    const token = await new SignJWT({ model: jobModelClaims.parse(claims) })
+      .setProtectedHeader({ alg: 'EdDSA', typ: modelTokenType, kid: this.options.keyId })
+      .setIssuer(this.options.issuer)
+      .setAudience(modelAudience)
+      .setIssuedAt(now)
       .setExpirationTime(expiry)
       .setJti(randomUUID())
       .sign(key);
