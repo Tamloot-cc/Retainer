@@ -401,6 +401,33 @@ export class Jobs {
     });
   }
 
+  async chatDraftStatus(caller: Caller, planId: string, versionId: string) {
+    if (!caller.person || caller.staff) throw forbidden('job drafts need a workspace member');
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await prepareAccess(tx, caller, 'chat', true);
+      const [version] = await tx<
+        {
+          created_by: Actor;
+          status: JobValidation['status'];
+          problems: unknown;
+          withdrawn_at: Date | null;
+          archived: boolean;
+        }[]
+      >`select v.created_by,v.validation->>'status' as status,v.validation->'problems' as problems,
+          v.withdrawn_at,p.status='archived' as archived
+        from job_plan_versions v join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
+        where v.workspace_id=${caller.workspaceId} and v.plan_id=${planId} and v.id=${versionId}`;
+      if (!version || !sameActor(caller.actor, version.created_by))
+        throw notFound('job plan version');
+      if (version.archived) return { status: 'archived' };
+      if (version.withdrawn_at) return { status: 'withdrawn' };
+      return {
+        status: version.status,
+        ...(version.status === 'invalid' ? { problems: version.problems } : {}),
+      };
+    });
+  }
+
   async recordValidation(
     workspaceId: string,
     planId: string,

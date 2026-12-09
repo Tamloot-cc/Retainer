@@ -65,6 +65,7 @@ export interface JobDraftTools {
     input: JobBulkPrepareInput,
   ): Promise<JobBulkReviewLink>;
   proposeDraft(caller: Caller, surface: BuildSurface, input: JobDraftInput): Promise<JobDraftCard>;
+  chatDraftStatus(caller: Caller, planId: string, versionId: string): Promise<object>;
 }
 
 export function registerJobTools(
@@ -193,7 +194,7 @@ export function registerJobTools(
     'prepare_job',
     {
       description:
-        'Stage a TypeScript job plan for human review. For a one-off, resolve the focus record and show the Start card. For shared automation, send the plan to an admin for review. This tool cannot authorize work or start a job.',
+        'Stage a TypeScript job plan for asynchronous validation. In chat, use get_job_draft_status on the returned version before saying it is ready for review. This tool cannot authorize work or start a job.',
       inputSchema: jobDraftInput,
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
@@ -207,5 +208,17 @@ export function registerJobTools(
           );
         return jobs.proposeDraft(caller, surface, input);
       }),
+  );
+  if (surface !== 'chat') return;
+  server.registerTool(
+    'get_job_draft_status',
+    {
+      description:
+        'Check validation of the exact job version you staged. Use start.expectedVersionId for a one-off or versionId for a shared draft. Repair invalid drafts using the returned diagnostics.',
+      inputSchema: z.strictObject({ planId: z.uuid(), versionId: z.uuid() }),
+      annotations: readOnly,
+    },
+    ({ planId, versionId }) =>
+      run(caller, 'read', () => jobs.chatDraftStatus(caller, planId, versionId)),
   );
 }

@@ -78,7 +78,7 @@ export async function pinnedTools(
     ...RETAINER_TOOL_NAMES,
     ...(routines ? RETAINER_ROUTINE_TOOL_NAMES : []),
     ...(web || cli ? CHAT_BUILD_TOOLS : []),
-    ...(jobs ? ['get_job_capabilities', 'prepare_job'] : []),
+    ...(jobs ? ['get_job_capabilities', 'prepare_job', 'get_job_draft_status'] : []),
     ...(jobs && web ? ['list_job_record_actions', 'prepare_job_bulk_start'] : []),
     ...((web || cli) && routines && !manualWorkMovedToJobs
       ? ['prepare_routine_run', 'prepare_enrollment']

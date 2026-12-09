@@ -37,6 +37,7 @@ const ROUTINE_EXECUTION_TOOLS = [
 const JOB_GUIDE_TOOLS = [
   'get_job_capabilities',
   'prepare_job',
+  'get_job_draft_status',
   'preview_job_plan',
   'get_job_preview',
   'list_job_record_actions',

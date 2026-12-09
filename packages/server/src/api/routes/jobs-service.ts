@@ -75,6 +75,8 @@ export function createJobsApi(
     capabilities: (caller) => jobCapabilities(sql, caller, options),
     proposeDraft: (caller, surface, draft) =>
       service.proposeDraft(caller, surface, draft, toVersion(draft.version)),
+    chatDraftStatus: (caller, planId, versionId) =>
+      service.chatDraftStatus(caller, planId, versionId),
     listPlans: (caller, page) => reads.listPlans(caller, page),
     plan: (caller, id) => reads.plan(caller, id),
     createPlan: async (caller, kind) => {

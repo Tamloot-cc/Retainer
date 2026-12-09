@@ -1,4 +1,11 @@
-import type { PresentedRecord, RoutineView, SchemaDescription, Session } from '@retainer/shared';
+import type {
+  JobPlanDetail,
+  JobPlanVersion,
+  PresentedRecord,
+  RoutineView,
+  SchemaDescription,
+  Session,
+} from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -130,15 +137,72 @@ afterEach(() => {
   router.reset();
 });
 
+const planId = '238938bc-4d79-4734-b7b8-2c39eea372c4';
+const requestId = 'dbe22c35-1d71-452a-8d32-04d91d7ef86c';
+const versionId = '28bc4967-cc2c-4e12-a218-9d05383a2d1b';
+
+function savedJobDraft(start: {
+  expectedVersionId: string;
+  input: object;
+  focusRecordId?: string;
+}) {
+  router.params = { id: 'chat-1' };
+  chat({
+    messages: [
+      {
+        id: 'draft',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'tool-prepare_job',
+            toolCallId: 'job-draft',
+            state: 'output-available',
+            output: { kind: 'job_start', planId, requestId, start },
+          },
+        ],
+      },
+    ],
+  });
+  return vi.spyOn(api, 'jobStartReceipt').mockResolvedValue(null);
+}
+
+function jobPlan(validation: JobPlanVersion['validation']): JobPlanDetail {
+  const version = {
+    id: versionId,
+    planId,
+    number: 1,
+    goal: 'Follow up with Dana',
+    completionCriteria: 'Dana confirms',
+    inputSchema: {},
+    limits: { maxRuns: 4, maxDays: 2, maxSends: 1 },
+    grantCeiling: { records: [], tools: [], model: false },
+    intentSteps: {},
+    permissions: [],
+    approvalDigest: 'digest',
+    approvedAt: null,
+    withdrawnAt: null,
+  };
+  return {
+    id: planId,
+    kind: 'one_off',
+    status: 'draft',
+    activeVersionId: null,
+    goal: version.goal,
+    createdAt: '',
+    versions: [
+      { ...version, id: 'another-version', validation: { status: 'valid' } },
+      { ...version, validation },
+    ],
+    triggers: [],
+  };
+}
+
 describe('ChatPage', () => {
   it('shows the pinned plan, input and authority before starting a saved Jobs draft', async () => {
     await import('../jobs/start-card.js');
-    router.params = { id: 'chat-1' };
-    const planId = '238938bc-4d79-4734-b7b8-2c39eea372c4';
-    const requestId = 'dbe22c35-1d71-452a-8d32-04d91d7ef86c';
     const input = { contact: 'Dana Reed', message: 'Confirm the Friday appointment' };
     const start = {
-      expectedVersionId: '28bc4967-cc2c-4e12-a218-9d05383a2d1b',
+      expectedVersionId: versionId,
       focusRecordId: '19347f6c-e752-425b-9ad9-c7c88d6c27dc',
       input,
     };
@@ -146,23 +210,10 @@ describe('ChatPage', () => {
   return { ending: { kind: 'finish', outcome: 'Friday appointment confirmed' }, notes: {}, log: '', changed: false };
 }`;
     const permissions = 'Read admitted email and send Gmail messages';
-    chat({
-      messages: [
-        {
-          id: 'draft',
-          role: 'assistant',
-          parts: [
-            {
-              type: 'tool-prepare_job',
-              toolCallId: 'job-draft',
-              state: 'output-available',
-              output: { kind: 'job_start', planId, requestId, start },
-            },
-          ],
-        },
-      ],
-    });
-    const receipt = vi.spyOn(api, 'jobStartReceipt').mockResolvedValue(null);
+    const receipt = savedJobDraft(start);
+    vi.spyOn(api, 'jobPlan')
+      .mockResolvedValueOnce(jobPlan({ status: 'pending' }))
+      .mockResolvedValue(jobPlan({ status: 'valid' }));
     const prepare = vi.spyOn(api, 'prepareJob').mockResolvedValue({
       planId,
       versionId: start.expectedVersionId,
@@ -185,7 +236,11 @@ describe('ChatPage', () => {
     });
 
     await waitFor(() => expect(receipt).toHaveBeenCalledWith(planId, requestId, expect.anything()));
-    await waitFor(() => expect(prepare).toHaveBeenCalledWith(planId, start, expect.anything()));
+    expect(await screen.findByText('Checking the job plan…')).toBeTruthy();
+    expect(prepare).not.toHaveBeenCalled();
+    await waitFor(() => expect(prepare).toHaveBeenCalledWith(planId, start, expect.anything()), {
+      timeout: 3000,
+    });
     const submit = await screen.findByRole('button', { name: 'Start job' });
     expect(screen.getByText('Dana Reed', { selector: 'dd' })).toBeTruthy();
     expect(screen.getByText('Ada')).toBeTruthy();
@@ -218,6 +273,29 @@ describe('ChatPage', () => {
     expect((await screen.findByRole('link', { name: 'Open job' })).getAttribute('href')).toBe(
       '/jobs/job-1',
     );
+  });
+
+  it('shows compiler diagnostics for the pinned invalid draft without preparing a Start', async () => {
+    await import('../jobs/start-card.js');
+    savedJobDraft({ expectedVersionId: versionId, input: {} });
+    const problem = 'Export a function named main';
+    vi.spyOn(api, 'jobPlan')
+      .mockResolvedValueOnce(jobPlan({ status: 'pending' }))
+      .mockResolvedValue(jobPlan({ status: 'invalid', problems: [problem] }));
+    const prepare = vi.spyOn(api, 'prepareJob');
+    const start = vi.spyOn(api, 'startJob');
+
+    show(<ChatPage />, { session: { jobsAvailable: true } });
+
+    expect(await screen.findByText('Checking the job plan…')).toBeTruthy();
+    expect(await screen.findByText(problem, {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Ask the assistant to revise it.');
+    expect(screen.getByRole('link', { name: 'Review plan' }).getAttribute('href')).toContain(
+      `version=${versionId}`,
+    );
+    expect(screen.queryByRole('button', { name: 'Start job' })).toBeNull();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('shows saved messages: the question, the steps folded into one line, and the answer', async () => {

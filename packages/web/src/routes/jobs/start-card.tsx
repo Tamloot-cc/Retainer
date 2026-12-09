@@ -1,4 +1,3 @@
-import { RetainerApiError } from '@retainer/sdk';
 import type { JobDraftCard, JobTriggerInput } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -109,16 +108,34 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
     queryFn: ({ signal }) => api.jobStartReceipt(draft.planId, draft.requestId, signal),
     enabled: writable,
   });
+  const versionId = draft.start.expectedVersionId;
+  const plan = useQuery({
+    queryKey: [...key, 'plan', draft.planId],
+    queryFn: ({ signal }) => api.jobPlan(draft.planId, signal),
+    enabled: writable && receipt.isSuccess && !receipt.data,
+    refetchInterval: ({ state }) => {
+      const version = state.data?.versions.find(({ id }) => id === versionId);
+      return !state.error &&
+        state.data?.status === 'draft' &&
+        !version?.withdrawnAt &&
+        version?.validation.status === 'pending'
+        ? 1500
+        : false;
+    },
+  });
+  const version = plan.data?.versions.find(({ id }) => id === versionId);
+  const unavailable =
+    plan.data && (!version || version.withdrawnAt || plan.data.status === 'archived');
   const review = useQuery({
     queryKey: [...key, 'prepare', draft.planId, draft.requestId],
     queryFn: ({ signal }) => api.prepareJob(draft.planId, draft.start, signal),
-    enabled: writable && receipt.isSuccess && !receipt.data,
+    enabled:
+      writable &&
+      receipt.isSuccess &&
+      !receipt.data &&
+      !unavailable &&
+      version?.validation.status === 'valid',
     retry: false,
-    refetchInterval: (query) =>
-      query.state.error instanceof RetainerApiError &&
-      query.state.error.code === 'job_version_unvalidated'
-        ? 1000
-        : false,
   });
   const start = useMutation({
     mutationFn: (approvalProof: string) =>
@@ -141,19 +158,44 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
         <Notice>Job started</Notice>
       </DraftCard>
     );
-  const prepared = review.data;
-  if (!prepared)
+  const reviewLink = (
+    <Link
+      to="/jobs/plans/$planId"
+      params={{ planId: draft.planId }}
+      search={{ version: versionId }}
+    >
+      Review plan
+    </Link>
+  );
+  const prepared = !unavailable && review.data;
+  if (!prepared) {
+    const invalid = version?.validation.status === 'invalid';
+    const error = receipt.error ?? plan.error ?? review.error;
+    const problems = invalid ? version.validation.problems : undefined;
     return (
-      <DraftCard>
-        <Notice error={!!(receipt.error || review.error)}>
-          {receipt.error?.message ??
-            review.error?.message ??
-            (writable
-              ? 'Preparing the Start card…'
-              : 'A workspace member with write access can start the job.')}
+      <DraftCard actions={plan.data && version ? reviewLink : undefined}>
+        <Notice error={!!(error || unavailable || invalid)} announce={false}>
+          {error?.message ??
+            (unavailable
+              ? 'This job plan version is unavailable.'
+              : invalid
+                ? 'This job plan failed validation. Ask the assistant to revise it.'
+                : !writable
+                  ? 'A workspace member with write access can start the job.'
+                  : version?.validation.status === 'pending'
+                    ? 'Checking the job plan…'
+                    : 'Preparing the Start card…')}
+          {problems?.length ? (
+            <ul className="mt-2 list-disc space-y-1 break-words ps-5">
+              {[...new Set(problems)].map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          ) : null}
         </Notice>
       </DraftCard>
     );
+  }
   return (
     <JobApproval
       details={{
@@ -165,13 +207,7 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
       error={start.error?.message}
       actions={
         <>
-          <Link
-            to="/jobs/plans/$planId"
-            params={{ planId: draft.planId }}
-            search={{ version: draft.start.expectedVersionId }}
-          >
-            Review plan
-          </Link>
+          {reviewLink}
           <Button
             disabled={!writable || start.isPending || review.isFetching}
             onClick={() => start.mutate(prepared.approvalProof)}

@@ -67,7 +67,7 @@ export function chatContext(input: {
     ...(input.manualWorkMovedToJobs ? [`- ${MANUAL_CUTOVER_CONTEXT}`] : []),
     ...(input.jobs
       ? [
-          '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job to show the person what they will authorize.',
+          '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job. Check the exact version with get_job_draft_status when available. A staged draft can still be checking or invalid. Only say the review is ready after validation passes.',
         ]
       : []),
     ...(input.jobBatchReview && input.client === 'web'
