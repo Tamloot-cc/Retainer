@@ -63,6 +63,9 @@ import type {
   GmailComposeInput,
   GmailComposeResult,
   JobActionView,
+  JobBulkPrepareInput,
+  JobBulkStartInput,
+  JobBulkStartReceipt,
   JobCapabilities,
   JobDetail,
   JobPlan,
@@ -71,6 +74,7 @@ import type {
   JobPlanVersion,
   JobPlanVersionInput,
   JobPrepareInput,
+  JobRecordAction,
   JobRetryActionInput,
   JobRunView,
   JobStartInput,
@@ -88,6 +92,7 @@ import type {
   MoveEventsResult,
   Page,
   PreparedJob,
+  PreparedJobBatch,
   PresentedComment,
   PresentedFact,
   PresentedRecord,
@@ -2010,6 +2015,28 @@ export class RetainerClient {
     return this.send<void>(
       'DELETE',
       `/v1/job-plans/${encodeURIComponent(planId)}/triggers/${encodeURIComponent(triggerId)}`,
+    );
+  }
+  jobRecordActions(objectTypeId: string, signal?: AbortSignal) {
+    return this.get<{ items: JobRecordAction[] }>(
+      '/v1/job-record-actions',
+      { objectTypeId },
+      signal,
+    );
+  }
+  prepareJobBulkStart(planId: string, input: JobBulkPrepareInput, signal?: AbortSignal) {
+    return this.post<PreparedJobBatch>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-prepare`,
+      input,
+      signal,
+    );
+  }
+  startJobsBulk(planId: string, input: JobBulkStartInput, idempotencyKey: string) {
+    return this.post<JobBulkStartReceipt>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-start`,
+      input,
+      undefined,
+      idempotencyKey,
     );
   }
   prepareJob(planId: string, input: JobPrepareInput, signal?: AbortSignal) {

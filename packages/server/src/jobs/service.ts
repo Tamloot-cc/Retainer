@@ -3,8 +3,13 @@ import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import {
   checkInputSchema,
   inputSchema,
+  type JobBulkPrepareInput,
+  type JobBulkStartInput,
+  type JobBulkStartReceipt,
   type JobDraftCard,
   type JobDraftInput,
+  jobBulkPrepareInput,
+  jobRecordActionConfig,
 } from '@retainer/shared';
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
@@ -79,6 +84,7 @@ const sourceSchema = z.strictObject({
   grantCeiling: ceilingSchema,
   limits: limitsSchema,
   intentSteps: intentStepsSchema,
+  recordAction: jobRecordActionConfig.optional(),
 });
 export type NewJobVersion = z.input<typeof sourceSchema>;
 export type JobTriggerSpec =
@@ -135,6 +141,34 @@ function normalizeVersion(input: unknown) {
       throw fieldError(`Jobs cannot call ${tool.operation}`);
   }
   return version;
+}
+
+function normalizedStartInput(version: JobVersion, input: unknown) {
+  const normalized = objectSchema.parse(input);
+  validateInput(inputSchema.parse(version.input_schema), normalized);
+  if (Buffer.byteLength(JSON.stringify(normalized)) > 65536)
+    throw fieldError('job input exceeds 65536 bytes');
+  return normalized;
+}
+
+function bulkInput(input: JobBulkPrepareInput) {
+  const parsed = jobBulkPrepareInput.parse({
+    expectedVersionId: input.expectedVersionId,
+    recordIds: input.recordIds,
+    input: input.input,
+  });
+  const recordIds = [...new Set(parsed.recordIds)].sort();
+  if (recordIds.length !== parsed.recordIds.length)
+    throw fieldError('select each record only once');
+  return { ...parsed, recordIds };
+}
+
+function matchApproval(provided: string | undefined, expected: string) {
+  return (
+    !!provided &&
+    /^[a-f0-9]{64}$/.test(provided) &&
+    timingSafeEqual(Buffer.from(provided, 'hex'), Buffer.from(expected, 'hex'))
+  );
 }
 
 export class Jobs {
@@ -238,13 +272,20 @@ export class Jobs {
       throw fieldError('the plan grants an unavailable record type');
     if (plan.kind === 'one_off' && version.grantCeiling.triggerMember)
       throw fieldError('a one-off version cannot run from a trigger');
+    if (
+      version.recordAction &&
+      (plan.kind !== 'shared' ||
+        !schema.visibleObjectIds.includes(version.recordAction.objectTypeId))
+    )
+      throw fieldError('record actions require a shared plan and a visible record type');
     const [saved] = await tx<
       JobVersion[]
     >`insert into job_plan_versions(workspace_id,plan_id,number,goal,completion_criteria,
-        source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
+        source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,record_action,created_by)
         values(${caller.workspaceId},${plan.id},(select coalesce(max(number),0)+1 from job_plan_versions where plan_id=${plan.id}),
         ${version.goal},${version.completionCriteria},${version.source},${createHash('sha256').update(version.source).digest('hex')},${version.sdkVersion},
-        ${tx.json(jsonValue(version.inputSchema))},${tx.json(jsonValue(version.intentSteps))},${tx.json(jsonValue(version.grantCeiling))},${tx.json(jsonValue(version.limits))},${tx.json(jsonValue(caller.actor))}) returning *`;
+        ${tx.json(jsonValue(version.inputSchema))},${tx.json(jsonValue(version.intentSteps))},${tx.json(jsonValue(version.grantCeiling))},${tx.json(jsonValue(version.limits))},
+        ${version.recordAction ? tx.json(version.recordAction) : null},${tx.json(jsonValue(caller.actor))}) returning *`;
     if (!saved) throw new Error('job plan version insert returned no row');
     return saved;
   }
@@ -660,10 +701,7 @@ export class Jobs {
       throw staleVersion();
     const version = await this.version(tx, caller.workspaceId, plan.id, input.expectedVersionId);
     this.requireValidated(version);
-    const normalizedInput = objectSchema.parse(input.input);
-    validateInput(inputSchema.parse(version.input_schema), normalizedInput);
-    if (Buffer.byteLength(JSON.stringify(normalizedInput)) > 65536)
-      throw fieldError('job input exceeds 65536 bytes');
+    const normalizedInput = normalizedStartInput(version, input.input);
     const accounts = await this.accountBindings(tx, caller.workspaceId, version, identity.userId);
     await lockJobConfiguration(tx, caller.workspaceId);
     const focus = await lockJobFocus(tx, caller.workspaceId, input.focusRecordId ?? null);
@@ -714,6 +752,168 @@ export class Jobs {
         ...prepared
       } = await this.prepare(tx, caller, plan, input, identity);
       return { ...prepared, source: version.source };
+    });
+  }
+
+  private async prepareRecordBatch(
+    tx: Tx,
+    caller: Caller,
+    planId: string,
+    input: JobBulkPrepareInput,
+    identity: { userId: string; credential: string },
+  ) {
+    const { workspaceId } = caller;
+    if ((await this.plan(tx, caller, planId)).kind !== 'shared') throw notFound('job plan');
+    const version = await this.version(tx, workspaceId, planId, input.expectedVersionId);
+    this.requireValidated(version);
+    const normalized = normalizedStartInput(version, input.input);
+    const accounts = await this.accountBindings(tx, workspaceId, version, identity.userId);
+    await lockJobConfiguration(tx, workspaceId);
+    const plan = await this.plan(tx, caller, planId);
+    if (
+      plan.kind !== 'shared' ||
+      plan.status !== 'active' ||
+      plan.active_version_id !== version.id ||
+      !version.approved_at ||
+      !version.record_action
+    )
+      throw staleVersion();
+    const schema = await getSchema(tx, workspaceId);
+    const objectId = version.record_action.objectTypeId;
+    if (!schema.visibleObjectIds.includes(objectId)) throw notFound('job record type');
+    const records = await tx<{ id: string; label: string | null }[]>`
+      select id,label from records where workspace_id=${workspaceId}
+        and object_type_id=${objectId} and id=any(${input.recordIds}::uuid[])
+        and deleted_at is null and merged_into_id is null and private_to_user is null
+      order by id for share`;
+    if (records.length !== input.recordIds.length) throw notFound('one or more selected records');
+    const principal = await liveJobMember(tx, workspaceId, identity.userId);
+    const approvalProof = this.signature({
+      kind: 'record_action',
+      workspaceId,
+      credential: identity.credential,
+      version: jobReviewDigest(version),
+      accounts,
+      recordIds: input.recordIds,
+      input: normalized,
+    });
+    return {
+      version,
+      accounts,
+      input: normalized,
+      records: records.map((row) => ({ ...row, requestedId: row.id })),
+      approvalProof,
+      principalUserId: identity.userId,
+      principalName: principal?.user_name ?? identity.userId,
+      permissions: jobPermissions(schema, version.grant_ceiling),
+    };
+  }
+
+  async prepareBulkStart(caller: Caller, planId: string, input: JobBulkPrepareInput) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      return this.prepareRecordBatch(tx, caller, planId, bulkInput(input), identity);
+    });
+  }
+
+  async startBulk(
+    caller: Caller,
+    planId: string,
+    input: JobBulkStartInput,
+    key: string,
+  ): Promise<JobBulkStartReceipt> {
+    const { workspaceId } = caller;
+    const batch = bulkInput(input);
+    const hash = requestHash(batch);
+    return inWorkspace(this.sql, workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const batchKey = {
+        planId,
+        sourceKind: 'manual_bulk_start',
+        sourceScope: identity.userId,
+        sourceId: keySchema.parse(key),
+      };
+      const recordKey = (recordId: string) => ({
+        ...batchKey,
+        sourceKind: 'manual_bulk_record',
+        sourceId: requestHash([batchKey.sourceId, recordId]),
+      });
+      const replay = async (): Promise<JobBulkStartReceipt | undefined> => {
+        if (!(await findReceipt(tx, workspaceId, batchKey, hash, identity.credential))) return;
+        const items = [];
+        for (const recordId of batch.recordIds) {
+          const row = await findReceipt(
+            tx,
+            workspaceId,
+            recordKey(recordId),
+            hash,
+            identity.credential,
+          );
+          if (!row?.jobId) throw new Error('record action batch receipt is incomplete');
+          items.push({ recordId, jobId: row.jobId, receiptId: row.id });
+        }
+        return { items };
+      };
+      const accepted = await replay();
+      if (accepted) return accepted;
+      const prepared = await this.prepareRecordBatch(tx, caller, planId, batch, identity);
+      await lockPlanRouting(tx, workspaceId, planId);
+      const concurrent = await replay();
+      if (concurrent) return concurrent;
+      if (!matchApproval(input.approvalProof, prepared.approvalProof))
+        throw conflict(
+          'job_approval_changed',
+          'review these records and their exact accounts again',
+        );
+      const [existing] = await tx<{ id: string; focus_record_id: string }[]>`
+        select id,focus_record_id from jobs where workspace_id=${workspaceId} and plan_id=${planId}
+          and key_mode='record' and focus_record_id=any(${batch.recordIds}::uuid[])
+          and state in ('running','waiting','needs_you','stuck') order by id limit 1`;
+      if (existing)
+        throw new AppError(409, 'job_already_live', 'a selected record already has a live job', {
+          jobId: existing.id,
+          recordId: existing.focus_record_id,
+        });
+      const version = prepared.version;
+      const authority = authorityFor(version, identity.userId, false, prepared.accounts, true);
+      authority.basis = 'shared_plan';
+      const items = [];
+      for (const recordId of batch.recordIds) {
+        const job = await createJob(tx, workspaceId, {
+          planId,
+          planKind: 'shared',
+          versionId: version.id,
+          keyMode: 'record',
+          focusRecordId: recordId,
+          input: prepared.input,
+          limits: version.limits,
+          authority,
+          startedBy: caller.actor,
+        });
+        const receipt = await saveReceipt(
+          tx,
+          workspaceId,
+          recordKey(recordId),
+          hash,
+          'started',
+          job.id,
+          null,
+          identity.credential,
+        );
+        await appendJobInbox(tx, workspaceId, job, receipt, 'start', { focusRecordId: recordId });
+        items.push({ recordId, jobId: job.id, receiptId: receipt.id });
+      }
+      await saveReceipt(
+        tx,
+        workspaceId,
+        batchKey,
+        hash,
+        'started',
+        items[0]?.jobId,
+        null,
+        identity.credential,
+      );
+      return { items };
     });
   }
 
@@ -768,11 +968,7 @@ export class Jobs {
         throw staleVersion();
       if (current.kind === 'one_off') {
         const proof = input.approvalProof;
-        if (
-          !proof ||
-          !/^[a-f0-9]{64}$/.test(proof) ||
-          !timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(prepared.approvalProof, 'hex'))
-        )
+        if (!matchApproval(proof, prepared.approvalProof))
           throw conflict(
             'job_approval_changed',
             'review the one-off job and its exact account again',

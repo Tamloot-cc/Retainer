@@ -60,6 +60,11 @@ export const jobGrantCeiling = z.strictObject({
     .optional(),
 });
 
+export const jobRecordActionConfig = z.strictObject({
+  objectTypeId: z.uuid(),
+  label: z.string().trim().min(1).max(80),
+});
+
 export const jobPlanVersionInput = z.strictObject({
   goal: z.string().trim().min(1).max(4000),
   completionCriteria: z.string().trim().min(1).max(4000),
@@ -70,6 +75,7 @@ export const jobPlanVersionInput = z.strictObject({
   inputSchema: jsonObject,
   grantCeiling: jobGrantCeiling,
   limits: jobLimits,
+  recordAction: jobRecordActionConfig.optional(),
   intentSteps: z.record(
     z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     z.strictObject({ scope: z.enum(['batch', 'job']), operation: z.string().min(1).max(200) }),
@@ -104,6 +110,14 @@ export const jobPrepareInput = z.strictObject({
 
 export const jobStartInput = jobPrepareInput.extend({
   approvalProof: z.string().min(1).max(8192).optional(),
+});
+
+export const jobBulkPrepareInput = jobPrepareInput.omit({ focusRecordId: true }).extend({
+  recordIds: z.array(z.uuid()).min(1).max(50),
+});
+
+export const jobBulkStartInput = jobBulkPrepareInput.extend({
+  approvalProof: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
 export const jobApproveInput = z.strictObject({ expectedActiveVersionId: z.uuid().nullable() });
@@ -156,6 +170,10 @@ export type JobAccountBinding = z.infer<typeof jobAccountBinding>;
 export type JobPlanVersionInput = z.infer<typeof jobPlanVersionInput>;
 export type JobTriggerInput = z.infer<typeof jobTriggerInput>;
 export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
+export type JobBulkPrepareInput = z.infer<typeof jobBulkPrepareInput>;
+export type JobBulkStartInput = z.infer<typeof jobBulkStartInput>;
+export type JobRecordActionConfig = z.infer<typeof jobRecordActionConfig>;
+export type JobRecordAction = JobRecordActionConfig & { planId: string; versionId: string };
 export type JobStartInput = z.infer<typeof jobStartInput>;
 export type JobRetryActionInput = z.infer<typeof jobRetryActionInput>;
 export type JobDraftInput = z.infer<typeof jobDraftInput>;
@@ -216,6 +234,10 @@ export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {
 export type JobPlanDetail = JobPlan & { versions: JobPlanVersion[]; triggers: JobTrigger[] };
 
 export type JobStartReceipt = { jobId: string; receiptId: string };
+export type JobBulkStartReceipt = { items: (JobStartReceipt & { recordId: string })[] };
+export type PreparedJobBatch = Omit<PreparedJob, 'focus'> & {
+  records: { requestedId: string; id: string; label: string | null }[];
+};
 
 export type PreparedJob = {
   planId: string;

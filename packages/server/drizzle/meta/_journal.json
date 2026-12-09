@@ -1625,6 +1625,13 @@
       "when": 1796779536091,
       "tag": "0231_jobs_model_attribution",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1796780485899,
+      "tag": "0232_jobs_record_actions",
+      "breakpoints": true
     }
   ]
 }

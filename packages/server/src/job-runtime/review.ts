@@ -35,6 +35,7 @@ type ReviewVersion = {
   intent_steps: unknown;
   grant_ceiling: unknown;
   limits: unknown;
+  record_action?: unknown;
 };
 
 export function jobReviewDigest(version: ReviewVersion) {
@@ -49,5 +50,6 @@ export function jobReviewDigest(version: ReviewVersion) {
     steps: version.intent_steps,
     grant: version.grant_ceiling,
     limits: version.limits,
+    ...(version.record_action ? { recordAction: version.record_action } : {}),
   });
 }

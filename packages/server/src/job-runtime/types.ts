@@ -1,4 +1,4 @@
-import { type Actor, JOB_RUNTIME_LIMITS } from '@retainer/shared';
+import { type Actor, JOB_RUNTIME_LIMITS, type JobRecordActionConfig } from '@retainer/shared';
 import { z } from 'zod';
 
 export const liveJobStates = ['running', 'waiting', 'needs_you', 'stuck'] as const;
@@ -325,6 +325,7 @@ export type JobVersion = {
   intent_steps: IntentSteps;
   grant_ceiling: JobGrantCeiling;
   limits: JobLimits;
+  record_action: JobRecordActionConfig | null;
   validation: JobValidation;
   consented_by: string | null;
   consent_digest: string | null;

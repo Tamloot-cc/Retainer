@@ -1,6 +1,9 @@
 import {
   enrollmentAnswerSchema,
   type JobActionView,
+  type JobBulkPrepareInput,
+  type JobBulkStartInput,
+  type JobBulkStartReceipt,
   type JobDetail,
   type JobPlan,
   type JobPlanDetail,
@@ -8,6 +11,7 @@ import {
   type JobPlanVersion,
   type JobPlanVersionInput,
   type JobPrepareInput,
+  type JobRecordAction,
   type JobRetryActionInput,
   type JobRunView,
   type JobStartInput,
@@ -17,6 +21,8 @@ import {
   type JobTriggerInput,
   type JobView,
   jobApproveInput,
+  jobBulkPrepareInput,
+  jobBulkStartInput,
   jobConsentInput,
   jobNoteInput,
   jobPlanKind,
@@ -28,6 +34,7 @@ import {
   jobTriggerInput,
   type Page,
   type PreparedJob,
+  type PreparedJobBatch,
 } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
@@ -71,6 +78,18 @@ export interface JobsApi {
   withdrawVersion(caller: Caller, planId: string, versionId: string): Promise<JobPlanVersion>;
   addTrigger(caller: Caller, planId: string, input: JobTriggerInput): Promise<JobTrigger>;
   disableTrigger(caller: Caller, planId: string, triggerId: string): Promise<void>;
+  recordActions(caller: Caller, objectTypeId: string): Promise<{ items: JobRecordAction[] }>;
+  prepareBulkStart(
+    caller: Caller,
+    planId: string,
+    input: JobBulkPrepareInput,
+  ): Promise<PreparedJobBatch>;
+  startBulk(
+    caller: Caller,
+    planId: string,
+    input: JobBulkStartInput,
+    key: string,
+  ): Promise<JobBulkStartReceipt>;
   prepare(caller: Caller, planId: string, input: JobPrepareInput): Promise<PreparedJob>;
   startReceipt(caller: Caller, planId: string, requestId: string): Promise<JobStartReceipt | null>;
   start(
@@ -153,6 +172,11 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.get('/jobs/capabilities', requireScope('read'), async (c) =>
     c.json(await jobs.capabilities(c.get('caller'))),
   );
+  app.get('/job-record-actions', requireScope('read'), async (c) => {
+    const object = z.uuid().safeParse(c.req.query('objectTypeId'));
+    if (!object.success) throw zodError(object.error);
+    return c.json(await jobs.recordActions(c.get('caller'), object.data));
+  });
   app.get('/job-plans', requireScope('read'), async (c) =>
     c.json(await jobs.listPlans(c.get('caller'), page(c))),
   );
@@ -215,6 +239,16 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     const input = await readBody(c, jobPrepareInput, maxDeliveryBody);
     c.header('Cache-Control', 'no-store');
     return c.json(await jobs.prepare(c.get('caller'), idParam(c, 'planId'), input));
+  });
+  app.post('/job-plans/:planId/jobs/bulk-prepare', requireScope('write'), async (c) => {
+    const input = await readBody(c, jobBulkPrepareInput, maxDeliveryBody);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await jobs.prepareBulkStart(c.get('caller'), idParam(c, 'planId'), input));
+  });
+  app.post('/job-plans/:planId/jobs/bulk-start', requireScope('write'), async (c) => {
+    const key = requestKey(c);
+    const input = await readBody(c, jobBulkStartInput, maxDeliveryBody);
+    return c.json(await jobs.startBulk(c.get('caller'), idParam(c, 'planId'), input, key), 202);
   });
   app.post('/job-plans/:planId/jobs', requireScope('write'), async (c) => {
     const key = requestKey(c);

@@ -9,6 +9,7 @@ import type { Sql } from '../../db/client.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { RuntimeCatalog } from '../../extension-runtime/availability.js';
+import type { JobAccountBinding } from '../../job-runtime/types.js';
 import { jobCapabilities } from '../../jobs/capabilities.js';
 import type { Jobs } from '../../jobs/service.js';
 import type { JobDraftTools } from '../../mcp/tools/jobs.js';
@@ -38,6 +39,27 @@ export function createJobsApi(
     const version = (await reads.plan(caller, planId)).versions.find((v) => v.id === id);
     if (!version) throw new AppError(404, 'not_found', 'job plan version not found');
     return version;
+  }
+  function accountLabels(caller: Caller, accounts: JobAccountBinding[]) {
+    return inWorkspace(
+      sql,
+      caller.workspaceId,
+      (tx) =>
+        Promise.all(
+          accounts.map(async (binding) => {
+            const [row] = await tx<{ identity: string | null; name: string }[]>`
+          select a.identity,i.registration_id::text as name from extension_installations i
+          left join extension_connections c on c.installation_id=i.id and c.workspace_id=i.workspace_id and c.id=${binding.connectionId}
+          left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
+          where i.workspace_id=${caller.workspaceId} and i.id=${binding.installationId}`;
+            return {
+              provider: binding.provider,
+              label: row?.identity ?? row?.name ?? binding.provider,
+            };
+          }),
+        ),
+      caller.userId,
+    );
   }
   return {
     capabilities: (caller) => jobCapabilities(sql, caller, options),
@@ -90,27 +112,27 @@ export function createJobsApi(
       return saved;
     },
     disableTrigger: (caller, plan, trigger) => service.disableTrigger(caller, plan, trigger),
+    recordActions: (caller, objectTypeId) => reads.recordActions(caller, objectTypeId),
+    prepareBulkStart: async (caller, planId, input) => {
+      const prepared = await service.prepareBulkStart(caller, planId, input);
+      return {
+        planId,
+        versionId: prepared.version.id,
+        approvalProof: prepared.approvalProof,
+        goal: prepared.version.goal,
+        completionCriteria: prepared.version.completion_criteria,
+        records: prepared.records,
+        member: { id: prepared.principalUserId, name: prepared.principalName },
+        accounts: await accountLabels(caller, prepared.accounts),
+        limits: prepared.version.limits,
+        input: prepared.input,
+        permissions: prepared.permissions,
+      };
+    },
+    startBulk: (caller, planId, input, key) => service.startBulk(caller, planId, input, key),
     prepare: async (caller, planId, input) => {
       const prepared = await service.prepareStart(caller, planId, input);
-      const accounts = await inWorkspace(
-        sql,
-        caller.workspaceId,
-        (tx) =>
-          Promise.all(
-            prepared.accounts.map(async (binding) => {
-              const [row] = await tx<{ identity: string | null; name: string }[]>`
-            select a.identity,i.registration_id::text as name from extension_installations i
-            left join extension_connections c on c.installation_id=i.id and c.workspace_id=i.workspace_id and c.id=${binding.connectionId}
-            left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
-            where i.workspace_id=${caller.workspaceId} and i.id=${binding.installationId}`;
-              return {
-                provider: binding.provider,
-                label: row?.identity ?? row?.name ?? binding.provider,
-              };
-            }),
-          ),
-        caller.userId,
-      );
+      const accounts = await accountLabels(caller, prepared.accounts);
       return {
         planId,
         versionId: prepared.versionId,

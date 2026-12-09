@@ -33,6 +33,7 @@ import type {
 } from '../../src/job-runtime/types.js';
 import { Jobs, jobReviewDigest } from '../../src/jobs/service.js';
 import { logEventFor } from '../../src/memory/service.js';
+import { JobReads } from '../../src/reads/jobs.js';
 import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { applyTemplate } from '../../src/templates/apply.js';
@@ -50,6 +51,81 @@ const validInput = {
   additionalProperties: false as const,
   properties: {},
 };
+
+it('discovers approved record actions and admits concurrent bulk Starts exactly once', async () => {
+  const { caller, other, jobs, plan, version, workspaceId, owner, ...f } = await fixture(
+    4,
+    2,
+    true,
+  );
+  const { type, record } = await f.recordFixture();
+  const records = await Promise.all([record(), record(), record()]);
+  const [first, second, third] = records as [string, string, string];
+  const actionVersion = await jobs.createVersion(caller, plan.id, {
+    goal: 'Run on selected tasks',
+    completionCriteria: 'Done',
+    source: version.source,
+    inputSchema: validInput,
+    grantCeiling: emptyGrant,
+    limits: { maxRuns: 4, maxDays: 1, maxSends: 0 },
+    intentSteps: {},
+    recordAction: { objectTypeId: type, label: 'Run on tasks' },
+  });
+  expect(version.validation.status).toBe('valid');
+  if (version.validation.status !== 'valid') throw new Error('fixture has no artifact');
+  await jobs.recordValidation(workspaceId, plan.id, actionVersion.id, version.validation);
+  const reads = new JobReads(db.connect({ role: RUNTIME_ROLE }));
+  expect(await reads.recordActions(other, type)).toEqual({ items: [] });
+  await jobs.approveVersion(caller, plan.id, actionVersion.id, version.id);
+  expect(await reads.recordActions(other, type)).toEqual({
+    items: [
+      {
+        planId: plan.id,
+        versionId: actionVersion.id,
+        objectTypeId: type,
+        label: 'Run on tasks',
+      },
+    ],
+  });
+  const selection = { expectedVersionId: actionVersion.id, recordIds: [second, first], input: {} };
+  const prepared = await jobs.prepareBulkStart(other, plan.id, selection);
+  expect(prepared.records.map(({ id }) => id)).toEqual([first, second].sort());
+  expect(await owner`select id from jobs where workspace_id=${workspaceId}`).toHaveLength(0);
+  const input = { ...selection, approvalProof: prepared.approvalProof };
+  await expect(jobs.startBulk(caller, plan.id, input, 'foreign-proof')).rejects.toMatchObject({
+    code: 'job_approval_changed',
+  });
+  await expect(
+    jobs.startBulk(other, plan.id, { ...input, recordIds: [third] }, 'changed'),
+  ).rejects.toMatchObject({
+    code: 'job_approval_changed',
+  });
+  const [a, b] = await Promise.all([
+    jobs.startBulk(other, plan.id, input, 'same-batch'),
+    jobs.startBulk(other, plan.id, { ...input, recordIds: [first, second] }, 'same-batch'),
+  ]);
+  expect(a).toEqual(b);
+  expect(a.items.map(({ recordId }) => recordId)).toEqual([first, second].sort());
+  expect(await owner`select id from jobs where workspace_id=${workspaceId}`).toHaveLength(2);
+  expect(await owner`select seq from job_inbox where workspace_id=${workspaceId}`).toHaveLength(2);
+  const overlap = { ...selection, recordIds: [first, third] };
+  const overlapPrep = await jobs.prepareBulkStart(other, plan.id, overlap);
+  await expect(
+    jobs.startBulk(
+      other,
+      plan.id,
+      {
+        ...overlap,
+        approvalProof: overlapPrep.approvalProof,
+      },
+      'overlap',
+    ),
+  ).rejects.toMatchObject({ code: 'job_already_live' });
+  expect(await owner`select id from jobs where focus_record_id=${third}`).toHaveLength(0);
+  await expect(
+    jobs.startBulk(other, plan.id, { ...input, recordIds: [third] }, 'same-batch'),
+  ).rejects.toMatchObject({ code: 'idempotency_conflict' });
+});
 const emptyGrant = { records: [], model: true, tools: [] };
 const modelAction: JobActionRequest = {
   intent: { scope: 'batch', step: 'summary', item: 'first' },
