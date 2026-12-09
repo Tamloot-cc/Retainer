@@ -63,6 +63,7 @@ type Output<S> = S extends { type: 'object'; properties: infer P; required?: inf
 export function jobSdkDeclarations(description: JobSdkDescription): string {
   const aliases: string[] = [];
   const get: string[] = [];
+  const evidence: string[] = [];
   const query: string[] = [];
   const upsert: string[] = [];
   const patch: string[] = [];
@@ -88,6 +89,8 @@ export function jobSdkDeclarations(description: JobSdkDescription): string {
       `type ${values} = { ${write.join('; ')} };`,
     );
     if (object.get) get.push(`(object: ${name}, id: string): Promise<${record} | null>`);
+    if (object.get && object.schema.isEvent)
+      evidence.push(`(object: ${name}, id: string): Promise<string | null>`);
     if (object.query)
       query.push(`(object: ${name}, input?: RecordQuery): Promise<RecordPage<${record}>>`);
     if (object.upsert)
@@ -117,6 +120,7 @@ type JobContext = {
   history: History;
   retainer: {
     records: { ${methods.join('\n')} };
+    ${evidence.length ? `events: { content: { ${evidence.join('; ')} } };` : ''}
     tools: {
       ${calls.length ? `call: { ${calls.join('; ')} };` : ''}
       dispatchRetry(actionId: string): Promise<EffectResult<JsonValue>>;

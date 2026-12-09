@@ -557,7 +557,9 @@ type Main = (context: JobContext) => Promise<JobReport>;
 `finalReason`), ordered `deliveries: Delivery[]`, safe paged `history` and
 `retainer`. Admitted trigger sources that join a record-mode job use the
 same `start` payload. Runtime reads resolve evidence IDs through the live
-grant. The runtime returns fresh
+grant. `retainer.events.content(object, id)` uses the `records.get` grant for
+an event type and returns up to 16,000 characters of the event that was
+admitted to the job's inbox. The runtime returns fresh
 record data from `retainer.records.get/query`. `records.upsert/patch`,
 `retainer.model` and `retainer.tools.call` require an explicit `Intent` and
 return a typed effect result. `retainer.tools.dispatchRetry(actionId)` uses

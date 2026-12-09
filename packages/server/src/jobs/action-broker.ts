@@ -20,6 +20,7 @@ import { requireObject } from '../records/service.js';
 import { mapFilter } from '../routines/manifest.js';
 import { keyed } from '../routines/runtime.js';
 import { type CompiledObject, getSchema } from '../schema/compiled.js';
+import { readJobEventContent } from './evidence.js';
 
 type ReadRequest = z.infer<typeof jobReadRequestSchema>;
 type Adapter = {
@@ -124,6 +125,15 @@ export class JobActionBroker {
       }
       const schema = await getSchema(tx, lease.workspaceId);
       const object = requireObject(schema, z.string().min(1).parse(args.object));
+      if (operation === 'events.content') {
+        const { id } = getRequest.parse(args);
+        await admitJob(tx, lease, {
+          kind: 'record_read',
+          operation: 'records.get',
+          objectTypeId: object.id,
+        });
+        return object.isEvent ? readJobEventContent(tx, lease, object.id, id) : null;
+      }
       await admitJob(tx, lease, { kind: 'record_read', operation, objectTypeId: object.id });
       if (operation === 'records.get') {
         const { id } = getRequest.parse(args);

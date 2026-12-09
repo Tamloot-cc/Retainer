@@ -170,7 +170,7 @@ export const jobRuntimeContextSchema = z.strictObject({
 export type JobRuntimeContext = z.infer<typeof jobRuntimeContextSchema>;
 
 export const jobReadRequestSchema = z.strictObject({
-  operation: z.enum(['records.get', 'records.query', 'history']),
+  operation: z.enum(['records.get', 'records.query', 'events.content', 'history']),
   args: jsonObject,
 });
 

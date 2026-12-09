@@ -15,6 +15,9 @@ const retainer = Object.freeze({
     patch: (intent, object, id, values, source) =>
       effect(intent, 'record_write', 'records.patch', { object, id, values, source }),
   }),
+  events: Object.freeze({
+    content: (object, id) => read('events.content', { object, id }),
+  }),
   tools: Object.freeze({
     call: (intent, name, input) => effect(intent, 'tool', name, input),
     dispatchRetry: (actionId) => ask({ kind: 'dispatch-retry', actionId }),
