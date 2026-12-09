@@ -7,8 +7,7 @@ import { installedTools } from '../extensions/tools.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { describeObjects } from '../records/plan-data.js';
 import { getSchema } from '../schema/compiled.js';
-import { matchesToolGrant } from './capabilities.js';
-import { supportsJobTool } from './gmail-actions.js';
+import { matchesJobTool } from './tool-contracts.js';
 
 export function jobSdkDescription(
   sql: Sql,
@@ -32,9 +31,9 @@ export function jobSdkDescription(
       );
     const declared = await installedTools(tx, catalog);
     const tools = grant.tools.map((entry) => {
-      if (!supportsJobTool(entry.operation, entry.registrationId))
-        throw new AppError(422, 'job_tool_unavailable', `Jobs cannot call ${entry.operation}`);
-      const tool = declared.find((candidate) => matchesToolGrant(candidate, entry));
+      const tool = declared.find(
+        (candidate) => candidate.status !== 'conflict' && matchesJobTool(candidate, entry),
+      );
       if (!tool)
         throw new AppError(
           422,

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { AppDeps } from '../api/app.js';
+import { acknowledgeFencedCalendarCopy } from '../api/routes/calendars.js';
 import { extensionDataRoutes } from '../api/routes/extension-data.js';
 import { runtimeRoutes } from '../api/routes/extension-runtime.js';
 import { extensionRoutes } from '../api/routes/extensions.js';
@@ -33,6 +34,8 @@ export function createExtensionControlApp(deps: AppDeps) {
   if (deps.jobRuntime && deps.runTokens && !deps.restricted)
     jobRuntimeRoutes(app, deps.runTokens, deps.jobRuntime);
   const v1 = new Hono<AppEnv>();
+  if (deps.runTokens)
+    v1.use('/extensions/calendar/copies', acknowledgeFencedCalendarCopy(deps.sql, deps.runTokens));
   v1.use(
     '*',
     authenticate(deps.sql, {

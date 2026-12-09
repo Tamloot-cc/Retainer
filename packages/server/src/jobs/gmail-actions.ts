@@ -18,8 +18,6 @@ import { gmailReplyTarget, resolveGmailRecipients } from '../sources/gmail-compo
 import type { JobActionGuard } from './action-broker.js';
 
 const send = 'gmail_send_email';
-export const supportsJobTool = (operation: string, registrationId: string) =>
-  operation === send && registrationId === gmailRegistrationId;
 
 const envelopeSchema = z.strictObject({
   to: z.array(z.email()).min(1),

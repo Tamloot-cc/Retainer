@@ -8,6 +8,7 @@ import type {
   JobAccountBinding,
   JobAdmission,
   JobAuthority,
+  JobGrantCeiling,
   JobLease,
   JobOperation,
   JobView,
@@ -37,19 +38,30 @@ export async function checkJobAccount(
   tx: Tx,
   workspaceId: string,
   binding: JobAccountBinding,
-  send: boolean,
+  effect: JobGrantCeiling['tools'][number]['effectClass'],
 ) {
   const [row] = await tx<{ allowed: boolean }[]>`select
     i.state='active' and i.registration_id=${binding.registrationId} and i.release_digest=${binding.releaseDigest}
-    and coalesce(i.granted_scopes ? 'write',false)
+    and coalesce(i.granted_scopes ? ${effect === 'read' ? 'read' : 'write'},false)
     and (case when ${binding.connectionId}::uuid is null then i.connection_health='ok'
       else coalesce(c.state='active' and c.health='ok' and c.generation=${binding.generation}
         and c.owner_id=${binding.ownerId}
-        and (not ${send && binding.provider === 'gmail'} or coalesce(c.settings->'gmailCompose'='true'::jsonb,false)),false) end) as allowed
+        and (not ${effect === 'send' && binding.provider === 'gmail'} or coalesce(c.settings->'gmailCompose'='true'::jsonb,false)),false) end) as allowed
     from extension_installations i left join extension_connections c
       on c.workspace_id=i.workspace_id and c.installation_id=i.id and c.id=${binding.connectionId}
     where i.workspace_id=${workspaceId} and i.id=${binding.installationId}`;
   return row?.allowed === true;
+}
+
+export function jobAccountEffect(
+  tools: JobGrantCeiling['tools'],
+  { registrationId }: JobAccountBinding,
+) {
+  const effects = tools
+    .filter((tool) => tool.registrationId === registrationId)
+    .map((tool) => tool.effectClass);
+  if (effects.includes('send')) return 'send';
+  return effects.includes('write') ? 'write' : 'read';
 }
 
 export async function checkLiveAuthority(
@@ -72,10 +84,14 @@ export async function checkLiveAuthority(
   if (scopes.length !== job.authority.scopes.length)
     throw accessLost('the acting member lost an approved scope');
   for (const account of job.authority.accounts) {
-    const send = job.authority.tools.some(
-      (tool) => tool.registrationId === account.registrationId && tool.effectClass === 'send',
-    );
-    if (!(await checkJobAccount(tx, workspaceId, account, send)))
+    if (
+      !(await checkJobAccount(
+        tx,
+        workspaceId,
+        account,
+        jobAccountEffect(job.authority.tools, account),
+      ))
+    )
       throw accessLost('an approved account or tool release is unavailable');
   }
   return {

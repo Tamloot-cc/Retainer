@@ -133,6 +133,7 @@ export class ExtensionExecutor {
     };
     this.active.set(controller, () => abort('stopped'));
     if (this.stopped) abort('stopped');
+    let started = false;
     let heartbeat: ReturnType<typeof setInterval> | undefined,
       timeout: ReturnType<typeof setTimeout> | undefined;
     let result: ExecutionResult;
@@ -233,9 +234,11 @@ export class ExtensionExecutor {
       );
       result = executionResultSchema.parse(
         await Promise.race([
-          Promise.resolve().then(() =>
-            this.options.driver.invoke(executable, invocation, controller.signal),
-          ),
+          Promise.resolve().then(() => {
+            if (controller.signal.aborted) throw new Error('execution stopped');
+            started = true;
+            return this.options.driver.invoke(executable, invocation, controller.signal);
+          }),
           stopped,
         ]),
       );
@@ -261,13 +264,13 @@ export class ExtensionExecutor {
       controller.abort();
       this.active.delete(controller);
     }
-    if (reason === 'stopped') return this.release(job);
-    return this.acknowledge(job, result);
+    if (reason === 'stopped') return this.release(job, !started);
+    return this.acknowledge(job, result, !started);
   }
   /** A graceful shutdown hands the run back without consuming an attempt. */
-  private async release(job: ClaimedJob) {
+  private async release(job: ClaimedJob, unstarted: boolean) {
     try {
-      await this.queue.release(job);
+      await this.queue.release(job, unstarted);
       return 'released' as const;
     } catch (error) {
       if (
@@ -278,9 +281,9 @@ export class ExtensionExecutor {
       throw error;
     }
   }
-  private async acknowledge(job: ClaimedJob, result: ExecutionResult) {
+  private async acknowledge(job: ClaimedJob, result: ExecutionResult, unstarted = false) {
     try {
-      const completed = await this.queue.complete(job, result);
+      const completed = await this.queue.complete(job, result, unstarted);
       if (completed.activated) await this.queue.scheduleTick(job.workspaceId, job.installationId);
       return result.status;
     } catch (error) {
@@ -394,7 +397,7 @@ export class ExtensionExecutor {
             // A DB lock can outlast the claim window. Hand this unstarted claim
             // back instead of launching a fresh handler inside the drain budget.
             if (this.draining) {
-              await this.release(job);
+              await this.release(job, true);
               break;
             }
             claimed++;

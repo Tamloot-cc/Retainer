@@ -4,7 +4,12 @@ import type { Sql } from '../db/client.js';
 import { inWorkspace, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
-import { checkJobAccount, liveJobMember, lockAuthority } from '../job-runtime/authority.js';
+import {
+  checkJobAccount,
+  jobAccountEffect,
+  liveJobMember,
+  lockAuthority,
+} from '../job-runtime/authority.js';
 import { nextInZone } from '../job-runtime/cron.js';
 import {
   appendJobInbox,
@@ -361,10 +366,15 @@ export class JobSources {
       !current.consent_withdrawn_at &&
       (role === 'admin' || role === 'editor');
     for (const binding of member.accounts) {
-      const send = version.grant_ceiling.tools.some(
-        (tool) => tool.registrationId === binding.registrationId && tool.effectClass === 'send',
-      );
-      if (!(await checkJobAccount(tx, workspaceId, binding, send))) available = false;
+      if (
+        !(await checkJobAccount(
+          tx,
+          workspaceId,
+          binding,
+          jobAccountEffect(version.grant_ceiling.tools, binding),
+        ))
+      )
+        available = false;
     }
     const job =
       old ??

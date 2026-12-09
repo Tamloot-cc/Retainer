@@ -14,6 +14,7 @@ import type {
   JobTrigger,
   JobView,
 } from '@retainer/shared';
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
@@ -325,12 +326,16 @@ export class JobReads {
         from job_plan_versions v
         left join lateral retainer_agent_access((v.grant_ceiling#>>'{triggerMember,userId}')::uuid,v.workspace_id,null) m on m.role is not null
         left join lateral (
-          select array_agg(coalesce(a.identity,binding->>'provider') order by ordinality) as labels
+          select array_agg(case when binding->>'registrationId'=${GOOGLE_CALENDAR_REGISTRATION_ID}
+            then coalesce(cal.owner_email,'Google Calendar')
+            else coalesce(a.identity,binding->>'provider') end order by ordinality) as labels
           from jsonb_array_elements(v.grant_ceiling#>'{triggerMember,accounts}') with ordinality as b(binding,ordinality)
           left join extension_connections c on c.workspace_id=v.workspace_id and c.id::text=binding->>'connectionId'
             and c.owner_id::text=binding->>'ownerId' and c.generation::text=binding->>'generation'
           left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
             and (${canReview} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
+          left join calendars cal on cal.workspace_id=a.workspace_id and cal.source_account_id=a.id
+            and cal.connection_id=c.id and cal.owner_id=c.owner_id and cal.state<>'disconnected'
         ) accounts on true
         where v.workspace_id=${caller.workspaceId} and v.plan_id=${id}
           and (${canReview} or v.id=${plan.active_version_id} or v.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})

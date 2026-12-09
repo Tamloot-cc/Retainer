@@ -27,6 +27,7 @@ import {
 } from '../extension-runtime/bindings.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { lockJobAdmission } from '../job-runtime/authority.js';
+import { extensionJobAction } from '../job-runtime/extension-tools.js';
 import type { JobLease } from '../job-runtime/types.js';
 import { lockSource, retractEventClaims } from '../memory/events.js';
 import { lockPerson } from '../memory/profiles.js';
@@ -136,8 +137,12 @@ export async function withWrite<T>(
             ? await tx`select 1 from routine_runs where id=${effect.runId} and enrollment_id is not null`
             : [];
           const routine = enrollmentRun ? effect : undefined;
+          const extensionParent = caller.run
+            ? await extensionJobAction(tx, caller.workspaceId, caller.run.jobId)
+            : undefined;
           if (routine)
             await admitRoutine(tx, caller.workspaceId, routine, { write: true, lock: false });
+          else if (extensionParent) await lockJobAdmission(tx, extensionParent.lease);
           else await admitCaller(tx, caller, !caller.agent?.cli);
           if (jobLease) await lockJobAdmission(tx, jobLease);
           const schema = await getSchema(tx, caller.workspaceId);
@@ -158,6 +163,9 @@ export async function withWrite<T>(
             changes,
           });
           if (routine) await admitRoutine(tx, caller.workspaceId, routine, { write: true });
+          // Merge and deletion lock records before fencing their Jobs. Take both
+          // the parent and extension row fences after the record locks as well.
+          if (extensionParent) await admitCaller(tx, caller, true);
           // Check after CRM locks and before commit so a downgrade or expiry
           // while a data write waits rolls back the entire transaction.
           if (caller.actor.type === 'agent' && (caller.cli || caller.agent?.cli)) {

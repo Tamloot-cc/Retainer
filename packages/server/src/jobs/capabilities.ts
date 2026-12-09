@@ -1,41 +1,12 @@
-import type { JobGrantCeiling } from '@retainer/shared';
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace } from '../db/tx.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
-import { type InstalledTool, installedTools } from '../extensions/tools.js';
-import { requestHash } from '../idempotency.js';
+import { installedTools } from '../extensions/tools.js';
 import { getSchema } from '../schema/compiled.js';
-import { supportsJobTool } from './gmail-actions.js';
-
-function toolGrant(tool: InstalledTool): JobGrantCeiling['tools'][number] {
-  return {
-    registrationId: tool.registrationId,
-    functionId: tool.functionId,
-    operation: tool.name,
-    effectClass: tool.effect,
-    connection: tool.connection,
-    model: tool.model,
-    inputDigest: requestHash(tool.inputSchema),
-    outputDigest: requestHash(tool.outputSchema),
-  };
-}
-
-/** Whether an installed tool still has the contract a plan's grant approved. */
-export function matchesToolGrant(tool: InstalledTool, grant: JobGrantCeiling['tools'][number]) {
-  return (
-    tool.name === grant.operation &&
-    tool.status !== 'conflict' &&
-    tool.registrationId === grant.registrationId &&
-    tool.functionId === grant.functionId &&
-    tool.effect === grant.effectClass &&
-    tool.connection === grant.connection &&
-    tool.model === grant.model &&
-    requestHash(tool.inputSchema) === grant.inputDigest &&
-    requestHash(tool.outputSchema) === grant.outputDigest
-  );
-}
+import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
 
 export function jobCapabilities(
   sql: Sql,
@@ -76,35 +47,26 @@ export function jobCapabilities(
         member: caller.person ? { id: caller.person.id, name: caller.person.name } : null,
         model: options.model,
         agent: options.agent,
-        tools: tools
-          .filter(
-            (tool) => tool.status !== 'conflict' && supportsJobTool(tool.name, tool.registrationId),
-          )
-          .map((tool) => {
-            const connection = connections.find(
-              (row) =>
-                row.installation_id === tool.installationId &&
-                (tool.effect !== 'send' || row.gmail_compose),
-            );
-            return {
-              ...toolGrant(tool),
-              label: tool.title,
-              inputSchema: tool.inputSchema,
-              outputSchema: tool.outputSchema,
-              account:
-                connection && caller.person
-                  ? {
-                      provider: tool.extension,
-                      installationId: tool.installationId,
-                      registrationId: tool.registrationId,
-                      connectionId: connection.id,
-                      ownerId: caller.person.id,
-                      generation: connection.generation,
-                      releaseDigest: tool.releaseDigest,
-                    }
-                  : null,
-            };
-          }),
+        tools: tools.filter(jobToolReady).map((tool) => {
+          const connection = connections.find(
+            (row) =>
+              tool.connection === 'member' &&
+              row.installation_id === tool.installationId &&
+              (tool.registrationId !== gmailRegistrationId ||
+                tool.effect !== 'send' ||
+                row.gmail_compose),
+          );
+          return {
+            ...jobToolGrant(tool),
+            label: tool.title,
+            inputSchema: tool.inputSchema,
+            outputSchema: tool.outputSchema,
+            account:
+              tool.connection === 'workspace' || (connection && caller.person)
+                ? jobToolBinding(tool, connection, caller.person?.id)
+                : null,
+          };
+        }),
       };
     },
     caller.person?.id,

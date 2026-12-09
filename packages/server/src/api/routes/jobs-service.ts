@@ -1,4 +1,5 @@
 import {
+  GOOGLE_CALENDAR_REGISTRATION_ID,
   inputSchema,
   JOB_SDK_VERSION,
   type JobPlanVersionInput,
@@ -47,14 +48,23 @@ export function createJobsApi(
       (tx) =>
         Promise.all(
           accounts.map(async (binding) => {
-            const [row] = await tx<{ identity: string | null; name: string }[]>`
-          select a.identity,i.registration_id::text as name from extension_installations i
-          left join extension_connections c on c.installation_id=i.id and c.workspace_id=i.workspace_id and c.id=${binding.connectionId}
+            const [row] = await tx<{ label: string | null }[]>`
+          select case when i.registration_id=${GOOGLE_CALENDAR_REGISTRATION_ID} then cal.owner_email
+            else a.identity end as label
+          from extension_installations i
+          left join extension_connections c on c.installation_id=i.id and c.workspace_id=i.workspace_id
+            and c.id=${binding.connectionId} and c.owner_id=${binding.ownerId} and c.generation=${binding.generation}
           left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
+          left join calendars cal on cal.workspace_id=a.workspace_id and cal.source_account_id=a.id
+            and cal.connection_id=c.id and cal.owner_id=c.owner_id and cal.state<>'disconnected'
           where i.workspace_id=${caller.workspaceId} and i.id=${binding.installationId}`;
             return {
               provider: binding.provider,
-              label: row?.identity ?? row?.name ?? binding.provider,
+              label:
+                row?.label ??
+                (binding.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID
+                  ? 'Google Calendar'
+                  : binding.provider),
             };
           }),
         ),

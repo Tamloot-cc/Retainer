@@ -1,5 +1,4 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import {
   type Actor,
   checkInputSchema,
@@ -28,7 +27,7 @@ import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from
 import { AppError, forbidden, notFound } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { validateInput } from '../extension-runtime/queue.js';
-import { installedTools, memberSendTool } from '../extensions/tools.js';
+import { installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { readAction, reserveActionReplacement } from '../job-runtime/actions.js';
 import {
@@ -83,10 +82,9 @@ import {
 } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
-import { matchesToolGrant } from './capabilities.js';
-import { supportsJobTool } from './gmail-actions.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
 import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
+import { jobToolBinding, jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const sourceSchema = z.strictObject({
   goal: z.string().min(1).max(5000),
@@ -152,10 +150,9 @@ function normalizeVersion(input: unknown) {
     throw fieldError(String(error));
   }
   if (version.inputSchema.type !== 'object') throw fieldError('job input schema must be an object');
-  for (const tool of version.grantCeiling.tools) {
-    if (!supportsJobTool(tool.operation, tool.registrationId))
-      throw fieldError(`Jobs cannot call ${tool.operation}`);
-  }
+  const toolNames = version.grantCeiling.tools.map(({ operation }) => operation);
+  if (new Set(toolNames).size !== toolNames.length)
+    throw fieldError('a tool may be granted only once in a plan version');
   return version;
 }
 
@@ -486,15 +483,12 @@ export class Jobs {
     const installed = await installedTools(tx, this.options.catalog);
     const accounts = new Map<string, JobAccountBinding>();
     for (const grant of version.grant_ceiling.tools) {
-      if (!supportsJobTool(grant.operation, grant.registrationId))
-        throw fieldError(`Jobs cannot call ${grant.operation}`);
-      const tool = installed.find((item) => matchesToolGrant(item, grant));
+      const tool = installed.find((item) => jobToolReady(item) && matchesJobTool(item, grant));
       if (!tool)
         throw conflict(
           'job_tool_changed',
           'a tool is unavailable or differs from its approved contract',
         );
-      if (!memberSendTool(tool)) throw fieldError('the job has no safe send adapter for this tool');
       const [connection] =
         tool.connection === 'member'
           ? await tx<{ id: string; generation: number }[]>`
@@ -503,16 +497,8 @@ export class Jobs {
           : [];
       if (tool.connection === 'member' && !connection)
         throw conflict('job_authority_lost', 'connect the reviewed tool account first');
-      const binding = {
-        provider: tool.registrationId === gmailRegistrationId ? 'gmail' : tool.registrationId,
-        installationId: tool.installationId,
-        registrationId: tool.registrationId,
-        connectionId: connection?.id ?? null,
-        ownerId: connection ? userId : null,
-        generation: connection?.generation ?? null,
-        releaseDigest: tool.releaseDigest,
-      };
-      if (!(await checkJobAccount(tx, workspaceId, binding, tool.effect === 'send')))
+      const binding = jobToolBinding(tool, connection, userId);
+      if (!(await checkJobAccount(tx, workspaceId, binding, tool.effect)))
         throw conflict('job_authority_lost', 'an approved tool account cannot be used');
       const prior = accounts.get(binding.registrationId);
       if (prior && requestHash(prior) !== requestHash(binding))

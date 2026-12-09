@@ -181,10 +181,12 @@ runner artifacts generated for that commit.
 
 Existing routines and enrollments keep their schedules, runtime, and history.
 Keep the routine runner registered wherever they still need to execute.
-Jobs currently support Gmail sends through their action ledger. Legacy
-routines that call Google Calendar or other extension tools still need the
-routine runner. Extension-owned agent tasks use change maintenance and can
-continue even on a server configured without the routine runner.
+Jobs use their action ledger for Gmail, Google Calendar, and runnable
+installed-extension tools whose contracts and account bindings were approved
+for the pinned plan version. Existing legacy work continues on its current
+runtime through the [routine cutover](specs/jobs-legacy-cutover.md).
+Extension-owned agent tasks use change maintenance and can continue even on
+a server configured without the routine runner.
 
 ## Lifecycle and recovery
 

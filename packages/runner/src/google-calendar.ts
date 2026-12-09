@@ -548,6 +548,7 @@ export async function executeGoogleCalendar(
         invocation.functionId,
         invocation.toolKey ?? invocation.runId,
         invocation.input,
+        invocation.toolKey?.startsWith('job-action:'),
       );
       return { status: 'succeeded', output };
     }
