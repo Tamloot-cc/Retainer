@@ -121,6 +121,25 @@ class JobRuntimeApi {
     }
     return result;
   }
+
+  async context(): Promise<JobRuntimeContext> {
+    const first = jobRuntimeContextSchema.parse(await this.request('GET', 'run?deliveryAfter=0'));
+    const { nextDeliveryCursor, ...context } = first;
+    for (let cursor = nextDeliveryCursor; cursor; ) {
+      const page = jobRuntimeContextSchema.parse(
+        await this.request('GET', `run?deliveryAfter=${cursor}`),
+      );
+      if (
+        page.job.id !== context.job.id ||
+        page.run.id !== context.run.id ||
+        (page.nextDeliveryCursor && BigInt(page.nextDeliveryCursor) <= BigInt(cursor))
+      )
+        throw new Error('invalid job delivery page');
+      context.deliveries.push(...page.deliveries);
+      cursor = page.nextDeliveryCursor;
+    }
+    return context;
+  }
 }
 
 const callId = z.number().int().positive();
@@ -273,7 +292,7 @@ export async function executeJobPlan(
   let dir: string | undefined;
   try {
     const api = new JobRuntimeApi(invocation, signal, transport);
-    const context = jobRuntimeContextSchema.parse(await api.request('GET', 'run'));
+    const context = await api.context();
     if (context.job.id !== invocation.jobId || context.run.id !== invocation.runId)
       return { status: 'failed', code: 'invalid_job_context' };
     dir = await realpath(await mkdtemp(join(tmpdir(), 'retainer-job-')));

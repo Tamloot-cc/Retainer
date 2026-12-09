@@ -4,6 +4,7 @@ import {
   type JobEffectRequest,
   type JobEnding,
   type JobRuntimeContext,
+  jobDeliveryCursorSchema,
   jobEffectRequestSchema,
   jobEndingSchema,
   jobReadRequestSchema,
@@ -24,7 +25,7 @@ export interface JobRuntime {
     name: string,
     input: unknown,
   ): Promise<RetainerToolResult | { pending: true }>;
-  context(lease: JobTokenLease): Promise<JobRuntimeContext>;
+  context(lease: JobTokenLease, deliveryAfter?: string): Promise<JobRuntimeContext>;
   read(
     lease: JobTokenLease,
     request: z.infer<typeof jobReadRequestSchema>,
@@ -49,7 +50,12 @@ export function jobRuntimeRoutes(
     if (!token) throw new AppError(401, 'unauthorized', 'send the job run credential');
     return tokens.verifyJob(token);
   };
-  app.get(`${JOB_RUNTIME_PREFIX}run`, async (c) => c.json(await runtime.context(await lease(c))));
+  app.get(`${JOB_RUNTIME_PREFIX}run`, async (c) => {
+    const credential = await lease(c);
+    const after = jobDeliveryCursorSchema.optional().safeParse(c.req.query('deliveryAfter'));
+    if (!after.success) throw new AppError(400, 'invalid_cursor', 'invalid job delivery cursor');
+    return c.json(await runtime.context(credential, after.data));
+  });
   app.post(`${JOB_RUNTIME_PREFIX}read`, async (c) => {
     const credential = await lease(c);
     const request = await readBody(c, jobReadRequestSchema, 70_000);

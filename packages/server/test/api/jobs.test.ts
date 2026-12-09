@@ -53,7 +53,7 @@ async function setup() {
   });
   const workspace = await createWorkspace(db.owner, {
     name: 'Jobs API',
-    slug: 'jobs-api',
+    slug: `jobs-api-${randomUUID().slice(0, 8)}`,
     organization: org.id,
   });
 

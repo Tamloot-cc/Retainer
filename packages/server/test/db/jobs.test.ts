@@ -183,6 +183,39 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false) {
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
+it('applies the legacy dispatch limit after excluding older Jobs tasks', async () => {
+  const f = await fixture();
+  const jobId = await f.start();
+  const run = required(await f.engine.claim(f.workspaceId, jobId));
+  const action = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+    reserveJobAction(tx, run.lease, modelAction),
+  );
+  const jobsTask = randomUUID();
+  const extensionTask = randomUUID();
+  const routineTask = randomUUID();
+  await f.owner`insert into agent_sessions(id,workspace_id,kind,owner,tools,system_blocks,limits)
+    select id,${f.workspaceId},'task',${`user:${f.userId}`},'[]','[]','{}'
+    from unnest(${[jobsTask, extensionTask, routineTask]}::uuid[]) as id`;
+  await f.owner`insert into agent_tasks(
+    session_id,workspace_id,task_key,caller_kind,mode,state,tool_groups,output_schema,
+    available_at,expires_at,job_run_id,job_action_id,job_fence,job_dispatch_nonce,
+    extension_job_id,installation_id,routine_run_id,position)
+    values
+      (${jobsTask},${f.workspaceId},'job','job','run','queued','[]','{}',now()-interval '3 seconds',
+        now()+interval '1 minute',${run.run.id},${action.id},1,${randomUUID()},null,null,null,null),
+      (${extensionTask},${f.workspaceId},'extension','extension','run','queued','[]','{}',
+        now()-interval '2 seconds',now()+interval '1 minute',null,null,null,null,
+        ${randomUUID()},${randomUUID()},null,null),
+      (${routineTask},${f.workspaceId},'routine','routine','run','queued','[]','{}',
+        now()-interval '1 second',now()+interval '1 minute',null,null,null,null,
+        null,null,${randomUUID()},1)`;
+  const executor = db.connect({ role: 'retainer_executor' });
+  const due = (limit: number) =>
+    executor<{ session_id: string }[]>`select session_id from retainer_agent_tasks_due(${limit})`;
+  expect(await due(1)).toEqual([{ session_id: extensionTask }]);
+  expect(await due(2)).toEqual([{ session_id: extensionTask }, { session_id: routineTask }]);
+});
+
 it('discloses shared plan code only to its authorized reviewers', async () => {
   const f = await fixture(4, 2, true);
   const reads = new JobReads(f.sql);

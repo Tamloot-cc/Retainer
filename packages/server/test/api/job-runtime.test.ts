@@ -82,6 +82,9 @@ it('executes a checked plan and settles its typed model answer through the real 
   });
   const source = `
     export async function main({ retainer, deliveries }: JobContext): Promise<JobReport> {
+      const notes = deliveries.flatMap((delivery) => delivery.kind === 'note' ? [delivery.payload.text] : []);
+      if (notes.length !== 30 || notes.some((note, index) => note !== 'Note ' + index))
+        throw Error('incomplete or unordered deliveries');
       const answer = await retainer.model({ scope: 'batch', step: 'summarize', item: deliveries[0].id }, {
         instructions: 'Summarize the task.',
         output: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] },
@@ -128,6 +131,9 @@ it('executes a checked plan and settles its typed model answer through the real 
     'start',
   );
   const jobId = required(accepted.jobId);
+  for (let index = 0; index < 30; index++) {
+    await jobs.note(owner, jobId, `Note ${index}`, `note-${index}`);
+  }
   const claim = required(await engine.claim(workspaceId, jobId));
   const { lease } = claim;
   const effectsUntil = required(claim.run.effects_until);
