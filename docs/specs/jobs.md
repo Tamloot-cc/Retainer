@@ -224,14 +224,21 @@ flowchart TD
 
 Every delivery has an ID from its source: the change's ID, the provider's
 message ID, the schedule's tick, or the Start request's key. Retainer
-accepts each ID once for a plan. A second arrival changes nothing, whether
+namespaces IDs by workspace, plan and source (including the account or schedule).
+It commits the receipt, job creation or selection, and all recipient inbox rows
+in one transaction. Concurrent starts enforce uniqueness in Postgres for record-mode
+jobs only. Occurrence-mode jobs can overlap on a record. Retainer accepts each
+qualified ID once for a plan. A second arrival changes nothing, whether
 or not the job it started is still live.
 
 ### 5.2 Does it belong to a live job?
 
 - **A reply goes to the job that wrote.** The action log records the thread
   each job wrote in. A message in that thread reaches that job and no other.
-  It does not matter who replied. When a parent answers about their child's
+  Scope thread ownership to the workspace, provider and connected account.
+  A second live job must start a separate thread if the first owns the thread.
+  An unrecognized reply to an ended job stays on the timeline without being
+  reassigned by record matching. It does not matter who replied. When a parent answers about their child's
   appointment, the child is the focus record and the parent is the sender,
   and the job still gets the reply.
 - **An event goes to the jobs that listen.** A trigger that wakes jobs names
@@ -293,6 +300,14 @@ Different jobs run side by side. One job never has two runs at once.
    claimed the inbox, the run's notes, log line and actions are saved, but
    the job does not end. It gets one more run, which sees the new delivery
    and can finish again.
+
+Delivery admission, claim, Stop, expiry and settlement serialize on the job.
+Claim a stable batch and lease it to one attempt. On lease loss fence that
+attempt, keep its batch identity for recovery, and leave newer deliveries
+waiting. Only the current attempt can settle or admit a new effect. Mark
+claimed rows handled in the settlement transaction. Stop fences immediately.
+On the final allowed run the limit wins over rule 4. Retain late inbox rows
+as unprocessed history and end as Expired if work remains.
 
 The cases behind the rules:
 
@@ -427,7 +442,7 @@ Waiting only.
   person (§10).
 - **A merged record keeps its job.** The job follows the record that
   survives the merge and carries on. In one case it cannot: if that record
-  already has a live job of the same plan, the job that came with the
+  already has a live record-mode job of the same plan and the incoming job is record-mode, the job that came with the
   merged-away record stops and says why.
 - **A deleted record stops its job.** The job ends as Stopped, with the
   reason.
@@ -512,8 +527,9 @@ This is a sketch, not the final SDK.
   no replay. A run may last about ten minutes, where a routine run today
   has 300 seconds. The earlier design parked the run and replayed it from
   the top, which is where `diverged` runs came from.
-- **If the worker dies while the run waits,** the run is retried, and the
-  agent call returns the answer it already has (§10).
+- **If the worker dies while the run waits,** reuse a completed answer for the same
+  batch, call key and input. If there is no durable answer, fence the old
+  turn and start fresh with the batch's action outcomes (§10).
 - **Why always code.** There is one kind of plan, one contract, and one
   place to add a fixed step later. A plan that starts as nothing but an
   agent call can gain a guard without changing kind.
@@ -541,7 +557,10 @@ This section is brief on purpose. Its privacy side is deferred (§15).
   step by the person who approves the version, who is shown how many are
   live. So a change from "one reminder after a week" to "a reminder every
   morning" never reaches Dana's follow-up unnoticed.
-- **The run's token carries the authority,** and the API checks every call.
+- **The run's token carries the authority,** and the API checks every call
+  against the current lease, live grants and account binding. Nested agent
+  tools and sandbox calls use the same gate. A revoked grant bars new effects
+  immediately. Already admitted external calls can still settle their log rows.
 - **Limits are ceilings:** runs, days and sends. The run is free inside
   them.
 
@@ -560,11 +579,15 @@ The action log:
 | Unknown | The worker died around the hand-over. It may or may not have happened |
 
 - **Unknown is shown, not hidden.** The next run is told which actions are
-  unknown. An agent checks before repeating, for example by reading the
-  mailbox's sent messages, or asks a person.
-- **A retried run repeats nothing.** In code, each action has a key from its
-  place in the code, so a retry gets the first outcome back, as routines do
-  today.
+  unknown. Block automatic redispatch of an ambiguous intent until provider evidence
+  resolves it or a person explicitly authorizes another attempt.
+- **A retried run repeats nothing.** Persist a logical intent key before dispatch, unique within the job.
+  Scope step keys to the stable batch and logical item, so two loop iterations
+  or later reminders can send independently. Bind the key to the operation,
+  account and payload. Reject mismatched reuse. Code and nested agent tools
+  share this ledger. Recovery returns the recorded outcome without charging
+  again. An abandoned Pending dispatch becomes Unknown unless the provider
+  can reconcile it or guarantees idempotency for the same key.
 
 ## 11. Storage and the engine
 
@@ -723,8 +746,8 @@ Proposed order:
 
 | PR  | Contents                                                                                                      | Done when                                                 |
 | --- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| 1   | The engine: the tables, routing, the inbox, the states, the timer, and runs of the plan's code in the sandbox | "Email me a summary when a task is Done" works end to end |
-| 2   | The agent call, the action log, limits, and the Start card                                                    | "Follow up with Dana until she confirms" works end to end |
+| 1   | The engine: the tables, routing, the inbox, the states, the timer, the action ledger and send limits for fixed steps, and sandbox execution | "Email me a summary when a task is Done" works end to end |
+| 2   | The agent call using the same action ledger and limits, and the Start card                                                    | "Follow up with Dana until she confirms" works end to end |
 | 3   | Building in the chat, the screens, then deleting routines, enrollments and agent tasks                        | Nothing depends on the old code                           |
 
 Reused as they are, from below the routine layer: the sandbox, extension
