@@ -348,6 +348,7 @@ export const test = base.extend<
       keys: { user: string; writer: string; agent: string; reader: string; other: string };
       restrictReads: (active: boolean) => void;
       enableManualRoutineCutover: () => void;
+      disableRoutineRuntime: () => void;
       createLegacyChat: (key: string) => Promise<string>;
       passRoutineCheck: (jobId: string) => Promise<void>;
       runRoutines: () => Promise<{ executed: number }>;
@@ -1110,6 +1111,9 @@ export const test = base.extend<
               agent: false,
             }),
           });
+        },
+        disableRoutineRuntime: () => {
+          app = createApp({ ...appDeps, routines: undefined, runTokens: undefined });
         },
         createLegacyChat: async (key) => {
           const { id } = await request('/agent/chats', { client: 'web' }, key);

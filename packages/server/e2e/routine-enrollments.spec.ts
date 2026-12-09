@@ -88,6 +88,30 @@ test('moves pending manual starts to Jobs and preserves legacy receipts and sche
     });
   await startInJobs.press('Enter');
   await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+
+  retainer.disableRoutineRuntime();
+  await page.goto(pending);
+  await expect(page.getByText('The routine runner is unavailable.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+  if (screenshots)
+    await page.screenshot({
+      path: join(screenshots, 'pending-history.png'),
+      animations: 'disabled',
+    });
+
+  await page.goto(accepted);
+  const openEnrollments = page.getByRole('link', { name: 'Open enrollments' });
+  await expect(openEnrollments).toBeVisible();
+  await openEnrollments.click();
+  await expect(page.getByRole('heading', { name: 'Company follow-up' })).toBeVisible();
+  await expect(page.getByText('Northwind', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Routine actions' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Stop enrollment for Northwind' })).toHaveCount(0);
+  if (screenshots)
+    await page.screenshot({
+      path: join(screenshots, 'enrollment-history.png'),
+      animations: 'disabled',
+    });
 });
 
 test('starts from the reviewed card, answers in Review, and stops from the routine', async ({

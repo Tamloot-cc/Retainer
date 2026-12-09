@@ -78,6 +78,9 @@ it('keeps routine history readable without a runner and queues a stored answer o
     body: { agentQuestions: [{ id: questionId }] },
   });
 
+  expect(
+    (await app.request('/v1/routines/buttons?object=company', { key: keys.reader })).status,
+  ).toBe(404);
   const start = `/v1/routines/${routineId}/run`;
   const answer = `/v1/review/requests/${questionId}/answer`;
   expect(

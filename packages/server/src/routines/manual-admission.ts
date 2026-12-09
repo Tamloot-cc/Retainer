@@ -1,8 +1,11 @@
 import { AppError } from '../errors.js';
 import type { RoutineConfig } from './capabilities.js';
 
-export function admitsManualRoutineWork(config: RoutineConfig, workspaceId: string) {
-  return !config.manualCutoverWorkspaces?.includes(workspaceId);
+export function admitsManualRoutineWork(
+  config: Pick<RoutineConfig, 'manualCutoverWorkspaces'> | undefined,
+  workspaceId: string,
+) {
+  return !config?.manualCutoverWorkspaces?.includes(workspaceId);
 }
 
 export function requireManualRoutineAdmission(config: RoutineConfig, workspaceId: string) {

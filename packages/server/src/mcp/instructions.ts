@@ -80,3 +80,9 @@ isProtected and protectedOptions. Use the current API names in calls.
 
 Errors are JSON { error: { code, message, details } }. Messages say what was
 wrong and what is allowed, so read them and retry.`;
+
+export function connectionInstructions(manualWorkMovedToJobs: boolean) {
+  return manualWorkMovedToJobs
+    ? `${INSTRUCTIONS}\n\nThis workspace starts new manual work in Jobs. Read get_guide("jobs") for the review flow. Legacy routine and enrollment history remains available.`
+    : INSTRUCTIONS;
+}

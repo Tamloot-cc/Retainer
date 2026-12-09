@@ -53,6 +53,7 @@ import { mountModelRoutes } from '../model/mount.js';
 import { recallFrom } from '../recordings/recall.js';
 import type { RecordingOptions } from '../recordings/service.js';
 import { Recordings } from '../recordings/service.js';
+import { admitsManualRoutineWork } from '../routines/manual-admission.js';
 import { RoutineRuntime } from '../routines/runtime.js';
 import { Routines } from '../routines/service.js';
 import { type KapsoProvider, localKapso } from '../sources/kapso.js';
@@ -350,6 +351,8 @@ export function createApp(deps: AppDeps) {
             extensionWaitMs: deps.agent.extensionWaitMs,
             routines: routinesAvailable,
             jobs: jobsAvailable,
+            manualWorkMovedToJobs: (workspaceId) =>
+              !admitsManualRoutineWork(routineConfig, workspaceId),
           },
           {
             ...agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
@@ -547,7 +550,7 @@ export function createApp(deps: AppDeps) {
     const history = routines ?? new Routines(deps.sql, routineConfig);
     const actions = new RoutineActions(deps.sql, history, !!deps.accountsSecret, publicOrigin);
     routineActionHistoryRoutes(v1, actions, routinesAvailable);
-    routineHistoryRoutes(v1, history, agent);
+    routineHistoryRoutes(v1, history, routinesAvailable, agent);
     if (routines) routineActionRoutes(v1, actions);
   }
   // /mcp and the agent briefing build the same server as the chat's tools.

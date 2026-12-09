@@ -72,6 +72,7 @@ export async function pinnedTools(
   web = false,
   cli = false,
   jobs = false,
+  manualWorkMovedToJobs = false,
 ): Promise<{ tools: PinnedTool[]; extensionTools: Record<string, ExtensionToolRef> }> {
   const retainer = await host.list(caller, [
     ...RETAINER_TOOL_NAMES,
@@ -79,7 +80,9 @@ export async function pinnedTools(
     ...(web || cli ? CHAT_BUILD_TOOLS : []),
     ...(jobs ? ['get_job_capabilities', 'prepare_job'] : []),
     ...(jobs && web ? ['list_job_record_actions', 'prepare_job_bulk_start'] : []),
-    ...((web || cli) && routines ? ['prepare_routine_run', 'prepare_enrollment'] : []),
+    ...((web || cli) && routines && !manualWorkMovedToJobs
+      ? ['prepare_routine_run', 'prepare_enrollment']
+      : []),
   ]);
   const tools: PinnedTool[] = retainer.map((tool) => ({
     kind: 'retainer',

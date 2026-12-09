@@ -126,7 +126,12 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines) {
 }
 
 /** Persisted routine and enrollment history has no dependency on the runner. */
-export function routineHistoryRoutes(app: Hono<AppEnv>, routines: Routines, agent?: AgentSessions) {
+export function routineHistoryRoutes(
+  app: Hono<AppEnv>,
+  routines: Routines,
+  runtimeAvailable: boolean,
+  agent?: AgentSessions,
+) {
   // A chat's draft card (routines-in-chat spec §4.1): it only reads.
   app.get('/routines/drafts/:id', requireScope('read'), async (c) => {
     const optional = z.uuid().optional();
@@ -151,7 +156,9 @@ export function routineHistoryRoutes(app: Hono<AppEnv>, routines: Routines, agen
   app.get('/routines', requireScope('read'), async (c) =>
     c.json(await routines.list(c.get('caller'))),
   );
-  app.get('/routines/:id', requireScope('read'), async (c) =>
+  // History-only serving must leave the disabled capabilities and buttons paths unregistered.
+  const detailPath = runtimeAvailable ? '/routines/:id' : '/routines/:id{[0-9a-fA-F-]{36}}';
+  app.get(detailPath, requireScope('read'), async (c) =>
     c.json(await routines.get(c.get('caller'), idParam(c))),
   );
   app.get('/routines/:id/runs/:run', requireScope('read'), async (c) =>

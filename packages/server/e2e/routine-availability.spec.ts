@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures.js';
 import { expandSidebarSection, openRecordType, openWorkspacePage, signIn } from './helpers.js';
 
-test('Routines are absent from navigation and direct access when the runner is unavailable', async ({
+test('keeps direct access to routine history when the runner is unavailable', async ({
   page,
   retainer,
 }) => {
@@ -9,7 +9,7 @@ test('Routines are absent from navigation and direct access when the runner is u
   await expandSidebarSection(page, 'Workspace');
   await expect(page.getByRole('link', { name: 'Routines', exact: true })).toHaveCount(0);
   await page.goto(`${retainer.url}/app/routines`);
-  await expect(page.getByRole('heading', { name: 'Routines are unavailable' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No routines yet' })).toBeVisible();
 });
 
 test.describe('with a routine runner', () => {
