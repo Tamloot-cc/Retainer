@@ -141,6 +141,18 @@ export interface JobsApi {
     versionId: string,
     id: string,
   ): Promise<JobPreviewReport>;
+  previewMcp(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    input: JobPreviewInput,
+  ): Promise<JobPreviewReport>;
+  getMcpPreview(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    id: string,
+  ): Promise<JobPreviewReport>;
   prepare(caller: Caller, planId: string, input: JobPrepareInput): Promise<PreparedJob>;
   startReceipt(caller: Caller, planId: string, requestId: string): Promise<JobStartReceipt | null>;
   start(

@@ -8,12 +8,15 @@ import {
   type JobDraftInput,
   type JobPlan,
   type JobPlanDetail,
+  type JobPreviewInput,
+  type JobPreviewReport,
   type JobRecordAction,
   type JobRunView,
   type JobState,
   type JobView,
   jobBulkPrepareInput,
   jobDraftInput,
+  jobPreviewInput,
   jobState,
   type Page,
 } from '@retainer/shared';
@@ -43,6 +46,18 @@ export interface JobDraftTools {
   job(caller: Caller, id: string): Promise<JobDetail>;
   runs(caller: Caller, id: string, page: Pagination): Promise<Page<JobRunView>>;
   actions(caller: Caller, id: string, page: Pagination): Promise<Page<JobActionView>>;
+  previewMcp(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    input: JobPreviewInput,
+  ): Promise<JobPreviewReport>;
+  getMcpPreview(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    previewId: string,
+  ): Promise<JobPreviewReport>;
   stageBulkStartReview(
     caller: Caller,
     surface: BuildSurface,
@@ -138,6 +153,31 @@ export function registerJobTools(
     },
     ({ jobId, ...page }) => run(caller, 'read', () => jobs.actions(caller, jobId, page)),
   );
+  if (surface === 'mcp' && caller.person?.check.kind === 'oauth') {
+    const previewVersion = z.strictObject({ planId: z.uuid(), versionId: z.uuid() });
+    server.registerTool(
+      'preview_job_plan',
+      {
+        description:
+          'Queue a dry run for an exact job plan version and sample input. It records reached effects without executing them.',
+        inputSchema: jobPreviewInput.extend(previewVersion.shape),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      ({ planId, versionId, ...sample }) =>
+        run(caller, 'read', () => jobs.previewMcp(caller, planId, versionId, sample)),
+    );
+    server.registerTool(
+      'get_job_preview',
+      {
+        description:
+          'Read a job dry-run report, including incomplete coverage and planned effects.',
+        inputSchema: previewVersion.extend({ previewId: z.uuid() }),
+        annotations: readOnly,
+      },
+      ({ planId, versionId, previewId }) =>
+        run(caller, 'read', () => jobs.getMcpPreview(caller, planId, versionId, previewId)),
+    );
+  }
   server.registerTool(
     'prepare_job_bulk_start',
     {

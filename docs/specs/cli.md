@@ -483,11 +483,29 @@ retainer schema-changes | approve <id> | reject <id>
 retainer extensions | extension show <id>
 retainer extension install <name> | configure <id> | upgrade <id>   In the web app
 retainer extension disable <id> | remove <id>
-retainer routines | routine approve <id> <version>                  In the web app
-retainer routine reject <id> <version> | pause <id> | resume <id>
+retainer job-plans | job-plan show <plan> | job-plan approve <plan> <version>
+retainer jobs [--plan <id>] [--record <id>] [--state <state>]
+retainer job show <job> | job runs <job> | job actions <job>
+retainer job record-actions <object-type-id>
+retainer job bulk-prepare <plan> --file batch.json                    Review in the web app
+retainer job-plan preview <plan> <version> --file sample.json
+retainer job-plan preview-status <plan> <version> <preview>
 
 retainer agent chat [<chat>] [--message <text>]   Chat with the workspace agent (agent spec §6.7)
 ```
+
+For new automation use Jobs. `job record-actions` lists approved plans for an object
+type. Pass `expectedVersionId`, `recordIds`, and `input` to `job bulk-prepare`
+as JSON. It returns the exact batch's browser review link. Plan approval and
+one-off Start also happen in the browser. Use `jobs`, `job show`, `job runs`,
+and `job actions` to follow the result.
+
+Use workspace elevation to queue a sandbox preview or to stop, retry, or add
+a note to a job you own. Workspace admins can use elevation to pause or
+resume a shared plan, decide what to do with held work, or run an approved
+schedule now. Run Now uses the schedule's approved member and leaves its next
+tick in place. Legacy routine and enrollment commands remain available
+during the rollout.
 
 `agent chat` opens a new chat, or continues `<chat>`, and renders the
 agent's stream in the terminal: reasoning dimmed, tool calls and results as

@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import {
+  type Actor,
   checkInputSchema,
   inputSchema,
   type JobBulkPrepareInput,
@@ -19,6 +20,7 @@ import {
 import { z } from 'zod';
 import { type BuildSurface, prepareAccess } from '../builds/service.js';
 import type { Caller } from '../caller.js';
+import { CLI_CLIENT_ID, recheckCliDataWrite } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { after, page } from '../db/pagination.js';
 import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
@@ -35,6 +37,7 @@ import {
   lockAuthority,
   lockJobMember,
 } from '../job-runtime/authority.js';
+import { isJobCliDecision, jobCliIdentity } from '../job-runtime/cli-access.js';
 import { cronProblem, nextInZone } from '../job-runtime/cron.js';
 import {
   appendJobInbox,
@@ -113,6 +116,10 @@ type Plan = {
   active_version_id: string | null;
   created_at: Date;
 };
+type PreviewVersion = Pick<
+  JobVersion,
+  'id' | 'grant_ceiling' | 'approved_at' | 'withdrawn_at'
+> & { created_by: Actor };
 type JobPage = { limit?: number; cursor?: string };
 type JobFilter = JobPage & { planId?: string; focusRecordId?: string; state?: JobView['state'] };
 type Question = {
@@ -224,6 +231,33 @@ export class Jobs {
     };
   }
 
+  /** Browser review stays on human(). Only explicitly opted-in controls use this admission. */
+  private async controlMember(tx: Tx, caller: Caller, scope: 'read' | 'write' | 'admin') {
+    const cli = jobCliIdentity(caller);
+    if (!cli) return { ...(await this.human(tx, caller, scope)), cli: undefined };
+    if (scope !== 'read' && !isJobCliDecision(caller, cli))
+      throw forbidden('this job control needs a first-party CLI decision');
+    await lockSchemaShared(tx, caller.workspaceId);
+    await lockJobMember(tx, caller.workspaceId, cli.userId);
+    const [access] = await tx<{ role: string | null }[]>`
+      select role from retainer_cli_access(${cli.userId}::uuid, ${CLI_CLIENT_ID},
+        ${cli.loginId}::uuid, ${caller.workspaceId}::uuid)`;
+    const role = access?.role;
+    if (
+      !role ||
+      (scope === 'admin' && role !== 'admin') ||
+      (scope === 'write' && role !== 'admin' && role !== 'editor')
+    )
+      throw forbidden('the CLI login cannot make this job control decision');
+    // CLI job-level controls act on owned jobs. Plan-level admin decisions are separate.
+    return {
+      userId: cli.userId,
+      admin: scope === 'admin',
+      canWrite: role === 'admin' || role === 'editor',
+      cli,
+    };
+  }
+
   private async plan(tx: Tx, caller: Caller, planId: string, admin = false) {
     const [plan] = await tx<
       Plan[]
@@ -235,7 +269,7 @@ export class Jobs {
 
   private async version(tx: Tx, workspaceId: string, planId: string, versionId: string) {
     const [version] = await tx<
-      JobVersion[]
+      (JobVersion & { created_by: Actor })[]
     >`select * from job_plan_versions where workspace_id=${workspaceId}
       and plan_id=${planId} and id=${requireUuid.parse(versionId)}`;
     if (!version) throw notFound('job plan version');
@@ -612,8 +646,9 @@ export class Jobs {
 
   async pause(caller: Caller, planId: string, expectedVersionId: string, paused: boolean) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await this.human(tx, caller, 'admin');
+      const { cli } = await this.controlMember(tx, caller, 'admin');
       const plan = await this.adminPlan(tx, caller, planId, expectedVersionId);
+      await recheckCliDataWrite(tx, caller.workspaceId, cli, 'admin');
       await this.setPlanPause(tx, caller.workspaceId, plan, paused ? 'paused' : 'active');
     });
   }
@@ -621,8 +656,9 @@ export class Jobs {
   async held(caller: Caller, planId: string, input: JobHeldInput): Promise<JobHeldResult> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { workspaceId } = caller;
-      await this.human(tx, caller, 'admin');
+      const { cli } = await this.controlMember(tx, caller, 'admin');
       const plan = await this.adminPlan(tx, caller, planId, input.expectedVersionId);
+      await recheckCliDataWrite(tx, workspaceId, cli, 'admin');
       if (plan.status !== 'paused') throw conflict('job_plan_not_paused', 'pause the plan first');
       const held = await tx<JobView[]>`select j.* from jobs j where j.workspace_id=${workspaceId}
         and j.plan_id=${planId} and j.state in ('running','waiting','needs_you','stuck')
@@ -641,7 +677,7 @@ export class Jobs {
 
   async runNow(caller: Caller, planId: string, input: JobRunNowInput, key: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'admin');
+      const identity = await this.controlMember(tx, caller, 'admin');
       const { workspaceId } = caller;
       await this.plan(tx, caller, planId, true);
       const receiptKey = {
@@ -652,7 +688,10 @@ export class Jobs {
       };
       const hash = requestHash(input);
       const saved = await findReceipt(tx, workspaceId, receiptKey, hash);
-      if (saved) return saved;
+      if (saved) {
+        await recheckCliDataWrite(tx, workspaceId, identity.cli, 'admin');
+        return saved;
+      }
       const version = await this.version(tx, workspaceId, planId, input.expectedVersionId);
       this.requireValidated(version);
       const member = version.grant_ceiling.triggerMember;
@@ -664,6 +703,7 @@ export class Jobs {
       await lockAuthority(tx, workspaceId, authority);
       await lockJobConfiguration(tx, workspaceId);
       await lockPlanRouting(tx, workspaceId, planId);
+      await recheckCliDataWrite(tx, workspaceId, identity.cli, 'admin');
       const replay = await findReceipt(tx, workspaceId, receiptKey, hash);
       if (replay) return replay;
       const plan = await this.plan(tx, caller, planId, true);
@@ -828,21 +868,85 @@ export class Jobs {
     return createHmac('sha256', this.secret).update(requestHash(data)).digest('hex');
   }
 
-  async preview(caller: Caller, planId: string, versionId: string, input: JobPreviewInput) {
+  private async previewIdentity(tx: Tx, caller: Caller, scope: 'read' | 'write', mcp: boolean) {
+    if (!mcp) return this.controlMember(tx, caller, scope);
+    const person = caller.person;
+    const check = person?.check;
+    if (
+      !person ||
+      check?.kind !== 'oauth' ||
+      check.subject !== person.id ||
+      check.workspace !== caller.workspaceId ||
+      caller.connectedBy !== person.id ||
+      caller.actor.type !== 'agent' ||
+      !caller.scopes.some((scope) => scope === 'read' || scope === 'admin')
+    )
+      throw forbidden('job previews need a workspace member connected over MCP');
+    await lockSchemaShared(tx, caller.workspaceId);
+    await lockJobMember(tx, caller.workspaceId, person.id);
+    await prepareAccess(tx, caller, 'mcp', true);
+    const member = await liveJobMember(tx, caller.workspaceId, person.id);
+    if (!member || (scope === 'write' && member.role === 'viewer'))
+      throw forbidden('the workspace role cannot request this job preview');
+    return {
+      userId: person.id,
+      admin: member.role === 'admin',
+      canWrite: member.role !== 'viewer',
+      cli: undefined,
+    };
+  }
+
+  private requirePreviewVersion(
+    plan: Plan,
+    version: PreviewVersion,
+    draftAuthor?: Actor,
+  ) {
+    if (plan.kind === 'one_off' && !draftAuthor) return;
+    if (plan.status === 'archived' || version.withdrawn_at) throw notFound('job plan version');
+    if (plan.kind === 'one_off') return;
+    if (plan.active_version_id === version.id && version.approved_at) return;
+    if (
+      !version.approved_at &&
+      draftAuthor &&
+      draftAuthor.type === version.created_by.type &&
+      draftAuthor.id === version.created_by.id
+    )
+      return;
+    throw notFound('job plan version');
+  }
+
+  preview(caller: Caller, planId: string, versionId: string, input: JobPreviewInput) {
+    return this.queuePreview(caller, planId, versionId, input, false);
+  }
+
+  previewMcp(caller: Caller, planId: string, versionId: string, input: JobPreviewInput) {
+    return this.queuePreview(caller, planId, versionId, input, true);
+  }
+
+  private async queuePreview(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    input: JobPreviewInput,
+    mcp: boolean,
+  ) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'write');
+      const identity = await this.previewIdentity(tx, caller, 'write', mcp);
       const { workspaceId } = caller;
       await lockJobConfiguration(tx, workspaceId);
-      const plan = await this.plan(tx, caller, planId);
-      if (plan.status === 'archived') throw staleVersion();
+      const plan = await this.plan(tx, { ...caller, userId: identity.userId }, planId);
+      if (!mcp && plan.status === 'archived') throw staleVersion();
       const version = await this.version(tx, workspaceId, planId, versionId);
-      if (!jobPreviewAccess(plan, version, identity.userId, identity.admin))
+      if (mcp || identity.cli)
+        this.requirePreviewVersion(plan, version, mcp ? caller.actor : undefined);
+      else if (!jobPreviewAccess(plan, version, identity.userId, identity.admin))
         throw notFound('job plan version');
       if (version.withdrawn_at) throw staleVersion();
       const data = normalizedStartInput(version, input.input);
       const focus = await lockJobFocus(tx, workspaceId, input.focusRecordId ?? null);
       if (input.focusRecordId && !focus) throw notFound('job preview focus');
       await lockPlanRouting(tx, workspaceId, planId);
+      await recheckCliDataWrite(tx, workspaceId, identity.cli);
       const [pending] = await tx<{ count: number }[]>`select count(*)::int as count
         from job_previews where workspace_id=${workspaceId} and plan_id=${planId}
         and requester_id=${identity.userId} and status in ('queued','running')`;
@@ -853,17 +957,35 @@ export class Jobs {
     });
   }
 
-  async getPreview(caller: Caller, planId: string, versionId: string, id: string) {
+  getPreview(caller: Caller, planId: string, versionId: string, id: string) {
+    return this.previewReport(caller, planId, versionId, id, false);
+  }
+
+  getMcpPreview(caller: Caller, planId: string, versionId: string, id: string) {
+    return this.previewReport(caller, planId, versionId, id, true);
+  }
+
+  private async previewReport(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    id: string,
+    mcp: boolean,
+  ) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'read');
+      const identity = await this.previewIdentity(tx, caller, 'read', mcp);
       await lockJobConfiguration(tx, caller.workspaceId);
-      const plan = await this.plan(tx, caller, planId);
+      const plan = await this.plan(tx, { ...caller, userId: identity.userId }, planId);
       // Clients poll this, so skip the stored source and compiled artifact.
-      const [version] = await tx<Pick<JobVersion, 'id' | 'grant_ceiling'>[]>`
-        select id,grant_ceiling from job_plan_versions where workspace_id=${caller.workspaceId}
+      const [version] = await tx<PreviewVersion[]>`
+        select id,grant_ceiling,approved_at,withdrawn_at,created_by from job_plan_versions
+        where workspace_id=${caller.workspaceId}
           and plan_id=${planId} and id=${requireUuid.parse(versionId)}`;
       if (!version) throw notFound('job plan version');
-      const access = jobPreviewAccess(plan, version, identity.userId, identity.admin);
+      if (mcp || identity.cli)
+        this.requirePreviewVersion(plan, version, mcp ? caller.actor : undefined);
+      const access =
+        jobPreviewAccess(plan, version, identity.userId, identity.admin) ?? (mcp ? 'details' : null);
       if (!identity.canWrite || !access) throw notFound('job preview');
       const report = await readJobPreview(
         tx,
@@ -1333,8 +1455,9 @@ export class Jobs {
   async note(caller: Caller, jobId: string, text: string, key: string) {
     const body = z.string().trim().min(1).max(8000).parse(text);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'write');
+      const identity = await this.controlMember(tx, caller, 'write');
       const job = await this.jobForControl(tx, caller, jobId, identity);
+      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli);
       const receipt = await routeJobDelivery(tx, caller.workspaceId, {
         planId: job.plan_id,
         sourceKind: 'note',
@@ -1404,8 +1527,9 @@ export class Jobs {
 
   async stop(caller: Caller, jobId: string): Promise<JobView> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'write');
+      const identity = await this.controlMember(tx, caller, 'write');
       const job = await this.jobForControl(tx, caller, jobId, identity);
+      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli);
       if (job.state === 'stopped') return job;
       if (!isLiveJob(job.state)) throw terminalConflict();
       await closeJob(tx, job, 'stopped', 'person_stopped');
@@ -1415,8 +1539,9 @@ export class Jobs {
 
   async retry(caller: Caller, jobId: string): Promise<JobView> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.human(tx, caller, 'write');
+      const identity = await this.controlMember(tx, caller, 'write');
       const job = await this.jobForControl(tx, caller, jobId, identity, true);
+      await recheckCliDataWrite(tx, caller.workspaceId, identity.cli);
       if (job.state !== 'stuck') throw conflict('job_not_stuck', 'only Stuck jobs can be retried');
       const run = await openRun(tx, job);
       if (

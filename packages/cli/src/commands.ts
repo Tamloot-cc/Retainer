@@ -261,7 +261,109 @@ export const commandGroups = [
     ],
   },
   {
-    title: 'Routines and workspace agent',
+    title: 'Jobs',
+    commands: [
+      [
+        'jobs',
+        '[--plan <id>] [--record <id>] [--state <state>] [--cursor <cursor>]',
+        'Workspace · read',
+        'jobs --state needs_you',
+      ],
+      ['job-plans', '[--cursor <cursor>]', 'Workspace · read', 'job-plans'],
+      ['job capabilities', '', 'Workspace · read', 'job capabilities'],
+      ['job show', '<job>', 'Workspace · read', 'job show <job>'],
+      ['job runs', '<job> [--cursor <cursor>]', 'Workspace · read', 'job runs <job>'],
+      ['job actions', '<job> [--cursor <cursor>]', 'Workspace · read', 'job actions <job>'],
+      [
+        'job record-actions',
+        '<object-type-id>',
+        'Workspace · read',
+        'job record-actions <object-type-id>',
+      ],
+      [
+        'job bulk-prepare',
+        '<plan> --file <path|->',
+        'Workspace · returns a browser review link for the exact records and input',
+        'job bulk-prepare <plan> --file batch.json',
+      ],
+      ['job stop', '<job>', 'Workspace · elevation', 'job stop <job>'],
+      ['job retry', '<job>', 'Workspace · elevation', 'job retry <job>'],
+      [
+        'job note',
+        '<job> --message <text> --idempotency-key <key>',
+        'Workspace · elevation',
+        'job note <job> --message confirmed --idempotency-key note-1',
+      ],
+      ['job-plan show', '<plan>', 'Workspace · read', 'job-plan show <plan>'],
+      [
+        'job-plan preview',
+        '<plan> <version> --file <path|->',
+        'Workspace · dry run',
+        'job-plan preview <plan> <version> --file sample.json',
+      ],
+      [
+        'job-plan preview-status',
+        '<plan> <version> <preview>',
+        'Workspace · read dry-run report',
+        'job-plan preview-status <plan> <version> <preview>',
+      ],
+      [
+        'job-plan approve',
+        '<plan> <version>',
+        'Workspace · finishes in the web app',
+        'job-plan approve <plan> <version>',
+      ],
+      [
+        'job-plan withdraw',
+        '<plan> <version>',
+        'Workspace · finishes in the web app',
+        'job-plan withdraw <plan> <version>',
+      ],
+      [
+        'job-plan pause',
+        '<plan> --expected-version <version>',
+        'Workspace · elevation',
+        'job-plan pause <plan> --expected-version <version>',
+      ],
+      [
+        'job-plan resume',
+        '<plan> --expected-version <version>',
+        'Workspace · elevation',
+        'job-plan resume <plan> --expected-version <version>',
+      ],
+      [
+        'job-plan run-now',
+        '<plan> --file <path|-> --idempotency-key <key>',
+        'Workspace · elevation',
+        'job-plan run-now <plan> --file input.json --idempotency-key run-1',
+      ],
+      [
+        'job-plan held',
+        '<plan> --file <path|->',
+        'Workspace · decide whether to run or discard held work',
+        'job-plan held <plan> --file decision.json',
+      ],
+      [
+        'job-plan archive',
+        '<plan>',
+        'Workspace · finishes in the web app',
+        'job-plan archive <plan>',
+      ],
+    ],
+  },
+  {
+    title: 'Workspace agent',
+    commands: [
+      [
+        'agent chat',
+        '[<chat>] [--message <text>]',
+        'Workspace · read; the agent writes while this login is elevated',
+        'agent chat --workspace sales',
+      ],
+    ],
+  },
+  {
+    title: 'Legacy automation',
     commands: [
       ['routines', '', 'Workspace · read', 'routines --workspace sales'],
       ['routine capabilities', '', 'Workspace · read', 'routine capabilities'],
@@ -328,12 +430,6 @@ export const commandGroups = [
         '<id> <version>',
         'Workspace · elevation',
         'routine reject <routine> <version> --workspace sales',
-      ],
-      [
-        'agent chat',
-        '[<chat>] [--message <text>]',
-        'Workspace · read; the agent writes while this login is elevated',
-        'agent chat --workspace sales',
       ],
       [
         'routine pause',

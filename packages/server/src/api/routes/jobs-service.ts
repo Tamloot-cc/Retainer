@@ -147,6 +147,10 @@ export function createJobsApi(
       service.preview(caller, planId, versionId, input),
     getPreview: (caller, planId, versionId, id) =>
       service.getPreview(caller, planId, versionId, id),
+    previewMcp: (caller, planId, versionId, input) =>
+      service.previewMcp(caller, planId, versionId, input),
+    getMcpPreview: (caller, planId, versionId, id) =>
+      service.getMcpPreview(caller, planId, versionId, id),
     prepare: async (caller, planId, input) => {
       const prepared = await service.prepareStart(caller, planId, input);
       const accounts = await accountLabels(caller, prepared.accounts);

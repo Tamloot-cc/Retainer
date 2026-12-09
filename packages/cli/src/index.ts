@@ -11,7 +11,7 @@ import {
   RetainerAccountClient,
   RetainerApiError,
 } from '@retainer/sdk';
-import { enrollmentInputSchema, pinnedMcpAddress } from '@retainer/shared';
+import { enrollmentInputSchema, jobState, pinnedMcpAddress } from '@retainer/shared';
 import { interactiveChat, sendMessage, startFailure } from './agent-chat.js';
 import { commandGroups } from './commands.js';
 import {
@@ -42,6 +42,9 @@ const noArguments = new Set([
   'schema-changes',
   'extensions',
   'routines',
+  'jobs',
+  'job-plans',
+  'job capabilities',
   'build prepare',
   'enrollment list',
   'schema',
@@ -56,12 +59,19 @@ const noArguments = new Set([
 ]);
 const twoArguments = new Set([
   'role',
-  'routine approve',
-  'routine reject',
   'routine run-show',
   'record merge',
+  'job-plan preview',
+  'job-plan approve',
+  'job-plan withdraw',
+  'routine approve',
+  'routine reject',
 ]);
 const fileCommands = new Set([
+  'job bulk-prepare',
+  'job-plan preview',
+  'job-plan run-now',
+  'job-plan held',
   'build prepare',
   'record create',
   'record update',
@@ -75,8 +85,17 @@ const fileCommands = new Set([
   'routine propose',
 ]);
 
+const idempotentJobs = new Set(['job note', 'job-plan run-now']);
+
 function validateArguments(command: string, args: string[], options: Options) {
-  const expected = noArguments.has(command) ? 0 : twoArguments.has(command) ? 2 : 1;
+  const expected =
+    command === 'job-plan preview-status'
+      ? 3
+      : noArguments.has(command)
+        ? 0
+        : twoArguments.has(command)
+          ? 2
+          : 1;
   const optional = command === 'mcp-address' || command === 'agent chat';
   if (args.length > expected || (args.length !== expected && !optional))
     throw new Usage(`Check the arguments for retainer ${command} with retainer --help.`);
@@ -84,6 +103,14 @@ function validateArguments(command: string, args: string[], options: Options) {
     throw new Usage('Choose either --org or --workspace for a role change.');
   if (command === 'duplicates merge') required(options.keep, '--keep');
   if (fileCommands.has(command)) required(options.file, '--file <path|->');
+  if (idempotentJobs.has(command)) required(options['idempotency-key'], '--idempotency-key <key>');
+  if (command === 'job note') required(options.message, '--message <text>');
+  if (command === 'job-plan pause' || command === 'job-plan resume')
+    required(options['expected-version'], '--expected-version <version>');
+  if (command === 'jobs' && !jobState.optional().safeParse(options.state).success)
+    throw new Usage(`Choose a job state from ${jobState.options.join(', ')}.`);
+  if (command === 'jobs' && (options.record?.length ?? 0) > 1)
+    throw new Usage('Give one --record <id>.');
   if (command === 'records delete-impact' && !options.record?.length)
     throw new Usage('Give at least one --record <id>.');
   if (
@@ -131,6 +158,8 @@ function parse(argv: string[]) {
       record: { type: 'string', multiple: true },
       routine: { type: 'string' },
       execute: { type: 'boolean' },
+      plan: { type: 'string' },
+      state: { type: 'string' },
       after: { type: 'string' },
       cursor: { type: 'string' },
       'expected-version': { type: 'string' },
@@ -265,11 +294,13 @@ async function inboxPages(api: RetainerAccountClient) {
   const inbox = await api.review({ limit: 100 });
   let pending = inbox.nextCursors.pendingAssertions;
   let merges = inbox.nextCursors.mergeSuggestions;
-  while (pending || merges) {
+  let jobs = inbox.nextCursors.jobQuestions;
+  while (pending || merges || jobs) {
     const page = await api.review({
       limit: 100,
       ...(pending ? { pendingAssertionsCursor: pending } : {}),
       ...(merges ? { mergeSuggestionsCursor: merges } : {}),
+      ...(jobs ? { jobQuestionsCursor: jobs } : {}),
     });
     if (pending) {
       inbox.pendingAssertions.push(...page.pendingAssertions);
@@ -278,6 +309,10 @@ async function inboxPages(api: RetainerAccountClient) {
     if (merges) {
       inbox.mergeSuggestions.push(...page.mergeSuggestions);
       merges = page.nextCursors.mergeSuggestions;
+    }
+    if (jobs) {
+      inbox.jobQuestions?.push(...(page.jobQuestions ?? []));
+      jobs = page.nextCursors.jobQuestions;
     }
   }
   return inbox;
@@ -297,6 +332,21 @@ async function proposedChanges(api: RetainerAccountClient) {
   return result;
 }
 
+async function reviewableJobPlans(api: RetainerAccountClient) {
+  const plans = [];
+  let cursor: string | undefined;
+  do {
+    const page = await api.jobPlans({ cursor, limit: 100 }).catch((error: unknown) => {
+      if (error instanceof RetainerApiError && error.status === 404) return null;
+      throw error;
+    });
+    if (!page) break;
+    plans.push(...page.items.filter(({ status }) => status !== 'archived'));
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return plans;
+}
+
 async function getReview(ctx: CommandContext, id?: string) {
   const account = await ctx.account();
   const workspaces = ctx.explicitWorkspace()
@@ -311,20 +361,33 @@ async function getReview(ctx: CommandContext, id?: string) {
         if (!(error instanceof RetainerApiError) || error.status !== 404) throw error;
       }
     };
-    const [assertion, schemaChange, routine, extension] = await Promise.all([
+    const [assertion, schemaChange, routine, extension, plan, job] = await Promise.all([
       tryRead(() => api.assertion(id ?? '')),
       tryRead(() => api.schemaChange(id ?? '')),
       tryRead(() => api.routine(id ?? '')),
       tryRead(() => api.extension(id ?? '')),
+      tryRead(() => api.jobPlan(id ?? '')),
+      tryRead(() => api.job(id ?? '')),
     ]);
+    if (plan || job) return { workspace, plan, job };
     if (assertion) return { workspace, assertion, record: await api.record(assertion.recordId) };
     if (schemaChange || routine || extension)
       return { workspace, schemaChange, routine, extension };
-    for (let cursor: string | undefined; ; ) {
+    let mergeCursor: string | undefined;
+    let questionCursor: string | undefined;
+    do {
       const page = await api.review({
         limit: 100,
-        ...(cursor ? { mergeSuggestionsCursor: cursor } : {}),
+        ...(mergeCursor ? { mergeSuggestionsCursor: mergeCursor } : {}),
+        ...(questionCursor ? { jobQuestionsCursor: questionCursor } : {}),
       });
+      const question = page.jobQuestions?.find((entry) => entry.id === id);
+      if (question)
+        return {
+          workspace,
+          question,
+          url: ctx.workspacePage(workspace, `jobs/${question.job.id}`),
+        };
       const suggestion = page.mergeSuggestions.find((entry) => entry.id === id);
       if (suggestion)
         return {
@@ -332,16 +395,16 @@ async function getReview(ctx: CommandContext, id?: string) {
           suggestion,
           records: await Promise.all(suggestion.recordIds.map((recordId) => api.record(recordId))),
         };
-      cursor = page.nextCursors.mergeSuggestions ?? undefined;
-      if (!cursor) break;
-    }
+      mergeCursor = page.nextCursors.mergeSuggestions ?? undefined;
+      questionCursor = page.nextCursors.jobQuestions ?? undefined;
+    } while (mergeCursor || questionCursor);
   }
   if (id) throw new Usage('That review item was not found. Run retainer review.');
   return {
     workspaces: await Promise.all(
       workspaces.map(async (workspace) => {
         const api = await ctx.client(workspace);
-        const [inbox, schemaChanges, routines, extensions] = await Promise.all([
+        const [inbox, schemaChanges, routines, extensions, jobPlans] = await Promise.all([
           inboxPages(api),
           proposedChanges(api),
           api.routines().catch((error: unknown) => {
@@ -349,6 +412,7 @@ async function getReview(ctx: CommandContext, id?: string) {
             throw error;
           }),
           api.extensions(),
+          reviewableJobPlans(api),
         ]);
         return {
           workspace,
@@ -356,6 +420,7 @@ async function getReview(ctx: CommandContext, id?: string) {
           schemaChanges,
           routines: routines.routines.filter((routine) => routine.proposals > 0),
           extensions: extensions.installations,
+          jobPlans,
         };
       }),
     ),
@@ -536,6 +601,8 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
   };
   const extensionPath = (suffix: string) =>
     ctx.workspacePage(workspace, `extensions/${encodeURIComponent(first())}${suffix}`);
+  const jobVersion = () => required(args[1], '<version>');
+  const jobRequestKey = () => required(options['idempotency-key'], '--idempotency-key <key>');
   const routinePath = () => ctx.workspacePage(workspace, `routines/${encodeURIComponent(first())}`);
   switch (command) {
     case 'schema':
@@ -720,6 +787,80 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     }
     case 'extension upgrade':
       return waiting({ url: extensionPath('/upgrade') });
+    case 'jobs':
+      return wrap(
+        await api.jobs({
+          cursor: options.cursor,
+          planId: options.plan,
+          focusRecordId: options.record?.[0],
+          state: jobState.optional().parse(options.state),
+        }),
+      );
+    case 'job-plans':
+      return wrap(await api.jobPlans({ cursor: options.cursor }));
+    case 'job capabilities':
+      return wrap(await api.jobCapabilities());
+    case 'job show':
+      return wrap(await api.job(first()));
+    case 'job runs':
+      return wrap(await api.jobRuns(first(), { cursor: options.cursor }));
+    case 'job actions':
+      return wrap(await api.jobActions(first(), { cursor: options.cursor }));
+    case 'job record-actions':
+      return wrap(await api.jobRecordActions(first()));
+    case 'job bulk-prepare': {
+      const review = await api.stageJobBulkReview(first(), await readInput());
+      return waiting({ ...review, url: new URL(review.path, server).toString() });
+    }
+    case 'job stop':
+      return wrap(await api.stopJob(first()));
+    case 'job retry':
+      return wrap(await api.retryJob(first()));
+    case 'job note':
+      return wrap(
+        await api.deliverToJob(
+          first(),
+          required(options.message, '--message <text>'),
+          jobRequestKey(),
+        ),
+      );
+    case 'job-plan show':
+      return wrap(await api.jobPlan(first()));
+    case 'job-plan preview':
+      return wrap(await api.previewJob(first(), jobVersion(), await readInput()));
+    case 'job-plan preview-status':
+      return wrap(await api.jobPreview(first(), jobVersion(), required(args[2], '<preview>')));
+    case 'job-plan approve':
+    case 'job-plan withdraw':
+      return waiting({
+        url: ctx.workspacePage(
+          workspace,
+          `jobs/plans/${encodeURIComponent(first())}?version=${encodeURIComponent(jobVersion())}`,
+        ),
+        versionId: jobVersion(),
+      });
+    case 'job-plan pause':
+      return wrap(
+        await api.pauseJobPlan(
+          first(),
+          required(options['expected-version'], '--expected-version <version>'),
+        ),
+      );
+    case 'job-plan resume':
+      return wrap(
+        await api.resumeJobPlan(
+          first(),
+          required(options['expected-version'], '--expected-version <version>'),
+        ),
+      );
+    case 'job-plan run-now':
+      return wrap(await api.runJobScheduleNow(first(), await readInput(), jobRequestKey()));
+    case 'job-plan held':
+      return wrap(await api.releaseHeldJobs(first(), await readInput()));
+    case 'job-plan archive':
+      return waiting({
+        url: ctx.workspacePage(workspace, `jobs/plans/${encodeURIComponent(first())}`),
+      });
     case 'routines':
       return wrap(await api.routines());
     case 'routine capabilities':
