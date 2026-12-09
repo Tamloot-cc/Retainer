@@ -431,17 +431,6 @@ try {
       ['done', 'done'],
     );
   }
-  await until('both fixed-step model calls in usage and traces', async () => {
-    const usage = (
-      await sql(`select count(*) from ai_usage where workspace_id='${workspace}' and kind='job'`)
-    ).trim();
-    const traces = (
-      await sql(
-        `select count(*) from model_calls where workspace_id='${workspace}' and owner_kind='job' and outcome='completed'`,
-      )
-    ).trim();
-    return usage === '2' && traces === '2';
-  });
   console.log(
     'Jobs Phase 1 passed: both task transitions produced one sandbox run and one accepted email each.',
   );
@@ -562,6 +551,17 @@ try {
       'Jobs Phase 2 passed: chat prepared the Start card, one send parked the job, and Dana’s imported reply finished it.',
     );
   }
+  await until('both fixed-step model calls in usage and traces', async () => {
+    const usage = (
+      await sql(`select count(*) from ai_usage where workspace_id='${workspace}' and kind='job'`)
+    ).trim();
+    const traces = (
+      await sql(
+        `select count(*) from model_calls where workspace_id='${workspace}' and owner_kind='job' and outcome='completed'`,
+      )
+    ).trim();
+    return usage === '2' && traces === '2';
+  });
 } catch (error) {
   console.error(error);
   for (const problem of model.problems) console.error('Model fixture refused a request:', problem);
