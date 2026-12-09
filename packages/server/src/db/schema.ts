@@ -3105,11 +3105,12 @@ export const aiUsage = pgTable(
     id: id(),
     workspaceId: workspaceId(),
     kind: text('kind').notNull(),
-    /** Extension calls: the run that made it. Null for a routine's call. */
+    /** Extension attribution for direct calls and extension-owned agent steps. */
     installationId: uuid('installation_id'),
     registrationId: uuid('registration_id'),
     releaseDigest: text('release_digest'),
     functionId: uuid('function_id'),
+    /** Extension invocation ID, or Jobs instance ID when kind is 'job'. */
     jobId: uuid('job_id'),
     attempt: integer('attempt').notNull(),
     /** Routine calls (routines spec §6.3): the routine and the run that made it. */
@@ -3144,11 +3145,20 @@ export const aiUsage = pgTable(
     index('ai_usage_created_idx').on(t.createdAt),
     check(
       'ai_usage_kind',
-      sql`${t.kind} in ('model', 'agent', 'routine', 'customer_agent', 'notes')`,
+      sql`${t.kind} in ('model', 'agent', 'routine', 'customer_agent', 'notes', 'job')`,
     ),
     check(
       'ai_usage_caller',
-      sql`(${t.kind} = 'notes') or (${t.kind} = 'customer_agent' and ${t.customerConversationId} is not null) or (${t.kind} = 'routine' and ${t.routineRunId} is not null) or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null) or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null and ${t.releaseDigest} is not null and ${t.functionId} is not null and ${t.jobId} is not null)`,
+      sql`(${t.kind} = 'notes')
+        or (${t.kind} = 'customer_agent' and ${t.customerConversationId} is not null)
+        or (${t.kind} = 'routine' and ${t.routineRunId} is not null)
+        or (${t.kind} = 'agent' and ${t.agentSessionId} is not null and ${t.agentStepId} is not null)
+        or (${t.kind} = 'model' and ${t.installationId} is not null and ${t.registrationId} is not null
+          and ${t.releaseDigest} is not null and ${t.functionId} is not null and ${t.jobId} is not null)
+        or (${t.kind} = 'job' and ${t.jobId} is not null
+          and num_nonnulls(${t.installationId}, ${t.registrationId}, ${t.releaseDigest}, ${t.functionId},
+            ${t.routineId}, ${t.routineRunId}, ${t.agentSessionId}, ${t.agentTurnId}, ${t.agentStepId},
+            ${t.userId}, ${t.customerConversationId}, ${t.recordingId}) = 0)`,
     ),
     uniqueIndex('ai_usage_agent_step_uq')
       .on(t.agentSessionId, t.agentStepId)
@@ -3175,6 +3185,7 @@ export const modelCalls = pgTable(
     id: uuid('id').notNull().default(sql`uuidv7()`),
     workspaceId: workspaceId(),
     ownerKind: text('owner_kind').notNull(),
+    /** When ownerKind is 'job', this identifies the job run. */
     ownerId: uuid('owner_id').notNull(),
     attempt: integer('attempt').notNull(),
     routineId: uuid('routine_id'),
@@ -3195,7 +3206,11 @@ export const modelCalls = pgTable(
     primaryKey({ columns: [t.workspaceId, t.id] }),
     index('model_calls_retention_idx').on(t.startedAt),
     index('model_calls_owner_idx').on(t.workspaceId, t.ownerKind, t.ownerId, t.startedAt),
-    check('model_calls_owner_kind', sql`${t.ownerKind} in ('routine', 'extension', 'notes')`),
+    check(
+      'model_calls_owner_kind',
+      sql`${t.ownerKind} in ('routine', 'extension', 'notes')
+        or (${t.ownerKind} = 'job' and num_nonnulls(${t.routineId}, ${t.releaseDigest}, ${t.functionId}) = 0)`,
+    ),
     check(
       'model_calls_outcome',
       sql`${t.outcome} in ('started', 'completed', 'provider_error', 'transport_error', 'stream_interrupted')`,
