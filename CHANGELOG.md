@@ -4,6 +4,30 @@ All notable changes to Retainer are listed here. Versions follow
 [semantic versioning](https://semver.org); before 1.0, a minor version may
 include breaking changes.
 
+## 1.1.0
+
+### Added
+
+- **Draft and review Jobs.** Create a one-off Job or propose a shared plan
+  from web Chat, OAuth MCP, CLI Chat, or the CLI. Review the exact draft,
+  check validation, and dry-run it with sample data. The CLI provides
+  `retainer job-plan prepare`, `draft-status`, and `preview`. Approval,
+  account consent, trigger activation, and Start happen in the browser.
+- **Run and manage Jobs.** Start work on a record or a reviewed batch,
+  schedule shared plans, and inspect runs, actions, and questions. Jobs can
+  use approved Calendar and installed extension tools. Workspaces can opt
+  in to moving new manual starts to Jobs while their legacy schedules,
+  enrollments, and history remain available.
+- **Markdown and workspace schema controls.** Format text fields as Markdown
+  and bind contact and conversation features to existing workspace objects.
+  Operators can release unique values held by a deleted record.
+- **Workspace chat and recording.** Use skills, mention contacts, and choose
+  suggested replies. Recording is enabled by default for new workspaces
+  where the server supports it.
+
+Before upgrading a self-hosted server, check that installed extensions and
+pending cleanup support 1.1.0. See [extension compatibility](https://github.com/Tamloot-cc/Retainer/blob/main/docs/specs/extensions.md#13-repository-layout-and-deployment).
+
 ## 1.0.0
 
 Before upgrading a self-hosted server, check that every installed extension
