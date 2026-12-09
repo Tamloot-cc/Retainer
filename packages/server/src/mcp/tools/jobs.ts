@@ -209,16 +209,16 @@ export function registerJobTools(
         return jobs.proposeDraft(caller, surface, input);
       }),
   );
-  if (surface !== 'chat') return;
-  server.registerTool(
-    'get_job_draft_status',
-    {
-      description:
-        'Check validation of the exact job version you staged. Use start.expectedVersionId for a one-off or versionId for a shared draft. Repair invalid drafts using the returned diagnostics.',
-      inputSchema: z.strictObject({ planId: z.uuid(), versionId: z.uuid() }),
-      annotations: readOnly,
-    },
-    ({ planId, versionId }) =>
-      run(caller, 'read', () => jobs.chatDraftStatus(caller, planId, versionId)),
-  );
+  if (surface === 'chat')
+    server.registerTool(
+      'get_job_draft_status',
+      {
+        description:
+          'Check validation of the exact job version you staged. Use start.expectedVersionId for a one-off or versionId for a shared draft. Repair invalid drafts using the returned diagnostics.',
+        inputSchema: z.strictObject({ planId: z.uuid(), versionId: z.uuid() }),
+        annotations: readOnly,
+      },
+      ({ planId, versionId }) =>
+        run(caller, 'read', () => jobs.chatDraftStatus(caller, planId, versionId)),
+    );
 }

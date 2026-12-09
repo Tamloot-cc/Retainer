@@ -342,7 +342,9 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
   })) as { ok: boolean; output: JobDraftCard };
   expect(bad.ok).toBe(true);
   if (bad.output.kind !== 'job_plan') throw new Error('expected a shared draft');
-  expect(await status(bad.output.planId, bad.output.versionId)).toEqual({
+  const { planId: badPlanId, versionId: badVersionId } = bad.output;
+  const badStatus = () => status(badPlanId, badVersionId);
+  expect(await badStatus()).toEqual({
     ok: true,
     output: { status: 'pending' },
   });
@@ -355,32 +357,26 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
   expect(checked.problems.map(({ message }) => message)).toEqual(
     expect.arrayContaining([expect.stringContaining('export a function named main')]),
   );
-  await service.recordValidation(workspace.id, bad.output.planId, bad.output.versionId, {
+  await service.recordValidation(workspace.id, badPlanId, badVersionId, {
     status: 'invalid',
     sourceDigest: createHash('sha256').update(invalidSource).digest('hex'),
     sdkVersion: '1',
     problems: checked.problems,
   });
-  expect(await status(bad.output.planId, bad.output.versionId)).toEqual({
+  expect(await badStatus()).toEqual({
     ok: true,
     output: { status: 'invalid', problems: checked.problems },
   });
   expect(
-    (
-      await request(
-        `/v1/job-plans/${bad.output.planId}/versions/${bad.output.versionId}/withdraw`,
-        { body: {} },
-      )
-    ).status,
+    (await request(`/v1/job-plans/${badPlanId}/versions/${badVersionId}/withdraw`, { body: {} }))
+      .status,
   ).toBe(200);
-  expect(await status(bad.output.planId, bad.output.versionId)).toEqual({
+  expect(await badStatus()).toEqual({
     ok: true,
     output: { status: 'withdrawn' },
   });
-  expect((await request(`/v1/job-plans/${bad.output.planId}/archive`, { body: {} })).status).toBe(
-    200,
-  );
-  expect(await status(bad.output.planId, bad.output.versionId)).toEqual({
+  expect((await request(`/v1/job-plans/${badPlanId}/archive`, { body: {} })).status).toBe(200);
+  expect(await badStatus()).toEqual({
     ok: true,
     output: { status: 'archived' },
   });

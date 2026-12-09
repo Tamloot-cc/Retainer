@@ -1,4 +1,4 @@
-import type { JobDraftCard, JobTriggerInput } from '@retainer/shared';
+import type { JobDraftCard, JobPlanDetail, JobTriggerInput } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
@@ -98,6 +98,23 @@ function triggerLabel(
   return `${name} ${source.operation === 'create' ? 'created' : 'updated'}`;
 }
 
+function waitingMessage({
+  unavailable,
+  validation,
+  writable,
+}: {
+  unavailable: boolean;
+  validation: JobPlanDetail['versions'][number]['validation']['status'] | undefined;
+  writable: boolean;
+}) {
+  if (unavailable) return 'This job plan version is unavailable.';
+  if (validation === 'invalid')
+    return 'This job plan failed validation. Ask the assistant to revise it.';
+  if (!writable) return 'A workspace member with write access can start the job.';
+  if (validation === 'pending') return 'Checking the job plan…';
+  return 'Preparing the Start card…';
+}
+
 function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_start' }> }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
@@ -109,12 +126,14 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
     enabled: writable,
   });
   const versionId = draft.start.expectedVersionId;
+  const pinned = (detail?: JobPlanDetail) => detail?.versions.find(({ id }) => id === versionId);
+  const awaitingStart = writable && receipt.isSuccess && !receipt.data;
   const plan = useQuery({
     queryKey: [...key, 'plan', draft.planId],
     queryFn: ({ signal }) => api.jobPlan(draft.planId, signal),
-    enabled: writable && receipt.isSuccess && !receipt.data,
+    enabled: awaitingStart,
     refetchInterval: ({ state }) => {
-      const version = state.data?.versions.find(({ id }) => id === versionId);
+      const version = pinned(state.data);
       return !state.error &&
         state.data?.status === 'draft' &&
         !version?.withdrawnAt &&
@@ -123,18 +142,14 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
         : false;
     },
   });
-  const version = plan.data?.versions.find(({ id }) => id === versionId);
+  const version = pinned(plan.data);
+  const validation = version?.validation.status;
   const unavailable =
     plan.data && (!version || version.withdrawnAt || plan.data.status === 'archived');
   const review = useQuery({
     queryKey: [...key, 'prepare', draft.planId, draft.requestId],
     queryFn: ({ signal }) => api.prepareJob(draft.planId, draft.start, signal),
-    enabled:
-      writable &&
-      receipt.isSuccess &&
-      !receipt.data &&
-      !unavailable &&
-      version?.validation.status === 'valid',
+    enabled: awaitingStart && !unavailable && validation === 'valid',
     retry: false,
   });
   const start = useMutation({
@@ -175,16 +190,7 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
     return (
       <DraftCard actions={plan.data && version ? reviewLink : undefined}>
         <Notice error={!!(error || unavailable || invalid)} announce={false}>
-          {error?.message ??
-            (unavailable
-              ? 'This job plan version is unavailable.'
-              : invalid
-                ? 'This job plan failed validation. Ask the assistant to revise it.'
-                : !writable
-                  ? 'A workspace member with write access can start the job.'
-                  : version?.validation.status === 'pending'
-                    ? 'Checking the job plan…'
-                    : 'Preparing the Start card…')}
+          {error?.message ?? waitingMessage({ unavailable: !!unavailable, validation, writable })}
           {problems?.length ? (
             <ul className="mt-2 list-disc space-y-1 break-words ps-5">
               {[...new Set(problems)].map((problem) => (
