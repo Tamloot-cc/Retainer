@@ -1,6 +1,6 @@
 import type { PresentedRecord, RoutineView, SchemaDescription, Session } from '@retainer/shared';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -162,8 +162,8 @@ describe('ChatPage', () => {
         },
       ],
     });
-    vi.spyOn(api, 'jobStartReceipt').mockResolvedValue(null);
-    vi.spyOn(api, 'prepareJob').mockResolvedValue({
+    const receipt = vi.spyOn(api, 'jobStartReceipt').mockResolvedValue(null);
+    const prepare = vi.spyOn(api, 'prepareJob').mockResolvedValue({
       planId,
       versionId: start.expectedVersionId,
       approvalProof: 'reviewed-proof',
@@ -180,8 +180,12 @@ describe('ChatPage', () => {
     const begin = vi
       .spyOn(api, 'startJob')
       .mockResolvedValue({ jobId: 'job-1', receiptId: 'receipt' });
-    show(<ChatPage />, { session: { jobsAvailable: true } });
+    await act(async () => {
+      show(<ChatPage />, { session: { jobsAvailable: true } });
+    });
 
+    await waitFor(() => expect(receipt).toHaveBeenCalledWith(planId, requestId, expect.anything()));
+    await waitFor(() => expect(prepare).toHaveBeenCalledWith(planId, start, expect.anything()));
     const submit = await screen.findByRole('button', { name: 'Start job' });
     expect(screen.getByText('Dana Reed', { selector: 'dd' })).toBeTruthy();
     expect(screen.getByText('Ada')).toBeTruthy();
