@@ -14,7 +14,7 @@
  * The child holds no token: every read and effect is a line to the runner,
  * which makes the call with the run's token.
  */
-export const SANDBOX_PRELUDE = String.raw`
+export const SANDBOX_IPC = String.raw`
 import { registerHooks } from 'node:module';
 
 const proc = globalThis.process;
@@ -48,7 +48,6 @@ globalThis.console = { log, info: log, warn: log, error: log, debug: log };
 
 const pending = new Map();
 let seq = 0;
-let position = 0;
 let started;
 const start = new Promise((resolve) => { started = resolve; });
 
@@ -79,6 +78,37 @@ const ask = (message) => new Promise((resolve, reject) => {
   pending.set(id, { resolve, reject });
   send({ ...message, id });
 });
+const fail = (error) => send({ kind: 'error', message: String(error?.message ?? error), code: error?.code });
+proc.on('unhandledRejection', fail);
+proc.on('uncaughtException', fail);
+try { Object.defineProperty(globalThis, 'process', { value: undefined, configurable: false, writable: false }); } catch {}
+
+const freezeClock = (timestamp) => {
+  // Freeze the clock before module evaluation as well as inside main.
+  const NativeDate = Date;
+  const startTime = NativeDate.parse(timestamp);
+  const frozenNow = () => startTime;
+  const RunDate = new Proxy(NativeDate, {
+    apply: () => new NativeDate(startTime).toString(),
+    construct: (target, args, newTarget) =>
+      Reflect.construct(target, args.length ? args : [startTime], newTarget),
+    get: (target, key, receiver) => key === 'now' ? frozenNow : Reflect.get(target, key, receiver),
+  });
+  Object.defineProperty(NativeDate.prototype, 'constructor', { value: RunDate });
+  globalThis.Date = RunDate;
+};
+const loadMain = async () => {
+  const routine = await import('./routine.mjs');
+  routineLoaded = true;
+  if (typeof routine.main !== 'function') throw new Error('the routine does not export main');
+  return routine.main;
+};
+`;
+
+export const SANDBOX_PRELUDE =
+  SANDBOX_IPC +
+  `
+let position = 0;
 // Positions are taken when the code makes the call, so a retry asks for the same ones.
 const effect = (operation, args) => {
   const at = ++position;
@@ -120,28 +150,10 @@ const retainer = new Proxy({}, {
   },
 });
 
-const fail = (error) => send({ kind: 'error', message: String(error?.message ?? error), code: error?.code });
-proc.on('unhandledRejection', fail);
-proc.on('uncaughtException', fail);
-try { Object.defineProperty(globalThis, 'process', { value: undefined, configurable: false, writable: false }); } catch {}
-
 try {
   const context = await start;
-  // Freeze the clock before module evaluation as well as inside main.
-  const NativeDate = Date;
-  const startTime = NativeDate.parse(context.startedAt);
-  const frozenNow = () => startTime;
-  const RunDate = new Proxy(NativeDate, {
-    apply: () => new NativeDate(startTime).toString(),
-    construct: (target, args, newTarget) =>
-      Reflect.construct(target, args.length ? args : [startTime], newTarget),
-    get: (target, key, receiver) => key === 'now' ? frozenNow : Reflect.get(target, key, receiver),
-  });
-  Object.defineProperty(NativeDate.prototype, 'constructor', { value: RunDate });
-  globalThis.Date = RunDate;
-  const routine = await import('./routine.mjs');
-  routineLoaded = true;
-  if (typeof routine.main !== 'function') throw new Error('the routine does not export main');
+  freezeClock(context.startedAt);
+  const main = await loadMain();
   const enrollment = context.enrollment && Object.freeze({
     ...context.enrollment,
     save: (state) => effect('enrollment.save', { state }),
@@ -150,7 +162,7 @@ try {
     ask: (input) => effect('enrollment.ask', input),
     finish: (input) => effect('enrollment.finish', input),
   });
-  const result = await routine.main({ retainer, record: context.record, run: context.run, trigger: context.trigger, ...(enrollment && { enrollment }) });
+  const result = await main({ retainer, record: context.record, run: context.run, trigger: context.trigger, ...(enrollment && { enrollment }) });
   send({ kind: 'done', result: result === undefined ? null : result });
 } catch (error) {
   fail(error);

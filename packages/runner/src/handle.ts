@@ -5,7 +5,8 @@ import {
   type ExecutionResult,
   type VerificationResult,
 } from '@retainer/extension';
-import { routineInvocationSchema } from '@retainer/shared';
+import { JOB_RUNTIME_LIMITS, jobInvocationSchema, routineInvocationSchema } from '@retainer/shared';
+import { executeJobPlan } from './job.js';
 import { settle } from './outcome.js';
 import { execute } from './registry.js';
 import { executeRoutine } from './routine.js';
@@ -47,6 +48,16 @@ export async function handle(
     if (event && typeof event === 'object' && 'kind' in event && event.kind === 'health') {
       if (!releaseDigest) return { status: 'failed', code: 'incompatible_runtime' };
       return { protocolVersion: 1, runtimeVersion: 'node24', releaseDigest, mode };
+    }
+    if ((event as { kind?: string })?.kind === 'job_plan') {
+      if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };
+      const job = jobInvocationSchema.parse(event);
+      if (!releaseDigest || job.releaseDigest !== releaseDigest)
+        return { status: 'failed', code: 'incompatible_runtime' };
+      const remaining = Date.parse(job.deadline) - Date.now();
+      if (remaining <= 0 || remaining > JOB_RUNTIME_LIMITS.maxRunSeconds * 1000)
+        return { status: 'failed', code: 'invalid_deadline' };
+      return await executeJobPlan(job, AbortSignal.timeout(remaining));
     }
     if ((event as { kind?: string })?.kind === 'routine') {
       if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };

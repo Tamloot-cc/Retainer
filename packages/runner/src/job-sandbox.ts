@@ -1,0 +1,37 @@
+import { SANDBOX_IPC } from './routine-sandbox.js';
+
+export const JOB_SANDBOX_PRELUDE =
+  SANDBOX_IPC +
+  `
+const read = (operation, args) => ask({ kind: 'read', request: { operation, args: plain(args) } });
+const effect = (intent, kind, operation, input) =>
+  ask({ kind: 'effect', request: { intent: plain(intent), kind, operation, input: plain(input) } });
+const retainer = Object.freeze({
+  records: Object.freeze({
+    get: (object, id) => read('records.get', { object, id }),
+    query: (object, input) => read('records.query', { object, ...plain(input) }),
+    upsert: (intent, object, values, source) =>
+      effect(intent, 'record_write', 'records.upsert', { object, values, source }),
+    patch: (intent, object, id, values, source) =>
+      effect(intent, 'record_write', 'records.patch', { object, id, values, source }),
+  }),
+  tools: Object.freeze({
+    call: (intent, name, input) => effect(intent, 'tool', name, input),
+    dispatchRetry: (actionId) => ask({ kind: 'dispatch-retry', actionId }),
+  }),
+  model: (intent, request) => effect(intent, 'model', 'model.generate', request),
+  agent: (intent, request) => effect(intent, 'agent_call', 'agent.turn', request),
+  history: (cursor) => read('history', { cursor }),
+  validateEnding: (ending) => ask({ kind: 'validate-ending', ending: plain(ending) }),
+});
+
+try {
+  const context = await start;
+  freezeClock(context.run.now);
+  const main = await loadMain();
+  const report = await main(Object.freeze({ ...context, retainer }));
+  send({ kind: 'done', result: report });
+} catch (error) {
+  fail(error);
+}
+`;

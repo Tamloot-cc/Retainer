@@ -748,6 +748,8 @@ function schemaType(schema: JsonSchemaSubset, depth = 0): string {
   }
 }
 
+export { schemaType as jsonSchemaTypeScript, valueType as routineFieldTypeScript };
+
 const BASE_TYPES = `
 /** A record's ID. */
 type RecordId = string;
