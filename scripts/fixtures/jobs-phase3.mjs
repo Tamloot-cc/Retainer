@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 export async function verifyJobsPhase3({
   origin,
   sessionToken,
+  memberId,
   client,
   taskPlan,
   taskType,
@@ -119,8 +120,64 @@ export async function verifyJobsPhase3({
         items.every(({ state, outcome }) => state === 'done' && outcome === 'Proceed from Review')
       );
     });
+    const schedule = await client.createJobPlan('shared');
+    const scheduledVersion = await client.createJobPlanVersion(schedule.id, {
+      goal: 'Check the manual schedule run',
+      completionCriteria: 'The schedule records a run.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      grantCeiling: {
+        records: [],
+        model: false,
+        tools: [],
+        triggerMember: { userId: memberId, accounts: [] },
+      },
+      limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+      intentSteps: {},
+      source: `export async function main(): Promise<JobReport> {
+  return { ending: { kind: 'finish', outcome: 'Scheduled work complete' }, notes: {}, log: 'Ran the schedule.', changed: true };
+}`,
+    });
+    const scheduled = await until('the checked schedule plan', async () => {
+      const current = (await client.jobPlan(schedule.id)).versions.find(
+        ({ id }) => id === scheduledVersion.id,
+      );
+      assert.notEqual(current?.validation.status, 'invalid', JSON.stringify(current?.validation));
+      return current?.validation.status === 'valid' ? current : null;
+    });
+    await client.consentJobPlanVersion(schedule.id, scheduled.id, scheduled.approvalDigest);
+    await client.approveJobPlanVersion(schedule.id, scheduled.id, null);
+    const future = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+    await client.createJobTrigger(schedule.id, {
+      expectedVersionId: scheduled.id,
+      mode: 'start',
+      source: {
+        kind: 'schedule',
+        cron: `0 0 ${future.getUTCDate()} ${future.getUTCMonth() + 1} *`,
+      },
+    });
+    await page.goto(`${origin}/app/jobs/plans/${schedule.id}`);
+    await page.getByRole('button', { name: 'Pause plan' }).click();
+    await expect(page.getByRole('button', { name: 'Resume plan' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Resume plan' }).click();
+    await page.getByRole('button', { name: 'Run now' }).click();
+    const runNow = page.getByRole('dialog', { name: 'Run schedule now' });
+    await runNow.getByRole('button', { name: 'Run schedule' }).click();
+    await expect(runNow.getByRole('link', { name: 'Open job' })).toBeVisible();
+    await until('the manual schedule run', async () => {
+      const { items } = await client.jobs({ planId: schedule.id });
+      return items.length === 1 && items[0]?.state === 'done';
+    });
+    await runNow.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Archive plan' }).click();
+    await page
+      .getByRole('dialog', { name: 'Archive plan' })
+      .getByRole('button', { name: 'Archive plan' })
+      .click();
+    await expect(page.getByText('Archived', { exact: true })).toBeVisible();
+    assert.equal((await client.jobs({ planId: schedule.id })).items.length, 1);
     console.log(
-      'Jobs Phase 3 browser passed: sandbox dry run, plan approval, record action, bulk start, and Review answers.',
+      'Jobs Phase 3 browser passed: sandbox dry run, plan approval, record and bulk starts, Review answers, and schedule lifecycle.',
     );
   } finally {
     await browser.close();

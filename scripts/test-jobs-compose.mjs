@@ -581,6 +581,7 @@ try {
     await verifyJobsPhase3({
       origin,
       sessionToken,
+      memberId: user,
       client,
       taskPlan: plan,
       taskType,
