@@ -497,7 +497,8 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
     key: first.key,
     body: { toolCallId: 'stale-tool', input: {} },
   });
-  expect(fencedTool.body).toMatchObject({ ok: false, error: { code: 'stale_lease' } });
+  expect(fencedTool.status).toBe(409);
+  expect(fencedTool.body).toMatchObject({ code: 'turn_cancelled' });
   expect(
     (await app.request(`${first.url}/report`, { key: first.key, body: step })).body,
   ).toMatchObject({ action: 'stop', reason: 'cancelled' });
