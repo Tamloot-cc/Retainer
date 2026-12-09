@@ -4,10 +4,10 @@ import { inWorkspace, lockSchemaShared } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
-import { requestHash } from '../idempotency.js';
 import type { JobVersion } from '../job-runtime/types.js';
 import { describeObjects } from '../routines/capabilities.js';
 import { getSchema } from '../schema/compiled.js';
+import { matchesToolGrant } from './capabilities.js';
 import { supportsJobTool } from './gmail-actions.js';
 
 export function jobSdkDescription(
@@ -34,18 +34,7 @@ export function jobSdkDescription(
     const tools = grant.tools.map((entry) => {
       if (!supportsJobTool(entry.operation, entry.registrationId))
         throw new AppError(422, 'job_tool_unavailable', `Jobs cannot call ${entry.operation}`);
-      const tool = declared.find(
-        (candidate) =>
-          candidate.name === entry.operation &&
-          candidate.status !== 'conflict' &&
-          candidate.registrationId === entry.registrationId &&
-          candidate.functionId === entry.functionId &&
-          candidate.effect === entry.effectClass &&
-          candidate.connection === entry.connection &&
-          candidate.model === entry.model &&
-          requestHash(candidate.inputSchema) === entry.inputDigest &&
-          requestHash(candidate.outputSchema) === entry.outputDigest,
-      );
+      const tool = declared.find((candidate) => matchesToolGrant(candidate, entry));
       if (!tool)
         throw new AppError(
           422,

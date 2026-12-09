@@ -294,7 +294,7 @@ export class JobReads {
       const versions = await tx<
         (JobVersionProjection & { member_name: string | null; account_labels: string[] })[]
       >`select v.id,v.plan_id,v.number,v.goal,
-        v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.validation,v.source_digest,v.sdk_version,
+        v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.validation-'artifact' as validation,v.source_digest,v.sdk_version,
         case when ${canReviewCode} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
           then v.source end as source,
         v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.withdrawn_at,m.user_name as member_name,

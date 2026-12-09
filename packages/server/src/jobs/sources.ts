@@ -101,7 +101,7 @@ export function authorityFor(
   userId: string,
   trigger: boolean,
   accounts: JobAuthority['accounts'],
-  write: boolean,
+  write = true,
 ): JobAuthority {
   return {
     basis: trigger ? 'shared_plan' : 'member',
@@ -273,7 +273,7 @@ export class JobSources {
       and plan_id=${source.planId} and id=${source.versionId}`;
     if (!version) return 0;
     const member = version.grant_ceiling.triggerMember;
-    const authority = member && authorityFor(version, member.userId, true, member.accounts, true);
+    const authority = member && authorityFor(version, member.userId, true, member.accounts);
     if (authority) await lockAuthority(tx, workspaceId, authority);
     await lockJobConfiguration(tx, workspaceId);
     const focus = await lockJobFocus(tx, workspaceId, source.recordId);

@@ -36,10 +36,8 @@ export async function readJobAgentParent(tx: Tx | Sql, sessionId: string) {
   return parent ? ({ ...parent, kind: 'job', mode: 'run' } satisfies JobAgentParent) : undefined;
 }
 
-export async function jobAgentParentForSession(tx: Tx, sessionId: string) {
-  const [task] =
-    await tx`select 1 from agent_tasks where session_id=${sessionId} and caller_kind='job'`;
-  return task ? readJobAgentParent(tx, sessionId) : undefined;
+export function jobAgentParentForSession(tx: Tx, sessionId: string) {
+  return readJobAgentParent(tx, sessionId);
 }
 
 export function jobAgentFenced(error: unknown) {

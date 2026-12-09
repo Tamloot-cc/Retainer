@@ -33,6 +33,7 @@ import type {
 } from '../../src/job-runtime/types.js';
 import { Jobs, jobReviewDigest } from '../../src/jobs/service.js';
 import { logEventFor } from '../../src/memory/service.js';
+import { JobReads } from '../../src/reads/jobs.js';
 import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { applyTemplate } from '../../src/templates/apply.js';
@@ -180,6 +181,25 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false) {
 }
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+it('discloses shared plan code only to its authorized reviewers', async () => {
+  const f = await fixture(4, 2, true);
+  const reads = new JobReads(f.sql);
+  const ordinary = await reads.plan(f.other, f.plan.id);
+  expect(ordinary.versions[0]).not.toHaveProperty('source');
+  expect((await reads.plan(f.caller, f.plan.id)).versions[0]?.source).toBe(f.version.source);
+  const proposed = await f.jobs.createVersion(f.caller, f.plan.id, {
+    goal: 'Proceed',
+    completionCriteria: 'Done',
+    source: 'export function main() {}',
+    inputSchema: validInput,
+    grantCeiling: { ...emptyGrant, triggerMember: { userId: f.other.userId, accounts: [] } },
+    limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+    intentSteps: {},
+  });
+  const named = await reads.plan(f.other, f.plan.id);
+  expect(named.versions.find(({ id }) => id === proposed.id)?.source).toBe(proposed.source);
+});
 
 it('claims each pending plan check once and rejects its stale result after recovery', async () => {
   const { jobs, owner, caller, plan, workspaceId } = await fixture();
