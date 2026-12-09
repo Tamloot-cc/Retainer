@@ -115,6 +115,7 @@ const keys = generateKeyPairSync('ed25519');
 const gmail = await startJobsGmail();
 let inspectedSandbox = false;
 let danaDraft;
+let existingBatch;
 const textBlock = (value) => [
   { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) },
 ];
@@ -139,6 +140,12 @@ const model = await startJobsModel(async (input) => {
     if (successfulTool('prepare_job')) return textBlock('Please review the Start card for Dana.');
     assert.ok(danaDraft && tools.some(({ name }) => name === 'prepare_job'));
     return toolBlock('prepare_job', danaDraft);
+  }
+  if (prompt.includes('JOBS_FIXTURE_EXISTING_BATCH')) {
+    if (successfulTool('prepare_job_bulk_start'))
+      return textBlock('Review the selected tasks before starting.');
+    assert.ok(existingBatch && tools.some(({ name }) => name === 'prepare_job_bulk_start'));
+    return toolBlock('prepare_job_bulk_start', existingBatch);
   }
   if (prompt.includes('JOBS_FIXTURE_VISIT_DANA')) {
     const message = blocks
@@ -608,6 +615,35 @@ try {
       model,
       gmail,
       until,
+      stageInChat: async (input) => {
+        existingBatch = input;
+        const chat = await client.createAgentChat(undefined, 'web');
+        const stream = await client.agentChatToken(chat.id);
+        const response = await fetch(new URL(stream.streamUrl, origin), {
+          method: 'POST',
+          headers: { authorization: `Bearer ${stream.token}`, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            message: {
+              parts: [
+                {
+                  type: 'text',
+                  text: 'JOBS_FIXTURE_EXISTING_BATCH. Use the approved action on the selected tasks.',
+                },
+              ],
+            },
+          }),
+          signal: AbortSignal.timeout(90_000),
+        });
+        const text = await response.text();
+        assert.ok(response.ok, text);
+        return until('the batch review in chat', async () => {
+          const { messages } = await client.agentChat(chat.id);
+          const part = messages
+            .flatMap(({ parts }) => parts)
+            .find(({ type, output }) => type === 'tool-prepare_job_bulk_start' && output?.reviewId);
+          return part ? { chatId: chat.id, path: part.output.path } : null;
+        });
+      },
     });
   }
 } catch (error) {

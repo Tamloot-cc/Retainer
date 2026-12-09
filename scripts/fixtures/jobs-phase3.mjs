@@ -12,6 +12,7 @@ export async function verifyJobsPhase3({
   model,
   gmail,
   until,
+  stageInChat,
 }) {
   const require = createRequire(new URL('../../packages/server/package.json', import.meta.url));
   const { chromium, expect } = require('@playwright/test');
@@ -120,6 +121,21 @@ export async function verifyJobsPhase3({
         items.every(({ state, outcome }) => state === 'done' && outcome === 'Proceed from Review')
       );
     });
+    const linked = await stageInChat({
+      planId: plan.id,
+      expectedVersionId: version.id,
+      recordIds: added.slice(1).map(({ id }) => id),
+      input: {},
+    });
+    assert.equal((await client.jobs({ planId: plan.id })).items.length, 3);
+    await page.goto(`${origin}/app/chat/${linked.chatId}`);
+    await expect(page.getByText('Decision fixture two', { exact: true })).toBeVisible();
+    await expect(page.getByText('Decision fixture three', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Start 2 jobs' }).click();
+    await expect(page.getByText('2 jobs started', { exact: true })).toBeVisible();
+    await page.goto(new URL(linked.path, origin).href);
+    await expect(page.getByText('2 jobs started', { exact: true })).toBeVisible();
+    assert.equal((await client.jobs({ planId: plan.id })).items.length, 5);
     const schedule = await client.createJobPlan('shared');
     const scheduledVersion = await client.createJobPlanVersion(schedule.id, {
       goal: 'Check the manual schedule run',
@@ -177,7 +193,7 @@ export async function verifyJobsPhase3({
     await expect(page.getByText('Archived', { exact: true })).toBeVisible();
     assert.equal((await client.jobs({ planId: schedule.id })).items.length, 1);
     console.log(
-      'Jobs Phase 3 browser passed: sandbox dry run, plan approval, record and bulk starts, Review answers, and schedule lifecycle.',
+      'Jobs Phase 3 browser passed: sandbox dry run, plan approval, record, bulk and chat starts, Review answers, and schedule lifecycle.',
     );
   } finally {
     await browser.close();
