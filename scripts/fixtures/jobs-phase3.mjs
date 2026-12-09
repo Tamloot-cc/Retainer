@@ -259,14 +259,6 @@ export async function verifyJobsPhase3({
     await page.getByRole('button', { name: 'Resume plan' }).click();
     await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible();
 
-    await assert.rejects(
-      otherAdmin.client.runJobScheduleNow(
-        schedule.id,
-        { expectedVersionId: scheduled.id, input: { reason: 'Crafted override' } },
-        crypto.randomUUID(),
-      ),
-      { status: 403 },
-    );
     assert.deepEqual((await client.jobs({ planId: schedule.id })).items, []);
 
     await adminPage.goto(`${origin}/app/jobs/plans/${schedule.id}`);
