@@ -7,7 +7,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { QueryError } from '../state.js';
-import { ManualCutoverNotice } from './manual-cutover-notice.js';
+import { isManualCutover, ManualCutoverNotice } from './manual-cutover-notice.js';
 import { routinesKey } from './model.js';
 
 export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) {
@@ -47,8 +47,7 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
   const started = start.isSuccess || receipt.data?.started === true;
   const checking = receipt.isPending || receipt.isFetching;
   const stale = start.error instanceof RetainerApiError && [409, 422].includes(start.error.status);
-  const movedToJobs =
-    start.error instanceof RetainerApiError && start.error.code === 'routine_manual_cutover';
+  const movedToJobs = isManualCutover(start.error);
   const writable = canMutate(session);
   const ready = !started && !expired && !stale && writable && !checking;
   const labels = new Map(

@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
-import { ManualCutoverNotice } from './manual-cutover-notice.js';
+import { isManualCutover, ManualCutoverNotice } from './manual-cutover-notice.js';
 
 function acknowledgedRuns(key: string): string[] | undefined {
   try {
@@ -52,8 +52,7 @@ export function ManualRunCard({ action }: { action: PreparedRoutineRun }) {
   });
   const stale =
     run.error instanceof RetainerApiError && run.error.code === 'routine_version_changed';
-  const movedToJobs =
-    run.error instanceof RetainerApiError && run.error.code === 'routine_manual_cutover';
+  const movedToJobs = isManualCutover(run.error);
   const canRun = canMutate(session) && session.actor.type === 'user';
   const runs = run.data?.runs ?? acknowledgedRuns(receiptKey);
   return (

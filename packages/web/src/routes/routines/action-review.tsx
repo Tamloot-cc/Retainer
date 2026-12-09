@@ -1,4 +1,3 @@
-import { RetainerApiError } from '@retainer/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -6,7 +5,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Button, Notice, Page } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { QueryError } from '../state.js';
-import { ManualCutoverNotice } from './manual-cutover-notice.js';
+import { isManualCutover, ManualCutoverNotice } from './manual-cutover-notice.js';
 import { routinesKey } from './model.js';
 
 export function RoutineActionCard({ actionId }: { actionId: string }) {
@@ -40,9 +39,7 @@ export function RoutineActionCard({ actionId }: { actionId: string }) {
     return <QueryError error={review.error} retry={() => void review.refetch()} />;
   const action = review.data;
   const receipt = confirm.data ?? action.receipt;
-  const movedToJobs =
-    action.manualWorkMovedToJobs ||
-    (confirm.error instanceof RetainerApiError && confirm.error.code === 'routine_manual_cutover');
+  const movedToJobs = action.manualWorkMovedToJobs || isManualCutover(confirm.error);
   const expired =
     action.status === 'expired' ||
     elapsed === action.expiresAt ||
