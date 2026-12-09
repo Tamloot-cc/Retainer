@@ -11,13 +11,14 @@ import {
   type TaskResult,
 } from '../../src/agent-runtime/tasks.js';
 import { AgentTaskDispatcher } from '../../src/agent-sessions/dispatch.js';
-import { maintainAgents } from '../../src/agent-sessions/maintenance.js';
+import { agentMaintenance, maintainAgents } from '../../src/agent-sessions/maintenance.js';
 import { inWorkspace, lockExtension, type Tx } from '../../src/db/tx.js';
 import { cancelRuns } from '../../src/extension-runtime/locks.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { pauseRoutine } from '../../src/routines/runs.js';
+import { ChangeMaintenance } from '../../src/worker/changes.js';
 import { RoutineExecutor } from '../../src/worker/routines.js';
 import { RUNTIME_SECRET, saveChatHistory } from '../helpers/agent.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
@@ -834,6 +835,42 @@ describe('agent tasks from an extension', () => {
     const [parent] = await db.owner<{ status: string }[]>`
       select status from extension_jobs where id = ${job.jobId}`;
     expect(parent?.status).toBe('succeeded');
+  });
+
+  it('delivers an extension task through change maintenance without a routine worker', async () => {
+    const e = await extensionSetup();
+    const { job, client } = await e.start();
+    const { taskId } = await client.start(request);
+    await e.queue.complete(job, { status: 'succeeded', wait: taskId });
+
+    const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+    const worker = new ChangeMaintenance(
+      e.app.sql,
+      discovery,
+      undefined,
+      undefined,
+      undefined,
+      agentMaintenance(e.app.sql, discovery, e.dispatcher),
+    );
+    expect((await worker.tick()).failed).toBe(0);
+    const delivery = e.delivered.find(({ sessionId }) => sessionId === taskId);
+    if (!delivery) throw new Error('the extension task was not delivered');
+
+    const claimed = await e.app.request(`${runtimeBase(taskId)}/claim`, {
+      key: RUNTIME_SECRET,
+      body: { job: delivery.jobToken },
+    });
+    expect(claimed.status).toBe(200);
+    const answer = { round: 'Series A' };
+    expect(
+      (await close(e, taskId, claimed.body.turnToken, { status: 'completed', answer })).status,
+    ).toBe(200);
+    expect(await db.owner`select state,answer from agent_tasks where session_id=${taskId}`).toEqual(
+      [{ status: 'completed', answer }],
+    );
+    expect(
+      await db.owner`select status from extension_jobs where agent_task_id=${taskId} and id<>${job.jobId}`,
+    ).toEqual([{ status: 'queued' }]);
   });
 
   it('drops a staged task its invocation ends without waiting for', async () => {

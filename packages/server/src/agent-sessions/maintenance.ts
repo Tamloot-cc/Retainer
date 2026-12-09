@@ -3,6 +3,7 @@ import { expireTasks } from '../agent-runtime/tasks.js';
 import { GRACE_MS, timeOutTurns } from '../agent-runtime/turns.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace } from '../db/tx.js';
+import type { AgentTaskDispatcher } from './dispatch.js';
 
 /** A task's stored content is kept 7 days after it was last active (agent spec §5.4). */
 export const TASK_RETENTION = '7 days';
@@ -18,7 +19,12 @@ let lastOrphanSweep = 0;
  * day Mastra rows that belong to no session or turn are swept. `sql` is the
  * runtime role; `discovery` the executor role, which finds due workspaces.
  */
-export async function maintainAgents(sql: Sql, discovery: Sql, deadline: number) {
+export async function maintainAgents(
+  sql: Sql,
+  discovery: Sql,
+  deadline: number,
+  expireLegacyWaits?: (workspaceId: string) => Promise<void>,
+) {
   const due = await discovery<{ workspace_id: string }[]>`
     select * from retainer_agent_maintenance_due(100)`;
   for (const { workspace_id: workspace } of due) {
@@ -27,8 +33,8 @@ export async function maintainAgents(sql: Sql, discovery: Sql, deadline: number)
     // while expiry waits for its task's caller, which a pause may hold while
     // it waits for that turn.
     await inWorkspace(sql, workspace, (tx) => timeOutTurns(tx));
-    // Tasks past their expiry or attempts, and runs waiting past theirs (§9.2).
     await expireTasks(sql, workspace);
+    await expireLegacyWaits?.(workspace);
     await inWorkspace(sql, workspace, async (tx) => {
       await tx`delete from agent_stream_tokens where expires_at <= clock_timestamp()`;
       const expired = await tx<{ id: string }[]>`
@@ -56,4 +62,19 @@ export async function maintainAgents(sql: Sql, discovery: Sql, deadline: number)
     lastOrphanSweep = Date.now();
     await sweepAgentOrphans(sql);
   }
+}
+
+/** Extension agent tasks and chat upkeep run even when legacy routines are unavailable. */
+export function agentMaintenance(
+  sql: Sql,
+  discovery: Sql,
+  dispatcher?: Pick<AgentTaskDispatcher, 'tick'>,
+  expireLegacyWaits?: (workspaceId: string) => Promise<void>,
+) {
+  return async (deadline: number) => {
+    let failed = 0;
+    await dispatcher?.tick(deadline).catch(() => failed++);
+    await maintainAgents(sql, discovery, deadline, expireLegacyWaits).catch(() => failed++);
+    return failed;
+  };
 }

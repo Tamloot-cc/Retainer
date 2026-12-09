@@ -5,16 +5,11 @@ import {
   type AgentTaskRequest,
   agentTaskRequestSchema,
 } from '@retainer/shared';
-import {
-  cancelRunTasks,
-  cancelTask,
-  cancelTurn,
-  lockRunningTurn,
-} from '../db/agent-cancellation.js';
+import { cancelTask, cancelTurn, lockRunningTurn } from '../db/agent-cancellation.js';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockExtension, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
-import { lockEnrollmentRun, settleEnrollmentRun } from '../routine-runtime/enrollments.js';
+import { lockRoutineTaskParent, settleRoutineTaskAnswer } from '../routine-runtime/agent-tasks.js';
 import {
   completeJobAgentAction,
   type JobAgentParent,
@@ -305,10 +300,7 @@ async function lockTaskCaller(tx: Tx, sessionId: string) {
     if (!parent) return null;
     await lockJobAgentParent(tx, parent);
   }
-  if (owner.routine_run_id) {
-    await lockEnrollmentRun(tx, owner.routine_run_id);
-    await tx`select id from routine_runs where id = ${owner.routine_run_id} for update`;
-  }
+  if (owner.routine_run_id) await lockRoutineTaskParent(tx, owner.routine_run_id);
   if (owner.registration_id)
     await lockExtension(tx, owner.workspace_id, owner.registration_id, true);
   return owner.workspace_id;
@@ -352,19 +344,7 @@ export async function completeTask(tx: Tx, sessionId: string, result: TaskResult
     const parent = await readJobAgentParent(tx, sessionId);
     if (parent) await completeJobAgentAction(tx, parent, result);
   } else if (task.caller_kind === 'routine' && task.routine_run_id && task.position !== null) {
-    const stored = await tx`
-      update routine_run_results x set state = ${result.status === 'completed' ? 'done' : 'failed'},
-        result = ${result.status === 'completed' ? tx.json(answer) : tx.json({ error: `the agent task ended as ${code}` })},
-        code = ${code}, updated_at = clock_timestamp()
-      from routine_runs r
-      where x.run_id = ${task.routine_run_id} and x.position = ${task.position}
-        and x.agent_task_id = ${sessionId} and x.state = 'started'
-        and r.id = x.run_id and r.status = 'waiting'
-      returning x.run_id`;
-    if (stored.length > 0)
-      await tx`update routine_runs set status = 'queued', code = null, attempt = 1,
-        lease_owner = null, lease_until = null, available_at = clock_timestamp(), updated_at = clock_timestamp()
-        where id = ${task.routine_run_id} and status = 'waiting'`;
+    await settleRoutineTaskAnswer(tx, task.routine_run_id, task.position, sessionId, result);
   } else if (task.caller_kind === 'extension' && task.extension_job_id) {
     const [parent] = await tx<
       {
@@ -421,8 +401,7 @@ export async function cancelJobTasks(tx: Tx, jobIds: string[], code = 'cancelled
 
 /**
  * Ends tasks past their expiry, or whose deliveries ran out, as `timed_out`
- * (a waiting run then resumes and `ai.agent` throws that code), and a run
- * still waiting past its own expiry as `expired` with its task cancelled.
+ * so the caller can handle the failure.
  * Each task ends in its own transaction, after its caller's locks: a batch
  * would hold one caller's locks while it waits for the next one's, which a
  * pause or a member removal may hold in the other order. The due check runs
@@ -447,38 +426,6 @@ export async function expireTasks(sql: Sql, workspace: string) {
       await cancelTurn(tx, session_id);
       await completeTask(tx, session_id, { status: 'failed', code: 'timed_out' });
     });
-  await inWorkspace(sql, workspace, async (tx) => {
-    const runs = await tx<{ id: string }[]>`
-      update routine_runs set status = 'expired', code = 'run_expired', fence = fence + 1,
-        finished_at = clock_timestamp(), lease_owner = null, lease_until = null,
-        input = nullif(input - 'triggerRecord', '{}'::jsonb)
-      where status = 'waiting' and expires_at <= clock_timestamp() and enrollment_id is null
-      returning id`;
-    await cancelRunTasks(
-      tx,
-      runs.map((run) => run.id),
-      'run_expired',
-    );
-  });
-  const enrollments = await inWorkspace(
-    sql,
-    workspace,
-    (tx) => tx<{ id: string }[]>`
-    select id from routine_runs where status='waiting' and expires_at<=clock_timestamp()
-      and enrollment_id is not null order by expires_at limit 100`,
-  );
-  for (const { id } of enrollments) {
-    await inWorkspace(sql, workspace, async (tx) => {
-      await lockEnrollmentRun(tx, id);
-      const [expired] =
-        await tx`update routine_runs set status='expired',code='run_expired',fence=fence+1,
-        finished_at=clock_timestamp(),lease_owner=null,lease_until=null,input=nullif(input-'triggerRecord','{}'::jsonb)
-        where id=${id} and status='waiting' and expires_at<=clock_timestamp() returning id`;
-      if (!expired) return;
-      await settleEnrollmentRun(tx, id);
-      await cancelRunTasks(tx, [id], 'run_expired');
-    });
-  }
 }
 
 /** A task past its expiry, or running with a dead lease and no deliveries left. */

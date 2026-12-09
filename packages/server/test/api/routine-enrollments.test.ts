@@ -6,6 +6,7 @@ import { completeTask, expireTasks, lockTaskForEnding } from '../../src/agent-ru
 import { inWorkspace } from '../../src/db/tx.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { expireRoutineTaskWaits } from '../../src/routine-runtime/agent-tasks.js';
 import { dispatchRoutines } from '../../src/routines/matcher.js';
 import { RoutineExecutor, RoutineMaintenance } from '../../src/worker/routines.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
@@ -781,6 +782,7 @@ it('preserves a parked snapshot and a new event during replay, and settles an ex
   await s.executor.execute(event.run);
   await db.owner`update routine_runs set expires_at=now()-interval '1 second' where id=${event.run.runId}`;
   await expireTasks(s.app.sql, s.workspace);
+  await expireRoutineTaskWaits(s.app.sql, s.workspace);
   expect(await s.enrollment(id)).toMatchObject({
     status: 'active',
     lastLog: { reason: 'event', ended: 'none' },

@@ -3,6 +3,7 @@ import { ROUTINE_RUNNER_FUNCTION_ID, ROUTINE_RUNNER_REGISTRATION_ID } from '@ret
 import { importJWK, importPKCS8, importSPKI } from 'jose';
 import { z } from 'zod';
 import { AgentTaskDispatcher, agentTaskDriver } from '../agent-sessions/dispatch.js';
+import { agentMaintenance } from '../agent-sessions/maintenance.js';
 import { type Config, EXECUTOR_ROLE, ownerDatabaseUrl, SECRET_BROKER_ROLE } from '../config.js';
 import { createSql, type Sql } from '../db/client.js';
 import { ExtensionQueue } from '../extension-runtime/queue.js';
@@ -20,6 +21,7 @@ import { createFileStorage } from '../file-storage/configuration.js';
 import type { FileStorage } from '../file-storage/contract.js';
 import { log } from '../log.js';
 import { recallFrom } from '../recordings/recall.js';
+import { expireRoutineTaskWaits } from '../routine-runtime/agent-tasks.js';
 import { Webhooks } from '../webhooks/service.js';
 import { ChangeMaintenance } from '../worker/changes.js';
 import { type Executable, ExecutionRegistry, ExtensionExecutor } from '../worker/extensions.js';
@@ -52,10 +54,13 @@ const workerTriggers = {
   recordButton: true,
 } satisfies Record<Exclude<TriggerKind, 'route' | 'serverRoute'>, true>;
 
-/** The task dispatcher (agent spec §9.3), where a runtime takes task jobs. */
-export function agentTasks(config: Config, sql: Sql, discovery: Sql) {
+/** Compose and hosted change workers share agent maintenance assembly. */
+export function configuredAgentMaintenance(config: Config, sql: Sql, discovery: Sql) {
   const driver = agentTaskDriver(config);
-  return driver ? new AgentTaskDispatcher(sql, discovery, driver) : undefined;
+  const tasks = driver ? new AgentTaskDispatcher(sql, discovery, driver) : undefined;
+  return agentMaintenance(sql, discovery, tasks, (workspace) =>
+    expireRoutineTaskWaits(sql, workspace),
+  );
 }
 
 /** These are operator-provisioned release inputs. Workspace APIs cannot change them. */
@@ -353,12 +358,7 @@ export async function extensionServices(
     // runs execute only where the routine runner bundle is deployed.
     const routineMaintenance =
       options.workerSql && discovery
-        ? new RoutineMaintenance(
-            options.workerSql,
-            discovery,
-            routinesAvailable,
-            agentTasks(config, options.workerSql, discovery),
-          )
+        ? new RoutineMaintenance(options.workerSql, discovery, routinesAvailable)
         : undefined;
     let routineExecutor: RoutineExecutor | undefined;
     if (options.workerSql && discovery && tokens && routinesAvailable) {
@@ -397,6 +397,7 @@ export async function extensionServices(
             changeQueue,
             executor ? undefined : new Extensions(options.workerSql, catalog, broker, activation),
             routineMaintenance,
+            configuredAgentMaintenance(config, options.workerSql, discovery),
           )
         : undefined;
     return {
