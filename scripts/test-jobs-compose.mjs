@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { GMAIL } from '../packages/runner/dist/gmail-contract.js';
 import { RetainerClient } from '../packages/sdk/dist/index.js';
 import { gmailFixtureAuth, startJobsGmail } from './fixtures/jobs-gmail.mjs';
 import { startJobsModel } from './fixtures/jobs-model.mjs';
@@ -354,6 +355,22 @@ try {
     outputSchema: _toolOutput,
     ...send
   } = visible.mail;
+  const makeMailboxPollDue = () =>
+    sql(`update extension_schedules set next_due_at=clock_timestamp()
+      where workspace_id='${workspace}' and connection_id='${account.connectionId}'
+        and function_id='${GMAIL.poll}'`);
+  // The initial poll scans a bounded historical snapshot. Complete it before
+  // supplying new mail so the later poll tests provider history consistently.
+  await makeMailboxPollDue();
+  await until(
+    'the mailbox’s initial history scan',
+    async () =>
+      (
+        await sql(`select count(*) from extension_kv where workspace_id='${workspace}'
+        and connection_id='${account.connectionId}' and key='gmail-history'
+        and value->'scanThrough'='null'::jsonb`)
+      ).trim() === '1',
+  );
   const plan = await client.createJobPlan('shared');
   const version = await client.createJobPlanVersion(plan.id, {
     goal: 'Email me a summary each time a task moves to Done.',
@@ -527,8 +544,7 @@ try {
     gmail.receiveReply(invitation.threadId, danaConfirmation);
     // Advance only the fixture mailbox's poll schedule. Ingestion, delivery,
     // agent read and settlement still go through the product workers.
-    await sql(`update extension_schedules set next_due_at=clock_timestamp()
-      where workspace_id='${workspace}' and connection_id='${account.connectionId}'`);
+    await makeMailboxPollDue();
     const confirmed = await until('the job finished from Dana’s imported reply', async () => {
       const job = await client.job(receipt.jobId);
       assert.ok(!['stuck', 'expired'].includes(job.state), JSON.stringify(job));
