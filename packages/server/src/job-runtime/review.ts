@@ -1,6 +1,14 @@
 import { requestHash } from '../idempotency.js';
 import type { CompiledSchema } from '../schema/compiled.js';
-import type { JobGrantCeiling } from './types.js';
+import type { JobGrantCeiling, PlanKind } from './types.js';
+
+export function canEditJobPlan(
+  plan: { kind: PlanKind; owner_user_id: string | null },
+  userId: string | null,
+  admin: boolean,
+) {
+  return plan.kind === 'shared' ? admin : userId !== null && plan.owner_user_id === userId;
+}
 
 const recordPermission = new Map([
   ['records.get', 'Read'],

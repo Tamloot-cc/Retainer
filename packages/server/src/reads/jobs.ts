@@ -20,7 +20,7 @@ import { after, page } from '../db/pagination.js';
 import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
-import { jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
+import { canEditJobPlan, jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 type Page = { limit: number; cursor?: string };
@@ -350,6 +350,7 @@ export class JobReads {
         order by t.created_at,t.id`;
       return {
         ...presentPlan(plan),
+        canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
         versions: versions.map((version) => presentJobVersion(version, caller, schema)),
         triggers: triggers.map((trigger) => ({
           id: trigger.id,

@@ -46,7 +46,7 @@ import {
   routeJobDelivery,
   saveReceipt,
 } from '../job-runtime/delivery.js';
-import { jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
+import { canEditJobPlan, jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
 import {
   closeJob,
   fenceJobRun,
@@ -233,10 +233,7 @@ export class Jobs {
   }
 
   private checkEditor(plan: Plan, userId: string, admin: boolean) {
-    if (
-      (plan.kind === 'shared' && !admin) ||
-      (plan.kind === 'one_off' && plan.owner_user_id !== userId)
-    )
+    if (!canEditJobPlan(plan, userId, admin))
       throw forbidden('this plan requires its human approver');
   }
 

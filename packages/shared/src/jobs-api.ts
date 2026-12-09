@@ -241,7 +241,12 @@ export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {
   sourceLabel?: string;
 };
 
-export type JobPlanDetail = JobPlan & { versions: JobPlanVersion[]; triggers: JobTrigger[] };
+export type JobPlanDetail = JobPlan & {
+  versions: JobPlanVersion[];
+  triggers: JobTrigger[];
+  /** Plan detail includes whether the caller can edit, withdraw, or archive the plan. */
+  canEdit?: boolean;
+};
 
 export type JobStartReceipt = { jobId: string; receiptId: string };
 export type JobBulkStartReceipt = { items: (JobStartReceipt & { recordId: string })[] };

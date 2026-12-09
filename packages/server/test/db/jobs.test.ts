@@ -556,6 +556,16 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = 
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
+it('reports whether a signed-in member can edit the plan', async () => {
+  const f = await fixture(4, 0, true);
+  const reads = new JobReads(f.sql);
+  const personal = required(await f.jobs.createPlan(f.other, 'one_off'));
+  expect(await reads.plan(f.caller, f.plan.id)).toMatchObject({ canEdit: true });
+  expect(await reads.plan(f.other, f.plan.id)).toMatchObject({ canEdit: false });
+  expect(await reads.plan(f.caller, personal.id)).toMatchObject({ canEdit: false });
+  expect(await reads.plan(f.other, personal.id)).toMatchObject({ canEdit: true });
+});
+
 it('keeps extension and routine agent deliveries ahead of the shared batch limit', async () => {
   const f = await fixture();
   const jobId = await f.start();
