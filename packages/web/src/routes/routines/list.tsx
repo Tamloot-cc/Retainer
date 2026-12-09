@@ -1,6 +1,7 @@
 import type { RoutineView } from '@retainer/shared';
 import { Link } from '@tanstack/react-router';
 import { MessageSquarePlus } from 'lucide-react';
+import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { canMutate, useWorkspace } from '../../api/client.js';
 import {
   Badge,
@@ -16,7 +17,6 @@ import {
 import { canStart } from '../agent/chats-search.js';
 import { failedToLoad, QueryError } from '../state.js';
 import { routineStatus, useRoutines } from './model.js';
-import { TimeZoneLine } from './time-zone.js';
 import { RoutineTriggerIcon } from './trigger-icon.js';
 
 /**

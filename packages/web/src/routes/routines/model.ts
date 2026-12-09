@@ -45,17 +45,6 @@ export const routineObject = (
   id: string | undefined,
 ) => caps?.objects.find((o) => o.universalId === id || o.name === id);
 
-/** The workspace's time zone, which schedules are read in. */
-export function useTimeZone() {
-  const { session } = useWorkspace();
-  return useQuery({
-    queryKey: [...routinesKey(session.workspace.id), 'capabilities'],
-    queryFn: ({ signal }) => api.routineCapabilities(signal),
-    select: (caps) => caps.timezone,
-    staleTime: 5 * 60_000,
-  });
-}
-
 const STATUS: Record<RoutineStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Not approved yet', tone: 'pending' },
   active: { label: 'On', tone: 'success' },

@@ -32,8 +32,6 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import { calendarOwnerTool, toolContract } from '../extensions/tools.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
 import { nextInZone } from '../job-runtime/cron.js';
-import { lockJobConfiguration } from '../job-runtime/delivery.js';
-import { rescheduleJobsInZone } from '../job-runtime/schedule.js';
 import { fieldFor, mapFilter } from '../records/plan-data.js';
 import { matchingRecords } from '../records/query.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
@@ -1209,24 +1207,6 @@ export class Routines {
           label: (row.manifest.when as { label?: string }).label ?? row.name,
         })),
       };
-    });
-  }
-
-  /** The workspace time zone setting (§7). */
-  async setTimeZone(caller: Caller, zone: string) {
-    requireAdmin(caller);
-    return this.tx(caller, async (tx) => {
-      await lockJobConfiguration(tx, caller.workspaceId, true);
-      await tx`select retainer_set_workspace_time_zone(${zone})`;
-      // Each schedule's next time is read in the new zone.
-      const rows = await tx<{ id: string; manifest: RoutineManifest }[]>`
-        select r.id,s.manifest from routines r join routine_versions v on v.id=r.active_version_id
-        join routine_sources s on s.id=v.source_id where r.status='active' and s.manifest->'when'->>'kind'='schedule'`;
-      for (const row of rows)
-        if (row.manifest.when.kind === 'schedule')
-          await tx`update routines set next_fire_at=${nextInZone(row.manifest.when.cron, new Date(), zone)} where id=${row.id}`;
-      await rescheduleJobsInZone(tx, caller.workspaceId, zone);
-      return { timeZone: zone };
     });
   }
 }

@@ -17,7 +17,6 @@ import {
 } from '../api/account.js';
 import { api, useWorkspace } from '../api/client.js';
 import { RecordingSettingsPanel } from '../routes/recordings/settings.js';
-import { TimeZoneSetting } from '../routes/routines/time-zone.js';
 import { failedToLoad, QueryError, useView } from '../routes/state.js';
 import {
   Button,
@@ -53,6 +52,7 @@ import {
   WORKSPACE_ROLE_OPTIONS,
 } from './format.js';
 import { MemoryTab } from './memory.js';
+import { TimeZoneSetting } from './time-zone.js';
 import { AgentWhatsAppSettings } from './whatsapp.js';
 import { WorkspaceTemplateField } from './workspace-template.js';
 
@@ -101,7 +101,7 @@ export function SettingsPage() {
         <Stack>
           <MemoryTab />
           <RecordingSettingsPanel canEdit />
-          {session.routinesAvailable ? (
+          {session.jobsAvailable || session.routinesAvailable ? (
             <SettingsSection title="Time zone">
               <TimeZoneSetting />
             </SettingsSection>
@@ -801,7 +801,7 @@ function WorkspacePreferences({ state }: { state: AccountState }) {
           </Stack>
         </form>
       </SettingsSection>
-      {session.routinesAvailable ? (
+      {session.jobsAvailable || session.routinesAvailable ? (
         <SettingsSection title="Time zone">
           <TimeZoneSetting />
         </SettingsSection>

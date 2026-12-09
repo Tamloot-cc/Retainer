@@ -11,7 +11,6 @@ import { requireScope } from '../../auth/middleware.js';
 import { AppError } from '../../errors.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
-import { validTimeZone } from '../../job-runtime/cron.js';
 import type { RoutineRuntime } from '../../routines/runtime.js';
 import {
   checkAnswer,
@@ -86,15 +85,6 @@ export function routineRoutes(app: Hono<AppEnv>, routines: Routines, agent?: Age
   app.get('/routines/buttons', requireScope('read'), async (c) =>
     c.json(await routines.buttons(c.get('caller'), c.req.query('object') ?? '')),
   );
-  app.put('/workspace/time-zone', requireScope('admin'), async (c) => {
-    const { timeZone } = await readBody(
-      c,
-      z.strictObject({ timeZone: z.string().min(1).max(100) }),
-    );
-    if (!validTimeZone(timeZone))
-      throw new AppError(422, 'invalid_time_zone', `${timeZone} is not an IANA time zone`);
-    return c.json(await routines.setTimeZone(c.get('caller'), timeZone));
-  });
   app.get('/routines/:id', requireScope('read'), async (c) =>
     c.json(await routines.get(c.get('caller'), idParam(c))),
   );

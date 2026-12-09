@@ -1,6 +1,7 @@
 import type { JobPlan, JobPlanVersion, JobTrigger } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
+import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
@@ -123,6 +124,7 @@ function Triggers({ planId, triggers }: { planId: string; triggers: JobTrigger[]
   return (
     <section className="space-y-2">
       <h2 className="font-semibold">Triggers</h2>
+      {triggers.some(({ source }) => source.kind === 'schedule') ? <TimeZoneLine /> : null}
       {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
       <ul className="divide-y divide-border">
         {triggers.map((trigger) => {

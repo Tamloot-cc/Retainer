@@ -91,6 +91,7 @@ import { viewRoutes } from './routes/views.js';
 import { webReadRoutes } from './routes/web-read.js';
 import { webhookIngress, webhookRuntime } from './routes/webhooks.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
+import { workspaceTimeZoneRoutes } from './routes/workspace-time-zone.js';
 
 /** Recording's limits and transcription, from configuration (recording spec §13). */
 export function recordingOptions(
@@ -467,6 +468,7 @@ export function createApp(deps: AppDeps) {
     restricted: deps.restricted !== undefined,
   });
   webReadRoutes(v1, deps.sql, jobsAvailable);
+  workspaceTimeZoneRoutes(v1, deps.sql);
   if (jobs) jobRoutes(v1, jobs);
   reviewAnswerRoutes(v1, deps.sql, routines, jobs);
   schemaRoutes(v1, deps.sql);
