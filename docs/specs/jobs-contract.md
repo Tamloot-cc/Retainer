@@ -603,6 +603,10 @@ the plan's input by default. The plan can set `includeRunContext: false`
 and pass selected approved inputs and claimed deliveries explicitly through
 `input`. This keeps a large run from exceeding the assistant task's input
 limit without changing the lease, grant or intent slots.
+On attempts with at most ten seconds left at startup, the assistant worker
+scales its start and reporting reserves to the remaining time. The runner
+polls pending actions more frequently within that short window. Neither
+extends the parent deadline.
 
 The PR 1 demo uses a record-change trigger with `enteredValue` equal to
 Done. The code loops over its claimed start deliveries, reads the live task,

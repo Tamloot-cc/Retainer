@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import type { ExtensionManifest, Invocation } from '@retainer/extension';
 import { executeGmail } from '@retainer/runner/gmail';
@@ -273,7 +274,7 @@ function modelRun(claim: ClaimedJobRun) {
   };
 }
 
-it('runs a scoped agent on selected input from a large batch and reuses its durable answer', async () => {
+it('runs a short scoped agent visit on selected input and reuses its durable answer', async () => {
   const owner = await member();
   const { workspaceId } = owner;
   const sql = db.connect({ role: RUNTIME_ROLE });
@@ -341,7 +342,7 @@ it('runs a scoped agent on selected input from a large batch and reuses its dura
       source,
       inputSchema: visitInput,
       grantCeiling: { records: [], model: true, tools: [] },
-      limits: { maxRuns: 3, maxDays: 1, maxSends: 0, runSeconds: 600 },
+      limits: { maxRuns: 3, maxDays: 1, maxSends: 0, runSeconds: 4 },
       intentSteps: { followUp: { scope: 'batch', operation: 'agent.turn' } },
     }),
   );
@@ -440,6 +441,8 @@ it('runs a scoped agent on selected input from a large batch and reuses its dura
           markFirstTurn({ url, key });
           return;
         }
+        // A visit can finish after the usual third runner poll on a short lease.
+        await delay(1800);
         const { notes, ...report } = output;
         const close = await app.request(`${url}/close`, {
           key,
@@ -455,18 +458,33 @@ it('runs a scoped agent on selected input from a large batch and reuses its dura
   });
   const claim = required(await engine.claim(workspaceId, jobId));
   expect(Buffer.byteLength(JSON.stringify(claim.deliveries))).toBeGreaterThan(65_536);
+  expect(required(claim.run.effects_until).getTime() - claim.run.claimed_at.getTime()).toBe(4000);
   const firstAbort = new AbortController();
-  const firstWorker = drive(modelRun(claim), firstAbort.signal);
+  let firstWorker: Promise<void> | undefined;
   const firstRun = execute(
     claim,
     AbortSignal.any([firstAbort.signal, AbortSignal.timeout(10_000)]),
   );
-  const first = await Promise.race([
-    firstTurn,
-    firstRun.then(() => {
-      throw new Error('sandbox ended before the agent claimed');
-    }),
-  ]).finally(async () => {
+  const first = await (async () => {
+    await vi.waitFor(async () => {
+      expect(
+        await db.owner`select id from job_actions where job_id=${jobId}
+        and dispatch_state='reserved'`,
+      ).toHaveLength(1);
+    });
+    await drive({ ...modelRun(claim), effectsUntil: new Date(0) }, firstAbort.signal);
+    expect(
+      await db.owner`select session_id from agent_tasks where job_run_id=${claim.run.id}`,
+    ).toEqual([]);
+    expect(deliveries).toBe(0);
+    firstWorker = drive(modelRun(claim), firstAbort.signal);
+    return Promise.race([
+      firstTurn,
+      firstRun.then(() => {
+        throw new Error('sandbox ended before the agent claimed');
+      }),
+    ]);
+  })().finally(async () => {
     firstAbort.abort();
     await Promise.all([firstWorker, firstRun]);
   });
