@@ -82,6 +82,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
   const valid = version.validation.status === 'valid';
   const ready = valid && !version.approvedAt && !version.withdrawnAt && plan.status !== 'archived';
   const active = plan.activeVersionId === version.id;
+  const canPreview = canMutate(session) && (plan.kind !== 'one_off' || plan.canEdit === true);
   const grant = version.consent;
   const error = approve.error ?? consent.error;
   const status = active
@@ -131,11 +132,15 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
                 Approve version
               </Button>
             ) : null}
-            <JobVersionControls version={version} canEdit={plan.canEdit === true} />
+            <JobVersionControls
+              version={version}
+              canEdit={plan.canEdit === true}
+              activeWhilePaused={active && plan.status === 'paused'}
+            />
           </>
         }
       />
-      {valid && !version.withdrawnAt && plan.status !== 'archived' && canMutate(session) ? (
+      {valid && !version.withdrawnAt && plan.status !== 'archived' && canPreview ? (
         <JobPreview version={version} />
       ) : null}
     </section>

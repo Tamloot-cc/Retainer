@@ -6,6 +6,8 @@ export async function verifyJobsPhase3({
   sessionToken,
   memberId,
   client,
+  otherAdmin,
+  oneOffPlanId,
   taskPlan,
   taskType,
   task,
@@ -23,6 +25,24 @@ export async function verifyJobsPhase3({
       { name: 'retainer.session_token', value: sessionToken, url: origin },
     ]);
     const page = await context.newPage();
+    const adminContext = await browser.newContext();
+    await adminContext.addCookies([
+      { name: 'retainer.session_token', value: otherAdmin.sessionToken, url: origin },
+    ]);
+    const adminPage = await adminContext.newPage();
+    if (oneOffPlanId) {
+      assert.equal((await client.jobPlan(oneOffPlanId)).canEdit, true);
+      assert.equal((await otherAdmin.client.jobPlan(oneOffPlanId)).canEdit, false);
+      const oneOffUrl = `${origin}/app/jobs/plans/${oneOffPlanId}`;
+      await page.goto(oneOffUrl);
+      await expect(page.getByRole('button', { name: 'Archive plan' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Withdraw version' })).toBeVisible();
+      await adminPage.goto(oneOffUrl);
+      await expect(adminPage.getByRole('region', { name: 'Version 1' })).toBeVisible();
+      await expect(adminPage.getByRole('button', { name: 'Archive plan' })).toHaveCount(0);
+      await expect(adminPage.getByRole('button', { name: 'Withdraw version' })).toHaveCount(0);
+      await expect(adminPage.getByRole('button', { name: 'Dry run' })).toHaveCount(0);
+    }
     await page.goto(`${origin}/app/jobs/plans/${taskPlan.id}`);
     await page.getByRole('button', { name: 'Dry run', exact: true }).click();
     const preview = page.getByRole('region', { name: 'Dry run' });
@@ -187,7 +207,11 @@ export async function verifyJobsPhase3({
     const scheduledVersion = await client.createJobPlanVersion(schedule.id, {
       goal: 'Check the manual schedule run',
       completionCriteria: 'The schedule records a run.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      inputSchema: {
+        type: 'object',
+        properties: { reason: { type: 'string' } },
+        additionalProperties: false,
+      },
       grantCeiling: {
         records: [],
         model: false,
@@ -196,8 +220,8 @@ export async function verifyJobsPhase3({
       },
       limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
       intentSteps: {},
-      source: `export async function main(): Promise<JobReport> {
-  return { ending: { kind: 'finish', outcome: 'Scheduled work complete' }, notes: {}, log: 'Ran the schedule.', changed: true };
+      source: `export async function main({ job }: JobContext): Promise<JobReport> {
+  return { ending: { kind: 'finish', outcome: job.input.reason ?? 'Scheduled work complete' }, notes: {}, log: 'Ran the schedule.', changed: true };
 }`,
     });
     const scheduled = await until('the checked schedule plan', async () => {
@@ -233,20 +257,58 @@ export async function verifyJobsPhase3({
     await expect(page.getByRole('button', { name: 'Resume plan' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Resume plan' }).click();
+    await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible();
+
+    await assert.rejects(
+      otherAdmin.client.runJobScheduleNow(
+        schedule.id,
+        { expectedVersionId: scheduled.id, input: { reason: 'Crafted override' } },
+        crypto.randomUUID(),
+      ),
+      { status: 403 },
+    );
+    assert.deepEqual((await client.jobs({ planId: schedule.id })).items, []);
+
+    await adminPage.goto(`${origin}/app/jobs/plans/${schedule.id}`);
+    await adminPage.getByRole('button', { name: 'Run now' }).click();
+    const ordinaryRun = adminPage.getByRole('dialog', { name: 'Run schedule now' });
+    await expect(
+      ordinaryRun.getByText('Only Jobs Fixture can add starting inputs.', { exact: false }),
+    ).toBeVisible();
+    await expect(ordinaryRun.getByRole('checkbox', { name: 'Reason (optional)' })).toHaveCount(0);
+    await ordinaryRun.getByRole('button', { name: 'Run schedule' }).click();
+    await expect(ordinaryRun.getByRole('link', { name: 'Open job' })).toBeVisible();
+
     await page.getByRole('button', { name: 'Run now' }).click();
     const runNow = page.getByRole('dialog', { name: 'Run schedule now' });
+    await runNow.getByRole('checkbox', { name: 'Reason (optional)' }).check();
+    await runNow.getByRole('textbox', { name: 'Reason value' }).fill('Check the handoff');
     await runNow.getByRole('button', { name: 'Run schedule' }).click();
     await expect(runNow.getByRole('link', { name: 'Open job' })).toBeVisible();
-    await until('the manual schedule run', async () => {
+    const scheduleRuns = await until('both manual schedule runs', async () => {
       const { items } = await client.jobs({ planId: schedule.id });
-      return items.length === 1 && items[0]?.state === 'done';
+      return items.length === 2 && items.every(({ state }) => state === 'done') ? items : null;
     });
+    assert.deepEqual(scheduleRuns.map(({ outcome }) => outcome).sort(), [
+      'Check the handoff',
+      'Scheduled work complete',
+    ]);
     await runNow.getByRole('button', { name: 'Done' }).click();
+
+    await page.getByRole('button', { name: 'Pause plan' }).click();
+    await expect(page.getByRole('button', { name: 'Resume plan' })).toBeVisible();
+    await page.getByRole('button', { name: 'Withdraw version' }).click();
+    const withdraw = page.getByRole('dialog', { name: 'Withdraw version' });
+    await expect(
+      withdraw.getByText(/discards held work\. Job history stays available\./),
+    ).toBeVisible();
+    await withdraw.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Archive plan' }).click();
-    await page
-      .getByRole('dialog', { name: 'Archive plan' })
-      .getByRole('button', { name: 'Archive plan' })
-      .click();
+    const archive = page.getByRole('dialog', { name: 'Archive plan' });
+    await expect(
+      archive.getByText(/discards held work\. Job history stays available\./),
+    ).toBeVisible();
+    await archive.getByRole('button', { name: 'Archive plan' }).click();
     await expect(page.getByText('Archived', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Revoke account consent' }).click();
     await page
@@ -259,7 +321,7 @@ export async function verifyJobsPhase3({
         ?.granted,
       false,
     );
-    assert.equal((await client.jobs({ planId: schedule.id })).items.length, 1);
+    assert.equal((await client.jobs({ planId: schedule.id })).items.length, 2);
     console.log(
       'Jobs Phase 3 browser passed: sandbox dry run, exact version, approved inputs, record, bulk and chat starts, Review answers, schedule lifecycle and workspace time zone.',
     );

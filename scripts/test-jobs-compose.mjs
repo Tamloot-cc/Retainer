@@ -332,17 +332,21 @@ try {
     insert into organization_members(organization_id,user_id,role) values ('${organization}','${user}','owner');
     insert into workspace_members(organization_id,workspace_id,user_id,role) values ('${organization}','${workspace}','${user}','admin');
     insert into sessions(token,user_id,expires_at) values ('${token}','${user}',now()+interval '1 hour');`);
-  const signature = createHmac('sha256', authSecret).update(token).digest('base64');
-  const sessionToken = encodeURIComponent(`${token}.${signature}`);
-  const client = new RetainerClient({
-    baseUrl: origin,
-    workspace,
-    fetch: (url, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set('cookie', `retainer.session_token=${sessionToken}`);
-      return fetch(url, { ...init, headers });
-    },
-  });
+  function browserIdentity(token) {
+    const signature = createHmac('sha256', authSecret).update(token).digest('base64');
+    const sessionToken = encodeURIComponent(`${token}.${signature}`);
+    const client = new RetainerClient({
+      baseUrl: origin,
+      workspace,
+      fetch: (url, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set('cookie', `retainer.session_token=${sessionToken}`);
+        return fetch(url, { ...init, headers });
+      },
+    });
+    return { client, sessionToken };
+  }
+  const { client, sessionToken } = browserIdentity(token);
   async function sendChat(text) {
     const chat = await client.createAgentChat(undefined, 'web');
     const stream = await client.agentChatToken(chat.id);
@@ -490,6 +494,7 @@ try {
     'Jobs Phase 1 passed: both task transitions produced one sandbox run and one accepted email each.',
   );
 
+  let oneOffPlanId;
   if (!process.argv.includes('--phase1-only')) {
     assert.equal(visible.caps.agent, true, 'Compose enables the workspace agent for Jobs');
     const dana = await client.createRecord('person', {
@@ -536,6 +541,7 @@ try {
           ?.output ?? null
       );
     });
+    oneOffPlanId = draft.planId;
     assert.deepEqual((await client.jobs({ planId: draft.planId })).items, []);
     const draftVersion = await until('the checked Dana plan', async () => {
       const { versions } = await client.jobPlan(draft.planId);
@@ -601,11 +607,19 @@ try {
     return usage === '2' && traces === '2';
   });
   if (process.argv.includes('--phase3')) {
+    const admin = randomUUID();
+    const adminToken = randomBytes(32).toString('hex');
+    await sql(`insert into users(id,name,email,email_verified) values ('${admin}','Schedule Admin','schedule-admin@example.test',true);
+      insert into organization_members(organization_id,user_id,role) values ('${organization}','${admin}','member');
+      insert into workspace_members(organization_id,workspace_id,user_id,role) values ('${organization}','${workspace}','${admin}','admin');
+      insert into sessions(token,user_id,expires_at) values ('${adminToken}','${admin}',now()+interval '1 hour');`);
     await verifyJobsPhase3({
       origin,
       sessionToken,
       memberId: user,
       client,
+      otherAdmin: browserIdentity(adminToken),
+      oneOffPlanId,
       taskPlan: plan,
       taskType,
       task: task.record,

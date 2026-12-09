@@ -83,7 +83,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
             label="Archive plan"
             description={
               plan.status === 'paused'
-                ? 'This turns off the plan’s triggers, closes it to new starts, and stops its live jobs.'
+                ? 'Archiving turns off the plan’s triggers, stops its live jobs, and discards held work. Job history stays available.'
                 : 'This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue.'
             }
             decide={async () => {
@@ -115,9 +115,11 @@ function heldResult(result: JobHeldResult): string {
 
 export function JobVersionControls({
   canEdit,
+  activeWhilePaused,
   version,
 }: {
   canEdit: boolean;
+  activeWhilePaused: boolean;
   version: JobPlanVersion;
 }) {
   const { session } = useWorkspace();
@@ -140,7 +142,11 @@ export function JobVersionControls({
       {canEdit ? (
         <PlanConfirmation
           label="Withdraw version"
-          description="Jobs using this version will need attention. The plan history stays available."
+          description={
+            activeWhilePaused
+              ? 'Withdrawing the active version stops this plan’s live jobs and discards held work. Job history stays available.'
+              : 'Jobs using this version will need attention. The plan history stays available.'
+          }
           decide={async () => {
             await api.withdrawJobPlanVersion(version.planId, version.id);
             await refresh();
@@ -157,6 +163,7 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState(() => crypto.randomUUID());
   const schema = inputSchema.safeParse(version.inputSchema);
+  const canSupplyInputs = version.consent?.canGrant && version.consent.granted;
   const start = useMutation({
     mutationFn: (input: JobRunNowInput['input']) =>
       api.runJobScheduleNow(version.planId, { expectedVersionId: version.id, input }, key),
@@ -168,6 +175,7 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
     setOpen(false);
   };
   if (!schema.success) return null;
+  const hasInputs = Object.keys(schema.data.properties ?? {}).length > 0;
   return (
     <>
       <Button type="button" variant="outline" onClick={() => setOpen(true)}>
@@ -199,8 +207,15 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
                   limits: version.limits,
                 }}
               />
+              {hasInputs ? (
+                <p className="text-sm text-muted-foreground">
+                  {canSupplyInputs
+                    ? 'Add optional starting inputs for this run.'
+                    : `Run the schedule as approved. Only ${version.consent?.member ?? 'the consenting member'} can add starting inputs.`}
+                </p>
+              ) : null}
               <JobInputForm
-                schema={version.consent?.canGrant ? schema.data : objectInput({})}
+                schema={canSupplyInputs ? schema.data : objectInput({})}
                 onSubmit={(input) => start.mutate(input)}
               >
                 {start.error ? <Notice error>{start.error.message}</Notice> : null}
