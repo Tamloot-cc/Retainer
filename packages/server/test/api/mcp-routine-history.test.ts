@@ -3,6 +3,7 @@ import type { AgentBriefing } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
+import { ROUTINE_HISTORY_TOOLS } from '../helpers/routine-history-tools.js';
 
 const db = useTestDatabase();
 
@@ -68,17 +69,12 @@ it('keeps external MCP routine history readable when the runner is absent', asyn
   try {
     const { tools } = await operator.listTools();
     const legacy = tools.filter(({ name }) => /routine|enrollment/.test(name));
-    expect(legacy.map(({ name }) => name).sort()).toEqual([
-      'get_enrollment',
-      'get_routine',
-      'get_routine_job',
-      'get_routine_preview',
-      'get_routine_run',
-      'list_enrollments',
-      'list_routines',
-    ]);
+    expect(legacy.map(({ name }) => name).sort()).toEqual(ROUTINE_HISTORY_TOOLS);
     expect(legacy.every(({ annotations }) => annotations?.readOnlyHint === true)).toBe(true);
     const readerTools = (await reader.listTools()).tools.map(({ name }) => name).sort();
+    expect(readerTools).not.toContain('prepare_job');
+    const guide = await reader.call<string>('get_guide', { name: 'routines' });
+    expect(guide.body).toContain('where prepare_job is available');
     const briefing = await app.request<AgentBriefing>('/v1/agent-briefing', { key: keys.reader });
     expect(briefing.status).toBe(200);
     expect(briefing.body.tools.map(({ name }) => name).sort()).toEqual(readerTools);
