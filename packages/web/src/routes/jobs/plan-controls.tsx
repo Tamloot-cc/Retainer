@@ -1,0 +1,267 @@
+import {
+  inputSchema,
+  type JobHeldResult,
+  type JobPlanDetail,
+  type JobPlanVersion,
+  type JobRunNowInput,
+} from '@retainer/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
+import { api, canMutate, useWorkspace } from '../../api/client.js';
+import { Badge, Button, Notice } from '../../ui/index.js';
+import { JobApproval } from './approval.js';
+import { JobDialog } from './dialog.js';
+import { JobInputForm } from './input-fields.js';
+import { jobsKey } from './list.js';
+
+const statusLabels = { draft: 'Draft', active: 'Active', paused: 'Paused', archived: 'Archived' };
+
+export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
+  const { session } = useWorkspace();
+  const admin = canMutate(session, 'admin');
+  const editable = (admin || plan.kind === 'one_off') && canMutate(session);
+  const version = plan.versions.find(({ id }) => id === plan.activeVersionId);
+  const control = plan.kind === 'shared' && admin && version;
+  const client = useQueryClient();
+  const queryKey = jobsKey(session.workspace.id);
+  const [message, setMessage] = useState<string>();
+  const setActive = useMutation({
+    mutationFn: ({ versionId, pause }: { versionId: string; pause: boolean }) =>
+      pause ? api.pauseJobPlan(plan.id, versionId) : api.resumeJobPlan(plan.id, versionId),
+    onSuccess: (plan) => {
+      setMessage(plan.status === 'paused' ? 'Plan paused' : 'Plan resumed');
+      void client.invalidateQueries({ queryKey });
+    },
+  });
+  async function discard(expectedVersionId: string) {
+    const result = await api.releaseHeldJobs(plan.id, { expectedVersionId, action: 'discard' });
+    setMessage(heldResult(result));
+    await client.invalidateQueries({ queryKey });
+  }
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge>{statusLabels[plan.status]}</Badge>
+        {control && plan.status === 'active' ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={setActive.isPending}
+              onClick={() => setActive.mutate({ versionId: version.id, pause: true })}
+            >
+              Pause plan
+            </Button>
+            {plan.triggers.some(
+              ({ source, status }) => source.kind === 'schedule' && status === 'enabled',
+            ) ? (
+              <RunSchedule version={version} />
+            ) : null}
+          </>
+        ) : null}
+        {control && plan.status === 'paused' ? (
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={setActive.isPending}
+              onClick={() => setActive.mutate({ versionId: version.id, pause: false })}
+            >
+              Resume plan
+            </Button>
+            <PlanConfirmation
+              label="Discard held work"
+              description="Stop the jobs held with work queued. Their history stays available and the plan stays paused."
+              decide={() => discard(version.id)}
+            />
+          </>
+        ) : null}
+        {editable && plan.status !== 'archived' ? (
+          <PlanConfirmation
+            label="Archive plan"
+            description="This turns off the plan’s triggers and closes it to new starts. Jobs that already started can continue."
+            decide={async () => {
+              await api.archiveJobPlan(plan.id);
+              await client.invalidateQueries({ queryKey });
+            }}
+          />
+        ) : null}
+      </div>
+      {plan.status === 'paused' ? (
+        <p className="text-sm text-muted-foreground">
+          Resume to let held jobs run and accept new starts.
+        </p>
+      ) : null}
+      {setActive.error ? <Notice error>{setActive.error.message}</Notice> : null}
+      {message ? <Notice>{message}</Notice> : null}
+    </div>
+  );
+}
+
+function heldResult(result: JobHeldResult): string {
+  const count = result.affectedJobs;
+  return count === 0
+    ? 'No held jobs to discard'
+    : count === 1
+      ? 'Discarded 1 held job'
+      : `Discarded ${count} held jobs`;
+}
+
+export function JobVersionControls({
+  canEdit,
+  version,
+}: {
+  canEdit: boolean;
+  version: JobPlanVersion;
+}) {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const refresh = () => client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) });
+  const canWithdrawConsent = version.consent?.canGrant && version.consent.granted;
+  if (version.withdrawnAt || !canMutate(session)) return null;
+  return (
+    <>
+      {canWithdrawConsent ? (
+        <PlanConfirmation
+          label="Revoke account consent"
+          description="Jobs using this account authorization will need attention."
+          decide={async () => {
+            await api.withdrawJobPlanConsent(version.planId, version.id);
+            await refresh();
+          }}
+        />
+      ) : null}
+      {canEdit ? (
+        <PlanConfirmation
+          label="Withdraw version"
+          description="Jobs using this version will need attention. The plan history stays available."
+          decide={async () => {
+            await api.withdrawJobPlanVersion(version.planId, version.id);
+            await refresh();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function RunSchedule({ version }: { version: JobPlanVersion }) {
+  const { session } = useWorkspace();
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const schema = inputSchema.safeParse(version.inputSchema);
+  const start = useMutation({
+    mutationFn: (input: JobRunNowInput['input']) =>
+      api.runJobScheduleNow(version.planId, { expectedVersionId: version.id, input }, key),
+    onSuccess: () => void client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
+  });
+  const close = () => {
+    start.reset();
+    setKey(crypto.randomUUID());
+    setOpen(false);
+  };
+  if (!schema.success) return null;
+  return (
+    <>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+        Run now
+      </Button>
+      {open ? (
+        <JobDialog title="Run schedule now" pending={start.isPending} onClose={close}>
+          {start.data ? (
+            <>
+              <Notice>Job started</Notice>
+              <Link to="/jobs/$jobId" params={{ jobId: start.data.jobId }} className="underline">
+                Open job
+              </Link>
+              <form method="dialog">
+                <Button type="submit" className="mt-3">
+                  Done
+                </Button>
+              </form>
+            </>
+          ) : (
+            <>
+              <JobApproval
+                details={{
+                  title: version.goal,
+                  goal: 'Start one job using the active schedule’s approval.',
+                  completion: version.completionCriteria,
+                  member: version.consent?.member ?? 'The schedule’s consenting member',
+                  ...(version.consent?.accounts.length
+                    ? { account: version.consent.accounts.join(', ') }
+                    : {}),
+                  permissions: version.permissions,
+                  limits: {
+                    runs: version.limits.maxRuns,
+                    days: version.limits.maxDays,
+                    sends: version.limits.maxSends,
+                  },
+                }}
+              />
+              <JobInputForm schema={schema.data} onSubmit={(input) => start.mutate(input)}>
+                {start.error ? <Notice error>{start.error.message}</Notice> : null}
+                <Button type="submit" disabled={start.isPending}>
+                  {start.isPending ? 'Starting…' : 'Run schedule'}
+                </Button>
+              </JobInputForm>
+              <form method="dialog">
+                <Button type="submit" variant="outline" autoFocus disabled={start.isPending}>
+                  Cancel
+                </Button>
+              </form>
+            </>
+          )}
+        </JobDialog>
+      ) : null}
+    </>
+  );
+}
+
+function PlanConfirmation({
+  label,
+  description,
+  decide,
+}: {
+  label: string;
+  description: string;
+  decide: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const mutation = useMutation({ mutationFn: decide, onSuccess: () => setOpen(false) });
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => {
+          mutation.reset();
+          setOpen(true);
+        }}
+      >
+        {label}
+      </Button>
+      {open ? (
+        <JobDialog title={label} pending={mutation.isPending} onClose={() => setOpen(false)}>
+          <p className="text-sm">{description}</p>
+          {mutation.error ? <Notice error>{mutation.error.message}</Notice> : null}
+          <form method="dialog" className="flex flex-wrap justify-end gap-2">
+            <Button type="submit" variant="outline" autoFocus disabled={mutation.isPending}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={mutation.isPending}
+              onClick={() => mutation.mutate()}
+            >
+              {mutation.isPending ? 'Saving…' : label}
+            </Button>
+          </form>
+        </JobDialog>
+      ) : null}
+    </>
+  );
+}

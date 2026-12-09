@@ -5,12 +5,12 @@ import {
   type PreparedJobBatch,
 } from '@retainer/shared';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
 import { Play } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
-import { JobApproval } from './approval.js';
+import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
+import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey } from './list.js';
 
@@ -66,8 +66,6 @@ export function JobRecordStart({
   const { session } = useWorkspace();
   const client = useQueryClient();
   const key = jobsKey(session.workspace.id);
-  const dialog = useRef<HTMLDialogElement>(null);
-  const title = useId();
   const [requestId] = useState(() => crypto.randomUUID());
   const plan = useQuery({
     queryKey: [...key, 'plan', action.planId],
@@ -92,79 +90,31 @@ export function JobRecordStart({
     onSuccess: () => void client.invalidateQueries({ queryKey: key }),
   });
 
-  useEffect(() => {
-    if (dialog.current && !dialog.current.open) dialog.current.showModal();
-  }, []);
-  const close = () => dialog.current?.close();
   const review = prepare.data;
   const jobCount = review?.evidence.records.length ?? recordIds.length;
   const jobs = jobCount === 1 ? 'job' : `${jobCount} jobs`;
   const recordLabel = recordIds.length === 1 ? '1 record' : `${recordIds.length} records`;
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={title}
-      onClose={onClose}
-      onCancel={(event) => {
-        if (start.isPending) event.preventDefault();
-      }}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-lg border border-border bg-popover p-5 text-foreground backdrop:bg-black/45 modal:overscroll-contain"
-    >
-      <h2 id={title} className="mb-3 text-lg font-semibold">
-        {action.label}
-      </h2>
+    <JobDialog title={action.label} pending={start.isPending} onClose={onClose}>
       {start.data && review ? (
         <div className="space-y-3">
-          <Notice>{jobCount === 1 ? 'Job started' : `${jobs} started`}</Notice>
-          <ul className="space-y-1 text-sm">
-            {start.data.items.map(({ jobId, recordId }) => (
-              <li key={jobId}>
-                <Link className="underline" to="/jobs/$jobId" params={{ jobId }}>
-                  {review.evidence.records.find(({ id }) => id === recordId)?.label ?? 'Open job'}
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <Button type="button" onClick={close}>
-            Done
-          </Button>
+          <JobBatchStarted receipt={start.data} records={review.evidence.records} />
+          <form method="dialog">
+            <Button type="submit">Done</Button>
+          </form>
         </div>
       ) : review ? (
-        <JobApproval
-          details={{
-            title: `Start ${jobCount === 1 ? 'this job' : jobs}`,
-            goal: review.evidence.goal,
-            completion: review.evidence.completionCriteria,
-            ...(review.evidence.instructions ? { instructions: review.evidence.instructions } : {}),
-            member: review.evidence.member.name,
-            ...(review.evidence.accounts.length
-              ? { account: review.evidence.accounts.map(({ label }) => label).join(', ') }
-              : {}),
-            permissions: review.evidence.permissions,
-            limits: {
-              runs: review.evidence.limits.maxRuns,
-              days: review.evidence.limits.maxDays,
-              sends: review.evidence.limits.maxSends,
-            },
-          }}
-          records={review.evidence.records}
-          input={review.evidence.input}
-          {...(start.error ? { error: start.error.message } : {})}
-          actions={
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                autoFocus
-                disabled={start.isPending}
-                onClick={close}
-              >
+        <JobBatchApproval
+          evidence={review.evidence}
+          pending={start.isPending}
+          error={start.error}
+          onStart={() => start.mutate(review)}
+          cancel={
+            <form method="dialog">
+              <Button type="submit" variant="outline" autoFocus disabled={start.isPending}>
                 Cancel
               </Button>
-              <Button type="button" disabled={start.isPending} onClick={() => start.mutate(review)}>
-                {start.isPending ? 'Starting…' : `Start ${jobs}`}
-              </Button>
-            </>
+            </form>
           }
         />
       ) : (
@@ -188,11 +138,13 @@ export function JobRecordStart({
               </Button>
             </JobInputForm>
           )}
-          <Button type="button" autoFocus variant="outline" onClick={close}>
-            Cancel
-          </Button>
+          <form method="dialog">
+            <Button type="submit" autoFocus variant="outline">
+              Cancel
+            </Button>
+          </form>
         </div>
       )}
-    </dialog>
+    </JobDialog>
   );
 }

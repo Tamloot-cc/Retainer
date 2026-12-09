@@ -1,4 +1,4 @@
-import type { JobPlan, JobPlanVersion, JobTrigger } from '@retainer/shared';
+import type { JobPlanDetail, JobPlanVersion, JobTrigger } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
@@ -7,6 +7,7 @@ import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobApproval } from './approval.js';
 import { jobsKey } from './list.js';
+import { JobPlanControls, JobVersionControls } from './plan-controls.js';
 import { JobPreview } from './preview.js';
 
 export function JobPlanPage() {
@@ -30,6 +31,7 @@ export function JobPlanPage() {
         </Link>
         {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}
+        {plan ? <JobPlanControls plan={plan} /> : null}
         {plan?.versions.map((version) => (
           <VersionReview key={version.id} plan={plan} version={version} />
         ))}
@@ -39,7 +41,7 @@ export function JobPlanPage() {
   );
 }
 
-function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersion }) {
+function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPlanVersion }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
   const queryKey = jobsKey(session.workspace.id);
@@ -89,26 +91,30 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
         }}
         {...(error ? { error: error.message } : status ? { status } : {})}
         actions={
-          ready ? (
-            <>
-              {grant?.canGrant && !grant.granted ? (
-                <Button
-                  disabled={consent.isPending || consent.isSuccess}
-                  onClick={() => consent.mutate(grant.bindingDigest)}
-                >
-                  Consent to use my account
-                </Button>
-              ) : null}
-              {plan.kind === 'shared' && canMutate(session, 'admin') ? (
-                <Button
-                  disabled={approve.isPending || approve.isSuccess || (!!grant && !grant.granted)}
-                  onClick={() => approve.mutate()}
-                >
-                  Approve version
-                </Button>
-              ) : null}
-            </>
-          ) : undefined
+          <>
+            {ready && grant?.canGrant && !grant.granted ? (
+              <Button
+                disabled={consent.isPending || consent.isSuccess}
+                onClick={() => consent.mutate(grant.bindingDigest)}
+              >
+                Consent to use my account
+              </Button>
+            ) : null}
+            {ready && plan.kind === 'shared' && canMutate(session, 'admin') ? (
+              <Button
+                disabled={approve.isPending || approve.isSuccess || (!!grant && !grant.granted)}
+                onClick={() => approve.mutate()}
+              >
+                Approve version
+              </Button>
+            ) : null}
+            {plan.status !== 'archived' ? (
+              <JobVersionControls
+                version={version}
+                canEdit={canMutate(session, 'admin') || plan.kind === 'one_off'}
+              />
+            ) : null}
+          </>
         }
       />
       {valid && !version.withdrawnAt && plan.status !== 'archived' && canMutate(session) ? (
