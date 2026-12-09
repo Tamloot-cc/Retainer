@@ -105,8 +105,13 @@ export async function verifyJobsPhase3({
     const versionReview = page.getByRole('region', { name: 'Version 1' });
     await expect(versionReview).toBeVisible();
     await expect(page.getByRole('region', { name: 'Version 2' })).toHaveCount(0);
-    await versionReview.getByText('Plan code', { exact: true }).click();
-    await expect(versionReview.locator('code')).toHaveText(decisionVersion.source);
+    const reviewedCode = versionReview.locator('code');
+    const codeSummary = versionReview.getByText('Plan code', { exact: true });
+    await expect(reviewedCode).toBeVisible();
+    await codeSummary.click();
+    await expect(reviewedCode).toBeHidden();
+    await codeSummary.click();
+    await expect(reviewedCode).toHaveText(decisionVersion.source);
     await versionReview.getByRole('button', { name: 'Approve version' }).click();
     await expect(page.getByText('Active version', { exact: true })).toBeVisible();
     assert.equal((await client.jobPlan(plan.id)).activeVersionId, version.id);
@@ -119,7 +124,6 @@ export async function verifyJobsPhase3({
     async function expectStartingInputs(card) {
       const summary = card.getByText('Starting inputs', { exact: true });
       await expect(summary).toHaveCount(1);
-      await summary.click();
       const evidence = summary.locator('..').locator('pre');
       await expect(evidence).toBeVisible();
       assert.deepEqual(JSON.parse(await evidence.textContent()), inputs);
