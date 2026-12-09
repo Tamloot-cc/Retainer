@@ -32,11 +32,10 @@ Postgres can enforce their identities independently.
 | `job_actions` | `id`, `job_id`, `first_run_id`, `intent_key`, `kind` (`record_write`, `model`, `tool`, `agent_call`), `operation`, `request_hash`, `request`, `resolved_input`, `account_binding`, `status` (`pending`, `done`, `failed`, `unknown`), `effect_class`, `dispatch_nonce`, `dispatch_state` (`reserved`, `submitted`), `dispatch_at`, `extension_job_id`, `provider_idempotency_key`, `provider_draft_id`, `provider_message_id`, `provider_thread_id`, `result`, `error_code`, `retry_of`, `created_by`, `created_at`, `finished_at`. Unique `(workspace_id, job_id, intent_key)` and unique non-null `extension_job_id`. One authorized replacement per original action row. `agent_call` is written starting in PR 2. |
 | `job_threads` | `provider`, `connection_id`, `provider_thread_id`, `job_id`, `first_action_id`, `created_at`. Unique `(workspace_id, provider, connection_id, provider_thread_id)`. A claim stays with its original job after it ends, so a late reply cannot fall through to another job. Key by connected account, never by the CRM thread group. |
 
-Use the existing `agent_requests` relation for questions. Give it a nullable
-`job_id` with a tenant FK and a partial unique index for one open request per
-job. A request belongs to exactly one enrollment or job. Job questions allow a
-null `record_id` and store the recipient's user ID separately from the display
-actor. Existing enrollment questions keep their current path. Extend the
+Use `job_questions` with `id`, `job_id`, nullable `record_id`,
+`recipient_user_id`, `question`, `options`, `answer`, `answered_by`,
+`created_at`, and `closed_at`. A partial unique index permits one open
+question per job. Extend the
 [Review read](../../packages/server/src/reads/review.ts) with a paginated
 `jobQuestions` slice filtered to its recipient. Store one current timer on
 `jobs` and one log line on each completed `job_runs` row. Index due jobs,
@@ -602,3 +601,50 @@ establishes whether Gmail accepted the message.
   [the enrollment model](../tla/routines/RoutineEnrollment.tla) as a reference
   for overlapping deliveries and test the competing transitions with
   concurrent Postgres operations during implementation.
+
+## 8. Phase 1 server seams
+
+These server-only interfaces are the integration boundary. `Tx` is already
+workspace scoped. Transaction helpers keep the caller's commit boundary,
+while methods on the control service and engine open their own transactions.
+Runtime arguments come from verified tokens or trusted workers. The control
+service takes the authenticated `Caller` from product interfaces.
+
+```ts
+// job-runtime/delivery.ts — source and record lifecycle lane
+lockJobConfiguration(tx: Tx, workspaceId: string, exclusive?: boolean): Promise<void>
+captureJobTransitions(tx: Tx, workspaceId: string, changes: readonly RecordTransition[]): Promise<void>
+routeJobDelivery(tx: Tx, workspaceId: string, source: JobDeliverySource): Promise<DeliveryReceipt>
+moveJobsForRecord(tx: Tx, workspaceId: string, from: string, to: string): Promise<void>
+stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise<void>
+
+// job-runtime/engine.ts — worker lane
+JobEngine.claim(workspaceId: string, jobId?: string): Promise<ClaimedJobRun | null>
+JobEngine.tick(workspaceId: string, limit?: number): Promise<number>
+JobEngine.settle(lease: JobLease, report: JobReport): Promise<JobSettlement>
+JobEngine.fail(lease: JobLease, code: string): Promise<JobSettlement>
+
+// job-runtime/authority.ts and actions.ts — runtime and action broker lane
+admitJob(tx: Tx, lease: JobLease, operation?: JobOperation): Promise<JobAdmission>
+reserveJobAction(tx: Tx, lease: JobLease, request: JobActionRequest): Promise<JobAction>
+submitJobAction(tx: Tx, lease: JobLease, actionId: string, dispatch?: JobDispatch): Promise<JobAction>
+resolveJobAction(tx: Tx, workspaceId: string, actionId: string, nonce: string, outcome: JobActionOutcome): Promise<JobAction>
+claimJobThread(tx: Tx, lease: JobLease, actionId: string, identity: JobThreadIdentity): Promise<void>
+
+// jobs/service.ts — REST, MCP, chat and Review lane
+Jobs.prepareStart(caller: Caller, planId: string, input: PrepareJobStart): Promise<PreparedJobStart>
+Jobs.start(caller: Caller, planId: string, input: StartJob, key: string): Promise<DeliveryReceipt>
+Jobs.note(caller: Caller, jobId: string, text: string, key: string): Promise<DeliveryReceipt>
+Jobs.answer(caller: Caller, questionId: string, answer: JobAnswer): Promise<DeliveryReceipt>
+Jobs.stop(caller: Caller, jobId: string): Promise<JobView>
+Jobs.retry(caller: Caller, jobId: string): Promise<JobView>
+Jobs.authorizeActionRetry(caller: Caller, jobId: string, actionId: string, input: ActionRetry, key: string): Promise<JobAction>
+```
+
+`JobLease` carries `{ workspaceId, jobId, runId, fence }`. The source lane
+passes record-free source IDs and evidence references, plus `before` and
+`after` snapshots only for transition capture. For CRM lifecycle calls the
+caller already holds the record locks. Control and runtime own no edits to
+existing record writers or source adapters. Job questions use a separate
+`job_questions` relation and `Jobs.answer`; Review can combine the jobs list
+with its existing enrollment slice.
