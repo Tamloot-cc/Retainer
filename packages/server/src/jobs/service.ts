@@ -1,0 +1,1036 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
+import { checkInputSchema, inputSchema } from '@retainer/shared';
+import { z } from 'zod';
+import type { Caller } from '../caller.js';
+import type { Sql } from '../db/client.js';
+import { after, page } from '../db/pagination.js';
+import { inWorkspace, jsonValue, lockExtension, lockSchemaShared, type Tx } from '../db/tx.js';
+import { AppError, forbidden, notFound } from '../errors.js';
+import type { RuntimeCatalog } from '../extension-runtime/availability.js';
+import { validateInput } from '../extension-runtime/queue.js';
+import { installedTools, memberSendTool } from '../extensions/tools.js';
+import { requestHash } from '../idempotency.js';
+import { readAction, reserveActionReplacement } from '../job-runtime/actions.js';
+import {
+  checkJobAccount,
+  checkLiveAuthority,
+  lockAuthority,
+  lockJobMember,
+} from '../job-runtime/authority.js';
+import {
+  appendJobInbox,
+  createJob,
+  findLiveRecordJob,
+  findReceipt,
+  lockJobConfiguration,
+  lockPlanRouting,
+  routeJobDelivery,
+  saveReceipt,
+} from '../job-runtime/delivery.js';
+import {
+  closeJob,
+  isLiveJob,
+  jobClock,
+  lockJob,
+  openRun,
+  terminalConflict,
+} from '../job-runtime/state.js';
+import {
+  type ActionRetry,
+  ceilingSchema,
+  type DeliveryReceipt,
+  intentStepsSchema,
+  type JobAccountBinding,
+  type JobAction,
+  type JobAnswer,
+  type JobValidation,
+  type JobVersion,
+  type JobView,
+  type KeyMode,
+  limitsSchema,
+  objectSchema,
+  type PlanKind,
+  type PreparedJobStart,
+  type PrepareJobStart,
+  type StartJob,
+  type TriggerSource,
+  triggerSourceSchema,
+} from '../job-runtime/types.js';
+import { cronProblem, nextInZone } from '../routines/cron.js';
+import { getSchema } from '../schema/compiled.js';
+import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
+
+const sourceSchema = z.strictObject({
+  goal: z.string().min(1).max(5000),
+  completionCriteria: z.string().min(1).max(5000),
+  source: z.string().min(1),
+  sdkVersion: z.string().min(1).max(100).default('1'),
+  inputSchema,
+  grantCeiling: ceilingSchema,
+  limits: limitsSchema,
+  intentSteps: intentStepsSchema,
+});
+export type NewJobVersion = z.input<typeof sourceSchema>;
+export type JobTriggerSpec =
+  | TriggerSource
+  | { kind: 'record_event'; objectId: string }
+  | {
+      kind: 'record_change';
+      objectId: string;
+      operation: 'create' | 'update';
+      transition?: { fieldKey: string; enteredValue: string | number | boolean | null };
+    };
+type Plan = {
+  id: string;
+  kind: PlanKind;
+  status: 'draft' | 'active' | 'archived';
+  owner_user_id: string | null;
+  active_version_id: string | null;
+  created_at: Date;
+};
+type JobPage = { limit?: number; cursor?: string };
+type JobFilter = JobPage & { planId?: string; focusRecordId?: string; state?: JobView['state'] };
+type Question = {
+  id: string;
+  job_id: string;
+  recipient_user_id: string;
+  options: string[] | null;
+  closed_at: Date | null;
+};
+const conflict = (code: string, message: string) => new AppError(409, code, message);
+const staleVersion = () => conflict('stale_version', 'the plan version has changed');
+const requireUuid = z.uuid();
+const keySchema = z.string().min(1).max(200);
+const pageSize = (options: JobPage) => Math.min(100, Math.max(1, options.limit ?? 40));
+
+function fieldError(message: string) {
+  return new AppError(422, 'invalid_job_spec', message);
+}
+
+export function jobReviewDigest(version: JobVersion) {
+  return requestHash({
+    id: version.id,
+    planId: version.plan_id,
+    goal: version.goal,
+    completionCriteria: version.completion_criteria,
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    inputSchema: version.input_schema,
+    steps: version.intent_steps,
+    grant: version.grant_ceiling,
+    limits: version.limits,
+  });
+}
+
+export class Jobs {
+  readonly sources: JobSources;
+  private readonly secret: string | Buffer;
+  constructor(
+    private readonly sql: Sql,
+    private readonly options: { catalog?: RuntimeCatalog; approvalSecret?: string | Buffer } = {},
+  ) {
+    this.secret = options.approvalSecret ?? randomBytes(32);
+    this.sources = new JobSources(sql);
+  }
+
+  private async human(tx: Tx, caller: Caller, scope: 'read' | 'write' | 'admin') {
+    const check = caller.person?.check;
+    if (caller.actor.type !== 'user' || !caller.userId || caller.staff || check?.kind !== 'session')
+      throw forbidden('a signed-in workspace member must make this job control decision');
+    await lockSchemaShared(tx, caller.workspaceId);
+    await lockJobMember(tx, caller.workspaceId, caller.userId);
+    const [access] = await tx<
+      { role: string; user_id: string }[]
+    >`select role,user_id from retainer_session_access(${check.token},${caller.workspaceId})`;
+    if (access?.user_id !== caller.userId || !access.role)
+      throw forbidden('the job control session has ended');
+    if (
+      (scope === 'admin' && access.role !== 'admin') ||
+      (scope === 'write' && !['admin', 'editor'].includes(access.role))
+    )
+      throw forbidden('the workspace role cannot make this job control decision');
+    return {
+      userId: caller.userId,
+      admin: access.role === 'admin',
+      credential: requestHash(['session', check.token]),
+    };
+  }
+
+  private async plan(tx: Tx, caller: Caller, planId: string, admin = false) {
+    const [plan] = await tx<
+      Plan[]
+    >`select * from job_plans where workspace_id=${caller.workspaceId} and id=${requireUuid.parse(planId)}`;
+    if (!plan || (plan.kind === 'one_off' && caller.userId !== plan.owner_user_id && !admin))
+      throw notFound('job plan');
+    return plan;
+  }
+
+  private async version(tx: Tx, workspaceId: string, planId: string, versionId: string) {
+    const [version] = await tx<
+      JobVersion[]
+    >`select * from job_plan_versions where workspace_id=${workspaceId}
+      and plan_id=${planId} and id=${requireUuid.parse(versionId)}`;
+    if (!version) throw notFound('job plan version');
+    return version;
+  }
+
+  private checkEditor(plan: Plan, userId: string, admin: boolean) {
+    if (
+      (plan.kind === 'shared' && !admin) ||
+      (plan.kind === 'one_off' && plan.owner_user_id !== userId)
+    )
+      throw forbidden('this plan requires its human approver');
+  }
+
+  async createPlan(caller: Caller, kind: PlanKind) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { userId } = await this.human(tx, caller, kind === 'shared' ? 'admin' : 'write');
+      const [plan] = await tx<
+        Plan[]
+      >`insert into job_plans(workspace_id,kind,owner_user_id,created_by)
+        values(${caller.workspaceId},${kind},${kind === 'one_off' ? userId : null},${tx.json(jsonValue(caller.actor))}) returning *`;
+      return plan;
+    });
+  }
+
+  async createVersion(caller: Caller, planId: string, input: unknown) {
+    const parsed = sourceSchema.safeParse(input);
+    if (!parsed.success || Buffer.byteLength(parsed.data.source) > 65536)
+      throw fieldError('the plan version is invalid or exceeds source limits');
+    const version = parsed.data;
+    try {
+      checkInputSchema(version.inputSchema);
+    } catch (error) {
+      throw fieldError(String(error));
+    }
+    if (version.inputSchema.type !== 'object')
+      throw fieldError('job input schema must be an object');
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { userId, admin } = await this.human(tx, caller, 'write');
+      await lockJobConfiguration(tx, caller.workspaceId, true);
+      const plan = await this.plan(tx, caller, planId, admin);
+      this.checkEditor(plan, userId, admin);
+      if (plan.status === 'archived') throw conflict('job_plan_archived', 'the plan is archived');
+      const schema = await getSchema(tx, caller.workspaceId);
+      if (
+        version.grantCeiling.records.some(
+          (op) => !schema.visibleObjectIds.includes(op.objectTypeId),
+        )
+      )
+        throw fieldError('the plan grants an unavailable record type');
+      if (plan.kind === 'one_off' && version.grantCeiling.triggerMember)
+        throw fieldError('a one-off version cannot run from a trigger');
+      const [saved] = await tx<
+        JobVersion[]
+      >`insert into job_plan_versions(workspace_id,plan_id,number,goal,completion_criteria,
+        source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,created_by)
+        values(${caller.workspaceId},${planId},(select coalesce(max(number),0)+1 from job_plan_versions where plan_id=${planId}),
+        ${version.goal},${version.completionCriteria},${version.source},${createHash('sha256').update(version.source).digest('hex')},${version.sdkVersion},
+        ${tx.json(jsonValue(version.inputSchema))},${tx.json(jsonValue(version.intentSteps))},${tx.json(jsonValue(version.grantCeiling))},${tx.json(jsonValue(version.limits))},${tx.json(jsonValue(caller.actor))}) returning *`;
+      return saved;
+    });
+  }
+
+  async recordValidation(
+    workspaceId: string,
+    planId: string,
+    versionId: string,
+    validation: Exclude<JobValidation, { status: 'pending' }>,
+  ) {
+    if (validation.status === 'valid') {
+      const artifact = validation.artifact;
+      if (
+        !artifact ||
+        artifact.sourceDigest !== validation.sourceDigest ||
+        String(artifact.sdkVersion) !== validation.sdkVersion ||
+        !/^[a-f0-9]{64}$/.test(artifact.sdkDigest) ||
+        Buffer.byteLength(artifact.javascript) > 131072 ||
+        createHash('sha256').update(artifact.javascript).digest('hex') !== artifact.compiledDigest
+      ) {
+        throw fieldError(
+          'validation must include the compiled artifact for this exact source and SDK',
+        );
+      }
+    }
+    return inWorkspace(this.sql, workspaceId, async (tx) => {
+      const [row] = await tx<
+        JobVersion[]
+      >`update job_plan_versions set validation=${tx.json(jsonValue(validation))}
+        where workspace_id=${workspaceId} and plan_id=${planId} and id=${versionId} and source_digest=${validation.sourceDigest}
+        and sdk_version=${validation.sdkVersion} and validation->>'status'='pending' and approved_at is null and withdrawn_at is null returning *`;
+      if (row) return row;
+      const prior = await this.version(tx, workspaceId, planId, versionId);
+      if (requestHash(prior.validation) === requestHash(validation)) return prior;
+      throw staleVersion();
+    });
+  }
+
+  async pendingValidations(workspaceId: string, limit = 20): Promise<JobVersion[]> {
+    return inWorkspace(
+      this.sql,
+      workspaceId,
+      (tx) => tx<JobVersion[]>`select v.* from job_plan_versions v
+      join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id where v.workspace_id=${workspaceId}
+      and v.validation->>'status'='pending' and v.withdrawn_at is null and p.status<>'archived' order by v.created_at,v.id
+      limit ${Math.min(100, Math.max(1, limit))}`,
+    );
+  }
+
+  private requireValidated(version: JobVersion) {
+    if (
+      version.withdrawn_at ||
+      version.validation.status !== 'valid' ||
+      version.validation.sourceDigest !== version.source_digest ||
+      version.validation.sdkVersion !== version.sdk_version
+    )
+      throw conflict(
+        'job_version_unvalidated',
+        'validate the exact plan source and SDK version before approval',
+      );
+  }
+
+  private async accountBindings(
+    tx: Tx,
+    workspaceId: string,
+    version: JobVersion,
+    userId: string,
+  ): Promise<JobAccountBinding[]> {
+    if (!version.grant_ceiling.tools.length) return [];
+    if (!this.options.catalog)
+      throw conflict('job_tools_unavailable', 'the jobs extension catalog is unavailable');
+    const registrations = [
+      ...new Set(version.grant_ceiling.tools.map((tool) => tool.registrationId)),
+    ].sort();
+    for (const id of registrations) await lockExtension(tx, workspaceId, id, true);
+    const installed = await installedTools(tx, this.options.catalog);
+    const accounts = new Map<string, JobAccountBinding>();
+    for (const grant of version.grant_ceiling.tools) {
+      const tool = installed.find(
+        (item) =>
+          item.name === grant.operation &&
+          item.status !== 'conflict' &&
+          item.registrationId === grant.registrationId &&
+          item.functionId === grant.functionId &&
+          item.effect === grant.effectClass &&
+          item.connection === grant.connection &&
+          item.model === grant.model &&
+          requestHash(item.inputSchema) === grant.inputDigest &&
+          requestHash(item.outputSchema) === grant.outputDigest,
+      );
+      if (!tool)
+        throw conflict(
+          'job_tool_changed',
+          'a tool is unavailable or differs from its approved contract',
+        );
+      if (tool.effect === 'send' && (!memberSendTool(tool) || tool.name !== 'gmail_send_email'))
+        throw fieldError('the job has no safe send adapter for this tool');
+      const [connection] =
+        tool.connection === 'member'
+          ? await tx<{ id: string; generation: number }[]>`
+        select id,generation from extension_connections where workspace_id=${workspaceId} and installation_id=${tool.installationId}
+          and owner_id=${userId} and state='active'`
+          : [];
+      if (tool.connection === 'member' && !connection)
+        throw conflict('job_authority_lost', 'connect the reviewed tool account first');
+      const binding = {
+        provider: tool.registrationId === gmailRegistrationId ? 'gmail' : tool.registrationId,
+        installationId: tool.installationId,
+        registrationId: tool.registrationId,
+        connectionId: connection?.id ?? null,
+        ownerId: connection ? userId : null,
+        generation: connection?.generation ?? null,
+        releaseDigest: tool.releaseDigest,
+      };
+      if (!(await checkJobAccount(tx, workspaceId, binding, tool.effect === 'send')))
+        throw conflict('job_authority_lost', 'an approved tool account cannot be used');
+      const prior = accounts.get(binding.registrationId);
+      if (prior && requestHash(prior) !== requestHash(binding))
+        throw fieldError('one plan cannot use two bindings of the same extension');
+      accounts.set(binding.registrationId, binding);
+    }
+    return [...accounts.values()].sort((a, b) => a.registrationId.localeCompare(b.registrationId));
+  }
+
+  async consentVersion(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    digest: string,
+    withdraw = false,
+  ) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { userId } = await this.human(tx, caller, 'write');
+      const version = await this.version(tx, caller.workspaceId, planId, versionId);
+      const named = version.grant_ceiling.triggerMember;
+      if (!named || named.userId !== userId)
+        throw forbidden('the named member must decide consent');
+      if (!withdraw) {
+        const accounts = await this.accountBindings(tx, caller.workspaceId, version, userId);
+        if (
+          requestHash(accounts) !== requestHash(named.accounts) ||
+          digest !== jobReviewDigest(version)
+        )
+          throw staleVersion();
+      }
+      await lockJobConfiguration(tx, caller.workspaceId, true);
+      const [saved] = withdraw
+        ? await tx<
+            JobVersion[]
+          >`update job_plan_versions set consent_withdrawn_at=coalesce(consent_withdrawn_at,clock_timestamp())
+        where workspace_id=${caller.workspaceId} and id=${versionId} and consented_by=${userId} returning *`
+        : await tx<
+            JobVersion[]
+          >`update job_plan_versions set consented_by=${userId},consented_at=coalesce(consented_at,clock_timestamp()),consent_digest=${digest}
+          where workspace_id=${caller.workspaceId} and id=${versionId} and withdrawn_at is null and consent_withdrawn_at is null returning *`;
+      if (!saved) throw staleVersion();
+      return saved;
+    });
+  }
+
+  async approveVersion(
+    caller: Caller,
+    planId: string,
+    versionId: string,
+    expectedActiveVersionId: string | null,
+  ) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await this.human(tx, caller, 'admin');
+      await lockJobConfiguration(tx, caller.workspaceId, true);
+      const plan = await this.plan(tx, caller, planId, true);
+      if (
+        plan.kind !== 'shared' ||
+        plan.status === 'archived' ||
+        plan.active_version_id !== expectedActiveVersionId
+      )
+        throw staleVersion();
+      const version = await this.version(tx, caller.workspaceId, planId, versionId);
+      this.requireValidated(version);
+      const named = version.grant_ceiling.triggerMember;
+      if (
+        named &&
+        (version.consented_by !== named.userId ||
+          version.consent_digest !== jobReviewDigest(version) ||
+          version.consent_withdrawn_at)
+      )
+        throw conflict(
+          'job_consent_required',
+          'the named member must consent to this exact version',
+        );
+      const [trigger] =
+        await tx`select 1 from job_triggers where plan_id=${planId} and status='enabled' and mode='start' limit 1`;
+      if (trigger) validateInput(inputSchema.parse(version.input_schema), {});
+      if (trigger && !named)
+        throw conflict(
+          'job_consent_required',
+          'enabled start triggers require a named consenting member',
+        );
+      await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),approved_by=coalesce(approved_by,${tx.json(jsonValue(caller.actor))}::jsonb)
+        where workspace_id=${caller.workspaceId} and id=${versionId}`;
+      await tx`update job_plans set active_version_id=${versionId},status='active',updated_at=clock_timestamp() where id=${planId}`;
+      return this.version(tx, caller.workspaceId, planId, versionId);
+    });
+  }
+
+  async archive(caller: Caller, planId: string) {
+    return this.closePlan(caller, planId);
+  }
+  async withdrawVersion(caller: Caller, planId: string, versionId: string) {
+    return this.closePlan(caller, planId, versionId);
+  }
+
+  private async closePlan(caller: Caller, planId: string, versionId?: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { userId, admin } = await this.human(tx, caller, 'write');
+      await lockJobConfiguration(tx, caller.workspaceId, true);
+      const plan = await this.plan(tx, caller, planId, admin);
+      this.checkEditor(plan, userId, admin);
+      if (versionId) {
+        await this.version(tx, caller.workspaceId, planId, versionId);
+        await tx`update job_plan_versions set withdrawn_at=coalesce(withdrawn_at,clock_timestamp()),withdrawn_by=coalesce(withdrawn_by,${tx.json(jsonValue(caller.actor))}::jsonb)
+          where workspace_id=${caller.workspaceId} and id=${versionId}`;
+      }
+      if (!versionId || plan.active_version_id === versionId) {
+        await tx`update job_plans set status=${versionId ? 'draft' : 'archived'},active_version_id=null,updated_at=clock_timestamp() where id=${planId}`;
+        await tx`update job_triggers set status='disabled',updated_at=clock_timestamp() where plan_id=${planId} and status<>'disabled'`;
+      }
+      return this.plan(tx, caller, planId, admin);
+    });
+  }
+
+  async createTrigger(
+    caller: Caller,
+    planId: string,
+    input: {
+      expectedVersionId: string;
+      mode: 'start' | 'wake';
+      source: JobTriggerSpec;
+      keyMode?: KeyMode;
+    },
+  ) {
+    const source = triggerSourceSchema.parse(
+      'objectId' in input.source
+        ? input.source.kind === 'record_event'
+          ? { kind: 'record_event', objectTypeId: input.source.objectId }
+          : {
+              kind: 'record_change',
+              objectTypeId: input.source.objectId,
+              operation: input.source.operation,
+              ...input.source.transition,
+            }
+        : input.source,
+    );
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await this.human(tx, caller, 'admin');
+      await lockJobConfiguration(tx, caller.workspaceId, true);
+      const plan = await this.plan(tx, caller, planId, true);
+      if (
+        plan.kind !== 'shared' ||
+        plan.status !== 'active' ||
+        plan.active_version_id !== input.expectedVersionId
+      )
+        throw staleVersion();
+      const version = await this.version(tx, caller.workspaceId, planId, input.expectedVersionId);
+      if (input.mode === 'start') validateInput(inputSchema.parse(version.input_schema), {});
+      if (input.mode === 'start' && (!version.consented_by || version.consent_withdrawn_at))
+        throw conflict('job_consent_required', 'a start trigger needs a consenting member');
+      if (
+        (source.kind === 'record_event') !== (input.mode === 'wake') ||
+        (input.mode === 'wake' && input.keyMode) ||
+        (source.kind === 'record_change' && !input.keyMode) ||
+        (source.kind === 'schedule' && input.keyMode === 'record')
+      )
+        throw fieldError('trigger mode and key mode do not match its source');
+      const keyMode = source.kind === 'schedule' ? 'occurrence' : (input.keyMode ?? null);
+      if (source.kind !== 'schedule') {
+        const schema = await getSchema(tx, caller.workspaceId);
+        const object = schema.objectsById.get(source.objectTypeId);
+        if (
+          !object ||
+          !schema.visibleObjectIds.includes(object.id) ||
+          (source.kind === 'record_event' && !object.isEvent)
+        )
+          throw fieldError('the trigger object type is unavailable');
+        if (source.kind === 'record_change') {
+          const [conflict] =
+            await tx`select 1 from job_triggers where plan_id=${planId} and status='enabled'
+            and source_kind='record_change' and key_mode<>${keyMode} limit 1`;
+          if (conflict)
+            throw fieldError('record change start triggers on one plan must share a key mode');
+          if (
+            Boolean(source.fieldKey) !== (source.enteredValue !== undefined) ||
+            (source.fieldKey &&
+              (!object.activeFields.some((field) => field.key === source.fieldKey) ||
+                (source.enteredValue !== null && typeof source.enteredValue === 'object')))
+          )
+            throw fieldError('a transition needs a visible field key and scalar value');
+        }
+      }
+      const [head] = await tx<
+        { position: string; time_zone: string }[]
+      >`select coalesce(c.position,0)::text as position,
+        coalesce(w.settings->>'timeZone','UTC') as time_zone from workspaces w left join change_counters c on c.workspace_id=w.id where w.id=${caller.workspaceId}`;
+      let next: Date | null = null;
+      if (source.kind === 'schedule') {
+        const invalid = cronProblem(source.cron);
+        if (invalid) throw fieldError(invalid);
+        next = nextInZone(source.cron, await jobClock(tx), head?.time_zone ?? 'UTC');
+      }
+      const [trigger] = await tx<
+        { id: string }[]
+      >`insert into job_triggers(workspace_id,plan_id,mode,source_kind,source_spec,key_mode,
+        after_position,next_tick_at,created_by) values(${caller.workspaceId},${planId},${input.mode},${source.kind},${tx.json(jsonValue(source))},
+        ${keyMode},${source.kind === 'record_event' ? (head?.position ?? '0') : null}::bigint,${next},${tx.json(jsonValue(caller.actor))}) returning id`;
+      if (!trigger) throw new Error('job trigger insert returned no row');
+      if (next)
+        await tx`update job_triggers set due_at=${dueWithJitter(trigger.id, next)} where id=${trigger.id}`;
+      if (source.kind === 'record_event')
+        await tx`update job_plans set feed_position=case when feed_error is not null then ${head?.position ?? '0'}::bigint
+        else coalesce(feed_position,${head?.position ?? '0'}::bigint) end,feed_error=null where id=${planId}`;
+      const [saved] = await tx`select * from job_triggers where id=${trigger.id}`;
+      return saved;
+    });
+  }
+
+  async disableTrigger(caller: Caller, planId: string, triggerId: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await this.human(tx, caller, 'admin');
+      await lockJobConfiguration(tx, caller.workspaceId, true);
+      const [row] = await tx`update job_triggers set status='disabled',updated_at=clock_timestamp()
+        where workspace_id=${caller.workspaceId} and plan_id=${planId} and id=${triggerId} returning id`;
+      if (!row) throw notFound('job trigger');
+    });
+  }
+
+  private signature(data: unknown) {
+    return createHmac('sha256', this.secret).update(requestHash(data)).digest('hex');
+  }
+
+  private async prepare(
+    tx: Tx,
+    caller: Caller,
+    plan: Plan,
+    input: PrepareJobStart,
+    identity: { userId: string; credential: string },
+  ) {
+    if (
+      plan.status === 'archived' ||
+      (plan.kind === 'shared' && plan.active_version_id !== input.expectedVersionId) ||
+      (plan.kind === 'one_off' && plan.owner_user_id !== identity.userId)
+    )
+      throw staleVersion();
+    const version = await this.version(tx, caller.workspaceId, plan.id, input.expectedVersionId);
+    this.requireValidated(version);
+    const normalizedInput = objectSchema.parse(input.input);
+    validateInput(inputSchema.parse(version.input_schema), normalizedInput);
+    if (Buffer.byteLength(JSON.stringify(normalizedInput)) > 65536)
+      throw fieldError('job input exceeds 65536 bytes');
+    const accounts = await this.accountBindings(tx, caller.workspaceId, version, identity.userId);
+    await lockJobConfiguration(tx, caller.workspaceId);
+    const focus = await lockJobFocus(tx, caller.workspaceId, input.focusRecordId ?? null);
+    if (input.focusRecordId && !focus) throw notFound('job focus');
+    const prepared = {
+      versionId: version.id,
+      focusRecordId: focus,
+      principalUserId: identity.userId,
+      accounts,
+      limits: version.limits,
+    };
+    return {
+      ...prepared,
+      version,
+      normalizedInput,
+      approvalProof: this.signature({
+        workspaceId: caller.workspaceId,
+        credential: identity.credential,
+        reviewed: jobReviewDigest(version),
+        input: normalizedInput,
+        ...prepared,
+      }),
+    };
+  }
+
+  async prepareStart(
+    caller: Caller,
+    planId: string,
+    input: PrepareJobStart,
+  ): Promise<PreparedJobStart> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const plan = await this.plan(tx, caller, planId, identity.admin);
+      const {
+        version: _version,
+        normalizedInput: _input,
+        ...prepared
+      } = await this.prepare(tx, caller, plan, input, identity);
+      return prepared;
+    });
+  }
+
+  async start(
+    caller: Caller,
+    planId: string,
+    input: StartJob,
+    key: string,
+  ): Promise<DeliveryReceipt> {
+    const result = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const plan = await this.plan(tx, caller, planId, identity.admin);
+      if (plan.kind === 'one_off' && plan.owner_user_id !== identity.userId)
+        throw forbidden('only the owner can approve this one-off job');
+      const receiptKey = {
+        planId,
+        sourceKind: 'manual_start',
+        sourceScope: identity.userId,
+        sourceId: keySchema.parse(key),
+      };
+      const hash = requestHash({ planId, input });
+      const credential = plan.kind === 'one_off' ? identity.credential : null;
+      const replay = await findReceipt(tx, caller.workspaceId, receiptKey, hash, credential);
+      if (replay) return replay;
+      const prepared = await this.prepare(tx, caller, plan, input, identity);
+      await lockPlanRouting(tx, caller.workspaceId, planId);
+      const prior = await findReceipt(tx, caller.workspaceId, receiptKey, hash, credential);
+      if (prior) return prior;
+      const current = await this.plan(tx, caller, planId, identity.admin);
+      const version = await this.version(tx, caller.workspaceId, planId, input.expectedVersionId);
+      if (
+        current.status === 'archived' ||
+        version.withdrawn_at ||
+        (current.kind === 'shared' && current.active_version_id !== version.id)
+      )
+        throw staleVersion();
+      if (current.kind === 'one_off') {
+        const proof = input.approvalProof;
+        if (
+          !proof ||
+          !/^[a-f0-9]{64}$/.test(proof) ||
+          !timingSafeEqual(Buffer.from(proof, 'hex'), Buffer.from(prepared.approvalProof, 'hex'))
+        )
+          throw conflict(
+            'job_approval_changed',
+            'review the one-off job and its exact account again',
+          );
+        const [existing] = await tx<
+          { id: string }[]
+        >`select id from jobs where workspace_id=${caller.workspaceId} and plan_id=${planId}`;
+        if (existing)
+          return saveReceipt(
+            tx,
+            caller.workspaceId,
+            receiptKey,
+            hash,
+            'active_job_conflict',
+            existing.id,
+            null,
+            credential,
+          );
+        await tx`update job_plan_versions set approved_at=clock_timestamp(),approved_by=${tx.json(jsonValue(caller.actor))} where id=${version.id}`;
+        await tx`update job_plans set active_version_id=${version.id},status='active' where id=${planId}`;
+      } else {
+        const existing = await findLiveRecordJob(
+          tx,
+          caller.workspaceId,
+          planId,
+          prepared.focusRecordId,
+        );
+        if (existing)
+          return saveReceipt(
+            tx,
+            caller.workspaceId,
+            receiptKey,
+            hash,
+            'active_job_conflict',
+            existing.id,
+          );
+      }
+      const authority = authorityFor(version, identity.userId, false, prepared.accounts, true);
+      authority.basis = current.kind === 'shared' ? 'shared_plan' : 'member';
+      const job = await createJob(tx, caller.workspaceId, {
+        planId,
+        planKind: current.kind,
+        versionId: version.id,
+        keyMode: prepared.focusRecordId ? 'record' : 'occurrence',
+        focusRecordId: prepared.focusRecordId,
+        input: prepared.normalizedInput,
+        limits: version.limits,
+        authority,
+        startedBy: caller.actor,
+      });
+      const receipt = await saveReceipt(
+        tx,
+        caller.workspaceId,
+        receiptKey,
+        hash,
+        'started',
+        job.id,
+        null,
+        credential,
+      );
+      await appendJobInbox(tx, caller.workspaceId, job, receipt, 'start', {
+        focusRecordId: prepared.focusRecordId,
+      });
+      return receipt;
+    });
+    if (result.disposition === 'active_job_conflict') {
+      const startedBy = await inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+        const [row] = await tx<
+          Pick<JobView, 'started_by'>[]
+        >`select started_by from jobs where workspace_id=${caller.workspaceId} and id=${result.jobId}`;
+        return row?.started_by;
+      });
+      throw new AppError(409, 'job_already_live', 'the approved plan already has its job', {
+        jobId: result.jobId,
+        startedBy,
+      });
+    }
+    return result;
+  }
+
+  private async jobForControl(
+    tx: Tx,
+    caller: Caller,
+    jobId: string,
+    identity: { userId: string; admin: boolean },
+    grantLocks = false,
+  ) {
+    const [candidate] = await tx<
+      JobView[]
+    >`select * from jobs where workspace_id=${caller.workspaceId} and id=${requireUuid.parse(jobId)}`;
+    if (!candidate || (!identity.admin && candidate.authority.principalUserId !== identity.userId))
+      throw notFound('job');
+    if (grantLocks) await lockAuthority(tx, caller.workspaceId, candidate.authority);
+    await lockJobConfiguration(tx, caller.workspaceId);
+    await lockPlanRouting(tx, caller.workspaceId, candidate.plan_id);
+    const job = await lockJob(tx, caller.workspaceId, jobId);
+    if (!job) throw notFound('job');
+    return job;
+  }
+
+  async note(caller: Caller, jobId: string, text: string, key: string) {
+    const body = z.string().trim().min(1).max(8000).parse(text);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const job = await this.jobForControl(tx, caller, jobId, identity);
+      const receipt = await routeJobDelivery(tx, caller.workspaceId, {
+        planId: job.plan_id,
+        sourceKind: 'note',
+        sourceScope: `${jobId}/${identity.userId}`,
+        sourceId: keySchema.parse(key),
+        kind: 'note',
+        payload: { text: body, author: { type: caller.actor.type, id: caller.actor.id } },
+        jobIds: [jobId],
+      });
+      if (receipt.disposition === 'ignored') throw terminalConflict();
+      return receipt;
+    });
+  }
+
+  async answer(caller: Caller, questionId: string, input: JobAnswer) {
+    const answer = z
+      .union([
+        z.strictObject({ text: z.string().trim().min(1).max(8000) }),
+        z.strictObject({ option: z.string().min(1).max(1000) }),
+      ])
+      .parse(input);
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const [candidate] = await tx<
+        Question[]
+      >`select * from job_questions where workspace_id=${caller.workspaceId} and id=${questionId}`;
+      if (!candidate || candidate.recipient_user_id !== identity.userId)
+        throw notFound('job question');
+      const job = await this.jobForControl(tx, caller, candidate.job_id, identity);
+      const [question] = await tx<
+        Question[]
+      >`select * from job_questions where workspace_id=${caller.workspaceId} and id=${questionId} for update`;
+      if (!question || question.recipient_user_id !== identity.userId)
+        throw notFound('job question');
+      const key = {
+        planId: job.plan_id,
+        sourceKind: 'answer' as const,
+        sourceScope: job.id,
+        sourceId: questionId,
+      };
+      const payload = { questionId, ...answer };
+      if (question.closed_at || !isLiveJob(job.state)) {
+        try {
+          const prior = await findReceipt(
+            tx,
+            caller.workspaceId,
+            key,
+            requestHash({ kind: 'answer', payload }),
+          );
+          if (prior) return prior;
+        } catch (error) {
+          if (!(error instanceof AppError) || error.code !== 'idempotency_conflict') throw error;
+        }
+        throw conflict('job_question_closed', 'the question already has an answer or is closed');
+      }
+      if ('option' in answer && !question.options?.includes(answer.option))
+        throw fieldError('choose an offered answer');
+      await tx`update job_questions set answer=${tx.json(jsonValue(answer))},answered_by=${tx.json(jsonValue(caller.actor))},closed_at=clock_timestamp() where id=${questionId}`;
+      return routeJobDelivery(tx, caller.workspaceId, {
+        ...key,
+        kind: 'answer',
+        payload,
+        jobIds: [job.id],
+      });
+    });
+  }
+
+  async stop(caller: Caller, jobId: string): Promise<JobView> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const job = await this.jobForControl(tx, caller, jobId, identity);
+      if (job.state === 'stopped') return job;
+      if (!isLiveJob(job.state)) throw terminalConflict();
+      await closeJob(tx, job, 'stopped', 'person_stopped');
+      return (await lockJob(tx, caller.workspaceId, jobId)) as JobView;
+    });
+  }
+
+  async retry(caller: Caller, jobId: string): Promise<JobView> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const job = await this.jobForControl(tx, caller, jobId, identity, true);
+      if (job.state !== 'stuck') throw conflict('job_not_stuck', 'only Stuck jobs can be retried');
+      const run = await openRun(tx, job);
+      if (
+        job.expires_at <= (await jobClock(tx)) ||
+        (!run && job.runs_started >= job.limits.maxRuns)
+      )
+        throw conflict('job_run_limit', 'the job has exhausted its run limit');
+      await checkLiveAuthority(tx, caller.workspaceId, job);
+      const [saved] = await tx<
+        JobView[]
+      >`update jobs set state='waiting',state_reason=null,failure_streak=0,
+        retry_after=null,next_run_at=clock_timestamp() where id=${jobId} returning *`;
+      if (!saved) throw notFound('job');
+      return saved;
+    });
+  }
+
+  async authorizeActionRetry(
+    caller: Caller,
+    jobId: string,
+    actionId: string,
+    input: ActionRetry,
+    key: string,
+  ): Promise<JobAction> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'write');
+      const job = await this.jobForControl(tx, caller, jobId, identity, true);
+      if (job.authority.principalUserId !== identity.userId)
+        throw forbidden('the sending member must authorize another send');
+      const source = {
+        planId: job.plan_id,
+        sourceKind: 'action_retry',
+        sourceScope: `${jobId}/${identity.userId}`,
+        sourceId: keySchema.parse(key),
+      };
+      const hash = requestHash({ actionId, input });
+      const prior = await findReceipt(tx, caller.workspaceId, source, hash);
+      if (prior?.actionId) return readAction(tx, caller.workspaceId, jobId, prior.actionId);
+      if (!isLiveJob(job.state) || job.expires_at <= (await jobClock(tx))) throw terminalConflict();
+      await checkLiveAuthority(tx, caller.workspaceId, job);
+      const action = await readAction(tx, caller.workspaceId, jobId, actionId, true);
+      const [existing] =
+        await tx`select 1 from job_actions where job_id=${jobId} and retry_of=${actionId}`;
+      if (
+        !input.acknowledgeUnknown ||
+        action.status !== 'unknown' ||
+        action.effect_class !== 'send' ||
+        action.retry_of ||
+        input.expectedRequestHash !== action.request_hash ||
+        existing
+      )
+        throw conflict('job_action_not_retryable', 'this unknown send cannot be authorized again');
+      const replacement = await reserveActionReplacement(
+        tx,
+        action,
+        caller.workspaceId,
+        job.limits.maxSends,
+        { ...caller.actor },
+      );
+      const accepted = await saveReceipt(
+        tx,
+        caller.workspaceId,
+        source,
+        hash,
+        'delivered',
+        job.id,
+        replacement.id,
+      );
+      await appendJobInbox(tx, caller.workspaceId, job, accepted, 'action_retry', {
+        actionId: replacement.id,
+      });
+      return replacement;
+    });
+  }
+
+  async plans(caller: Caller, options: JobPage = {}) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      if (!caller.scopes.includes('read') && !caller.scopes.includes('admin'))
+        throw forbidden('read scope required');
+      const n = pageSize(options);
+      const rows = await tx<
+        (Plan & { stamp: string })[]
+      >`select id,kind,status,owner_user_id,active_version_id,created_at,created_at::text as stamp
+        from job_plans where workspace_id=${caller.workspaceId} and (kind='shared' or owner_user_id=${caller.userId ?? null} or ${this.humanAdmin(caller)})
+        and ${after(tx, tx`created_at`, tx`id`, options.cursor, true)} order by created_at desc,id desc limit ${n + 1}`;
+      return page(rows, n);
+    });
+  }
+
+  async getPlan(caller: Caller, id: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      if (!caller.scopes.includes('read') && !caller.scopes.includes('admin'))
+        throw forbidden('read scope required');
+      const plan = await this.plan(tx, caller, id, this.humanAdmin(caller));
+      const versions =
+        await tx`select id,number,goal,completion_criteria,source_digest,sdk_version,validation,approved_at,withdrawn_at
+        from job_plan_versions where workspace_id=${caller.workspaceId} and plan_id=${id} order by number desc limit 100`;
+      const triggers =
+        await tx`select id,mode,source_kind,source_spec,status,key_mode,next_tick_at,due_at,blocked_code
+        from job_triggers where workspace_id=${caller.workspaceId} and plan_id=${id} order by created_at,id limit 100`;
+      return { ...plan, versions, triggers };
+    });
+  }
+
+  private humanAdmin(caller: Caller) {
+    return (
+      caller.actor.type === 'user' &&
+      caller.person?.check.kind === 'session' &&
+      caller.scopes.includes('admin')
+    );
+  }
+
+  async list(caller: Caller, options: JobFilter = {}) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      if (!caller.scopes.includes('read') && !caller.scopes.includes('admin'))
+        throw forbidden('read scope required');
+      const n = pageSize(options);
+      const rows = await tx<
+        (Pick<
+          JobView,
+          'id' | 'plan_id' | 'version_id' | 'state' | 'started_at' | 'ended_at' | 'focus_record_id'
+        > & { stamp: string })[]
+      >`
+        select id,plan_id,version_id,state,started_at,ended_at,focus_record_id,started_at::text as stamp from jobs
+        where workspace_id=${caller.workspaceId} and (${this.humanAdmin(caller)} or authority->>'principalUserId'=${caller.userId ?? null})
+        and (${options.planId ?? null}::uuid is null or plan_id=${options.planId ?? null})
+        and (${options.focusRecordId ?? null}::uuid is null or focus_record_id=${options.focusRecordId ?? null})
+        and (${options.state ?? null}::text is null or state=${options.state ?? null})
+        and ${after(tx, tx`started_at`, tx`id`, options.cursor, true)} order by started_at desc,id desc limit ${n + 1}`;
+      return page(rows, n);
+    });
+  }
+
+  private async visibleJob(tx: Tx, caller: Caller, id: string) {
+    if (!caller.scopes.includes('read') && !caller.scopes.includes('admin'))
+      throw forbidden('read scope required');
+    const [job] = await tx<
+      JobView[]
+    >`select * from jobs where workspace_id=${caller.workspaceId} and id=${id}
+      and (${this.humanAdmin(caller)} or authority->>'principalUserId'=${caller.userId ?? null})`;
+    if (!job) throw notFound('job');
+    return job;
+  }
+
+  async get(caller: Caller, jobId: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const job = await this.visibleJob(tx, caller, jobId);
+      const [question] =
+        await tx`select id,question,options,created_at from job_questions where workspace_id=${caller.workspaceId}
+        and job_id=${jobId} and recipient_user_id=${caller.userId ?? null} and closed_at is null`;
+      return { ...job, question: question ?? null };
+    });
+  }
+
+  async runs(caller: Caller, jobId: string, options: JobPage = {}) {
+    return this.history(caller, jobId, options, 'runs');
+  }
+  async actions(caller: Caller, jobId: string, options: JobPage = {}) {
+    return this.history(caller, jobId, options, 'actions');
+  }
+  private async history(caller: Caller, jobId: string, options: JobPage, kind: 'runs' | 'actions') {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await this.visibleJob(tx, caller, jobId);
+      const n = pageSize(options);
+      const rows =
+        kind === 'runs'
+          ? await tx<
+              { id: string; stamp: string }[]
+            >`select id,number,state,attempt,claimed_at,finished_at,reported_ending,
+        log_line,changed,failure_code,claimed_at::text as stamp from job_runs where workspace_id=${caller.workspaceId} and job_id=${jobId}
+        and ${after(tx, tx`claimed_at`, tx`id`, options.cursor, true)} order by claimed_at desc,id desc limit ${n + 1}`
+          : await tx<
+              { id: string; stamp: string }[]
+            >`select id,kind,operation,intent_key,request_hash,status,error_code,created_at,
+        finished_at,created_at::text as stamp from job_actions where workspace_id=${caller.workspaceId} and job_id=${jobId}
+        and ${after(tx, tx`created_at`, tx`id`, options.cursor, true)} order by created_at desc,id desc limit ${n + 1}`;
+      return page(rows, n);
+    });
+  }
+}

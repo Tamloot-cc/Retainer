@@ -1,0 +1,497 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import type { Caller } from '../../src/caller.js';
+import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { inWorkspace, lockSchemaShared, lockWhatsAppAuthorization } from '../../src/db/tx.js';
+import {
+  claimJobThread,
+  reserveJobAction,
+  resolveJobAction,
+  submitJobAction,
+} from '../../src/job-runtime/actions.js';
+import { admitJob } from '../../src/job-runtime/authority.js';
+import {
+  captureJobTransitions,
+  lockJobConfiguration,
+  moveJobsForRecord,
+  routeJobDelivery,
+  stopJobsForRecords,
+} from '../../src/job-runtime/delivery.js';
+import { JobEngine } from '../../src/job-runtime/engine.js';
+import type {
+  ClaimedJobRun,
+  JobAccountBinding,
+  JobActionRequest,
+  JobVersion,
+} from '../../src/job-runtime/types.js';
+import { Jobs, jobReviewDigest } from '../../src/jobs/service.js';
+import { createRecord } from '../../src/records/service.js';
+import { getSchema } from '../../src/schema/compiled.js';
+import { applyTemplate } from '../../src/templates/apply.js';
+import { useTestDatabase } from '../helpers/db.js';
+
+const db = useTestDatabase();
+const report = {
+  ending: { kind: 'finish' as const, outcome: 'done' },
+  notes: { retained: true },
+  log: 'finished',
+  changed: true,
+};
+const validInput = {
+  type: 'object' as const,
+  additionalProperties: false as const,
+  properties: {},
+};
+const emptyGrant = { records: [], model: true, tools: [] };
+const modelAction: JobActionRequest = {
+  intent: { scope: 'batch', step: 'summary', item: 'first' },
+  operation: { kind: 'model', operation: 'summarize' },
+  input: { text: 'draft' },
+};
+
+function required<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error('expected a persisted row');
+  return value;
+}
+
+async function fixture(maxRuns = 4, maxSends = 2, shared = false) {
+  const workspaceId = randomUUID(),
+    org = randomUUID(),
+    userId = randomUUID(),
+    otherUser = randomUUID();
+  const owner = db.owner;
+  await owner`insert into organizations(id,name) values(${org},'Jobs tests')`;
+  await owner`insert into workspaces(id,organization_id,slug,name) values(${workspaceId},${org},${workspaceId},'Jobs tests')`;
+  async function person(id: string, role: 'admin' | 'editor') {
+    const token = randomUUID();
+    await owner`insert into users(id,name,email) values(${id},${role},${`${id}@example.test`})`;
+    await owner`insert into organization_members(organization_id,user_id,role) values(${org},${id},'member')`;
+    await owner`insert into workspace_members(organization_id,workspace_id,user_id,role) values(${org},${workspaceId},${id},${role})`;
+    await owner`insert into sessions(token,user_id,expires_at) values(${token},${id},now()+interval '1 hour')`;
+    return {
+      workspaceId,
+      userId: id,
+      actor: { type: 'user', id, name: role },
+      scopes: role === 'admin' ? ['admin', 'read', 'write', 'schema:write'] : ['write', 'read'],
+      person: { id, name: role, check: { kind: 'session', token } },
+    } satisfies Caller;
+  }
+  const caller = await person(userId, 'admin'),
+    other = await person(otherUser, 'editor');
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  const jobs = new Jobs(sql, { approvalSecret: 'jobs-test-secret' });
+  const engine = new JobEngine(sql, 'jobs-test-ending-secret');
+  const plan = required(await jobs.createPlan(caller, shared ? 'shared' : 'one_off'));
+  const writeVersion = async () => {
+    const version = required(
+      await jobs.createVersion(caller, plan.id, {
+        goal: 'Proceed',
+        completionCriteria: 'Done',
+        source: 'export function main() {}',
+        inputSchema: validInput,
+        grantCeiling: shared
+          ? { ...emptyGrant, triggerMember: { userId, accounts: [] } }
+          : emptyGrant,
+        limits: { maxRuns, maxDays: 5, maxSends },
+        intentSteps: { summary: { operation: 'summarize', scope: 'batch' } },
+      }),
+    );
+    return jobs.recordValidation(workspaceId, plan.id, version.id, {
+      status: 'valid',
+      sourceDigest: version.source_digest,
+      sdkVersion: version.sdk_version,
+      artifact: {
+        sdkVersion: 1,
+        sourceDigest: version.source_digest,
+        sdkDigest: 'a'.repeat(64),
+        compiledDigest: createHash('sha256').update(version.source).digest('hex'),
+        javascript: version.source,
+      },
+    });
+  };
+  const version = await writeVersion();
+  if (shared) {
+    await jobs.consentVersion(caller, plan.id, version.id, jobReviewDigest(version));
+    await jobs.approveVersion(caller, plan.id, version.id, null);
+  }
+  async function start(key = 'start', focusRecordId?: string) {
+    const input = {
+      expectedVersionId: version.id,
+      input: {},
+      ...(focusRecordId ? { focusRecordId } : {}),
+    };
+    const prepared = await jobs.prepareStart(caller, plan.id, input);
+    const accepted = await jobs.start(
+      caller,
+      plan.id,
+      { ...input, approvalProof: prepared.approvalProof },
+      key,
+    );
+    return required(accepted.jobId);
+  }
+  async function recordFixture() {
+    expect(
+      (
+        await inWorkspace(sql, workspaceId, (tx) =>
+          applyTemplate(tx, {
+            workspaceId,
+            actor: caller.actor,
+            scopes: caller.scopes,
+            name: 'starter',
+            trusted: true,
+          }),
+        )
+      ).status,
+    ).toBe('applied');
+    const schema = await inWorkspace(sql, workspaceId, async (tx) => {
+      await lockSchemaShared(tx, workspaceId);
+      return getSchema(tx, workspaceId);
+    });
+    const object = required(schema.objectsByName.get('task'));
+    const stage = required(object.fieldsByName.get('status')).key;
+    const record = async () =>
+      (await createRecord(sql, caller, 'task', { title: 'task' })).record.id;
+    return { type: object.id, stage, record };
+  }
+  return {
+    workspaceId,
+    org,
+    userId,
+    owner,
+    caller,
+    other,
+    jobs,
+    engine,
+    plan,
+    version,
+    writeVersion,
+    sql,
+    start,
+    recordFixture,
+  };
+}
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+async function sandboxTool(f: Fixture, jobId: string) {
+  const binding: JobAccountBinding = {
+    provider: 'gmail',
+    installationId: randomUUID(),
+    registrationId: randomUUID(),
+    connectionId: randomUUID(),
+    ownerId: f.userId,
+    generation: 1,
+    releaseDigest: 'test-release',
+  };
+  const { owner, workspaceId, caller, version } = f;
+  await owner`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,
+    granted_actor,granted_scopes,created_by) values(${binding.installationId},${workspaceId},${binding.registrationId},'1.0.0',${binding.releaseDigest},'active','ok',
+    'agent','["read","write"]',${owner.json(caller.actor)})`;
+  await owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,settings)
+    values(${binding.connectionId},${workspaceId},${binding.installationId},${owner.json(caller.actor)},${f.userId},'active','{"gmailCompose":true}')`;
+  const tool = {
+    operation: 'gmail_send_email',
+    registrationId: binding.registrationId,
+    functionId: randomUUID(),
+    effectClass: 'send',
+    connection: 'member',
+    inputDigest: 'test',
+    outputDigest: 'test',
+  };
+  await owner`update job_plan_versions set intent_steps=intent_steps||'{"send":{"scope":"job","operation":"gmail_send_email"}}' where id=${version.id}`;
+  await owner`update jobs set authority=authority||${owner.json({ tools: [tool], accounts: [binding] })}::jsonb where id=${jobId}`;
+  return {
+    binding,
+    request: {
+      intent: { scope: 'job', step: 'send', item: 'delivery' },
+      operation: { kind: 'tool', operation: 'gmail_send_email' },
+      input: { body: 'hello' },
+    } satisfies JobActionRequest,
+  };
+}
+
+async function dispatch(f: Fixture, run: ClaimedJobRun, actionId: string, connectionId: string) {
+  return inWorkspace(f.sql, f.workspaceId, async (tx) => {
+    await claimJobThread(tx, run.lease, actionId, {
+      provider: 'gmail',
+      connectionId,
+      providerThreadId: 'thread',
+    });
+    return submitJobAction(tx, run.lease, actionId, { providerDraftId: 'draft' });
+  });
+}
+
+describe('Jobs transaction engine', () => {
+  it('deduplicates simultaneous one-off Start and retries the original receipt after completion', async () => {
+    const f = await fixture();
+    const input = { expectedVersionId: f.version.id, input: {} };
+    const prepared = await f.jobs.prepareStart(f.caller, f.plan.id, input);
+    const start = () =>
+      f.jobs.start(
+        f.caller,
+        f.plan.id,
+        { ...input, approvalProof: prepared.approvalProof },
+        'same',
+      );
+    const both = await Promise.all([start(), start()]);
+    expect(both[0]).toEqual(both[1]);
+    const jobId = required(both[0].jobId);
+    await f.engine.settle(required(await f.engine.claim(f.workspaceId, jobId)).lease, report);
+    expect(await start()).toEqual(both[0]);
+    await expect(
+      f.jobs.start(f.other, f.plan.id, { ...input, approvalProof: prepared.approvalProof }, 'same'),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('claims once, keeps the claimed batch after lease loss and handles a late delivery on a new run', async () => {
+    const f = await fixture();
+    const jobId = await f.start();
+    const claims = await Promise.all([
+      f.engine.claim(f.workspaceId, jobId),
+      f.engine.claim(f.workspaceId, jobId),
+    ]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    const first = required(claims.find(Boolean));
+    await f.jobs.note(f.caller, jobId, 'late', 'late');
+    await f.owner`update job_runs set lease_until=clock_timestamp()-interval '1 second',effects_until=clock_timestamp()-interval '2 seconds' where id=${first.run.id}`;
+    const recovered = required(await f.engine.claim(f.workspaceId, jobId));
+    expect(recovered.run.id).toBe(first.run.id);
+    expect(recovered.lease.fence).not.toBe(first.lease.fence);
+    expect(recovered.deliveries.map((delivery) => delivery.id)).toEqual(
+      first.deliveries.map((delivery) => delivery.id),
+    );
+    await expect(f.engine.settle(first.lease, report)).rejects.toMatchObject({
+      code: 'stale_lease',
+    });
+    expect((await f.engine.settle(recovered.lease, report)).state).toBe('running');
+    const second = required(await f.engine.claim(f.workspaceId, jobId));
+    expect(second.deliveries.map(({ kind }) => kind)).toEqual(['note']);
+    expect((await f.engine.settle(second.lease, report)).state).toBe('done');
+  });
+
+  it('serializes finish with delivery and keeps late rows on the final run', async () => {
+    const f = await fixture(1);
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    const [delivery, settlement] = await Promise.allSettled([
+      f.jobs.note(f.caller, id, 'late', 'last'),
+      f.engine.settle(run.lease, report),
+    ]);
+    expect(settlement.status).toBe('fulfilled');
+    const result = await f.jobs.get(f.caller, id);
+    expect(result.state).toBe(delivery.status === 'fulfilled' ? 'expired' : 'done');
+    const rows = await f.owner<
+      { kind: string; handled_at: Date | null }[]
+    >`select kind,handled_at from job_inbox where job_id=${id} order by seq`;
+    expect(rows[0]?.handled_at).toBeInstanceOf(Date);
+    if (delivery.status === 'fulfilled')
+      expect(rows[1]).toEqual({ kind: 'note', handled_at: null });
+  });
+
+  it('checks the timer identity and claim cutoff, and admits only one due wake', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    const validated = await f.engine.validateEnding(run.lease, {
+      kind: 'wait',
+      next: { delayMs: 60000, reason: 'check back' },
+    });
+    await f.engine.settle(run.lease, {
+      ...report,
+      ending: validated.ending,
+      endingProof: validated.proof,
+    });
+    expect(await f.engine.claim(f.workspaceId, id)).toBeNull();
+    await f.owner`update jobs set timer_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    expect(
+      (await Promise.all([f.engine.tick(f.workspaceId), f.engine.tick(f.workspaceId)])).reduce(
+        (a, b) => a + b,
+      ),
+    ).toBe(1);
+    const wake = required(await f.engine.claim(f.workspaceId, id));
+    expect(wake.deliveries.map(({ kind, payload }) => [kind, payload.reason])).toEqual([
+      ['timer', 'check back'],
+    ]);
+  });
+
+  it('fences before a final time-limit run and permits that attempt to settle', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const prior = required(await f.engine.claim(f.workspaceId, id));
+    await f.owner`update jobs set expires_at=clock_timestamp()-interval '1 second' where id=${id}`;
+    await f.engine.tick(f.workspaceId);
+    await expect(f.engine.settle(prior.lease, report)).rejects.toMatchObject({
+      code: 'stale_lease',
+    });
+    const final = required(await f.engine.claim(f.workspaceId, id));
+    expect(final.run.final_reason).toBe('time_limit');
+    expect(final.deliveries.map(({ kind }) => kind)).toEqual(['start', 'expiry']);
+    expect((await f.engine.settle(final.lease, report)).state).toBe('done');
+  });
+
+  it('binds each question to its recipient and atomically stores exactly one answer', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    await f.engine.settle(run.lease, {
+      ...report,
+      ending: { kind: 'ask', question: 'Proceed?', options: ['yes', 'no'] },
+    });
+    const question = required((await f.jobs.get(f.caller, id)).question);
+    await expect(
+      f.jobs.answer(f.other, String(question.id), { option: 'yes' }),
+    ).rejects.toMatchObject({ status: 404 });
+    const answers = await Promise.allSettled([
+      f.jobs.answer(f.caller, String(question.id), { option: 'yes' }),
+      f.jobs.answer(f.caller, String(question.id), { option: 'no' }),
+    ]);
+    expect(answers.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    expect(
+      required(await f.engine.claim(f.workspaceId, id)).deliveries.map(({ kind }) => kind),
+    ).toEqual(['answer']);
+  });
+
+  it('keeps stable intents across attempts and bars new effects after Stop', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    const reserve = (lease = run.lease, input = modelAction) =>
+      inWorkspace(f.sql, f.workspaceId, (tx) => reserveJobAction(tx, lease, input));
+    const [a, b] = await Promise.all([reserve(), reserve()]);
+    expect(a.id).toBe(b.id);
+    await expect(
+      reserve(run.lease, { ...modelAction, input: { text: 'changed' } }),
+    ).rejects.toMatchObject({ code: 'intent_conflict' });
+    const leaseResult = await f.engine.fail(run.lease, 'runner_timeout');
+    expect(leaseResult.retrying).toBe(true);
+    const recovered = required(await f.engine.claim(f.workspaceId, id));
+    expect((await reserve(recovered.lease)).id).toBe(a.id);
+    await f.jobs.stop(f.caller, id);
+    await expect(reserve(recovered.lease)).rejects.toMatchObject({ code: 'stale_lease' });
+  });
+
+  it('charges one concurrent send, fences lost dispatch and permits late provider evidence', async () => {
+    const f = await fixture(4, 1);
+    const id = await f.start();
+    const { binding, request } = await sandboxTool(f, id);
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    const reserve = (item: string) =>
+      inWorkspace(f.sql, f.workspaceId, (tx) =>
+        reserveJobAction(tx, run.lease, { ...request, intent: { ...request.intent, item } }),
+      );
+    const reservations = await Promise.allSettled([reserve('one'), reserve('two')]);
+    const action = required(reservations.find((item) => item.status === 'fulfilled')).value;
+    expect(reservations.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+    const submissions = await Promise.all([
+      dispatch(f, run, action.id, required(binding.connectionId)),
+      dispatch(f, run, action.id, required(binding.connectionId)),
+    ]);
+    const winner = required(submissions.find(({ dispatchGranted }) => dispatchGranted));
+    expect(submissions.filter(({ dispatchGranted }) => dispatchGranted)).toHaveLength(1);
+    await f.jobs.stop(f.caller, id);
+    const [before] = await f.owner`select status from job_actions where id=${action.id}`;
+    expect(before?.status).toBe('unknown');
+    const updated = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      resolveJobAction(tx, f.workspaceId, action.id, required(winner.dispatch_nonce), {
+        status: 'done',
+        providerMessageId: 'mail',
+        providerThreadId: 'thread',
+      }),
+    );
+    expect(updated.status).toBe('done');
+    expect((await f.jobs.get(f.caller, id)).state).toBe('stopped');
+  });
+
+  it('refuses new action admission after a member downgrade', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    await inWorkspace(f.owner, f.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, f.workspaceId);
+      await lockWhatsAppAuthorization(tx, f.workspaceId, f.userId, false);
+      await tx`update workspace_members set role='viewer' where workspace_id=${f.workspaceId} and user_id=${f.userId}`;
+    });
+    await expect(
+      inWorkspace(f.sql, f.workspaceId, (tx) => admitJob(tx, run.lease)),
+    ).rejects.toMatchObject({ code: 'job_authority_lost' });
+    expect((await f.engine.fail(run.lease, 'job_authority_lost')).state).toBe('stuck');
+  });
+
+  it('captures two occurrences before dispatch and holds the historical plan version', async () => {
+    const f = await fixture(4, 0, true);
+    const { type, stage, record } = await f.recordFixture();
+    const focus = await record();
+    await f.jobs.createTrigger(f.caller, f.plan.id, {
+      expectedVersionId: f.version.id,
+      mode: 'start',
+      keyMode: 'occurrence',
+      source: {
+        kind: 'record_change',
+        objectTypeId: type,
+        operation: 'update',
+        fieldKey: stage,
+        enteredValue: 'done',
+      },
+    });
+    const change = (before: string, after: string) =>
+      inWorkspace(f.sql, f.workspaceId, async (tx) => {
+        await lockJobConfiguration(tx, f.workspaceId);
+        await captureJobTransitions(tx, f.workspaceId, [
+          {
+            recordId: focus,
+            objectTypeId: type,
+            operation: 'update',
+            before: { [stage]: before },
+            after: { [stage]: after },
+            cause: [],
+            causeDepth: 0,
+          },
+        ]);
+      });
+    await change('open', 'done');
+    await change('done', 'open');
+    await change('open', 'done');
+    const next: JobVersion = await f.writeVersion();
+    await f.jobs.consentVersion(f.caller, f.plan.id, next.id, jobReviewDigest(next));
+    await f.jobs.approveVersion(f.caller, f.plan.id, next.id, f.version.id);
+    await Promise.all([
+      f.jobs.sources.process(f.workspaceId),
+      f.jobs.sources.process(f.workspaceId),
+    ]);
+    const rows = await f.owner`select version_id from jobs where plan_id=${f.plan.id}`;
+    expect(rows).toEqual([{ version_id: f.version.id }, { version_id: f.version.id }]);
+  });
+
+  it('routes one receipt to its recipients, stops a merge collision and fences a deleted focus', async () => {
+    const f = await fixture(4, 0, true);
+    const { record } = await f.recordFixture();
+    const from = await record(),
+      to = await record();
+    const incoming = await f.start('from', from),
+      survivor = await f.start('to', to);
+    const delivery = () =>
+      inWorkspace(f.sql, f.workspaceId, (tx) =>
+        routeJobDelivery(tx, f.workspaceId, {
+          planId: f.plan.id,
+          sourceKind: 'gmail',
+          sourceScope: 'gmail/account',
+          sourceId: 'message',
+          kind: 'event',
+          payload: { recordId: from },
+          jobIds: [incoming, survivor],
+        }),
+      );
+    const receipts = await Promise.all([delivery(), delivery()]);
+    expect(receipts[0]?.id).toBe(receipts[1]?.id);
+    const rows =
+      await f.owner`select job_id from job_inbox where receipt_id=${receipts[0]?.id ?? null}`;
+    expect(rows).toHaveLength(2);
+    await inWorkspace(f.sql, f.workspaceId, (tx) => moveJobsForRecord(tx, f.workspaceId, from, to));
+    expect((await f.jobs.get(f.caller, incoming)).state_reason).toBe(
+      'focus_merged_into_active_job',
+    );
+    const run = required(await f.engine.claim(f.workspaceId, survivor));
+    await inWorkspace(f.sql, f.workspaceId, (tx) => stopJobsForRecords(tx, f.workspaceId, [to]));
+    await expect(f.engine.settle(run.lease, report)).rejects.toMatchObject({ code: 'stale_lease' });
+  });
+});

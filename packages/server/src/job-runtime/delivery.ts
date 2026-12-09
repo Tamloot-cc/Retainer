@@ -1,0 +1,315 @@
+import type { Actor } from '@retainer/shared';
+import { jsonValue, type Tx } from '../db/tx.js';
+import { AppError } from '../errors.js';
+import { requestHash } from '../idempotency.js';
+import { closeJob, fenceJobRun, isLiveJob, lockJob } from './state.js';
+import type {
+  DeliveryKind,
+  DeliveryReceipt,
+  JobAuthority,
+  JobDeliverySource,
+  JobInput,
+  JobLimits,
+  JobView,
+  KeyMode,
+  PlanKind,
+  RecordTransition,
+  TriggerSource,
+} from './types.js';
+
+type ReceiptIdentity = {
+  planId: string;
+  sourceKind: string;
+  sourceScope: string;
+  sourceId: string;
+};
+type ReceiptRow = {
+  id: string;
+  plan_id: string;
+  disposition: DeliveryReceipt['disposition'];
+  result_job_id: string | null;
+  result_action_id: string | null;
+  request_hash: string;
+  approval_credential_ref: string | null;
+};
+const receipt = (row: ReceiptRow): DeliveryReceipt => ({
+  id: row.id,
+  planId: row.plan_id,
+  disposition: row.disposition,
+  jobId: row.result_job_id,
+  actionId: row.result_action_id,
+});
+
+export async function lockJobConfiguration(tx: Tx, workspaceId: string, exclusive = false) {
+  if (exclusive) await tx`select pg_advisory_xact_lock(21435,hashtext(${workspaceId}))`;
+  else await tx`select pg_advisory_xact_lock_shared(21435,hashtext(${workspaceId}))`;
+}
+
+export async function lockThread(
+  tx: Tx,
+  workspaceId: string,
+  provider: string,
+  account: string,
+  thread: string,
+) {
+  await tx`select pg_advisory_xact_lock(21437,hashtext(${JSON.stringify([workspaceId, provider, account, thread])}))`;
+}
+
+/** Serializes distinct input paths for the same plan without a workspace-global queue lock. */
+export async function lockPlanRouting(tx: Tx, workspaceId: string, planId: string) {
+  await tx`select pg_advisory_xact_lock(21436,hashtext(${`${workspaceId}:${planId}`}))`;
+}
+
+export async function findReceipt(
+  tx: Tx,
+  workspaceId: string,
+  key: ReceiptIdentity,
+  hash: string,
+  credential: string | null = null,
+) {
+  const [row] = await tx<
+    ReceiptRow[]
+  >`select * from job_delivery_receipts where workspace_id=${workspaceId}
+    and plan_id=${key.planId} and source_kind=${key.sourceKind} and source_scope=${key.sourceScope} and source_id=${key.sourceId}`;
+  if (!row) return;
+  if (row.request_hash !== hash || row.approval_credential_ref !== credential)
+    throw new AppError(
+      409,
+      'idempotency_conflict',
+      'this delivery key already belongs to a different request',
+    );
+  return receipt(row);
+}
+
+export async function saveReceipt(
+  tx: Tx,
+  workspaceId: string,
+  key: ReceiptIdentity,
+  hash: string,
+  disposition: DeliveryReceipt['disposition'],
+  jobId: string | null = null,
+  actionId: string | null = null,
+  credential: string | null = null,
+) {
+  const [row] = await tx<
+    ReceiptRow[]
+  >`insert into job_delivery_receipts(workspace_id,plan_id,source_kind,source_scope,source_id,
+    request_hash,approval_credential_ref,disposition,result_job_id,result_action_id)
+    values(${workspaceId},${key.planId},${key.sourceKind},${key.sourceScope},${key.sourceId},${hash},${credential},${disposition},${jobId},${actionId}) returning *`;
+  if (!row) throw new Error('job receipt insert returned no row');
+  return receipt(row);
+}
+
+export async function appendJobInbox(
+  tx: Tx,
+  workspaceId: string,
+  job: JobView,
+  accepted: DeliveryReceipt,
+  kind: DeliveryKind,
+  payload: JobInput,
+  cause: readonly string[] = [],
+  causeDepth = 0,
+) {
+  if (kind === 'start' && payload.focusRecordId === null) {
+    const { focusRecordId: _absent, ...withoutFocus } = payload;
+    payload = withoutFocus;
+  }
+  const [sequence] = await tx<{ seq: string }[]>`update jobs set next_inbox_seq=next_inbox_seq+1,
+    next_run_at=case when state='stuck' then null else
+      greatest(retry_after,least(next_run_at,clock_timestamp())) end
+    where id=${job.id} and workspace_id=${workspaceId} returning next_inbox_seq::text as seq`;
+  if (!sequence) throw new Error('job inbox sequence unavailable');
+  await tx`insert into job_inbox(workspace_id,plan_id,job_id,receipt_id,seq,kind,payload,cause,cause_depth)
+    values(${workspaceId},${job.plan_id},${job.id},${accepted.id},${sequence.seq}::bigint,${kind},
+      ${tx.json(jsonValue({ ...payload, ...(kind === 'start' ? { receiptId: accepted.id } : {}) }))},${tx.json([...cause])},${causeDepth})`;
+}
+
+export async function routeJobDelivery(
+  tx: Tx,
+  workspaceId: string,
+  source: JobDeliverySource,
+): Promise<DeliveryReceipt> {
+  await lockPlanRouting(tx, workspaceId, source.planId);
+  // Recipients are routing decisions. A replay can arrive after some have ended.
+  const hash = requestHash({ kind: source.kind, payload: source.payload });
+  const prior = await findReceipt(tx, workspaceId, source, hash);
+  if (prior) return prior;
+  const recipients = await tx<
+    JobView[]
+  >`select * from jobs where workspace_id=${workspaceId} and plan_id=${source.planId}
+    and id=any(${[...source.jobIds]}::uuid[]) and state in ('running','waiting','needs_you','stuck') order by id for update`;
+  const eligible =
+    source.cause?.includes(source.planId) || (source.causeDepth ?? 0) >= 8 ? [] : recipients;
+  const accepted = await saveReceipt(
+    tx,
+    workspaceId,
+    source,
+    hash,
+    eligible.length ? 'delivered' : 'ignored',
+    eligible[0]?.id ?? null,
+  );
+  for (const job of eligible)
+    await appendJobInbox(
+      tx,
+      workspaceId,
+      job,
+      accepted,
+      source.kind,
+      source.payload,
+      source.cause,
+      source.causeDepth,
+    );
+  return accepted;
+}
+
+export async function createJob(
+  tx: Tx,
+  workspaceId: string,
+  input: {
+    planId: string;
+    planKind: PlanKind;
+    versionId: string;
+    keyMode: KeyMode;
+    focusRecordId: string | null;
+    input: JobInput;
+    authority: JobAuthority;
+    limits: JobLimits;
+    startedBy: Actor;
+    unavailable?: string;
+  },
+) {
+  const [job] = await tx<
+    JobView[]
+  >`insert into jobs(workspace_id,plan_id,plan_kind,version_id,key_mode,focus_record_id,
+    input,state,authority,started_by,expires_at,limits,state_reason)
+    values(${workspaceId},${input.planId},${input.planKind},${input.versionId},${input.keyMode},${input.focusRecordId},
+      ${tx.json(jsonValue(input.input))},${input.unavailable ? 'stuck' : 'running'},${tx.json(jsonValue(input.authority))},${tx.json(jsonValue(input.startedBy))},
+      clock_timestamp()+${input.limits.maxDays}*interval '24 hours',${tx.json(jsonValue(input.limits))},${input.unavailable ?? null}) returning *`;
+  if (!job) throw new Error('job insert returned no row');
+  return job;
+}
+
+export async function findLiveRecordJob(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  focus: string | null,
+) {
+  if (!focus) return;
+  const [job] = await tx<
+    JobView[]
+  >`select * from jobs where workspace_id=${workspaceId} and plan_id=${planId}
+    and focus_record_id=${focus} and key_mode='record' and state in ('running','waiting','needs_you','stuck') for update`;
+  return job;
+}
+
+type ChangeTrigger = {
+  id: string;
+  plan_id: string;
+  version_id: string;
+  key_mode: KeyMode;
+  source_spec: Extract<TriggerSource, { kind: 'record_change' }>;
+};
+
+/** Called before publication takes the change counter, under the configuration lock. */
+export async function captureJobTransitions(
+  tx: Tx,
+  workspaceId: string,
+  changes: readonly RecordTransition[],
+): Promise<void> {
+  if (!changes.length) return;
+  const triggers = await tx<
+    ChangeTrigger[]
+  >`select t.id,t.plan_id,t.key_mode,t.source_spec,p.active_version_id as version_id
+    from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+    where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind='record_change' and p.status='active'
+    and t.source_spec->>'objectTypeId'=any(${[...new Set(changes.map((change) => change.objectTypeId))]}::text[])
+    order by t.plan_id,t.id`;
+  for (const change of changes) {
+    if (change.causeDepth >= 8) continue;
+    const matched = new Set<string>();
+    for (const trigger of triggers) {
+      const source = trigger.source_spec;
+      if (
+        matched.has(trigger.plan_id) ||
+        change.cause.includes(trigger.plan_id) ||
+        source.objectTypeId !== change.objectTypeId ||
+        source.operation !== change.operation
+      )
+        continue;
+      if (source.fieldKey) {
+        const target = requestHash(source.enteredValue);
+        if (
+          !(source.fieldKey in change.after) ||
+          requestHash(change.after[source.fieldKey]) !== target ||
+          (source.fieldKey in change.before &&
+            requestHash(change.before[source.fieldKey]) === target)
+        )
+          continue;
+      }
+      await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
+        values(${workspaceId},${trigger.plan_id},${trigger.version_id},${trigger.id},${change.recordId},${trigger.key_mode},
+          ${tx.json([...change.cause])},${change.causeDepth})`;
+      matched.add(trigger.plan_id);
+    }
+  }
+}
+
+export async function stopJobsForRecords(
+  tx: Tx,
+  workspaceId: string,
+  ids: readonly string[],
+): Promise<void> {
+  if (!ids.length) return;
+  const matches = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
+    and focus_record_id=any(${[...ids]}::uuid[]) and state in ('running','waiting','needs_you','stuck') order by id for update`;
+  for (const job of matches) await closeJob(tx, job, 'stopped', 'focus_deleted');
+}
+
+export async function moveJobsForRecord(
+  tx: Tx,
+  workspaceId: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const matches = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
+    and focus_record_id=any(${[from, to]}::uuid[]) and state in ('running','waiting','needs_you','stuck') order by id for update`;
+  const occupied = new Set(
+    matches
+      .filter((job) => job.focus_record_id === to && job.key_mode === 'record')
+      .map((job) => job.plan_id),
+  );
+  for (const job of matches) {
+    if (job.focus_record_id !== from) continue;
+    if (job.key_mode === 'record' && occupied.has(job.plan_id)) {
+      await closeJob(tx, job, 'stopped', 'focus_merged_into_active_job');
+      continue;
+    }
+    await tx`update jobs set focus_record_id=${to} where id=${job.id}`;
+    await tx`update job_questions set record_id=${to} where job_id=${job.id} and closed_at is null`;
+    await fenceJobRun(tx, { ...job, focus_record_id: to }, 'focus_merged', true);
+  }
+}
+
+export async function findJobThreadOwner(
+  tx: Tx,
+  workspaceId: string,
+  provider: string,
+  account: string,
+  thread: string,
+) {
+  const [row] = await tx<
+    { jobId: string; planId: string; live: boolean; focusRecordId: string | null }[]
+  >`
+    select j.id as "jobId",j.plan_id as "planId",j.state in ('running','waiting','needs_you','stuck') as live,
+      j.focus_record_id as "focusRecordId" from job_threads t join jobs j on j.workspace_id=t.workspace_id and j.id=t.job_id
+    where t.workspace_id=${workspaceId} and t.provider=${provider} and t.connection_id=${account} and t.provider_thread_id=${thread}`;
+  return row;
+}
+
+export async function requireLiveJob(tx: Tx, workspaceId: string, jobId: string) {
+  const job = await lockJob(tx, workspaceId, jobId);
+  if (!job || !isLiveJob(job.state))
+    throw new AppError(409, 'job_closed', 'the job is no longer live');
+  return job;
+}
