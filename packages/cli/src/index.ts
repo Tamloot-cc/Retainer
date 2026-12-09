@@ -346,15 +346,12 @@ async function getReview(ctx: CommandContext, id?: string) {
         if (!(error instanceof RetainerApiError) || error.status !== 404) throw error;
       }
     };
-    const [assertion, schemaChange, routine, extension, plan, job] = await Promise.all([
+    const [assertion, schemaChange, routine, extension] = await Promise.all([
       tryRead(() => api.assertion(id ?? '')),
       tryRead(() => api.schemaChange(id ?? '')),
       tryRead(() => api.routine(id ?? '')),
       tryRead(() => api.extension(id ?? '')),
-      tryRead(() => api.jobPlan(id ?? '')),
-      tryRead(() => api.job(id ?? '')),
     ]);
-    if (plan || job) return { workspace, plan, job };
     if (assertion) return { workspace, assertion, record: await api.record(assertion.recordId) };
     if (schemaChange || routine || extension)
       return { workspace, schemaChange, routine, extension };
