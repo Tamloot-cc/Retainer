@@ -48,6 +48,17 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`grant update (workspace_bindings) on workspaces to retainer_app`;
     await db.owner`alter table schema_changes
       add column workspace_bindings jsonb, add column workspace_bindings_review jsonb, add column issues jsonb`;
+    // The current record writer also looks up Jobs triggers. The pre-CLI
+    // database has none. Expose empty read-only relations while seeding it.
+    await db.owner`create view job_plans as select null::uuid as workspace_id, null::uuid as id,
+      null::uuid as active_version_id, null::text as status where false`;
+    await db.owner`create view job_plan_versions as select null::uuid as workspace_id,
+      null::uuid as plan_id, null::uuid as id, null::timestamptz as approved_at,
+      null::timestamptz as withdrawn_at where false`;
+    await db.owner`create view job_triggers as select null::uuid as workspace_id,
+      null::uuid as plan_id, null::uuid as id, null::text as key_mode, null::jsonb as source_spec,
+      null::text as status, null::text as source_kind where false`;
+    await db.owner`grant select on job_plans, job_plan_versions, job_triggers to retainer_app`;
 
     const registration = startAccountsApp(db);
     const redirectUri = 'https://legacy.example/callback';
@@ -171,6 +182,7 @@ it('keeps pre-CLI grants, API keys and workspace data live across migration', as
     await db.owner`alter table workspaces drop column workspace_bindings`;
     await db.owner`alter table schema_changes
       drop column workspace_bindings, drop column workspace_bindings_review, drop column issues`;
+    await db.owner`drop view job_triggers, job_plan_versions, job_plans`;
     await retryingDeadlocks(() => runMigrations(db.url));
     app = makeApp();
     expect(
