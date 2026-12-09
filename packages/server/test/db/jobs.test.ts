@@ -299,6 +299,9 @@ it.each(['archive', 'withdraw'] as const)(
     const f = await fixture(4, 0, true);
     const job = await f.start('held-on-close');
     const { lease } = required(await f.engine.claim(f.workspaceId, job));
+    const reserved = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      reserveJobAction(tx, lease, modelAction),
+    );
     await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
     if (action === 'archive') {
       await f.jobs.archive(f.caller, f.plan.id);
@@ -311,6 +314,12 @@ it.each(['archive', 'withdraw'] as const)(
     expect(await f.engine.claim(f.workspaceId, job)).toBeNull();
     await expect(f.engine.context(lease)).rejects.toMatchObject({ code: 'stale_lease' });
     expect(await f.jobs.get(f.caller, job)).toMatchObject({ state: 'stopped' });
+    expect(await f.owner`select state,failure_code from job_runs where id=${lease.runId}`).toEqual([
+      { state: 'fenced', failure_code: 'paused_plan_closed' },
+    ]);
+    expect(
+      await f.owner`select status,error_code from job_actions where id=${reserved.id}`,
+    ).toEqual([{ status: 'failed', error_code: 'job_closed_before_dispatch' }]);
   },
 );
 

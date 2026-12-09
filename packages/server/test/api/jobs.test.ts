@@ -18,14 +18,22 @@ import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { applyTemplate } from '../../src/templates/apply.js';
-import { createOrganization, setOrganizationMember } from '../../src/workspaces/organizations.js';
+import {
+  createOrganization,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
-const schema = { type: 'object', properties: {}, additionalProperties: false } as const;
+const schema = {
+  type: 'object',
+  properties: { parameter: { type: 'string' } },
+  additionalProperties: false,
+} as const;
 const source = `export async function main(_context: JobContext): Promise<JobReport> {
   return { ending: { kind: 'finish', outcome: 'Complete' }, notes: {}, log: 'Complete', changed: true };
 }`;
@@ -155,6 +163,42 @@ it('exposes Jobs plan controls and browser-held bulk approval through REST and t
   expect((await client.resumeJobPlan(plan.id, version.id)).status).toBe('active');
   const [first, retried] = await Promise.all([runNow(), runNow()]);
   expect(first).toEqual(retried);
+  const otherProfile = {
+    name: 'Schedule admin',
+    email: 'second-admin@example.test',
+    sub: 'demo-jobs-schedule-admin',
+  };
+  const other = await app.signIn(otherProfile);
+  await setOrganizationMember(db.owner, {
+    organization: organization.id,
+    email: otherProfile.email,
+    role: 'member',
+  });
+  await setWorkspaceMember(db.owner, {
+    workspace: workspace.id,
+    email: otherProfile.email,
+    role: 'admin',
+  });
+  const scheduleInput = { expectedVersionId: version.id, input: { parameter: 'manual input' } };
+  const runAsOtherAdmin = (input: Record<string, string>) =>
+    app.api.request(`${ORIGIN}${path}/run-now`, {
+      method: 'POST',
+      headers: {
+        cookie: other.cookie,
+        origin: ORIGIN,
+        'x-retainer-client': 'web',
+        'x-retainer-workspace': workspace.id,
+        'idempotency-key': 'other-admin',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ expectedVersionId: version.id, input }),
+    });
+  expect((await runAsOtherAdmin(scheduleInput.input)).status).toBe(403);
+  expect(await db.owner`select id from jobs where plan_id=${plan.id}`).toHaveLength(1);
+  expect((await runAsOtherAdmin({})).status).toBe(202);
+  expect(
+    (await client.runJobScheduleNow(plan.id, scheduleInput, 'consenting-admin')).jobId,
+  ).toEqual(expect.any(String));
 
   const input = { expectedVersionId: version.id, recordIds: [record.id], input: {} };
   const staged = await req(`${path}/jobs/bulk-reviews`, input);
