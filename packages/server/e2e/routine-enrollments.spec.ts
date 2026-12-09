@@ -104,7 +104,9 @@ test('moves pending manual starts to Jobs and preserves legacy receipts and sche
   await expect(openEnrollments).toBeVisible();
   await openEnrollments.click();
   await expect(page.getByRole('heading', { name: 'Company follow-up' })).toBeVisible();
-  await expect(page.getByText('Northwind', { exact: true })).toBeVisible();
+  await expect(
+    page.locator('#enrollments').getByRole('link', { name: 'Northwind', exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Routine actions' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Stop enrollment for Northwind' })).toHaveCount(0);
   if (screenshots)
