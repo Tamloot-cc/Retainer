@@ -131,10 +131,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
                 Approve version
               </Button>
             ) : null}
-            <JobVersionControls
-              version={version}
-              canEdit={canMutate(session, 'admin') || plan.kind === 'one_off'}
-            />
+            <JobVersionControls version={version} canEdit={plan.canEdit === true} />
           </>
         }
       />

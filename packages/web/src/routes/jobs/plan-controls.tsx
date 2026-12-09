@@ -21,7 +21,7 @@ const statusLabels = { draft: 'Draft', active: 'Active', paused: 'Paused', archi
 export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
   const { session } = useWorkspace();
   const admin = canMutate(session, 'admin');
-  const editable = (admin || plan.kind === 'one_off') && canMutate(session);
+  const editable = plan.canEdit === true && canMutate(session);
   const version = plan.versions.find(({ id }) => id === plan.activeVersionId);
   const control = plan.kind === 'shared' && admin && version;
   const client = useQueryClient();
