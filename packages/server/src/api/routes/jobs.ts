@@ -5,6 +5,8 @@ import {
   type JobBulkStartInput,
   type JobBulkStartReceipt,
   type JobDetail,
+  type JobHeldInput,
+  type JobHeldResult,
   type JobPlan,
   type JobPlanDetail,
   type JobPlanKind,
@@ -15,6 +17,7 @@ import {
   type JobPreviewReport,
   type JobRecordAction,
   type JobRetryActionInput,
+  type JobRunNowInput,
   type JobRunView,
   type JobStartInput,
   type JobStartReceipt,
@@ -26,12 +29,15 @@ import {
   jobBulkPrepareInput,
   jobBulkStartInput,
   jobConsentInput,
+  jobHeldInput,
   jobNoteInput,
+  jobPlanControlInput,
   jobPlanKind,
   jobPlanVersionInput,
   jobPrepareInput,
   jobPreviewInput,
   jobRetryActionInput,
+  jobRunNowInput,
   jobStartInput,
   jobState,
   jobTriggerInput,
@@ -78,6 +84,19 @@ export interface JobsApi {
     expectedActiveVersionId: string | null,
   ): Promise<JobPlanVersion>;
   archive(caller: Caller, planId: string): Promise<JobPlan>;
+  pause(
+    caller: Caller,
+    planId: string,
+    expectedVersionId: string,
+    paused: boolean,
+  ): Promise<JobPlan>;
+  held(caller: Caller, planId: string, input: JobHeldInput): Promise<JobHeldResult>;
+  runNow(
+    caller: Caller,
+    planId: string,
+    input: JobRunNowInput,
+    key: string,
+  ): Promise<JobStartReceipt>;
   withdrawVersion(caller: Caller, planId: string, versionId: string): Promise<JobPlanVersion>;
   addTrigger(caller: Caller, planId: string, input: JobTriggerInput): Promise<JobTrigger>;
   disableTrigger(caller: Caller, planId: string, triggerId: string): Promise<void>;
@@ -265,6 +284,28 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.post('/job-plans/:planId/archive', requireScope('write'), async (c) => {
     await readBody(c, empty, maxDeliveryBody);
     return c.json(await jobs.archive(c.get('caller'), idParam(c, 'planId')));
+  });
+  for (const action of ['pause', 'resume'] as const) {
+    app.post(`/job-plans/:planId/${action}`, requireScope('admin'), async (c) => {
+      const { expectedVersionId } = await readBody(c, jobPlanControlInput, maxDeliveryBody);
+      return c.json(
+        await jobs.pause(
+          c.get('caller'),
+          idParam(c, 'planId'),
+          expectedVersionId,
+          action === 'pause',
+        ),
+      );
+    });
+  }
+  app.post('/job-plans/:planId/held', requireScope('admin'), async (c) => {
+    const input = await readBody(c, jobHeldInput, maxDeliveryBody);
+    return c.json(await jobs.held(c.get('caller'), idParam(c, 'planId'), input));
+  });
+  app.post('/job-plans/:planId/run-now', requireScope('admin'), async (c) => {
+    const key = requestKey(c);
+    const input = await readBody(c, jobRunNowInput, maxDeliveryBody);
+    return c.json(await jobs.runNow(c.get('caller'), idParam(c, 'planId'), input, key), 202);
   });
   app.post('/job-plans/:planId/triggers', requireScope('admin'), async (c) => {
     const input = await readBody(c, jobTriggerInput, maxDeliveryBody);

@@ -60,9 +60,10 @@ export class JobEngine {
       this.sql,
       workspaceId,
       (tx) => tx<{ id: string }[]>`
-      select j.id from jobs j left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
+      select j.id from jobs j join job_plans p on p.workspace_id=j.workspace_id and p.id=j.plan_id
+      left join job_runs r on r.job_id=j.id and r.state in ('leased','retry_due')
       where j.workspace_id=${workspaceId} and (${jobId ?? null}::uuid is null or j.id=${jobId ?? null})
-      and j.state in ('running','waiting','needs_you')
+      and p.status<>'paused' and j.state in ('running','waiting','needs_you')
       and (r.lease_until<=clock_timestamp() or r.available_at<=clock_timestamp() and r.state='retry_due'
         or (r.id is null and j.next_run_at<=clock_timestamp()))
       order by coalesce(r.lease_until,j.next_run_at,r.available_at),j.id limit 20`,
@@ -88,6 +89,9 @@ export class JobEngine {
     if (!candidate) return null;
     await lockAuthority(tx, workspaceId, candidate.authority);
     await lockJobConfiguration(tx, workspaceId);
+    const [paused] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
+      and id=${candidate.plan_id} and status='paused'`;
+    if (paused) return null;
     await tx`select pg_advisory_xact_lock(21438,hashtext(${workspaceId}))`;
     const [count] = await tx<
       { n: number }[]
@@ -226,10 +230,12 @@ export class JobEngine {
       this.sql,
       workspaceId,
       (tx) => tx<{ id: string; plan_id: string; generation: string }[]>`
-      select id,plan_id,timer_generation::text as generation from jobs where workspace_id=${workspaceId} and state in ('running','waiting','needs_you','stuck')
-      and ((final_due_at is null and expires_at<=clock_timestamp()) or final_due_at+(limits->>'runSeconds')::integer*interval '1 second'+interval '15 seconds'<=clock_timestamp()
-        or (state<>'stuck' and timer_at<=clock_timestamp()))
-      order by least(timer_at,expires_at),id limit ${Math.max(1, Math.min(limit, 500))}`,
+      select j.id,j.plan_id,j.timer_generation::text as generation from jobs j join job_plans p
+        on p.workspace_id=j.workspace_id and p.id=j.plan_id
+      where j.workspace_id=${workspaceId} and j.state in ('running','waiting','needs_you','stuck')
+      and ((j.final_due_at is null and j.expires_at<=clock_timestamp()) or j.final_due_at+(j.limits->>'runSeconds')::integer*interval '1 second'+interval '15 seconds'<=clock_timestamp()
+        or (p.status<>'paused' and j.state<>'stuck' and j.timer_at<=clock_timestamp()))
+      order by least(j.timer_at,j.expires_at),j.id limit ${Math.max(1, Math.min(limit, 500))}`,
     );
     let changed = 0;
     for (const candidate of candidates) {
@@ -245,8 +251,11 @@ export class JobEngine {
     workspaceId: string,
     candidate: { id: string; plan_id: string; generation: string },
   ) {
-    // Receipt insertion takes the same plan-routing lock as the source paths, before the job lock.
+    // Match source routing and plan control before touching a job or receipt.
+    await lockJobConfiguration(tx, workspaceId);
     await lockPlanRouting(tx, workspaceId, candidate.plan_id);
+    const [paused] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
+      and id=${candidate.plan_id} and status='paused'`;
     const job = await lockJob(tx, workspaceId, candidate.id);
     if (!job || !isLiveJob(job.state)) return 0;
     const now = await jobClock(tx);
@@ -256,7 +265,7 @@ export class JobEngine {
       return 1;
     }
     if (job.expires_at <= now) {
-      if (job.state === 'stuck' || job.runs_started >= job.limits.maxRuns) {
+      if (paused || job.state === 'stuck' || job.runs_started >= job.limits.maxRuns) {
         await closeJob(tx, job, 'expired', 'time_limit');
         return 1;
       }
@@ -277,6 +286,7 @@ export class JobEngine {
       return 1;
     }
     if (
+      paused ||
       job.state === 'stuck' ||
       !job.timer_at ||
       job.timer_at > now ||

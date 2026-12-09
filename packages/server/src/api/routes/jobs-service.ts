@@ -99,6 +99,13 @@ export function createJobsApi(
       await service.archive(caller, plan);
       return reads.plan(caller, plan);
     },
+    pause: async (caller, plan, version, paused) => {
+      await service.pause(caller, plan, version, paused);
+      return reads.plan(caller, plan);
+    },
+    held: (caller, plan, input) => service.held(caller, plan, input),
+    runNow: async (caller, plan, input, key) =>
+      receipt(await service.runNow(caller, plan, input, key)),
     withdrawVersion: async (caller, plan, version) => {
       await service.withdrawVersion(caller, plan, version);
       return getVersion(caller, plan, version);
@@ -121,6 +128,7 @@ export function createJobsApi(
         approvalProof: prepared.approvalProof,
         goal: prepared.version.goal,
         completionCriteria: prepared.version.completion_criteria,
+        instructions: prepared.version.source,
         records: prepared.records,
         member: { id: prepared.principalUserId, name: prepared.principalName },
         accounts: await accountLabels(caller, prepared.accounts),

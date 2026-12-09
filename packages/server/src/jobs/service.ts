@@ -8,7 +8,11 @@ import {
   type JobBulkStartReceipt,
   type JobDraftCard,
   type JobDraftInput,
+  type JobHeldInput,
+  type JobHeldResult,
+  type JobPlan,
   type JobPreviewInput,
+  type JobRunNowInput,
   jobBulkPrepareInput,
   jobRecordActionConfig,
 } from '@retainer/shared';
@@ -45,6 +49,7 @@ import {
 import { jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
 import {
   closeJob,
+  fenceJobRun,
   isLiveJob,
   jobClock,
   lockJob,
@@ -101,7 +106,7 @@ export type JobTriggerSpec =
 type Plan = {
   id: string;
   kind: PlanKind;
-  status: 'draft' | 'active' | 'archived';
+  status: JobPlan['status'];
   owner_user_id: string | null;
   active_version_id: string | null;
   created_at: Date;
@@ -545,13 +550,136 @@ export class Jobs {
         );
       await tx`update job_plan_versions set approved_at=coalesce(approved_at,clock_timestamp()),approved_by=coalesce(approved_by,${tx.json(jsonValue(caller.actor))}::jsonb)
         where workspace_id=${caller.workspaceId} and id=${versionId}`;
-      await tx`update job_plans set active_version_id=${versionId},status='active',updated_at=clock_timestamp() where id=${planId}`;
+      await tx`update job_plans set active_version_id=${versionId},
+        status=case when status='paused' then status else 'active' end,
+        updated_at=clock_timestamp() where id=${planId}`;
       return this.version(tx, caller.workspaceId, planId, versionId);
     });
   }
 
   async archive(caller: Caller, planId: string) {
     return this.closePlan(caller, planId);
+  }
+
+  private async setPlanPause(tx: Tx, workspaceId: string, plan: Plan, status: 'active' | 'paused') {
+    if (status === plan.status) return;
+    await tx`update job_plans set status=${status},updated_at=clock_timestamp()
+      where workspace_id=${workspaceId} and id=${plan.id}`;
+    if (status === 'paused') {
+      const leased = await tx<JobView[]>`select j.* from jobs j
+        where j.workspace_id=${workspaceId} and j.plan_id=${plan.id} and exists (
+          select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='leased'
+        ) order by j.id for update`;
+      for (const job of leased) await fenceJobRun(tx, job, 'plan_paused', true);
+      return;
+    }
+    const [workspace] = await tx<{ time_zone: string }[]>`
+      select coalesce(settings->>'timeZone','UTC') as time_zone from workspaces where id=${workspaceId}`;
+    const now = await jobClock(tx);
+    const schedules = await tx<{ id: string; cron: string }[]>`
+      select id,source_spec->>'cron' as cron from job_triggers where workspace_id=${workspaceId}
+        and plan_id=${plan.id} and status='enabled' and source_kind='schedule' and next_tick_at<=${now}
+      order by id for update`;
+    for (const schedule of schedules) {
+      const next = nextInZone(schedule.cron, now, workspace?.time_zone ?? 'UTC');
+      await tx`update job_triggers set next_tick_at=${next},due_at=${dueWithJitter(schedule.id, next)}
+        where id=${schedule.id}`;
+    }
+  }
+
+  private async adminPlan(tx: Tx, caller: Caller, planId: string, expectedVersionId: string) {
+    await lockJobConfiguration(tx, caller.workspaceId, true);
+    const plan = await this.plan(tx, caller, planId, true);
+    if (
+      plan.kind !== 'shared' ||
+      (plan.status !== 'active' && plan.status !== 'paused') ||
+      plan.active_version_id !== expectedVersionId
+    )
+      throw staleVersion();
+    await lockPlanRouting(tx, caller.workspaceId, planId);
+    return plan;
+  }
+
+  async pause(caller: Caller, planId: string, expectedVersionId: string, paused: boolean) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      await this.human(tx, caller, 'admin');
+      const plan = await this.adminPlan(tx, caller, planId, expectedVersionId);
+      await this.setPlanPause(tx, caller.workspaceId, plan, paused ? 'paused' : 'active');
+    });
+  }
+
+  async held(caller: Caller, planId: string, input: JobHeldInput): Promise<JobHeldResult> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { workspaceId } = caller;
+      await this.human(tx, caller, 'admin');
+      const plan = await this.adminPlan(tx, caller, planId, input.expectedVersionId);
+      if (plan.status !== 'paused') throw conflict('job_plan_not_paused', 'pause the plan first');
+      const held = await tx<JobView[]>`select j.* from jobs j where j.workspace_id=${workspaceId}
+        and j.plan_id=${planId} and j.state in ('running','waiting','needs_you','stuck')
+        and (j.next_run_at is not null or exists (
+          select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='retry_due'
+        )) order by j.id for update`;
+      if (input.action === 'run') {
+        await this.setPlanPause(tx, workspaceId, plan, 'active');
+        return { planId, status: 'active', affectedJobs: held.length };
+      }
+      for (const job of held) await closeJob(tx, job, 'stopped', 'discarded_by_admin');
+      return { planId, status: 'paused', affectedJobs: held.length };
+    });
+  }
+
+  async runNow(caller: Caller, planId: string, input: JobRunNowInput, key: string) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.human(tx, caller, 'admin');
+      const { workspaceId } = caller;
+      await this.plan(tx, caller, planId, true);
+      const receiptKey = {
+        planId,
+        sourceKind: 'manual_schedule',
+        sourceScope: identity.userId,
+        sourceId: keySchema.parse(key),
+      };
+      const hash = requestHash(input);
+      const saved = await findReceipt(tx, workspaceId, receiptKey, hash);
+      if (saved) return saved;
+      const version = await this.version(tx, workspaceId, planId, input.expectedVersionId);
+      this.requireValidated(version);
+      const member = version.grant_ceiling.triggerMember;
+      if (!member) throw conflict('job_consent_required', 'the schedule needs a consenting member');
+      const data = normalizedStartInput(version, input.input);
+      const authority = authorityFor(version, member.userId, true, member.accounts, true);
+      await lockAuthority(tx, workspaceId, authority);
+      await lockJobConfiguration(tx, workspaceId);
+      await lockPlanRouting(tx, workspaceId, planId);
+      const replay = await findReceipt(tx, workspaceId, receiptKey, hash);
+      if (replay) return replay;
+      const plan = await this.plan(tx, caller, planId, true);
+      if (
+        plan.kind !== 'shared' ||
+        plan.status !== 'active' ||
+        plan.active_version_id !== version.id
+      )
+        throw staleVersion();
+      const [trigger] = await tx<{ id: string }[]>`
+        select id from job_triggers where workspace_id=${workspaceId} and plan_id=${planId}
+        and status='enabled' and source_kind='schedule' order by id limit 1`;
+      if (!trigger) throw conflict('job_no_schedule', 'this plan has no enabled schedule');
+      const job = await createJob(tx, workspaceId, {
+        planId,
+        planKind: 'shared',
+        versionId: version.id,
+        keyMode: 'occurrence',
+        focusRecordId: null,
+        input: data,
+        limits: version.limits,
+        authority,
+        startedBy: caller.actor,
+      });
+      await checkLiveAuthority(tx, workspaceId, job);
+      const accepted = await saveReceipt(tx, workspaceId, receiptKey, hash, 'started', job.id);
+      await appendJobInbox(tx, workspaceId, job, accepted, 'start', { triggerId: trigger.id });
+      return accepted;
+    });
   }
   async withdrawVersion(caller: Caller, planId: string, versionId: string) {
     return this.closePlan(caller, planId, versionId);
@@ -604,7 +732,7 @@ export class Jobs {
       const plan = await this.plan(tx, caller, planId, true);
       if (
         plan.kind !== 'shared' ||
-        plan.status !== 'active' ||
+        (plan.status !== 'active' && plan.status !== 'paused') ||
         plan.active_version_id !== input.expectedVersionId
       )
         throw staleVersion();
@@ -727,6 +855,7 @@ export class Jobs {
   ) {
     if (
       plan.status === 'archived' ||
+      plan.status === 'paused' ||
       (plan.kind === 'shared' && plan.active_version_id !== input.expectedVersionId) ||
       (plan.kind === 'one_off' && plan.owner_user_id !== identity.userId)
     )
@@ -994,6 +1123,7 @@ export class Jobs {
       const version = await this.version(tx, caller.workspaceId, planId, input.expectedVersionId);
       if (
         current.status === 'archived' ||
+        current.status === 'paused' ||
         version.withdrawn_at ||
         (current.kind === 'shared' && current.active_version_id !== version.id)
       )

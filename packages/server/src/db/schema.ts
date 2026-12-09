@@ -5347,7 +5347,9 @@ export const jobPlans = pgTable(
     ),
     check(
       'job_plans_status',
-      sql`${t.status} in ('draft','active','archived') and (${t.status} <> 'active' or ${t.activeVersionId} is not null)`,
+      sql`${t.status} in ('draft','active','paused','archived')
+        and (${t.status} not in ('active','paused') or ${t.activeVersionId} is not null)
+        and (${t.status}<>'paused' or ${t.kind}='shared')`,
     ),
     tenantPolicy('job_plans_workspace', t.workspaceId),
   ],

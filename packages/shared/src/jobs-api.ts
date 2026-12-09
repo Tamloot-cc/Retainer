@@ -122,6 +122,9 @@ export const jobBulkStartInput = jobBulkPrepareInput.extend({
 });
 
 export const jobPreviewInput = jobPrepareInput.omit({ expectedVersionId: true });
+export const jobPlanControlInput = z.strictObject({ expectedVersionId: z.uuid() });
+export const jobRunNowInput = jobPlanControlInput.extend({ input: jsonObject });
+export const jobHeldInput = jobPlanControlInput.extend({ action: z.enum(['run', 'discard']) });
 export const jobApproveInput = z.strictObject({ expectedActiveVersionId: z.uuid().nullable() });
 export const jobConsentInput = z.strictObject({
   bindingDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -175,6 +178,9 @@ export type JobPrepareInput = z.infer<typeof jobPrepareInput>;
 export type JobBulkPrepareInput = z.infer<typeof jobBulkPrepareInput>;
 export type JobBulkStartInput = z.infer<typeof jobBulkStartInput>;
 export type JobPreviewInput = z.infer<typeof jobPreviewInput>;
+export type JobRunNowInput = z.infer<typeof jobRunNowInput>;
+export type JobHeldInput = z.infer<typeof jobHeldInput>;
+export type JobHeldResult = { planId: string; status: 'active' | 'paused'; affectedJobs: number };
 export type JobRecordActionConfig = z.infer<typeof jobRecordActionConfig>;
 export type JobRecordAction = JobRecordActionConfig & { planId: string; versionId: string };
 export type JobStartInput = z.infer<typeof jobStartInput>;
@@ -203,7 +209,7 @@ export type JobCapabilities = {
 export type JobPlan = {
   id: string;
   kind: JobPlanKind;
-  status: 'draft' | 'active' | 'archived';
+  status: 'draft' | 'active' | 'paused' | 'archived';
   activeVersionId: string | null;
   goal: string | null;
   createdAt: string;

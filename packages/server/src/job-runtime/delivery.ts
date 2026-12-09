@@ -243,7 +243,8 @@ export async function captureJobTransitions(
   >`select t.id,t.plan_id,t.key_mode,t.source_spec,v.id as version_id
     from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
     join job_plan_versions v on v.workspace_id=p.workspace_id and v.plan_id=p.id and v.id=p.active_version_id
-    where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind='record_change' and p.status='active'
+    where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind='record_change'
+    and p.status in ('active','paused')
     and v.approved_at is not null and v.withdrawn_at is null
     and t.source_spec->>'objectTypeId'=any(${[...new Set(changes.map((change) => change.objectTypeId))]}::text[])
     order by t.plan_id,t.id`;

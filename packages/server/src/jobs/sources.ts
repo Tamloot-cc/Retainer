@@ -124,10 +124,10 @@ export class JobSources {
   async process(workspaceId: string, limit = 50) {
     const count = Math.min(500, Math.max(1, limit));
     const work = await inWorkspace(this.sql, workspaceId, async (tx) => ({
-      occurrences: await tx<
-        Occurrence[]
-      >`select * from job_trigger_occurrences where workspace_id=${workspaceId}
-        and routed_at is null order by captured_at,id limit ${count}`,
+      occurrences: await tx<Occurrence[]>`select o.* from job_trigger_occurrences o join job_plans p
+        on p.workspace_id=o.workspace_id and p.id=o.plan_id
+        where o.workspace_id=${workspaceId} and o.routed_at is null and p.status<>'paused'
+        order by o.captured_at,o.id limit ${count}`,
       schedules: await tx<
         Schedule[]
       >`select t.*,p.active_version_id as version_id,coalesce(w.settings->>'timeZone','UTC') as time_zone
@@ -276,6 +276,9 @@ export class JobSources {
     const authority = member && authorityFor(version, member.userId, true, member.accounts, true);
     if (authority) await lockAuthority(tx, workspaceId, authority);
     await lockJobConfiguration(tx, workspaceId);
+    const [plan] = await tx<{ status: string }[]>`
+      select status from job_plans where workspace_id=${workspaceId} and id=${source.planId}`;
+    if (!plan || plan.status === 'paused') return 0;
     const focus = await lockJobFocus(tx, workspaceId, source.recordId);
     await lockPlanRouting(tx, workspaceId, source.planId);
     const [current] = await tx<
@@ -313,7 +316,13 @@ export class JobSources {
     }
     const hash = requestHash({ recordId: source.recordId, versionId: source.versionId });
     if (await findReceipt(tx, workspaceId, source, hash)) return 0;
-    if (!authority || !member || current.withdrawn_at || (source.recordId && !focus)) {
+    if (
+      plan.status === 'archived' ||
+      !authority ||
+      !member ||
+      current.withdrawn_at ||
+      (source.recordId && !focus)
+    ) {
       await saveReceipt(tx, workspaceId, source, hash, 'ignored');
       return 1;
     }

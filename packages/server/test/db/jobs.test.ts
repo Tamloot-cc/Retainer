@@ -131,6 +131,104 @@ it('discovers approved record actions and admits concurrent bulk Starts exactly 
 });
 const emptyGrant = { records: [], model: true, tools: [] };
 
+it('fences paused plan runs and preserves approved occurrences for resume', async () => {
+  const f = await fixture(4, 0, true);
+  const { type, stage, record } = await f.recordFixture();
+  const focus = await record();
+  await f.jobs.createTrigger(f.caller, f.plan.id, {
+    expectedVersionId: f.version.id,
+    mode: 'start',
+    keyMode: 'occurrence',
+    source: {
+      kind: 'record_change',
+      objectTypeId: type,
+      operation: 'update',
+      fieldKey: stage,
+      enteredValue: 'done',
+    },
+  });
+  const running = await f.start('running');
+  const lease = required(await f.engine.claim(f.workspaceId, running)).lease;
+  await expect(f.jobs.pause(f.other, f.plan.id, f.version.id, true)).rejects.toMatchObject({
+    status: 403,
+  });
+  await Promise.all([
+    f.jobs.pause(f.caller, f.plan.id, f.version.id, true),
+    f.jobs.pause(f.caller, f.plan.id, f.version.id, true),
+  ]);
+  expect(await f.owner`select fence::text as fence from job_runs where id=${lease.runId}`).toEqual([
+    { fence: String(BigInt(lease.fence) + 1n) },
+  ]);
+  await expect(f.engine.context(lease)).rejects.toMatchObject({ code: 'stale_lease' });
+  expect(await f.engine.claim(f.workspaceId, running)).toBeNull();
+  await expect(f.start('paused')).rejects.toMatchObject({ code: 'stale_version' });
+  await inWorkspace(f.sql, f.workspaceId, async (tx) => {
+    await lockSchemaShared(tx, f.workspaceId);
+    await lockJobConfiguration(tx, f.workspaceId);
+    await captureJobTransitions(tx, f.workspaceId, [
+      {
+        recordId: focus,
+        objectTypeId: type,
+        operation: 'update',
+        before: { [stage]: 'todo' },
+        after: { [stage]: 'done' },
+        cause: [],
+        causeDepth: 0,
+      },
+    ]);
+  });
+  expect(await f.jobs.sources.process(f.workspaceId)).toBe(0);
+  expect(
+    await f.owner`select version_id,routed_at from job_trigger_occurrences where plan_id=${f.plan.id}`,
+  ).toEqual([{ version_id: f.version.id, routed_at: null }]);
+
+  const held = await f.jobs.held(f.caller, f.plan.id, {
+    expectedVersionId: f.version.id,
+    action: 'run',
+  });
+  expect(held).toMatchObject({ status: 'active', affectedJobs: 1 });
+  const resumed = required(await f.engine.claim(f.workspaceId, running)).lease;
+  expect(resumed.runId).toBe(lease.runId);
+  expect(resumed.fence).not.toBe(lease.fence);
+  await Promise.all([f.jobs.sources.process(f.workspaceId), f.jobs.sources.process(f.workspaceId)]);
+  expect(await f.owner`select version_id from jobs where focus_record_id=${focus}`).toEqual([
+    { version_id: f.version.id },
+  ]);
+  await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
+  expect(
+    await f.jobs.held(f.caller, f.plan.id, { expectedVersionId: f.version.id, action: 'discard' }),
+  ).toMatchObject({ status: 'paused', affectedJobs: 2 });
+  expect((await f.jobs.get(f.caller, running)).state).toBe('stopped');
+});
+
+it('runs an approved schedule now exactly once without moving the automatic tick', async () => {
+  const f = await fixture(4, 0, true);
+  const trigger = required(
+    await f.jobs.createTrigger(f.caller, f.plan.id, {
+      expectedVersionId: f.version.id,
+      mode: 'start',
+      source: { kind: 'schedule', cron: '0 9 * * *' },
+    }),
+  );
+  const timing = () => f.owner`select next_tick_at,due_at from job_triggers where id=${trigger.id}`;
+  const before = await timing();
+  const input = { expectedVersionId: f.version.id, input: {} };
+  const [one, two] = await Promise.all([
+    f.jobs.runNow(f.caller, f.plan.id, input, 'schedule-key'),
+    f.jobs.runNow(f.caller, f.plan.id, input, 'schedule-key'),
+  ]);
+  expect(one).toEqual(two);
+  expect(await timing()).toEqual(before);
+  const job = await f.jobs.get(f.caller, required(one.jobId));
+  expect(job.authority).toMatchObject({ trigger: true, principalUserId: f.userId });
+  expect(job.started_by).toMatchObject({ type: 'user', id: f.userId });
+  await f.jobs.pause(f.caller, f.plan.id, f.version.id, true);
+  await expect(f.jobs.runNow(f.caller, f.plan.id, input, 'new-key')).rejects.toMatchObject({
+    code: 'stale_version',
+  });
+  expect(await f.jobs.runNow(f.caller, f.plan.id, input, 'schedule-key')).toEqual(one);
+});
+
 it('previews an unapproved version in the sandbox and reports where live results are needed', async () => {
   const { jobs, plan, caller, other, owner, workspaceId } = await fixture();
   const source = `export async function main({ retainer, deliveries }: JobContext): Promise<JobReport> {

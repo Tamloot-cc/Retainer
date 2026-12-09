@@ -68,6 +68,8 @@ import type {
   JobBulkStartReceipt,
   JobCapabilities,
   JobDetail,
+  JobHeldInput,
+  JobHeldResult,
   JobPlan,
   JobPlanDetail,
   JobPlanKind,
@@ -78,6 +80,7 @@ import type {
   JobPreviewReport,
   JobRecordAction,
   JobRetryActionInput,
+  JobRunNowInput,
   JobRunView,
   JobStartInput,
   JobStartReceipt,
@@ -2003,6 +2006,27 @@ export class RetainerClient {
   }
   archiveJobPlan(planId: string) {
     return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/archive`, {});
+  }
+  pauseJobPlan(planId: string, expectedVersionId: string) {
+    return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/pause`, {
+      expectedVersionId,
+    });
+  }
+  resumeJobPlan(planId: string, expectedVersionId: string) {
+    return this.post<JobPlan>(`/v1/job-plans/${encodeURIComponent(planId)}/resume`, {
+      expectedVersionId,
+    });
+  }
+  releaseHeldJobs(planId: string, input: JobHeldInput) {
+    return this.post<JobHeldResult>(`/v1/job-plans/${encodeURIComponent(planId)}/held`, input);
+  }
+  runJobScheduleNow(planId: string, input: JobRunNowInput, idempotencyKey: string) {
+    return this.post<JobStartReceipt>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/run-now`,
+      input,
+      undefined,
+      idempotencyKey,
+    );
   }
   withdrawJobPlanVersion(planId: string, versionId: string) {
     return this.post<JobPlanVersion>(
