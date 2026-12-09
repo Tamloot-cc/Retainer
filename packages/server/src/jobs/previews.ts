@@ -40,7 +40,7 @@ type PreviewPlan = {
 
 export function jobPreviewAccess(
   plan: PreviewPlan,
-  version: JobVersion,
+  version: Pick<JobVersion, 'id' | 'grant_ceiling'>,
   userId: string,
   admin: boolean,
 ) {
@@ -105,7 +105,7 @@ export async function readJobPreview(
 
 type Claim = { id: string; attemptId: string; version: JobVersion; preview: JobPreviewSample };
 type PreviewOutcome = { evidence: JobPreviewEvidence; problems?: string[] };
-const failure = (code: string): PreviewOutcome => ({
+export const previewFailure = (code: string): PreviewOutcome => ({
   evidence: { status: 'failed', code, operations: [] },
 });
 
@@ -171,12 +171,12 @@ export async function processJobPreview(
   execute: (claim: Claim) => Promise<PreviewOutcome>,
 ) {
   const claim = await inWorkspace(sql, workspaceId, async (tx) => {
-    await lockSchemaShared(tx, workspaceId);
     const [candidate] = await tx<Pick<PreviewRow, 'id' | 'requester_id'>[]>`
       select id,requester_id from job_previews where workspace_id=${workspaceId}
       and status in ('queued','running') and available_at<=clock_timestamp()
       order by available_at,id limit 1`;
     if (!candidate) return;
+    await lockSchemaShared(tx, workspaceId);
     await lockJobMember(tx, workspaceId, candidate.requester_id);
     await lockJobConfiguration(tx, workspaceId);
     const [row] = await tx<PreviewRow[]>`
@@ -204,7 +204,7 @@ export async function processJobPreview(
         workspaceId,
         row.id,
         row.attempt_id,
-        failure(row.attempts > 2 ? 'preview_timeout' : 'preview_unavailable'),
+        previewFailure(row.attempts > 2 ? 'preview_timeout' : 'preview_unavailable'),
       );
       return;
     }
@@ -217,7 +217,7 @@ export async function processJobPreview(
       } satisfies Claim;
     } catch (error) {
       if (!(error instanceof AppError) || ![404, 409].includes(error.status)) throw error;
-      await finish(tx, workspaceId, row.id, row.attempt_id, failure(error.code));
+      await finish(tx, workspaceId, row.id, row.attempt_id, previewFailure(error.code));
       return;
     }
   });

@@ -48,6 +48,13 @@ type Occurrence = {
   cause_depth: number;
 };
 
+const occurrenceSource = {
+  sourceKind: 'record_change',
+  sourceScope: 'job_trigger_occurrences',
+} as const;
+const startHash = (recordId: string | null, versionId: string) =>
+  requestHash({ recordId, versionId });
+
 type Schedule = {
   id: string;
   plan_id: string;
@@ -127,19 +134,15 @@ export class JobSources {
     >`update job_trigger_occurrences set routed_at=clock_timestamp()
       where workspace_id=${workspaceId} and plan_id=${planId} and routed_at is null
       returning id,version_id,focus_record_id`;
-    for (const occurrence of occurrences) {
-      await saveReceipt(
-        tx,
-        workspaceId,
-        {
-          planId,
-          sourceKind: 'record_change',
-          sourceScope: 'job_trigger_occurrences',
-          sourceId: occurrence.id,
-        },
-        requestHash({ recordId: occurrence.focus_record_id, versionId: occurrence.version_id }),
-        'ignored',
-      );
+    if (occurrences.length) {
+      const ids = occurrences.map((row) => row.id);
+      const hashes = occurrences.map((row) => startHash(row.focus_record_id, row.version_id));
+      // One statement: callers hold the exclusive configuration lock that record writers wait on.
+      await tx`insert into job_delivery_receipts(workspace_id,plan_id,source_kind,source_scope,source_id,
+        request_hash,disposition)
+        select ${workspaceId}::uuid,${planId}::uuid,${occurrenceSource.sourceKind}::text,
+          ${occurrenceSource.sourceScope}::text,o.id,o.hash,'ignored'
+        from unnest(${ids}::text[],${hashes}::text[]) as o(id,hash)`;
     }
     await tx`update job_plans p set feed_position=c.position from change_counters c
       where p.workspace_id=${workspaceId} and p.id=${planId} and c.workspace_id=p.workspace_id
@@ -174,8 +177,7 @@ export class JobSources {
         triggerId: occurrence.trigger_id,
         keyMode: occurrence.key_mode,
         recordId: occurrence.focus_record_id,
-        sourceKind: 'record_change',
-        sourceScope: 'job_trigger_occurrences',
+        ...occurrenceSource,
         sourceId: occurrence.id,
         cause: occurrence.cause,
         causeDepth: occurrence.cause_depth,
@@ -340,7 +342,7 @@ export class JobSources {
       const next = nextInZone(schedule.source_spec.cron, tick, schedule.time_zone);
       await tx`update job_triggers set next_tick_at=${next},due_at=${jobScheduleDueAt(schedule.id, next)} where id=${schedule.id}`;
     }
-    const hash = requestHash({ recordId: source.recordId, versionId: source.versionId });
+    const hash = startHash(source.recordId, source.versionId);
     if (await findReceipt(tx, workspaceId, source, hash)) return 0;
     if (
       plan.status === 'archived' ||

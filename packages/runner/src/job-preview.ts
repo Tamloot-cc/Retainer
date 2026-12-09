@@ -18,10 +18,8 @@ export async function previewJobPlan(
 ): Promise<JobPreviewEvidence> {
   const stop = new AbortController();
   const operations: JobPreviewEvidence['operations'] = [];
-  let blocked = false;
   const budget = 100;
   function requireLive(operation: string): never {
-    blocked = true;
     if (operations.length < budget)
       operations.push({ operation, disposition: 'requires_live_result' });
     stop.abort();
@@ -68,7 +66,8 @@ export async function previewJobPlan(
       sample.context,
       AbortSignal.any([signal, stop.signal]),
     );
-    if (blocked) return { status: 'incomplete', code: 'requires_live_result', operations };
+    if (stop.signal.aborted)
+      return { status: 'incomplete', code: 'requires_live_result', operations };
     if (result.status !== 'succeeded') return { status: 'failed', code: result.code, operations };
     const report = jobReportSchema.safeParse((result.output as { report?: unknown }).report);
     if (!report.success) return { status: 'failed', code: 'invalid_job_report', operations };

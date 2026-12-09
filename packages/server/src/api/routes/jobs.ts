@@ -270,10 +270,8 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   });
   app.post('/job-plans/:planId/versions/:versionId/preview', requireScope('write'), async (c) => {
     c.header('Cache-Control', 'no-store');
-    const { planId, versionId } = {
-      planId: idParam(c, 'planId'),
-      versionId: idParam(c, 'versionId'),
-    };
+    const planId = idParam(c, 'planId');
+    const versionId = idParam(c, 'versionId');
     const input = await readBody(c, jobPreviewInput, maxDeliveryBody);
     return c.json(await jobs.preview(c.get('caller'), planId, versionId, input), 202);
   });

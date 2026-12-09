@@ -3,6 +3,7 @@ import {
   JOB_CHECK_SECONDS,
   JOB_RUNNER_FUNCTION_ID,
   JOB_RUNNER_REGISTRATION_ID,
+  type JobPreviewSample,
   jobCheckResultSchema,
   jobRunnerArtifactSchema,
 } from '@retainer/shared';
@@ -13,10 +14,11 @@ import { AppError } from '../errors.js';
 import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
 import { discoverJobWorkspaces, JobEngine } from '../job-runtime/engine.js';
+import type { JobVersion } from '../job-runtime/types.js';
 import { jobAgentWorker } from '../jobs/agent-bridge.js';
 import { jobSdkDescription } from '../jobs/check.js';
 import { jobModelWorker } from '../jobs/model-actions.js';
-import { processJobPreview } from '../jobs/previews.js';
+import { previewFailure, processJobPreview } from '../jobs/previews.js';
 import { Jobs } from '../jobs/service.js';
 import { JobSources } from '../jobs/sources.js';
 import { log } from '../log.js';
@@ -95,6 +97,32 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     );
   })();
 
+  const checkVersion = async (
+    workspaceId: string,
+    version: JobVersion,
+    signal: AbortSignal,
+    preview?: JobPreviewSample,
+  ) => {
+    const description = await jobSdkDescription(sql, workspaceId, version, catalog, {
+      model: !!modelOrigin,
+      agent: !!runtime,
+    });
+    const duration = JOB_CHECK_SECONDS * 1000;
+    return driver.invoke(
+      executable,
+      {
+        kind: 'job_check',
+        protocolVersion: 1,
+        releaseDigest: executable.releaseDigest,
+        apiOrigin: new URL(apiOrigin).origin,
+        deadline: new Date(Date.now() + duration).toISOString(),
+        source: version.source,
+        description,
+        ...(preview ? { preview } : {}),
+      },
+      AbortSignal.any([signal, AbortSignal.timeout(duration)]),
+    );
+  };
   const validate = async (workspaceId: string, signal: AbortSignal) => {
     const version = await plans.claimValidation(workspaceId);
     if (!version) return false;
@@ -103,24 +131,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     let result: Parameters<Jobs['recordValidation']>[3] | undefined;
     if (attempt <= MAX_VALIDATION_ATTEMPTS) {
       try {
-        const description = await jobSdkDescription(sql, workspaceId, version, catalog, {
-          model: !!modelOrigin,
-          agent: !!runtime,
-        });
-        const duration = JOB_CHECK_SECONDS * 1000;
-        const response = await driver.invoke(
-          executable,
-          {
-            kind: 'job_check',
-            protocolVersion: 1,
-            releaseDigest: executable.releaseDigest,
-            apiOrigin: new URL(apiOrigin).origin,
-            deadline: new Date(Date.now() + duration).toISOString(),
-            source: version.source,
-            description,
-          },
-          AbortSignal.any([signal, AbortSignal.timeout(duration)]),
-        );
+        const response = await checkVersion(workspaceId, version, signal);
         if (response.status === 'succeeded') {
           const checked = jobCheckResultSchema.parse(response.output);
           if (checked.artifact && !checked.problems.length)
@@ -163,45 +174,24 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
   };
   const preview = (workspaceId: string, signal: AbortSignal) =>
     processJobPreview(sql, workspaceId, async ({ version, preview }) => {
-      const failure = (code: string) => ({
-        evidence: { status: 'failed' as const, code, operations: [] },
-      });
       try {
-        const description = await jobSdkDescription(sql, workspaceId, version, catalog, {
-          model: !!modelOrigin,
-          agent: !!runtime,
-        });
-        const duration = JOB_CHECK_SECONDS * 1000;
-        const result = await driver.invoke(
-          executable,
-          {
-            kind: 'job_check',
-            protocolVersion: 1,
-            releaseDigest: executable.releaseDigest,
-            apiOrigin: new URL(apiOrigin).origin,
-            deadline: new Date(Date.now() + duration).toISOString(),
-            source: version.source,
-            description,
-            preview,
-          },
-          AbortSignal.any([signal, AbortSignal.timeout(duration)]),
-        );
-        if (result.status !== 'succeeded') return failure('preview_runner_failed');
+        const result = await checkVersion(workspaceId, version, signal, preview);
+        if (result.status !== 'succeeded') return previewFailure('preview_runner_failed');
         const checked = jobCheckResultSchema.parse(result.output);
         if (checked.problems.length)
           return {
-            ...failure('preview_invalid_plan'),
+            ...previewFailure('preview_invalid_plan'),
             problems: checked.problems
               .slice(0, 40)
               .map((problem) => problem.message.slice(0, 1024)),
           };
-        if (!checked.preview) return failure('preview_runner_unavailable');
+        if (!checked.preview) return previewFailure('preview_runner_unavailable');
         return { evidence: checked.preview };
       } catch (error) {
         if (error instanceof AppError && error.status === 422)
-          return { ...failure(error.code), problems: [error.message.slice(0, 1024)] };
+          return { ...previewFailure(error.code), problems: [error.message.slice(0, 1024)] };
         if (signal.aborted) throw error;
-        return failure('preview_runner_unavailable');
+        return previewFailure('preview_runner_unavailable');
       }
     });
   return new JobExecutor({

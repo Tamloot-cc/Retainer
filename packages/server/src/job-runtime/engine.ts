@@ -49,6 +49,13 @@ export async function discoverJobWorkspaces(
   return rows.map((row) => row.workspace_id);
 }
 
+/** Stable for the transaction only after lockJobConfiguration. */
+async function planPaused(tx: Tx, workspaceId: string, planId: string) {
+  const [row] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
+    and id=${planId} and status='paused'`;
+  return !!row;
+}
+
 export class JobEngine {
   constructor(
     private readonly sql: Sql,
@@ -89,9 +96,7 @@ export class JobEngine {
     if (!candidate) return null;
     await lockAuthority(tx, workspaceId, candidate.authority);
     await lockJobConfiguration(tx, workspaceId);
-    const [paused] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
-      and id=${candidate.plan_id} and status='paused'`;
-    if (paused) return null;
+    if (await planPaused(tx, workspaceId, candidate.plan_id)) return null;
     await tx`select pg_advisory_xact_lock(21438,hashtext(${workspaceId}))`;
     const [count] = await tx<
       { n: number }[]
@@ -256,8 +261,7 @@ export class JobEngine {
     // Match source routing and plan control before touching a job or receipt.
     await lockJobConfiguration(tx, workspaceId);
     await lockPlanRouting(tx, workspaceId, candidate.plan_id);
-    const [paused] = await tx`select 1 from job_plans where workspace_id=${workspaceId}
-      and id=${candidate.plan_id} and status='paused'`;
+    const paused = await planPaused(tx, workspaceId, candidate.plan_id);
     const job = await lockJob(tx, workspaceId, candidate.id);
     if (!job || !isLiveJob(job.state)) return 0;
     const now = await jobClock(tx);

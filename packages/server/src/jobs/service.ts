@@ -179,6 +179,15 @@ function matchApproval(provided: string | undefined, expected: string) {
   );
 }
 
+function requireSharedVersion(plan: Plan, versionId: string, statuses: readonly Plan['status'][]) {
+  if (
+    plan.kind !== 'shared' ||
+    !statuses.includes(plan.status) ||
+    plan.active_version_id !== versionId
+  )
+    throw staleVersion();
+}
+
 export class Jobs {
   readonly sources: JobSources;
   private readonly secret: string | Buffer;
@@ -296,6 +305,22 @@ export class Jobs {
     return saved;
   }
 
+  /** Locks and checks the member a builder or agent surface acts for. */
+  private async proposer(
+    tx: Tx,
+    caller: Caller,
+    surface: BuildSurface,
+    userId: string,
+    denied: string,
+  ) {
+    await lockSchemaShared(tx, caller.workspaceId);
+    await lockJobMember(tx, caller.workspaceId, userId);
+    await prepareAccess(tx, caller, surface, true);
+    const member = await liveJobMember(tx, caller.workspaceId, userId);
+    if (!member || member.role === 'viewer') throw forbidden(denied);
+    return member;
+  }
+
   /** A builder may stage an immutable version while the member retains the approval. */
   async proposeDraft(
     caller: Caller,
@@ -307,12 +332,13 @@ export class Jobs {
     const userId = caller.person.id;
     const version = normalizeVersion(input);
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      await lockSchemaShared(tx, caller.workspaceId);
-      await lockJobMember(tx, caller.workspaceId, userId);
-      await prepareAccess(tx, caller, surface, true);
-      const member = await liveJobMember(tx, caller.workspaceId, userId);
-      if (!member || member.role === 'viewer')
-        throw forbidden('the member cannot propose job plans');
+      const member = await this.proposer(
+        tx,
+        caller,
+        surface,
+        userId,
+        'the member cannot propose job plans',
+      );
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const plan =
         draft.kind === 'shared' && draft.planId
@@ -589,12 +615,7 @@ export class Jobs {
   private async adminPlan(tx: Tx, caller: Caller, planId: string, expectedVersionId: string) {
     await lockJobConfiguration(tx, caller.workspaceId, true);
     const plan = await this.plan(tx, caller, planId, true);
-    if (
-      plan.kind !== 'shared' ||
-      (plan.status !== 'active' && plan.status !== 'paused') ||
-      plan.active_version_id !== expectedVersionId
-    )
-      throw staleVersion();
+    requireSharedVersion(plan, expectedVersionId, ['active', 'paused']);
     await lockPlanRouting(tx, caller.workspaceId, planId);
     return plan;
   }
@@ -656,12 +677,7 @@ export class Jobs {
       const replay = await findReceipt(tx, workspaceId, receiptKey, hash);
       if (replay) return replay;
       const plan = await this.plan(tx, caller, planId, true);
-      if (
-        plan.kind !== 'shared' ||
-        plan.status !== 'active' ||
-        plan.active_version_id !== version.id
-      )
-        throw staleVersion();
+      requireSharedVersion(plan, version.id, ['active']);
       const [trigger] = await tx<{ id: string }[]>`
         select id from job_triggers where workspace_id=${workspaceId} and plan_id=${planId}
         and status='enabled' and source_kind='schedule' order by id limit 1`;
@@ -683,6 +699,7 @@ export class Jobs {
       return accepted;
     });
   }
+
   async withdrawVersion(caller: Caller, planId: string, versionId: string) {
     return this.closePlan(caller, planId, versionId);
   }
@@ -740,12 +757,7 @@ export class Jobs {
       await this.human(tx, caller, 'admin');
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const plan = await this.plan(tx, caller, planId, true);
-      if (
-        plan.kind !== 'shared' ||
-        (plan.status !== 'active' && plan.status !== 'paused') ||
-        plan.active_version_id !== input.expectedVersionId
-      )
-        throw staleVersion();
+      requireSharedVersion(plan, input.expectedVersionId, ['active', 'paused']);
       const version = await this.version(tx, caller.workspaceId, planId, input.expectedVersionId);
       if (input.mode === 'start') validateInput(inputSchema.parse(version.input_schema), {});
       if (input.mode === 'start' && (!version.consented_by || version.consent_withdrawn_at))
@@ -856,7 +868,11 @@ export class Jobs {
       const identity = await this.human(tx, caller, 'read');
       await lockJobConfiguration(tx, caller.workspaceId);
       const plan = await this.plan(tx, caller, planId);
-      const version = await this.version(tx, caller.workspaceId, planId, versionId);
+      // Clients poll this, so skip the stored source and compiled artifact.
+      const [version] = await tx<Pick<JobVersion, 'id' | 'grant_ceiling'>[]>`
+        select id,grant_ceiling from job_plan_versions where workspace_id=${caller.workspaceId}
+          and plan_id=${planId} and id=${requireUuid.parse(versionId)}`;
+      if (!version) throw notFound('job plan version');
       const access = jobPreviewAccess(plan, version, identity.userId, identity.admin);
       if (!identity.canWrite || !access) throw notFound('job preview');
       const report = await readJobPreview(
@@ -956,14 +972,8 @@ export class Jobs {
     const accounts = await this.accountBindings(tx, workspaceId, version, identity.userId);
     await lockJobConfiguration(tx, workspaceId);
     const plan = await this.plan(tx, caller, planId);
-    if (
-      plan.kind !== 'shared' ||
-      plan.status !== 'active' ||
-      plan.active_version_id !== version.id ||
-      !version.approved_at ||
-      !version.record_action
-    )
-      throw staleVersion();
+    requireSharedVersion(plan, version.id, ['active']);
+    if (!version.approved_at || !version.record_action) throw staleVersion();
     const schema = await getSchema(tx, workspaceId);
     const objectId = version.record_action.objectTypeId;
     if (!schema.visibleObjectIds.includes(objectId)) throw notFound('job record type');
@@ -1013,12 +1023,7 @@ export class Jobs {
     const userId = caller.person.id;
     const input = bulkInput(raw);
     return inWorkspace(this.sql, workspaceId, async (tx) => {
-      await lockSchemaShared(tx, workspaceId);
-      await lockJobMember(tx, workspaceId, userId);
-      await prepareAccess(tx, caller, surface, true);
-      const member = await liveJobMember(tx, workspaceId, userId);
-      if (!member || member.role === 'viewer')
-        throw forbidden('the member cannot prepare a record action');
+      await this.proposer(tx, caller, surface, userId, 'the member cannot prepare a record action');
       const review = await this.prepareRecordBatch(tx, caller, planId, input, {
         userId,
         credential: 'proposal-only',
