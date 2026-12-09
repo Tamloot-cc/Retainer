@@ -34,6 +34,7 @@ import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idem
 import { nextInZone } from '../job-runtime/cron.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { rescheduleJobsInZone } from '../job-runtime/schedule.js';
+import { fieldFor, mapFilter } from '../records/plan-data.js';
 import { matchingRecords } from '../records/query.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
 import {
@@ -52,7 +53,7 @@ import {
 } from './calendar-owner.js';
 import { type Capabilities, capabilities, type RoutineConfig } from './capabilities.js';
 import { checkEnrollmentInput, Enrollments } from './enrollments.js';
-import { checkCode, checkManifest, fieldFor, mapFilter, objectFor } from './manifest.js';
+import { checkCode, checkManifest, objectFor } from './manifest.js';
 import { fireTick, previewTargets, recentTriggerCount, scheduleTargets } from './matcher.js';
 import { pauseRoutine, queueRun } from './runs.js';
 

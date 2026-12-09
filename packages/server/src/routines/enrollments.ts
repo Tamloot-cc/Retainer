@@ -21,6 +21,7 @@ import {
   requestHash,
   storeIdempotentResult,
 } from '../idempotency.js';
+import { mapFilter } from '../records/plan-data.js';
 import { matchingRecords } from '../records/query.js';
 import { stopEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import {
@@ -37,7 +38,7 @@ import { getSchema } from '../schema/compiled.js';
 import { checkActionConnections, checkActionWrite } from './action-access.js';
 import type { CalendarOwner } from './calendar-owner.js';
 import type { RoutineConfig } from './capabilities.js';
-import { mapFilter, objectFor } from './manifest.js';
+import { objectFor } from './manifest.js';
 import { hourlyAllowance, queueRun } from './runs.js';
 
 const START = { kind: 'enrollment', reason: 'start' } as const;
