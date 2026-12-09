@@ -7,6 +7,8 @@ type JobApprovalDetails = {
   goal: string;
   completion: string;
   instructions?: string;
+  source?: string;
+  input?: string;
   focus?: string;
   member: string;
   account?: string;
@@ -72,6 +74,22 @@ export function JobApproval({
         <details className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Agent instructions</summary>
           <p className="mt-2 whitespace-pre-wrap break-words">{details.instructions}</p>
+        </details>
+      ) : null}
+      {details.input ? (
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer font-medium">Starting inputs</summary>
+          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
+            {details.input}
+          </pre>
+        </details>
+      ) : null}
+      {details.source ? (
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer font-medium">Plan code</summary>
+          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">
+            <code>{details.source}</code>
+          </pre>
         </details>
       ) : null}
     </DraftCard>

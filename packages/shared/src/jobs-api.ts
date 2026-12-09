@@ -194,6 +194,7 @@ export type JobPlanVersion = Omit<JobPlanVersionInput, 'source'> & {
   number: number;
   validation: { status: 'pending' | 'valid' | 'invalid'; problems?: string[] };
   permissions: string[];
+  source?: string;
   approvalDigest: string;
   consent?: {
     bindingDigest: string;
@@ -222,6 +223,7 @@ export type PreparedJob = {
   approvalProof: string;
   goal: string;
   completionCriteria: string;
+  source?: string;
   instructions?: string;
   focus: { id: string; label: string | null } | null;
   member: { id: string; name: string };

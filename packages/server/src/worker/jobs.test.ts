@@ -103,3 +103,59 @@ it('honors the hosted claim cutoff and leaves an interrupted sandbox to lease re
   expect(options.settle).not.toHaveBeenCalled();
   expect(options.fail).not.toHaveBeenCalled();
 });
+
+it('claims other workspaces while a plan check is in progress', async () => {
+  const stop = new AbortController();
+  const run = claim();
+  const draftWorkspace = randomUUID();
+  const started = Promise.withResolvers<void>();
+  const finishCheck = Promise.withResolvers<void>();
+  const validate = vi.fn(async (workspaceId: string) => {
+    expect(workspaceId).toBe(draftWorkspace);
+    started.resolve();
+    await finishCheck.promise;
+    return true;
+  });
+  const { executor, options } = configure({
+    discover: async () => [draftWorkspace, run.lease.workspaceId],
+    claim: async (workspaceId) => {
+      if (workspaceId !== run.lease.workspaceId) return null;
+      await started.promise;
+      return run;
+    },
+    validate,
+    settle: async () => stop.abort(),
+  });
+  const done = executor.run({ signal: stop.signal, idleMs: 5 });
+  try {
+    await vi.waitFor(() => expect(stop.signal.aborted).toBe(true));
+  } finally {
+    finishCheck.resolve();
+    stop.abort();
+    await done;
+  }
+  expect(options.onError).not.toHaveBeenCalled();
+  expect(validate).toHaveBeenCalledOnce();
+});
+
+it('rotates discovery from the final workspace it tried to claim', async () => {
+  const stop = new AbortController();
+  const first = claim();
+  const second = claim();
+  const discover = vi.fn(async (_limit: number, after: string | null) =>
+    after ? [second.lease.workspaceId] : [first.lease.workspaceId, second.lease.workspaceId],
+  );
+  const { executor } = configure({
+    discover,
+    concurrency: 1,
+    claim: async (workspace) => (workspace === first.lease.workspaceId ? first : second),
+    settle: async (lease) => {
+      if (lease.jobId === second.lease.jobId) stop.abort();
+    },
+  });
+  expect(await executor.run({ signal: stop.signal, idleMs: 5 })).toEqual({ claimed: 2 });
+  expect(discover.mock.calls).toEqual([
+    [4, null],
+    [4, first.lease.workspaceId],
+  ]);
+});

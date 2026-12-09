@@ -67,6 +67,7 @@ import {
   triggerSourceSchema,
 } from '../job-runtime/types.js';
 import { getSchema } from '../schema/compiled.js';
+import { supportsJobTool } from './gmail-actions.js';
 import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
 
 const sourceSchema = z.strictObject({
@@ -129,6 +130,10 @@ function normalizeVersion(input: unknown) {
     throw fieldError(String(error));
   }
   if (version.inputSchema.type !== 'object') throw fieldError('job input schema must be an object');
+  for (const tool of version.grantCeiling.tools) {
+    if (!supportsJobTool(tool.operation, tool.registrationId))
+      throw fieldError(`Jobs cannot call ${tool.operation}`);
+  }
   return version;
 }
 
@@ -298,6 +303,7 @@ export class Jobs {
     planId: string,
     versionId: string,
     validation: Exclude<JobValidation, { status: 'pending' }>,
+    attempt?: number,
   ) {
     if (validation.status === 'valid') {
       const artifact = validation.artifact;
@@ -319,7 +325,8 @@ export class Jobs {
         JobVersion[]
       >`update job_plan_versions set validation=${tx.json(jsonValue(validation))}
         where workspace_id=${workspaceId} and plan_id=${planId} and id=${versionId} and source_digest=${validation.sourceDigest}
-        and sdk_version=${validation.sdkVersion} and validation->>'status'='pending' and approved_at is null and withdrawn_at is null returning *`;
+        and sdk_version=${validation.sdkVersion} and validation->>'status'='pending' and approved_at is null and withdrawn_at is null
+        and (${attempt ?? null}::int is null or (job_plan_versions.validation->>'attempt')::int=${attempt ?? null}) returning *`;
       if (row) return row;
       const prior = await this.version(tx, workspaceId, planId, versionId);
       if (requestHash(prior.validation) === requestHash(validation)) return prior;
@@ -327,15 +334,21 @@ export class Jobs {
     });
   }
 
-  async pendingValidations(workspaceId: string, limit = 20): Promise<JobVersion[]> {
-    return inWorkspace(
-      this.sql,
-      workspaceId,
-      (tx) => tx<JobVersion[]>`select v.* from job_plan_versions v
-      join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id where v.workspace_id=${workspaceId}
-      and v.validation->>'status'='pending' and v.withdrawn_at is null and p.status<>'archived' order by v.created_at,v.id
-      limit ${Math.min(100, Math.max(1, limit))}`,
-    );
+  async claimValidation(workspaceId: string) {
+    return inWorkspace(this.sql, workspaceId, async (tx) => {
+      const [version] = await tx<
+        (JobVersion & { validation: { status: 'pending'; attempt: number } })[]
+      >`with candidate as (
+          select v.id from job_plan_versions v join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
+          where v.workspace_id=${workspaceId} and v.validation->>'status'='pending'
+            and v.approved_at is null and v.withdrawn_at is null and p.status<>'archived'
+            and coalesce((v.validation->>'nextCheckAt')::timestamptz,'-infinity')<=clock_timestamp()
+          order by v.created_at,v.id limit 1 for update of v skip locked
+        ) update job_plan_versions v set validation=jsonb_build_object('status','pending',
+          'attempt',coalesce((v.validation->>'attempt')::int,0)+1,'nextCheckAt',clock_timestamp()+interval '1 minute')
+        from candidate where v.id=candidate.id returning v.*`;
+      return version;
+    });
   }
 
   private requireValidated(version: JobVersion) {
@@ -367,6 +380,8 @@ export class Jobs {
     const installed = await installedTools(tx, this.options.catalog);
     const accounts = new Map<string, JobAccountBinding>();
     for (const grant of version.grant_ceiling.tools) {
+      if (!supportsJobTool(grant.operation, grant.registrationId))
+        throw fieldError(`Jobs cannot call ${grant.operation}`);
       const tool = installed.find(
         (item) =>
           item.name === grant.operation &&
@@ -384,8 +399,7 @@ export class Jobs {
           'job_tool_changed',
           'a tool is unavailable or differs from its approved contract',
         );
-      if (tool.effect === 'send' && (!memberSendTool(tool) || tool.name !== 'gmail_send_email'))
-        throw fieldError('the job has no safe send adapter for this tool');
+      if (!memberSendTool(tool)) throw fieldError('the job has no safe send adapter for this tool');
       const [connection] =
         tool.connection === 'member'
           ? await tx<{ id: string; generation: number }[]>`
@@ -695,11 +709,11 @@ export class Jobs {
       const identity = await this.human(tx, caller, 'write');
       const plan = await this.plan(tx, caller, planId, identity.admin);
       const {
-        version: _version,
+        version,
         normalizedInput: _input,
         ...prepared
       } = await this.prepare(tx, caller, plan, input, identity);
-      return prepared;
+      return { ...prepared, source: version.source };
     });
   }
 

@@ -19,8 +19,9 @@ export type JobExecution = {
 };
 
 type Options = {
-  discover: (limit: number) => Promise<string[]>;
+  discover: (limit: number, after: string | null) => Promise<string[]>;
   claim: (workspaceId: string, signal: AbortSignal) => Promise<JobExecution | null>;
+  validate?: (workspaceId: string, signal: AbortSignal) => Promise<boolean>;
   settle: (lease: JobTokenLease, report: JobReport) => Promise<unknown>;
   fail: (lease: JobTokenLease, code: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
@@ -43,6 +44,9 @@ const alreadyFenced = (error: unknown) => error instanceof AppError && error.cod
 
 /** Claims durable work and drives sandboxes outside any database transaction. */
 export class JobExecutor {
+  private after: string | null = null;
+  private validationAfter: string | null = null;
+
   constructor(private readonly options: Options) {}
 
   async execute(claim: JobExecution, stop: AbortSignal) {
@@ -116,19 +120,43 @@ export class JobExecutor {
   }) {
     const active = new Set<Promise<void>>();
     const canClaim = () => !signal.aborted && Date.now() < claimUntil;
+    let validation: Promise<void> | undefined;
     let lastWorkAt = Date.now();
     let claimed = 0;
+    const validateNext = async (validate: NonNullable<Options['validate']>) => {
+      const workspaces = await this.options.discover(
+        this.options.concurrency * 4,
+        this.validationAfter,
+      );
+      for (const workspace of workspaces) {
+        if (!canClaim()) return;
+        this.validationAfter = workspace;
+        if (await validate(workspace, signal)) {
+          lastWorkAt = Date.now();
+          return;
+        }
+      }
+    };
     try {
       while (canClaim()) {
+        if (!active.size && !validation && Date.now() - lastWorkAt >= idleTimeoutMs) break;
+        if (!validation && this.options.validate) {
+          validation = validateNext(this.options.validate)
+            .catch(this.options.onError)
+            .finally(() => {
+              validation = undefined;
+            });
+        }
         if (active.size < this.options.concurrency) {
-          const workspaces = await this.options
-            .discover(this.options.concurrency * 4)
+          const workspaces: string[] = await this.options
+            .discover(this.options.concurrency * 4, this.after)
             .catch((error) => {
               this.options.onError(error);
               return [];
             });
           for (const workspaceId of workspaces) {
             if (!canClaim() || active.size >= this.options.concurrency) break;
+            this.after = workspaceId;
             const run = await this.options.claim(workspaceId, signal).catch((error) => {
               this.options.onError(error);
               return null;
@@ -144,14 +172,13 @@ export class JobExecutor {
             active.add(work);
           }
         }
-        if (!active.size && Date.now() - lastWorkAt >= idleTimeoutMs) break;
         const sleep = delay(idleMs, undefined, { signal }).catch((error) => {
           if (!signal.aborted) throw error;
         });
         await Promise.race([...active, sleep]);
       }
     } finally {
-      await Promise.allSettled(active);
+      await Promise.allSettled([...active, validation]);
     }
     return { claimed };
   }

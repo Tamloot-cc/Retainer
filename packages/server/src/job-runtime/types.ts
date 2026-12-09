@@ -290,6 +290,7 @@ export type PreparedJobStart = {
   principalUserId: string;
   goal: string;
   completionCriteria: string;
+  source: string;
   principalName: string;
   focusLabel: string | null;
   permissions: string[];
@@ -307,7 +308,7 @@ export type JobCompiledArtifact = {
   javascript: string;
 };
 export type JobValidation =
-  | { status: 'pending' }
+  | { status: 'pending'; attempt?: number; nextCheckAt?: string }
   | { status: 'valid'; sourceDigest: string; sdkVersion: string; artifact: JobCompiledArtifact }
   | { status: 'invalid'; sourceDigest: string; sdkVersion: string; problems?: unknown };
 

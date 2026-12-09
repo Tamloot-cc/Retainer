@@ -7,6 +7,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { type InstalledTool, installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { getSchema } from '../schema/compiled.js';
+import { supportsJobTool } from './gmail-actions.js';
 
 function toolGrant(tool: InstalledTool): JobGrantCeiling['tools'][number] {
   return {
@@ -62,9 +63,7 @@ export function jobCapabilities(
         agent: options.agent,
         tools: tools
           .filter(
-            (tool) =>
-              tool.status !== 'conflict' &&
-              (tool.effect !== 'send' || tool.name === 'gmail_send_email'),
+            (tool) => tool.status !== 'conflict' && supportsJobTool(tool.name, tool.registrationId),
           )
           .map((tool) => {
             const connection = connections.find(

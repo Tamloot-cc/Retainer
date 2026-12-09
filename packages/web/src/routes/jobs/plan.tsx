@@ -74,6 +74,7 @@ function VersionReview({ plan, version }: { plan: JobPlan; version: JobPlanVersi
           title: `Version ${version.number}`,
           goal: version.goal,
           completion: version.completionCriteria,
+          ...(version.source ? { source: version.source } : {}),
           member: grant?.member ?? 'The member who starts the job',
           ...(grant?.accounts.length ? { account: grant.accounts.join(', ') } : {}),
           permissions: version.permissions,
