@@ -5,8 +5,14 @@ import {
   type ExecutionResult,
   type VerificationResult,
 } from '@retainer/extension';
-import { JOB_RUNTIME_LIMITS, jobInvocationSchema, routineInvocationSchema } from '@retainer/shared';
-import { executeJobPlan } from './job.js';
+import {
+  JOB_CHECK_SECONDS,
+  JOB_RUNTIME_LIMITS,
+  jobCheckInvocationSchema,
+  jobInvocationSchema,
+  routineInvocationSchema,
+} from '@retainer/shared';
+import { checkJobPlan, executeJobPlan } from './job.js';
 import { settle } from './outcome.js';
 import { execute } from './registry.js';
 import { executeRoutine } from './routine.js';
@@ -48,6 +54,24 @@ export async function handle(
     if (event && typeof event === 'object' && 'kind' in event && event.kind === 'health') {
       if (!releaseDigest) return { status: 'failed', code: 'incompatible_runtime' };
       return { protocolVersion: 1, runtimeVersion: 'node24', releaseDigest, mode };
+    }
+    if ((event as { kind?: string })?.kind === 'job_check') {
+      if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };
+      const check = jobCheckInvocationSchema.parse(event);
+      if (!releaseDigest || check.releaseDigest !== releaseDigest)
+        return { status: 'failed', code: 'incompatible_runtime' };
+      const remaining = Date.parse(check.deadline) - Date.now();
+      if (remaining <= 0 || remaining > JOB_CHECK_SECONDS * 1000)
+        return { status: 'failed', code: 'invalid_deadline' };
+      const result = await checkJobPlan(
+        check.source,
+        check.description,
+        AbortSignal.timeout(remaining),
+      );
+      return {
+        status: 'succeeded',
+        output: { ...result, problems: result.problems.slice(0, 100) },
+      };
     }
     if ((event as { kind?: string })?.kind === 'job_plan') {
       if (mode === 'verify') return { status: 'failed', code: 'invalid_invocation' };

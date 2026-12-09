@@ -474,6 +474,8 @@ payloads in collection views.
 | `DELETE /v1/job-plans/:planId/triggers/:triggerId` | `204`, disable the trigger and keep its identity/history. | Human admin |
 | `POST /v1/job-plans/:planId/jobs/prepare` | `{ expectedVersionId, focusRecordId?, input }` → `200` with version, normalized focus, member and account summary, limits and `approvalProof`. Evaluates proposed authority without starting work. | Same as Start |
 | `POST /v1/job-plans/:planId/jobs` | `Idempotency-Key`, `{ expectedVersionId, focusRecordId?, input, approvalProof? }` → `202 { jobId, receiptId }`. One-off Start requires the signed proof for the review the member saw. Shared Start with a focus uses record mode. | Human write scope, permitted plan and account |
+| `GET /v1/job-plans/:planId/jobs/starts/:requestId` | Return the accepted Start's `{ jobId, receiptId }` or `null`. One-off receipts require the credential that approved the Start. | Same as Start |
+| `GET /v1/jobs/capabilities` | List workspace object and field IDs, eligible tools and bindings, and enabled runtime features. | Read scope |
 | `GET /v1/jobs` · `GET /v1/jobs/:jobId` | List by `planId`, `focusRecordId` or `state`, or fetch detail with grant summary, reason, timer, outcome and open question. | Read scope and visibility |
 | `GET /v1/jobs/:jobId/runs` · `GET /v1/jobs/:jobId/actions` | Cursor-paged logs and safe action outcomes. | Read scope and visibility |
 | `POST /v1/jobs/:jobId/deliveries` | `Idempotency-Key`, `{ text }` → `202 { receiptId }`. Free-text note to a live job. | Principal or human admin with write scope |
@@ -770,10 +772,9 @@ lane owns `reads/jobs.ts`, `api/routes/jobs-service.ts`, and the additional
 Keep `jobPlanVersionInput`, `jobTriggerInput`, `jobStartInput` and the public
 DTOs in `packages/shared/src/jobs-api.ts`. `createVersion` parses the draft
 server-side. Pass `sdkVersion: String(JOB_SDK_VERSION)` from shared runtime
-when supplying it. `createTrigger` accepts public `objectId` and optional
-`transition: { fieldKey, enteredValue }` and normalizes them to persisted
-`objectTypeId`, `fieldKey` and `enteredValue`. `PrepareJobStart` takes
-`{ expectedVersionId, focusRecordId?, input }`, with a nullable focus.
+when supplying it. The REST trigger source names the resolved `objectTypeId`
+and includes `fieldKey` and `enteredValue` for a scalar transition.
+`PrepareJobStart` takes `{ expectedVersionId, focusRecordId?, input }`.
 `PreparedJobStart` includes the opaque `approvalProof`, `versionId`, focus ID
 and label, goal and completion criteria, principal ID and name, permissions,
 accounts, limits and normalized input. `StartJob` adds the proof to the prepare

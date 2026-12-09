@@ -19,7 +19,7 @@ import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
-const schema = { type: 'object' as const, properties: {}, additionalProperties: false };
+const schema = { type: 'object', properties: {}, additionalProperties: false } as const;
 const source = `export async function main(_context: JobContext): Promise<JobReport> {
   return { ending: { kind: 'finish', outcome: 'Complete' }, notes: {}, log: 'Complete', changed: true };
 }`;

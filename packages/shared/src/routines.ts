@@ -685,7 +685,7 @@ function filterOperators(field: RoutineFieldDescription): string | null {
   return `{ ${ops.join('; ')} }`;
 }
 
-function valueType(field: RoutineFieldDescription): string {
+function valueType(field: Pick<RoutineFieldDescription, 'type' | 'options' | 'many'>): string {
   switch (field.type) {
     case 'text':
     case 'date':

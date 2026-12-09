@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { actorSchema } from './actor.js';
 import { agentOutputSchemaSchema } from './agent-tasks.js';
+import { FIELD_TYPES } from './field-types.js';
+import { inputSchema } from './input-schema.js';
 
 export const JOB_SDK_VERSION = 1 as const;
 export const JOB_RUNNER_REGISTRATION_ID = 'dc276a55-8145-4ad8-a366-71c668e539f1';
@@ -208,3 +210,66 @@ export const jobInvocationSchema = z.strictObject({
   artifact: jobRunnerArtifactSchema,
 });
 export type JobInvocation = z.infer<typeof jobInvocationSchema>;
+
+export const jobSdkDescriptionSchema = z.strictObject({
+  objects: z
+    .array(
+      z.strictObject({
+        schema: z.object({
+          name: z.string(),
+          isEvent: z.boolean(),
+          fields: z.array(
+            z.object({
+              key: z.string(),
+              type: z.enum(FIELD_TYPES),
+              nullable: z.boolean(),
+              required: z.boolean(),
+              acceptsNull: z.boolean(),
+              options: z.array(z.string()).optional(),
+              many: z.boolean().optional(),
+              readOnly: z.boolean().optional(),
+            }),
+          ),
+        }),
+        get: z.boolean().optional(),
+        query: z.boolean().optional(),
+        upsert: z.boolean().optional(),
+        patch: z.boolean().optional(),
+      }),
+    )
+    .max(100),
+  tools: z
+    .array(z.strictObject({ name: z.string(), input: inputSchema, output: inputSchema }))
+    .max(20),
+  input: inputSchema,
+  model: z.boolean(),
+  agent: z.boolean().optional(),
+});
+export type JobSdkDescription = z.infer<typeof jobSdkDescriptionSchema>;
+
+export const JOB_CHECK_SECONDS = 30;
+export const JOB_CHECK_OUTPUT_BYTES = 256 * 1024;
+export const jobCheckInvocationSchema = z.strictObject({
+  kind: z.literal('job_check'),
+  protocolVersion: z.literal(1),
+  releaseDigest: digest,
+  apiOrigin: jobInvocationSchema.shape.apiOrigin,
+  deadline: timestamp,
+  source: z.string().min(1).max(JOB_RUNTIME_LIMITS.sourceBytes),
+  description: jobSdkDescriptionSchema,
+});
+export type JobCheckInvocation = z.infer<typeof jobCheckInvocationSchema>;
+
+export const jobCheckResultSchema = z.strictObject({
+  problems: z
+    .array(
+      z.strictObject({
+        part: z.enum(['manifest', 'code']),
+        code: z.string(),
+        message: z.string(),
+        at: z.string().optional(),
+      }),
+    )
+    .max(100),
+  artifact: jobRunnerArtifactSchema.optional(),
+});

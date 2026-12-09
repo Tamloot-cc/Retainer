@@ -1054,7 +1054,7 @@ export class Jobs {
           status: validation.status,
           ...(validation.status === 'invalid' ? { problems: validation.problems } : {}),
         },
-        approvalDigest: jobReviewDigest({ ...version, source: _source, validation }),
+        approvalDigest: jobReviewDigest(version),
       }));
       const triggers =
         await tx`select id,mode,source_kind,source_spec,status,key_mode,next_tick_at,due_at,blocked_code

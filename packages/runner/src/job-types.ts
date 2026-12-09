@@ -1,23 +1,10 @@
 import {
-  type JsonSchemaSubset,
+  type JobSdkDescription,
   jsonSchemaTypeScript,
-  type RoutineObjectDescription,
   routineFieldTypeScript,
 } from '@retainer/shared';
 
-export type JobSdkDescription = {
-  objects: {
-    schema: RoutineObjectDescription;
-    get?: boolean;
-    query?: boolean;
-    upsert?: boolean;
-    patch?: boolean;
-  }[];
-  tools: { name: string; input: JsonSchemaSubset; output: JsonSchemaSubset }[];
-  input: JsonSchemaSubset;
-  model: boolean;
-  agent?: boolean;
-};
+export type { JobSdkDescription } from '@retainer/shared';
 
 const sharedTypes = `
 type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject;

@@ -20,7 +20,7 @@ export type JobExecution = {
 
 type Options = {
   discover: (limit: number) => Promise<string[]>;
-  claim: (workspaceId: string) => Promise<JobExecution | null>;
+  claim: (workspaceId: string, signal: AbortSignal) => Promise<JobExecution | null>;
   settle: (lease: JobTokenLease, report: JobReport) => Promise<unknown>;
   fail: (lease: JobTokenLease, code: string) => Promise<unknown>;
   tokens: Pick<RunTokens, 'issueJob'>;
@@ -129,7 +129,7 @@ export class JobExecutor {
             });
           for (const workspaceId of workspaces) {
             if (!canClaim() || active.size >= this.options.concurrency) break;
-            const run = await this.options.claim(workspaceId).catch((error) => {
+            const run = await this.options.claim(workspaceId, signal).catch((error) => {
               this.options.onError(error);
               return null;
             });

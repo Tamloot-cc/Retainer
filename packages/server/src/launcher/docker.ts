@@ -12,9 +12,13 @@ import {
   verificationResultSchema,
 } from '@retainer/extension';
 import {
+  JOB_CHECK_OUTPUT_BYTES,
+  JOB_CHECK_SECONDS,
   JOB_RUNNER_FUNCTION_ID,
   JOB_RUNTIME_LIMITS,
+  type JobCheckInvocation,
   type JobInvocation,
+  jobCheckInvocationSchema,
   jobInvocationSchema,
   ROUTINE_RUNNER_FUNCTION_ID,
   type RoutineInvocation,
@@ -84,7 +88,7 @@ class DockerEngine {
       throw new Error('invalid Docker response');
     }
   }
-  attach(id: string): Promise<{ socket: Duplex; output: Promise<Buffer> }> {
+  attach(id: string, outputLimit = 65536): Promise<{ socket: Duplex; output: Promise<Buffer> }> {
     return new Promise((resolve, reject) => {
       const req = request({
         socketPath: this.socketPath,
@@ -127,7 +131,7 @@ class DockerEngine {
                 fail(new Error('invalid execution frame'));
                 return;
               }
-              if (outBytes > 65536 || errBytes > 65536) {
+              if (outBytes > outputLimit || errBytes > 65536) {
                 socket.destroy();
                 fail(new Error('execution output exceeds limit'));
                 return;
@@ -285,18 +289,20 @@ export class DockerSandbox {
   }
   async run(
     bundleId: string,
-    input: Invocation | RoutineInvocation | JobInvocation,
+    input: Invocation | RoutineInvocation | JobInvocation | JobCheckInvocation,
     signal: AbortSignal,
   ): Promise<ExecutionResult> {
     // A routine run is closed (routines spec §3.3): its network reaches the
     // API and nothing else, with no egress proxy.
     const kind = (input as { kind?: unknown }).kind;
     const invocation =
-      kind === 'job_plan'
-        ? jobInvocationSchema.parse(input)
-        : kind === 'routine'
-          ? routineInvocationSchema.parse(input)
-          : decodeInvocation(JSON.stringify(input));
+      kind === 'job_check'
+        ? jobCheckInvocationSchema.parse(input)
+        : kind === 'job_plan'
+          ? jobInvocationSchema.parse(input)
+          : kind === 'routine'
+            ? routineInvocationSchema.parse(input)
+            : decodeInvocation(JSON.stringify(input));
     const origin = new URL(invocation.apiOrigin);
     if (
       origin.origin !== new URL(this.options.apiOrigin).origin ||
@@ -320,17 +326,24 @@ export class DockerSandbox {
   }
   private async launch(
     bundleId: string,
-    invocation: Invocation | VerificationInvocation | RoutineInvocation | JobInvocation,
+    invocation:
+      | Invocation
+      | VerificationInvocation
+      | RoutineInvocation
+      | JobInvocation
+      | JobCheckInvocation,
     signal: AbortSignal,
     verifying: boolean,
   ) {
     const bundle = this.bundles.get(bundleId);
     const jobPlan = 'kind' in invocation && invocation.kind === 'job_plan';
-    const closed = jobPlan || ('kind' in invocation && invocation.kind === 'routine');
+    const jobCheck = 'kind' in invocation && invocation.kind === 'job_check';
+    const disconnected = verifying || jobCheck;
+    const closed = jobPlan || jobCheck || ('kind' in invocation && invocation.kind === 'routine');
     const functionId =
       'functionId' in invocation
         ? invocation.functionId
-        : jobPlan
+        : jobPlan || jobCheck
           ? JOB_RUNNER_FUNCTION_ID
           : ROUTINE_RUNNER_FUNCTION_ID;
     if (
@@ -341,11 +354,13 @@ export class DockerSandbox {
       throw new Error('unknown execution bundle');
     const deadline = new Date(invocation.deadline).getTime();
     const remaining = deadline - Date.now();
-    const maxDuration = jobPlan
-      ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000
-      : verifying
-        ? 5000
-        : 300000;
+    const maxDuration = jobCheck
+      ? JOB_CHECK_SECONDS * 1000
+      : jobPlan
+        ? JOB_RUNTIME_LIMITS.maxRunSeconds * 1000
+        : verifying
+          ? 5000
+          : 300000;
     if (signal.aborted || remaining <= 0 || remaining > maxDuration)
       throw new Error('invalid execution deadline');
     const pool = verifying ? 'verify' : 'run';
@@ -361,7 +376,7 @@ export class DockerSandbox {
     const nonce = randomUUID(),
       name = `retainer-run-${nonce}`,
       networkName = `${this.options.networkPrefix}-${nonce}`;
-    let network = verifying ? '' : networkName;
+    let network = disconnected ? '' : networkName;
     let container = name,
       attachment: Duplex | undefined;
     const stop = () => {
@@ -371,7 +386,7 @@ export class DockerSandbox {
     signal.addEventListener('abort', stop, { once: true });
     this.active.add(name);
     try {
-      if (!verifying) {
+      if (!disconnected) {
         const createdNetwork = await this.engine.json<{ Id: string }>('POST', '/networks/create', {
           Name: networkName,
           Driver: 'bridge',
@@ -444,7 +459,7 @@ export class DockerSandbox {
             'retainer.extension.expires': String(deadline),
           },
           HostConfig: {
-            NetworkMode: verifying ? 'none' : network,
+            NetworkMode: disconnected ? 'none' : network,
             ReadonlyRootfs: true,
             CapDrop: ['ALL'],
             SecurityOpt: ['no-new-privileges'],
@@ -460,7 +475,10 @@ export class DockerSandbox {
       if (!/^[a-f0-9]{64}$/.test(created.Id)) throw new Error('invalid created container ID');
       container = created.Id;
       if (signal.aborted) throw new Error('execution aborted');
-      const stream = await this.engine.attach(container);
+      const stream = await this.engine.attach(
+        container,
+        jobCheck ? JOB_CHECK_OUTPUT_BYTES : undefined,
+      );
       attachment = stream.socket;
       // Attach before start, so stdin cannot be lost and stdout cannot race collection.
       const started = await this.engine.call('POST', `/containers/${container}/start`);

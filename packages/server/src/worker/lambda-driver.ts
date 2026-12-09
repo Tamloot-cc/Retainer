@@ -5,7 +5,12 @@ import {
   type VerificationInvocation,
   verificationResultSchema,
 } from '@retainer/extension';
-import type { JobInvocation, RoutineInvocation } from '@retainer/shared';
+import {
+  JOB_CHECK_OUTPUT_BYTES,
+  type JobCheckInvocation,
+  type JobInvocation,
+  type RoutineInvocation,
+} from '@retainer/shared';
 import type { Sql } from '../db/client.js';
 import { HOSTED_WRITER_BUILD } from '../db/writer-build.js';
 import { acquireWriterLease, settleWriterLease } from '../db/writer-lease.js';
@@ -110,7 +115,7 @@ export class LambdaDriver implements ExecutionDriver {
   /** An extension run, or a routine run of the routine runner bundle (routines spec §3.3). */
   async invoke(
     executable: Executable,
-    invocation: Invocation | RoutineInvocation | JobInvocation,
+    invocation: Invocation | RoutineInvocation | JobInvocation | JobCheckInvocation,
     signal: AbortSignal,
   ) {
     return executionResultSchema.parse(
@@ -118,12 +123,14 @@ export class LambdaDriver implements ExecutionDriver {
         executable.driverTarget,
         invocation,
         signal,
-        65536,
+        'kind' in invocation && invocation.kind === 'job_check' ? JOB_CHECK_OUTPUT_BYTES : 65536,
         'installationId' in invocation
           ? `extension-run:${invocation.runId}`
           : invocation.kind === 'job_plan'
             ? `job-run:${invocation.runId}:${invocation.attempt}`
-            : `routine-run:${invocation.runId}`,
+            : invocation.kind === 'routine'
+              ? `routine-run:${invocation.runId}`
+              : undefined,
       ),
     );
   }

@@ -1,14 +1,20 @@
 import { createHash } from 'node:crypto';
 import {
+  JOB_CHECK_SECONDS,
   JOB_RUNNER_FUNCTION_ID,
   JOB_RUNNER_REGISTRATION_ID,
+  jobCheckResultSchema,
   jobRunnerArtifactSchema,
 } from '@retainer/shared';
 import { type Config, EXECUTOR_ROLE, ownerDatabaseUrl } from '../config.js';
 import { createSql, type Sql } from '../db/client.js';
+import { AppError } from '../errors.js';
 import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js';
+import { parseExtensionCatalog } from '../extensions/catalog.js';
 import { discoverJobWorkspaces, JobEngine } from '../job-runtime/engine.js';
+import { jobSdkDescription } from '../jobs/check.js';
 import { jobModelWorker } from '../jobs/model-actions.js';
+import { Jobs } from '../jobs/service.js';
 import { JobSources } from '../jobs/sources.js';
 import { log } from '../log.js';
 import { type Executable, ExecutionRegistry } from '../worker/extensions.js';
@@ -47,6 +53,8 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     throw new Error('job execution configuration is incomplete');
   const engine = new JobEngine(sql, secret);
   const sources = new JobSources(sql);
+  const plans = new Jobs(sql);
+  const catalog = parseExtensionCatalog(config.RETAINER_EXTENSION_CATALOG).runtime;
   const modelOrigin = config.RETAINER_MODEL_ORIGIN
     ? new URL(config.RETAINER_MODEL_ORIGIN)
     : config.RETAINER_EXTENSION_DRIVER === 'launcher'
@@ -63,17 +71,69 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
       config.RETAINER_LAUNCHER_TOKEN,
     );
   })();
+
+  const validate = async (workspaceId: string, signal: AbortSignal) => {
+    const [version] = await plans.pendingValidations(workspaceId, 1);
+    if (!version) return;
+    const identity = { sourceDigest: version.source_digest, sdkVersion: version.sdk_version };
+    try {
+      const description = await jobSdkDescription(sql, workspaceId, version, catalog);
+      const duration = JOB_CHECK_SECONDS * 1000;
+      const result = await driver.invoke(
+        executable,
+        {
+          kind: 'job_check',
+          protocolVersion: 1,
+          releaseDigest: executable.releaseDigest,
+          apiOrigin: new URL(apiOrigin).origin,
+          deadline: new Date(Date.now() + duration).toISOString(),
+          source: version.source,
+          description,
+        },
+        AbortSignal.any([signal, AbortSignal.timeout(duration)]),
+      );
+      if (result.status !== 'succeeded') return;
+      const checked = jobCheckResultSchema.parse(result.output);
+      if (checked.artifact && !checked.problems.length) {
+        await plans.recordValidation(workspaceId, version.plan_id, version.id, {
+          status: 'valid',
+          ...identity,
+          artifact: checked.artifact,
+        });
+      } else if (checked.problems.length) {
+        await plans.recordValidation(workspaceId, version.plan_id, version.id, {
+          status: 'invalid',
+          ...identity,
+          problems: checked.problems,
+        });
+      }
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'stale_version') return;
+      if (error instanceof AppError && error.status === 422) {
+        await plans.recordValidation(workspaceId, version.plan_id, version.id, {
+          status: 'invalid',
+          ...identity,
+          problems: [{ part: 'manifest', code: error.code, message: error.message }],
+        });
+        return;
+      }
+      if (!signal.aborted) throw error;
+    }
+  };
   return new JobExecutor({
     discover: async (limit) => {
       const due = await discoverJobWorkspaces(discovery, limit, after);
       after = due.at(-1) ?? null;
       return due;
     },
-    claim: async (workspaceId) => {
+    claim: async (workspaceId, signal) => {
       await sources.process(workspaceId, 10);
       await engine.tick(workspaceId, 10);
       const claimed = await engine.claim(workspaceId);
-      if (!claimed) return null;
+      if (!claimed) {
+        await validate(workspaceId, signal);
+        return null;
+      }
       const { lease, run, version } = claimed;
       const validation = version.validation;
       const artifact = jobRunnerArtifactSchema.safeParse(
