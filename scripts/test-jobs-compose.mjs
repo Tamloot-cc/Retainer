@@ -343,6 +343,19 @@ try {
       return fetch(url, { ...init, headers });
     },
   });
+  async function sendChat(text) {
+    const chat = await client.createAgentChat(undefined, 'web');
+    const stream = await client.agentChatToken(chat.id);
+    const response = await fetch(new URL(stream.streamUrl, origin), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${stream.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: { parts: [{ type: 'text', text }] } }),
+      signal: AbortSignal.timeout(90_000),
+    });
+    const streamText = await response.text();
+    assert.ok(response.ok, streamText);
+    return chat;
+  }
   const initial = await client.applyTemplate('starter');
   if (initial.status === 'proposed') await client.decideSchemaChange(initial.change.id, 'approve');
 
@@ -513,25 +526,9 @@ try {
 }`,
       },
     };
-    const chat = await client.createAgentChat(undefined, 'web');
-    const stream = await client.agentChatToken(chat.id);
-    const response = await fetch(new URL(stream.streamUrl, origin), {
-      method: 'POST',
-      headers: { authorization: `Bearer ${stream.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        message: {
-          parts: [
-            {
-              type: 'text',
-              text: 'JOBS_FIXTURE_AUTHOR_DANA. Follow up with Dana until she confirms.',
-            },
-          ],
-        },
-      }),
-      signal: AbortSignal.timeout(90_000),
-    });
-    const streamText = await response.text();
-    assert.ok(response.ok, streamText);
+    const chat = await sendChat(
+      'JOBS_FIXTURE_AUTHOR_DANA. Follow up with Dana until she confirms.',
+    );
     const draft = await until('the chat Start card', async () => {
       const { messages } = await client.agentChat(chat.id);
       return (
@@ -617,25 +614,9 @@ try {
       until,
       stageInChat: async (input) => {
         existingBatch = input;
-        const chat = await client.createAgentChat(undefined, 'web');
-        const stream = await client.agentChatToken(chat.id);
-        const response = await fetch(new URL(stream.streamUrl, origin), {
-          method: 'POST',
-          headers: { authorization: `Bearer ${stream.token}`, 'content-type': 'application/json' },
-          body: JSON.stringify({
-            message: {
-              parts: [
-                {
-                  type: 'text',
-                  text: 'JOBS_FIXTURE_EXISTING_BATCH. Use the approved action on the selected tasks.',
-                },
-              ],
-            },
-          }),
-          signal: AbortSignal.timeout(90_000),
-        });
-        const text = await response.text();
-        assert.ok(response.ok, text);
+        const chat = await sendChat(
+          'JOBS_FIXTURE_EXISTING_BATCH. Use the approved action on the selected tasks.',
+        );
         return until('the batch review in chat', async () => {
           const { messages } = await client.agentChat(chat.id);
           const part = messages

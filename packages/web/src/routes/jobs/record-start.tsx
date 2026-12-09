@@ -12,9 +12,9 @@ import { Button, Notice } from '../../ui/index.js';
 import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
-import { jobsKey } from './list.js';
+import { jobsKey } from './model.js';
 
-export const maxJobBatchSize = 50;
+const maxJobBatchSize = 50;
 
 export function useJobRecordActions(objectName: string, enabled: boolean) {
   const { session } = useWorkspace();
@@ -70,6 +70,7 @@ export function JobRecordStart({
   const plan = useQuery({
     queryKey: [...key, 'plan', action.planId],
     queryFn: ({ signal }) => api.jobPlan(action.planId, signal),
+    enabled: recordIds.length <= maxJobBatchSize,
   });
   const schema = inputSchema.safeParse(
     plan.data?.versions.find(({ id }) => id === action.versionId)?.inputSchema,

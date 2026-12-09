@@ -1,4 +1,4 @@
-import type { PreparedJobBatch } from '@retainer/shared';
+import type { JobLimits, PreparedJob, PreparedJobBatch } from '@retainer/shared';
 import type { ReactNode } from 'react';
 import { Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
@@ -12,10 +12,23 @@ type JobApprovalDetails = {
   focus?: string;
   member: string;
   account?: string;
-  trigger?: string;
   permissions: readonly string[];
-  limits: { runs: number; days: number; sends: number };
+  limits: JobLimits;
 };
+
+/** The approval details shared by single and batch Start cards. */
+export function preparedDetails(prepared: Omit<PreparedJob, 'focus'>) {
+  return {
+    goal: prepared.goal,
+    completion: prepared.completionCriteria,
+    source: prepared.source,
+    instructions: prepared.instructions,
+    member: prepared.member.name,
+    account: prepared.accounts.map(({ label }) => label).join(', '),
+    permissions: prepared.permissions,
+    limits: prepared.limits,
+  };
+}
 
 /** The same immutable approval details are shown on a Start or shared-plan card. */
 export function JobApproval({
@@ -35,6 +48,7 @@ export function JobApproval({
   records?: PreparedJobBatch['records'];
   input?: PreparedJobBatch['input'];
 }) {
+  const { maxRuns, maxDays, maxSends } = details.limits;
   return (
     <DraftCard
       actions={actions}
@@ -65,12 +79,6 @@ export function JobApproval({
             </dd>
           </>
         ) : null}
-        {details.trigger ? (
-          <>
-            <dt className="font-medium">Starts when</dt>
-            <dd className="break-words">{details.trigger}</dd>
-          </>
-        ) : null}
         <dt className="font-medium">Acts for</dt>
         <dd className="break-words">{details.member}</dd>
         {details.account ? (
@@ -81,9 +89,8 @@ export function JobApproval({
         ) : null}
         <dt className="font-medium">Limits</dt>
         <dd>
-          {details.limits.runs} {details.limits.runs === 1 ? 'run' : 'runs'}, {details.limits.days}{' '}
-          {details.limits.days === 1 ? 'day' : 'days'}, {details.limits.sends}{' '}
-          {details.limits.sends === 1 ? 'send' : 'sends'}
+          {maxRuns} {maxRuns === 1 ? 'run' : 'runs'}, {maxDays} {maxDays === 1 ? 'day' : 'days'},{' '}
+          {maxSends} {maxSends === 1 ? 'send' : 'sends'}
         </dd>
         <dt className="font-medium">Permissions</dt>
         <dd className="min-w-0 break-words">{details.permissions.join(', ') || 'None'}</dd>

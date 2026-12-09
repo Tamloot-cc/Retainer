@@ -10,7 +10,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Button, Input, Label, Notice } from '../../ui/index.js';
 import { objectLabel, useDebounced } from '../state.js';
 import { JobInputForm } from './input-fields.js';
-import { jobsKey } from './list.js';
+import { jobsKey } from './model.js';
 
 export function JobPreview({ version }: { version: JobPlanVersion }) {
   const { session } = useWorkspace();
@@ -94,22 +94,19 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
   );
 }
 
+const statusText = {
+  queued: 'Dry run queued',
+  running: 'Dry run in progress…',
+  complete: 'Dry run completed',
+  incomplete: 'Dry run reached a step that needs a live result',
+  failed: 'Dry run failed',
+} satisfies Record<JobPreviewReport['status'], string>;
+
 function PreviewResult({ report }: { report: JobPreviewReport }) {
   const evidence = report.evidence;
-  const isPending = report.status === 'queued' || report.status === 'running';
-  const status =
-    report.status === 'complete'
-      ? 'Dry run completed'
-      : report.status === 'incomplete'
-        ? 'Dry run reached a step that needs a live result'
-        : report.status === 'failed'
-          ? 'Dry run failed'
-          : report.status === 'queued'
-            ? 'Dry run queued'
-            : 'Dry run in progress…';
   return (
     <div className="space-y-2">
-      <Notice error={report.status === 'failed'}>{status}</Notice>
+      <Notice error={report.status === 'failed'}>{statusText[report.status]}</Notice>
       {evidence?.operations.length ? (
         <ul className="space-y-1 text-sm">
           {evidence.operations.map(({ operation, disposition }, index) => (
@@ -134,7 +131,7 @@ function PreviewResult({ report }: { report: JobPreviewReport }) {
         </p>
       ) : null}
       {evidence?.code || report.problems.length ? (
-        <details className="text-sm" open={!isPending && report.status === 'failed'}>
+        <details className="text-sm" open={report.status === 'failed'}>
           <summary className="w-fit cursor-pointer font-medium">Details</summary>
           {evidence?.code ? <p>{evidence.code.replaceAll('_', ' ')}</p> : null}
           {report.problems.map((problem) => (
@@ -172,6 +169,20 @@ function SampleRecord({
         </Button>
       </div>
     );
+  const matches = [
+    ...(search.data?.records ?? []).map(({ id, label, object }) => ({
+      id,
+      title: label,
+      type: object,
+      untitled: 'Untitled record',
+    })),
+    ...(search.data?.events ?? []).map(({ id, title, type }) => ({
+      id,
+      title,
+      type,
+      untitled: 'Untitled event',
+    })),
+  ];
   return (
     <div className="space-y-1">
       <Label htmlFor={id}>Sample record (optional)</Label>
@@ -186,23 +197,7 @@ function SampleRecord({
       {enabled && search.error ? <Notice error>{search.error.message}</Notice> : null}
       {enabled && search.data ? (
         <ul className="space-y-1">
-          {search.data.records.map(({ id, label, object }) => (
-            <li key={id}>
-              <Button
-                type="button"
-                variant="outline"
-                size="small"
-                onClick={() => {
-                  onChange({ id, label: label ?? objectLabel(schema, object) });
-                  setText('');
-                }}
-              >
-                {label ?? 'Untitled record'}{' '}
-                <span className="text-muted-foreground">{objectLabel(schema, object)}</span>
-              </Button>
-            </li>
-          ))}
-          {search.data.events.map(({ id, title, type }) => (
+          {matches.map(({ id, title, type, untitled }) => (
             <li key={id}>
               <Button
                 type="button"
@@ -213,12 +208,12 @@ function SampleRecord({
                   setText('');
                 }}
               >
-                {title ?? 'Untitled event'}{' '}
+                {title ?? untitled}{' '}
                 <span className="text-muted-foreground">{objectLabel(schema, type)}</span>
               </Button>
             </li>
           ))}
-          {!search.data.records.length && !search.data.events.length ? (
+          {!matches.length ? (
             <li className="text-sm text-muted-foreground">No matching records or events.</li>
           ) : null}
         </ul>

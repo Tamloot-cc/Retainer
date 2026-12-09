@@ -14,7 +14,7 @@ import { Badge, Button, Notice } from '../../ui/index.js';
 import { JobApproval } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
-import { jobsKey } from './list.js';
+import { jobsKey } from './model.js';
 
 const statusLabels = { draft: 'Draft', active: 'Active', paused: 'Paused', archived: 'Archived' };
 
@@ -192,17 +192,11 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
                   title: version.goal,
                   goal: 'Start one job using the active schedule’s approval.',
                   completion: version.completionCriteria,
-                  ...(version.source ? { source: version.source } : {}),
+                  source: version.source,
                   member: version.consent?.member ?? 'The schedule’s consenting member',
-                  ...(version.consent?.accounts.length
-                    ? { account: version.consent.accounts.join(', ') }
-                    : {}),
+                  account: version.consent?.accounts.join(', '),
                   permissions: version.permissions,
-                  limits: {
-                    runs: version.limits.maxRuns,
-                    days: version.limits.maxDays,
-                    sends: version.limits.maxSends,
-                  },
+                  limits: version.limits,
                 }}
               />
               <JobInputForm

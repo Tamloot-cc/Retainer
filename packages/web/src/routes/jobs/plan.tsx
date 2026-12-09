@@ -7,7 +7,7 @@ import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
-import { jobsKey } from './list.js';
+import { jobsKey } from './model.js';
 import { JobPlanControls, JobVersionControls } from './plan-controls.js';
 import { JobPreview } from './preview.js';
 
@@ -29,11 +29,7 @@ export function JobPlanPage() {
     ({ id }) => !selectedVersion || id === selectedVersion,
   );
   return (
-    <Page
-      title={
-        selectedVersion ? (visibleVersions[0]?.goal ?? 'Job plan') : (plan?.goal ?? 'Job plan')
-      }
-    >
+    <Page title={(selectedVersion ? visibleVersions[0] : plan)?.goal ?? 'Job plan'}>
       <Stack>
         <Link className="w-fit text-sm underline" to="/jobs">
           All jobs
@@ -41,27 +37,30 @@ export function JobPlanPage() {
         {bulkReview ? <JobBulkReviewCard planId={planId} reviewId={bulkReview} /> : null}
         {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}
-        {plan && !selectedVersion && !bulkReview ? <JobPlanControls plan={plan} /> : null}
-        {plan && selectedVersion && !bulkReview ? (
-          <Link
-            className="w-fit text-sm underline"
-            to="/jobs/plans/$planId"
-            params={{ planId }}
-            search={{ bulkReview, version: undefined }}
-          >
-            View all plan versions
-          </Link>
-        ) : null}
-        {plan && selectedVersion && !bulkReview && !visibleVersions.length ? (
-          <Notice error>This plan version is unavailable.</Notice>
-        ) : null}
-        {plan && !bulkReview
-          ? visibleVersions.map((version) => (
+        {plan && !bulkReview ? (
+          <>
+            {selectedVersion ? (
+              <Link
+                className="w-fit text-sm underline"
+                to="/jobs/plans/$planId"
+                params={{ planId }}
+                search={{}}
+              >
+                View all plan versions
+              </Link>
+            ) : (
+              <JobPlanControls plan={plan} />
+            )}
+            {selectedVersion && !visibleVersions.length ? (
+              <Notice error>This plan version is unavailable.</Notice>
+            ) : null}
+            {visibleVersions.map((version) => (
               <VersionReview key={version.id} plan={plan} version={version} />
-            ))
-          : null}
-        {plan && !selectedVersion && !bulkReview && plan.triggers.length ? (
-          <Triggers planId={plan.id} triggers={plan.triggers} />
+            ))}
+            {!selectedVersion && plan.triggers.length ? (
+              <Triggers planId={plan.id} triggers={plan.triggers} />
+            ) : null}
+          </>
         ) : null}
       </Stack>
     </Page>
@@ -91,7 +90,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
       ? 'Withdrawn'
       : version.validation.status === 'pending'
         ? 'Checking the plan in the sandbox…'
-        : null;
+        : undefined;
   return (
     <section className="space-y-2" aria-label={`Version ${version.number}`}>
       {!valid &&
@@ -106,17 +105,14 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
           title: `Version ${version.number}`,
           goal: version.goal,
           completion: version.completionCriteria,
-          ...(version.source ? { source: version.source } : {}),
+          source: version.source,
           member: grant?.member ?? 'The member who starts the job',
-          ...(grant?.accounts.length ? { account: grant.accounts.join(', ') } : {}),
+          account: grant?.accounts.join(', '),
           permissions: version.permissions,
-          limits: {
-            runs: version.limits.maxRuns,
-            days: version.limits.maxDays,
-            sends: version.limits.maxSends,
-          },
+          limits: version.limits,
         }}
-        {...(error ? { error: error.message } : status ? { status } : {})}
+        error={error?.message}
+        status={status}
         actions={
           <>
             {ready && grant?.canGrant && !grant.granted ? (

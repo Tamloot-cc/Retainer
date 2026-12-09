@@ -4,8 +4,8 @@ import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
-import { JobApproval } from './approval.js';
-import { jobsKey } from './list.js';
+import { JobApproval, preparedDetails } from './approval.js';
+import { jobsKey } from './model.js';
 
 export function JobBatchApproval({
   evidence,
@@ -25,24 +25,11 @@ export function JobBatchApproval({
     <JobApproval
       details={{
         title: count === 1 ? 'Start this job' : `Start ${count} jobs`,
-        goal: evidence.goal,
-        completion: evidence.completionCriteria,
-        ...(evidence.source ? { source: evidence.source } : {}),
-        ...(evidence.instructions ? { instructions: evidence.instructions } : {}),
-        member: evidence.member.name,
-        ...(evidence.accounts.length
-          ? { account: evidence.accounts.map(({ label }) => label).join(', ') }
-          : {}),
-        permissions: evidence.permissions,
-        limits: {
-          runs: evidence.limits.maxRuns,
-          days: evidence.limits.maxDays,
-          sends: evidence.limits.maxSends,
-        },
+        ...preparedDetails(evidence),
       }}
       records={evidence.records}
       input={evidence.input}
-      {...(error ? { error: error.message } : {})}
+      error={error?.message}
       actions={
         <>
           {cancel}

@@ -5,8 +5,8 @@ import { Link } from '@tanstack/react-router';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
-import { JobApproval } from './approval.js';
-import { jobsKey } from './list.js';
+import { JobApproval, preparedDetails } from './approval.js';
+import { jobsKey } from './model.js';
 
 export function JobDraftReview({ draft }: { draft: JobDraftCard }) {
   if (draft.kind === 'job_plan') return <JobPlanCard draft={draft} />;
@@ -49,7 +49,7 @@ function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan
           <Link
             to="/jobs/plans/$planId"
             params={{ planId: draft.planId }}
-            search={{ bulkReview: undefined, version: draft.versionId }}
+            search={{ version: draft.versionId }}
           >
             Review plan
           </Link>
@@ -158,30 +158,17 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
     <JobApproval
       details={{
         title: 'Start this job',
-        goal: prepared.goal,
-        completion: prepared.completionCriteria,
-        ...(prepared.instructions ? { instructions: prepared.instructions } : {}),
-        ...(prepared.source ? { source: prepared.source } : {}),
+        ...preparedDetails(prepared),
         ...(prepared.focus ? { focus: prepared.focus.label ?? 'Untitled record' } : {}),
-        member: prepared.member.name,
-        ...(prepared.accounts.length
-          ? { account: prepared.accounts.map(({ label }) => label).join(', ') }
-          : {}),
-        permissions: prepared.permissions,
-        limits: {
-          runs: prepared.limits.maxRuns,
-          days: prepared.limits.maxDays,
-          sends: prepared.limits.maxSends,
-        },
       }}
       input={prepared.input}
-      {...(start.error ? { error: start.error.message } : {})}
+      error={start.error?.message}
       actions={
         <>
           <Link
             to="/jobs/plans/$planId"
             params={{ planId: draft.planId }}
-            search={{ bulkReview: undefined, version: draft.start.expectedVersionId }}
+            search={{ version: draft.start.expectedVersionId }}
           >
             Review plan
           </Link>

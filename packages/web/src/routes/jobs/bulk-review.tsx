@@ -5,7 +5,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Notice } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
-import { jobsKey } from './list.js';
+import { jobsKey } from './model.js';
 
 export function JobBulkReviewCard({ planId, reviewId }: { planId: string; reviewId: string }) {
   const { session } = useWorkspace();
@@ -39,7 +39,7 @@ export function JobBulkReviewCard({ planId, reviewId }: { planId: string; review
   if (review.error) return <QueryError error={review.error} retry={() => void review.refetch()} />;
   if (!review.data) return <Notice>Loading the job review…</Notice>;
   if (review.data.receipt)
-    return <JobBatchStarted receipt={review.data.receipt} records={approval.data?.records ?? []} />;
+    return <JobBatchStarted receipt={review.data.receipt} records={approval.data?.records} />;
   if (review.data.status === 'expired')
     return <Notice>This job review expired. Prepare a new review to start it.</Notice>;
   if (!writable) return <Notice>A workspace member with write access can start these jobs.</Notice>;
@@ -54,11 +54,7 @@ export function JobBulkReviewCard({ planId, reviewId }: { planId: string; review
       error={confirm.error}
       onStart={() => confirm.mutate(evidence.approvalProof)}
       cancel={
-        <Link
-          to="/jobs/plans/$planId"
-          params={{ planId }}
-          search={{ bulkReview: undefined, version: undefined }}
-        >
+        <Link to="/jobs/plans/$planId" params={{ planId }} search={{}}>
           View plan
         </Link>
       }

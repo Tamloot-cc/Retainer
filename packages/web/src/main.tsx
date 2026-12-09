@@ -635,7 +635,9 @@ const routeTree = rootRoute.addChildren([
     createRoute({
       getParentRoute: () => jobsRoute,
       path: 'plans/$planId',
-      validateSearch: (search: Record<string, unknown>) => {
+      validateSearch: (
+        search: Record<string, unknown>,
+      ): { bulkReview?: string; version?: string } => {
         const uuid = jobPrepareInput.shape.expectedVersionId;
         const review = uuid.safeParse(search.bulkReview);
         const version = uuid.safeParse(search.version);

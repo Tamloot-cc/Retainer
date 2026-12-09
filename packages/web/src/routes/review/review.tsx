@@ -148,6 +148,10 @@ type ReviewOutcome = {
   showCurrent?: boolean;
   failed?: boolean;
 };
+/** The Questions category holds both job and legacy routine questions. */
+const questionCount = (totals: { jobQuestions?: number; agentQuestions: number }) =>
+  (totals.jobQuestions ?? 0) + totals.agentQuestions;
+
 export function ReviewPage() {
   const { session, schema } = useWorkspace(),
     client = useQueryClient(),
@@ -189,7 +193,7 @@ export function ReviewPage() {
       return;
     const counts = {
       ...review.data.totals,
-      jobQuestions: (review.data.totals.jobQuestions ?? 0) + review.data.totals.agentQuestions,
+      jobQuestions: questionCount(review.data.totals),
       schema: changes.data.total,
     };
     const first =
@@ -344,9 +348,7 @@ export function ReviewPage() {
             mergeSuggestions: review.data?.totals.mergeSuggestions,
             unresolvedParticipants: review.data?.totals.unresolvedParticipants,
             agentQuestions: review.data?.totals.agentQuestions,
-            jobQuestions: review.data
-              ? (review.data.totals.jobQuestions ?? 0) + review.data.totals.agentQuestions
-              : undefined,
+            jobQuestions: review.data && questionCount(review.data.totals),
           }}
           onChange={(tab) => {
             setSelected([]);

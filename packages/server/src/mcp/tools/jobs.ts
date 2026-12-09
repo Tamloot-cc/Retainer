@@ -147,15 +147,7 @@ export function registerJobTools(
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     ({ planId, ...input }) =>
-      run(caller, 'write', async () => {
-        const {
-          reviewId,
-          planId: reviewedPlan,
-          versionId,
-          path,
-        } = await jobs.stageBulkStartReview(caller, surface, planId, input);
-        return { reviewId, planId: reviewedPlan, versionId, path };
-      }),
+      run(caller, 'write', () => jobs.stageBulkStartReview(caller, surface, planId, input)),
   );
   server.registerTool(
     'prepare_job',

@@ -6,6 +6,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Empty, ItemCard, ItemCards, Loading, Page, Stack } from '../../ui/index.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, failedToLoad, QueryError } from '../state.js';
+import { jobsKey } from './model.js';
 
 const states = {
   running: ['Running', 'neutral'],
@@ -24,8 +25,6 @@ export function JobStateBadge({ state }: { state: JobState }) {
   const [label, tone] = states[state];
   return <Badge tone={tone}>{label}</Badge>;
 }
-
-export const jobsKey = (workspace: string) => [workspace, 'jobs'] as const;
 
 export function JobsPage() {
   const { session } = useWorkspace();
