@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { checkJobPlan } from '@retainer/runner/job';
 import type {
   JobDraftCard,
@@ -10,8 +10,10 @@ import type {
 import { expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { inWorkspace } from '../../src/db/tx.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { Jobs } from '../../src/jobs/service.js';
+import { applyTemplate } from '../../src/templates/apply.js';
 import { createOrganization, setOrganizationMember } from '../../src/workspaces/organizations.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
@@ -33,7 +35,7 @@ const versionInput = {
   limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
 };
 
-it('lets a chat stage a draft and only the reviewing session replay its Start', async () => {
+async function setup() {
   const sql = db.connect({ role: RUNTIME_ROLE });
   const catalog = new ExtensionCatalog([]).runtime;
   const service = new Jobs(sql, { catalog, approvalSecret: 'api-test-approval-secret' });
@@ -43,7 +45,6 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
   });
   const profile = { name: 'Ada', email: 'ada-job@example.test', sub: 'demo-jobs-ada' };
   const person = await app.signIn(profile);
-  const second = await app.signIn(profile);
   const org = await createOrganization(db.owner, { name: 'Jobs API' });
   await setOrganizationMember(db.owner, {
     organization: org.id,
@@ -73,6 +74,12 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
       ...(options.body !== undefined ? { method: 'POST', body: JSON.stringify(options.body) } : {}),
     });
   };
+  return { app, person, profile, request, service, sql, workspace };
+}
+
+it('lets a chat stage a draft and only the reviewing session replay its Start', async () => {
+  const { app, profile, request, service, workspace } = await setup();
+  const second = await app.signIn(profile);
   const agent = (path: string, token: string, body: unknown) =>
     app.api.request(`${ORIGIN}${path}`, {
       method: 'POST',
@@ -144,4 +151,99 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
   const job = await request(`/v1/jobs/${receipt.jobId}`);
   expect(job.status).toBe(200);
   expect(await job.json()).toMatchObject({ goal: versionInput.goal, canControl: true });
+});
+
+it('rejects a changed input, version or focus before writing any Start state', async () => {
+  const { person, request, service, sql, workspace } = await setup();
+  await inWorkspace(sql, workspace.id, (tx) =>
+    applyTemplate(tx, {
+      workspaceId: workspace.id,
+      actor: { type: 'user', id: person.userId, name: 'Ada' },
+      scopes: ['admin', 'read', 'write', 'schema:write'],
+      name: 'starter',
+      trusted: true,
+    }),
+  );
+  const createFocus = async (title: string) => {
+    const response = await request('/v1/objects/task/records', { body: { values: { title } } });
+    expect(response.status).toBe(201);
+    return ((await response.json()) as { id: string }).id;
+  };
+  const focusRecordId = await createFocus('Friday appointment');
+  const alternateFocus = await createFocus('Monday appointment');
+  const planResponse = await request('/v1/job-plans', { body: { kind: 'one_off' } });
+  expect(planResponse.status).toBe(201);
+  const plan = (await planResponse.json()) as JobPlan;
+  const planPath = `/v1/job-plans/${plan.id}`;
+  const path = `${planPath}/jobs`;
+  const inputSchema = {
+    ...schema,
+    properties: { contact: { type: 'string' } },
+    required: ['contact'],
+  };
+  const javascript = source.replace('_context: JobContext): Promise<JobReport>', '_context)');
+  const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+  const validatedVersion = async (goal: string) => {
+    const response = await request(`${planPath}/versions`, {
+      body: { ...versionInput, inputSchema, goal },
+    });
+    expect(response.status).toBe(202);
+    const version = (await response.json()) as JobPlanVersion;
+    await service.recordValidation(workspace.id, plan.id, version.id, {
+      status: 'valid',
+      sourceDigest: digest(source),
+      sdkVersion: '1',
+      artifact: {
+        sdkVersion: 1,
+        sourceDigest: digest(source),
+        compiledDigest: digest(javascript),
+        sdkDigest: 'a'.repeat(64),
+        javascript,
+      },
+    });
+    return version.id;
+  };
+  const expectedVersionId = await validatedVersion('Confirm the Friday appointment');
+  const alternateVersion = await validatedVersion('Confirm both appointments');
+  const start = { expectedVersionId, focusRecordId, input: { contact: 'Dana Reed' } };
+  const reviewed = await request(`${path}/prepare`, { body: start });
+  expect(reviewed.status).toBe(200);
+  const prepared = (await reviewed.json()) as PreparedJob;
+  expect(prepared).toMatchObject({
+    versionId: expectedVersionId,
+    source,
+    focus: { id: focusRecordId, label: 'Friday appointment' },
+    input: start.input,
+  });
+
+  const key = randomUUID();
+  for (const changed of [
+    { ...start, input: { contact: 'Alex Reed' } },
+    { ...start, expectedVersionId: alternateVersion },
+    { ...start, focusRecordId: alternateFocus },
+  ]) {
+    const alternative = await request(`${path}/prepare`, { body: changed });
+    expect(alternative.status).toBe(200);
+    const rejected = await request(path, {
+      body: { ...changed, approvalProof: prepared.approvalProof },
+      key,
+    });
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: { code: 'job_approval_changed' } });
+  }
+  expect(await (await request(`${path}/starts/${key}`)).json()).toBeNull();
+  expect(await db.owner`select id from jobs where workspace_id=${workspace.id}`).toEqual([]);
+  expect(await db.owner`select id from job_inbox where workspace_id=${workspace.id}`).toEqual([]);
+  expect(await db.owner`select id from job_delivery_receipts where plan_id=${plan.id}`).toEqual([]);
+  expect(
+    await db.owner`select id from job_plan_versions where plan_id=${plan.id} and approved_at is not null`,
+  ).toEqual([]);
+  expect(
+    await db.owner`select status,active_version_id from job_plans where id=${plan.id}`,
+  ).toEqual([{ status: 'draft', active_version_id: null }]);
+  const accepted = await request(path, {
+    body: { ...start, approvalProof: prepared.approvalProof },
+    key,
+  });
+  expect(accepted.status).toBe(202);
 });
