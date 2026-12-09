@@ -415,7 +415,7 @@ describe('Jobs transaction engine', () => {
     expect(Date.now() - Date.parse(String(receipts[0]?.source_id))).toBeLessThan(8 * 86400000);
   });
 
-  it('discovers a parked workspace when its only due work is a generic event', async () => {
+  it('discovers generic event work with zero jobs and with a parked listener', async () => {
     const f = await fixture(4, 0, true);
     const { record } = await f.recordFixture();
     const focus = await record();
@@ -428,12 +428,28 @@ describe('Jobs transaction engine', () => {
       mode: 'wake',
       source: { kind: 'record_event', objectTypeId: conversation.id },
     });
+    const executor = db.connect({ role: 'retainer_executor' });
+    const due = () => discoverJobWorkspaces(executor, 1000);
+    expect(await due()).not.toContain(f.workspaceId);
+
+    await logEventFor(f.sql, f.caller, {
+      type: 'conversation',
+      channel: 'api',
+      occurredAt: new Date().toISOString(),
+      title: 'Conversation before any job exists',
+      fields: {},
+      participants: [],
+      about: [focus],
+    });
+    expect(await f.owner`select id from jobs where workspace_id=${f.workspaceId}`).toEqual([]);
+    expect(await due()).toContain(f.workspaceId);
+    expect(await f.jobs.sources.process(f.workspaceId)).toBe(1);
+    expect(await due()).not.toContain(f.workspaceId);
+
     const jobId = await f.start('wait-for-event', focus);
     const run = required(await f.engine.claim(f.workspaceId, jobId));
     await f.engine.settle(run.lease, { ...report, ending: { kind: 'wait' } });
 
-    const executor = db.connect({ role: 'retainer_executor' });
-    const due = () => discoverJobWorkspaces(executor, 1000);
     expect(await due()).not.toContain(f.workspaceId);
 
     const event = await logEventFor(f.sql, f.caller, {
