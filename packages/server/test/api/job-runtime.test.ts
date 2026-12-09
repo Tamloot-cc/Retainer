@@ -258,7 +258,7 @@ function modelRun(claim: ClaimedJobRun) {
   };
 }
 
-it('waits on the scoped workspace agent and reuses its durable answer after an attempt restarts', async () => {
+it('runs a scoped agent on selected input from a large batch and reuses its durable answer', async () => {
   const owner = await member();
   const { workspaceId } = owner;
   const sql = db.connect({ role: RUNTIME_ROLE });
@@ -287,10 +287,20 @@ it('waits on the scoped workspace agent and reuses its durable answer after an a
     jobRuntime: Object.assign(broker, { agentTool: jobAgentTool(sql, broker) }),
     agent: { runtimeSecret },
   });
+  const visitInput = {
+    ...inputSchema,
+    properties: { contact: { type: 'string' } },
+    required: ['contact'],
+  } as const;
+  const confirmation = 'Dana confirmed she can attend Friday.';
   const source = `
-    export async function main({ retainer }: JobContext): Promise<JobReport> {
+    export async function main({ job, deliveries, retainer }: JobContext): Promise<JobReport> {
+      const note = deliveries.at(-1);
+      if (note?.kind !== 'note') throw Error('claimed note unavailable');
       const agent = await retainer.agent({ scope: 'batch', step: 'followUp', item: 'primary' }, {
         instructions: 'Follow up with Dana until she confirms.',
+        includeRunContext: false,
+        input: { contact: job.input.contact, confirmation: note.payload.text.slice(0, ${confirmation.length}) },
       });
       if (agent.status !== 'done') throw Error('agent unavailable');
       return agent.result;
@@ -299,7 +309,7 @@ it('waits on the scoped workspace agent and reuses its durable answer after an a
   const { artifact } = await checkJobPlan(
     source,
     {
-      input: inputSchema,
+      input: visitInput,
       objects: [],
       tools: [],
       model: false,
@@ -314,7 +324,7 @@ it('waits on the scoped workspace agent and reuses its durable answer after an a
       goal: 'Follow up with Dana',
       completionCriteria: 'Dana has confirmed',
       source,
-      inputSchema,
+      inputSchema: visitInput,
       grantCeiling: { records: [], model: true, tools: [] },
       limits: { maxRuns: 3, maxDays: 1, maxSends: 0, runSeconds: 600 },
       intentSteps: { followUp: { scope: 'batch', operation: 'agent.turn' } },
@@ -326,11 +336,15 @@ it('waits on the scoped workspace agent and reuses its durable answer after an a
     sdkVersion: version.sdk_version,
     artifact: checked,
   });
-  const input = { expectedVersionId: version.id, input: {} };
+  const input = { expectedVersionId: version.id, input: { contact: 'Dana' } };
   const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
   const jobId = required(
     (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
   );
+  for (let index = 0; index < 18; index++) {
+    const note = index === 17 ? confirmation : `Accepted note ${index}.`;
+    await jobs.note(owner, jobId, note.padEnd(4000, 'x'), `visit-note-${index}`);
+  }
   const execute = async (claim: ClaimedJobRun, signal = AbortSignal.timeout(10_000)) => {
     const effectsUntil = required(claim.run.effects_until);
     const invocation: JobInvocation = {
@@ -377,6 +391,11 @@ it('waits on the scoped workspace agent and reuses its durable answer after an a
           body: { job: jobToken },
         });
         expect(claim.status, JSON.stringify(claim.body)).toBe(200);
+        const message = String(claim.body.task.firstMessage);
+        expect(JSON.parse(required(message.match(/<input>\n([\s\S]+)\n<\/input>/)?.[1]))).toEqual({
+          context: null,
+          input: { contact: 'Dana', confirmation },
+        });
         expect(claim.body.session.tools.map(({ name }: { name: string }) => name)).toEqual([
           'job_history',
         ]);
@@ -419,6 +438,7 @@ it('waits on the scoped workspace agent and reuses its durable answer after an a
     },
   });
   const claim = required(await engine.claim(workspaceId, jobId));
+  expect(Buffer.byteLength(JSON.stringify(claim.deliveries))).toBeGreaterThan(65_536);
   const firstAbort = new AbortController();
   const firstWorker = drive(modelRun(claim), firstAbort.signal);
   const firstRun = execute(
@@ -637,6 +657,7 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
     const url = `/v1/agent/runtime/sessions/${sessionId}`;
     const turn = await app.request(`${url}/claim`, { key: runtimeSecret, body: { job: jobToken } });
     expect(turn.status, JSON.stringify(turn.body)).toBe(200);
+    expect(turn.body.task.firstMessage).toContain('"deliveries": [');
     const call = () =>
       app.request(`${url}/tools/${grant.operation}`, {
         key: turn.body.turnToken,
