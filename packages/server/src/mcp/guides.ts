@@ -666,7 +666,8 @@ export const GUIDES = {
     description: 'Build and present a reviewable plan for one-off work or a shared automation.',
     text: [
       'Identify the goal, the record or trigger, what counts as finished, who the job acts for, and limits on runs, days, and sends. Resolve records in Retainer and read get_job_capabilities for stable object IDs, field keys, and installed tools.',
-      'Use a one_off plan for work on a specific request, and a shared plan for recurring or reusable work. Call prepare_job with the version definition and, for a one-off, the focusRecordId and input. For a shared plan, include any requested trigger suggestions. The person reviews the Start card. An admin approves a shared plan and then enables its triggers.',
+      'Use the Retainer web chat to prepare and review a one-off Start. For recurring or reusable work, call prepare_job to stage a shared version and include any requested triggers. An admin approves the version before its triggers can start work.',
+      'For work on selected records, use list_job_record_actions to find approved plans for that object type. If prepare_job_bulk_start is available, send the exact record IDs and input and give the person the review link. They decide whether to start it.',
       'The source exports async function main(context: JobContext): Promise<JobReport>. Return { ending, notes, log, changed }. The ending is wait (optional next {at or delayMs, reason}), ask ({question, optional options and next}), or finish ({outcome}). Use the stable IDs in deliveries and history for decisions and use run.finalReason to wrap up within the limits.',
       'Use retainer.records.get or query for live evidence. Each effect takes an intent {scope, step, item}. Declare each step and its allowed operation in intentSteps. Use a batch scope for per-delivery work and a job scope plus a logical item for operations that must happen once across batches. Treat an unknown send as an unresolved outcome.',
       'Use retainer.events.content(object, id) to read the body of an admitted reply or event. Include a records.get grant for its event type.',
@@ -716,7 +717,7 @@ const BUILD_WORKFLOW = [
   'Before refining a prepared draft, call get_build_status. If pending, send the complete revised draft with revisesDraftId and the same target. If kept, read the saved item and prepare an edit using its exact current revision. Check whether the request still applies if the item moved after the keep. If you cannot read the receipt or saved item, clarify before creating another copy. For an expired unkept draft, prepare it again with revisesDraftId while the ID is still known.',
   'Call prepare_build with feature, definition, and target only for an edit. Fix blocking problems and prepare again. Report preview warnings and limitations.',
   'In a Retainer web chat, a successful prepare_build result renders the preview card. Reply briefly without a draft fence. In another client, present the returned Preview in Retainer link or path with a short description and limitations.',
-  'The person keeps the draft in Retainer. Routine proposals require admin approval.',
+  'The person keeps the draft in Retainer. Shared automation requires admin approval.',
 ].join('\n');
 
 export function guideText(name: keyof typeof GUIDES) {
