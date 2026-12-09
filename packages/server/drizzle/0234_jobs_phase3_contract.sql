@@ -39,7 +39,9 @@ ALTER TABLE "job_bulk_reviews" ADD CONSTRAINT "job_bulk_reviews_workspace_id_wor
 ALTER TABLE "job_bulk_reviews" ADD CONSTRAINT "job_bulk_reviews_version_fk" FOREIGN KEY ("workspace_id","plan_id","version_id") REFERENCES "public"."job_plan_versions"("workspace_id","plan_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "job_previews" ADD CONSTRAINT "job_previews_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "job_previews" ADD CONSTRAINT "job_previews_version_fk" FOREIGN KEY ("workspace_id","plan_id","version_id") REFERENCES "public"."job_plan_versions"("workspace_id","plan_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "job_bulk_reviews_version_idx" ON "job_bulk_reviews" USING btree ("workspace_id","plan_id","version_id");--> statement-breakpoint
 CREATE INDEX "job_bulk_reviews_requester_idx" ON "job_bulk_reviews" USING btree ("workspace_id","plan_id","requester_id","expires_at") WHERE "job_bulk_reviews"."receipt" is null;--> statement-breakpoint
+CREATE INDEX "job_previews_version_idx" ON "job_previews" USING btree ("workspace_id","plan_id","version_id");--> statement-breakpoint
 CREATE INDEX "job_previews_due_idx" ON "job_previews" USING btree ("available_at","workspace_id") WHERE "job_previews"."status" in ('queued','running');--> statement-breakpoint
 ALTER TABLE "job_plans" ADD CONSTRAINT "job_plans_status" CHECK ("job_plans"."status" in ('draft','active','paused','archived')
         and ("job_plans"."status" not in ('active','paused') or "job_plans"."active_version_id" is not null)

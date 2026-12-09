@@ -133,7 +133,7 @@ type JobContext = {
       dispatchRetry(actionId: string): Promise<EffectResult<JsonValue>>;
     };
     ${description.model ? 'model<const S extends OutputSchema>(intent: Intent, request: { instructions: string; input?: JsonValue; output: S }): Promise<EffectResult<Output<S>>>;' : ''}
-    ${description.agent ? "agent<const S extends OutputSchema>(intent: Intent & { scope: 'batch' }, request: { instructions: string; input?: JsonValue; output?: S; slots?: Intent[] }): Promise<EffectResult<JobReport & { output?: Output<S> }>>;" : ''}
+    ${description.agent ? "agent<const S extends OutputSchema>(intent: Intent & { scope: 'batch' }, request: { instructions: string; input?: JsonValue; includeRunContext?: boolean; output?: S; slots?: Intent[] }): Promise<EffectResult<JobReport & { output?: Output<S> }>>;" : ''}
     history(cursor?: string): Promise<History>;
     validateEnding(ending: Ending): Promise<{ ending: Ending; proof: string }>;
   };
