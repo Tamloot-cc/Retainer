@@ -1,23 +1,38 @@
 import { randomUUID } from 'node:crypto';
+import type { Invocation } from '@retainer/extension';
+import { executeGmail } from '@retainer/runner/gmail';
+import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
 import { checkJobPlan, executeJobPlan } from '@retainer/runner/job';
-import { JOB_RUNTIME_PREFIX, type JobInvocation, jobReportSchema } from '@retainer/shared';
+import {
+  JOB_RUNTIME_PREFIX,
+  type JobEffectRequest,
+  type JobInvocation,
+  jobReportSchema,
+} from '@retainer/shared';
 import { Hono } from 'hono';
 import { generateKeyPair } from 'jose';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { jobRuntimeRoutes } from '../../src/api/routes/job-runtime.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { AppError } from '../../src/errors.js';
+import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { installedTools } from '../../src/extensions/tools.js';
 import { type AppEnv, errorResponse } from '../../src/http/response.js';
+import { requestHash } from '../../src/idempotency.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import type { ClaimedJobRun } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
+import { jobGmailActions } from '../../src/jobs/gmail-actions.js';
 import { jobModelWorker, reserveModelAction } from '../../src/jobs/model-actions.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { Jobs } from '../../src/jobs/service.js';
+import { VERSION } from '../../src/version.js';
+import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
@@ -29,7 +44,7 @@ function required<T>(value: T | null | undefined): T {
   return value;
 }
 
-it('executes a checked plan and settles its typed model answer through the real lease and ledger', async () => {
+async function member() {
   const workspaceId = randomUUID();
   const organizationId = randomUUID();
   const userId = randomUUID();
@@ -44,13 +59,18 @@ it('executes a checked plan and settles its typed model answer through the real 
     values(${organizationId},${workspaceId},${userId},'admin')`;
   await db.owner`insert into sessions(token,user_id,expires_at)
     values(${sessionToken},${userId},now()+interval '1 hour')`;
-  const owner = {
+  return {
     workspaceId,
     userId,
     actor: { type: 'user', id: userId },
     scopes: ['read', 'write', 'admin'],
     person: { id: userId, name: 'Operator', check: { kind: 'session', token: sessionToken } },
   } satisfies Caller;
+}
+
+it('executes a checked plan and settles its typed model answer through the real lease and ledger', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
   const sql = db.connect({ role: RUNTIME_ROLE });
   const jobs = new Jobs(sql, { approvalSecret: 'job-runtime-test-approval-secret' });
   const engine = new JobEngine(sql, 'job-runtime-test-ending-secret');
@@ -202,3 +222,176 @@ function modelRun(claim: ClaimedJobRun) {
     effectsUntil: required(claim.run.effects_until),
   };
 }
+
+it('claims the Gmail thread before sending and keeps a provider acknowledgment after Stop', async () => {
+  const owner = await member();
+  const { workspaceId, userId } = owner;
+  const manifest = gmailManifest({
+    packageDigest: 'a'.repeat(64),
+    handlerDigest: 'b'.repeat(64),
+    serverRange: `=${VERSION}`,
+  });
+  const catalog = new ExtensionCatalog([
+    { manifest, actorCeiling: 'integration', runtimeEnabled: true },
+  ]);
+  const release = required(catalog.list()[0]);
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+  const tokens = new RunTokens({
+    issuer: origin,
+    keyId: 'test',
+    signingKey: privateKey,
+    verificationKey: publicKey,
+  });
+  const app = startTestApp(db, {
+    runTokens: tokens,
+    extensionCatalog: catalog,
+    extensionActivation: new Set([release.digest]),
+  });
+  const { sql } = app;
+  const jobs = new Jobs(sql, {
+    catalog: catalog.runtime,
+    approvalSecret: 'job-runtime-test-approval-secret',
+  });
+  const engine = new JobEngine(sql);
+  const installationId = randomUUID();
+  const connectionId = randomUUID();
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,
+    granted_actor,granted_scopes,created_by) values(${installationId},${workspaceId},${GMAIL.registration},${manifest.version},
+    ${release.digest},'active','ok','agent','["read","write"]',${db.owner.json(owner.actor)})`;
+  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health,settings)
+    values(${connectionId},${workspaceId},${installationId},${db.owner.json(owner.actor)},${userId},'active','ok',${db.owner.json(
+      {
+        gmailCompose: true,
+        gmailConnectionId: 'ca_fixture',
+        gmailComposioUserId: `retainer-gmail-${'a'.repeat(64)}`,
+        gmailAddress: 'operator@example.test',
+      },
+    )})`;
+  const tool = required(
+    await inWorkspace(sql, workspaceId, async (tx) =>
+      (await installedTools(tx, catalog.runtime)).find(({ name }) => name === 'gmail_send_email'),
+    ),
+  );
+  const source = `export async function main(): Promise<JobReport> {
+    return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false };
+  }`;
+  const compiled = required(
+    (
+      await checkJobPlan(
+        source,
+        { objects: [], tools: [], input: inputSchema, model: false },
+        AbortSignal.timeout(10_000),
+      )
+    ).artifact,
+  );
+  const plan = required(await jobs.createPlan(owner, 'one_off'));
+  const version = required(
+    await jobs.createVersion(owner, plan.id, {
+      goal: 'Mail the summary',
+      completionCriteria: 'Mail accepted',
+      source,
+      inputSchema,
+      grantCeiling: {
+        records: [],
+        model: false,
+        tools: [
+          {
+            operation: tool.name,
+            registrationId: tool.registrationId,
+            functionId: tool.functionId,
+            connection: tool.connection,
+            model: tool.model,
+            effectClass: tool.effect,
+            inputDigest: requestHash(tool.inputSchema),
+            outputDigest: requestHash(tool.outputSchema),
+          },
+        ],
+      },
+      limits: { maxRuns: 1, maxDays: 1, maxSends: 1 },
+      intentSteps: { send: { scope: 'job', operation: tool.name } },
+    }),
+  );
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: compiled,
+  });
+  const input = { expectedVersionId: version.id, input: {} };
+  const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
+  const jobId = required(
+    (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
+  );
+  const { lease } = required(await engine.claim(workspaceId, jobId));
+  const queue = new ExtensionQueue(sql, catalog.runtime);
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: jobGmailActions(catalog.runtime, queue),
+    recordWrite: jobRecordActions(sql),
+  });
+  const request: JobEffectRequest = {
+    intent: { scope: 'job', step: 'send', item: 'summary' },
+    kind: 'tool',
+    operation: tool.name,
+    input: { to: [{ email: 'dana@example.test' }], subject: 'Summary', body: 'The task is done.' },
+  };
+  const action = await broker.invoke(lease, request);
+  expect(action.status).toBe('pending');
+  const [ledger] = await db.owner<
+    { extension_job_id: string }[]
+  >`select extension_job_id from job_actions where id=${action.actionId}`;
+  const leased = required(
+    await queue.claim(workspaceId, required(ledger).extension_job_id, 'gmail-job-test'),
+  );
+  const runToken = await tokens.issue(sql, leased, GMAIL.registration, leased.scopes);
+  const inv: Invocation = {
+    protocolVersion: 1,
+    runId: leased.jobId,
+    installationId,
+    attempt: leased.attempt,
+    functionId: leased.functionId,
+    apiOrigin: origin,
+    runToken,
+    deadline: leased.deadline.toISOString(),
+    input: leased.input as Invocation['input'],
+    releaseDigest: leased.releaseDigest,
+  };
+  let sends = 0;
+  vi.stubEnv('COMPOSIO_API_KEY', 'stubbed-job-gmail-key');
+  vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
+    expect(new URL(url).origin).toBe('https://backend.composio.dev');
+    const proxy = JSON.parse(String(init.body));
+    expect(proxy.connected_account_id).toBe('ca_fixture');
+    const endpoint = new URL(proxy.endpoint).pathname;
+    if (endpoint.endsWith('/drafts'))
+      return Response.json({
+        status: 200,
+        data: { id: 'draft-test', message: { id: 'draft-message', threadId: 'thread-one' } },
+      });
+    expect(endpoint.endsWith('/drafts/send')).toBe(true);
+    sends++;
+    const [before] =
+      await db.owner`select dispatch_state,provider_thread_id from job_actions where id=${action.actionId}`;
+    expect(before).toMatchObject({ dispatch_state: 'submitted', provider_thread_id: 'thread-one' });
+    await jobs.stop(owner, jobId);
+    return Response.json({ status: 200, data: { id: 'message-one', threadId: 'thread-one' } });
+  });
+  try {
+    const result = await executeGmail(inv, AbortSignal.timeout(10_000), async (url, options) =>
+      app.inProcessFetch(url, options),
+    );
+    expect(result.status).toBe('succeeded');
+    expect(sends).toBe(1);
+    expect(
+      await db.owner`select status,provider_message_id from job_actions where id=${action.actionId}`,
+    ).toEqual([{ status: 'done', provider_message_id: 'message-one' }]);
+    await expect(broker.poll(lease, action.actionId)).rejects.toMatchObject({
+      code: 'stale_lease',
+    });
+    await expect(jobs.get(owner, jobId)).resolves.toMatchObject({ state: 'stopped' });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
