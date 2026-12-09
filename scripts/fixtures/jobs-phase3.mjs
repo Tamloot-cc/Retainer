@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+export async function verifyJobsPhase3({
+  origin,
+  sessionToken,
+  client,
+  taskPlan,
+  taskType,
+  task,
+  model,
+  gmail,
+  until,
+}) {
+  const require = createRequire(new URL('../../packages/server/package.json', import.meta.url));
+  const { chromium, expect } = require('@playwright/test');
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    await context.addCookies([
+      { name: 'retainer.session_token', value: sessionToken, url: origin },
+    ]);
+    const page = await context.newPage();
+    await page.goto(`${origin}/app/jobs/plans/${taskPlan.id}`);
+    await page.getByRole('button', { name: 'Dry run', exact: true }).click();
+    const preview = page.getByRole('region', { name: 'Dry run' });
+    await preview
+      .getByLabel('Sample record (optional)')
+      .fill(task.label ?? 'Retainer Jobs acceptance');
+    await preview.getByRole('button', { name: /Retainer Jobs acceptance/ }).click();
+    const sends = gmail.sends.length;
+    const requests = model.requests.length;
+    await preview.getByRole('button', { name: 'Run preview' }).click();
+    await expect(preview.getByRole('status')).toHaveText(
+      'Dry run reached a step that needs a live result',
+      { timeout: 60_000 },
+    );
+    await expect(preview.getByText('Read sample data')).toBeVisible();
+    await expect(preview.getByText('Needs a live result', { exact: true })).toBeVisible();
+    assert.equal(gmail.sends.length, sends);
+    assert.equal(model.requests.length, requests);
+    assert.equal((await client.jobs({ planId: taskPlan.id })).items.length, 2);
+
+    const plan = await client.createJobPlan('shared');
+    const version = await client.createJobPlanVersion(plan.id, {
+      goal: 'Get a decision on the selected tasks',
+      completionCriteria: 'A person answers the question in Review.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      grantCeiling: { records: [], model: false, tools: [] },
+      limits: { maxRuns: 2, maxDays: 1, maxSends: 0 },
+      intentSteps: {},
+      recordAction: { objectTypeId: taskType.id, label: 'Request a decision' },
+      source: `export async function main({ deliveries }: JobContext): Promise<JobReport> {
+  const answer = deliveries.find((item) => item.kind === 'answer');
+  if (answer?.kind === 'answer') return {
+    ending: { kind: 'finish', outcome: answer.payload.text ?? 'Answered' },
+    notes: {}, log: 'Received the reply.', changed: true
+  };
+  return {
+    ending: { kind: 'ask', question: 'Can this task move forward?' },
+    notes: {}, log: 'Waiting for a decision.', changed: true
+  };
+}`,
+    });
+    await until('the checked record action plan', async () => {
+      const current = (await client.jobPlan(plan.id)).versions.find(({ id }) => id === version.id);
+      assert.notEqual(current?.validation.status, 'invalid', JSON.stringify(current?.validation));
+      return current?.validation.status === 'valid';
+    });
+    await page.goto(`${origin}/app/jobs/plans/${plan.id}`);
+    await page.getByRole('button', { name: 'Approve version' }).click();
+    await expect(page.getByText('Active version', { exact: true })).toBeVisible();
+
+    const added = [];
+    for (const title of ['Decision fixture one', 'Decision fixture two', 'Decision fixture three'])
+      added.push((await client.createRecord('task', { values: { title, status: 'todo' } })).record);
+    const [first] = added;
+    await page.goto(`${origin}/app/r/${first.id}`);
+    await page.getByRole('button', { name: 'Request a decision' }).click();
+    let approval = page.getByRole('dialog', { name: 'Request a decision' });
+    await approval.getByRole('button', { name: 'Review job' }).click();
+    await expect(approval.getByText('Decision fixture one')).toBeVisible();
+    await approval.getByRole('button', { name: 'Start job' }).click();
+    await expect(approval.getByText('Job started', { exact: true })).toBeVisible();
+
+    await page.goto(`${origin}/app/o/task`);
+    await page.getByRole('checkbox', { name: 'Select Decision fixture two' }).check();
+    await page.getByRole('checkbox', { name: 'Select Decision fixture three' }).check();
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await page.getByRole('menuitem', { name: /Request a decision on 2/ }).click();
+    approval = page.getByRole('dialog', { name: 'Request a decision' });
+    await approval.getByRole('button', { name: 'Review 2 jobs' }).click();
+    await expect(approval.getByText('Decision fixture two')).toBeVisible();
+    await expect(approval.getByText('Decision fixture three')).toBeVisible();
+    await approval.getByRole('button', { name: 'Start 2 jobs' }).click();
+    await expect(approval.getByText('2 jobs started', { exact: true })).toBeVisible();
+
+    const awaiting = await until('the three Jobs questions', async () => {
+      const { items } = await client.jobs({ planId: plan.id });
+      return items.length === 3 && items.every(({ state }) => state === 'needs_you') ? items : null;
+    });
+    assert.deepEqual(
+      new Set(awaiting.map(({ focus }) => focus?.id)),
+      new Set(added.map(({ id }) => id)),
+    );
+    await page.goto(`${origin}/app/review?tab=jobQuestions`);
+    await expect(page.getByText('Can this task move forward?', { exact: true })).toHaveCount(3);
+    for (let remaining = awaiting.length; remaining > 0; remaining--) {
+      await page.getByLabel('Your reply').first().fill('Proceed from Review');
+      await page.getByRole('button', { name: 'Answer', exact: true }).first().click();
+      await expect(page.getByText('Can this task move forward?', { exact: true })).toHaveCount(
+        remaining - 1,
+      );
+    }
+    await until('the Jobs finished from Review answers', async () => {
+      const { items } = await client.jobs({ planId: plan.id });
+      return (
+        items.length === 3 &&
+        items.every(({ state, outcome }) => state === 'done' && outcome === 'Proceed from Review')
+      );
+    });
+    console.log(
+      'Jobs Phase 3 browser passed: sandbox dry run, plan approval, record action, bulk start, and Review answers.',
+    );
+  } finally {
+    await browser.close();
+  }
+}

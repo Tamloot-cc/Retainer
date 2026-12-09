@@ -16,6 +16,7 @@ import { GMAIL } from '../packages/runner/dist/gmail-contract.js';
 import { RetainerClient } from '../packages/sdk/dist/index.js';
 import { gmailFixtureAuth, startJobsGmail } from './fixtures/jobs-gmail.mjs';
 import { startJobsModel } from './fixtures/jobs-model.mjs';
+import { verifyJobsPhase3 } from './fixtures/jobs-phase3.mjs';
 
 const exec = promisify(execFile);
 const project = `retainer-jobs-${randomUUID().slice(0, 8)}`;
@@ -306,15 +307,13 @@ try {
     insert into workspace_members(organization_id,workspace_id,user_id,role) values ('${organization}','${workspace}','${user}','admin');
     insert into sessions(token,user_id,expires_at) values ('${token}','${user}',now()+interval '1 hour');`);
   const signature = createHmac('sha256', authSecret).update(token).digest('base64');
+  const sessionToken = encodeURIComponent(`${token}.${signature}`);
   const client = new RetainerClient({
     baseUrl: origin,
     workspace,
     fetch: (url, init) => {
       const headers = new Headers(init?.headers);
-      headers.set(
-        'cookie',
-        `retainer.session_token=${encodeURIComponent(`${token}.${signature}`)}`,
-      );
+      headers.set('cookie', `retainer.session_token=${sessionToken}`);
       return fetch(url, { ...init, headers });
     },
   });
@@ -578,6 +577,19 @@ try {
     ).trim();
     return usage === '2' && traces === '2';
   });
+  if (process.argv.includes('--phase3')) {
+    await verifyJobsPhase3({
+      origin,
+      sessionToken,
+      client,
+      taskPlan: plan,
+      taskType,
+      task: task.record,
+      model,
+      gmail,
+      until,
+    });
+  }
 } catch (error) {
   console.error(error);
   for (const problem of model.problems) console.error('Model fixture refused a request:', problem);
