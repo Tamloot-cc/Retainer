@@ -24,7 +24,7 @@ import {
   routeJobDelivery,
   stopJobsForRecords,
 } from '../../src/job-runtime/delivery.js';
-import { JobEngine } from '../../src/job-runtime/engine.js';
+import { discoverJobWorkspaces, JobEngine } from '../../src/job-runtime/engine.js';
 import type {
   ClaimedJobRun,
   JobAccountBinding,
@@ -32,6 +32,7 @@ import type {
   JobVersion,
 } from '../../src/job-runtime/types.js';
 import { Jobs, jobReviewDigest } from '../../src/jobs/service.js';
+import { logEventFor } from '../../src/memory/service.js';
 import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { applyTemplate } from '../../src/templates/apply.js';
@@ -412,6 +413,48 @@ describe('Jobs transaction engine', () => {
       await f.owner`select source_id from job_delivery_receipts where plan_id=${f.plan.id} and source_kind='schedule'`;
     expect(receipts).toHaveLength(1);
     expect(Date.now() - Date.parse(String(receipts[0]?.source_id))).toBeLessThan(8 * 86400000);
+  });
+
+  it('discovers a parked workspace when its only due work is a generic event', async () => {
+    const f = await fixture(4, 0, true);
+    const { record } = await f.recordFixture();
+    const focus = await record();
+    const conversation = await inWorkspace(f.sql, f.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, f.workspaceId);
+      return required((await getSchema(tx, f.workspaceId)).objectsByName.get('conversation'));
+    });
+    await f.jobs.createTrigger(f.caller, f.plan.id, {
+      expectedVersionId: f.version.id,
+      mode: 'wake',
+      source: { kind: 'record_event', objectTypeId: conversation.id },
+    });
+    const jobId = await f.start('wait-for-event', focus);
+    const run = required(await f.engine.claim(f.workspaceId, jobId));
+    await f.engine.settle(run.lease, { ...report, ending: { kind: 'wait' } });
+
+    const executor = db.connect({ role: 'retainer_executor' });
+    const due = () => discoverJobWorkspaces(executor, 1000);
+    expect(await due()).not.toContain(f.workspaceId);
+
+    const event = await logEventFor(f.sql, f.caller, {
+      type: 'conversation',
+      channel: 'api',
+      occurredAt: new Date().toISOString(),
+      title: 'Follow-up conversation',
+      fields: {},
+      participants: [],
+      about: [focus],
+    });
+    expect(await f.engine.claim(f.workspaceId, jobId)).toBeNull();
+    expect(await due()).toContain(f.workspaceId);
+
+    expect(await f.jobs.sources.process(f.workspaceId)).toBe(1);
+    const wake = required(await f.engine.claim(f.workspaceId, jobId));
+    expect(wake.deliveries.map(({ kind, payload }) => ({ kind, payload }))).toEqual([
+      { kind: 'event', payload: { recordId: event.id } },
+    ]);
+    await f.engine.settle(wake.lease, report);
+    expect(await due()).not.toContain(f.workspaceId);
   });
 
   it('takes the same advisory lock for provider claims and existing Gmail imports', async () => {

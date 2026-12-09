@@ -168,10 +168,13 @@ current participant matcher would skip it. The final import must recheck the
 claim and write the receipt and inbox with the evidence reference. Store the
 message under that owned thread and link to its live focus if the ordinary
 participant match is empty. Keep the existing mailbox eligibility and consent
-checks. Mark the mailbox delivery `jobs_routed_at` in that transaction, even
-if there was no wake, so a duplicate import cannot route to a different
-recipient set. For Gmail event wake triggers, enabled state at import
-determines eligibility. Use the provider's inbound/sent metadata and the ledger's outbound
+checks. The first insertion of the mailbox delivery row and any Jobs
+receipt and inbox rows commit together. The delivery key `(workspace_id,
+connection_id, provider_message_id)` records the observation even when it
+wakes no job. An existing row marks the observation as already processed,
+including for messages imported before Jobs.
+For Gmail event wake triggers, enabled state at import determines
+eligibility. Use the provider's inbound/sent metadata and the ledger's outbound
 message IDs to suppress self-generated wakes. The owned-thread check and
 unowned-thread fan-out must share the mailbox/thread lock with thread claiming.
 The Gmail send adapter must reserve the provider thread before releasing a
