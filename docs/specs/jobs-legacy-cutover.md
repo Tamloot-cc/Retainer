@@ -34,3 +34,17 @@ the workspace's callers and outstanding work have passed the cutover checks.
    runner. Check previously created history and receipts, extension agent
    completion and resume, and ongoing Jobs execution. Keep data changes and
    execution cutover independently reversible.
+
+## Switching manual starts
+
+Set `RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES` to a comma-separated list of
+verified workspace IDs on an API serving both Jobs and routines. The default
+list is empty. In those workspaces, start new manual runs, enrollments and
+Run Now requests through Jobs. Existing idempotent responses and confirmed
+browser receipts still open. Leave a workspace off the list until its manual
+callers have approved replacements.
+
+The routine runner still executes standing schedules and record triggers. It
+also processes previously admitted runs, enrollments and their Review
+answers, and settles their extension and agent callbacks. Remove a workspace's
+ID from the list to reopen manual admission.

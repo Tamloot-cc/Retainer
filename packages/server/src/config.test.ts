@@ -230,6 +230,19 @@ describe('accounts mode', () => {
 });
 
 describe('routine settings', () => {
+  it('opts in only the named workspace IDs to manual cutover', () => {
+    const env = { DATABASE_URL: 'postgres://localhost/test' };
+    const workspace = '00000000-0000-4000-8000-000000000001';
+    expect(loadConfig(env).RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES).toEqual([]);
+    expect(
+      loadConfig({ ...env, RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES: ` ${workspace} ` })
+        .RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES,
+    ).toEqual([workspace]);
+    expect(() =>
+      loadConfig({ ...env, RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES: 'all' }),
+    ).toThrow();
+  });
+
   it('default when unset or empty, as Compose passes them', () => {
     const env = { DATABASE_URL: 'postgres://localhost/test' };
     for (const value of [undefined, '']) {

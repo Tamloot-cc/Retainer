@@ -1074,6 +1074,7 @@ export type RoutineRunView = {
 export type RoutineDetail = RoutineView & {
   versions: RoutineVersionView[];
   runs: RoutineRunView[];
+  manualWorkMovedToJobs?: true;
 };
 
 export type RoutineCheckResult = {

@@ -209,7 +209,9 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                 </Button>
               }
             >
-              {routine.status === 'active' && active?.manifest.when.kind === 'schedule' ? (
+              {routine.status === 'active' &&
+              active?.manifest.when.kind === 'schedule' &&
+              !routine.manualWorkMovedToJobs ? (
                 <MenuAction onSelect={() => setConfirmRunNow(true)}>Run now…</MenuAction>
               ) : null}
               {routine.status === 'active' ? (

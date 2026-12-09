@@ -134,7 +134,15 @@ export function RoutineActionCard({ actionId }: { actionId: string }) {
         <Notice>This action expired. Prepare a new action to continue.</Notice>
       )}
       {!receipt && !expired && !action.canConfirm && (
-        <Notice>Write access is required to confirm this action.</Notice>
+        <Notice>
+          {action.manualWorkMovedToJobs ? (
+            <Link className="underline" to="/jobs">
+              Start new work in Jobs
+            </Link>
+          ) : (
+            'Write access is required to confirm this action.'
+          )}
+        </Notice>
       )}
       <p role="status" className={receipt ? 'text-sm' : 'sr-only'}>
         {receipt &&

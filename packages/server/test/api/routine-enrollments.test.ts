@@ -3,11 +3,13 @@ import { executeRoutine } from '@retainer/runner/routine';
 import type { EnrollmentDetail, ReviewQueue, RoutineRunContext } from '@retainer/shared';
 import { afterEach, beforeAll, expect, it } from 'vitest';
 import { completeTask, lockTaskForEnding } from '../../src/agent-runtime/tasks.js';
+import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { loadConfig } from '../../src/config.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { configuredAgentMaintenance } from '../../src/extension-control/configuration.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Jobs } from '../../src/jobs/service.js';
 import { dispatchRoutines } from '../../src/routines/matcher.js';
 import { ChangeMaintenance } from '../../src/worker/changes.js';
 import { RoutineExecutor, RoutineMaintenance } from '../../src/worker/routines.js';
@@ -90,18 +92,20 @@ async function setup() {
   );
   workspaces.push(workspace);
   const discovery = db.connect({ role: 'retainer_executor', max: 1 });
-  const executor = new RoutineExecutor({
-    sql: app.sql,
-    discoverySql: discovery,
-    tokens,
-    driver: {
-      invoke: (_exe, invocation, signal) => executeRoutine(invocation, signal, app.inProcessFetch),
-    },
-    executable: { releaseDigest: 'a'.repeat(64) } as never,
-    apiOrigin: 'http://retainer.test/',
-    owner: 'enrollment-test',
-    config: { modelAvailable: false, agentAvailable: true, catalog: catalog.runtime },
-  });
+  const executorFor = (fetch: typeof app.inProcessFetch) =>
+    new RoutineExecutor({
+      sql: app.sql,
+      discoverySql: discovery,
+      tokens,
+      driver: {
+        invoke: (_exe, invocation, signal) => executeRoutine(invocation, signal, fetch),
+      },
+      executable: { releaseDigest: 'a'.repeat(64) } as never,
+      apiOrigin: 'http://retainer.test/',
+      owner: 'enrollment-test',
+      config: { modelAvailable: false, agentAvailable: true, catalog: catalog.runtime },
+    });
+  const executor = executorFor(app.inProcessFetch);
   const maintenance = new RoutineMaintenance(app.sql, discovery);
   const post = (path: string, body: unknown) => app.request(path, { key: keys.admin, body });
   const record = async (name: string) => {
@@ -225,9 +229,113 @@ async function setup() {
     claim,
     due,
     executor,
+    executorFor,
     maintenance,
   };
 }
+
+it('keeps an approved legacy receipt, pending Review question, and worker callback after manual cutover', async () => {
+  const s = await setup();
+  const { routineId, versionId } = await s.activate({
+    manifest,
+    code: code.replace("trigger.reason === 'event'", "trigger.reason === 'start'"),
+  });
+  const firstRecord = await s.record('Already enrolled');
+  const nextRecord = await s.record('New work');
+  const draft = (recordId: string) => ({
+    kind: 'enrollment',
+    routineId,
+    recordIds: [recordId],
+    input: { goal: 'Review' },
+  });
+  const prepare = (recordId: string) =>
+    s.app.request('/v1/routine-actions', { key: s.keys.agent, body: draft(recordId) });
+  const [prepared, pending] = await Promise.all([prepare(firstRecord), prepare(nextRecord)]);
+  expect(prepared.status).toBe(200);
+  expect(pending.status).toBe(200);
+  const login = await s.app.request('/auth/session', {
+    headers: { 'X-Retainer-Client': 'web' },
+    body: { key: s.keys.admin },
+  });
+  expect(login.status).toBe(200);
+  const headers = {
+    'X-Retainer-Client': 'web',
+    cookie: login.headers.get('set-cookie')?.split(';')[0] ?? '',
+  };
+  const acceptedPath = `/v1/routine-actions/${prepared.body.actionId}`;
+  const pendingPath = `/v1/routine-actions/${pending.body.actionId}`;
+  const accepted = await s.app.request(`${acceptedPath}/confirm`, { headers, body: {} });
+  expect(accepted.status).toBe(202);
+  const [id] = accepted.body.enrollments as string[];
+  if (!id) throw new Error('enrollment was not admitted');
+  const start = await s.claim(id);
+
+  const catalog = new ExtensionCatalog([]);
+  const cutover = startTestApp(db, {
+    runTokens: tokens,
+    extensionCatalog: catalog,
+    jobs: createJobsApi(s.app.sql, new Jobs(s.app.sql, { catalog: catalog.runtime }), {
+      catalog: catalog.runtime,
+      model: false,
+      agent: false,
+    }),
+    routines: { available: true, manualCutoverWorkspaces: [s.workspace] },
+  });
+  const executor = s.executorFor(cutover.inProcessFetch);
+  const get = (path: string) => cutover.request(path, { headers });
+  const post = (path: string, body: unknown) => cutover.request(path, { headers, body });
+  expect((await get(acceptedPath)).body).toMatchObject({
+    status: 'confirmed',
+    receipt: accepted.body,
+  });
+  expect(await post(`${acceptedPath}/confirm`, {})).toMatchObject({
+    status: 202,
+    body: accepted.body,
+  });
+  expect((await get(pendingPath)).body).toMatchObject({
+    status: 'pending',
+    canConfirm: false,
+    manualWorkMovedToJobs: true,
+  });
+  const blocked = { status: 409, body: { error: { code: 'routine_manual_cutover' } } };
+  expect(await post(`${pendingPath}/confirm`, {})).toMatchObject(blocked);
+  expect(
+    await post(`/v1/routines/${routineId}/enrollments`, {
+      recordIds: [nextRecord],
+      input: { goal: 'Review' },
+    }),
+  ).toMatchObject(blocked);
+  expect(
+    await cutover.request('/v1/routine-actions', { key: s.keys.agent, body: draft(nextRecord) }),
+  ).toMatchObject(blocked);
+
+  await executor.execute(start.run);
+  const review = await get('/v1/review');
+  expect(review.status).toBe(200);
+  expect(review.body.agentQuestions).toMatchObject([{ question: 'What next?' }]);
+  const [question] = review.body.agentQuestions;
+  expect(
+    (await post(`/v1/review/requests/${question.id}/answer`, { option: 'Finish' })).status,
+  ).toBe(200);
+  await s.maintenance.maintain();
+  await executor.tick();
+
+  expect(await get(`/v1/routines/${routineId}`)).toMatchObject({
+    status: 200,
+    body: { manualWorkMovedToJobs: true },
+  });
+  expect(await get(`/v1/routines/${routineId}/runs/${start.run.runId}`)).toMatchObject({
+    status: 200,
+    body: { versionId },
+  });
+  expect(await get(`/v1/enrollments/${id}`)).toMatchObject({
+    status: 200,
+    body: { status: 'finished', outcome: 'Finish' },
+  });
+  expect(await db.owner`select id from routine_enrollments where routine_id=${routineId}`).toEqual([
+    { id },
+  ]);
+});
 
 it('serializes browser confirmations across key actors and replays the reviewed enrollment batch', async () => {
   const s = await setup();

@@ -21,6 +21,8 @@ export type RoutineConfig = {
   modelAvailable: boolean;
   /** Whether the workspace agent runs on this server, for `retainer.ai.agent` (agent spec §9.4). */
   agentAvailable?: boolean | undefined;
+  /** Workspaces that admit new manual work through Jobs. */
+  manualCutoverWorkspaces?: readonly string[] | undefined;
   /**
    * Tells the routine executor a run was just queued, so it starts within
    * seconds rather than at its next scheduled pass. Hosted only: the

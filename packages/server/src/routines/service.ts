@@ -52,6 +52,7 @@ import {
 import { type Capabilities, capabilities, type RoutineConfig } from './capabilities.js';
 import { checkEnrollmentInput, Enrollments } from './enrollments.js';
 import { checkCode, checkManifest, objectFor } from './manifest.js';
+import { admitsManualRoutineWork, requireManualRoutineAdmission } from './manual-admission.js';
 import { fireTick, previewTargets, recentTriggerCount, scheduleTargets } from './matcher.js';
 import { pauseRoutine, queueRun } from './runs.js';
 
@@ -214,6 +215,10 @@ export class Routines {
     private readonly config: RoutineConfig,
   ) {
     this.enrollments = new Enrollments(sql, config);
+  }
+
+  admitsManualWork(workspaceId: string) {
+    return admitsManualRoutineWork(this.config, workspaceId);
   }
 
   /**
@@ -642,6 +647,7 @@ export class Routines {
         ),
         versions: versionRows.map((version) => presentVersion(version, names)),
         runs: await presentRuns(tx, runs, false),
+        ...(!this.admitsManualWork(caller.workspaceId) && { manualWorkMovedToJobs: true as const }),
       };
     });
   }
@@ -1016,6 +1022,7 @@ export class Routines {
 
   /** The reviewed version and exact live records for a manual-run action. */
   async prepareRunInTransaction(tx: Tx, caller: Caller, routineId: string, recordIds: string[]) {
+    requireManualRoutineAdmission(this.config, caller.workspaceId);
     const { routine, version } = await manualVersion(tx, routineId);
     const schema = await getSchema(tx, caller.workspaceId);
     const ids = [...new Set(recordIds.map((id) => id.toLowerCase()))];
@@ -1098,6 +1105,7 @@ export class Routines {
     expectedVersionId: string | undefined,
     checked: boolean,
   ) {
+    requireManualRoutineAdmission(this.config, caller.workspaceId);
     // Use the same record-before-routine lock order as enrollment starts.
     await tx`select id from records where id=any(${ids}::uuid[]) order by id for update`;
     const { version } = await manualVersion(tx, routineId, { expectedVersionId });
@@ -1149,6 +1157,7 @@ export class Routines {
   async runNow(caller: Caller, routineId: string) {
     requireAdmin(caller);
     const fired = this.tx(caller, async (tx) => {
+      requireManualRoutineAdmission(this.config, caller.workspaceId);
       await lockSchemaShared(tx, caller.workspaceId);
       // Held for the whole tick: a regular tick skips the routine meanwhile,
       // and a second press waits, then fires its own tick.
@@ -1196,6 +1205,7 @@ export class Routines {
       const schema = await getSchema(tx, caller.workspaceId);
       const target = objectFor(schema, object);
       if (!target) throw notFound(`object "${object}"`);
+      if (!this.admitsManualWork(caller.workspaceId)) return { buttons: [] };
       const rows = await tx<{ id: string; name: string; manifest: RoutineManifest }[]>`
         select r.id,r.name,s.manifest from routines r join routine_versions v on v.id=r.active_version_id
         join routine_sources s on s.id=v.source_id where r.status='active' and s.manifest->'when'->>'kind'='manual'

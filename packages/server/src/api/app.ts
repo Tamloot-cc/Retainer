@@ -238,6 +238,7 @@ export type AppDeps = {
   jobs?: (JobsApi & JobDraftTools) | undefined;
   routines?: {
     available?: boolean;
+    manualCutoverWorkspaces?: readonly string[];
     modelAvailable?: boolean;
     modelOrigin?: string | undefined;
     modelName?: string;
@@ -309,6 +310,7 @@ export function createApp(deps: AppDeps) {
   const jobsAvailable = !!jobs;
   const routineConfig = {
     catalog: extensions.catalog.runtime,
+    manualCutoverWorkspaces: jobsAvailable ? deps.routines?.manualCutoverWorkspaces : undefined,
     modelAvailable: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
     // `retainer.ai.agent` needs the agent's runtime and a way to deliver task jobs.
     agentAvailable: !!deps.agent?.runtimeSecret && (deps.agent?.tasks ?? true),
