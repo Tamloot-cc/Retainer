@@ -3949,7 +3949,7 @@ export const agentTasks = pgTable(
   {
     sessionId: uuid('session_id').primaryKey(),
     workspaceId: workspaceId(),
-    /** Idempotency: `routine:<run>:<position>`, or `extension:<job>`. */
+    /** Idempotency key scoped to the workspace and derived from the parent. */
     taskKey: text('task_key').notNull(),
     callerKind: text('caller_kind').notNull(),
     /** A routine caller: the run that waits, its routine and the effect's position. */
@@ -3959,6 +3959,11 @@ export const agentTasks = pgTable(
     /** An extension caller: the invocation's job, and its installation. */
     extensionJobId: uuid('extension_job_id'),
     installationId: uuid('installation_id'),
+    /** A Jobs caller: the action's batch and the dispatch this task can complete. */
+    jobActionId: uuid('job_action_id'),
+    jobRunId: uuid('job_run_id'),
+    jobFence: bigint('job_fence', { mode: 'bigint' }),
+    jobDispatchNonce: uuid('job_dispatch_nonce'),
     /** The caller's mode: `run` and `test` write; `dry` reports writes and calls no tool. */
     mode: text('mode').notNull(),
     /** `staged` (an extension's, until its invocation waits), `queued`, `running`, `completed`, `failed`, `cancelled`. */
@@ -3994,13 +3999,31 @@ export const agentTasks = pgTable(
       columns: [t.workspaceId, t.sessionId],
       foreignColumns: [agentSessions.workspaceId, agentSessions.id],
     }).onDelete('cascade'),
+    // Agent calls use batch intents. Their action's first run is immutable across fences.
+    foreignKey({
+      name: 'agent_tasks_job_action_fk',
+      columns: [t.workspaceId, t.jobRunId, t.jobActionId],
+      foreignColumns: [jobActions.workspaceId, jobActions.firstRunId, jobActions.id],
+    }).onDelete('cascade'),
+    unique('agent_tasks_job_dispatch_uq').on(t.workspaceId, t.jobRunId, t.jobActionId, t.jobFence),
     index('agent_tasks_due_idx').on(t.availableAt).where(sql`${t.state} in ('queued', 'running')`),
     index('agent_tasks_run_idx').on(t.workspaceId, t.routineRunId),
     index('agent_tasks_job_idx').on(t.workspaceId, t.extensionJobId),
-    check('agent_tasks_caller_kind', sql`${t.callerKind} in ('routine', 'extension')`),
+    check('agent_tasks_caller_kind', sql`${t.callerKind} in ('routine', 'extension', 'job')`),
     check(
       'agent_tasks_caller',
-      sql`(${t.callerKind} = 'routine' and ${t.routineRunId} is not null and ${t.position} is not null) or (${t.callerKind} = 'extension' and ${t.extensionJobId} is not null and ${t.installationId} is not null)`,
+      sql`(
+        ${t.jobActionId} is null and ${t.jobRunId} is null
+        and ${t.jobFence} is null and ${t.jobDispatchNonce} is null
+        and ((${t.callerKind} = 'routine' and ${t.routineRunId} is not null and ${t.position} is not null)
+          or (${t.callerKind} = 'extension' and ${t.extensionJobId} is not null and ${t.installationId} is not null))
+      ) or (
+        ${t.callerKind} = 'job' and ${t.mode} = 'run'
+        and ${t.jobActionId} is not null and ${t.jobRunId} is not null
+        and ${t.jobFence} is not null and ${t.jobFence} > 0 and ${t.jobDispatchNonce} is not null
+        and ${t.routineRunId} is null and ${t.routineId} is null and ${t.position} is null
+        and ${t.extensionJobId} is null and ${t.installationId} is null
+      )`,
     ),
     check('agent_tasks_mode', sql`${t.mode} in ('run', 'test', 'dry')`),
     check(
@@ -5597,6 +5620,7 @@ export const jobActions = pgTable(
   },
   (t): PgTableExtraConfigValue[] => [
     unique().on(t.workspaceId, t.jobId, t.id),
+    unique('job_actions_workspace_run_action_uq').on(t.workspaceId, t.firstRunId, t.id),
     unique().on(t.workspaceId, t.jobId, t.intentKey),
     unique().on(t.workspaceId, t.jobId, t.retryOf),
     unique().on(t.extensionJobId),

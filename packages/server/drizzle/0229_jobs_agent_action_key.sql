@@ -1,0 +1,1 @@
+ALTER TABLE "job_actions" ADD CONSTRAINT "job_actions_workspace_run_action_uq" UNIQUE("workspace_id","first_run_id","id");
