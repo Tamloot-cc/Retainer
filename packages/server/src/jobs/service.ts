@@ -117,10 +117,9 @@ type Plan = {
   active_version_id: string | null;
   created_at: Date;
 };
-type PreviewVersion = Pick<
-  JobVersion,
-  'id' | 'grant_ceiling' | 'approved_at' | 'withdrawn_at'
-> & { created_by: Actor };
+type PreviewVersion = Pick<JobVersion, 'id' | 'grant_ceiling' | 'approved_at' | 'withdrawn_at'> & {
+  created_by: Actor;
+};
 type JobPage = { limit?: number; cursor?: string };
 type JobFilter = JobPage & { planId?: string; focusRecordId?: string; state?: JobView['state'] };
 type Question = {
@@ -895,11 +894,7 @@ export class Jobs {
     };
   }
 
-  private requirePreviewVersion(
-    plan: Plan,
-    version: PreviewVersion,
-    draftAuthor?: Actor,
-  ) {
+  private requirePreviewVersion(plan: Plan, version: PreviewVersion, draftAuthor?: Actor) {
     if (plan.kind === 'one_off' && !draftAuthor) return;
     if (plan.status === 'archived' || version.withdrawn_at) throw notFound('job plan version');
     if (plan.kind === 'one_off') return;
