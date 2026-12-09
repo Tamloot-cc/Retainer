@@ -37,6 +37,9 @@ const resourceSchema = z.strictObject({
   timeZone: z.string().max(100).optional(),
   syncInterval: memberSchema.shape.syncInterval.optional(),
 });
+const fencedCopyError = z.object({
+  error: z.object({ code: z.enum(['stale_lease', 'job_authority_lost']) }),
+});
 
 /** A retained Calendar runner must finish its provider receipt after its copy is fenced. */
 export function acknowledgeFencedCalendarCopy(
@@ -52,7 +55,7 @@ export function acknowledgeFencedCalendarCopy(
       .clone()
       .json()
       .catch(() => null);
-    if (!['stale_lease', 'job_authority_lost'].includes(error?.error?.code)) return;
+    if (!fencedCopyError.safeParse(error).success) return;
     try {
       const workspaceId = await tokens.calendarReceiptWorkspace(sql, token);
       const workspaceHeader = c.req.header(WORKSPACE_HEADER);

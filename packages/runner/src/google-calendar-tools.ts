@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { RetryLater } from '@retainer/extension';
-import type { RetainerClient } from '@retainer/sdk';
+import { RetainerApiError, type RetainerClient } from '@retainer/sdk';
 import { isIanaTimeZone, normalizeEmail } from '@retainer/shared';
 import { z } from 'zod';
 import { GOOGLE_CALENDAR } from './google-calendar-ids.js';
@@ -76,14 +76,23 @@ export function googleEventId(job: string) {
   ).join('');
 }
 
-function resultEvent(result: Awaited<ReturnType<Request>>, definiteRefusal = false) {
+function calendarRejection(status: number, legacyCode: string, retainReceipt: boolean) {
+  if (!retainReceipt) return new CalendarProviderError(legacyCode);
+  return new CalendarProviderError(
+    [400, 401, 403, 404, 410, 412, 422].includes(status)
+      ? 'provider_calendar_rejected'
+      : 'provider_event_unconfirmed',
+  );
+}
+
+function resultEvent(result: Awaited<ReturnType<Request>>, retainReceipt = false) {
   if (!result.ok)
-    throw new CalendarProviderError(
-      definiteRefusal
-        ? 'provider_calendar_rejected'
-        : result.status === 404 || result.status === 410
-          ? 'not_on_calendar'
-          : 'provider_calendar_refused',
+    throw calendarRejection(
+      result.status,
+      result.status === 404 || result.status === 410
+        ? 'not_on_calendar'
+        : 'provider_calendar_refused',
+      retainReceipt,
     );
   return googleEventSchema.parse(result.body);
 }
@@ -141,8 +150,6 @@ export async function scheduleGoogleEvent(
           : {}),
       }),
     );
-    if (retainReceipt && result.status === 408)
-      throw new CalendarProviderError('provider_event_unconfirmed');
     const receipt = result.status === 409 ? await request(new URL(`${events}/${id}`)) : result;
     if (retainReceipt && result.status === 409 && !receipt.ok)
       throw new CalendarProviderError('provider_event_unconfirmed');
@@ -150,7 +157,11 @@ export async function scheduleGoogleEvent(
   }
   const update = functionId === GOOGLE_CALENDAR.cancel ? null : calendarUpdateInput.parse(input);
   const args = update ?? calendarCancelInput.parse(input);
-  const own = await sdk.ownCalendarCopy(args.entry, !update);
+  const own = await sdk.ownCalendarCopy(args.entry, !update).catch((error: unknown) => {
+    if (retainReceipt && error instanceof RetainerApiError && error.code === 'not_on_calendar')
+      throw new CalendarProviderError('calendar_entry_missing');
+    throw error;
+  });
   const clock = await sdk.beginCalendarObservation({
     calendar: own.calendar,
     generation: own.generation,
@@ -159,12 +170,8 @@ export async function scheduleGoogleEvent(
   if (!update) {
     url.searchParams.set('sendUpdates', args.notify);
     const result = await request(url, { method: 'DELETE' });
-    if (retainReceipt && [408, 409].includes(result.status))
-      throw new CalendarProviderError('provider_event_unconfirmed');
     if (!result.ok && ![404, 410].includes(result.status))
-      throw new CalendarProviderError(
-        retainReceipt ? 'provider_calendar_rejected' : 'provider_calendar_refused',
-      );
+      throw calendarRejection(result.status, 'provider_calendar_refused', retainReceipt);
     await publishCopies(sdk, retainReceipt, {
       ...clock,
       copies: [{ calendar: own.calendar, sourceItemId: own.sourceItemId, change: 'cancel' }],
@@ -224,8 +231,6 @@ export async function scheduleGoogleEvent(
   url.searchParams.set('sendUpdates', args.notify);
   const result = await request(...patchEvent(url, 'PATCH', changed, existing.etag));
   if (result.status === 412) throw new RetryLater({ code: 'provider_event_changed' });
-  if (retainReceipt && [408, 409].includes(result.status))
-    throw new CalendarProviderError('provider_event_unconfirmed');
   return publish(sdk, calendar, clock, resultEvent(result, retainReceipt), retainReceipt);
 }
 

@@ -1,3 +1,5 @@
+import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
+import type { RunBinding } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitJob, lockJobAdmission } from './authority.js';
@@ -69,6 +71,3 @@ export function extensionJobFenced(error: unknown) {
     ['stale_lease', 'job_authority_lost', 'job_operation_forbidden'].includes(error.code)
   );
 }
-
-import { GOOGLE_CALENDAR_REGISTRATION_ID } from '@retainer/shared';
-import type { RunBinding } from '../caller.js';

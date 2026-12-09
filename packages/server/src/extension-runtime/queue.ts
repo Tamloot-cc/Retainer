@@ -89,6 +89,7 @@ export const RUN_GRACE_SECONDS = 15;
 /** Shutdown releases per job that do not consume an attempt. */
 const FREE_RELEASES = 3;
 const calendarRefusals = new Set([
+  'calendar_entry_missing',
   'cannot_remove_organizer',
   'invalid_event_interval',
   'invalid_time_zone',

@@ -850,13 +850,20 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
 
 async function parityToolJob(
   effect: 'read' | 'write' | 'send',
-  agent = false,
-  retainedCalendar?: ExtensionManifest,
+  {
+    agent = false,
+    retainedCalendar,
+    calendarOperation = 'create',
+  }: {
+    agent?: boolean;
+    retainedCalendar?: ExtensionManifest;
+    calendarOperation?: 'create' | 'cancel';
+  } = {},
 ) {
   const owner = await member();
   const { workspaceId, userId } = owner;
   const calendar = effect === 'send';
-  const toolName = calendar ? 'google_calendar_create_event' : 'workspace_lookup';
+  const toolName = calendar ? `google_calendar_${calendarOperation}_event` : 'workspace_lookup';
   const io = {
     type: 'object',
     additionalProperties: false,
@@ -989,11 +996,15 @@ async function parityToolJob(
     kind: 'tool',
     input: calendar
       ? {
-          title: 'Reviewed meeting',
-          start: '2026-12-16T12:00:00Z',
-          end: '2026-12-16T12:30:00Z',
-          timeZone: 'UTC',
-          guests: [{ email: 'guest@example.test' }],
+          ...(calendarOperation === 'cancel'
+            ? { entry: randomUUID() }
+            : {
+                title: 'Reviewed meeting',
+                start: '2026-12-16T12:00:00Z',
+                end: '2026-12-16T12:30:00Z',
+                timeZone: 'UTC',
+                guests: [{ email: 'guest@example.test' }],
+              }),
         }
       : { name: 'Reviewed entry' },
   };
@@ -1307,7 +1318,7 @@ it
   }: { executeGoogleCalendar: typeof executeGoogleCalendar } = await import(
     /* @vite-ignore */ moduleUrl
   );
-  const fixture = await parityToolJob('send', false, manifest);
+  const fixture = await parityToolJob('send', { retainedCalendar: manifest });
   const { owner, workspaceId, jobId, connectionId, lease, request, childId, queue, jobs, broker } =
     fixture;
   const action = await broker.invoke(lease, request);
@@ -1371,23 +1382,46 @@ it
   expect(await queue.claim(workspaceId, id, 'calendar-after-evidence')).toBeNull();
 });
 
-it('records a definite Calendar refusal as failed and never redispatches it', async () => {
-  const fixture = await parityToolJob('send');
+it.each([
+  { status: 403, code: 'provider_calendar_rejected', ledger: 'failed' },
+  { status: 408, code: 'provider_event_unconfirmed', ledger: 'unknown' },
+])(
+  'classifies Calendar HTTP $status as $ledger without redispatch',
+  async ({ status, code, ledger }) => {
+    const fixture = await parityToolJob('send');
+    const { workspaceId, lease, request, childId, queue, broker } = fixture;
+    const action = await broker.invoke(lease, request);
+    const id = await childId(action.actionId);
+    const child = required(await queue.claim(workspaceId, id, 'calendar-refusal'));
+    const provider = vi.fn(async (_input: RequestInit) => Response.json({}, { status }));
+    const result = await runParityCalendar(fixture, child, provider);
+    expect(provider, JSON.stringify(result)).toHaveBeenCalledOnce();
+    expect(result).toEqual({ status: 'failed', code });
+    await queue.complete(child, result);
+    expect(await broker.invoke(lease, request)).toMatchObject({
+      actionId: action.actionId,
+      status: ledger,
+      errorCode: code,
+    });
+    expect(await queue.claim(workspaceId, id, 'calendar-after-refusal')).toBeNull();
+  },
+);
+
+it('records missing Calendar entries as a failure before the provider is called', async () => {
+  const fixture = await parityToolJob('send', { calendarOperation: 'cancel' });
   const { workspaceId, lease, request, childId, queue, broker } = fixture;
   const action = await broker.invoke(lease, request);
   const id = await childId(action.actionId);
-  const child = required(await queue.claim(workspaceId, id, 'calendar-refusal'));
-  const provider = vi.fn(async (_input: RequestInit) => Response.json({}, { status: 403 }));
+  const child = required(await queue.claim(workspaceId, id, 'calendar-no-copy'));
+  const provider = vi.fn(async () => Response.json({}));
   const result = await runParityCalendar(fixture, child, provider);
-  expect(provider, JSON.stringify(result)).toHaveBeenCalledOnce();
-  expect(result).toEqual({ status: 'failed', code: 'provider_calendar_rejected' });
+  expect(provider).not.toHaveBeenCalled();
+  expect(result).toEqual({ status: 'failed', code: 'calendar_entry_missing' });
   await queue.complete(child, result);
-  expect(await broker.invoke(lease, request)).toMatchObject({
-    actionId: action.actionId,
+  expect(await broker.poll(lease, action.actionId)).toMatchObject({
     status: 'failed',
-    errorCode: 'provider_calendar_rejected',
+    errorCode: 'calendar_entry_missing',
   });
-  expect(await queue.claim(workspaceId, id, 'calendar-after-refusal')).toBeNull();
 });
 
 it('records a submitted extension claim released before launch as failed', async () => {
@@ -1593,7 +1627,7 @@ it('keeps a queued extension call from dispatching after revocation of the revie
 
 it('gives the job agent the same installed-tool intent and durable result as the sandbox', async () => {
   const { sql, catalog, run, workspaceId, lease, request, childId, queue, broker } =
-    await parityToolJob('read', true);
+    await parityToolJob('read', { agent: true });
   const runtimeSecret = 'job-agent-fixture-runtime-secret';
   const app = startTestApp(db, {
     jobRuntime: Object.assign(broker, { agentTool: jobAgentTool(sql, broker) }),
