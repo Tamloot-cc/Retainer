@@ -26,7 +26,7 @@ import { RoutineTriggerIcon } from './trigger-icon.js';
 export function RoutinesPage() {
   const { session } = useWorkspace();
   const routines = useRoutines();
-  const canBuild = canMutate(session);
+  const canBuild = session.routinesAvailable === true && canMutate(session);
   const inChat = canStart('routine', session);
   const jobsAvailable = session.jobsAvailable === true;
   const all = routines.data?.routines ?? [];

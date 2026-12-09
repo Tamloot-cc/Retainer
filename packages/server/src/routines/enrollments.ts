@@ -39,6 +39,7 @@ import { checkActionConnections, checkActionWrite } from './action-access.js';
 import type { CalendarOwner } from './calendar-owner.js';
 import type { RoutineConfig } from './capabilities.js';
 import { objectFor } from './manifest.js';
+import { requireManualRoutineAdmission } from './manual-admission.js';
 import { hourlyAllowance, queueRun } from './runs.js';
 
 const START = { kind: 'enrollment', reason: 'start' } as const;
@@ -231,6 +232,7 @@ export class Enrollments {
   }
 
   async prepareInTransaction(tx: Tx, caller: Caller, routineId: string, input: StartInput) {
+    requireManualRoutineAdmission(this.config, caller.workspaceId);
     const { version, when, records, limits } = await checkStart(
       tx,
       caller.workspaceId,
@@ -314,6 +316,7 @@ export class Enrollments {
     input: StartInput,
     checked: boolean,
   ) {
+    requireManualRoutineAdmission(this.config, caller.workspaceId);
     const ids = recordIds(input.recordIds);
     const { limits, version } = await checkStart(
       tx,

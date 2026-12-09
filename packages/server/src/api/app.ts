@@ -53,6 +53,7 @@ import { mountModelRoutes } from '../model/mount.js';
 import { recallFrom } from '../recordings/recall.js';
 import type { RecordingOptions } from '../recordings/service.js';
 import { Recordings } from '../recordings/service.js';
+import { admitsManualRoutineWork } from '../routines/manual-admission.js';
 import { RoutineRuntime } from '../routines/runtime.js';
 import { Routines } from '../routines/service.js';
 import { type KapsoProvider, localKapso } from '../sources/kapso.js';
@@ -87,8 +88,8 @@ import { recordActionRoutes } from './routes/record-actions.js';
 import { recallDeliveryRoute, recordingRoutes, speechDeliveryRoute } from './routes/recordings.js';
 import { recordRoutes } from './routes/records.js';
 import { retrievalRoutes } from './routes/retrieval.js';
-import { routineActionRoutes } from './routes/routine-actions.js';
-import { routineRoutes, routineRuntimeRoutes } from './routes/routines.js';
+import { routineActionHistoryRoutes, routineActionRoutes } from './routes/routine-actions.js';
+import { routineHistoryRoutes, routineRoutes, routineRuntimeRoutes } from './routes/routines.js';
 import { schemaRoutes } from './routes/schema.js';
 import { templateRoutes } from './routes/templates.js';
 import { viewRoutes } from './routes/views.js';
@@ -238,6 +239,7 @@ export type AppDeps = {
   jobs?: (JobsApi & JobDraftTools) | undefined;
   routines?: {
     available?: boolean;
+    manualCutoverWorkspaces?: readonly string[];
     modelAvailable?: boolean;
     modelOrigin?: string | undefined;
     modelName?: string;
@@ -309,6 +311,7 @@ export function createApp(deps: AppDeps) {
   const jobsAvailable = !!jobs;
   const routineConfig = {
     catalog: extensions.catalog.runtime,
+    manualCutoverWorkspaces: jobsAvailable ? deps.routines?.manualCutoverWorkspaces : undefined,
     modelAvailable: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
     // `retainer.ai.agent` needs the agent's runtime and a way to deliver task jobs.
     agentAvailable: !!deps.agent?.runtimeSecret && (deps.agent?.tasks ?? true),
@@ -348,6 +351,8 @@ export function createApp(deps: AppDeps) {
             extensionWaitMs: deps.agent.extensionWaitMs,
             routines: routinesAvailable,
             jobs: jobsAvailable,
+            manualWorkMovedToJobs: (workspaceId) =>
+              routinesAvailable && !admitsManualRoutineWork(routineConfig, workspaceId),
           },
           {
             ...agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
@@ -525,11 +530,7 @@ export function createApp(deps: AppDeps) {
   fileRoutes(v1, deps.sql, deps.fileStorage, deps.fileQuota);
   recordingRoutes(v1, deps.sql, deps.fileStorage, recordings);
   if (routines && deps.runTokens) {
-    routineActionRoutes(
-      v1,
-      new RoutineActions(deps.sql, routines, !!deps.accountsSecret, publicOrigin),
-    );
-    routineRoutes(v1, routines, agent);
+    routineRoutes(v1, routines);
     routineRuntimeRoutes(
       v1,
       new RoutineRuntime(deps.sql, {
@@ -545,8 +546,20 @@ export function createApp(deps: AppDeps) {
       }),
     );
   }
-  // /mcp and the agent briefing build the same server as the chat's tools.
-  const mcpOptions: InProcessMcpOptions = { ...toolOptions, publicOrigin, buildSurface: 'mcp' };
+  if (!deps.restricted || routines) {
+    const history = routines ?? new Routines(deps.sql, routineConfig);
+    const actions = new RoutineActions(deps.sql, history, !!deps.accountsSecret, publicOrigin);
+    routineActionHistoryRoutes(v1, actions, routinesAvailable);
+    routineHistoryRoutes(v1, history, routinesAvailable, agent);
+    if (routines) routineActionRoutes(v1, actions);
+  }
+  // The briefing lists the tools of the same external server as /mcp.
+  const mcpOptions: InProcessMcpOptions = {
+    ...toolOptions,
+    publicOrigin,
+    buildSurface: 'mcp',
+    routineHistory: deps.restricted ? undefined : routineConfig,
+  };
   agentBriefingRoutes(v1, deps.sql, mcpOptions);
   app.route('/v1', v1);
 

@@ -33,8 +33,9 @@ If accepted, it replaces these as one feature:
 
 [customer-agents.md](customer-agents.md) is not changed by this version (§15).
 
-There are no users, so nothing is migrated and nothing stays compatible. The
-existing code is a source of ideas (§13), not a constraint.
+Existing routine and enrollment records stay available. Jobs are introduced
+alongside them, with legacy execution retained for standing and in-progress
+work during the [cutover](jobs-legacy-cutover.md).
 
 What does not change: Retainer's core calls no model, every write carries an
 actor taken from the credential, code runs in the closed sandbox, and the
@@ -89,8 +90,8 @@ Decided with the product owner on 2026-12-08:
 - **A run can schedule the job's next look itself** (§7).
 - **A member's one-off job may send without an admin's approval** (§4.1).
 - **A merged record keeps its job, and a deleted record stops it** (§8).
-- **Built beside routines.** Routines, enrollments and agent tasks are
-  deleted once jobs cover them (§16).
+- **Built beside routines.** Keep legacy execution until its remaining work
+  settles and its callers have verified replacements (§16).
 - **Deferred:** customer agents, and privacy and hidden instructions. They
   must not shape this version.
 
@@ -756,9 +757,10 @@ The other questions were answered on 2026-12-09 (§2).
 
 ## 16. Delivery
 
-Decided: jobs are built beside routines, as a new feature. Routines,
-enrollments and agent tasks keep working until jobs cover them, and are then
-deleted. Nothing is migrated.
+Jobs are built beside routines. Preserve legacy history and receipts, let
+admitted work settle, and keep extension-owned agent tasks available. Move
+new manual starts only for workspaces with verified replacements. Standing
+legacy work follows the [cutover checks](jobs-legacy-cutover.md).
 
 Proposed order:
 
@@ -766,7 +768,7 @@ Proposed order:
 | --- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | 1   | The engine: the tables, routing, the inbox, the states, the timer, the action ledger and send limits for fixed steps, and sandbox execution | "Email me a summary when a task is Done" works end to end |
 | 2   | The agent call using the same action ledger and limits, and the Start card                                                    | "Follow up with Dana until she confirms" works end to end |
-| 3   | Building in the chat, the screens, then deleting routines, enrollments and agent tasks                        | Nothing depends on the old code                           |
+| 3   | Building in chat, Jobs screens and Review, CLI and MCP, and separate admission for new manual work            | Jobs cover the callers switched at cutover, and legacy history and pending work still function |
 
 Reused as they are, from below the routine layer: the sandbox, extension
 tools, the agent runtime's turn, the change feed and the type check.

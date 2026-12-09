@@ -24,6 +24,7 @@ services:
       RETAINER_MODEL_UPSTREAM_ORIGIN: "${RETAINER_MODEL_UPSTREAM_ORIGIN:-}"
       # Routine model calls (docs/extensions-execution.md, Routines).
       RETAINER_ROUTINE_MODEL: "${RETAINER_ROUTINE_MODEL:-}"
+      RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES: "${RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES:-}"
       RETAINER_ROUTINE_MODEL_CALLS_PER_DAY: "${RETAINER_ROUTINE_MODEL_CALLS_PER_DAY:-}"
     networks: [default, extension-control]
     healthcheck:

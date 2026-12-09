@@ -37,6 +37,9 @@ export function datePart(date: { words: string; zone: string }): string {
   return `Today is ${date.words} (${date.zone}).`;
 }
 
+const MANUAL_CUTOVER_CONTEXT =
+  'This workspace starts new manual work in Jobs. Use the Jobs review flow when available. If this chat cannot prepare a Job, direct the person to Jobs in Retainer. Use the legacy routine tools for existing history and admitted work.';
+
 export function chatContext(input: {
   ownerName: string;
   personal: boolean;
@@ -47,18 +50,21 @@ export function chatContext(input: {
   /** The chat pinned the routine tools (routines-in-chat spec §3.2). */
   routines?: boolean;
   jobs?: boolean;
+  manualWorkMovedToJobs?: boolean;
   jobBatchReview?: boolean;
   builds?: boolean;
   date: { words: string; zone: string };
 }): string {
   const list = (names: string[]) => (names.length ? names.join(', ') : 'none yet');
   const routineDrafts = input.routines && !input.jobs;
+  const legacyManual = input.routines && !input.manualWorkMovedToJobs;
   return [
     'Context for this chat, added by Retainer (not written by the person):',
     `- You work for ${input.ownerName || 'this workspace'}${input.personal ? ', whose personal memory is "me"' : ''}.`,
     `- Workspace: ${input.workspaceName}.`,
     `- Objects: ${list(input.objects)}. Event types: ${list(input.eventTypes)}.`,
     `- ${datePart(input.date)}`,
+    ...(input.manualWorkMovedToJobs ? [`- ${MANUAL_CUTOVER_CONTEXT}`] : []),
     ...(input.jobs
       ? [
           '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job to show the person what they will authorize.',
@@ -72,7 +78,7 @@ export function chatContext(input: {
     ...(input.client === 'web'
       ? [
           input.builds
-            ? `- This chat can render prepared dashboards, views and customer agents${routineDrafts ? ' and routine proposals' : ''}. Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${routineDrafts ? ' or get_guide("routines")' : ''} before drafting one or suggesting ideas for one. Use prepare_build to show a draft, and get_build_status before refining it.${input.routines ? ' For a request to run an existing approved manual routine now, prepare_routine_run shows a card for the person to review and run.' : ''}${routineDrafts ? ' For ongoing work on specific records, use prepare_enrollment if available and ask the person to press Start.' : ''}`
+            ? `- This chat can render prepared dashboards, views and customer agents${routineDrafts ? ' and routine proposals' : ''}. Read get_guide("dashboards"), get_guide("views"), get_guide("customer_agents")${routineDrafts ? ' or get_guide("routines")' : ''} before drafting one or suggesting ideas for one. Use prepare_build to show a draft, and get_build_status before refining it.${legacyManual ? ' For a request to run an existing approved manual routine now, prepare_routine_run shows a card for the person to review and run.' : ''}${legacyManual && routineDrafts ? ' For ongoing work on specific records, use prepare_enrollment if available and ask the person to press Start.' : ''}`
             : routineDrafts
               ? '- This chat is in Retainer’s web app, which can show dashboards, views and routine drafts; read get_guide("dashboards"), get_guide("views") or get_guide("routines") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence; for checked routines, a ```retainer-routine fence with the flow from the routines guide.'
               : '- This chat is in Retainer’s web app, which can show dashboards and views; read get_guide("dashboards") or get_guide("views") before drafting one or suggesting ideas for one. For checked views, use a ```retainer-view fence.',
@@ -85,7 +91,7 @@ export function chatContext(input: {
     ...(input.client === 'whatsapp'
       ? [
           '- Reply in plain text. Summarize drafts and give the authenticated Retainer review URL from the tool result.',
-          ...(input.routines
+          ...(legacyManual
             ? [
                 '- For a manual routine or enrollment, prepare it and give the review URL so the person can act in Retainer.',
               ]

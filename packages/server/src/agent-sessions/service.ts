@@ -120,6 +120,7 @@ export type AgentConfig = {
   /** Routines are enabled: chats pin the routine tools (routines-in-chat spec §3.1). */
   routines?: boolean | undefined;
   jobs?: boolean | undefined;
+  manualWorkMovedToJobs?: (workspaceId: string) => boolean;
 };
 
 /** A saved chat message as the read endpoint returns it. */
@@ -294,6 +295,7 @@ export class AgentSessions {
       client === 'web' || client === 'whatsapp',
       client === 'cli' && !!caller.cli,
       this.config.jobs === true && client === 'web' && !!caller.person && !caller.staff,
+      this.config.manualWorkMovedToJobs?.(caller.workspaceId),
     );
     const [row] = await tx<SessionRow[]>`
       insert into agent_sessions (workspace_id, kind, client, access_kind, owner, person_id, tools, extension_tools, system_blocks, limits)
@@ -834,6 +836,8 @@ export class AgentSessions {
     const date = workspaceDate(new Date(), workspace?.settings.timeZone);
     if (!first && session.last_date === date.day) return [];
     if (!first) return [datePart(date)];
+    const manualWorkMovedToJobs = this.config.manualWorkMovedToJobs?.(caller.workspaceId) ?? false;
+    const tools = session.tools as { name: string }[];
     const schema = await getSchema(tx, session.workspace_id);
     const names = (ids: string[]) =>
       ids.map((id) => schema.objectsById.get(id)?.name).filter((name): name is string => !!name);
@@ -847,10 +851,11 @@ export class AgentSessions {
         eventTypes: names(schema.eventTypeIds),
         date,
         client: session.client,
-        routines: pinsRoutines(session.tools as { name: string }[]),
-        jobs: pinsJobs(session.tools as { name: string }[]),
-        jobBatchReview: pinsJobBatchReview(session.tools as { name: string }[]),
-        builds: pinsBuilds(session.tools as { name: string }[]),
+        routines: pinsRoutines(tools),
+        jobs: pinsJobs(tools),
+        manualWorkMovedToJobs,
+        jobBatchReview: pinsJobBatchReview(tools),
+        builds: pinsBuilds(tools),
       }),
     ];
   }

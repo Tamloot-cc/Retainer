@@ -400,6 +400,17 @@ const configSchema = z
     /** Hosted routine model credentials. The API signs; the proxy and usage route verify. */
     RETAINER_ROUTINE_MODEL_PRIVATE_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
     RETAINER_ROUTINE_MODEL_PUBLIC_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    /** Workspace IDs whose new manual runs and enrollment starts have moved to Jobs. */
+    RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES: z
+      .string()
+      .default('')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((id) => id.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.uuid())),
     /** The one model routine code calls (routines spec §4.5). */
     RETAINER_ROUTINE_MODEL: z.preprocess(
       emptyToUndefined,

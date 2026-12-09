@@ -507,9 +507,13 @@ follow-ups" and "Writes to Israeli clients in Hebrew" go in me.
   with log_event, as for any fact. A fact you learned in the chat itself
   needs no source.
 - You cannot delete a fact. Your user removes one in Settings → Memory.`;
-const ROUTINES = `# Build a routine
+const ROUTINES = (manualWorkMovedToJobs = false) => `# Build a routine
 
 A routine is a standing instruction for the workspace: when something happens, if a condition holds, do something. It acts later, on its own, as an agent. You draft it; a person proposes it; a workspace admin approves it. Nothing runs before approval, so never say a routine is active.
+
+## Stored routine history
+When the connection offers routine history tools, use list_routines and get_routine to find saved versions. Use get_routine_run for a recorded run, list_enrollments and get_enrollment for enrollments, and get_routine_preview or get_routine_job for stored sandbox results.
+If validate_routine is unavailable, use the Jobs guide for new automation where prepare_job is available.
 
 ## Routine, or something else
 - A question gets a plain answer. A change to make now ("mark these five deals as lost") is done now with the write tools. A list to work through is a view (get_guide("views")). A routine is for what should keep happening.
@@ -576,10 +580,14 @@ Use prepare_build with feature "routine" and definition containing sourceId, pre
 ### Fallback for a chat pinned without prepare_build
 Use a retainer-routine fence with the same text and report fields, but rename sourceId to source, previewId to preview, and put an edit's routine ID in routine. The person proposes from the legacy card.
 
-## Run an approved manual routine
-For a request to run an existing routine now, use list_routines and get_routine and resolve the exact record IDs the person named. Ask one short question if the routine or targets are ambiguous. Call prepare_routine_run with the routine ID and 1–50 record IDs. Say that you prepared the action. Share the returned review link or path so the person can inspect the version and records and click Run routine. Retainer web chat also shows the confirmation card. If this chat lacks the tool, direct the person to the routine's button on the record.
+## ${manualWorkMovedToJobs ? 'Start manual work in Jobs' : 'Run an approved manual routine'}
+${
+  manualWorkMovedToJobs
+    ? 'Use Jobs for new manual runs and enrollments in this workspace. Read get_guide("jobs") for the review flow.\n\n'
+    : `For a request to run an existing routine now, use list_routines and get_routine and resolve the exact record IDs the person named. Ask one short question if the routine or targets are ambiguous. Call prepare_routine_run with the routine ID and 1–50 record IDs. Say that you prepared the action. Share the returned review link or path so the person can inspect the version and records and click Run routine. Retainer web chat also shows the confirmation card. If this chat lacks the tool, direct the person to the routine's button on the record.
 
-For ongoing work on specific records, use an approved enrollment routine. Check list_routines for its input and choose exact record IDs. Agree on a goal and any guidance with the person, then call prepare_enrollment with the routineId, 1–20 recordIds and the input. Share the returned review link or path so the person can review the records and input and press Start. Retainer web chat also shows the confirmation card. Use list_enrollments to find ongoing work by routine or record and get_enrollment to read its log. For a stop request, send the person to the enrollment controls on its routine page.
+For ongoing work on specific records, use an approved enrollment routine. Check list_routines for its input and choose exact record IDs. Agree on a goal and any guidance with the person, then call prepare_enrollment with the routineId, 1–20 recordIds and the input. Share the returned review link or path so the person can review the records and input and press Start. Retainer web chat also shows the confirmation card. `
+}Use list_enrollments to find ongoing work by routine or record and get_enrollment to read its log. For a stop request, send the person to the enrollment controls on its routine page.
 
 To build one, use when.kind "enrollment" with when.object, optional when.input (a bounded object schema), and optional when.events for linked event types. Put the ceilings in limits: runs, days, and tool counts or minimum gaps. The condition is checked when a person starts. The routine's member tools use that person's connections. Preview the first run with sampleInput.
 
@@ -658,7 +666,7 @@ export const GUIDES = {
     promptIntro: 'Help me build a routine for this workspace.',
     description:
       'Draft, check and dry-run a routine (a standing automation) from a description, suggest routines worth building, and how to build one from a view. Read before writing or suggesting any routine.',
-    text: ROUTINES,
+    text: ROUTINES(),
   },
   jobs: {
     title: 'Prepare jobs',
@@ -721,13 +729,14 @@ const BUILD_WORKFLOW = [
   'The person keeps the draft in Retainer. Shared automation requires admin approval.',
 ].join('\n');
 
-export function guideText(name: keyof typeof GUIDES) {
+export function guideText(name: keyof typeof GUIDES, manualWorkMovedToJobs = false) {
+  const text = name === 'routines' && manualWorkMovedToJobs ? ROUTINES(true) : GUIDES[name].text;
   return name === 'dashboards' ||
     name === 'views' ||
     name === 'routines' ||
     name === 'customer_agents'
-    ? `${BUILD_WORKFLOW}\n\n${GUIDES[name].text}`
-    : GUIDES[name].text;
+    ? `${BUILD_WORKFLOW}\n\n${text}`
+    : text;
 }
 
 type GuideName = keyof typeof GUIDES;

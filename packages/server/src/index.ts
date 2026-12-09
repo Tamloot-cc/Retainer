@@ -166,6 +166,7 @@ if (role === 'api' || role === 'all' || role === 'control' || role === 'extensio
           agentWhatsApp,
           routines: {
             available: extensions.routinesAvailable,
+            manualCutoverWorkspaces: config.RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES,
             modelAvailable: !!(config.RETAINER_MODEL_API_KEY || config.RETAINER_MODEL_ORIGIN),
             modelOrigin: config.RETAINER_MODEL_ORIGIN,
             modelName: config.RETAINER_ROUTINE_MODEL,

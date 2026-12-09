@@ -77,6 +77,7 @@ export function createApiHandler(
     // The API issues routine-only credentials for the hosted model proxy.
     routines: {
       available: routinesAvailable,
+      manualCutoverWorkspaces: config.RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES,
       modelAvailable: !!(config.RETAINER_MODEL_ORIGIN && config.RETAINER_ROUTINE_MODEL_PRIVATE_KEY),
       modelOrigin: config.RETAINER_MODEL_ORIGIN,
       modelName: config.RETAINER_ROUTINE_MODEL,

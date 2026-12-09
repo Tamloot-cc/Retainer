@@ -3,10 +3,13 @@ import { executeRoutine } from '@retainer/runner/routine';
 import { ROUTINE_LIMITS } from '@retainer/shared';
 import { generateKeyPair } from 'jose';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { revokeApiKey } from '../../src/auth/keys.js';
 import { loadConfig } from '../../src/config.js';
 import { extensionServices } from '../../src/extension-control/configuration.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Jobs } from '../../src/jobs/service.js';
 import { dispatchRoutines } from '../../src/routines/matcher.js';
 import {
   type RoutineDriver,
@@ -2622,6 +2625,97 @@ describe('routines: findings from the live test (issue 147)', () => {
       select state from routine_run_results where run_id=${runId} and position=1`;
     expect(row?.state).toBe('failed');
   });
+});
+
+it('cuts over only new manual routine work when Jobs are available for the configured workspace', async () => {
+  const s = await setup();
+  const catalog = new ExtensionCatalog([]);
+  const routines = {
+    available: true,
+    modelAvailable: true,
+    manualCutoverWorkspaces: [s.workspace],
+  };
+  const withoutJobs = startTestApp(db, { runTokens: tokens, routines });
+  const withJobs = startTestApp(db, {
+    runTokens: tokens,
+    routines,
+    jobs: createJobsApi(s.app.sql, new Jobs(s.app.sql, { catalog: catalog.runtime }), {
+      catalog: catalog.runtime,
+      model: false,
+      agent: false,
+    }),
+  });
+  const uses = { tools: [], model: false };
+  const code = 'export async function main() {}';
+  const manual = await activate(s, {
+    manifest: { when: { kind: 'manual', object: 'company', label: 'Evaluate company' }, uses },
+    code,
+  });
+  const schedule = await activate(s, {
+    manifest: { when: { kind: 'schedule', cron: '0 9 * * 1' }, uses },
+    code,
+  });
+  const recordId = await createCompany(s.app, s.keys.admin, 'Acme');
+  const runPath = `/v1/routines/${manual.routineId}/run`;
+  const run = { key: s.keys.admin, body: { recordIds: [recordId] } };
+  const keyed = { ...run, headers: { 'Idempotency-Key': randomUUID() } };
+  const buttons = '/v1/routines/buttons?object=company';
+  const testPath = `/v1/routines/${manual.routineId}/versions/${manual.versionId}/test`;
+  const blocked = { status: 409, body: { error: { code: 'routine_manual_cutover' } } };
+
+  expect(await withoutJobs.request(buttons, { key: s.keys.admin })).toMatchObject({
+    status: 200,
+    body: { buttons: [{ routineId: manual.routineId }] },
+  });
+  const admitted = await withoutJobs.request(runPath, keyed);
+  expect(admitted).toMatchObject({ status: 202, body: { runs: [expect.any(String)] } });
+  expect(await withJobs.request(runPath, keyed)).toMatchObject({
+    status: 202,
+    body: admitted.body,
+  });
+  expect(await withJobs.request(runPath, run)).toMatchObject(blocked);
+  expect(await withJobs.request(testPath, { key: s.keys.admin, body: { recordId } })).toMatchObject(
+    blocked,
+  );
+  expect(
+    await withJobs.request(`/v1/routines/${schedule.routineId}/run-now`, {
+      key: s.keys.admin,
+      body: {},
+    }),
+  ).toMatchObject(blocked);
+  expect(
+    await withJobs.request('/v1/routine-actions', {
+      key: s.keys.agent,
+      body: { kind: 'run', routineId: manual.routineId, recordIds: [recordId] },
+    }),
+  ).toMatchObject(blocked);
+  expect(await withJobs.request(buttons, { key: s.keys.admin })).toMatchObject({
+    status: 200,
+    body: { buttons: [] },
+  });
+
+  await db.owner`update routines set next_fire_at=now()-interval '1 minute' where id=${schedule.routineId}`;
+  await s.maintenance.maintain();
+  await s.executor.tick();
+  expect(
+    await db.owner`select trigger_kind,status from routine_runs where routine_id=${schedule.routineId}`,
+  ).toEqual([{ trigger_kind: 'schedule', status: 'succeeded' }]);
+  expect(
+    await db.owner`select id,status from routine_runs where routine_id=${manual.routineId}`,
+  ).toEqual([{ id: admitted.body.runs[0], status: 'succeeded' }]);
+
+  const other = await setup();
+  const otherManual = await activate(other, {
+    manifest: { when: { kind: 'manual', object: 'company', label: 'Evaluate company' }, uses },
+    code,
+  });
+  const otherRecord = await createCompany(other.app, other.keys.admin, 'Unaffected workspace');
+  expect(
+    await withJobs.request(`/v1/routines/${otherManual.routineId}/run`, {
+      key: other.keys.admin,
+      body: { recordIds: [otherRecord] },
+    }),
+  ).toMatchObject({ status: 202, body: { runs: [expect.any(String)] } });
 });
 
 describe('routines: run now, and a paused schedule (issue 147)', () => {

@@ -5,6 +5,7 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Button, Notice, Page } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { QueryError } from '../state.js';
+import { isManualCutover, ManualCutoverNotice } from './manual-cutover-notice.js';
 import { routinesKey } from './model.js';
 
 export function RoutineActionCard({ actionId }: { actionId: string }) {
@@ -38,6 +39,7 @@ export function RoutineActionCard({ actionId }: { actionId: string }) {
     return <QueryError error={review.error} retry={() => void review.refetch()} />;
   const action = review.data;
   const receipt = confirm.data ?? action.receipt;
+  const movedToJobs = action.manualWorkMovedToJobs || isManualCutover(confirm.error);
   const expired =
     action.status === 'expired' ||
     elapsed === action.expiresAt ||
@@ -50,7 +52,7 @@ export function RoutineActionCard({ actionId }: { actionId: string }) {
   );
   return (
     <DraftCard
-      notice={confirm.error && <Notice error>{confirm.error.message}</Notice>}
+      notice={confirm.error && !movedToJobs && <Notice error>{confirm.error.message}</Notice>}
       actions={
         receipt ? (
           runId ? (
@@ -66,7 +68,7 @@ export function RoutineActionCard({ actionId }: { actionId: string }) {
               {enrollment ? 'Open enrollments' : 'Open runs'}
             </Link>
           )
-        ) : action.canConfirm && !expired ? (
+        ) : action.canConfirm && !expired && !movedToJobs ? (
           <Button
             variant="primary"
             size="small"
@@ -130,11 +132,16 @@ export function RoutineActionCard({ actionId }: { actionId: string }) {
           })}
         </ul>
       )}
-      {!receipt && expired && (
+      {!receipt && movedToJobs && <ManualCutoverNotice />}
+      {!receipt && !movedToJobs && expired && (
         <Notice>This action expired. Prepare a new action to continue.</Notice>
       )}
-      {!receipt && !expired && !action.canConfirm && (
-        <Notice>Write access is required to confirm this action.</Notice>
+      {!receipt && !movedToJobs && !expired && !action.canConfirm && (
+        <Notice>
+          {action.runtimeUnavailable
+            ? 'The routine runner is unavailable.'
+            : 'Write access is required to confirm this action.'}
+        </Notice>
       )}
       <p role="status" className={receipt ? 'text-sm' : 'sr-only'}>
         {receipt &&

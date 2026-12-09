@@ -412,6 +412,8 @@ export type RoutineActionReview = (
   status: 'pending' | 'expired' | 'confirmed';
   receipt: RoutineActionReceipt | null;
   canConfirm: boolean;
+  manualWorkMovedToJobs?: true;
+  runtimeUnavailable?: true;
   reviewer: string;
 };
 

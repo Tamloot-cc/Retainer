@@ -78,8 +78,8 @@ export function RoutinePage() {
 function Routine({ routine }: { routine: RoutineDetail }) {
   const { session } = useWorkspace();
   const client = useQueryClient();
-  const admin = canMutate(session, 'admin');
-  const canWrite = canMutate(session);
+  const admin = session.routinesAvailable === true && canMutate(session, 'admin');
+  const canWrite = session.routinesAvailable === true && canMutate(session);
   const [outcome, setOutcome] = useState<ReactNode>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [testing, setTesting] = useState<RoutineVersionView | null>(null);
@@ -209,7 +209,9 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                 </Button>
               }
             >
-              {routine.status === 'active' && active?.manifest.when.kind === 'schedule' ? (
+              {routine.status === 'active' &&
+              active?.manifest.when.kind === 'schedule' &&
+              !routine.manualWorkMovedToJobs ? (
                 <MenuAction onSelect={() => setConfirmRunNow(true)}>Run now…</MenuAction>
               ) : null}
               {routine.status === 'active' ? (
@@ -320,11 +322,12 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                   <Button disabled={busy || archived} onClick={() => setDryRun(version)}>
                     Dry run…
                   </Button>
-                  {version.manifest.when.kind !== 'enrollment' && (
-                    <Button disabled={busy || archived} onClick={() => setTesting(version)}>
-                      Test on a record…
-                    </Button>
-                  )}
+                  {version.manifest.when.kind !== 'enrollment' &&
+                    !routine.manualWorkMovedToJobs && (
+                      <Button disabled={busy || archived} onClick={() => setTesting(version)}>
+                        Test on a record…
+                      </Button>
+                    )}
                 </Row>
               ) : (
                 <Muted>A workspace admin reviews and approves it.</Muted>
@@ -356,11 +359,11 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                   <Button disabled={busy} onClick={() => setDryRun(active)}>
                     Dry run…
                   </Button>
-                ) : (
+                ) : !routine.manualWorkMovedToJobs ? (
                   <Button disabled={busy} onClick={() => setTesting(active)}>
                     Test on a record…
                   </Button>
-                )}
+                ) : null}
               </Row>
             ) : null}
           </Stack>

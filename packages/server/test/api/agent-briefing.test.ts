@@ -1,5 +1,8 @@
 import type { AgentBriefing } from '@retainer/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createJobsApi } from '../../src/api/routes/jobs-service.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Jobs } from '../../src/jobs/service.js';
 import { GUIDE_NAMES, GUIDES, guideText } from '../../src/mcp/guides.js';
 import { INSTRUCTIONS } from '../../src/mcp/instructions.js';
 import { type McpTestClient, startTestApp } from '../helpers/app.js';
@@ -83,6 +86,55 @@ describe('GET /v1/agent-briefing', () => {
 });
 
 describe('GET /v1/agent-briefing with routines on', () => {
+  it('reports and serves Jobs guidance only for the opted-in workspace', async () => {
+    const { tokens } = await testRunTokens();
+    const seed = startTestApp(db);
+    const setup = (name: string) =>
+      seed.setupWorkspace(
+        { name },
+        { agent: { actor: { type: 'agent', id: 'builder' }, scopes: ['read', 'write'] } },
+      );
+    const cutover = await setup('Briefing cutover');
+    const legacy = await setup('Briefing legacy');
+    const catalog = new ExtensionCatalog([]);
+    const app = startTestApp(db, {
+      runTokens: tokens,
+      routines: { available: true, manualCutoverWorkspaces: [cutover.workspace.id] },
+      jobs: createJobsApi(seed.sql, new Jobs(seed.sql, { catalog: catalog.runtime }), {
+        catalog: catalog.runtime,
+        model: false,
+        agent: false,
+      }),
+    });
+    for (const workspace of [cutover, legacy]) {
+      const key = workspace.keys.agent;
+      const optedIn = workspace === cutover;
+      const client = await app.mcpClient(key);
+      clients.push(client);
+      const briefing = await app.request<AgentBriefing>('/v1/agent-briefing', { key });
+      expect(briefing.status).toBe(200);
+      expect(sorted(briefing.body.tools)).toEqual(await listed(client));
+      expect(briefing.body.instructions).toBe(client.getInstructions());
+      expect(briefing.body.instructions.includes('starts new manual work in Jobs')).toBe(optedIn);
+      const names = briefing.body.tools.map((tool) => tool.name);
+      expect(names).toContain('prepare_job');
+      expect(names).toContain('get_enrollment');
+      for (const name of ['prepare_routine_run', 'prepare_enrollment'])
+        expect(names.includes(name)).toBe(!optedIn);
+      const markdown = briefing.body.guides.find(({ name }) => name === 'routines')?.markdown;
+      if (markdown === undefined) throw new Error('Missing routines guide');
+      expect(markdown.includes('Use Jobs for new manual runs and enrollments')).toBe(optedIn);
+      expect(markdown.includes('prepare_routine_run')).toBe(!optedIn);
+      const guide = await client.call('get_guide', { name: 'routines' });
+      expect(guide.body).toBe(markdown);
+      const prompt = await client.getPrompt({ name: 'routines' });
+      expect(prompt.messages[0]?.content).toMatchObject({
+        type: 'text',
+        text: expect.stringContaining(markdown),
+      });
+    }
+  });
+
   it('lists the Routines tools exactly as /mcp does', async () => {
     const { tokens } = await testRunTokens();
     const app = startTestApp(db, {

@@ -7,6 +7,7 @@ import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { QueryError } from '../state.js';
+import { isManualCutover, ManualCutoverNotice } from './manual-cutover-notice.js';
 import { routinesKey } from './model.js';
 
 export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) {
@@ -46,6 +47,7 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
   const started = start.isSuccess || receipt.data?.started === true;
   const checking = receipt.isPending || receipt.isFetching;
   const stale = start.error instanceof RetainerApiError && [409, 422].includes(start.error.status);
+  const movedToJobs = isManualCutover(start.error);
   const writable = canMutate(session);
   const ready = !started && !expired && !stale && writable && !checking;
   const labels = new Map(
@@ -53,7 +55,7 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
   );
   return (
     <DraftCard
-      notice={start.error && <Notice error>{start.error.message}</Notice>}
+      notice={start.error && !movedToJobs && <Notice error>{start.error.message}</Notice>}
       actions={
         started ? (
           <Link to="/routines/$id" params={{ id: action.routineId }} hash="enrollments">
@@ -115,7 +117,10 @@ export function EnrollmentStartCard({ action }: { action: PreparedEnrollment }) 
           })}
         </ul>
       )}
-      {!started && (expired || stale) && <Notice>Ask the agent to prepare the start again.</Notice>}
+      {!started && movedToJobs && <ManualCutoverNotice />}
+      {!started && !movedToJobs && (expired || stale) && (
+        <Notice>Ask the agent to prepare the start again.</Notice>
+      )}
       {!started && !expired && !writable && <Notice>Write access is required to start.</Notice>}
       {ready && receipt.isError && (
         <QueryError

@@ -3,7 +3,10 @@ import { RETAINER_ROUTINE_TOOL_NAMES, RETAINER_TOOL_NAMES, WEB_MAX_USES } from '
 import { beforeAll, describe, expect, it } from 'vitest';
 import { taskTools } from '../../src/agent-sessions/tasks.js';
 import { CHAT_BUILD_TOOLS } from '../../src/agent-sessions/tools.js';
+import { createJobsApi } from '../../src/api/routes/jobs-service.js';
 import { inWorkspace } from '../../src/db/tx.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { Jobs } from '../../src/jobs/service.js';
 import { agentToolHost } from '../../src/mcp/agent-tools.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { startTestApp, type TestApp } from '../helpers/app.js';
@@ -44,13 +47,16 @@ beforeAll(async () => {
   workspaceId = setup.workspace.id;
 });
 
-async function turn(app: TestApp, key: string) {
-  const created = await app.request<{ id: string }>('/v1/agent/chats', {
+async function turn(app: TestApp, key: string, createWith = app) {
+  const created = await createWith.request<{ id: string }>('/v1/agent/chats', {
     key,
     body: { client: 'web' },
   });
   expect(created.status).toBe(201);
-  const id = created.body.id;
+  return claimTurn(app, key, created.body.id);
+}
+
+async function claimTurn(app: TestApp, key: string, id: string) {
   const token = await app.request<{ token: string }>(`/v1/agent/chats/${id}/token`, {
     key,
     method: 'POST',
@@ -62,7 +68,7 @@ async function turn(app: TestApp, key: string) {
   expect(claimed.status, JSON.stringify(claimed.body)).toBe(200);
   const body = claimed.body as {
     turnToken: string;
-    session: { tools: { name: string }[] };
+    session: { firstTurn: boolean; tools: { name: string }[] };
     addedParts: string[];
   };
   const call = (name: string, input: object = {}) =>
@@ -70,10 +76,89 @@ async function turn(app: TestApp, key: string) {
       key: body.turnToken,
       body: { toolCallId: randomUUID(), input },
     });
-  return { ...body, call };
+  return { ...body, id, call };
 }
 
 describe('the chat’s routine tools', () => {
+  it('guides opted-in chats to Jobs without changing old pinned tools', async () => {
+    const { tokens } = await testRunTokens();
+    const catalog = new ExtensionCatalog([]);
+    const routines = { available: true, manualCutoverWorkspaces: [workspaceId] };
+    const jobs = createJobsApi(
+      withRoutines.sql,
+      new Jobs(withRoutines.sql, { catalog: catalog.runtime }),
+      {
+        catalog: catalog.runtime,
+        model: false,
+        agent: false,
+      },
+    );
+    const cutover = startTestApp(db, { agent, runTokens: tokens, routines, jobs });
+    const noJobs = startTestApp(db, { agent, runTokens: tokens, routines });
+    const historyOnly = startTestApp(db, {
+      agent,
+      jobs,
+      routines: { ...routines, available: false },
+    });
+    const legacyTools = ['prepare_routine_run', 'prepare_enrollment'];
+    const newChat = await turn(cutover, keys.writer);
+    const names = newChat.session.tools.map((tool) => tool.name);
+    expect(names).toContain('get_enrollment');
+    expect(names).toContain('validate_routine');
+    for (const name of legacyTools) {
+      expect(names).not.toContain(name);
+      expect(newChat.addedParts.join(' ')).not.toContain(name);
+    }
+    expect(newChat.addedParts.join(' ')).toContain('This workspace starts new manual work in Jobs');
+
+    const oldChat = await turn(cutover, keys.writer, withRoutines);
+    expect(oldChat.session.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(legacyTools),
+    );
+    expect(oldChat.addedParts.join(' ')).toContain('This workspace starts new manual work in Jobs');
+    expect(
+      (
+        await oldChat.call('prepare_routine_run', {
+          routineId: randomUUID(),
+          recordIds: [randomUUID()],
+        })
+      ).body,
+    ).toMatchObject({ ok: false, error: { code: 'routine_manual_cutover' } });
+    const oldRuntime = `/v1/agent/runtime/sessions/${oldChat.id}`;
+    const reported = await cutover.request(`${oldRuntime}/report`, {
+      key: oldChat.turnToken,
+      body: {
+        stepId: randomUUID(),
+        usage: { input: 40, cacheRead: 0, cacheWrite: 0, output: 7 },
+        webSearches: 0,
+        toolCalls: 1,
+        finishReason: 'tool-calls',
+      },
+    });
+    expect(reported.status).toBe(200);
+    const closed = await cutover.request(`${oldRuntime}/close`, {
+      key: oldChat.turnToken,
+      body: { status: 'completed', durationMs: 1000 },
+    });
+    expect(closed.status).toBe(200);
+    const continued = await claimTurn(cutover, keys.writer, oldChat.id);
+    expect(continued.session.firstTurn).toBe(false);
+    expect(continued.session.tools).toEqual(oldChat.session.tools);
+    expect(continued.addedParts.join(' ')).not.toContain(
+      'This workspace starts new manual work in Jobs',
+    );
+
+    const legacy = await turn(noJobs, keys.writer);
+    expect(legacy.session.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(legacyTools),
+    );
+    expect(legacy.addedParts.join(' ')).toContain('prepare_routine_run');
+
+    const withoutRunner = await turn(historyOnly, keys.writer);
+    expect(withoutRunner.session.tools.map((tool) => tool.name)).not.toContain('validate_routine');
+    expect(withoutRunner.addedParts.join(' ')).not.toContain('Use the legacy routine tools');
+  });
+
   it('pins the routine group without propose_routine, and names the guide on the web', async () => {
     const chat = await turn(withRoutines, keys.writer);
     const names = chat.session.tools.map((tool) => tool.name);
