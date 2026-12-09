@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
@@ -22,7 +23,10 @@ const exec = promisify(execFile);
 const project = `retainer-jobs-${randomUUID().slice(0, 8)}`;
 const postgresPort = await freePort();
 const port = await freePort();
+const apiPort = await freePort();
+const controlPort = await freePort();
 const origin = `http://127.0.0.1:${port}`;
+const workspaceSlug = 'jobs-fixture';
 const providerHost = process.env.RETAINER_JOBS_TEST_HOST ?? 'host.docker.internal';
 const artifacts = 'artifacts/extensions';
 const appImage = process.env.RETAINER_JOBS_TEST_IMAGE ?? 'retainer:jobs-integration-review';
@@ -253,16 +257,32 @@ writeFileSync(
     ports: !override ["127.0.0.1:${postgresPort}:5432"]
   retainer:
     image: ${appImage}${providerRoute}
-    ports: !override ["127.0.0.1:${port}:8787"]
+    ports: !override ["127.0.0.1:${apiPort}:8787"]
     environment:
       RETAINER_AUTH_SECRET: "\${RETAINER_AUTH_SECRET}"
       RETAINER_JOB_ENDING_SECRET: "\${RETAINER_JOB_ENDING_SECRET}"
-      RETAINER_GOOGLE_CLIENT_ID: jobs-fixture-client
-      RETAINER_GOOGLE_CLIENT_SECRET: jobs-fixture-secret
       JOBS_FIXTURE_COMPOSIO_ORIGIN: http://${providerHost}:${gmail.port}
       NODE_OPTIONS: --import=/fixtures/jobs-gmail-fetch.mjs
     volumes:
       - ${JSON.stringify(`${resolve('scripts/fixtures/jobs-gmail-fetch.mjs')}:/fixtures/jobs-gmail-fetch.mjs:ro`)}
+  control:
+    image: ${appImage}
+    ports: ["127.0.0.1:${controlPort}:8787"]
+    environment:
+      DATABASE_URL: postgres://retainer:retainer@postgres:5432/retainer
+      RETAINER_ROLE: control
+      RETAINER_PUBLIC_ORIGIN: "\${RETAINER_PUBLIC_ORIGIN}"
+      RETAINER_AUTH_SECRET: "\${RETAINER_AUTH_SECRET}"
+      RETAINER_GOOGLE_CLIENT_ID: jobs-fixture-client
+      RETAINER_GOOGLE_CLIENT_SECRET: jobs-fixture-secret
+    depends_on:
+      retainer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/account/providers').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
   extension-egress:
     image: ${appImage}
   extension-launcher:
@@ -317,7 +337,38 @@ async function until(label, check) {
   }
 }
 
+// One browser origin for the split API and accounts roles, while the dedicated
+// executor keeps its existing direct path to the API on the Compose network.
+const front = createHttpServer((incoming, outgoing) => {
+  const { pathname, search } = new URL(incoming.url, origin);
+  const account = pathname === '/account' || pathname.startsWith('/account/');
+  const metadata = pathname.startsWith('/.well-known/oauth-authorization-server');
+  const upstream = httpRequest(
+    {
+      hostname: '127.0.0.1',
+      port: account || metadata ? controlPort : apiPort,
+      path: pathname + search,
+      method: incoming.method,
+      headers: incoming.headers,
+    },
+    (response) => {
+      outgoing.writeHead(response.statusCode, response.headers);
+      response.pipe(outgoing);
+    },
+  );
+  upstream.once('error', () => {
+    if (outgoing.headersSent) outgoing.destroy();
+    else outgoing.writeHead(502).end('Fixture service unavailable');
+  });
+  outgoing.once('close', () => upstream.destroy());
+  incoming.pipe(upstream);
+});
+
 try {
+  await new Promise((done, reject) => {
+    front.once('error', reject);
+    front.listen(port, '127.0.0.1', done);
+  });
   await compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '180');
 
   // Seed only authentication for this disposable database. The application's
@@ -328,25 +379,47 @@ try {
   const token = randomBytes(32).toString('hex');
   await sql(`insert into users(id,name,email,email_verified) values ('${user}','Jobs Fixture','${gmail.mailbox}',true);
     insert into organizations(id,name) values ('${organization}','Jobs Fixture');
-    insert into workspaces(id,organization_id,slug,name) values ('${workspace}','${organization}','jobs-fixture','Jobs Fixture');
+    insert into workspaces(id,organization_id,slug,name) values ('${workspace}','${organization}','${workspaceSlug}','Jobs Fixture');
     insert into organization_members(organization_id,user_id,role) values ('${organization}','${user}','owner');
     insert into workspace_members(organization_id,workspace_id,user_id,role) values ('${organization}','${workspace}','${user}','admin');
     insert into sessions(token,user_id,expires_at) values ('${token}','${user}',now()+interval '1 hour');`);
-  function browserIdentity(token) {
+  async function browserIdentity(memberId, token) {
     const signature = createHmac('sha256', authSecret).update(token).digest('base64');
     const sessionToken = encodeURIComponent(`${token}.${signature}`);
+    function sessionFetch(url, init) {
+      const headers = new Headers(init?.headers);
+      headers.set('cookie', `retainer.session_token=${sessionToken}`);
+      return fetch(url, { ...init, headers });
+    }
+    const me = await sessionFetch(`${origin}/account`);
+    assert.equal(me.status, 200, 'the signed-in accounts bootstrap');
+    const account = await me.json();
+    assert.equal(account.user.id, memberId);
+    assert.ok(
+      account.organizations.some(({ workspaces }) =>
+        workspaces.some(
+          ({ id, slug, role }) => id === workspace && slug === workspaceSlug && role === 'admin',
+        ),
+      ),
+    );
     const client = new RetainerClient({
       baseUrl: origin,
       workspace,
-      fetch: (url, init) => {
-        const headers = new Headers(init?.headers);
-        headers.set('cookie', `retainer.session_token=${sessionToken}`);
-        return fetch(url, { ...init, headers });
-      },
+      fetch: sessionFetch,
     });
     return { client, sessionToken };
   }
-  const { client, sessionToken } = browserIdentity(token);
+  const { client, sessionToken } = await browserIdentity(user, token);
+  let otherAdmin;
+  if (process.argv.includes('--phase3')) {
+    const admin = randomUUID();
+    const adminToken = randomBytes(32).toString('hex');
+    await sql(`insert into users(id,name,email,email_verified) values ('${admin}','Schedule Admin','schedule-admin@example.test',true);
+      insert into organization_members(organization_id,user_id,role) values ('${organization}','${admin}','member');
+      insert into workspace_members(organization_id,workspace_id,user_id,role) values ('${organization}','${workspace}','${admin}','admin');
+      insert into sessions(token,user_id,expires_at) values ('${adminToken}','${admin}',now()+interval '1 hour');`);
+    otherAdmin = await browserIdentity(admin, adminToken);
+  }
   async function sendChat(text) {
     const chat = await client.createAgentChat(undefined, 'web');
     const stream = await client.agentChatToken(chat.id);
@@ -607,18 +680,13 @@ try {
     return usage === '2' && traces === '2';
   });
   if (process.argv.includes('--phase3')) {
-    const admin = randomUUID();
-    const adminToken = randomBytes(32).toString('hex');
-    await sql(`insert into users(id,name,email,email_verified) values ('${admin}','Schedule Admin','schedule-admin@example.test',true);
-      insert into organization_members(organization_id,user_id,role) values ('${organization}','${admin}','member');
-      insert into workspace_members(organization_id,workspace_id,user_id,role) values ('${organization}','${workspace}','${admin}','admin');
-      insert into sessions(token,user_id,expires_at) values ('${adminToken}','${admin}',now()+interval '1 hour');`);
     await verifyJobsPhase3({
       origin,
+      workspaceSlug,
       sessionToken,
       memberId: user,
       client,
-      otherAdmin: browserIdentity(adminToken),
+      otherAdmin,
       oneOffPlanId,
       taskPlan: plan,
       taskType,
@@ -654,12 +722,15 @@ try {
         'extension-executor',
         'extension-launcher',
         'agent',
+        'control',
       ).catch(() => '')
     ).trim(),
   );
   throw error;
 } finally {
   await compose('down', '-v', '--remove-orphans').catch(() => {});
+  front.closeAllConnections();
+  front.close();
   await Promise.all([gmail.close(), model.close()]);
   rmSync(temp, { recursive: true, force: true });
 }

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 
 export async function verifyJobsPhase3({
   origin,
+  workspaceSlug,
   sessionToken,
   memberId,
   client,
@@ -19,6 +20,7 @@ export async function verifyJobsPhase3({
   const require = createRequire(new URL('../../packages/server/package.json', import.meta.url));
   const { chromium, expect } = require('@playwright/test');
   const browser = await chromium.launch();
+  const workspaceUrl = `${origin}/app/w/${workspaceSlug}`;
   try {
     const context = await browser.newContext();
     await context.addCookies([
@@ -33,7 +35,7 @@ export async function verifyJobsPhase3({
     if (oneOffPlanId) {
       assert.equal((await client.jobPlan(oneOffPlanId)).canEdit, true);
       assert.equal((await otherAdmin.client.jobPlan(oneOffPlanId)).canEdit, false);
-      const oneOffUrl = `${origin}/app/jobs/plans/${oneOffPlanId}`;
+      const oneOffUrl = `${workspaceUrl}/jobs/plans/${oneOffPlanId}`;
       await page.goto(oneOffUrl);
       await expect(page.getByRole('button', { name: 'Archive plan' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Withdraw version' })).toBeVisible();
@@ -43,7 +45,7 @@ export async function verifyJobsPhase3({
       await expect(adminPage.getByRole('button', { name: 'Withdraw version' })).toHaveCount(0);
       await expect(adminPage.getByRole('button', { name: 'Dry run' })).toHaveCount(0);
     }
-    await page.goto(`${origin}/app/jobs/plans/${taskPlan.id}`);
+    await page.goto(`${workspaceUrl}/jobs/plans/${taskPlan.id}`);
     await page.getByRole('button', { name: 'Dry run', exact: true }).click();
     const preview = page.getByRole('region', { name: 'Dry run' });
     await preview
@@ -100,7 +102,7 @@ export async function verifyJobsPhase3({
       assert.notEqual(current?.validation.status, 'invalid', JSON.stringify(current?.validation));
       return current?.validation.status === 'valid';
     });
-    await page.goto(`${origin}/app/jobs/plans/${plan.id}?version=${version.id}`);
+    await page.goto(`${workspaceUrl}/jobs/plans/${plan.id}?version=${version.id}`);
     await expect(page.getByRole('link', { name: 'View all plan versions' })).toBeVisible();
     const versionReview = page.getByRole('region', { name: 'Version 1' });
     await expect(versionReview).toBeVisible();
@@ -132,7 +134,7 @@ export async function verifyJobsPhase3({
     const added = [];
     for (const title of ['Decision fixture one', 'Decision fixture two', 'Decision fixture three'])
       added.push((await client.createRecord('task', { values: { title, status: 'todo' } })).record);
-    await page.goto(`${origin}/app/o/task`);
+    await page.goto(`${workspaceUrl}/o/task`);
     await page.getByRole('link', { name: 'Decision fixture one', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Decision fixture one' });
     const launch = sheet.getByRole('button', { name: 'Request a decision' });
@@ -151,7 +153,7 @@ export async function verifyJobsPhase3({
     await approval.getByRole('button', { name: 'Start job' }).click();
     await expect(approval.getByText('Job started', { exact: true })).toBeVisible();
 
-    await page.goto(`${origin}/app/o/task`);
+    await page.goto(`${workspaceUrl}/o/task`);
     await page.getByRole('checkbox', { name: 'Select Decision fixture two' }).check();
     await page.getByRole('checkbox', { name: 'Select Decision fixture three' }).check();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
@@ -173,7 +175,7 @@ export async function verifyJobsPhase3({
       new Set(awaiting.map(({ focus }) => focus?.id)),
       new Set(added.map(({ id }) => id)),
     );
-    await page.goto(`${origin}/app/review?tab=jobQuestions`);
+    await page.goto(`${workspaceUrl}/review?tab=jobQuestions`);
     await expect(page.getByText('Can this task move forward?', { exact: true })).toHaveCount(3);
     for (let remaining = awaiting.length; remaining > 0; remaining--) {
       await page.getByLabel('Your reply').first().fill('Proceed from Review');
@@ -196,7 +198,7 @@ export async function verifyJobsPhase3({
       input: inputs,
     });
     assert.equal((await client.jobs({ planId: plan.id })).items.length, 3);
-    await page.goto(`${origin}/app/chat/${linked.chatId}`);
+    await page.goto(`${workspaceUrl}/chat/${linked.chatId}`);
     await expect(page.getByText('Decision fixture two', { exact: true })).toBeVisible();
     await expect(page.getByText('Decision fixture three', { exact: true })).toBeVisible();
     await expectStartingInputs(page);
@@ -246,7 +248,7 @@ export async function verifyJobsPhase3({
         cron: `0 0 ${future.getUTCDate()} ${future.getUTCMonth() + 1} *`,
       },
     });
-    await page.goto(`${origin}/app/jobs/plans/${schedule.id}`);
+    await page.goto(`${workspaceUrl}/jobs/plans/${schedule.id}`);
     await page.getByRole('button', { name: 'Change time zone' }).click();
     const timeZoneDialog = page.getByRole('dialog', { name: 'Workspace time zone' });
     await timeZoneDialog.getByRole('button', { name: /^Time zone/ }).click();
@@ -265,7 +267,7 @@ export async function verifyJobsPhase3({
 
     assert.deepEqual((await client.jobs({ planId: schedule.id })).items, []);
 
-    await adminPage.goto(`${origin}/app/jobs/plans/${schedule.id}`);
+    await adminPage.goto(`${workspaceUrl}/jobs/plans/${schedule.id}`);
     await adminPage.getByRole('button', { name: 'Run now' }).click();
     const ordinaryRun = adminPage.getByRole('dialog', { name: 'Run schedule now' });
     await expect(
