@@ -104,39 +104,42 @@ it('honors the hosted claim cutoff and leaves an interrupted sandbox to lease re
   expect(options.fail).not.toHaveBeenCalled();
 });
 
-it.each(['validate', 'preview'] as const)('claims other workspaces while %s is in progress', async (operation) => {
-  const stop = new AbortController();
-  const run = claim();
-  const draftWorkspace = randomUUID();
-  const started = Promise.withResolvers<void>();
-  const finishCheck = Promise.withResolvers<void>();
-  const check = vi.fn(async (workspaceId: string) => {
-    expect(workspaceId).toBe(draftWorkspace);
-    started.resolve();
-    await finishCheck.promise;
-    return true;
-  });
-  const { executor, options } = configure({
-    discover: async () => [draftWorkspace, run.lease.workspaceId],
-    claim: async (workspaceId) => {
-      if (workspaceId !== run.lease.workspaceId) return null;
-      await started.promise;
-      return run;
-    },
-    [operation]: check,
-    settle: async () => stop.abort(),
-  });
-  const done = executor.run({ signal: stop.signal, idleMs: 5 });
-  try {
-    await vi.waitFor(() => expect(stop.signal.aborted).toBe(true));
-  } finally {
-    finishCheck.resolve();
-    stop.abort();
-    await done;
-  }
-  expect(options.onError).not.toHaveBeenCalled();
-  expect(check).toHaveBeenCalledOnce();
-});
+it.each(['validate', 'preview'] as const)(
+  'claims other workspaces while %s is in progress',
+  async (operation) => {
+    const stop = new AbortController();
+    const run = claim();
+    const draftWorkspace = randomUUID();
+    const started = Promise.withResolvers<void>();
+    const finishCheck = Promise.withResolvers<void>();
+    const check = vi.fn(async (workspaceId: string) => {
+      expect(workspaceId).toBe(draftWorkspace);
+      started.resolve();
+      await finishCheck.promise;
+      return true;
+    });
+    const { executor, options } = configure({
+      discover: async () => [draftWorkspace, run.lease.workspaceId],
+      claim: async (workspaceId) => {
+        if (workspaceId !== run.lease.workspaceId) return null;
+        await started.promise;
+        return run;
+      },
+      [operation]: check,
+      settle: async () => stop.abort(),
+    });
+    const done = executor.run({ signal: stop.signal, idleMs: 5 });
+    try {
+      await vi.waitFor(() => expect(stop.signal.aborted).toBe(true));
+    } finally {
+      finishCheck.resolve();
+      stop.abort();
+      await done;
+    }
+    expect(options.onError).not.toHaveBeenCalled();
+    expect(check).toHaveBeenCalledOnce();
+  },
+);
 
 it('rotates discovery from the final workspace it tried to claim', async () => {
   const stop = new AbortController();

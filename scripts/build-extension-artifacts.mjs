@@ -537,7 +537,14 @@ for (const { bundleId, registrationId, functionId, files } of [
     bundleId: 'job-runner',
     registrationId: JOB_RUNNER_REGISTRATION_ID,
     functionId: JOB_RUNNER_FUNCTION_ID,
-    files: ['job.js', 'job-sandbox.js', 'job-types.js', ...planSandboxFiles],
+    files: [
+      'handle.js',
+      'job.js',
+      'job-preview.js',
+      'job-sandbox.js',
+      'job-types.js',
+      ...planSandboxFiles,
+    ],
   },
 ]) {
   const handlerDigest = hash(

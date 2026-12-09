@@ -11,8 +11,8 @@ import { AppError, notFound } from '../errors.js';
 import { liveJobMember, lockJobMember } from '../job-runtime/authority.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import { type JobInput, type JobVersion, jsonSchema } from '../job-runtime/types.js';
+import { keyed } from '../records/plan-data.js';
 import { getRecord } from '../records/read.js';
-import { keyed } from '../routines/runtime.js';
 import { getSchema } from '../schema/compiled.js';
 import { lockJobFocus } from './sources.js';
 
