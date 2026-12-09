@@ -1,3 +1,4 @@
+import type { PreparedJobBatch } from '@retainer/shared';
 import type { ReactNode } from 'react';
 import { Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
@@ -24,12 +25,16 @@ export function JobApproval({
   actions,
   error,
   status,
+  records,
+  input,
 }: {
   details: JobApprovalDetails;
   reviewing?: boolean;
   actions?: ReactNode;
   error?: string;
   status?: string;
+  records?: PreparedJobBatch['records'];
+  input?: PreparedJobBatch['input'];
 }) {
   return (
     <DraftCard
@@ -47,6 +52,18 @@ export function JobApproval({
           <>
             <dt className="font-medium">Works on</dt>
             <dd className="break-words">{details.focus}</dd>
+          </>
+        ) : null}
+        {records?.length ? (
+          <>
+            <dt className="font-medium">Works on</dt>
+            <dd>
+              <ul className="space-y-1">
+                {records.map(({ id, label }) => (
+                  <li key={id}>{label ?? 'Untitled record'}</li>
+                ))}
+              </ul>
+            </dd>
           </>
         ) : null}
         {details.trigger ? (
@@ -72,6 +89,14 @@ export function JobApproval({
         <dt className="font-medium">Permissions</dt>
         <dd className="min-w-0 break-words">{details.permissions.join(', ') || 'None'}</dd>
       </dl>
+      {input && Object.keys(input).length ? (
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer font-medium">Job inputs</summary>
+          <pre className="mt-2 whitespace-pre-wrap break-words">
+            {JSON.stringify(input, null, 2)}
+          </pre>
+        </details>
+      ) : null}
       {details.instructions ? (
         <details open={reviewing} className="text-sm">
           <summary className="w-fit cursor-pointer font-medium">Agent instructions</summary>

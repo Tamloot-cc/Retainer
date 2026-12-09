@@ -42,6 +42,7 @@ import { useRememberCommand } from '../command-recents.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { EventDetailsView } from '../events/event-details.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
+import { JobRecordButtons } from '../jobs/record-start.js';
 import { RoutineButtons } from '../routines/record-buttons.js';
 import {
   classLabel,
@@ -165,6 +166,7 @@ export function RecordSheet({
             <ExtensionRecordButtons object={r.object} recordId={r.id} onReport={reportExtension} />
           ) : null}
           {r && !readOnly ? <RoutineButtons object={r.object} recordId={r.id} /> : null}
+          {r && !readOnly ? <JobRecordButtons object={r.object} recordId={r.id} /> : null}
           {r && !readOnly ? <RecordActions record={r} requestedId={id} onGone={onClose} /> : null}
           <Button asChild variant="ghost" size="icon">
             <Link
