@@ -511,6 +511,10 @@ const ROUTINES = (manualWorkMovedToJobs = false) => `# Build a routine
 
 A routine is a standing instruction for the workspace: when something happens, if a condition holds, do something. It acts later, on its own, as an agent. You draft it; a person proposes it; a workspace admin approves it. Nothing runs before approval, so never say a routine is active.
 
+## Stored routine history
+When the connection offers routine history tools, use list_routines and get_routine to find saved versions. Use get_routine_run for a recorded run, list_enrollments and get_enrollment for enrollments, and get_routine_preview or get_routine_job for stored sandbox results.
+If validate_routine is unavailable, use the Jobs guide for new automation where prepare_job is available.
+
 ## Routine, or something else
 - A question gets a plain answer. A change to make now ("mark these five deals as lost") is done now with the write tools. A list to work through is a view (get_guide("views")). A routine is for what should keep happening.
 - Call list_routines first. If a routine already does the job, say so. If one is close, draft a new version of it (below) rather than a near copy.

@@ -87,6 +87,48 @@ export function registerRoutineTools(
     (input) => run(caller, 'read', () => routines.preview(caller, input)),
   );
   server.registerTool(
+    'propose_routine',
+    {
+      description:
+        "Submit a routine proposal explicitly for existing automation. For interactive builds, use prepare_build and ask the person to Propose in Retainer. It must have passed validate_routine against the workspace's current types; pass its sourceId, or the manifest and code. Pass the person's description in their words, a one-sentence summary, and an honest report: verdict full, partial (list each gap with a gap code and what would fix it) or not_possible. Pass routineId to propose a new version of an existing routine. A proposal does nothing until an admin approves it.",
+      inputSchema: proposeInputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    (input) => run(caller, 'write', () => routines.propose(caller, input)),
+  );
+  registerRoutineHistoryTools(server, routines, caller);
+  if (preparation) {
+    const { actions, surface } = preparation;
+    server.registerTool(
+      'prepare_enrollment',
+      {
+        description:
+          'Prepare a browser review link for an approved enrollment on 1–20 exact records with checked input. Share the link so the person can review and press Start. Queues nothing.',
+        inputSchema: prepareEnrollmentSchema,
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      (input) =>
+        run(caller, 'read', () =>
+          actions.prepare(caller, surface, { kind: 'enrollment', ...input }),
+        ),
+    );
+    server.registerTool(
+      'prepare_routine_run',
+      {
+        description:
+          'Prepare a browser review link for an active approved manual routine on 1–50 exact records. Find the routine and records first. Queues nothing. Share the link so the person can review and press Run routine.',
+        inputSchema: prepareRunSchema,
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      (input) =>
+        run(caller, 'read', () => actions.prepare(caller, surface, { kind: 'run', ...input })),
+    );
+  }
+}
+
+/** Stored results remain readable after the legacy runner is retired. */
+export function registerRoutineHistoryTools(server: McpServer, routines: Routines, caller: Caller) {
+  server.registerTool(
     'get_routine_preview',
     {
       description:
@@ -118,16 +160,6 @@ export function registerRoutineTools(
         const job = await settle(() => routines.getJob(caller, jobId), seconds);
         return job.mode === 'check' ? { ...job, ...checkAnswer(job) } : job;
       }),
-  );
-  server.registerTool(
-    'propose_routine',
-    {
-      description:
-        "Submit a routine proposal explicitly for existing automation. For interactive builds, use prepare_build and ask the person to Propose in Retainer. It must have passed validate_routine against the workspace's current types; pass its sourceId, or the manifest and code. Pass the person's description in their words, a one-sentence summary, and an honest report: verdict full, partial (list each gap with a gap code and what would fix it) or not_possible. Pass routineId to propose a new version of an existing routine. A proposal does nothing until an admin approves it.",
-      inputSchema: proposeInputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    },
-    (input) => run(caller, 'write', () => routines.propose(caller, input)),
   );
   server.registerTool(
     'list_routines',
@@ -179,31 +211,4 @@ export function registerRoutineTools(
     },
     ({ id }) => run(caller, 'read', () => routines.enrollments.get(caller, id)),
   );
-  if (preparation) {
-    const { actions, surface } = preparation;
-    server.registerTool(
-      'prepare_enrollment',
-      {
-        description:
-          'Prepare a browser review link for an approved enrollment on 1–20 exact records with checked input. Share the link so the person can review and press Start. Queues nothing.',
-        inputSchema: prepareEnrollmentSchema,
-        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-      },
-      (input) =>
-        run(caller, 'read', () =>
-          actions.prepare(caller, surface, { kind: 'enrollment', ...input }),
-        ),
-    );
-    server.registerTool(
-      'prepare_routine_run',
-      {
-        description:
-          'Prepare a browser review link for an active approved manual routine on 1–50 exact records. Find the routine and records first. Queues nothing. Share the link so the person can review and press Run routine.',
-        inputSchema: prepareRunSchema,
-        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-      },
-      (input) =>
-        run(caller, 'read', () => actions.prepare(caller, surface, { kind: 'run', ...input })),
-    );
-  }
 }

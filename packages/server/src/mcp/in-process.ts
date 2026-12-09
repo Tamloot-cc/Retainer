@@ -15,6 +15,7 @@ export type InProcessMcpOptions = {
   fileStorage?: FileStorage | undefined;
   fileQuota?: number | undefined;
   routines?: RoutineConfig | undefined;
+  routineHistory?: RoutineConfig | undefined;
   jobs?: JobDraftTools | undefined;
   publicOrigin?: string | undefined;
   buildSurface?: BuildSurface | undefined;

@@ -640,7 +640,12 @@ export function createApp(deps: AppDeps) {
       });
     });
   }
-  mcpRoute(app, deps.sql, { ...mcpOptions, oauth, rateLimit: limit });
+  mcpRoute(app, deps.sql, {
+    ...mcpOptions,
+    routineHistory: deps.restricted ? undefined : routineConfig,
+    oauth,
+    rateLimit: limit,
+  });
 
   if (deps.webDir) {
     const root = resolve(deps.webDir);
