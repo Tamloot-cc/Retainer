@@ -134,12 +134,14 @@ export class JobEngine {
     );
     if (effectsUntil <= now) return null;
     if (run) {
-      if (run.attempt >= MAX_ATTEMPTS || run.retry_until <= now) {
+      const resumingPause = run.failure_code === 'plan_paused';
+      if ((!resumingPause && run.attempt >= MAX_ATTEMPTS) || run.retry_until <= now) {
         await this.endFailedRun(tx, job, run, 'lease_expired');
         return null;
       }
       await abandonDispatches(tx, run);
-      [run] = await tx<JobRun[]>`update job_runs set state='leased',attempt=attempt+1,fence=fence+1,
+      [run] = await tx<JobRun[]>`update job_runs set state='leased',
+        attempt=attempt+${resumingPause ? 0 : 1},fence=fence+1,
         lease_until=${leaseUntil},effects_until=${effectsUntil},failure_code=null where id=${run.id} returning *`;
     } else {
       if (job.runs_started >= job.limits.maxRuns) {

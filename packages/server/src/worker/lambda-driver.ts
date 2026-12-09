@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   decodeVerification,
   executionResultSchema,
@@ -130,7 +131,7 @@ export class LambdaDriver implements ExecutionDriver {
       'installationId' in invocation
         ? `extension-run:${invocation.runId}`
         : invocation.kind === 'job_plan'
-          ? `job-run:${invocation.runId}:${invocation.attempt}`
+          ? `job-run:${invocation.runId}:${createHash('sha256').update(invocation.runToken).digest('hex')}`
           : invocation.kind === 'routine'
             ? `routine-run:${invocation.runId}`
             : undefined,

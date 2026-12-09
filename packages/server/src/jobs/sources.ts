@@ -121,6 +121,31 @@ export { jobScheduleDueAt as dueWithJitter };
 export class JobSources {
   constructor(private readonly sql: Sql) {}
 
+  async discardHeld(tx: Tx, workspaceId: string, planId: string) {
+    const occurrences = await tx<
+      Pick<Occurrence, 'id' | 'version_id' | 'focus_record_id'>[]
+    >`update job_trigger_occurrences set routed_at=clock_timestamp()
+      where workspace_id=${workspaceId} and plan_id=${planId} and routed_at is null
+      returning id,version_id,focus_record_id`;
+    for (const occurrence of occurrences) {
+      await saveReceipt(
+        tx,
+        workspaceId,
+        {
+          planId,
+          sourceKind: 'record_change',
+          sourceScope: 'job_trigger_occurrences',
+          sourceId: occurrence.id,
+        },
+        requestHash({ recordId: occurrence.focus_record_id, versionId: occurrence.version_id }),
+        'ignored',
+      );
+    }
+    await tx`update job_plans p set feed_position=c.position from change_counters c
+      where p.workspace_id=${workspaceId} and p.id=${planId} and c.workspace_id=p.workspace_id
+        and p.feed_error is null and p.feed_position<c.position`;
+  }
+
   async process(workspaceId: string, limit = 50) {
     const count = Math.min(500, Math.max(1, limit));
     const work = await inWorkspace(this.sql, workspaceId, async (tx) => ({
@@ -136,7 +161,7 @@ export class JobSources {
         and t.source_kind='schedule' and t.due_at<=clock_timestamp() order by t.due_at,t.id limit ${count}`,
       feeds: await tx<
         { id: string }[]
-      >`select p.id from job_plans p where p.workspace_id=${workspaceId} and p.status='active'
+      >`select p.id from job_plans p where p.workspace_id=${workspaceId} and p.status in ('active','paused')
         and p.feed_error is null and p.feed_position<(select position from change_counters where workspace_id=${workspaceId})
         and exists(select 1 from job_triggers t where t.plan_id=p.id and t.status='enabled' and t.source_kind='record_event')
         order by p.feed_position,p.id limit ${count}`,
@@ -184,7 +209,8 @@ export class JobSources {
     const [plan] = await tx<
       { position: string; feed_error: string | null }[]
     >`select feed_position::text as position,feed_error
-      from job_plans where workspace_id=${workspaceId} and id=${planId} and status='active' for update`;
+      from job_plans where workspace_id=${workspaceId} and id=${planId}
+      and status in ('active','paused') for update`;
     if (!plan || plan.feed_error) return 0;
     const [head] = await tx<
       { position: string; retained_after: string }[]

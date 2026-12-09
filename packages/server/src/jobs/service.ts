@@ -80,7 +80,7 @@ import {
 import { getSchema } from '../schema/compiled.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
 import { supportsJobTool } from './gmail-actions.js';
-import { createJobPreview, readJobPreview } from './previews.js';
+import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
 import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
 
 const sourceSchema = z.strictObject({
@@ -209,6 +209,7 @@ export class Jobs {
     return {
       userId: caller.userId,
       admin: access.role === 'admin',
+      canWrite: access.role === 'admin' || access.role === 'editor',
       credential: requestHash(['session', check.token]),
     };
   }
@@ -617,7 +618,7 @@ export class Jobs {
       if (plan.status !== 'paused') throw conflict('job_plan_not_paused', 'pause the plan first');
       const held = await tx<JobView[]>`select j.* from jobs j where j.workspace_id=${workspaceId}
         and j.plan_id=${planId} and j.state in ('running','waiting','needs_you','stuck')
-        and (j.next_run_at is not null or exists (
+        and (j.next_run_at is not null or j.timer_at<=clock_timestamp() or exists (
           select 1 from job_runs r where r.workspace_id=j.workspace_id and r.job_id=j.id and r.state='retry_due'
         )) order by j.id for update`;
       if (input.action === 'run') {
@@ -625,6 +626,7 @@ export class Jobs {
         return { planId, status: 'active', affectedJobs: held.length };
       }
       for (const job of held) await closeJob(tx, job, 'stopped', 'discarded_by_admin');
+      await this.sources.discardHeld(tx, workspaceId, planId);
       return { planId, status: 'paused', affectedJobs: held.length };
     });
   }
@@ -648,6 +650,8 @@ export class Jobs {
       const member = version.grant_ceiling.triggerMember;
       if (!member) throw conflict('job_consent_required', 'the schedule needs a consenting member');
       const data = normalizedStartInput(version, input.input);
+      if (identity.userId !== member.userId && Object.keys(data).length)
+        throw forbidden('only the consenting member can change the schedule input');
       const authority = authorityFor(version, member.userId, true, member.accounts, true);
       await lockAuthority(tx, workspaceId, authority);
       await lockJobConfiguration(tx, workspaceId);
@@ -698,6 +702,14 @@ export class Jobs {
           where workspace_id=${caller.workspaceId} and id=${versionId}`;
       }
       if (!versionId || plan.active_version_id === versionId) {
+        if (plan.status === 'paused') {
+          await lockPlanRouting(tx, caller.workspaceId, planId);
+          const held = await tx<JobView[]>`select * from jobs
+            where workspace_id=${caller.workspaceId} and plan_id=${planId}
+              and state in ('running','waiting','needs_you','stuck') order by id for update`;
+          for (const job of held) await closeJob(tx, job, 'stopped', 'paused_plan_closed');
+          await this.sources.discardHeld(tx, caller.workspaceId, planId);
+        }
         await tx`update job_plans set status=${versionId ? 'draft' : 'archived'},active_version_id=null,updated_at=clock_timestamp() where id=${planId}`;
         await tx`update job_triggers set status='disabled',updated_at=clock_timestamp() where plan_id=${planId} and status<>'disabled'`;
       }
@@ -825,6 +837,8 @@ export class Jobs {
       const plan = await this.plan(tx, caller, planId);
       if (plan.status === 'archived') throw staleVersion();
       const version = await this.version(tx, workspaceId, planId, versionId);
+      if (!jobPreviewAccess(plan, version, identity.userId, identity.admin))
+        throw notFound('job plan version');
       if (version.withdrawn_at) throw staleVersion();
       const data = normalizedStartInput(version, input.input);
       const focus = await lockJobFocus(tx, workspaceId, input.focusRecordId ?? null);
@@ -843,7 +857,20 @@ export class Jobs {
   async getPreview(caller: Caller, planId: string, versionId: string, id: string) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const identity = await this.human(tx, caller, 'read');
-      return readJobPreview(tx, caller.workspaceId, identity.userId, planId, versionId, id);
+      await lockJobConfiguration(tx, caller.workspaceId);
+      const plan = await this.plan(tx, caller, planId);
+      const version = await this.version(tx, caller.workspaceId, planId, versionId);
+      const access = jobPreviewAccess(plan, version, identity.userId, identity.admin);
+      if (!identity.canWrite || !access) throw notFound('job preview');
+      const report = await readJobPreview(
+        tx,
+        caller.workspaceId,
+        identity.userId,
+        planId,
+        versionId,
+        id,
+      );
+      return access === 'details' ? report : { ...report, problems: [] };
     });
   }
 

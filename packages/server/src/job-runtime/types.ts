@@ -186,6 +186,7 @@ export type JobRun = {
   retry_until: Date;
   available_at: Date;
   claimed_at: Date;
+  failure_code: string | null;
   final_reason: FinalReason | null;
   timer_at_claim: Date | null;
   timer_reason_at_claim: string | null;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   JOB_CHECK_SECONDS,
+  type JobPlan,
   type JobPreviewEvidence,
   type JobPreviewReport,
   type JobPreviewSample,
@@ -31,6 +32,27 @@ type PreviewRow = {
   problems: string[];
 };
 type ReportRow = PreviewRow & { goal: string; completion_criteria: string };
+type PreviewPlan = {
+  kind: JobPlan['kind'];
+  owner_user_id: string | null;
+  active_version_id: string | null;
+};
+
+export function jobPreviewAccess(
+  plan: PreviewPlan,
+  version: JobVersion,
+  userId: string,
+  admin: boolean,
+) {
+  if (plan.kind === 'one_off' && plan.owner_user_id !== userId) return null;
+  if (
+    admin ||
+    plan.owner_user_id === userId ||
+    version.grant_ceiling.triggerMember?.userId === userId
+  )
+    return 'details';
+  return plan.active_version_id === version.id ? 'summary' : null;
+}
 
 function present(row: ReportRow): JobPreviewReport {
   return {
@@ -165,12 +187,18 @@ export async function processJobPreview(
       returning *`;
     if (!row) return;
     const member = await liveJobMember(tx, workspaceId, row.requester_id);
-    const [version] = await tx<JobVersion[]>`
-      select v.* from job_plan_versions v join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
+    const [version] = await tx<(JobVersion & PreviewPlan)[]>`
+      select v.*,p.kind,p.owner_user_id,p.active_version_id from job_plan_versions v
+      join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
       where v.workspace_id=${workspaceId} and v.id=${row.version_id}
-      and v.withdrawn_at is null and p.status<>'archived'
-      and (p.kind='shared' or p.owner_user_id=${row.requester_id})`;
-    if (row.attempts > 2 || !version || !member || member.role === 'viewer') {
+      and v.withdrawn_at is null and p.status<>'archived'`;
+    if (
+      row.attempts > 2 ||
+      !version ||
+      !member ||
+      member.role === 'viewer' ||
+      !jobPreviewAccess(version, version, row.requester_id, member.role === 'admin')
+    ) {
       await finish(
         tx,
         workspaceId,

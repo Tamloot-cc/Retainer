@@ -1674,6 +1674,20 @@
       "when": 1796781541398,
       "tag": "0238_jobs_bulk_review_access",
       "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1796782498100,
+      "tag": "0239_jobs_agent_task_discovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1796783619134,
+      "tag": "0240_jobs_paused_feed",
+      "breakpoints": true
     }
   ]
 }
