@@ -5,6 +5,7 @@ import { jobIntentSchema, jobReportSchema } from './job-runtime.js';
 export const jobAgentRequestSchema = z.strictObject({
   instructions: z.string().min(1).max(8_000),
   input: z.json().optional(),
+  includeRunContext: z.boolean().optional(),
   output: agentOutputSchemaSchema.optional(),
   slots: z.array(jobIntentSchema).max(50).optional(),
 });

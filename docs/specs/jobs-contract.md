@@ -580,7 +580,11 @@ effect payloads are available through the original effect intent's replay.
 Missing or invalid `JobReport` counts as a failed attempt.
 The PR 2 `retainer.agent` takes a batch intent and typed instructions/input,
 returns a validated `JobReport` plus optional declared output, and remains
-bounded by the parent's lease.
+bounded by the parent's lease. A visit receives the full run context and
+the plan's input by default. The plan can set `includeRunContext: false`
+and pass selected approved inputs and claimed deliveries explicitly through
+`input`. This keeps a large run from exceeding the assistant task's input
+limit without changing the lease, grant or intent slots.
 
 The PR 1 demo uses a record-change trigger with `enteredValue` equal to
 Done. The code loops over its claimed start deliveries, reads the live task,
