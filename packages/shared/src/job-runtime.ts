@@ -16,6 +16,7 @@ export const JOB_RUNTIME_LIMITS = {
   defaultRunSeconds: 120,
   maxRunSeconds: 600,
   reportMarginMs: 2_000,
+  shortRunWindowMs: 10_000,
   calls: 1_000,
 } as const;
 

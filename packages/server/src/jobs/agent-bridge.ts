@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   AGENT_TASK_LIMITS,
   gmailComposeInputSchema,
+  JOB_RUNTIME_LIMITS,
   type JobEffectRequest,
   type JobRuntimeContext,
   jobAgentAnswerSchema,
@@ -36,6 +37,8 @@ const turnOperation = 'agent.turn';
 const gmail = 'gmail_send_email';
 const slotRequest = z.strictObject({ slot: z.string(), input: z.json() });
 const workerInterval = 500;
+const visitReportMarginMs = 5_000;
+const visitStartWindowMs = JOB_RUNTIME_LIMITS.shortRunWindowMs;
 
 export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffectRequest) {
   if (request.operation !== turnOperation || request.intent.scope !== 'batch')
@@ -220,7 +223,7 @@ function availableTools(
   ];
 }
 
-async function reservedCall(options: AgentWorkerOptions, { lease, effectsUntil }: Run) {
+async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitDeadline: Date) {
   const [candidate] = await inWorkspace(
     options.sql,
     lease.workspaceId,
@@ -240,7 +243,7 @@ async function reservedCall(options: AgentWorkerOptions, { lease, effectsUntil }
       join job_plan_versions v on v.id=j.version_id and v.workspace_id=j.workspace_id
       join job_runs r on r.job_id=j.id and r.id=${lease.runId}
       where j.id=${lease.jobId}`;
-    if (!data) return;
+    if (!data || visitDeadline.getTime() <= Date.now()) return;
     const action = await submitJobAction(tx, lease, candidate.id);
     if (!action.dispatchGranted || !action.dispatch_nonce) return;
     const agentInput = z.json().parse({ context, input: request.input ?? null });
@@ -278,7 +281,7 @@ async function reservedCall(options: AgentWorkerOptions, { lease, effectsUntil }
         'An Unknown send may have happened. Do not repeat it or use a new slot to send it again.',
         'When expecting a reply, rely on the incoming message to wake the job. Choose a later fallback instead of checking repeatedly.',
       ].join('\n'),
-      expiresAt: new Date(effectsUntil.getTime() - 5_000),
+      expiresAt: visitDeadline,
       cause: data.run.cause,
       causeDepth: data.run.cause_depth,
     });
@@ -289,8 +292,21 @@ async function reservedCall(options: AgentWorkerOptions, { lease, effectsUntil }
 export function jobAgentWorker(options: AgentWorkerOptions) {
   return async (run: Run, signal: AbortSignal) => {
     const { lease } = run;
-    while (!signal.aborted && run.effectsUntil.getTime() - Date.now() > 10_000) {
-      await reservedCall(options, run);
+    const effectsUntil = run.effectsUntil.getTime();
+    const available = effectsUntil - Date.now();
+    if (available <= 0) return;
+
+    // Preserve the usual reserves, but leave room for a visit on short leases.
+    const short = available <= visitStartWindowMs;
+    const reportMargin = short ? Math.ceil(available / 4) : visitReportMarginMs;
+    const startWindow = short ? Math.ceil(available / 2) : visitStartWindowMs;
+    const visitDeadline = new Date(effectsUntil - reportMargin);
+    const pollInterval = short
+      ? Math.min(workerInterval, Math.max(1, Math.floor(available / 10)))
+      : workerInterval;
+
+    while (!signal.aborted && effectsUntil - Date.now() > startWindow) {
+      await reservedCall(options, lease, visitDeadline);
       const delivery = await inWorkspace(options.sql, lease.workspaceId, async (tx) => {
         const [pending] = await tx`select 1 from job_actions where job_id=${lease.jobId}
           and dispatch_run_id=${lease.runId} and dispatch_fence=${lease.fence}::bigint
@@ -314,7 +330,7 @@ export function jobAgentWorker(options: AgentWorkerOptions) {
         await options.driver.deliver(delivery).catch(() => {
           // The existing task delivery lease makes a transient refusal recoverable.
         });
-      await delay(workerInterval, undefined, { signal }).catch((error) => {
+      await delay(pollInterval, undefined, { signal }).catch((error) => {
         if (!signal.aborted) throw error;
       });
     }

@@ -78,13 +78,19 @@ export async function checkJobPlan(
 
 class JobRuntimeApi {
   private readonly origin: string;
+  private readonly actionPollMaxMs: number;
 
   constructor(
     private readonly invocation: JobInvocation,
     private readonly signal: AbortSignal,
     private readonly transport: typeof fetch,
+    available: number,
   ) {
     this.origin = new URL(invocation.apiOrigin).origin;
+    this.actionPollMaxMs =
+      available <= JOB_RUNTIME_LIMITS.shortRunWindowMs
+        ? Math.min(250, Math.max(50, Math.floor(available / 20)))
+        : 2_000;
   }
 
   async request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
@@ -115,7 +121,11 @@ class JobRuntimeApi {
   async action(path: string, input?: unknown): Promise<JobActionResult> {
     let result = jobActionResultSchema.parse(await this.request('POST', path, input));
     const { actionId } = result;
-    for (let wait = 250; result.status === 'pending'; wait = Math.min(wait * 2, 2_000)) {
+    for (
+      let wait = Math.min(250, this.actionPollMaxMs);
+      result.status === 'pending';
+      wait = Math.min(wait * 2, this.actionPollMaxMs)
+    ) {
       await delay(wait, undefined, { signal: this.signal });
       result = jobActionResultSchema.parse(await this.request('GET', `effects/${actionId}`));
       if (result.actionId !== actionId) throw new Error('runtime returned a different action');
@@ -294,7 +304,7 @@ export async function executeJobPlan(
   const signal = AbortSignal.any([parent, controller.signal]);
   let dir: string | undefined;
   try {
-    const api = new JobRuntimeApi(invocation, signal, transport);
+    const api = new JobRuntimeApi(invocation, signal, transport, available);
     const context = await api.context();
     if (context.job.id !== invocation.jobId || context.run.id !== invocation.runId)
       return { status: 'failed', code: 'invalid_job_context' };
