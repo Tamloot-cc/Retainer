@@ -1,9 +1,15 @@
 # Jobs: spec
 
-Status: **proposed**, 2026-12-08. Nothing here is built. This is a
-design-level spec. It fixes the parts and how work moves between them. Table
-columns, routes and the SDK are left out until the stress tests in §12
-settle. §16 has the proposed delivery order.
+Status: **proposed** 2026-12-08, **built in part** by 2026-12-09. The engine,
+the agent call, the REST and SDK surface, the web screens, the CLI and MCP
+controls, Calendar and extension tools, and drafting in chat have merged
+(#346 to #353, §16). Legacy routines still run standing work (§16). This
+spec stays design-level. It fixes the parts and how work moves between them.
+The columns, routes and sandbox SDK are in
+[jobs-contract.md](jobs-contract.md). The lifecycle is model-checked in
+[`docs/tla/jobs`](../tla/jobs/README.md). Authoring across Chat, MCP and CLI
+is proposed in [jobs-authoring.md](jobs-authoring.md), and the legacy cutover
+is in [jobs-legacy-cutover.md](jobs-legacy-cutover.md).
 
 Revised the same day after a critical review of the first draft. It found
 five gaps. Their fixes are in §4.1 (a one-off job), §5 (three routing rules
@@ -17,12 +23,20 @@ code or an agent, which was not what the owner meant.
 On 2026-12-09 the owner accepted the proposed answers to eight open
 questions. They are listed in §2 and written into their sections.
 
+Revised a third time on 2026-12-09 to match the code on `main`. Where the
+build departs from the design, the section says so, and §17 lists every
+difference and what is not built yet. The code is in
+`packages/server/src/job-runtime` (engine, delivery, authority, actions),
+`packages/server/src/jobs` (service, sources, brokers, agent bridge),
+`packages/runner/src/job*.ts` (sandbox), `packages/shared/src/job*.ts` and
+`packages/web/src/routes/jobs`.
+
 It comes from the design discussion on
 [#342](https://github.com/Tamloot-cc/Retainer/issues/342). A visual version is
 at <https://claude.ai/artifact/H76iXaqXYUCDb2BFvP6Myj>, tracked in
 `artifacts/jobs/retainer-jobs.html`.
 
-If accepted, it replaces these as one feature:
+It replaces these as one feature, step by step:
 
 - [routines.md](routines.md): a routine becomes a plan with a trigger.
 - [routine-enrollments.md](routine-enrollments.md): an enrollment becomes a
@@ -97,8 +111,9 @@ Decided with the product owner on 2026-12-08:
 
 Decided on 2026-12-09:
 
-- **The run waits while the agent works,** for up to about ten minutes. No
-  run is parked and replayed (§9.1).
+- **The run waits while the agent works,** for up to the run window: about
+  ten minutes was the aim, and the limit built is 120 seconds by default and
+  600 at most. No run is parked and replayed (§9.1).
 - **A shared plan names a member.** A job that a trigger started asks that
   member its questions and sends from that member's account (§10).
 - **A person can tell a live job something new.** It is a delivery (§5.2).
@@ -112,30 +127,30 @@ Decided on 2026-12-09:
 - **A chat is not a job.** The chat is where plans are built and jobs are
   started, on the same agent engine.
 
-Proposed here, open to change: the two ways to delegate (§4.1), the routing
-rules (§5), the inbox rules (§6), the timer rules (§7), the states (§8), the
-three endings and the "nothing changed" mark (§9), the action log and the
-pinned plan version (§10), the six tables (§11) and the delivery order
-(§16).
+Proposed in the design and built, with the differences in §17: the two ways
+to delegate (§4.1), the routing rules (§5), the inbox rules (§6), the timer
+rules (§7), the states (§8), the three endings and the "nothing changed"
+mark (§9), the action log and the pinned plan version (§10) and the tables
+(§11). The delivery order (§16) turned out differently.
 
 ## 3. Vocabulary
 
-| Term         | Meaning                                                                                |
-| ------------ | -------------------------------------------------------------------------------------- |
-| Plan         | What the builder made from a goal: code, permissions, limits, ending                   |
-| Trigger      | A standing rule on a plan. It starts jobs or wakes them                                |
-| Job          | One piece of work under a plan. It holds everything that lasts                         |
-| Run          | One visit to a job. It handles the deliveries waiting and keeps nothing                |
-| Delivery     | One thing arriving for a job: its start, a reply, an event, a timer, a person's answer |
-| Delivery ID  | What makes a delivery the same one if it arrives twice. Each is accepted once          |
-| Inbox        | The deliveries waiting on a job                                                        |
-| Timer        | The job's next look: a time and a reason, set by a run                                 |
-| Notes        | What a run saves for the next one                                                      |
-| Log          | One line per run: what woke it, what it did, how it ended                              |
-| Action log   | Each send or booking a run tried, written before it happens, with how it ended         |
-| Ending       | How a run ends: `wait`, `ask` or `finish`                                              |
-| Focus record | The record a job is about, if it has one                                               |
-| Authority    | Who the job acts for, and what it may use                                              |
+| Term         | Meaning                                                                            |
+| ------------ | ---------------------------------------------------------------------------------- |
+| Plan         | What the builder made from a goal: code, permissions, limits, ending               |
+| Trigger      | A standing rule on a plan. It starts jobs or wakes them                            |
+| Job          | One piece of work under a plan. It holds everything that lasts                     |
+| Run          | One visit to a job. It handles the deliveries waiting and keeps nothing            |
+| Delivery     | One thing arriving for a job: a start, reply, event, timer, answer, note or expiry |
+| Delivery ID  | What makes a delivery the same one if it arrives twice. Each is accepted once      |
+| Inbox        | The deliveries waiting on a job                                                    |
+| Timer        | The job's next look: a time and a reason, set by a run                             |
+| Notes        | What a run saves for the next one                                                  |
+| Log          | One line per run: what woke it, what it did, how it ended                          |
+| Action log   | Each send or booking a run tried, written before it happens, with how it ended     |
+| Ending       | How a run ends: `wait`, `ask` or `finish`                                          |
+| Focus record | The record a job is about, if it has one                                           |
+| Authority    | Who the job acts for, and what it may use                                          |
 
 ## 4. The four parts
 
@@ -149,7 +164,19 @@ pinned plan version (§10), the six tables (§11) and the delivery order
 - **A plan can have no trigger.** An admin approves "consultation follow-up"
   once, and members start it for one person at a time.
 - **A plan can have several triggers.** One starts jobs and another wakes
-  them (§5).
+  them (§5). A trigger is one of three kinds: a record change (a record is
+  created or updated, optionally when a field enters a value), a new event of
+  a type, or a schedule (a five-field cron in the workspace time zone).
+  Changing a trigger replaces it.
+- **A shared plan has versions.** A new version is checked in the sandbox,
+  then an admin approves it. Approval pins the exact code, tools and
+  permissions the admin saw, and the named member consents separately when
+  the plan acts on their account (§10).
+- **An admin can pause a shared plan.** Its jobs stop claiming runs, and
+  starts that were captured stay held. Resume continues them, or the admin
+  discards what was held. An admin can also run a schedule once now.
+- **A version can add a button to a record type.** A member starts the job
+  from a record, or from up to 50 records in one confirmed batch.
 - **The run holds nothing that lasts.** If it did, nothing would carry from
   a job's first email to the reply.
 
@@ -170,8 +197,9 @@ Retainer to start work for people nobody has seen yet.
   immutable plan version, focus, sending account and limits to one durable
   request. Retrying that card returns the original result even after the job
   ends. Separately approved private plans have distinct identities.
-- **Saving comes later, if at all.** A one-off that worked can be saved for
-  reuse, which sends it to an admin.
+- **Saving is not built.** A one-off cannot yet be promoted to a shared plan.
+  A shared plan is proposed in the chat as its own draft and approved by an
+  admin.
 - **The goal says what counts as finished.** For "book and confirm", booking
   is progress and confirmation ends the job. The builder writes that ending
   into the plan, and the person sees it before starting.
@@ -200,7 +228,8 @@ The same shape covers other requests:
 
 ## 5. Deliveries and routing
 
-There are five kinds of delivery:
+There are five kinds of delivery from the design, and the engine adds three
+more for a person's note, an authorized resend and the time limit:
 
 | Kind   | Comes from                                                                         | Goes to                    |
 | ------ | ---------------------------------------------------------------------------------- | -------------------------- |
@@ -209,6 +238,9 @@ There are five kinds of delivery:
 | Event  | A trigger that wakes jobs, when something new is logged about a job's focus record | Each live job that listens |
 | Timer  | The job's own timer coming due (§7)                                                | The job                    |
 | Answer | A person answering the job's question                                              | The job                    |
+| Note   | A person telling a live job something new (§5.2)                                   | The job                    |
+| Resend | An authorized replacement of a send whose outcome is Unknown (§10)                 | The job                    |
+| Expiry | The job reaching its time limit, once, to start its last run (§8)                  | The job                    |
 
 Routing answers three questions, in order. The first draft answered all
 three with one key, and three cases broke it (§12).
@@ -279,12 +311,14 @@ A trigger that starts jobs says what makes a distinct job:
 | Record      | At most one live job for a plan and a record. A later delivery for that record joins the live job | A lead's follow-up                       |
 
 - **A person's Start is refused when the record has a live job** of that
-  plan. The person is shown that job and who started it. Joining silently
-  would put their request under another member's mailbox.
+  plan, with `409 job_already_live`. The person is shown that job and who
+  started it. Joining silently would put their request under another
+  member's mailbox. A trigger that starts record-mode jobs joins the live job
+  instead, under that job's own authority.
 - **A schedule does not catch up.** If the worker was down over two Mondays,
   one job starts, for the latest. A schedule also fires a little late, by a
-  random amount, so that every workspace's 09:00 does not land in the same
-  second.
+  fixed offset of up to a minute that comes from the trigger and the tick, so
+  that every workspace's 09:00 does not land in the same second.
 
 | What happens                                | Its ID          | Result                                |
 | ------------------------------------------- | --------------- | ------------------------------------- |
@@ -298,7 +332,8 @@ A trigger that starts jobs says what makes a distinct job:
 
 ## 6. The inbox
 
-Different jobs run side by side. One job never has two runs at once.
+Different jobs run side by side, up to four live runs at once in a
+workspace. One job never has two runs at once.
 
 1. **Every delivery is written to the job's inbox,** in the transaction that
    caused it. Nothing goes straight to the run queue, so a delivery cannot be
@@ -325,9 +360,12 @@ The cases behind the rules:
 
 - **A reply during a run.** The run ends with "wait until Friday", but the
   inbox is not empty when it settles. The next run starts at once.
-- **A run that fails.** Its deliveries go back to the inbox, and nothing it
-  meant to save is saved. Sends it already made stay in the action log, so
-  the next run sees them.
+- **A run that fails.** Nothing it meant to save is saved. Sends it already
+  made stay in the action log, so the next attempt sees them. A failed
+  attempt, a lost lease or an invalid report is tried again on the same
+  batch, up to three attempts. If all three fail, the run counts as one
+  failed run, its deliveries go back to the inbox, and the job waits five
+  minutes. A second failed run in a row makes the job Stuck (§8).
 - **A reply while a run finishes.** The run reads "confirmed" and decides to
   finish. Before it commits, Dana writes "actually, I need to reschedule".
   Rule 4 gives the job another run. Without it the job would be Done with an
@@ -336,9 +374,12 @@ The cases behind the rules:
   that arrives later is still an event on the record's timeline. It wakes
   nothing.
 
-Enrollments work this way today, and their states were checked with TLA+
-(`docs/tla/`). One thing changes: a run sees every delivery, where an
-enrollment merged them into one wake-up.
+Enrollments worked this way, and their states were checked with TLA+
+(`docs/tla/routines`). Jobs have their own model in
+[`docs/tla/jobs`](../tla/jobs/README.md). TLC explored 2,720,979 states
+with no violation, and ten mutations of the guards each produced the
+expected counterexample. One thing changes from enrollments: a run sees
+every delivery, where an enrollment merged them into one wake-up.
 
 ## 7. The timer: a job schedules its own next look
 
@@ -381,11 +422,17 @@ The rules:
 - **Bounds.** A time must be at least a minute ahead and no later than the
   job's time limit. A time outside them is refused while the run is still
   working, so it can choose again: an earlier time, a question to a person,
-  or `finish` with an outcome that says when to pick it up.
+  or `finish` with an outcome that says when to pick it up. The sandbox
+  helper `retainer.validateEnding` checks a time in the run and returns a
+  proof that settlement accepts. The last run cannot set a timer.
 - **`wait` with no time and no timer** waits for a delivery only. The job's
   time limit ends it if nothing arrives.
-- **Precision.** A pass every minute turns due timers into deliveries, so a
-  timer fires within about a minute.
+- **`ask` with no time and no timer** gets a five-minute timer with the
+  reason "check for an answer", so an unanswered question is looked at again.
+- **Precision.** The executor turns due timers into deliveries each time it
+  looks for work, and the design asks for a pass about once a minute, so a
+  timer fires within about a minute. A paused plan holds its due timers
+  until it resumes.
 - **An ending cancels it.** Done, Stopped and Expired all drop the timer.
 
 Not every run picks a next look. Picking one takes no model call of its own:
@@ -433,7 +480,7 @@ Waiting only.
 | Needs you | Yes  | A question is open in the Review inbox                                                |
 | Stuck     | Yes  | Two runs in a row failed, or its access is gone. It stops waking until a person looks |
 | Done      | No   | A run finished it, with an outcome                                                    |
-| Stopped   | No   | A person stopped it, or its focus record was deleted                                  |
+| Stopped   | No   | A person stopped it, or its focus record was deleted, or an admin discarded it        |
 | Expired   | No   | It reached its limit of days or runs                                                  |
 
 - **Done is the plan's own ending.** "Booked and confirmed" and "she
@@ -441,30 +488,38 @@ Waiting only.
 - **Stopped and Expired come from outside the run.** Either one fences a run
   that is still working.
 - **Needs you also has a timer.** If nobody answers, the job looks again and
-  can ask someone else or carry on.
+  can ask again or carry on. The question goes to one member: the person who
+  started the job, or the member a shared plan names (§10). New work can wake
+  a job that is waiting for an answer.
+- **A failed run is retried before the job is Stuck.** After the first
+  failed run the job waits five minutes and tries again. The second failed
+  run in a row makes it Stuck, closes its question and suspends its timer.
+  A person's retry clears the count but not the runs or sends already spent.
 - **The last run is inside the limits.** The final run a job is allowed is
-  told it is the last. A job that reaches its time limit with a run left
-  gets that run at once. The run can tell the person, record an outcome or
-  hand the work over. It may send, and its sends still count against the
-  send limits. If
-  it ends with `finish` the job is Done. With any other ending the job is
-  Expired. A Stuck job gets no last run.
+  told it is the last, with the reason: the time limit or the run limit. A
+  job that reaches its time limit with a run left gets that run at once. The
+  run can tell the person, record an outcome or hand the work over. It may
+  send, and its sends still count against the send limits. It cannot set a
+  timer or open a question. If it ends with `finish` the job is Done. With
+  any other ending the job is Expired. A Stuck job, or a job with no run
+  left, expires at the time limit with no last run.
 - **Stuck also covers lost access.** If the member a job acts for has left,
   or the connected account is gone, the job cannot run and waits for a
-  person (§10).
+  person (§10). In its last run the same loss expires the job instead.
 - **A merged record keeps its job.** The job follows the record that
   survives the merge and carries on. In one case it cannot: if that record
-  already has a live record-mode job of the same plan and the incoming job is record-mode, the job that came with the
-  merged-away record stops and says why.
+  already has a live record-mode job of the same plan and the incoming job
+  is record-mode, the job that came with the merged-away record stops and
+  says why. Jobs that overlap by occurrence move independently.
 - **A deleted record stops its job.** The job ends as Stopped, with the
   reason.
 
 ## 9. A run
 
-Every run executes the plan's code in the sandbox. That includes a plan
-whose code is nothing but an agent call, so there is one path. A shortcut
-that skips the sandbox's start-up for such plans can come later. The
-contract:
+Every run executes the plan's code in the sandbox, in a fresh process each
+attempt. That includes a plan whose code is nothing but an agent call, so
+there is one path. A shortcut that skips the sandbox's start-up for such
+plans can come later. The contract:
 
 | It gets, from the job                          | It does, with its token | It gives back            |
 | ---------------------------------------------- | ----------------------- | ------------------------ |
@@ -484,17 +539,19 @@ A run ends in exactly one of three ways:
 | `ask`    | A question shows in the Review inbox. The answer is a delivery |
 | `finish` | The job ends as Done, with an outcome                          |
 
-- **A run that gives no ending** is a fault. Retainer sets a fallback timer
-  and counts a miss. Two in a row make the job Stuck.
+- **A run that gives no valid ending** is a fault. A missing or invalid
+  report fails the attempt, which is retried up to three times. If all fail,
+  the run counts as a failed run and the job waits five minutes. Two failed
+  runs in a row make the job Stuck (§6, §8).
 - **The ending is hard to forget.** Code must return one from `main`, and
   the type check at build time refuses code that does not. When the code
   calls the agent, the agent's answer has a fixed shape that includes the
   ending, and the code can return it as it is.
 - **A run says whether anything changed.** A run woken by its own email
-  syncing back finds nothing new and says so. The job's log folds such runs
-  together and shows how many came in a row. Retainer takes no action on a
-  streak in this version. It is there so a person can see a job that wakes
-  too often.
+  syncing back finds nothing new and says so. The run's `changed` flag is
+  stored and returned with each run. Folding such runs into a streak in the
+  job's log is not built, and Retainer takes no action on a streak. It is
+  there so a person can see a job that wakes too often.
 - **The builder writes the code,** and the person never does. The review
   shows the instructions the code gives the agent, the tools and the limits.
 
@@ -512,33 +569,55 @@ Fixed steps may also ask a model for one typed answer, such as a summary,
 without the agent.
 
 ```ts
-// Nothing but an agent call
-export async function main({ retainer }) {
-  return retainer.agent({ instructions: GOAL });
+// Fixed steps, with one typed model call and one send
+export async function main({ retainer, deliveries }: JobContext): Promise<JobReport> {
+  for (const delivery of deliveries) {
+    const summary = await retainer.model(
+      { scope: 'batch', step: 'summarize', item: delivery.id },
+      { instructions: 'Summarize the task', output: SUMMARY },
+    );
+    if (summary.status !== 'done') throw Error('summary unavailable');
+    const sent = await retainer.tools.call(
+      { scope: 'job', step: 'send', item: delivery.id },
+      'gmail_send_email',
+      { body: summary.result.text },
+    );
+    if (sent.status !== 'done') throw Error('send not confirmed');
+  }
+  return { ending: { kind: 'finish', outcome: 'summary sent' }, notes: {}, log: 'Sent', changed: true };
 }
 
-// An agent call between fixed steps
-export async function main({ job, retainer }) {
-  if (await alreadyBooked(retainer, job.focus)) return finish('booked');
-  const turn = await retainer.agent({ instructions: GOAL });
-  await retainer.records.update(job.focus, { stage: turn.stage });
-  return turn.ending;
+// Nothing but an agent call
+export async function main({ retainer }: JobContext): Promise<JobReport> {
+  const turn = await retainer.agent(
+    { scope: 'batch', step: 'followUp', item: 'primary' },
+    { instructions: GOAL },
+  );
+  if (turn.status !== 'done') throw Error('agent unavailable');
+  return turn.result;
 }
 ```
 
-This is a sketch, not the final SDK.
+An agent call between fixed steps is the same module with code before and
+after the call. Each effect names an intent (§10). The types come from the
+workspace's schema and the tools the version allows, and the plan is
+compiled against them when it is checked. The full contract is in
+[jobs-contract.md](jobs-contract.md) §6.
 
 - **The agent call is one call.** The agent gets what the run got, works
-  with the tools the plan allows, and may send and book itself. Its answer
-  is typed: the ending, the time and reason for the next look, the notes,
-  and anything else the code asked for.
+  with the tools the plan allows, and may send and book itself, but only
+  through the intent slots the plan declared. Its answer is typed: the
+  ending, the time and reason for the next look, the notes, and an optional
+  output the code asked for. The plan can pass only selected inputs instead
+  of the whole run context.
 - **The agent decides, or the code does.** Code can return the agent's
   ending as it is, or check it and change it first.
 - **The run waits while the agent works.** The call returns when the
   agent's turn ends, so the code reads top to bottom, with no parking and
-  no replay. A run may last about ten minutes, where a routine run today
-  has 300 seconds. The earlier design parked the run and replayed it from
-  the top, which is where `diverged` runs came from.
+  no replay. How long it may last is a limit on the plan version: 120
+  seconds by default and 600 at most, where a routine run had 300. The
+  earlier design parked the run and replayed it from the top, which is where
+  `diverged` runs came from.
 - **If the worker dies while the run waits,** reuse a completed answer for the same
   batch, call key and input. If there is no durable answer, fence the old
   turn and start fresh with the batch's action outcomes (§10).
@@ -574,14 +653,17 @@ This section is brief on purpose. Its privacy side is deferred (§15).
   step by the person who approves the version, who is shown how many are
   live. Migration takes effect between runs, keeps spent budgets and the
   original job authority ceiling, and requires the acting member's renewed
-  consent for changed uses of their account. So a change from "one reminder after a week" to "a reminder every
-  morning" never reaches Dana's follow-up unnoticed.
+  consent for changed uses of their account. So a change from "one reminder
+  after a week" to "a reminder every morning" never reaches Dana's follow-up
+  unnoticed. That separate step is not built: no route moves a live job to a
+  new version yet, so a live job always finishes on its own version.
 - **The run's token carries the authority,** and the API checks every call
   against the current lease, live grants and account binding. Nested agent
   tools and sandbox calls use the same gate. A revoked grant bars new effects
   immediately. Already admitted external calls can still settle their log rows.
-- **Limits are ceilings:** runs, days and sends. The run is free inside
-  them.
+- **Limits are ceilings:** runs, days and sends, set on the plan version and
+  copied onto the job at its start. The run is free inside them. A version
+  also sets how long one run may last (§9.1).
 
 The action log:
 
@@ -597,6 +679,9 @@ The action log:
 | Failed  | The provider refused it, or it was never handed over                  |
 | Unknown | The worker died around the hand-over. It may or may not have happened |
 
+Every write, tool call, model call and agent call is one kind of action in
+this ledger. Reads are not logged.
+
 - **Unknown is shown, not hidden.** The next run is told which actions are
   unknown. Block automatic redispatch of an ambiguous intent until provider evidence
   resolves it or a person explicitly authorizes another attempt.
@@ -610,16 +695,25 @@ The action log:
 
 ## 11. Storage and the engine
 
-Six tables on Postgres. Their columns come in the next level of this spec.
+The design named six stores. The build has thirteen tables, because Postgres
+can enforce an identity only when it has its own relation. The columns are in
+[jobs-contract.md](jobs-contract.md) §1.
 
-| Table       | Holds                                                                     |
-| ----------- | ------------------------------------------------------------------------- |
-| `plans`     | Plans and their versions                                                  |
-| `triggers`  | When, filter, starts or wakes, one job per, and the plan                  |
-| `jobs`      | Plan version, focus record, state, notes, timer and its reason, authority |
-| `job_inbox` | Deliveries, waiting and handled, each with its ID                         |
-| `runs`      | Each run: what it claimed, its trace, its ending                          |
-| `actions`   | The action log: each action, its outcome and the thread it wrote in       |
+| Table                     | Holds                                                                     |
+| ------------------------- | ------------------------------------------------------------------------- |
+| `job_plans`               | Plans: kind (shared or one-off), status, and the active version           |
+| `job_plan_versions`       | Each version: goal, code, permissions, limits, validation, approval       |
+| `job_triggers`            | When, filter, starts or wakes, one job per, and the plan                  |
+| `job_trigger_occurrences` | A qualifying record change, captured in the write that made it            |
+| `job_delivery_receipts`   | Each delivery ID accepted once, and what became of it                     |
+| `jobs`                    | Plan version, focus record, state, notes, timer and its reason, authority |
+| `job_inbox`               | Deliveries, waiting and handled, one row per job                          |
+| `job_runs`                | Each run: its batch, lease, fence, ending and log line                    |
+| `job_actions`             | The action log: each action, its outcome and its provider identity        |
+| `job_threads`             | Which job owns each mail thread it wrote in                               |
+| `job_questions`           | The open question a job has asked a member                                |
+| `job_previews`            | Sandbox dry runs of a version, private to who asked                       |
+| `job_bulk_reviews`        | A staged Start for up to 50 records, confirmed in the browser             |
 
 No new service is added. The queue is Postgres itself, as it is today
 (`ARCHITECTURE.md`).
@@ -639,8 +733,10 @@ Why not an engine off the shelf:
 
 ## 12. Stress tests
 
-Each scenario is walked through the design. A scenario that bends ends as a
-rule or as an open question in §14.
+Each scenario was walked through the design. A scenario that bends ends as a
+rule or as an open question in §14. The build keeps the verdicts. Several of the
+races run against real Postgres in `packages/server/test/db/jobs.test.ts`
+and `packages/server/test/api/job-runtime.test.ts`.
 
 | Scenario                                                       | Verdict | Where it lands                                                          |
 | -------------------------------------------------------------- | ------- | ----------------------------------------------------------------------- |
@@ -652,8 +748,8 @@ rule or as an open question in §14.
 | A job is woken by its own email syncing back                   | Holds   | The run is marked as nothing changed (§9)                               |
 | A job reaches its limit in the middle of a conversation        | Holds   | Its last run wraps up (§8)                                              |
 | The worker was down over two schedule ticks                    | Holds   | One job, for the latest tick (§5.3)                                     |
-| Start for 400 leads at once                                    | Holds   | 400 jobs. Needs a workspace cap on runs at once                         |
-| A job's write starts another plan's job, which writes back     | Holds   | Borrow the routines' cause chain and its hop limit                      |
+| Start for 400 leads at once                                    | Holds   | 400 jobs, four runs at a time. A bulk Start takes up to 50 records      |
+| A job's write starts another plan's job, which writes back     | Holds   | The cause chain travels with each delivery, with an eight-hop limit     |
 | The same change is delivered twice                             | Holds   | Each ID is accepted once (§5.1). Found in review                        |
 | A task is reopened and done again while its first summary runs | Holds   | Each move is its own job (§5.3). Found in review                        |
 | Two teammates press Start for Dana from different mailboxes    | Holds   | The second is refused and shown the first job (§5.3). Found in review   |
@@ -735,10 +831,11 @@ Taken from Retainer's own specs:
 ## 14. Open questions
 
 1. **A better name for "plan".** It can be confused with the plan an agent
-   keeps while it works.
-2. **Is ten minutes enough for an agent's turn?** Nobody has measured how
-   long turns take. Measure it in the second PR (§16) and set the run limit
-   from that.
+   keeps while it works. The code, API and screens all say plan.
+2. **Is the run window enough for an agent's turn?** The window is now a
+   limit on each plan version: 120 seconds by default and 600 at most. No
+   measurement of real agent turns is recorded yet. Raise the ceiling, or
+   move long turns off the run, only on evidence.
 
 The other questions were answered on 2026-12-09 (§2).
 
@@ -748,12 +845,16 @@ The other questions were answered on 2026-12-09 (§2).
   and a message as a delivery. Its authority differs, since nobody trusted
   stands behind a customer's message.
 - **Privacy and hidden instructions.**
-- **The build flow in the chat,** including the honest report and the dry
-  run. It is built in the third PR (§16) and needs its own design first.
+- **Authoring from MCP and the CLI,** and a review that every surface
+  shares. The chat builds drafts, shows their validation before Start and
+  links to the browser review. [jobs-authoring.md](jobs-authoring.md)
+  proposes the rest, including editing a shared plan from any surface.
+- **Moving live jobs to a new plan version** (§10).
+- **Saving a one-off as a shared plan** (§4.1).
 - **A webhook or an API call as a trigger.** Today an extension turns a
   webhook into a record, and a trigger can match that record.
-- **Screens.**
-- **Child jobs and fan-out,** such as "enrich these 400 companies".
+- **Child jobs and fan-out,** such as "enrich these 400 companies". A bulk
+  Start of up to 50 records is the only fan-out today.
 
 ## 16. Delivery
 
@@ -762,17 +863,65 @@ admitted work settle, and keep extension-owned agent tasks available. Move
 new manual starts only for workspaces with verified replacements. Standing
 legacy work follows the [cutover checks](jobs-legacy-cutover.md).
 
-Proposed order:
+The design proposed three PRs. The work landed as eight, all on 2026-12-09.
+The first merge held the contents of both proposed PRs 1 and 2, including the
+agent call and the Start card:
 
-| PR  | Contents                                                                                                      | Done when                                                 |
-| --- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| 1   | The engine: the tables, routing, the inbox, the states, the timer, the action ledger and send limits for fixed steps, and sandbox execution | "Email me a summary when a task is Done" works end to end |
-| 2   | The agent call using the same action ledger and limits, and the Start card                                                    | "Follow up with Dana until she confirms" works end to end |
-| 3   | Building in chat, Jobs screens and Review, CLI and MCP, and separate admission for new manual work            | Jobs cover the callers switched at cutover, and legacy history and pending work still function |
+| PR   | What merged                                                                         |
+| ---- | ----------------------------------------------------------------------------------- |
+| #346 | The engine, the agent call and the Start card, with the contract and the TLA+ model |
+| #347 | The Jobs runtime separated from legacy routines                                     |
+| #348 | Plan controls and approved Start in REST and the SDK: pause, Run now, held starts   |
+| #349 | The Jobs screens and Review: plan controls, previews, record buttons, bulk Start    |
+| #350 | Scoped controls through the CLI and MCP                                             |
+| #351 | Approved Calendar and installed extension tools                                     |
+| #352 | New manual routine starts moved to Jobs, one workspace at a time                    |
+| #353 | Validation shown before Start in chat                                               |
 
-Reused as they are, from below the routine layer: the sandbox, extension
-tools, the agent runtime's turn, the change feed and the type check.
+The hosted readiness check also verifies the pinned Jobs runner
+(`4ea218e9`). The two example scenarios are covered in pieces by integration
+tests against real Postgres: two Done transitions captured before dispatch
+each get a job (`job-ingress.test.ts`), a checked plan settles a typed model
+answer through the lease and the ledger, a Gmail send claims its thread and
+survives Stop, and a scoped agent visit reuses its durable answer
+(`job-runtime.test.ts`). No single test runs "a task moves to Done" through
+to the sent email, so that "done when" check is not recorded as met.
 
-Before PR 1: the next level of this spec (columns, routes and the SDK) and a
-TLA+ model of the job's states and inbox.
+The legacy runner is still deployed. It runs standing schedules and record
+triggers, admitted runs and enrollments, and their answers. New manual
+starts switch to Jobs per workspace through
+`RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES`. Standing work moves only after
+the readiness check in the cutover document passes.
 
+Reused as they are, from below the routine layer: the sandbox and runner
+package, extension tools, the agent runtime's turn and the type check.
+Record-change triggers did not reuse the routine matcher or the change feed's
+coalescing. The change collector now captures each qualifying transition in
+the record's own write (§5.1).
+
+Done before the first PR: the next level of this spec
+([jobs-contract.md](jobs-contract.md): columns, routes and the SDK) and a
+TLA+ model of the job's states and inbox ([`docs/tla/jobs`](../tla/jobs/README.md)).
+
+## 17. Where the code differs from the first design
+
+| Area             | Designed                                 | Built                                                                         |
+| ---------------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
+| Deliveries       | Five kinds                               | Eight: add a note, an authorized resend and expiry (§5)                       |
+| Plan state       | Active or archived                       | Also paused. A paused plan claims no runs and holds starts and timers (§4)    |
+| Failed run       | A fault, then Stuck after two            | Three attempts per run, a five-minute wait, then Stuck after two runs (§6)    |
+| Ask with no time | A fallback timer                         | Five minutes, "check for an answer" (§7)                                      |
+| Run length       | About ten minutes                        | A version limit: 120 seconds by default, 600 at most (§9.1)                   |
+| Concurrency      | Needs a workspace cap                    | Four live runs per workspace (§6)                                             |
+| Schedule jitter  | A random delay                           | A fixed offset of up to a minute from the trigger and tick (§5.3)             |
+| Tables           | Six                                      | Thirteen (§11)                                                                |
+| Record button    | Not in the design                        | A version can add a button on a record type that starts the job (§4)          |
+| Bulk Start       | Not in the design                        | Up to 50 records, confirmed once in the browser                               |
+| Dry run          | Part of the build flow                   | A sandbox preview of a version on a sample, private to the member             |
+| Streak display   | The log folds runs that changed nothing  | `changed` is stored per run. No folding yet (§9)                              |
+| Tools            | Calendar and Gmail named in the examples | Gmail send, Calendar and installed extension tools, each pinned to an account |
+
+Not built: moving live jobs to a new version, saving a one-off as a shared
+plan, authoring from MCP and the CLI (one-off drafts need the web chat),
+webhook triggers, child jobs, customer agents and the streak display. The
+legacy routine runner is also still running (§16).

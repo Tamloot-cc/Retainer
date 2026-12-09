@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Retainer Jobs</title>
-<meta name="claude:search" content="A visual design page for Retainer Jobs, a proposed system of plans, triggers, jobs and runs that replaces routines and enrollments. It goes top-down through diagrams: the whole idea, the four parts, a worked timeline, how a delivery finds its job, the job inbox, job states, and storage. Extra explanation is folded under More links. A system design explainer.">
+<meta name="claude:search" content="A visual design page for Retainer Jobs, a system of plans, triggers, jobs and runs that is replacing routines and enrollments. It goes top-down through diagrams: the whole idea, the four parts, a worked timeline, how a delivery finds its job, the job inbox, job states, and storage. Extra explanation is folded under More links. A system design explainer.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
@@ -191,13 +191,13 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <span class="eyebrow">Retainer · jobs · issue #342</span>
     <h1>Plans, triggers, jobs and runs</h1>
     <p class="lead">One way to hand work to Retainer. You describe a goal. Retainer builds a plan, starts a job for each piece of work, and wakes the job for short runs until it is done.</p>
-    <span class="status">Proposed · revised 2026-12-09 after review and the owner's answers · nothing built · spec: docs/specs/jobs.md</span>
+    <span class="status">Built in part · aligned with the code on main, 2026-12-09 · legacy routines still run standing work · spec: docs/specs/jobs.md</span>
     <nav class="map" aria-label="Sections">
       <div class="lvl"><span>1 · The idea</span><a href="#idea">One picture</a></div>
       <div class="lvl"><span>2 · The parts</span><a href="#parts">Four parts</a><a href="#delegate">Two ways to delegate</a><a href="#example">One job over a week</a><a href="#requests">Six requests</a></div>
       <div class="lvl"><span>3 · How it moves</span><a href="#routing">Finding the job</a><a href="#inbox">The inbox</a><a href="#states">Job states</a><a href="#run">Inside a run</a></div>
       <div class="lvl"><span>4 · How it is built</span><a href="#storage">Storage</a><a href="#sources">Where it comes from</a></div>
-      <div class="lvl"><span>Status</span><a href="#status">Decided and open</a></div>
+      <div class="lvl"><span>Status</span><a href="#status">Built and open</a></div>
     </nav>
   </header>
 
@@ -340,7 +340,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
     <h2>Two ways to delegate: one job now, or a plan for reuse</h2>
     <div class="rules">
       <div class="rule end-wait"><span class="mono">Start this job</span><h3>One job, for Dana, today</h3><p>It has a plan of its own. You approve it on a card in the chat, and it acts with your access and your mailbox.</p></div>
-      <div class="rule end-ask"><span class="mono">Save it for reuse</span><h3>A shared plan</h3><p>Members can start it for one record at a time. An admin approves it.</p></div>
+      <div class="rule end-ask"><span class="mono">Save it for reuse</span><h3>A shared plan</h3><p>Members can start it for one record at a time. An admin approves it. Promoting a one-off to a shared plan is not built yet; a shared plan is proposed in the chat.</p></div>
       <div class="rule end-ask"><span class="mono">Add a trigger</span><h3>It starts by itself</h3><p>The shared plan starts jobs for records nobody has seen yet. An admin approves that too.</p></div>
     </div>
     <details class="more">
@@ -624,12 +624,12 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <summary>More: the cases behind the rules</summary>
       <div>
         <p><b>A reply during a run.</b> Run 3 says “wait until Friday”, but Dana wrote again while it worked. The inbox is not empty when the run settles, so the next run starts at once.</p>
-        <p><b>A run that fails.</b> Its deliveries go back to the inbox, and nothing it meant to save is saved. Sends it already made stay in the action log, so the next run sees them.</p>
+        <p><b>A run that fails.</b> Nothing it meant to save is saved. Sends it already made stay in the action log, so the next attempt sees them. A failed attempt is tried again on the same batch, up to three times. If all three fail, the deliveries go back to the inbox and the job waits five minutes.</p>
         <p><b>One timer per job.</b> It is the next look, not a queue of plans. A pass every minute turns due timers into deliveries.</p>
-        <p><b>A run that finds nothing new says so.</b> A job woken by its own email syncing back is the usual case. The log folds such runs together and shows how many came in a row.</p>
+        <p><b>A run that finds nothing new says so.</b> A job woken by its own email syncing back is the usual case. Each run stores whether anything changed. Folding such runs into a streak in the log is not built yet.</p>
         <p><b>A reply while a run finishes.</b> The run reads “confirmed” and decides to finish. Before it commits, Dana writes “actually, I need to reschedule”. Rule 4 gives the job another run. Without it the job would be Done with an unread reply.</p>
         <p><b>An ended job</b> drops its timer and takes no new deliveries. A later message is still on the record's timeline.</p>
-        <p>Enrollments already work this way on Postgres, and their states were checked with TLA+ (<code>docs/tla/</code>). The change here: a run sees every delivery, where an enrollment merged them into one.</p>
+        <p>Enrollments worked this way on Postgres, and jobs have their own TLA+ model (<code>docs/tla/jobs</code>): 2,720,979 states with no violation, and ten mutations that each break an invariant. The change from enrollments: a run sees every delivery, where an enrollment merged them into one.</p>
       </div>
     </details>
   </section>
@@ -714,11 +714,13 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div>
         <p><b>Done is the plan's own ending.</b> “Booked and confirmed” and “she declined” are both Done, with different outcomes.</p>
         <p><b>Stopped and Expired come from outside the run.</b> A person presses Stop, or the job reaches its limit of days or runs. Either one cancels the timer and fences a run still working.</p>
-        <p><b>Needs you also has a timer.</b> If nobody answers, the job looks again and can ask someone else or carry on.</p>
-        <p><b>The last run is inside the limits.</b> The final run a job is allowed is told it is the last. It can tell the person, record an outcome or hand the work over. If it ends with finish the job is Done; otherwise it is Expired.</p>
+        <p><b>Needs you also has a timer.</b> If nobody answers, the job looks again, five minutes later if the run gave no time, and can ask again or carry on. The question goes to one member: whoever started the job, or the member a shared plan names.</p>
+        <p><b>The last run is inside the limits.</b> The final run a job is allowed is told it is the last, and why: the time limit or the run limit. It can tell the person, record an outcome or hand the work over, and it may send. It cannot set a timer or ask. If it ends with finish the job is Done; otherwise it is Expired.</p>
         <p><b>A merged record keeps its job,</b> which follows the surviving record. <b>A deleted record stops its job.</b></p>
         <p><b>Stuck also covers lost access.</b> If the member a job acts for has left, or the connected account is gone, the job waits for a person.</p>
-        <p><b>Stuck is not an ending.</b> Two runs in a row failed or ended without saying what is next. The job stops waking until a person looks.</p>
+        <p><b>Stuck is not an ending.</b> After a first failed run the job waits five minutes and tries again. A second failed run in a row, with three attempts each, makes it Stuck. The job stops waking until a person retries it.</p>
+        <p><b>A plan can be paused.</b> An admin pauses a shared plan: its jobs claim no runs, and starts and timers that come due are held. Resume continues them, or the admin discards what was held.</p>
+        <p><b>Four runs at once.</b> A workspace has at most four live runs. The rest wait their turn.</p>
       </div>
     </details>
   </section>
@@ -758,43 +760,53 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div class="panel">
         <h3>Fixed steps only</h3>
         <span class="sub">No agent. It may ask a model for one typed answer.</span>
-<pre><code><span class="s">export async function</span> main({ job, retainer }) {
-  <span class="s">const</span> task = <span class="s">await</span> retainer.records.get(job.focus);
-  <span class="s">const</span> text = <span class="s">await</span> retainer.ai.generate(SUMMARY);
-  <span class="s">await</span> retainer.tools.send_email({ text });
-  <span class="s">return</span> finish(<span class="c">'summary sent'</span>);
+<pre><code><span class="s">export async function</span> main({ retainer, deliveries }: JobContext) {
+  <span class="s">for</span> (<span class="s">const</span> d <span class="s">of</span> deliveries) {
+    <span class="s">const</span> summary = <span class="s">await</span> retainer.model(
+      { scope: <span class="c">'batch'</span>, step: <span class="c">'summarize'</span>, item: d.id },
+      { instructions: SUMMARY, output: TEXT });
+    <span class="s">await</span> retainer.tools.call(
+      { scope: <span class="c">'job'</span>, step: <span class="c">'send'</span>, item: d.id },
+      <span class="c">'gmail_send_email'</span>, { body: summary.result.text });
+  }
+  <span class="s">return</span> { ending: { kind: <span class="c">'finish'</span>, outcome: <span class="c">'summary sent'</span> },
+           notes: {}, log: <span class="c">'Sent'</span>, changed: <span class="s">true</span> };
 }</code></pre>
       </div>
       <div class="panel">
         <h3>An agent call between fixed steps</h3>
         <span class="sub">A guard before, a fixed write after.</span>
-<pre><code><span class="s">export async function</span> main({ job, retainer }) {
-  <span class="s">if</span> (<span class="s">await</span> alreadyBooked(retainer, job.focus))
-    <span class="s">return</span> finish(<span class="c">'booked'</span>);
-  <span class="s">const</span> turn = <span class="s">await</span> retainer.agent({
-    instructions: GOAL,
-  });
-  <span class="s">await</span> retainer.records.update(job.focus, {
-    stage: turn.stage,
-  });
-  <span class="s">return</span> turn.ending;
+<pre><code><span class="s">export async function</span> main({ job, retainer }: JobContext) {
+  <span class="s">if</span> (<span class="s">await</span> alreadyBooked(retainer, job.focusRecordId))
+    <span class="s">return</span> finished(<span class="c">'booked'</span>);
+  <span class="s">const</span> turn = <span class="s">await</span> retainer.agent(
+    { scope: <span class="c">'batch'</span>, step: <span class="c">'followUp'</span>, item: <span class="c">'primary'</span> },
+    { instructions: GOAL });
+  <span class="s">await</span> retainer.records.patch(
+    { scope: <span class="c">'batch'</span>, step: <span class="c">'stage'</span>, item: job.id },
+    <span class="c">'lead'</span>, job.focusRecordId, { stage: <span class="c">'Contacted'</span> });
+  <span class="s">return</span> turn.result;
 }</code></pre>
       </div>
       <div class="panel" style="grid-column: 1 / -1">
         <h3>Nothing but an agent call</h3>
         <span class="sub">“Follow up with Dana until she confirms.” The agent reads, sends, books and says what is next. A person reviews the goal, the tools and the limits.</span>
-<pre><code><span class="s">export async function</span> main({ retainer }) {
-  <span class="s">return</span> retainer.agent({ instructions: GOAL });
+<pre><code><span class="s">export async function</span> main({ retainer }: JobContext) {
+  <span class="s">const</span> turn = <span class="s">await</span> retainer.agent(
+    { scope: <span class="c">'batch'</span>, step: <span class="c">'followUp'</span>, item: <span class="c">'primary'</span> },
+    { instructions: GOAL });
+  <span class="s">if</span> (turn.status !== <span class="c">'done'</span>) <span class="s">throw</span> Error(<span class="c">'agent unavailable'</span>);
+  <span class="s">return</span> turn.result;
 }</code></pre>
       </div>
     </div>
-    <p class="sub" style="font-size:0.85rem;color:var(--muted)">Sketches, not the final SDK.</p>
+    <p class="sub" style="font-size:0.85rem;color:var(--muted)">Shortened from tests; <code>alreadyBooked</code> and <code>finished</code> are the plan's own helpers. Every effect names an intent (a scope, a step and an item), so a retried run repeats nothing. The types come from the workspace's schema and the tools the version allows.</p>
     <details class="more">
       <summary>More: how the code calls the agent</summary>
       <div>
         <p><b>One call.</b> The agent gets what the run got, works with the tools the plan allows, and may send and book itself. Its answer is typed: the ending, the next look and its reason, the notes, and anything else the code asked for.</p>
         <p><b>The agent decides, or the code does.</b> Code can return the agent's ending as it is, or check and change it first.</p>
-        <p><b>The run waits while the agent works.</b> The code reads top to bottom, with no parking and no replay. A run may last about ten minutes. Whether that is enough for a turn is not measured yet.</p>
+        <p><b>The run waits while the agent works.</b> The code reads top to bottom, with no parking and no replay. How long a run may last is a limit on the plan version: 120 seconds by default and 600 at most. Real agent turns have not been measured yet.</p>
         <p><b>Every run starts in the sandbox,</b> also when the code is nothing but an agent call, so there is one path.</p>
         <p><b>Why always code.</b> One kind of plan and one contract. A plan that starts as nothing but an agent call can gain a guard later without changing kind.</p>
       </div>
@@ -816,9 +828,9 @@ footer { font-size: 0.82rem; color: var(--muted); }
       <div>
         <p><b>Authority is on the job, set at its start.</b> It says who the job acts for, which tools and accounts it may use, and its limits. The run's token carries it, and the API checks every call.</p>
         <p><b>Checked again at each run.</b> The member the job acts for must still have that access, and the account must still be connected.</p>
-        <p><b>A job is pinned to the plan version it started on.</b> A new version applies to new jobs. Moving live jobs to it is a separate, explicit step.</p>
+        <p><b>A job is pinned to the plan version it started on.</b> A new version applies to new jobs. Moving live jobs to it is meant to be a separate, explicit step, and it is not built yet.</p>
         <p><b>Each action is logged before it happens, and its outcome after:</b> done, failed or unknown. Unknown means the worker died around the send. The next run is told, and checks before repeating.</p>
-        <p><b>A run that says nothing</b> about what is next is a fault. Retainer sets a fallback timer and counts a miss. Two in a row make the job Stuck.</p>
+        <p><b>A run that gives no valid ending</b> is a fault. The attempt is tried again, up to three times. If all fail, the job waits five minutes, and two failed runs in a row make it Stuck.</p>
         <p><b>The core calls no model.</b> The plan's code runs in the sandbox, and the agent it calls runs in the agent runtime, as today. Retainer hands out the work and checks the calls.</p>
       </div>
     </details>
@@ -827,10 +839,10 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <!-- LEVEL 4 -->
   <section id="storage">
     <span class="eyebrow">Level 4 · how it is built</span>
-    <h2>Six tables on Postgres</h2>
+    <h2>Thirteen tables on Postgres: six at the core</h2>
     <figure class="figure">
       <div class="scroll">
-      <svg viewBox="0 0 960 160" role="img" aria-label="Six tables. Triggers point to plans. A plan has many jobs. A job has inbox rows and runs. A run has actions.">
+      <svg viewBox="0 0 960 160" role="img" aria-label="The six core tables. Triggers point to plans. A plan has many jobs. A job has inbox rows and runs. A run has actions.">
         <defs>
           <marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker>
         </defs>
@@ -840,7 +852,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
 
         <rect x="226" y="46" width="170" height="56" rx="10" class="b-plan"/>
         <text x="311" y="71" text-anchor="middle" class="monot">plans</text>
-        <text x="311" y="89" text-anchor="middle" class="small">and their versions</text>
+        <text x="311" y="89" text-anchor="middle" class="small">and job_plan_versions</text>
         <text x="311" y="122" text-anchor="middle" class="small">goal · code · limits</text>
 
         <rect x="456" y="46" width="170" height="56" rx="10" class="b-job"/>
@@ -864,8 +876,10 @@ footer { font-size: 0.82rem; color: var(--muted); }
         <line x1="832" y1="110" x2="858" y2="110" class="arrow" marker-end="url(#a7)"/>
       </svg>
       </div>
-      <figcaption>No new service. The queue is Postgres itself, as it is today.</figcaption>
+      <figcaption>No new service. The queue is Postgres itself, as it is today. Names here drop the <code>job_</code> prefix the tables carry.</figcaption>
     </figure>
+    <p class="sub">The design named six stores. Postgres can enforce an identity only when it has its own table, so the build adds seven beside them:</p>
+    <div class="chips"><span>job_plan_versions</span><span>job_trigger_occurrences</span><span>job_delivery_receipts</span><span>job_threads</span><span>job_questions</span><span>job_previews</span><span>job_bulk_reviews</span></div>
     <details class="more">
       <summary>More: why not an engine off the shelf</summary>
       <div>
@@ -898,7 +912,7 @@ footer { font-size: 0.82rem; color: var(--muted); }
   <!-- STATUS -->
   <section id="status">
     <span class="eyebrow">Status</span>
-    <h2>Decided, proposed, open and later</h2>
+    <h2>Decided, built, open and not built</h2>
     <div class="board">
       <div class="col ok">
         <h3>Decided</h3>
@@ -909,9 +923,9 @@ footer { font-size: 0.82rem; color: var(--muted); }
           <li>A plan is always code, and the code calls the agent</li>
           <li>A one-off job may send without an admin</li>
           <li>A merged record keeps its job; a deleted one stops it</li>
-          <li>Built beside routines, which are then deleted</li>
+          <li>Built beside routines, which keep standing work until cutover</li>
           <li>Authority belongs to the job</li>
-          <li>The run waits while the agent works, up to about ten minutes</li>
+          <li>The run waits while the agent works, inside a 120 to 600 second window</li>
           <li>A shared plan names a member, who answers its jobs' questions and whose account they send from</li>
           <li>A person can tell a live job something new</li>
           <li>A new thread wakes every job that listens</li>
@@ -921,38 +935,45 @@ footer { font-size: 0.82rem; color: var(--muted); }
         </ul>
       </div>
       <div class="col np">
-        <h3>Proposed</h3>
+        <h3>Built</h3>
         <ul>
-          <li>Start a job, or save a plan</li>
-          <li>Three routing questions</li>
-          <li>The inbox and its four rules</li>
-          <li>Four live states, three endings</li>
+          <li>The engine, the agent call and the Start card (#346)</li>
+          <li>Three routing questions, and the inbox with its four rules</li>
+          <li>Four live states, three endings, the last run</li>
           <li>The timer and its reason</li>
-          <li>The last run, inside the limits</li>
-          <li>Outcomes on the action log</li>
+          <li>The action log with outcomes</li>
           <li>Jobs pinned to their plan version</li>
+          <li>REST and SDK, screens and Review, CLI and MCP (#348 to #350)</li>
+          <li>Calendar and extension tools (#351)</li>
+          <li>Manual starts moved to Jobs per workspace (#352)</li>
+          <li>Drafting in chat, with validation before Start (#353)</li>
+          <li>A TLA+ model of the lifecycle</li>
         </ul>
       </div>
       <div class="col op">
         <h3>Open</h3>
         <ul>
           <li>A better name for “plan”</li>
-          <li>Is ten minutes enough for an agent's turn? Not measured yet</li>
+          <li>Is the run window enough for an agent's turn? Not measured yet</li>
+          <li>Legacy routines still run standing schedules, triggers and enrollments</li>
         </ul>
       </div>
       <div class="col lt">
-        <h3>Later</h3>
+        <h3>Not built</h3>
         <ul>
+          <li>Moving live jobs to a new plan version</li>
+          <li>Saving a one-off as a shared plan</li>
+          <li>Authoring from MCP and the CLI (proposed)</li>
+          <li>Folding runs that found nothing into a streak</li>
+          <li>Webhook triggers and child jobs</li>
           <li>Customer agents, text and voice</li>
           <li>Privacy and hidden instructions</li>
-          <li>The build flow in the chat</li>
-          <li>Screens</li>
         </ul>
       </div>
     </div>
   </section>
 
-  <footer>Source: the design discussion on issue #342, 2026-12-08. Borrows from <code>docs/specs/routines.md</code>, <code>routine-enrollments.md</code>, <code>agent.md</code> and <code>customer-agents.md</code>.</footer>
+  <footer>Source: the design discussion on issue #342, 2026-12-08. Aligned with the code on main on 2026-12-09 (PRs #346 to #353). Borrows from <code>docs/specs/routines.md</code>, <code>routine-enrollments.md</code>, <code>agent.md</code> and <code>customer-agents.md</code>.</footer>
 </main>
 </body>
 </html>
