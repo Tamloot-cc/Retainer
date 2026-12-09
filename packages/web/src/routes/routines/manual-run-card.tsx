@@ -5,6 +5,7 @@ import { useEffect, useId, useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { ManualCutoverNotice } from './manual-cutover-notice.js';
 
 function acknowledgedRuns(key: string): string[] | undefined {
   try {
@@ -51,11 +52,13 @@ export function ManualRunCard({ action }: { action: PreparedRoutineRun }) {
   });
   const stale =
     run.error instanceof RetainerApiError && run.error.code === 'routine_version_changed';
+  const movedToJobs =
+    run.error instanceof RetainerApiError && run.error.code === 'routine_manual_cutover';
   const canRun = canMutate(session) && session.actor.type === 'user';
   const runs = run.data?.runs ?? acknowledgedRuns(receiptKey);
   return (
     <DraftCard
-      notice={run.error && <Notice error>{run.error.message}</Notice>}
+      notice={run.error && !movedToJobs && <Notice error>{run.error.message}</Notice>}
       actions={
         runs ? (
           runs.length === 1 && runs[0] ? (
@@ -67,7 +70,7 @@ export function ManualRunCard({ action }: { action: PreparedRoutineRun }) {
               Open runs
             </Link>
           )
-        ) : canRun && !expired && !stale ? (
+        ) : canRun && !expired && !stale && !movedToJobs ? (
           <Button
             variant="primary"
             size="small"
@@ -93,7 +96,8 @@ export function ManualRunCard({ action }: { action: PreparedRoutineRun }) {
           </li>
         ))}
       </ul>
-      {!runs && expired && (
+      {!runs && movedToJobs && <ManualCutoverNotice />}
+      {!runs && !movedToJobs && expired && (
         <Notice>This action expired. Ask the agent to prepare the run again.</Notice>
       )}
       {!runs && !expired && !canRun && (

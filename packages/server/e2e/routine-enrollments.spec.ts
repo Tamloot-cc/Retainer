@@ -1,7 +1,94 @@
+import { join } from 'node:path';
 import { expect, test } from './fixtures.js';
 import { signIn } from './helpers.js';
 
 test.use({ agentFixture: true, routineFixture: true, workspaceTemplate: 'sales' });
+
+test('moves pending manual starts to Jobs and preserves legacy receipts and schedule controls', async ({
+  page,
+  retainer,
+}) => {
+  const key = retainer.keys.user;
+  const screenshots = process.env.RETAINER_CUTOVER_SCREENSHOT_DIR;
+  const routine = async (name: string, when: unknown) => {
+    const source = {
+      manifest: { when, uses: { tools: [], model: false } },
+      code: 'export async function main() {}',
+    };
+    await retainer.request('/routines/validate', source, key);
+    expect(await retainer.runRoutines()).toEqual({ executed: 1 });
+    const { routineId, versionId } = await retainer.request(
+      '/routines',
+      {
+        ...source,
+        name,
+        description: 'Follow up with a company.',
+        summary: 'Checks in with a company.',
+        report: { verdict: 'full', gaps: [] },
+      },
+      key,
+    );
+    await retainer.request(`/routines/${routineId}/versions/${versionId}/approve`, {}, key);
+    return routineId as string;
+  };
+  const enrollment = await routine('Company follow-up', { kind: 'enrollment', object: 'company' });
+  const schedule = await routine('Weekly follow-up', { kind: 'schedule', cron: '0 9 * * 1' });
+  const prepare = async (name: string) => {
+    const record = await retainer.request('/objects/company/records', { values: { name } }, key);
+    const action = await retainer.request(
+      '/routine-actions',
+      { kind: 'enrollment', routineId: enrollment, recordIds: [record.id], input: {} },
+      retainer.keys.agent,
+    );
+    return `${retainer.url}${action.previewPath}`;
+  };
+  const accepted = await prepare('Northwind');
+  const pending = await prepare('Blue Harbor');
+  await signIn(page, retainer.url, key);
+  await page.goto(accepted);
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Open enrollments' })).toBeVisible();
+
+  const scheduleUrl = `${retainer.url}/app/routines/${schedule}`;
+  await page.goto(scheduleUrl);
+  const openMenu = () => page.getByRole('button', { name: 'Routine actions' }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Test on a record…' })).toBeVisible();
+  await openMenu();
+  await expect(page.getByRole('menuitem', { name: 'Run now…' })).toBeVisible();
+  if (screenshots)
+    await page.screenshot({
+      path: join(screenshots, 'schedule-before.png'),
+      animations: 'disabled',
+    });
+
+  retainer.enableManualRoutineCutover();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Weekly follow-up' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Test on a record…' })).toHaveCount(0);
+  await openMenu();
+  await expect(page.getByRole('menuitem', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Archive…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Run now…' })).toHaveCount(0);
+  if (screenshots)
+    await page.screenshot({
+      path: join(screenshots, 'schedule-cutover.png'),
+      animations: 'disabled',
+    });
+
+  await page.goto(accepted);
+  await expect(page.getByRole('link', { name: 'Open enrollments' })).toBeVisible();
+  await page.goto(pending);
+  const startInJobs = page.getByRole('link', { name: 'Start new work in Jobs' });
+  await expect(startInJobs).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+  if (screenshots)
+    await page.screenshot({
+      path: join(screenshots, 'pending-action.png'),
+      animations: 'disabled',
+    });
+  await startInJobs.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+});
 
 test('starts from the reviewed card, answers in Review, and stops from the routine', async ({
   page,

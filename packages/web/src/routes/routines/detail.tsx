@@ -322,11 +322,12 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                   <Button disabled={busy || archived} onClick={() => setDryRun(version)}>
                     Dry run…
                   </Button>
-                  {version.manifest.when.kind !== 'enrollment' && (
-                    <Button disabled={busy || archived} onClick={() => setTesting(version)}>
-                      Test on a record…
-                    </Button>
-                  )}
+                  {version.manifest.when.kind !== 'enrollment' &&
+                    !routine.manualWorkMovedToJobs && (
+                      <Button disabled={busy || archived} onClick={() => setTesting(version)}>
+                        Test on a record…
+                      </Button>
+                    )}
                 </Row>
               ) : (
                 <Muted>A workspace admin reviews and approves it.</Muted>
@@ -358,11 +359,11 @@ function Routine({ routine }: { routine: RoutineDetail }) {
                   <Button disabled={busy} onClick={() => setDryRun(active)}>
                     Dry run…
                   </Button>
-                ) : (
+                ) : !routine.manualWorkMovedToJobs ? (
                   <Button disabled={busy} onClick={() => setTesting(active)}>
                     Test on a record…
                   </Button>
-                )}
+                ) : null}
               </Row>
             ) : null}
           </Stack>

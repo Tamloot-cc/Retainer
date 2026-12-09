@@ -15,7 +15,8 @@ import { generateKeyPair } from 'jose';
 import postgres from 'postgres';
 import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
 import { createBrowserVoiceServer } from '../../voice/src/browser-server.js';
-import { createApp, recordingOptions } from '../src/api/app.js';
+import { type AppDeps, createApp, recordingOptions } from '../src/api/app.js';
+import { createJobsApi } from '../src/api/routes/jobs-service.js';
 import { createApiKey } from '../src/auth/keys.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
 import { type ClaimedJob, ExtensionQueue } from '../src/extension-runtime/queue.js';
@@ -24,6 +25,7 @@ import { RunTokens } from '../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../src/extensions/catalog.js';
 import { parseOAuthClients } from '../src/extensions/oauth-clients.js';
 import { createFileServer, LocalFileStorage } from '../src/file-storage/local.js';
+import { Jobs } from '../src/jobs/service.js';
 import { VERSION } from '../src/version.js';
 import { consolidateWorkspace } from '../src/worker/consolidate.js';
 import { RecordingMaintenance } from '../src/worker/recordings.js';
@@ -345,6 +347,7 @@ export const test = base.extend<
       anthropic: FakeAnthropic | undefined;
       keys: { user: string; writer: string; agent: string; reader: string; other: string };
       restrictReads: (active: boolean) => void;
+      enableManualRoutineCutover: () => void;
       createLegacyChat: (key: string) => Promise<string>;
       passRoutineCheck: (jobId: string) => Promise<void>;
       runRoutines: () => Promise<{ executed: number }>;
@@ -655,7 +658,7 @@ export const test = base.extend<
       const address = voice.server.address();
       if (address && typeof address !== 'string') voiceOrigin = `http://127.0.0.1:${address.port}`;
     }
-    const app = createApp({
+    const appDeps: AppDeps = {
       sql,
       ...(voiceOrigin && {
         publicOrigin: url,
@@ -728,7 +731,8 @@ export const test = base.extend<
           }
         : {}),
       webDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
-    });
+    };
+    let app = createApp(appDeps);
     let readers: ReturnType<typeof createSql> | undefined;
     let restricted: ReturnType<typeof createApp> | undefined;
     function restrictReads(active: boolean) {
@@ -1093,6 +1097,20 @@ export const test = base.extend<
         keys: { user, writer, agent, reader, other: otherKey },
         request,
         restrictReads,
+        enableManualRoutineCutover: () => {
+          if (!appDeps.routines?.available) throw new Error('Enable the routine fixture first');
+          const runtimeCatalog =
+            appDeps.extensionCatalog?.runtime ?? new ExtensionCatalog([]).runtime;
+          app = createApp({
+            ...appDeps,
+            routines: { ...appDeps.routines, manualCutoverWorkspaces: [workspace.id] },
+            jobs: createJobsApi(sql, new Jobs(sql, { catalog: runtimeCatalog }), {
+              catalog: runtimeCatalog,
+              model: false,
+              agent: false,
+            }),
+          });
+        },
         createLegacyChat: async (key) => {
           const { id } = await request('/agent/chats', { client: 'web' }, key);
           await owner`update agent_sessions set tools = (

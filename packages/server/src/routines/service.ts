@@ -973,6 +973,7 @@ export class Routines {
   async test(caller: Caller, routineId: string, versionId: string, recordId: string | null) {
     const who = requireAdmin(caller);
     const tested = this.tx(caller, async (tx) => {
+      requireManualRoutineAdmission(this.config, caller.workspaceId);
       const [version] = await tx<VersionRow[]>`
         select v.*,s.manifest,s.code from routine_versions v join routine_sources s on s.id=v.source_id
         where v.id=${versionId} and v.routine_id=${routineId}`;

@@ -39,8 +39,9 @@ the workspace's callers and outstanding work have passed the cutover checks.
 
 Set `RETAINER_ROUTINE_MANUAL_CUTOVER_WORKSPACES` to a comma-separated list of
 verified workspace IDs on an API serving both Jobs and routines. The default
-list is empty. In those workspaces, start new manual runs, enrollments and
-Run Now requests through Jobs. Existing idempotent responses and confirmed
+list is empty. In those workspaces, use Jobs for new manual runs, enrollments,
+Run Now requests and tests that make real writes. Legacy validation and
+dry runs remain available. Existing idempotent responses and confirmed
 browser receipts still open. Leave a workspace off the list until its manual
 callers have approved replacements.
 

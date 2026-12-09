@@ -347,6 +347,21 @@ it('keeps an approved legacy receipt, pending Review question, and worker callba
   expect(await db.owner`select id from routine_enrollments where routine_id=${routineId}`).toEqual([
     { id },
   ]);
+  const keyedStart = {
+    key: s.keys.admin,
+    headers: { 'Idempotency-Key': randomUUID() },
+    body: { recordIds: [nextRecord], input: { goal: 'Replay' } },
+  };
+  const startPath = `/v1/routines/${routineId}/enrollments`;
+  const started = await s.app.request(startPath, keyedStart);
+  expect(started).toMatchObject({ status: 202, body: { enrollments: [expect.any(String)] } });
+  expect(await cutover.request(startPath, keyedStart)).toMatchObject({
+    status: 202,
+    body: started.body,
+  });
+  expect(
+    await db.owner`select id from routine_enrollments where routine_id=${routineId} and record_id=${nextRecord}`,
+  ).toEqual([{ id: started.body.enrollments[0] }]);
 });
 
 it('serializes browser confirmations across key actors and replays the reviewed enrollment batch', async () => {
