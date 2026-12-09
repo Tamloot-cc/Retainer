@@ -88,6 +88,16 @@ export type ClaimedJob = Lease & {
 export const RUN_GRACE_SECONDS = 15;
 /** Shutdown releases per job that do not consume an attempt. */
 const FREE_RELEASES = 3;
+const calendarRefusals = new Set([
+  'cannot_remove_organizer',
+  'invalid_event_interval',
+  'invalid_time_zone',
+  'not_on_calendar',
+  'not_organizer',
+  'provider_calendar_refused',
+  'provider_event_changed',
+  'provider_unauthorized',
+]);
 type Installation = {
   connection_id?: string | null;
   connection_generation?: number | null;
@@ -1330,9 +1340,17 @@ export class ExtensionQueue {
       >`select retainer_extension_slot_available(${id}::uuid) as available`;
       if (!slot?.available) return null;
       if (parent) {
-        const action = await submitJobAction(tx, parent.lease, parent.action.id, {
-          extensionJobId: id,
-        });
+        let action: Awaited<ReturnType<typeof submitJobAction>>;
+        try {
+          action = await submitJobAction(tx, parent.lease, parent.action.id, {
+            extensionJobId: id,
+          });
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          await tx`update extension_jobs set status='failed',code=${error.code},
+            lease_owner=null,lease_until=null,run_until=null,updated_at=now() where id=${id}`;
+          return null;
+        }
         if (!action.dispatchGranted) return null;
       }
       // An old attempt remains visible even when its worker disappeared.
@@ -1384,14 +1402,15 @@ export class ExtensionQueue {
   private async withLease<T>(
     lease: Lease,
     fn: (tx: Tx, installation: Installation, job: Job) => Promise<T>,
-    exclusive = false,
+    { exclusive = false, settleParent = exclusive } = {},
   ) {
     return inWorkspace(this.sql, lease.workspaceId, async (tx) => {
       await lockSchemaShared(tx, lease.workspaceId);
       const linked = await extensionJobAction(tx, lease.workspaceId, lease.jobId);
-      // The parent fence precedes the extension queue lock. Completion may carry a late receipt.
+      // Settling and renewing a submitted child use its own fence so a late
+      // provider receipt can arrive. Its run credentials still need live parent admission.
       if (linked) {
-        if (exclusive) await lockExtensionJobParent(tx, linked.lease);
+        if (settleParent) await lockExtensionJobParent(tx, linked.lease);
         else await admitExtensionJob(tx, lease.workspaceId, lease.jobId);
       }
       let installation = await this.installation(
@@ -1426,12 +1445,16 @@ export class ExtensionQueue {
     });
   }
   async renew(lease: Lease) {
-    return this.withLease(lease, async (tx) => {
-      const [row] = await tx<
-        { deadline: Date }[]
-      >`update extension_jobs set lease_until=least(run_until,clock_timestamp()+interval '60 seconds'),updated_at=now() where id=${lease.jobId} returning lease_until as deadline`;
-      return row;
-    });
+    return this.withLease(
+      lease,
+      async (tx) => {
+        const [row] = await tx<
+          { deadline: Date }[]
+        >`update extension_jobs set lease_until=least(run_until,clock_timestamp()+interval '60 seconds'),updated_at=now() where id=${lease.jobId} returning lease_until as deadline`;
+        return row;
+      },
+      { settleParent: true },
+    );
   }
   private async finishLifecycle(
     tx: Tx,
@@ -1634,6 +1657,7 @@ export class ExtensionQueue {
       output?: unknown;
       wait?: string;
     },
+    unstarted = false,
   ) {
     z.strictObject({
       wait: z.uuid().optional(),
@@ -1649,7 +1673,8 @@ export class ExtensionQueue {
     return this.withLease(
       lease,
       async (tx, installation, job) => {
-        if (job.trigger_kind === 'tool') return this.completeTool(tx, installation, job, result);
+        if (job.trigger_kind === 'tool')
+          return this.completeTool(tx, installation, job, result, unstarted);
         // `{ wait }` parks the invocation on its staged task and publishes the
         // task's job, in this transaction (agent spec §9.2). Any other ending
         // drops the tasks it staged.
@@ -1700,7 +1725,7 @@ export class ExtensionQueue {
         const activated = await this.finishLifecycle(tx, installation, job, status, code);
         return { status, activated };
       },
-      true,
+      { exclusive: true },
     );
   }
   /**
@@ -1714,6 +1739,7 @@ export class ExtensionQueue {
     installation: Installation,
     job: Job,
     result: { status: 'succeeded' | 'retry' | 'failed'; code?: string; output?: unknown },
+    unstarted = false,
   ) {
     let status: 'succeeded' | 'failed' = result.status === 'succeeded' ? 'succeeded' : 'failed';
     let code: string | null = result.status === 'succeeded' ? null : (result.code ?? 'tool_failed');
@@ -1739,12 +1765,17 @@ export class ExtensionQueue {
     await tx`update extension_attempts set status=${status},code=${code},finished_at=now() where job_id=${job.id} and attempt=${job.attempt}`;
     const linked = await extensionJobAction(tx, installation.workspace_id, job.id);
     if (linked?.action.dispatch_nonce) {
+      const knownFailure =
+        unstarted ||
+        linked.action.effect_class === 'read' ||
+        (installation.registration_id === GOOGLE_CALENDAR_REGISTRATION_ID &&
+          code !== null &&
+          calendarRefusals.has(code));
       const outcome =
         status === 'succeeded'
           ? { status: 'done' as const, result: z.json().parse(output) }
           : {
-              status:
-                linked.action.effect_class === 'read' ? ('failed' as const) : ('unknown' as const),
+              status: knownFailure ? ('failed' as const) : ('unknown' as const),
               errorCode: code ?? 'tool_failed',
             };
       await resolveJobAction(
@@ -1761,15 +1792,18 @@ export class ExtensionQueue {
    * Hands a run back after a graceful executor shutdown. The first few releases of a job do not
    * consume an attempt; after that it counts, so repeated restarts cannot run a job forever.
    */
-  async release(lease: Lease) {
+  async release(lease: Lease, unstarted = false) {
     return this.withLease(
       lease,
       async (tx, installation, job) => {
         if (await extensionJobAction(tx, lease.workspaceId, job.id)) {
-          await this.completeTool(tx, installation, job, {
-            status: 'retry',
-            code: 'executor_stopped',
-          });
+          await this.completeTool(
+            tx,
+            installation,
+            job,
+            { status: 'retry', code: 'executor_stopped' },
+            unstarted,
+          );
           return;
         }
         const [released] = await tx<
@@ -1781,7 +1815,7 @@ export class ExtensionQueue {
           cycle_attempt=greatest(cycle_attempt-${refund},0),available_at=now(),updated_at=now() where id=${job.id}`;
         await tx`update extension_attempts set status='cancelled',code='executor_stopped',finished_at=now() where job_id=${job.id} and attempt=${job.attempt}`;
       },
-      true,
+      { exclusive: true },
     );
   }
   /**

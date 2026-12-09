@@ -1,5 +1,4 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import {
   type Actor,
   checkInputSchema,
@@ -85,7 +84,7 @@ import { getSchema } from '../schema/compiled.js';
 import { confirmBulkReviewReceipt, loadBulkReview, saveBulkReview } from './bulk-reviews.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
 import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
-import { jobToolReady, matchesJobTool } from './tool-contracts.js';
+import { jobToolBinding, jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const sourceSchema = z.strictObject({
   goal: z.string().min(1).max(5000),
@@ -498,15 +497,7 @@ export class Jobs {
           : [];
       if (tool.connection === 'member' && !connection)
         throw conflict('job_authority_lost', 'connect the reviewed tool account first');
-      const binding = {
-        provider: tool.registrationId === gmailRegistrationId ? 'gmail' : tool.registrationId,
-        installationId: tool.installationId,
-        registrationId: tool.registrationId,
-        connectionId: connection?.id ?? null,
-        ownerId: connection ? userId : null,
-        generation: connection?.generation ?? null,
-        releaseDigest: tool.releaseDigest,
-      };
+      const binding = jobToolBinding(tool, connection, userId);
       if (!(await checkJobAccount(tx, workspaceId, binding, tool.effect)))
         throw conflict('job_authority_lost', 'an approved tool account cannot be used');
       const prior = accounts.get(binding.registrationId);

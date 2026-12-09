@@ -14,12 +14,15 @@ import {
 import { generateKeyPair } from 'jose';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { executeGoogleCalendar } from '../../../runner/src/google-calendar.js';
 import { googleCalendarManifest } from '../../../runner/src/google-calendar-contract.js';
+import { createJobsApi } from '../../src/api/routes/jobs-service.js';
+import { createApiKey } from '../../src/auth/keys.js';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { createExtensionControlApp } from '../../src/extension-control/app.js';
-import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
+import { type ClaimedJob, ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import { installedTools } from '../../src/extensions/tools.js';
@@ -36,6 +39,8 @@ import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { Jobs } from '../../src/jobs/service.js';
 import { jobToolGrant } from '../../src/jobs/tool-contracts.js';
 import { createModelProxy } from '../../src/model/proxy.js';
+import { withWrite } from '../../src/records/service.js';
+import { applyTemplate } from '../../src/templates/apply.js';
 import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -885,19 +890,32 @@ async function parityToolJob(effect: 'read' | 'write' | 'send', agent = false) {
   const release = required(catalog.list()[0]);
   const installationId = randomUUID();
   const connectionId = calendar ? randomUUID() : null;
+  const calendarId = calendar ? randomUUID() : null;
   await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,
-    release_digest,state,connection_health,granted_actor,granted_scopes,created_by)
+    release_digest,state,connection_health,granted_actor,granted_scopes,granted_uses,created_by)
     values(${installationId},${workspaceId},${manifest.universalId},${manifest.version},
-    ${release.digest},'active','ok','integration',${db.owner.json([...scopes])},${db.owner.json(owner.actor)})`;
-  if (connectionId)
-    await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health)
-      values(${connectionId},${workspaceId},${installationId},${db.owner.json(owner.actor)},${userId},'active','ok')`;
+    ${release.digest},'active','ok','integration',${db.owner.json([...scopes])},
+    ${db.owner.json(calendar ? ['calendar_guests'] : [])},${db.owner.json(owner.actor)})`;
+  const calendarEmail = 'calendar-owner@example.test';
+  if (connectionId) {
+    const accountId = randomUUID();
+    const identity = requestHash(['provider-calendar-account']);
+    await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+      values(${accountId},${workspaceId},${manifest.universalId},'google-calendar',${identity},${identity})`;
+    await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health,source_account_id)
+      values(${connectionId},${workspaceId},${installationId},${db.owner.json(owner.actor)},${userId},'active','ok',${accountId})`;
+    await db.owner`insert into calendars(id,workspace_id,kind,owner_id,owner_email,name,installation_id,
+      connection_id,source_account_id,sync_interval,state)
+      values(${calendarId},${workspaceId},'member',${userId},${calendarEmail},${calendarEmail},${installationId},
+        ${connectionId},${accountId},300,'syncing')`;
+  }
   const sql = db.connect({ role: RUNTIME_ROLE });
   const queue = new ExtensionQueue(sql, catalog.runtime);
   const jobs = new Jobs(sql, {
     catalog: catalog.runtime,
     approvalSecret: 'job-tool-test-approval-secret',
   });
+  const api = createJobsApi(sql, jobs, { catalog: catalog.runtime, agent, model: false });
   const engine = new JobEngine(sql);
   const broker = new JobActionBroker({
     sql,
@@ -945,9 +963,14 @@ async function parityToolJob(effect: 'read' | 'write' | 'send', agent = false) {
     },
   });
   const input = { expectedVersionId: version.id, input: {} };
-  const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
+  const approval = await api.prepare(owner, plan.id, input);
+  if (calendar) {
+    expect(approval.accounts).toEqual([{ provider: manifest.universalId, label: calendarEmail }]);
+    expect(approval.permissions).toContain(toolName);
+  }
   const jobId = required(
-    (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
+    (await jobs.start(owner, plan.id, { ...input, approvalProof: approval.approvalProof }, 'start'))
+      .jobId,
   );
   const run = required(await engine.claim(workspaceId, jobId));
   const { lease } = run;
@@ -975,6 +998,11 @@ async function parityToolJob(effect: 'read' | 'write' | 'send', agent = false) {
     owner,
     sql,
     catalog,
+    calendarId,
+    api,
+    approval,
+    plan,
+    startInput: input,
     run,
     workspaceId,
     installationId,
@@ -990,9 +1018,112 @@ async function parityToolJob(effect: 'read' | 'write' | 'send', agent = false) {
   };
 }
 
-it('charges and dispatches the approved Calendar invitation once and records a late acknowledgement', async () => {
-  const { owner, workspaceId, connectionId, jobId, lease, request, childId, queue, jobs, broker } =
+it('requires a fresh Calendar approval after a generation or account change', async () => {
+  const { api, owner, approval, plan, startInput, connectionId, installationId, workspaceId } =
     await parityToolJob('send');
+  const originalProof = { ...startInput, approvalProof: approval.approvalProof };
+  await db.owner`update extension_connections set generation=generation+1 where id=${connectionId}`;
+  await expect(api.start(owner, plan.id, originalProof, 'stale-generation')).rejects.toMatchObject({
+    code: 'job_approval_changed',
+  });
+  const refreshed = await api.prepare(owner, plan.id, startInput);
+  expect(refreshed.accounts).toEqual(approval.accounts);
+  expect(refreshed.approvalProof).not.toBe(approval.approvalProof);
+
+  const secondConnection = randomUUID(),
+    secondAccount = randomUUID();
+  const provider = required(refreshed.accounts[0]).provider;
+  const identity = requestHash(['replacement-calendar-account']);
+  await db.owner`update extension_connections set state='disconnected' where id=${connectionId}`;
+  await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+    values(${secondAccount},${workspaceId},${provider},'google-calendar',${identity},${identity})`;
+  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health,source_account_id)
+    values(${secondConnection},${workspaceId},${installationId},${db.owner.json(owner.actor)},${owner.userId},'active','ok',${secondAccount})`;
+  await db.owner`insert into calendars(workspace_id,kind,owner_id,owner_email,name,installation_id,
+    connection_id,source_account_id,sync_interval,state)
+    values(${workspaceId},'member',${owner.userId},'replacement@example.test','Replacement',${installationId},
+      ${secondConnection},${secondAccount},300,'syncing')`;
+  expect((await api.prepare(owner, plan.id, startInput)).accounts).toEqual([
+    { provider, label: 'replacement@example.test' },
+  ]);
+  await expect(
+    api.start(
+      owner,
+      plan.id,
+      { ...startInput, approvalProof: refreshed.approvalProof },
+      'substituted',
+    ),
+  ).rejects.toMatchObject({ code: 'job_approval_changed' });
+  expect(await db.owner`select count(*)::int as count from jobs where plan_id=${plan.id}`).toEqual([
+    { count: 1 },
+  ]);
+});
+
+async function runParityCalendar(
+  { calendarId, catalog, sql }: Awaited<ReturnType<typeof parityToolJob>>,
+  claim: ClaimedJob,
+  google: (input: RequestInit) => Promise<Response>,
+) {
+  const keys = await generateKeyPair('EdDSA');
+  const tokens = new RunTokens({
+    issuer: origin,
+    keyId: 'calendar-parity',
+    signingKey: keys.privateKey,
+    verificationKey: keys.publicKey,
+  });
+  const runToken = await tokens.issue(sql, claim, claim.registrationId, claim.scopes);
+  const app = startTestApp(db, { extensionCatalog: catalog, runTokens: tokens });
+  const io: typeof fetch = async (url, init) => {
+    const target = new URL(String(url));
+    if (target.origin === 'https://www.googleapis.com') return google(init ?? {});
+    expect(target.origin).toBe(origin);
+    if (target.pathname.endsWith('/kv/google-calendar-sync'))
+      return Response.json({
+        value: {
+          calendar: calendarId,
+          generation: 1,
+          from: '2026-12-16T00:00:00Z',
+          timeZone: 'UTC',
+        },
+        revision: 1,
+      });
+    if (target.pathname.endsWith('/secrets/oauthTokens'))
+      return Response.json({
+        value: JSON.stringify({
+          code: 'fixture',
+          account: 'provider-calendar-account',
+          email: 'calendar-owner@example.test',
+          accessToken: 'fixture',
+          refreshToken: 'fixture',
+          expiresAt: Date.now() + 3_600_000,
+        }),
+        revision: 1,
+      });
+    return app.inProcessFetch(url, init);
+  };
+  return executeGoogleCalendar(
+    {
+      protocolVersion: 1,
+      runId: claim.jobId,
+      ...(claim.toolKey ? { toolKey: claim.toolKey } : {}),
+      attempt: claim.attempt,
+      installationId: claim.installationId,
+      releaseDigest: claim.releaseDigest,
+      functionId: claim.functionId,
+      input: z.json().parse(claim.input),
+      apiOrigin: origin,
+      runToken,
+      deadline: claim.deadline.toISOString(),
+    },
+    AbortSignal.timeout(20_000),
+    io,
+  );
+}
+
+it('charges and dispatches the approved Calendar invitation once and records a late acknowledgement', async () => {
+  const fixture = await parityToolJob('send');
+  const { owner, workspaceId, connectionId, jobId, lease, request, childId, queue, jobs, broker } =
+    fixture;
   const action = await broker.invoke(lease, request);
   expect(await broker.invoke(lease, request)).toEqual(action);
   await expect(
@@ -1012,18 +1143,188 @@ it('charges and dispatches the approved Calendar invitation once and records a l
   expect(
     await db.owner`select dispatch_state,status from job_actions where id=${action.actionId}`,
   ).toEqual([{ dispatch_state: 'submitted', status: 'pending' }]);
-  await jobs.stop(owner, jobId);
+  const child = required(claimed);
+  const provider = vi.fn(async ({ body }: RequestInit) => {
+    const event = JSON.parse(String(body));
+    expect(event.attendees).toEqual([{ email: 'guest@example.test' }]);
+    await jobs.stop(owner, jobId);
+    expect(await queue.renew(child)).toBeDefined();
+    return Response.json({ ...event, htmlLink: 'https://calendar.google.com' });
+  });
+  const result = await runParityCalendar(fixture, child, provider);
+  expect(provider, JSON.stringify(result)).toHaveBeenCalledOnce();
   const completion = {
     entry: null,
-    eventId: 'event-1',
+    eventId: JSON.parse(String(provider.mock.calls[0]?.[0].body)).id,
     googleLink: 'https://calendar.google.com',
     meetingLink: null,
   };
-  await queue.complete(required(claimed), { status: 'succeeded', output: completion });
+  expect(result).toEqual({ status: 'succeeded', output: completion });
+  await queue.complete(child, result);
   expect(await db.owner`select status,result from job_actions where id=${action.actionId}`).toEqual(
     [{ status: 'done', result: completion }],
   );
   expect(await queue.claim(workspaceId, id, 'calendar-after-stop')).toBeNull();
+});
+
+it('records a definite Calendar refusal as failed and never redispatches it', async () => {
+  const fixture = await parityToolJob('send');
+  const { workspaceId, lease, request, childId, queue, broker } = fixture;
+  const action = await broker.invoke(lease, request);
+  const id = await childId(action.actionId);
+  const child = required(await queue.claim(workspaceId, id, 'calendar-refusal'));
+  const provider = vi.fn(async (_input: RequestInit) => Response.json({}, { status: 403 }));
+  const result = await runParityCalendar(fixture, child, provider);
+  expect(provider, JSON.stringify(result)).toHaveBeenCalledOnce();
+  expect(result).toEqual({ status: 'failed', code: 'provider_calendar_refused' });
+  await queue.complete(child, result);
+  expect(await broker.invoke(lease, request)).toMatchObject({
+    actionId: action.actionId,
+    status: 'failed',
+    errorCode: 'provider_calendar_refused',
+  });
+  expect(await queue.claim(workspaceId, id, 'calendar-after-refusal')).toBeNull();
+});
+
+it('records a submitted extension claim released before launch as failed', async () => {
+  const { workspaceId, lease, request, childId, queue, broker } = await parityToolJob('write');
+  const action = await broker.invoke(lease, request);
+  const id = await childId(action.actionId);
+  const child = required(await queue.claim(workspaceId, id, 'unstarted-tool'));
+  await queue.release(child, true);
+  expect(await broker.poll(lease, action.actionId)).toMatchObject({
+    status: 'failed',
+    errorCode: 'executor_stopped',
+  });
+});
+
+it('lets a record transaction lock the Job before a competing tool takes both fences', async () => {
+  const { owner, sql, catalog, workspaceId, jobId, lease, request, childId, queue, broker } =
+    await parityToolJob('write');
+  await inWorkspace(sql, workspaceId, (tx) =>
+    applyTemplate(tx, {
+      workspaceId,
+      actor: owner.actor,
+      scopes: ['admin', 'schema:write'],
+      name: 'starter',
+      trusted: true,
+    }),
+  );
+  const action = await broker.invoke(lease, request);
+  const child = required(await queue.claim(workspaceId, await childId(action.actionId), 'writer'));
+  const keys = await generateKeyPair('EdDSA');
+  const tokens = new RunTokens({
+    issuer: origin,
+    keyId: 'write-order',
+    signingKey: keys.privateKey,
+    verificationKey: keys.publicKey,
+  });
+  const app = startTestApp(db, { extensionCatalog: catalog, runTokens: tokens });
+  const { key } = await createApiKey(db.owner, {
+    workspace: workspaceId,
+    name: 'lock-order-fixture',
+    actor: owner.actor,
+    scopes: ['admin'],
+  });
+  const added = await app.request('/v1/objects/task/records', {
+    key,
+    body: { values: { title: 'Tool work item' } },
+  });
+  expect(added.status).toBe(201);
+  const recordId = added.body.record.id as string;
+  const runToken = await tokens.issue(sql, child, child.registrationId, child.scopes);
+  const caller = await tokens.authenticate(sql, runToken);
+  let signalRecordLocked: () => void;
+  let signalToolWaiting: () => void;
+  const lockedRecord = new Promise<void>((resolve) => {
+    signalRecordLocked = resolve;
+  });
+  const toolWaiting = new Promise<void>((resolve) => {
+    signalToolWaiting = resolve;
+  });
+  const recordWriter = inWorkspace(sql, workspaceId, async (tx) => {
+    await tx`select id from records where id=${recordId} for update`;
+    signalRecordLocked();
+    await toolWaiting;
+    // Merge takes the record first and then the Job it needs to fence.
+    await tx`select id from jobs where id=${jobId} for update nowait`;
+  }).finally(() => signalRecordLocked());
+  const toolWriter = lockedRecord
+    .then(() =>
+      withWrite(sql, caller, async (tx) => {
+        signalToolWaiting();
+        await tx`select id from records where id=${recordId} for update`;
+      }),
+    )
+    .finally(() => signalToolWaiting());
+  await Promise.all([recordWriter, toolWriter]);
+});
+
+it('lets the named member consent to an installed tool using its advertised binding', async () => {
+  const { api, owner } = await parityToolJob('read');
+  const { tools } = await api.capabilities(owner);
+  const {
+    account,
+    label: _label,
+    inputSchema: _input,
+    outputSchema: _output,
+    ...tool
+  } = required(tools.find(({ operation }) => operation === 'workspace_lookup'));
+  expect(account).toMatchObject({ connectionId: null, ownerId: null, generation: null });
+  const plan = await api.createPlan(owner, 'shared');
+  const version = await api.createVersion(owner, plan.id, {
+    goal: 'Look up approved entries',
+    completionCriteria: 'A result is stored',
+    source: 'export async function main() {}',
+    inputSchema,
+    grantCeiling: {
+      records: [],
+      model: false,
+      tools: [tool],
+      triggerMember: { userId: owner.userId, accounts: [required(account)] },
+    },
+    intentSteps: { lookup: { scope: 'job', operation: tool.operation } },
+    limits: { maxRuns: 2, maxDays: 1, maxSends: 0 },
+  });
+  await expect(
+    api.consent(owner, plan.id, version.id, version.approvalDigest),
+  ).resolves.toMatchObject({ consent: { granted: true } });
+});
+
+it('keeps Gmail draft creation outside Jobs discovery and the approved SDK', async () => {
+  const owner = await member();
+  const catalog = gmailJobCatalog();
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  await connectGmailFixture(owner, catalog, sql);
+  const service = new Jobs(sql, { catalog: catalog.runtime });
+  const api = createJobsApi(sql, service, { catalog: catalog.runtime, model: false, agent: false });
+  const tools = await api.capabilities(owner);
+  expect(tools.tools.map(({ operation }) => operation)).toEqual(['gmail_send_email']);
+  const draft = await inWorkspace(sql, owner.workspaceId, async (tx) =>
+    jobToolGrant(
+      required(
+        (await installedTools(tx, catalog.runtime)).find(
+          ({ name }) => name === 'gmail_create_draft',
+        ),
+      ),
+    ),
+  );
+  const plan = await service.createPlan(owner, 'one_off');
+  const version = await service.createVersion(owner, plan.id, {
+    goal: 'Draft a message',
+    completionCriteria: 'A draft is stored',
+    source: 'export async function main() {}',
+    inputSchema,
+    grantCeiling: { records: [], model: false, tools: [draft] },
+    limits: { maxRuns: 1, maxDays: 1, maxSends: 1 },
+    intentSteps: { draft: { scope: 'job', operation: draft.operation } },
+  });
+  await expect(
+    jobSdkDescription(sql, owner.workspaceId, version, catalog.runtime, {
+      model: false,
+      agent: false,
+    }),
+  ).rejects.toMatchObject({ status: 422 });
 });
 
 it('runs a pinned installed read tool with a read-only installation and reuses its terminal output', async () => {

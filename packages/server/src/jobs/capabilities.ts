@@ -6,7 +6,7 @@ import { admitCaller } from '../extension-runtime/admission.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
 import { getSchema } from '../schema/compiled.js';
-import { jobToolGrant, jobToolReady } from './tool-contracts.js';
+import { jobToolBinding, jobToolGrant, jobToolReady } from './tool-contracts.js';
 
 export function jobCapabilities(
   sql: Sql,
@@ -62,17 +62,8 @@ export function jobCapabilities(
             inputSchema: tool.inputSchema,
             outputSchema: tool.outputSchema,
             account:
-              connection && caller.person
-                ? {
-                    provider:
-                      tool.registrationId === gmailRegistrationId ? 'gmail' : tool.registrationId,
-                    installationId: tool.installationId,
-                    registrationId: tool.registrationId,
-                    connectionId: connection.id,
-                    ownerId: caller.person.id,
-                    generation: connection.generation,
-                    releaseDigest: tool.releaseDigest,
-                  }
+              tool.connection === 'workspace' || (connection && caller.person)
+                ? jobToolBinding(tool, connection, caller.person?.id)
                 : null,
           };
         }),
