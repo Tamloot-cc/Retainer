@@ -215,7 +215,7 @@ it('passes Jobs filters and stages review without using an execution route', asy
   }
 });
 
-it('keeps exhausted review cursors finished while looking for a job question', async () => {
+it('paginates review items without requiring Jobs routes', async () => {
   const workspace = { id: 'workspace-id', slug: 'sales', name: 'Sales', role: 'admin' };
   const pairs: (string | null)[][] = [];
   const server = createServer((request, response) => {
@@ -223,6 +223,14 @@ it('keeps exhausted review cursors finished while looking for a job question', a
     response.setHeader('content-type', 'application/json');
     if (url.pathname === '/account') {
       response.end(JSON.stringify({ organizations: [{ workspaces: [workspace] }] }));
+      return;
+    }
+    if (url.pathname.startsWith('/v1/jobs/') || url.pathname.startsWith('/v1/job-plans/')) {
+      response.writeHead(403).end(
+        JSON.stringify({
+          error: { code: 'forbidden', message: 'The Retainer CLI cannot call this route.' },
+        }),
+      );
       return;
     }
     if (url.pathname !== '/v1/review') {
@@ -251,7 +259,9 @@ it('keeps exhausted review cursors finished while looking for a job question', a
     if (!address || typeof address === 'string') throw new Error('missing test address');
     const origin = `http://127.0.0.1:${address.port}`;
     await saveFixtureLogin(origin, workspace.slug);
-    await expect(command('review', 'show', 'missing', '--server', origin)).resolves.toMatchObject({
+    await expect(
+      command('review', 'show', '00000000-0000-4000-8000-000000000001', '--server', origin),
+    ).resolves.toMatchObject({
       code: 2,
       data: { message: 'That review item was not found. Run retainer review.' },
     });
