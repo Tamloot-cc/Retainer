@@ -315,7 +315,10 @@ export async function runTurn(deps: TurnDeps, input: RunTurnInput): Promise<Runn
   const fence = deadline + graceMs;
   const credential = new TurnCredential(claim.turnToken);
   const logger = new ContentFreeLogger();
-  const handle = createMastraStore({ connectionString: deps.mastraUrl, fence });
+  const jobAuthoring =
+    Array.isArray(claim.session.tools) &&
+    claim.session.tools.some((tool) => tool?.name === 'get_job_plan_for_edit');
+  const handle = createMastraStore({ connectionString: deps.mastraUrl, fence, jobAuthoring });
 
   let taskRepaired = false;
   const closeTurn = async (status: TurnStatus, errorCode: string | null, answer?: unknown) => {

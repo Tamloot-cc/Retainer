@@ -1,0 +1,889 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { checkJobPlan } from '@retainer/runner/job';
+import { RetainerClient } from '@retainer/sdk';
+import {
+  JOB_AUTHORING_TOOLS,
+  type JobAuthoringInput,
+  type JobDraftReference,
+  type JobDraftReview,
+  type JobDraftStatus,
+  type JobPlanAuthoring,
+  type JobPlanVersionInput,
+  type JobPreviewReport,
+  type JobStartReceipt,
+  type PreparedJob,
+} from '@retainer/shared';
+import { expect, it } from 'vitest';
+import { previewJobPlan } from '../../../runner/src/job-preview.js';
+import { createJobsApi } from '../../src/api/routes/jobs-service.js';
+import { lookupOAuthToken, oauthSettings } from '../../src/auth/oauth-token.js';
+import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { jobSdkDescription } from '../../src/jobs/check.js';
+import { processJobPreview } from '../../src/jobs/previews.js';
+import { Jobs } from '../../src/jobs/service.js';
+import {
+  createOrganization,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../../src/workspaces/organizations.js';
+import { createWorkspace } from '../../src/workspaces/workspaces.js';
+import { ORIGIN, startAccountsApp } from '../helpers/accounts.js';
+import { RUNTIME_SECRET } from '../helpers/agent.js';
+import { callTool } from '../helpers/app.js';
+import { useTestDatabase } from '../helpers/db.js';
+import { CODEX_CLIENT_ID, connect, fetchClientMetadata } from '../helpers/oauth.js';
+
+const db = useTestDatabase();
+const schema = {
+  type: 'object',
+  properties: { reason: { type: 'string' } },
+  additionalProperties: false,
+} as const;
+const version = {
+  goal: 'Job authoring candidate',
+  completionCriteria: 'The plan finishes with the selected input',
+  source: `export async function main({ job }: JobContext): Promise<JobReport> {
+    return { ending: { kind: 'finish', outcome: String(job.input.reason ?? 'Done') }, notes: {}, log: '', changed: false };
+  }`,
+  inputSchema: schema,
+  grantCeiling: { records: [], tools: [], model: false },
+  limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+  intentSteps: {},
+} satisfies JobPlanVersionInput;
+
+const testOrigin = 'https://retainer.example';
+const catalog = new ExtensionCatalog().runtime;
+
+async function fixture() {
+  const sql = db.connect({ role: RUNTIME_ROLE, max: 8 });
+  const jobs = new Jobs(sql, { catalog, publicOrigin: testOrigin });
+  const service = createJobsApi(sql, jobs, { catalog, model: false, agent: false });
+  const app = startAccountsApp(db, {
+    fetchClientMetadata,
+    jobs: service,
+    agent: { runtimeSecret: RUNTIME_SECRET, readStoreUrl: db.url },
+  });
+  const org = await createOrganization(db.owner, { name: 'Jobs authoring' });
+  const workspace = await createWorkspace(db.owner, {
+    name: 'Jobs authoring',
+    slug: `job-authoring-${randomUUID().slice(0, 8)}`,
+    organization: org.id,
+    template: 'starter',
+  });
+  async function member(role: 'admin' | 'editor', name: string) {
+    const profile = { name, email: `${randomUUID()}@example.test`, sub: randomUUID() };
+    const person = await app.signIn(profile);
+    await setOrganizationMember(db.owner, {
+      organization: org.id,
+      email: profile.email,
+      role: 'member',
+    });
+    await setWorkspaceMember(db.owner, { workspace: workspace.id, email: profile.email, role });
+    return { ...person, profile };
+  }
+  const admin = await member('admin', 'Author');
+  const named = await member('editor', 'Named Member');
+  function browser(
+    path: string,
+    body?: unknown,
+    cookie = admin.cookie,
+    key?: string,
+    workspaceId = workspace.id,
+  ) {
+    const headers = new Headers({
+      cookie,
+      origin: ORIGIN,
+      'x-retainer-workspace': workspaceId,
+      'x-retainer-client': 'web',
+    });
+    if (key) headers.set('idempotency-key', key);
+    if (body !== undefined) headers.set('content-type', 'application/json');
+    return app.api.request(`${ORIGIN}${path}`, {
+      headers,
+      ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    });
+  }
+  const record = (
+    await json<{ record: { id: string } }>(
+      browser('/v1/objects/task/records', {
+        values: { title: 'Exact focus' },
+      }),
+      201,
+    )
+  ).record.id;
+  return { app, sql, jobs, service, workspace, org, admin, named, browser, record };
+}
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+async function json<T>(response: Response | Promise<Response>, status = 200): Promise<T> {
+  const res = await response;
+  const body = await res.text();
+  expect(res.status, body).toBe(status);
+  return JSON.parse(body) as T;
+}
+
+async function cliAccess(f: Fixture) {
+  const { access_token: token } = await connect(f.app.accounts, {
+    cookie: f.admin.cookie,
+    clientId: 'retainer-cli',
+    redirectUri: 'http://127.0.0.1:58374/callback',
+    scope: 'read offline_access',
+    resource: `${ORIGIN}/cli`,
+    state: `${randomBytes(32).toString('base64url')}.VGVzdCBNYWM`,
+  });
+  const headers = { authorization: `Bearer ${token}`, 'x-retainer-workspace': f.workspace.id };
+  const request = (path: string, body?: unknown) =>
+    f.app.api.request(`${ORIGIN}${path}`, {
+      headers: { ...headers, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+    });
+  const client = new RetainerClient({
+    baseUrl: ORIGIN,
+    accessToken: token,
+    workspace: f.workspace.id,
+    fetch: (input, init) => Promise.resolve(f.app.api.request(input.toString(), init)),
+  });
+  const elevate = async () => {
+    const { id } = await json<{ id: string }>(
+      f.app.accounts.request(`${ORIGIN}/account/cli/approvals`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ workspaceId: f.workspace.id }),
+      }),
+      201,
+    );
+    await json(
+      f.app.account(`/account/cli/approvals/${id}/decide`, {
+        method: 'POST',
+        cookie: f.admin.cookie,
+        body: { allow: true },
+      }),
+    );
+    return id;
+  };
+  return { request, client, elevate };
+}
+
+async function oauth(f: Fixture, cookie = f.admin.cookie, otherApp = false, scope = 'read write') {
+  const { access_token: token } = await connect(f.app.accounts, {
+    cookie,
+    workspaceId: f.workspace.id,
+    scope,
+    ...(otherApp ? { clientId: CODEX_CLIENT_ID, redirectUri: 'http://127.0.0.1/callback' } : {}),
+  });
+  const client = new Client({ name: 'jobs-authoring', version: '1.0.0' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+      fetch: (url, init) => Promise.resolve(f.app.api.request(url.toString(), init)),
+      requestInit: { headers: { authorization: `Bearer ${token}` } },
+    }),
+  );
+  return { token, client };
+}
+
+type Tools = <T>(name: string, input: Record<string, unknown>) => Promise<T>;
+async function chat(f: Fixture, cli?: Awaited<ReturnType<typeof cliAccess>>): Promise<Tools> {
+  const request = cli?.request ?? f.browser;
+  const created = await json<{ id: string }>(
+    request('/v1/agent/chats', { client: cli ? 'cli' : 'web' }),
+    201,
+  );
+  const stream = await json<{ token: string }>(request(`/v1/agent/chats/${created.id}/token`, {}));
+  const runtime = (path: string, token: string, body: unknown) =>
+    f.app.api.request(`${ORIGIN}/v1/agent/runtime/sessions/${created.id}/${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const { turnToken, session } = await json<{
+    turnToken: string;
+    session: { tools: { name: string }[] };
+  }>(runtime('claim', RUNTIME_SECRET, { streamToken: stream.token }));
+  expect(
+    session.tools
+      .map(({ name }) => name)
+      .filter((name) => (JOB_AUTHORING_TOOLS as readonly string[]).includes(name)),
+  ).toEqual(JOB_AUTHORING_TOOLS);
+  return async <T>(name: string, input: Record<string, unknown>) => {
+    const result = await json<{ ok: boolean; output: T; error?: unknown }>(
+      runtime(`tools/${name}`, turnToken, {
+        toolCallId: randomUUID(),
+        input,
+      }),
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result), { cause: result.error });
+    return result.output;
+  };
+}
+
+async function validate(f: Fixture, draft: JobDraftReference) {
+  let candidate = await f.jobs.claimValidation(f.workspace.id);
+  // A replacement can leave its predecessor queued for the existing validator.
+  while (candidate) {
+    const pending = candidate;
+    const sdk = await jobSdkDescription(f.sql, f.workspace.id, pending, catalog, {
+      agent: false,
+      model: false,
+    });
+    const { artifact, problems } = await checkJobPlan(
+      pending.source,
+      sdk,
+      AbortSignal.timeout(10_000),
+    );
+    if (!artifact) throw new Error(JSON.stringify(problems));
+    await f.jobs.recordValidation(
+      f.workspace.id,
+      pending.plan_id,
+      pending.id,
+      {
+        status: 'valid',
+        artifact,
+        sourceDigest: artifact.sourceDigest,
+        sdkVersion: String(artifact.sdkVersion),
+      },
+      pending.validation.attempt,
+    );
+    if (pending.id === draft.versionId) return;
+    candidate = await f.jobs.claimValidation(f.workspace.id);
+  }
+  throw new Error('No candidate was queued for validation');
+}
+
+const review = (f: Fixture, draft: JobDraftReference, cookie?: string) =>
+  json<JobDraftReview>(f.browser(`/v1/job-drafts/${draft.draftId}/review`, undefined, cookie));
+
+async function completePreview(f: Fixture, queued: JobPreviewReport, reason: string) {
+  expect(queued.status).toBe('queued');
+  expect(
+    await processJobPreview(f.sql, f.workspace.id, async ({ id, version: exact, preview }) => {
+      expect(id).toBe(queued.id);
+      expect(exact.id).toBe(queued.versionId);
+      expect(preview.context.job).toMatchObject({ input: { reason }, focusRecordId: f.record });
+      if (exact.validation.status !== 'valid') throw new Error('Expected a compiled candidate');
+      return {
+        evidence: await previewJobPlan(
+          exact.validation.artifact,
+          preview,
+          AbortSignal.timeout(10_000),
+        ),
+      };
+    }),
+  ).toBe(true);
+}
+
+const shared = (overrides: Partial<Extract<JobAuthoringInput, { kind: 'shared' }>> = {}) =>
+  ({ kind: 'shared', version, ...overrides }) satisfies JobAuthoringInput;
+const oneOff = (f: Fixture, reason: string, revisesDraftId?: string) =>
+  ({
+    kind: 'one_off',
+    version,
+    focusRecordId: f.record,
+    input: { reason },
+    ...(revisesDraftId ? { revisesDraftId } : {}),
+  }) satisfies JobAuthoringInput;
+
+async function prepare(f: Fixture, body: JobAuthoringInput, key?: string, cookie?: string) {
+  return json<JobDraftReference>(f.browser('/v1/job-drafts', body, cookie, key), 202);
+}
+
+it.each(['web Chat', 'OAuth MCP', 'CLI Chat', 'direct CLI'] as const)(
+  '%s prepares and revises one-offs and shared plans, with exact preview and browser decisions',
+  async (surface) => {
+    const f = await fixture();
+    const cli =
+      surface.startsWith('CLI') || surface === 'direct CLI' ? await cliAccess(f) : undefined;
+    if (cli) await cli.elevate();
+    const mcp = surface === 'OAuth MCP' ? await oauth(f) : undefined;
+    try {
+      let tool: Tools | undefined;
+      if (mcp) {
+        const listed = await mcp.client.listTools();
+        expect(listed.tools.map(({ name }) => name)).toEqual(
+          expect.arrayContaining([...JOB_AUTHORING_TOOLS]),
+        );
+        tool = async <T>(name: string, input: Record<string, unknown>) => {
+          const result = await callTool<T>(mcp.client, name, input);
+          expect(result.isError, JSON.stringify(result.body)).toBe(false);
+          return result.body;
+        };
+      } else if (surface !== 'direct CLI') tool = await chat(f, cli);
+      const direct = () => {
+        if (!cli) throw new Error('Missing the first-party CLI login');
+        return cli.client;
+      };
+      const stage = (body: JobAuthoringInput) =>
+        tool ? tool<JobDraftReference>('prepare_job', body) : direct().prepareJobDraft(body);
+      const status = (draftId: string) =>
+        tool
+          ? tool<JobDraftStatus>('get_job_draft_status', { draftId })
+          : direct().jobDraftStatus(draftId);
+      const editable = (planId: string, draftId?: string) =>
+        tool
+          ? tool<JobPlanAuthoring>('get_job_plan_for_edit', {
+              planId,
+              ...(draftId ? { draftId } : {}),
+            })
+          : direct().jobPlanForEdit(planId, draftId);
+      const preview = async ({ planId, versionId }: JobDraftReference, reason: string) => {
+        const sample = { focusRecordId: f.record, input: { reason } };
+        const queued = tool
+          ? await tool<JobPreviewReport>('preview_job_plan', { planId, versionId, ...sample })
+          : await direct().previewJob(planId, versionId, sample);
+        await completePreview(f, queued, reason);
+        const report = tool
+          ? await tool<JobPreviewReport>('get_job_preview', {
+              planId,
+              versionId,
+              previewId: queued.id,
+            })
+          : await direct().jobPreview(planId, versionId, queued.id);
+        expect(report).toMatchObject({
+          versionId,
+          status: 'complete',
+          evidence: { ending: 'finish' },
+        });
+      };
+
+      const initial = await stage(oneOff(f, 'before'));
+      expect(initial).toMatchObject({
+        validation: { status: 'pending' },
+        reviewUrl: `${testOrigin}/app/w/${f.workspace.slug}/jobs/drafts/${initial.draftId}`,
+      });
+      expect(initial).not.toHaveProperty('start');
+      expect(await status(initial.draftId)).toMatchObject({ state: 'pending' });
+      await validate(f, initial);
+      const old = await review(f, initial);
+      const oldStart = old.start;
+      if (!oldStart) throw new Error('Missing the predecessor’s Start input');
+      const oldProof = await json<PreparedJob>(
+        f.browser(`/v1/job-plans/${initial.planId}/jobs/prepare`, oldStart.input),
+      );
+      const revised = await stage(oneOff(f, 'reviewed', initial.draftId));
+      expect(revised.planId).toBe(initial.planId);
+      expect(await status(initial.draftId)).toMatchObject({
+        state: 'superseded',
+        successor: { draftId: revised.draftId },
+      });
+      if (tool && !mcp)
+        await expect(
+          tool('prepare_job', oneOff(f, 'Another revision', initial.draftId)),
+        ).rejects.toMatchObject({
+          cause: { code: 'job_draft_closed', details: { successor: { draftId: revised.draftId } } },
+        });
+      await validate(f, revised);
+      await preview(revised, 'reviewed');
+      const exact = await review(f, revised);
+      const start = exact.start;
+      if (!start) throw new Error('Missing the reviewed Start input');
+      expect(exact).toMatchObject({
+        kind: 'one_off',
+        canStart: true,
+        version: { id: revised.versionId, source: version.source },
+      });
+      const path = `/v1/job-plans/${revised.planId}/jobs`;
+      expect(
+        (
+          await f.browser(
+            path,
+            { ...oldStart.input, approvalProof: oldProof.approvalProof },
+            undefined,
+            oldStart.requestId,
+          )
+        ).status,
+      ).toBe(409);
+      expect(
+        (await f.browser(`${path}/prepare`, { ...start.input, input: { reason: 'substitution' } }))
+          .status,
+      ).toBe(409);
+      const proof = await json<PreparedJob>(f.browser(`${path}/prepare`, start.input));
+      const confirm = () =>
+        json<JobStartReceipt>(
+          f.browser(
+            path,
+            { ...start.input, approvalProof: proof.approvalProof },
+            undefined,
+            start.requestId,
+          ),
+          202,
+        );
+      const receipts = await Promise.all([confirm(), confirm()]);
+      expect(receipts[0]).toEqual(receipts[1]);
+      const jobId = receipts[0]?.jobId;
+      expect(
+        await db.owner`select id,version_id,input,focus_record_id from jobs where plan_id=${revised.planId}`,
+      ).toEqual([
+        {
+          id: jobId,
+          version_id: revised.versionId,
+          input: { reason: 'reviewed' },
+          focus_record_id: f.record,
+        },
+      ]);
+      const fresh = await f.app.signIn(f.admin.profile);
+      expect(await review(f, revised, fresh.cookie)).toMatchObject({
+        state: 'started',
+        startedJobId: jobId,
+        canStart: false,
+      });
+      expect(
+        await json(f.browser(`${path}/starts/${start.requestId}`, undefined, fresh.cookie)),
+      ).toBeNull();
+      expect(await json(f.browser(`${path}/starts/${start.requestId}`))).toEqual(receipts[0]);
+
+      const proposed = await stage(shared());
+      await validate(f, proposed);
+      await json(f.browser(`/v1/job-drafts/${proposed.draftId}/approve`, {}));
+      const plans = tool
+        ? await tool<{ items: { id: string }[] }>('list_job_plans', {})
+        : await direct().jobPlans();
+      expect(plans.items).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: proposed.planId })]),
+      );
+      const base = await editable(proposed.planId);
+      expect(base).toMatchObject({ activeVersionId: proposed.versionId, definition: version });
+      const original = await json<JobStartReceipt>(
+        f.browser(
+          `/v1/job-plans/${proposed.planId}/jobs`,
+          {
+            expectedVersionId: proposed.versionId,
+            input: { reason: 'old pin' },
+            focusRecordId: f.record,
+          },
+          undefined,
+          randomUUID(),
+        ),
+        202,
+      );
+      const edit = await stage(
+        shared({
+          target: { planId: proposed.planId, expectedActiveVersionId: base.activeVersionId },
+          version: {
+            ...base.definition,
+            goal: 'Next version',
+            grantCeiling: {
+              ...version.grantCeiling,
+              triggerMember: { userId: f.named.userId, accounts: [] },
+            },
+          },
+          triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 8 * * *' } }],
+        }),
+      );
+      expect((await editable(proposed.planId, edit.draftId)).versionId).toBe(edit.versionId);
+      await validate(f, edit);
+      await preview(edit, 'shared dry run before approval');
+      expect(await review(f, edit)).toMatchObject({
+        baseVersionId: proposed.versionId,
+        version: {
+          id: edit.versionId,
+          goal: 'Next version',
+          consent: { canGrant: false, granted: false },
+        },
+      });
+      expect((await f.browser(`/v1/job-drafts/${edit.draftId}/approve`, {})).status).toBe(409);
+      expect(
+        (await f.browser(`/v1/job-drafts/${edit.draftId}/triggers`, { index: 0 })).status,
+      ).toBe(409);
+      const namedReview = await review(f, edit, f.named.cookie);
+      expect(namedReview.version.consent).toMatchObject({ canGrant: true, granted: false });
+      const consent = `/v1/job-plans/${edit.planId}/versions/${edit.versionId}/consent`;
+      expect(
+        (await f.browser(consent, { bindingDigest: namedReview.version.approvalDigest })).status,
+      ).toBe(403);
+      await json(
+        f.browser(consent, { bindingDigest: namedReview.version.approvalDigest }, f.named.cookie),
+      );
+      await json(f.browser(`/v1/job-drafts/${edit.draftId}/approve`, {}));
+      expect(await db.owner`select version_id from jobs where id=${original.jobId}`).toEqual([
+        { version_id: proposed.versionId },
+      ]);
+      const next = await json<JobStartReceipt>(
+        f.browser(
+          `/v1/job-plans/${edit.planId}/jobs`,
+          {
+            expectedVersionId: edit.versionId,
+            input: { reason: 'new pin' },
+          },
+          undefined,
+          randomUUID(),
+        ),
+        202,
+      );
+      expect(await db.owner`select version_id from jobs where id=${next.jobId}`).toEqual([
+        { version_id: edit.versionId },
+      ]);
+      const activate = () =>
+        json<{ triggerId: string }>(
+          f.browser(`/v1/job-drafts/${edit.draftId}/triggers`, { index: 0 }),
+          201,
+        );
+      const [first, repeat] = await Promise.all([activate(), activate()]);
+      expect(first).toEqual(repeat);
+      expect(await review(f, edit)).toMatchObject({
+        state: 'approved',
+        proposals: [{ triggerId: first.triggerId }],
+        triggers: [{ id: first.triggerId }],
+      });
+    } finally {
+      await mcp?.client.close();
+    }
+  },
+);
+
+async function tableCounts(f: Fixture) {
+  const [row] = await db.owner`select
+    (select count(*)::int from job_plans where workspace_id=${f.workspace.id}) as plans,
+    (select count(*)::int from job_plan_versions where workspace_id=${f.workspace.id}) as versions,
+    (select count(*)::int from job_drafts where workspace_id=${f.workspace.id}) as drafts,
+    (select count(*)::int from jobs where workspace_id=${f.workspace.id}) as jobs,
+    (select count(*)::int from job_previews where workspace_id=${f.workspace.id}) as previews`;
+  return row;
+}
+
+it('accepts an earlier MCP shared plan ID and exact-version status request', async () => {
+  const f = await fixture();
+  const base = await prepare(f, shared());
+  await validate(f, base);
+  await json(f.browser(`/v1/job-drafts/${base.draftId}/approve`, {}));
+  const connection = await oauth(f);
+  try {
+    const reader = await oauth(f, f.admin.cookie, true, 'read');
+    try {
+      expect((await callTool(reader.client, 'get_job_plan', { planId: base.planId })).isError).toBe(
+        false,
+      );
+      expect(
+        await callTool(reader.client, 'get_job_plan_for_edit', { planId: base.planId }),
+      ).toMatchObject({ isError: true, body: { error: { code: 'forbidden' } } });
+    } finally {
+      await reader.client.close();
+    }
+    const result = await callTool<JobDraftReference>(connection.client, 'prepare_job', {
+      kind: 'shared',
+      planId: base.planId,
+      version,
+    });
+    expect(result.isError, JSON.stringify(result.body)).toBe(false);
+    expect(await review(f, result.body)).toMatchObject({ baseVersionId: base.versionId });
+    expect(
+      await callTool(connection.client, 'get_job_draft_status', {
+        planId: result.body.planId,
+        versionId: result.body.versionId,
+      }),
+    ).toMatchObject({ isError: false, body: { status: 'pending' } });
+  } finally {
+    await connection.client.close();
+  }
+});
+
+it('serializes preparation retries and competing refinements, and rolls back the plan with its review', async () => {
+  const f = await fixture();
+  const start = oneOff(f, 'Before');
+  const attempts = await Promise.all(
+    Array.from({ length: 4 }, () => prepare(f, start, 'same-preparation')),
+  );
+  const [first] = attempts;
+  if (!first) throw new Error('Missing the original preparation');
+  expect(attempts).toEqual([first, first, first, first]);
+  const replay = await json<{ error: { code: string } }>(
+    f.browser('/v1/job-drafts', oneOff(f, 'Changed'), undefined, 'same-preparation'),
+    409,
+  );
+  expect(replay.error.code).toBe('idempotency_key_reused');
+  expect(await tableCounts(f)).toMatchObject({
+    plans: 1,
+    versions: 1,
+    drafts: 1,
+    jobs: 0,
+    previews: 0,
+  });
+
+  const responses = await Promise.all(
+    ['a', 'b'].map((reason) => f.browser('/v1/job-drafts', oneOff(f, reason, first.draftId))),
+  );
+  expect(responses.map(({ status }) => status).sort()).toEqual([202, 409]);
+  const [created, denied] = responses.sort((a, b) => a.status - b.status);
+  if (!created || !denied) throw new Error('Missing refinement results');
+  const winner = await json<JobDraftReference>(created, 202);
+  const loser = await json(denied, 409);
+  expect(loser).toMatchObject({
+    error: { code: 'job_draft_closed', details: { successor: { draftId: winner.draftId } } },
+  });
+  expect(await tableCounts(f)).toMatchObject({
+    plans: 1,
+    versions: 2,
+    drafts: 2,
+    jobs: 0,
+    previews: 0,
+  });
+  const beforeRead =
+    await db.owner`select * from job_drafts where workspace_id=${f.workspace.id} order by id`;
+  expect(await review(f, first)).toMatchObject({
+    state: 'superseded',
+    canStart: false,
+    successor: { draftId: winner.draftId },
+  });
+  expect(await review(f, winner)).toMatchObject({ state: 'pending' });
+  expect(
+    await db.owner`select * from job_drafts where workspace_id=${f.workspace.id} order by id`,
+  ).toEqual(beforeRead);
+
+  // Use a real database exception after the plan and version inserts, at the review insert itself.
+  await db.owner.unsafe(`
+    create function test_reject_job_draft() returns trigger language plpgsql as $$
+    begin
+      if new.prepare_key = 'fail-review-write' then raise exception 'fixture failure'; end if;
+      return new;
+    end
+    $$;
+    create trigger test_reject_job_draft before insert on job_drafts
+      for each row execute function test_reject_job_draft();
+  `);
+  try {
+    const beforeFailure = await tableCounts(f);
+    expect(
+      (await f.browser('/v1/job-drafts', oneOff(f, 'Fails'), undefined, 'fail-review-write'))
+        .status,
+    ).toBe(500);
+    expect(await tableCounts(f)).toEqual(beforeFailure);
+    expect(
+      await db.owner`select 1 from job_drafts where prepare_key='fail-review-write'`,
+    ).toHaveLength(0);
+  } finally {
+    await db.owner.unsafe(
+      'drop trigger test_reject_job_draft on job_drafts; drop function test_reject_job_draft()',
+    );
+  }
+});
+
+it('fences both approval routes with the saved base, including null, and preserves legacy approval', async () => {
+  const f = await fixture();
+  const first = await prepare(f, shared());
+  const target = { planId: first.planId, expectedActiveVersionId: null };
+  const competing = await prepare(f, shared({ target }));
+  await validate(f, first);
+  await validate(f, competing);
+  const approve = (draft: JobDraftReference) =>
+    f.browser(`/v1/job-drafts/${draft.draftId}/approve`, {});
+  const direct = (draft: JobDraftReference, expectedActiveVersionId: string | null) =>
+    f.browser(`/v1/job-plans/${draft.planId}/versions/${draft.versionId}/approve`, {
+      expectedActiveVersionId,
+    });
+  const races = await Promise.all([approve(first), direct(competing, null)]);
+  expect(races.map(({ status }) => status).sort()).toEqual([200, 409]);
+  const active = races[0]?.ok ? first : competing;
+  const stale = races[0]?.ok ? competing : first;
+  expect(await review(f, stale)).toMatchObject({
+    baseVersionId: null,
+    activeVersionId: active.versionId,
+    stale: true,
+    canApprove: false,
+  });
+  for (const denied of [await approve(stale), await direct(stale, active.versionId)])
+    expect(await json(denied, 409)).toMatchObject({ error: { code: 'stale_version' } });
+
+  const rebased = await prepare(
+    f,
+    shared({
+      target: { planId: first.planId, expectedActiveVersionId: active.versionId },
+      revisesDraftId: stale.draftId,
+    }),
+  );
+  await validate(f, rebased);
+  const [draftFirst, planRoute, draftRetry] = await Promise.all([
+    json(approve(rebased)),
+    json(direct(rebased, active.versionId)),
+    json(approve(rebased)),
+  ]);
+  expect(draftFirst).toEqual({ versionId: rebased.versionId });
+  expect(draftRetry).toEqual(draftFirst);
+  expect(planRoute).toMatchObject({ id: rebased.versionId });
+  await json(direct(rebased, rebased.versionId));
+  await json(direct(rebased, stale.versionId), 409);
+  const legacy = await json<{ id: string }>(
+    f.browser(`/v1/job-plans/${first.planId}/versions`, version),
+    202,
+  );
+  await validate(f, { ...rebased, versionId: legacy.id });
+  await json(direct({ ...rebased, versionId: legacy.id }, rebased.versionId));
+  await json(approve(rebased), 409);
+
+  const firstEdit = await prepare(
+    f,
+    shared({ target: { planId: first.planId, expectedActiveVersionId: legacy.id } }),
+  );
+  await validate(f, firstEdit);
+  const refinements = await Promise.all([
+    approve(firstEdit),
+    f.browser(
+      '/v1/job-drafts',
+      shared({
+        target: { planId: first.planId, expectedActiveVersionId: legacy.id },
+        revisesDraftId: firstEdit.draftId,
+      }),
+    ),
+  ]);
+  if (refinements[0]?.ok) {
+    expect(refinements[1]?.status).toBe(409);
+    expect(await review(f, firstEdit)).toMatchObject({ state: 'approved' });
+  } else {
+    expect(refinements[1]?.status).toBe(202);
+    expect(await review(f, firstEdit)).toMatchObject({ state: 'superseded' });
+    expect((await direct(firstEdit, legacy.id)).status).toBe(409);
+  }
+});
+
+it('serializes a one-off Start against refinement', async () => {
+  const f = await fixture();
+  const draft = await prepare(f, oneOff(f, 'race'));
+  await validate(f, draft);
+  const { start } = await review(f, draft);
+  if (!start) throw new Error('Missing the reviewed Start input');
+  const path = `/v1/job-plans/${draft.planId}/jobs`;
+  const proof = await json<PreparedJob>(f.browser(`${path}/prepare`, start.input));
+  const [refine, confirm] = await Promise.all([
+    f.browser('/v1/job-drafts', oneOff(f, 'refine while Starting', draft.draftId)),
+    f.browser(
+      path,
+      { ...start.input, approvalProof: proof.approvalProof },
+      undefined,
+      start.requestId,
+    ),
+  ]);
+  expect([refine.status, confirm.status].sort()).toEqual([202, 409]);
+  const saved = await review(f, draft);
+  expect(saved.state).toBe(confirm.ok ? 'started' : 'superseded');
+  const counts = await tableCounts(f);
+  expect(counts).toMatchObject({ jobs: confirm.ok ? 1 : 0, drafts: refine.ok ? 2 : 1 });
+});
+
+it('requires live elevation, membership and the preparing OAuth app, with browser authority kept separate', async () => {
+  const f = await fixture();
+  const cli = await cliAccess(f);
+  const first = oneOff(f, 'credential checks');
+  expect(await json(cli.request('/v1/job-drafts', first), 403)).toMatchObject({
+    error: { code: 'elevation_required' },
+  });
+  const elevation = await cli.elevate();
+  const draft = await cli.client.prepareJobDraft(first);
+  const cliChat = await chat(f, cli);
+  await validate(f, draft);
+  for (const [path, body] of [
+    [`/v1/job-drafts/${draft.draftId}/review`],
+    [`/v1/job-drafts/${draft.draftId}/approve`, {}],
+    [`/v1/job-drafts/${draft.draftId}/triggers`, { index: 0 }],
+  ] as const)
+    expect((await cli.request(path, body)).status).toBe(403);
+
+  await db.owner`update cli_approvals set expires_at=clock_timestamp()-interval '1 second' where id=${elevation}`;
+  await expect(
+    cli.client.prepareJobDraft(oneOff(f, 'after expiry', draft.draftId)),
+  ).rejects.toMatchObject({ code: 'elevation_required' });
+  await expect(
+    cli.client.previewJob(draft.planId, draft.versionId, { input: {} }),
+  ).rejects.toMatchObject({ code: 'elevation_required' });
+  await expect(cliChat('prepare_job', shared())).rejects.toThrow(/elevation_required/);
+  await expect(
+    cliChat('preview_job_plan', { planId: draft.planId, versionId: draft.versionId, input: {} }),
+  ).rejects.toThrow(/elevation_required/);
+
+  const otherWorkspace = await createWorkspace(db.owner, {
+    organization: f.org.id,
+    name: 'Another workspace',
+    slug: `jobs-other-${randomUUID().slice(0, 8)}`,
+  });
+  await setWorkspaceMember(db.owner, {
+    workspace: otherWorkspace.id,
+    email: f.admin.profile.email,
+    role: 'admin',
+  });
+  expect(
+    (
+      await f.browser(
+        `/v1/job-drafts/${draft.draftId}/review`,
+        undefined,
+        f.admin.cookie,
+        undefined,
+        otherWorkspace.id,
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    (await f.browser(`/v1/job-drafts/${draft.draftId}/review`, undefined, f.named.cookie)).status,
+  ).toBe(404);
+  expect(
+    (await f.browser('/v1/job-drafts', oneOff(f, 'wrong owner', draft.draftId), f.named.cookie))
+      .status,
+  ).toBe(404);
+
+  const oauthEditor = await oauth(f, f.named.cookie);
+  const wrongApp = await oauth(f, f.named.cookie, true);
+  try {
+    const seed = await callTool<JobDraftReference>(oauthEditor.client, 'prepare_job', shared());
+    expect(seed.isError, JSON.stringify(seed.body)).toBe(false);
+    const { draftId, planId, versionId } = seed.body;
+    expect((await callTool(wrongApp.client, 'get_job_draft_status', { draftId })).isError).toBe(
+      true,
+    );
+    expect(
+      (await callTool(wrongApp.client, 'get_job_plan_for_edit', { planId, draftId })).isError,
+    ).toBe(true);
+    await validate(f, seed.body);
+    expect(
+      (await callTool(wrongApp.client, 'preview_job_plan', { planId, versionId, input: {} }))
+        .isError,
+    ).toBe(true);
+    const revised = await callTool<JobDraftReference>(
+      oauthEditor.client,
+      'prepare_job',
+      shared({ revisesDraftId: draftId }),
+    );
+    expect(revised.isError, JSON.stringify(revised.body)).toBe(false);
+    expect(revised.body.planId).toBe(planId);
+    expect(
+      (
+        await callTool(
+          oauthEditor.client,
+          'prepare_job',
+          shared({ target: { planId, expectedActiveVersionId: null } }),
+        )
+      ).isError,
+    ).toBe(true);
+    const caller = await lookupOAuthToken(f.sql, oauthEditor.token, oauthSettings(ORIGIN));
+    await validate(f, revised.body);
+    const queued = await f.service.preview(
+      caller,
+      planId,
+      revised.body.versionId,
+      { input: {} },
+      'mcp',
+    );
+    await db.owner`delete from oauth_consents where user_id=${f.named.userId} and client_id<>${CODEX_CLIENT_ID}`;
+    await expect(f.jobs.proposeDraft(caller, 'mcp', shared())).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(f.jobs.getDraftStatus(caller, 'mcp', revised.body.draftId)).rejects.toMatchObject({
+      status: 403,
+    });
+    const noExecution = async () => {
+      throw new Error('Revocation must prevent preview execution');
+    };
+    expect(await processJobPreview(f.sql, f.workspace.id, noExecution)).toBe(false);
+    expect(
+      await db.owner`select status,evidence from job_previews where id=${queued.id}`,
+    ).toMatchObject([{ status: 'failed', evidence: { code: 'preview_unavailable' } }]);
+
+    const wrongAppCaller = await lookupOAuthToken(f.sql, wrongApp.token, oauthSettings(ORIGIN));
+    await setWorkspaceMember(db.owner, {
+      workspace: f.workspace.id,
+      email: f.named.profile.email,
+      role: 'viewer',
+    });
+    await expect(f.jobs.proposeDraft(wrongAppCaller, 'mcp', shared())).rejects.toMatchObject({
+      status: 403,
+    });
+  } finally {
+    await Promise.all([oauthEditor.client.close(), wrongApp.client.close()]);
+  }
+});

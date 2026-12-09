@@ -4,6 +4,7 @@ import {
   enrollmentLimitsSchema,
   type JobDraftCard,
   jobDraftCard,
+  jobDraftReference,
   jobPrepareInput,
   type PreparedEnrollment,
 } from '@retainer/shared';
@@ -29,6 +30,9 @@ const EnrollmentStartCard = lazy(() =>
 const JobDraftReview = lazy(() =>
   import('../jobs/start-card.js').then((module) => ({ default: module.JobDraftReview })),
 );
+const StoredJobDraftCard = lazy(() =>
+  import('../jobs/draft-review.js').then((module) => ({ default: module.StoredJobDraftCard })),
+);
 const JobBulkReviewCard = lazy(() =>
   import('../jobs/bulk-review.js').then((module) => ({ default: module.JobBulkReviewCard })),
 );
@@ -43,6 +47,7 @@ type BuildResult = {
 export type ToolCard =
   | BuildResult
   | { type: 'job'; draft: JobDraftCard; draftId: string }
+  | { type: 'job-draft'; draftId: string }
   | { type: 'job-bulk'; planId: string; draftId: string }
   | { type: 'run'; action: PreparedRoutineRun; stored?: boolean }
   | { type: 'enrollment'; action: PreparedEnrollment; stored?: boolean };
@@ -106,6 +111,8 @@ export function toolCards(message: ChatMessage): ToolCard[] {
         : [];
     }
     if (name === 'prepare_job') {
+      const reference = jobDraftReference.safeParse(part.output);
+      if (reference.success) return [{ type: 'job-draft', draftId: reference.data.draftId }];
       const parsed = jobDraftCard.safeParse(part.output);
       if (!parsed.success) return [];
       const draft = parsed.data;
@@ -173,6 +180,8 @@ export function ToolResultCards({
         />
       ) : answering ? null : card.type === 'job' ? (
         <JobDraftReview draft={card.draft} />
+      ) : card.type === 'job-draft' ? (
+        <StoredJobDraftCard draftId={card.draftId} />
       ) : card.type === 'job-bulk' ? (
         <JobBulkReviewCard planId={card.planId} reviewId={card.draftId} />
       ) : card.stored ? (

@@ -6,6 +6,7 @@ import {
   type ToolAnswer,
   WEB_MAX_USES,
 } from '@retainer/agent';
+import { JOB_AUTHORING_TOOLS } from '@retainer/shared';
 import type { Caller } from '../caller.js';
 import type { Tx } from '../db/tx.js';
 import type { RuntimeCatalog } from '../extension-runtime/availability.js';
@@ -78,7 +79,7 @@ export async function pinnedTools(
     ...RETAINER_TOOL_NAMES,
     ...(routines ? RETAINER_ROUTINE_TOOL_NAMES : []),
     ...(web || cli ? CHAT_BUILD_TOOLS : []),
-    ...(jobs ? ['get_job_capabilities', 'prepare_job', 'get_job_draft_status'] : []),
+    ...(jobs ? JOB_AUTHORING_TOOLS : []),
     ...(jobs && web ? ['list_job_record_actions', 'prepare_job_bulk_start'] : []),
     ...((web || cli) && routines && !manualWorkMovedToJobs
       ? ['prepare_routine_run', 'prepare_enrollment']

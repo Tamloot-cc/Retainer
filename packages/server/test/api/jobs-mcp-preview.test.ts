@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { checkJobPlan } from '@retainer/runner/job';
 import type { JobPreviewEvidence } from '@retainer/shared';
 import { expect, it } from 'vitest';
 import { createJobsApi } from '../../src/api/routes/jobs-service.js';
@@ -50,26 +51,43 @@ it('allows MCP previews only for a live OAuth connection with access to the exac
     const token = await connect(app.accounts, {
       cookie: member.cookie,
       workspaceId: workspace.id,
-      scope: 'read',
+      scope: 'read write',
     });
     const caller = await lookupOAuthToken(sql, token.access_token, oauthSettings(ORIGIN));
     return { caller, member };
   }
   const { caller, member } = await connectMember('editor');
   const { caller: other, member: admin } = await connectMember('admin');
-  const draft = await service.proposeDraft(caller, 'mcp', { kind: 'shared', version }, version);
-  if (draft.kind !== 'job_plan') throw new Error('expected a shared plan draft');
-  const { planId, versionId } = draft;
+  const {
+    reference: { planId, versionId },
+  } = await service.proposeDraft(caller, 'mcp', { kind: 'shared', version });
+  const checked = await checkJobPlan(
+    version.source,
+    {
+      objects: [],
+      tools: [],
+      model: false,
+      input: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    AbortSignal.timeout(10_000),
+  );
+  if (!checked.artifact) throw new Error(JSON.stringify(checked.problems));
+  await service.recordValidation(workspace.id, planId, versionId, {
+    status: 'valid',
+    sourceDigest: checked.artifact.sourceDigest,
+    sdkVersion: '1',
+    artifact: checked.artifact,
+  });
   await expect(api.preview(caller, planId, versionId, { input: {} })).rejects.toMatchObject({
     status: 403,
   });
-  await expect(api.previewMcp(other, planId, versionId, { input: {} })).rejects.toMatchObject({
+  await expect(api.preview(other, planId, versionId, { input: {} }, 'mcp')).rejects.toMatchObject({
     status: 404,
   });
-  const queued = await api.previewMcp(caller, planId, versionId, { input: {} });
+  const queued = await api.preview(caller, planId, versionId, { input: {} }, 'mcp');
   expect(queued).toMatchObject({ planId, versionId, status: 'queued' });
   expect(queued).not.toHaveProperty('source');
-  expect(await api.getMcpPreview(caller, planId, versionId, queued.id)).toEqual(queued);
+  expect(await api.getPreview(caller, planId, versionId, queued.id, 'mcp')).toEqual(queued);
   const evidence: JobPreviewEvidence = { status: 'complete', ending: 'finish', operations: [] };
   expect(
     await processJobPreview(sql, workspace.id, async (claim) => {
@@ -77,11 +95,11 @@ it('allows MCP previews only for a live OAuth connection with access to the exac
       return { evidence };
     }),
   ).toBe(true);
-  expect(await api.getMcpPreview(caller, planId, versionId, queued.id)).toMatchObject({
+  expect(await api.getPreview(caller, planId, versionId, queued.id, 'mcp')).toMatchObject({
     status: 'complete',
     evidence,
   });
-  await expect(api.getMcpPreview(other, planId, versionId, queued.id)).rejects.toMatchObject({
+  await expect(api.getPreview(other, planId, versionId, queued.id, 'mcp')).rejects.toMatchObject({
     status: 404,
   });
 
@@ -94,14 +112,40 @@ it('allows MCP previews only for a live OAuth connection with access to the exac
   expect(newVersion.status, await newVersion.clone().text()).toBe(202);
   const { id: privateVersionId } = (await newVersion.json()) as { id: string };
   await expect(
-    api.previewMcp(caller, planId, privateVersionId, { input: {} }),
+    api.preview(caller, planId, privateVersionId, { input: {} }, 'mcp'),
   ).rejects.toMatchObject({ status: 404 });
 
+  const approval = await app.v1(`/v1/job-plans/${planId}/versions/${versionId}/approve`, {
+    method: 'POST',
+    cookie: admin.cookie,
+    workspace: workspace.id,
+    body: { expectedActiveVersionId: null },
+  });
+  expect(approval.status, await approval.clone().text()).toBe(200);
+  const { caller: editor } = await connectMember('editor');
+  const approved = await api.preview(editor, planId, versionId, { input: {} }, 'mcp');
+  expect(
+    await processJobPreview(sql, workspace.id, async ({ id }) => {
+      expect(id).toBe(approved.id);
+      return {
+        evidence: { status: 'failed', operations: [], code: 'runner_error' },
+        problems: ['Private sandbox diagnostic'],
+      };
+    }),
+  ).toBe(true);
+  expect(await db.owner`select problems from job_previews where id=${approved.id}`).toEqual([
+    { problems: ['Private sandbox diagnostic'] },
+  ]);
+  expect(await api.getPreview(editor, planId, versionId, approved.id, 'mcp')).toMatchObject({
+    status: 'failed',
+    problems: [],
+  });
+
   await db.owner`delete from oauth_consents where user_id=${member.userId}`;
-  await expect(api.getMcpPreview(caller, planId, versionId, queued.id)).rejects.toMatchObject({
+  await expect(api.getPreview(caller, planId, versionId, queued.id, 'mcp')).rejects.toMatchObject({
     status: 403,
   });
-  await expect(api.previewMcp(caller, planId, versionId, { input: {} })).rejects.toMatchObject({
+  await expect(api.preview(caller, planId, versionId, { input: {} }, 'mcp')).rejects.toMatchObject({
     status: 403,
   });
 });

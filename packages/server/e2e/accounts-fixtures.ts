@@ -3,16 +3,22 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { type BrowserContext, test as base, expect } from '@playwright/test';
 import { createAgentApp } from '@retainer/agent/runtime';
+import { checkJobPlan } from '@retainer/runner/job';
 import { executeRoutine } from '@retainer/runner/routine';
 import { generateKeyPair } from 'jose';
 import postgres from 'postgres';
 import { FakeAnthropic } from '../../agent/test/fake-anthropic.js';
+import { previewJobPlan } from '../../runner/src/job-preview.js';
 import { createAccountsServer } from '../src/accounts/index.js';
 import { createApp } from '../src/api/app.js';
+import { createJobsApi } from '../src/api/routes/jobs-service.js';
 import { CONTROL_ROLE, loadConfig } from '../src/config.js';
 import { createSql, RUNTIME_ROLE } from '../src/db/client.js';
 import { RunTokens } from '../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../src/extensions/catalog.js';
+import { jobSdkDescription } from '../src/jobs/check.js';
+import { processJobPreview } from '../src/jobs/previews.js';
+import { Jobs } from '../src/jobs/service.js';
 import { RoutineExecutor } from '../src/worker/routines.js';
 import { RUNTIME_SECRET } from '../test/helpers/agent.js';
 import { extensionFixture } from '../test/helpers/extensions.js';
@@ -35,30 +41,58 @@ const AUTH_SECRET = 'browser-auth-secret-0123456789abcdef0123456789';
 
 export type Profile = { sub?: string; email: string; name: string };
 
-export const test = base.extend<{
-  /** False runs the server with Google alone, as before Microsoft sign-in. */
-  withMicrosoft: boolean;
-  standaloneOAuth: boolean;
-  hostedOnboarding: boolean;
-  platformAdmin: boolean;
-  accounts: {
-    url: string;
-    owner: ReturnType<typeof createSql>;
-    /** Signs a browser context in with Google, as the web app's redirect would. */
-    signIn: (context: BrowserContext, profile: Profile) => Promise<void>;
-    /** The fake Microsoft, when it is on. */
-    microsoft: FakeMicrosoft | null;
-    anthropic?: FakeAnthropic;
-    runRoutines: () => Promise<{ executed: number }>;
-    standalone: { clientId: string; registrationId: string; redirectUri: string } | null;
-  };
-}>({
+export const test = base.extend<
+  {
+    /** False runs the server with Google alone, as before Microsoft sign-in. */
+    withMicrosoft: boolean;
+    standaloneOAuth: boolean;
+    hostedOnboarding: boolean;
+    platformAdmin: boolean;
+    jobsAuthoring: boolean;
+    accounts: {
+      url: string;
+      owner: ReturnType<typeof createSql>;
+      /** Signs a browser context in with Google, as the web app's redirect would. */
+      signIn: (context: BrowserContext, profile: Profile) => Promise<void>;
+      /** The fake Microsoft, when it is on. */
+      microsoft: FakeMicrosoft | null;
+      anthropic?: FakeAnthropic;
+      runRoutines: () => Promise<{ executed: number }>;
+      checkJobDrafts: (workspaceId: string) => Promise<void>;
+      runJobPreview: (workspaceId: string) => Promise<boolean>;
+      standalone: { clientId: string; registrationId: string; redirectUri: string } | null;
+    };
+  },
+  { fakeAnthropic: FakeAnthropic }
+>({
+  // Mastra reuses the provider across tests in one worker.
+  fakeAnthropic: [
+    // biome-ignore lint/correctness/noEmptyPattern: Playwright reads fixture dependencies from the pattern.
+    async ({}, use) => {
+      const fake = await new FakeAnthropic().start();
+      try {
+        await use(fake);
+      } finally {
+        await fake.stop();
+      }
+    },
+    { scope: 'worker' },
+  ],
   withMicrosoft: [true, { option: true }],
   standaloneOAuth: [false, { option: true }],
   hostedOnboarding: [false, { option: true }],
   platformAdmin: [false, { option: true }],
+  jobsAuthoring: [false, { option: true }],
   accounts: async (
-    { browserName: _browserName, withMicrosoft, standaloneOAuth, hostedOnboarding, platformAdmin },
+    {
+      browserName: _browserName,
+      withMicrosoft,
+      standaloneOAuth,
+      hostedOnboarding,
+      platformAdmin,
+      jobsAuthoring,
+      fakeAnthropic,
+    },
     use,
   ) => {
     const microsoft = withMicrosoft ? await startFakeMicrosoft() : null;
@@ -163,13 +197,13 @@ export const test = base.extend<{
       });
     }
     let agentServer: ReturnType<typeof serve> | undefined;
-    let anthropic: FakeAnthropic | undefined;
+    const anthropic = platformAdmin || jobsAuthoring ? fakeAnthropic : undefined;
     let agentOrigin: string | undefined;
     let runTokens: RunTokens | undefined;
     const originalAnthropicOrigin = process.env.ANTHROPIC_BASE_URL;
     const originalAnthropicKey = process.env.ANTHROPIC_API_KEY;
-    if (platformAdmin) {
-      anthropic = await new FakeAnthropic().start();
+    if (anthropic) {
+      anthropic.reset();
       process.env.ANTHROPIC_BASE_URL = anthropic.url;
       process.env.ANTHROPIC_API_KEY = 'test-key';
       const agent = createAgentApp({
@@ -191,10 +225,21 @@ export const test = base.extend<{
         verificationKey: publicKey,
       });
     }
+    const jobCatalog = (catalog ?? new ExtensionCatalog()).runtime;
+    const jobs = jobsAuthoring
+      ? new Jobs(runtime, {
+          catalog: jobCatalog,
+          approvalSecret: AUTH_SECRET,
+          publicOrigin: url,
+        })
+      : undefined;
     const api = createApp({
       sql: runtime,
       publicOrigin: url,
       accountsSecret: AUTH_SECRET,
+      ...(jobs
+        ? { jobs: createJobsApi(runtime, jobs, { catalog: jobCatalog, model: false, agent: true }) }
+        : {}),
       platformAdmin,
       ...(agentOrigin && {
         agent: {
@@ -246,6 +291,47 @@ export const test = base.extend<{
       }
     }
 
+    async function checkJobDrafts(workspaceId: string) {
+      if (!jobs) throw new Error('Jobs require the authoring fixture');
+      for (
+        let candidate = await jobs.claimValidation(workspaceId);
+        candidate;
+        candidate = await jobs.claimValidation(workspaceId)
+      ) {
+        const sdk = await jobSdkDescription(runtime, workspaceId, candidate, jobCatalog, {
+          model: false,
+          agent: true,
+        });
+        const result = await checkJobPlan(candidate.source, sdk, AbortSignal.timeout(10_000));
+        if (!result.artifact) throw new Error(JSON.stringify(result.problems));
+        await jobs.recordValidation(
+          workspaceId,
+          candidate.plan_id,
+          candidate.id,
+          {
+            status: 'valid',
+            sourceDigest: result.artifact.sourceDigest,
+            sdkVersion: String(result.artifact.sdkVersion),
+            artifact: result.artifact,
+          },
+          candidate.validation.attempt,
+        );
+      }
+    }
+
+    function runJobPreview(workspaceId: string) {
+      return processJobPreview(runtime, workspaceId, async ({ version, preview }) => {
+        if (version.validation.status !== 'valid') throw new Error('Expected a validated plan');
+        return {
+          evidence: await previewJobPlan(
+            version.validation.artifact,
+            preview,
+            AbortSignal.timeout(10_000),
+          ),
+        };
+      });
+    }
+
     try {
       await use({
         url,
@@ -254,6 +340,8 @@ export const test = base.extend<{
         microsoft,
         standalone,
         runRoutines,
+        checkJobDrafts,
+        runJobPreview,
         ...(anthropic ? { anthropic } : {}),
       });
     } finally {
@@ -269,8 +357,7 @@ export const test = base.extend<{
           if ('closeAllConnections' in runtimeServer) runtimeServer.closeAllConnections();
         });
       }
-      await anthropic?.stop();
-      if (platformAdmin) {
+      if (anthropic) {
         if (originalAnthropicOrigin === undefined) delete process.env.ANTHROPIC_BASE_URL;
         else process.env.ANTHROPIC_BASE_URL = originalAnthropicOrigin;
         if (originalAnthropicKey === undefined) delete process.env.ANTHROPIC_API_KEY;

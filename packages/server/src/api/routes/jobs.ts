@@ -1,15 +1,20 @@
 import {
   enrollmentAnswerSchema,
   type JobActionView,
+  type JobAuthoringInput,
   type JobBulkPrepareInput,
   type JobBulkReview,
   type JobBulkReviewLink,
   type JobBulkStartInput,
   type JobBulkStartReceipt,
   type JobDetail,
+  type JobDraftReference,
+  type JobDraftReview,
+  type JobDraftStatus,
   type JobHeldInput,
   type JobHeldResult,
   type JobPlan,
+  type JobPlanAuthoring,
   type JobPlanDetail,
   type JobPlanKind,
   type JobPlanVersion,
@@ -28,10 +33,12 @@ import {
   type JobTriggerInput,
   type JobView,
   jobApproveInput,
+  jobAuthoringInput,
   jobBulkPrepareInput,
   jobBulkReviewConfirmInput,
   jobBulkStartInput,
   jobConsentInput,
+  jobDraftTriggerInput,
   jobHeldInput,
   jobNoteInput,
   jobPlanControlInput,
@@ -66,6 +73,17 @@ type JobListQuery = Pagination & { planId?: string; focusRecordId?: string; stat
 /** The public job service used by both REST and the builder's tools. */
 export interface JobsApi {
   capabilities(caller: Caller): Promise<object>;
+  authoringPlan(
+    caller: Caller,
+    surface: BuildSurface,
+    planId: string,
+    draftId?: string,
+  ): Promise<JobPlanAuthoring>;
+  prepareDraft(caller: Caller, input: JobAuthoringInput, key?: string): Promise<JobDraftReference>;
+  draftStatus(caller: Caller, surface: BuildSurface, id: string): Promise<JobDraftStatus>;
+  reviewDraft(caller: Caller, id: string): Promise<JobDraftReview>;
+  approveDraft(caller: Caller, id: string): Promise<{ versionId: string }>;
+  activateDraftTrigger(caller: Caller, id: string, index: number): Promise<{ triggerId: string }>;
   listPlans(caller: Caller, page: Pagination): Promise<Page<JobPlan>>;
   plan(caller: Caller, planId: string): Promise<JobPlanDetail>;
   createPlan(caller: Caller, kind: JobPlanKind): Promise<JobPlan>;
@@ -134,12 +152,14 @@ export interface JobsApi {
     planId: string,
     versionId: string,
     input: JobPreviewInput,
+    surface?: BuildSurface,
   ): Promise<JobPreviewReport>;
   getPreview(
     caller: Caller,
     planId: string,
     versionId: string,
     id: string,
+    surface?: BuildSurface,
   ): Promise<JobPreviewReport>;
   prepare(caller: Caller, planId: string, input: JobPrepareInput): Promise<PreparedJob>;
   startReceipt(caller: Caller, planId: string, requestId: string): Promise<JobStartReceipt | null>;
@@ -238,6 +258,39 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.get('/job-plans/:planId', requireScope('read'), async (c) =>
     c.json(await jobs.plan(c.get('caller'), idParam(c, 'planId'))),
   );
+  app.get('/job-plans/:planId/authoring', requireScope('read'), async (c) => {
+    const draft = z.uuid().optional().safeParse(c.req.query('draftId'));
+    if (!draft.success) throw zodError(draft.error);
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      await jobs.authoringPlan(c.get('caller'), 'rest', idParam(c, 'planId'), draft.data),
+    );
+  });
+  app.post('/job-drafts', requireScope('write'), async (c) => {
+    const key = c.req.header('idempotency-key') === undefined ? undefined : requestKey(c);
+    const input = await readBody(c, jobAuthoringInput, maxPlanBody);
+    c.header('Cache-Control', 'no-store');
+    return c.json(await jobs.prepareDraft(c.get('caller'), input, key), 202);
+  });
+  app.get('/job-drafts/:draftId', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await jobs.draftStatus(c.get('caller'), 'rest', idParam(c, 'draftId')));
+  });
+  app.get('/job-drafts/:draftId/review', requireScope('read'), async (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(await jobs.reviewDraft(c.get('caller'), idParam(c, 'draftId')));
+  });
+  app.post('/job-drafts/:draftId/approve', requireScope('admin'), async (c) => {
+    await readBody(c, empty, maxDeliveryBody);
+    return c.json(await jobs.approveDraft(c.get('caller'), idParam(c, 'draftId')));
+  });
+  app.post('/job-drafts/:draftId/triggers', requireScope('admin'), async (c) => {
+    const { index } = await readBody(c, jobDraftTriggerInput, maxDeliveryBody);
+    return c.json(
+      await jobs.activateDraftTrigger(c.get('caller'), idParam(c, 'draftId'), index),
+      201,
+    );
+  });
   app.post('/job-plans/:planId/versions', requireScope('write'), async (c) => {
     const input = await readBody(c, jobPlanVersionInput, maxPlanBody);
     return c.json(await jobs.createVersion(c.get('caller'), idParam(c, 'planId'), input), 202);

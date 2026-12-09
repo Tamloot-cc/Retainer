@@ -59,7 +59,7 @@ export type ReportAnswer = { action: 'continue' | 'stop'; reason?: string };
 
 export type ToolAnswer =
   | { ok: true; output: unknown }
-  | { ok: false; error: { code: string; message: string } };
+  | { ok: false; error: { code: string; message: string; details?: Record<string, unknown> } };
 
 /** An extension tool whose job hasn't finished within one request: ask again. */
 export type ToolPending = { pending: true };

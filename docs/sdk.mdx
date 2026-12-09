@@ -374,3 +374,29 @@ shows an updating banner, and leaves forms and drafts mounted. It does not reloa
 a page that is already open. A fresh browser navigation uses the maintenance
 HTML page and reloads automatically. Network errors and prolonged deployment
 failures still need operator attention; waiting does not finish a failed deploy.
+
+## Author Jobs
+
+With an authorized Jobs workspace client, read the active definition with
+`jobPlanForEdit(planId)`, or read an exact pending proposal with
+`jobPlanForEdit(planId, draftId)`. Use the returned `activeVersionId` in the
+edit target, including `null` when the plan has no active version.
+
+```ts
+const base = await retainer.jobPlanForEdit(planId);
+const draft = await retainer.prepareJobDraft({
+  kind: 'shared',
+  target: { planId, expectedActiveVersionId: base.activeVersionId },
+  version: { ...base.definition, goal: 'Reconcile handoffs each week' },
+}, 'reconcile-weekly-v2');
+
+const status = await retainer.jobDraftStatus(draft.draftId);
+console.log(status.validation, status.reviewUrl ?? status.reviewPath);
+```
+
+For a one-off, pass `kind: 'one_off'`, the complete `version`, exact `input`,
+and an optional `focusRecordId`. Refine an unapproved draft by passing
+`revisesDraftId` with the complete revised payload. After validation,
+`previewJob(planId, versionId, sample)` and `jobPreview(planId, versionId, previewId)`
+run and read a sandbox preview. Send the review link to the person who will decide
+in their browser. See the [Jobs authoring REST reference](rest-api.md#jobs-authoring).

@@ -1,0 +1,110 @@
+import type {
+  JobAuthoringInput,
+  JobDraftReference,
+  JobDraftStatus,
+  JobPlanAuthoring,
+  JobPrepareInput,
+} from '@retainer/shared';
+import { jobGrantCeiling } from '@retainer/shared';
+import type { Tx } from '../db/tx.js';
+import type { JobVersion } from '../job-runtime/types.js';
+
+export type JobDraftRow = {
+  id: string;
+  plan_id: string;
+  version_id: string;
+  member_id: string;
+  identity: string;
+  base_version_id: string | null;
+  creates_plan: boolean;
+  successor_id: string | null;
+  prepare_hash: string | null;
+  start_request_id: string | null;
+  start_input: JobPrepareInput['input'] | null;
+  focus_record_id: string | null;
+  started_job_id: string | null;
+  proposed_triggers: NonNullable<Extract<JobAuthoringInput, { kind: 'shared' }>['triggers']>;
+  applied_triggers: Record<string, string>;
+  slug: string;
+  validation: JobVersion['validation'];
+  approved_at: Date | null;
+  withdrawn_at: Date | null;
+  archived: boolean;
+};
+
+export async function findJobDraft(
+  tx: Tx,
+  workspaceId: string,
+  match: { id: string } | { versionId: string } | { identity: string; key: string },
+) {
+  const condition =
+    'id' in match
+      ? tx`d.id=${match.id}`
+      : 'versionId' in match
+        ? tx`d.version_id=${match.versionId}`
+        : tx`d.identity=${match.identity} and d.prepare_key=${match.key}`;
+  const [row] = await tx<JobDraftRow[]>`
+    select d.*,w.slug,v.validation-'artifact' as validation,v.approved_at,v.withdrawn_at,
+      p.status='archived' as archived,s.id as successor_id
+    from job_drafts d
+    join job_plans p on p.workspace_id=d.workspace_id and p.id=d.plan_id
+    join job_plan_versions v on v.workspace_id=d.workspace_id and v.plan_id=d.plan_id and v.id=d.version_id
+    join workspaces w on w.id=d.workspace_id
+    left join job_drafts s on s.workspace_id=d.workspace_id and s.predecessor_id=d.id
+    where d.workspace_id=${workspaceId} and ${condition}`;
+  return row;
+}
+
+export function jobDraftReference(row: JobDraftRow, publicOrigin?: string): JobDraftReference {
+  const path = `/app/w/${encodeURIComponent(row.slug)}/jobs/drafts/${row.id}`;
+  const validation = row.validation;
+  return {
+    draftId: row.id,
+    planId: row.plan_id,
+    versionId: row.version_id,
+    validation: { status: validation.status, ...validationProblems(validation) },
+    reviewPath: path,
+    ...(publicOrigin ? { reviewUrl: new URL(path, publicOrigin).href } : {}),
+  };
+}
+
+function validationProblems(validation: JobVersion['validation']) {
+  if (validation.status !== 'invalid' || !Array.isArray(validation.problems)) return {};
+  return {
+    problems: validation.problems.slice(0, 20).flatMap((problem: unknown) => {
+      const message =
+        typeof problem === 'object' && problem && 'message' in problem ? problem.message : problem;
+      return typeof message === 'string' ? [message.slice(0, 500)] : [];
+    }),
+  };
+}
+
+export function jobDraftState(row: JobDraftRow): JobDraftStatus['state'] {
+  if (row.started_job_id) return 'started';
+  if (row.successor_id) return 'superseded';
+  if (row.withdrawn_at || row.archived) return 'withdrawn';
+  if (row.approved_at) return 'approved';
+  return 'pending';
+}
+
+export function draftStartInput(row: JobDraftRow): JobPrepareInput {
+  if (!row.start_input) throw new Error('one-off draft is missing its Start input');
+  return {
+    expectedVersionId: row.version_id,
+    ...(row.focus_record_id ? { focusRecordId: row.focus_record_id } : {}),
+    input: row.start_input,
+  };
+}
+
+export function jobAuthoringDefinition(version: JobVersion): JobPlanAuthoring['definition'] {
+  return {
+    goal: version.goal,
+    completionCriteria: version.completion_criteria,
+    source: version.source,
+    inputSchema: version.input_schema,
+    grantCeiling: jobGrantCeiling.parse(version.grant_ceiling),
+    limits: version.limits,
+    intentSteps: version.intent_steps,
+    ...(version.record_action ? { recordAction: version.record_action } : {}),
+  };
+}

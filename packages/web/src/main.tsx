@@ -625,6 +625,14 @@ const routeTree = rootRoute.addChildren([
     }),
     createRoute({
       getParentRoute: () => jobsRoute,
+      path: 'drafts/$draftId',
+      component: lazyRouteComponent(
+        () => import('./routes/jobs/draft-review.js'),
+        'JobDraftReviewPage',
+      ),
+    }),
+    createRoute({
+      getParentRoute: () => jobsRoute,
       path: 'plans/$planId',
       validateSearch: (
         search: Record<string, unknown>,

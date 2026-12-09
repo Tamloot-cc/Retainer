@@ -57,6 +57,19 @@ describe('rendering the agent stream', () => {
     ).toBe(`Draft long-draft-id\nPreview in Retainer: ${url}\n`);
   });
 
+  it('prints the exact Job review link while validation is pending', () => {
+    const state = renderState(false);
+    state.toolNames.set('job', 'prepare_job');
+    const reviewUrl = 'https://retainer.example/app/w/sales/jobs/drafts/exact-version-draft';
+    expect(
+      renderChunk(state, {
+        type: 'tool-output-available',
+        toolCallId: 'job',
+        output: { draftId: 'exact-version-draft', validation: { status: 'pending' }, reviewUrl },
+      }),
+    ).toBe(`Job draft exact-version-draft (pending)\nReview in Retainer: ${reviewUrl}\n`);
+  });
+
   it('says in plain words how a cut turn ended', () => {
     const state = renderState(false);
     expect(

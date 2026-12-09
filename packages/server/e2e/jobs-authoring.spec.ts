@@ -1,0 +1,441 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import type { BrowserContext, Page } from '@playwright/test';
+import type {
+  JobBulkReviewLink,
+  JobDraftReference,
+  JobDraftReview,
+  JobPlanAuthoring,
+  JobPlanVersionInput,
+  JobPreviewReport,
+} from '@retainer/shared';
+import {
+  createOrganization,
+  setOrganizationMember,
+  setWorkspaceMember,
+} from '../src/workspaces/organizations.js';
+import { createWorkspace } from '../src/workspaces/workspaces.js';
+import { expect, test } from './accounts-fixtures.js';
+
+test.use({ withMicrosoft: false, jobsAuthoring: true });
+
+const profile = { name: 'Alex Carter', email: 'alex@example.test', sub: 'jobs-browser-admin' };
+const named = { name: 'Riley Chen', email: 'riley@example.test', sub: 'jobs-browser-named' };
+const version = {
+  goal: 'Check this handoff',
+  completionCriteria: 'The handoff is checked',
+  source: `export async function main({ job }: JobContext): Promise<JobReport> {
+    return { ending: { kind: 'finish', outcome: String(job.input.reason ?? 'Done') }, notes: {}, log: '', changed: false };
+  }`,
+  inputSchema: {
+    type: 'object',
+    properties: { reason: { type: 'string' } },
+    additionalProperties: false,
+  },
+  grantCeiling: { records: [], tools: [], model: false },
+  limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+  intentSteps: {},
+} satisfies JobPlanVersionInput;
+
+test.beforeEach(async ({ accounts, context }) => {
+  await accounts.signIn(context, profile);
+  const org = await createOrganization(accounts.owner, { name: 'Browser Jobs' });
+  await setOrganizationMember(accounts.owner, {
+    organization: org.id,
+    email: profile.email,
+    role: 'owner',
+  });
+  await createWorkspace(accounts.owner, {
+    organization: org.id,
+    name: 'Browser Jobs',
+    slug: 'browser-jobs',
+    template: 'starter',
+  });
+});
+
+function workspaceRequest(context: BrowserContext, url: string, workspaceId: string) {
+  return async <T>(path: string, data?: unknown) => {
+    const response = await context.request.fetch(`${url}${path}`, {
+      headers: { origin: url, 'x-retainer-client': 'web', 'x-retainer-workspace': workspaceId },
+      ...(data !== undefined ? { method: 'POST', data } : {}),
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()) as T;
+  };
+}
+
+async function send(page: Page, text: string) {
+  await page.getByRole('textbox', { name: 'Message' }).fill(text);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+}
+
+test('renders the persisted one-off inline, refines it and remembers Start in a fresh browser', async ({
+  accounts,
+  page,
+  context,
+  browser,
+}) => {
+  const [workspace] = await accounts.owner<
+    { id: string }[]
+  >`select id from workspaces where slug='browser-jobs'`;
+  if (!workspace) throw new Error('Missing the browser workspace');
+  const workspaceId = workspace.id;
+  const request = workspaceRequest(context, accounts.url, workspaceId);
+  const { record } = await request<{ record: { id: string } }>('/v1/objects/task/records', {
+    values: { title: 'Customer handoff' },
+  });
+  const initial = {
+    kind: 'one_off',
+    version,
+    focusRecordId: record.id,
+    input: { reason: 'Initial sample' },
+  };
+  accounts.anthropic?.enqueue(
+    {
+      blocks: [{ type: 'tool_use', id: 'toolu_1', name: 'prepare_job', input: initial }],
+      stopReason: 'tool_use',
+    },
+    { blocks: [{ type: 'text', text: 'I drafted the handoff job.' }], stopReason: 'end_turn' },
+  );
+  await page.goto(`${accounts.url}/app/w/browser-jobs/chat`);
+  await send(page, 'Prepare a one-off job for this handoff.');
+  const messages = page.getByRole('region', { name: 'Messages' });
+  await expect(messages.getByText('I drafted the handoff job.')).toBeVisible();
+  await expect(messages.getByText('Checking this version in the sandbox…')).toBeVisible();
+  const firstLink = await messages.getByRole('link', { name: 'Open review' }).getAttribute('href');
+  const firstId = firstLink?.split('/').at(-1);
+  if (!firstLink || !firstId) throw new Error('Missing the inline review link');
+  await accounts.checkJobDrafts(workspaceId);
+  await expect(messages.getByRole('button', { name: 'Start job' })).toBeVisible();
+
+  accounts.anthropic?.enqueue(
+    {
+      blocks: [
+        {
+          type: 'tool_use',
+          id: 'toolu_2',
+          name: 'prepare_job',
+          input: {
+            ...initial,
+            version: { ...version, goal: 'Check the revised handoff' },
+            input: { reason: 'Revised sample' },
+            revisesDraftId: firstId,
+          },
+        },
+      ],
+      stopReason: 'tool_use',
+    },
+    { blocks: [{ type: 'text', text: 'I revised the handoff job.' }], stopReason: 'end_turn' },
+  );
+  await send(page, 'Revise the starting input.');
+  await expect(messages.getByText('I revised the handoff job.')).toBeVisible();
+  await expect(messages.getByRole('link', { name: 'Open review' })).toHaveCount(2);
+  await expect(messages.getByText('Draft superseded')).toBeVisible();
+  await expect(messages.getByRole('button', { name: 'Start job' })).toHaveCount(0);
+  const revisedLink = await messages
+    .getByRole('link', { name: 'Open review' })
+    .last()
+    .getAttribute('href');
+  if (!revisedLink) throw new Error('Missing the revised review link');
+  await accounts.checkJobDrafts(workspaceId);
+  const history = JSON.stringify(
+    await accounts.owner`select content from mastra.mastra_messages
+    where thread_id=${page.url().split('/').at(-1) ?? ''}`,
+  );
+  expect(history).toContain(firstId);
+  expect(history).not.toContain('Revised sample');
+  expect(history).not.toContain('export async function main');
+  await page.goto(new URL(firstLink, accounts.url).href);
+  await expect(page.getByText('Draft superseded')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start job' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Open revised draft' }).click();
+  await expect(page.getByText('Check the revised handoff')).toBeVisible();
+  await expect(page.getByText('Customer handoff')).toBeVisible();
+  await expect(page.getByText(/Revised sample/)).toBeVisible();
+  await expect(page.getByText('Plan code')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Dry run' }).click();
+  await page.getByLabel('Reason', { exact: false }).check();
+  await page.getByRole('textbox', { name: 'Reason value' }).fill('Browser sample');
+  await page.getByRole('button', { name: 'Run preview' }).click();
+  await expect(page.getByText('Dry run queued')).toBeVisible();
+  expect(await accounts.runJobPreview(workspaceId)).toBe(true);
+  await expect(page.getByText('Dry run completed')).toBeVisible();
+  await page.getByRole('button', { name: 'Start job' }).click();
+  await expect(page.getByText('Job started', { exact: true })).toBeVisible();
+  expect(await accounts.owner`select input from jobs where workspace_id=${workspaceId}`).toEqual([
+    { input: { reason: 'Revised sample' } },
+  ]);
+
+  const fresh = await browser.newContext();
+  try {
+    const review = await fresh.newPage();
+    const url = new URL(revisedLink, accounts.url).href;
+    await review.goto(url);
+    await expect(review.getByRole('button', { name: /Google/ })).toBeVisible();
+    await accounts.signIn(fresh, profile);
+    await review.reload();
+    await expect(review.getByText('Job started', { exact: true })).toBeVisible();
+    await expect(review.getByRole('button', { name: 'Start job' })).toHaveCount(0);
+    await review.getByRole('link', { name: 'Open job' }).click();
+    await expect(review.getByRole('heading', { name: 'Check the revised handoff' })).toBeVisible();
+  } finally {
+    await fresh.close();
+  }
+});
+
+test('reviews shared consent and trigger activation separately and keeps bulk review links', async ({
+  accounts,
+  page,
+  context,
+  browser,
+}) => {
+  const [workspace] = await accounts.owner<{ id: string; organization_id: string }[]>`
+    select id,organization_id from workspaces where slug='browser-jobs'`;
+  if (!workspace) throw new Error('Missing the browser workspace');
+  const { id: workspaceId, organization_id: org } = workspace;
+  const request = workspaceRequest(context, accounts.url, workspaceId);
+  const member = await browser.newContext();
+  try {
+    await accounts.signIn(member, named);
+    await setOrganizationMember(accounts.owner, {
+      organization: org,
+      email: named.email,
+      role: 'member',
+    });
+    await setWorkspaceMember(accounts.owner, {
+      workspace: workspaceId,
+      email: named.email,
+      role: 'editor',
+    });
+    const [namedMember] = await accounts.owner<
+      { id: string }[]
+    >`select id from users where email=${named.email}`;
+    const [task] = await accounts.owner<{ id: string }[]>`select id from object_types
+      where workspace_id=${workspaceId} and name_singular='task'`;
+    if (!namedMember || !task) throw new Error('Missing the named member or the task type');
+    const memberId = namedMember.id;
+    const taskType = task.id;
+    const base = await request<JobDraftReference>('/v1/job-drafts', {
+      kind: 'shared',
+      version: { ...version, recordAction: { objectTypeId: taskType, label: 'Check handoff' } },
+    });
+    await accounts.checkJobDrafts(workspaceId);
+    await request(`/v1/job-drafts/${base.draftId}/approve`, {});
+    const planPath = `${accounts.url}/app/w/browser-jobs/jobs/plans/${base.planId}`;
+    await page.goto(planPath);
+    accounts.anthropic?.enqueue(
+      {
+        blocks: [
+          {
+            type: 'tool_use',
+            id: 'toolu_edit',
+            name: 'get_job_plan_for_edit',
+            input: { planId: base.planId },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: 'What should we change?' }], stopReason: 'end_turn' },
+    );
+    await page.getByRole('button', { name: 'Edit with the agent' }).click();
+    await expect(page.getByText('What should we change?')).toBeVisible();
+    const modelRequest = JSON.stringify(accounts.anthropic?.requests.at(-1)?.body);
+    expect(modelRequest).toContain(base.planId);
+    expect(modelRequest).toContain(base.versionId);
+    expect(modelRequest).toContain('export async function main');
+    const stored = JSON.stringify(
+      await accounts.owner`select content from mastra.mastra_messages
+      where thread_id=${page.url().split('/').at(-1) ?? ''}`,
+    );
+    expect(stored).toContain(base.versionId);
+    expect(stored).not.toContain('export async function main');
+
+    const draft = await request<JobDraftReference>('/v1/job-drafts', {
+      kind: 'shared',
+      target: { planId: base.planId, expectedActiveVersionId: base.versionId },
+      version: {
+        ...version,
+        goal: 'Check handoffs every day',
+        recordAction: { objectTypeId: taskType, label: 'Check handoff' },
+        grantCeiling: {
+          ...version.grantCeiling,
+          triggerMember: { userId: memberId, accounts: [] },
+        },
+      },
+      triggers: [{ mode: 'start', source: { kind: 'schedule', cron: '0 8 * * *' } }],
+    });
+    await accounts.checkJobDrafts(workspaceId);
+    await page.goto(new URL(draft.reviewPath, accounts.url).href);
+    await expect(page.getByText(base.versionId, { exact: true })).toBeVisible();
+    await expect(page.getByText('Waiting for the named member’s account consent')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve version' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);
+
+    const consent = await member.newPage();
+    await consent.goto(new URL(draft.reviewPath, accounts.url).href);
+    await expect(consent.getByRole('button', { name: 'Approve version' })).toHaveCount(0);
+    await consent.getByRole('button', { name: 'Consent to use my account' }).click();
+    await expect(consent.getByRole('button', { name: 'Consent to use my account' })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button', { name: 'Approve version' }).click();
+    await expect(page.getByText('Version approved')).toBeVisible();
+    expect(
+      await accounts.owner`select id from job_triggers where plan_id=${draft.planId}`,
+    ).toHaveLength(0);
+    await page.getByRole('button', { name: 'Enable trigger' }).click();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Disable', exact: true }).click();
+    await expect(page.getByText('disabled', { exact: true })).toBeVisible();
+    expect(await request<JobDraftReview>(`/v1/job-drafts/${draft.draftId}/review`)).toMatchObject({
+      proposals: [{ triggerId: expect.any(String) }],
+    });
+
+    const { record } = await request<{ record: { id: string } }>('/v1/objects/task/records', {
+      values: { title: 'Bulk handoff' },
+    });
+    const bulk = await request<JobBulkReviewLink>(
+      `/v1/job-plans/${draft.planId}/jobs/bulk-reviews`,
+      {
+        expectedVersionId: draft.versionId,
+        recordIds: [record.id],
+        input: {},
+      },
+    );
+    await page.goto(new URL(bulk.path, accounts.url).href);
+    await expect(page.getByText('Bulk handoff', { exact: true })).toBeVisible();
+  } finally {
+    await member.close();
+  }
+});
+
+test('the built CLI and CLI Chat use the same Jobs review through a real workspace login', async ({
+  page,
+  accounts,
+}) => {
+  const [workspace] = await accounts.owner<{ id: string; slug: string }[]>`
+    select id,slug from workspaces where slug='browser-jobs'`;
+  if (!workspace) throw new Error('Missing the browser workspace');
+  const config = await mkdtemp(join(tmpdir(), 'retainer-jobs-authoring-cli-'));
+  const bin = fileURLToPath(new URL('../../cli/dist/index.js', import.meta.url));
+  const invoke = promisify(execFile);
+  const sequence = ['--workspace', workspace.slug];
+  async function run(args: string[], status = 0, input?: unknown) {
+    const child = invoke(process.execPath, [bin, '--server', accounts.url, ...args], {
+      env: { ...process.env, BROWSER: '/usr/bin/true', XDG_CONFIG_HOME: config },
+      timeout: 12_000,
+    });
+    if (input !== undefined) child.child.stdin?.end(JSON.stringify(input));
+    const result = await child.then(
+      ({ stdout }) => ({ code: 0, stdout }),
+      (error: { code: number; stdout: string }) => error,
+    );
+    expect(result.code, result.stdout).toBe(status);
+    return result.stdout.trim();
+  }
+  try {
+    const login = JSON.parse(await run(['login'], 6)) as { id: string; url: string };
+    await page.goto(login.url);
+    await page.getByRole('button', { name: 'Allow connection' }).click();
+    await expect(page.getByRole('heading', { name: 'Retainer CLI is connected' })).toBeVisible();
+    await run(['wait', login.id]);
+    const elevation = JSON.parse(await run(['elevate', ...sequence], 6)) as {
+      id: string;
+      url: string;
+    };
+    await page.goto(elevation.url);
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(page.getByText('Allowed. Return to the terminal.')).toBeVisible();
+    await run(['wait', elevation.id]);
+
+    const stage = async (input: object) =>
+      JSON.parse(
+        await run(['job-plan', 'prepare', '--file', '-', ...sequence], 0, input),
+      ) as JobDraftReference;
+    const base = await stage({ kind: 'shared', version });
+    expect(base.validation.status).toBe('pending');
+    await accounts.checkJobDrafts(workspace.id);
+    await page.goto(new URL(base.reviewPath, accounts.url).href);
+    await page.getByRole('button', { name: 'Approve version' }).click();
+    await expect(page.getByText('Version approved')).toBeVisible();
+    const lookup = JSON.parse(
+      await run(['job-plan', 'show', base.planId, '--for-edit', ...sequence]),
+    ) as { result: JobPlanAuthoring };
+    expect(lookup.result.activeVersionId).toBe(base.versionId);
+    const edit = await stage({
+      kind: 'shared',
+      target: { planId: base.planId, expectedActiveVersionId: lookup.result.activeVersionId },
+      version: { ...lookup.result.definition, goal: 'Review the next handoff' },
+    });
+    await accounts.checkJobDrafts(workspace.id);
+    const preview = JSON.parse(
+      await run(
+        ['job-plan', 'preview', edit.planId, edit.versionId, '--file', '-', ...sequence],
+        0,
+        { input: { reason: 'CLI sample' } },
+      ),
+    ) as { result: JobPreviewReport };
+    expect(await accounts.runJobPreview(workspace.id)).toBe(true);
+    expect(
+      JSON.parse(
+        await run([
+          'job-plan',
+          'preview-status',
+          edit.planId,
+          edit.versionId,
+          preview.result.id,
+          ...sequence,
+        ]),
+      ),
+    ).toMatchObject({ result: { status: 'complete', versionId: edit.versionId } });
+    expect(
+      JSON.parse(await run(['job-plan', 'draft-status', edit.draftId, ...sequence])),
+    ).toMatchObject({ validation: { status: 'valid' }, reviewPath: edit.reviewPath });
+
+    accounts.anthropic?.enqueue(
+      {
+        blocks: [
+          {
+            type: 'tool_use',
+            id: 'toolu_cli',
+            name: 'prepare_job',
+            input: {
+              kind: 'one_off',
+              version,
+              input: { reason: 'CLI Chat starting input' },
+            },
+          },
+        ],
+        stopReason: 'tool_use',
+      },
+      { blocks: [{ type: 'text', text: 'Open the Job draft review.' }], stopReason: 'end_turn' },
+    );
+    const chat = await run([
+      'agent',
+      'chat',
+      '--message',
+      'Prepare a one-off handoff job',
+      ...sequence,
+    ]);
+    const output = chat
+      .split('\n')
+      .map((line) => JSON.parse(line))
+      .find((chunk) => chunk.type === 'tool-output-available' && chunk.output?.reviewPath)
+      ?.output as JobDraftReference | undefined;
+    if (!output) throw new Error('The CLI Chat did not return a review link');
+    expect(output.validation.status).toBe('pending');
+    await accounts.checkJobDrafts(workspace.id);
+    await page.goto(new URL(output.reviewPath, accounts.url).href);
+    await expect(page.getByText('CLI Chat starting input', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start job' })).toBeVisible();
+  } finally {
+    await rm(config, { recursive: true, force: true });
+  }
+});

@@ -610,3 +610,36 @@ Recording reads report `aiNotes.status` (off, pending, ready, or failed) and
 the single-recording response. Anyone with read access to the live event can read
 its notes from the recording's notes route. The transcript route continues
 to return timed turns and speaker names.
+
+## Jobs authoring
+
+Jobs authoring requires an enabled workspace in accounts mode. REST authors
+use a signed-in member session or a first-party CLI workspace login. The CLI
+needs workspace elevation to prepare a draft or queue a dry run. Connected
+OAuth agents use the [Jobs MCP tools](mcp/tool-reference.md#jobs-authoring).
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `/v1/job-plans/:planId/authoring?draftId=<id>` | Exact editable definition, version ID, and current active version ID. Omit the query parameter to read the active version. |
+| POST | `/v1/job-drafts` | `202` with `draftId`, `planId`, `versionId`, validation, `reviewPath`, and `reviewUrl` when a public origin is configured. |
+| GET | `/v1/job-drafts/:draftId` | Authorized draft state, validation diagnostics, and review reference. A superseded draft can include its successor. |
+| GET | `/v1/job-drafts/:draftId/review` | Browser review of the exact candidate. |
+| POST | `/v1/job-drafts/:draftId/approve` | Browser admin approval of the exact shared candidate against its saved base. Send `{}`. |
+| POST | `/v1/job-drafts/:draftId/triggers` | Browser admin activation of one approved proposal. Send `{ "index": 0 }` for the first proposal. Repeats return the recorded trigger ID. |
+| POST | `/v1/job-plans/:planId/versions/:versionId/preview` | Queue a dry run with sample `input` and optional `focusRecordId`. |
+| GET | `/v1/job-plans/:planId/versions/:versionId/preview/:previewId` | Poll the requesting member's sandbox report. |
+
+Send the full `JobPlanVersionInput` as `version`. For `kind: "one_off"`, also
+send the exact starting `input` and optionally `focusRecordId`. For
+`kind: "shared"`, optionally send proposed `triggers`. An edit uses
+`target: { planId, expectedActiveVersionId }`, with an explicit `null` if the
+plan has no active version. A refinement adds `revisesDraftId` and sends the
+full revised payload. An optional `Idempotency-Key` of 1–200 characters
+deduplicates preparation by workspace and preparing identity. Reuse of a key
+with a changed payload returns `409`.
+
+Editors can prepare their own one-offs and propose shared plans. Existing
+shared plans require an admin to edit. Shared approval fails with
+`stale_version` if the active version differs from the saved base. A named
+member gives consent on the version's browser review. Present the review URL
+so a person can approve or Start using their browser credential.

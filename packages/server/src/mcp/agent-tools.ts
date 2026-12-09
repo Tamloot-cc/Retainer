@@ -1,3 +1,4 @@
+import { jobDraftReference } from '@retainer/shared';
 import type { RetainerToolHost, RetainerToolResult } from '../agent-sessions/tools.js';
 import type { Sql } from '../db/client.js';
 import { type InProcessMcpOptions, inProcessMcp, listTools } from './in-process.js';
@@ -31,10 +32,15 @@ export function agentToolHost(sql: Sql, options: InProcessMcpOptions = {}): Reta
       const structured = result.structuredContent as Record<string, unknown> | undefined;
       if (result.isError) {
         const body = (structured ?? safeJson(text)) as
-          | { error?: { code?: unknown; message?: unknown } }
+          | { error?: { code?: unknown; message?: unknown; details?: { successor?: unknown } } }
           | undefined;
         const code = typeof body?.error?.code === 'string' ? body.error.code : 'invalid_input';
         const message = typeof body?.error?.message === 'string' ? body.error.message : text;
+        if (name === 'prepare_job' && code === 'job_draft_closed') {
+          const successor = jobDraftReference.safeParse(body?.error?.details?.successor);
+          if (successor.success)
+            return { ok: false, error: { code, message, details: { successor: successor.data } } };
+        }
         return { ok: false, error: { code, message } };
       }
       return { ok: true, output: structured ?? safeJson(text) ?? text };

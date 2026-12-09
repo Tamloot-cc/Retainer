@@ -1,15 +1,16 @@
-import type { JobPlanDetail, JobPlanVersion, JobTrigger } from '@retainer/shared';
+import type { JobPlanDetail, JobPlanVersion } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearch } from '@tanstack/react-router';
-import { TimeZoneLine } from '../../accounts/time-zone.js';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
+import { Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
+import { newChat } from '../agent/first-message.js';
 import { QueryError } from '../state.js';
 import { JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
 import { jobsKey } from './model.js';
 import { JobPlanControls, JobVersionControls } from './plan-controls.js';
 import { JobPreview } from './preview.js';
+import { JobTriggers } from './triggers.js';
 
 export function JobPlanPage() {
   const { planId } = useParams({ from: '/jobs/plans/$planId' });
@@ -25,12 +26,38 @@ export function JobPlanPage() {
         : false,
   });
   const plan = query.data;
+  const navigate = useNavigate();
+  const edit = useMutation({
+    mutationFn: async (base: string) =>
+      newChat(
+        `Help me edit the Jobs plan ${planId}, based on active version ${base}. Read the editable plan. If the active version changed, tell me before preparing an edit. Ask what I want to change.`,
+      ),
+    onSuccess: ({ id }) => void navigate({ to: '/chat/$id', params: { id }, search: {} }),
+  });
+  const base =
+    plan?.kind === 'shared' &&
+    plan.canEdit &&
+    plan.status !== 'archived' &&
+    !bulkReview &&
+    session.agentAvailable
+      ? plan.activeVersionId
+      : null;
   const visibleVersions = (plan?.versions ?? []).filter(
     ({ id }) => !selectedVersion || id === selectedVersion,
   );
   return (
-    <Page title={(selectedVersion ? visibleVersions[0] : plan)?.goal ?? 'Job plan'}>
+    <Page
+      title={(selectedVersion ? visibleVersions[0] : plan)?.goal ?? 'Job plan'}
+      actions={
+        base ? (
+          <Button variant="outline" disabled={edit.isPending} onClick={() => edit.mutate(base)}>
+            Edit with the agent
+          </Button>
+        ) : null
+      }
+    >
       <Stack>
+        {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
         <Link className="w-fit text-sm underline" to="/jobs">
           All jobs
         </Link>
@@ -58,7 +85,7 @@ export function JobPlanPage() {
               <VersionReview key={version.id} plan={plan} version={version} />
             ))}
             {!selectedVersion && plan.triggers.length ? (
-              <Triggers planId={plan.id} triggers={plan.triggers} />
+              <JobTriggers planId={plan.id} triggers={plan.triggers} />
             ) : null}
           </>
         ) : null}
@@ -143,54 +170,6 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
       {valid && !version.withdrawnAt && plan.status !== 'archived' && canPreview ? (
         <JobPreview version={version} />
       ) : null}
-    </section>
-  );
-}
-
-function Triggers({ planId, triggers }: { planId: string; triggers: JobTrigger[] }) {
-  const { session } = useWorkspace();
-  const client = useQueryClient();
-  const disable = useMutation({
-    mutationFn: (triggerId: string) => api.disableJobTrigger(planId, triggerId),
-    onSuccess: () => void client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
-  });
-  return (
-    <section className="space-y-2">
-      <h2 className="font-semibold">Triggers</h2>
-      {triggers.some(({ source }) => source.kind === 'schedule') ? <TimeZoneLine /> : null}
-      {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
-      <ul className="divide-y divide-border">
-        {triggers.map((trigger) => {
-          const source = trigger.source;
-          const title =
-            source.kind === 'schedule'
-              ? source.cron
-              : source.kind === 'record_event'
-                ? 'New record activity'
-                : source.operation === 'create'
-                  ? 'Record created'
-                  : 'Record updated';
-          return (
-            <li key={trigger.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-              <span>
-                {title}
-                {trigger.sourceLabel ? ` · ${trigger.sourceLabel}` : ''}
-              </span>
-              <Badge>{trigger.status}</Badge>
-              {trigger.status === 'enabled' && canMutate(session, 'admin') ? (
-                <Button
-                  variant="outline"
-                  size="small"
-                  disabled={disable.isPending}
-                  onClick={() => disable.mutate(trigger.id)}
-                >
-                  Disable
-                </Button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
     </section>
   );
 }

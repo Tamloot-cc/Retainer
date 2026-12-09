@@ -17,6 +17,7 @@ import { type JobInput, type JobVersion, jsonSchema } from '../job-runtime/types
 import { keyed } from '../records/plan-data.js';
 import { getRecord } from '../records/read.js';
 import { getSchema } from '../schema/compiled.js';
+import { findJobDraft, jobDraftState } from './drafts.js';
 import { lockJobFocus } from './sources.js';
 
 type PreviewRow = {
@@ -24,6 +25,8 @@ type PreviewRow = {
   plan_id: string;
   version_id: string;
   requester_id: string;
+  /** Null predates credential-bound reports. First-party requests use an empty client ID. */
+  oauth_client: string | null;
   focus_record_id: string | null;
   input: JobInput;
   permissions: string[];
@@ -79,11 +82,12 @@ export async function createJobPreview(
   focusRecordId: string | null,
   input: JobInput,
   permissions: string[],
+  oauthClient?: string,
 ) {
   const [row] = await tx<PreviewRow[]>`
-    insert into job_previews(workspace_id,plan_id,version_id,requester_id,focus_record_id,input,permissions)
+    insert into job_previews(workspace_id,plan_id,version_id,requester_id,focus_record_id,input,permissions,oauth_client)
     values(${workspaceId},${version.plan_id},${version.id},${requesterId},${focusRecordId},
-      ${tx.json(input)},${tx.json(permissions)}) returning *`;
+      ${tx.json(input)},${tx.json(permissions)},${oauthClient ?? ''}) returning *`;
   if (!row) throw new Error('job preview insert returned no row');
   return present({ ...row, goal: version.goal, completion_criteria: version.completion_criteria });
 }
@@ -95,12 +99,14 @@ export async function readJobPreview(
   planId: string,
   versionId: string,
   id: string,
+  oauthClient?: string,
 ) {
   const [row] = await tx<ReportRow[]>`
     select p.*,v.goal,v.completion_criteria from job_previews p join job_plan_versions v
       on v.workspace_id=p.workspace_id and v.plan_id=p.plan_id and v.id=p.version_id
     where p.workspace_id=${workspaceId} and p.requester_id=${requesterId}
-      and p.plan_id=${planId} and p.version_id=${versionId} and p.id=${id}`;
+      and p.plan_id=${planId} and p.version_id=${versionId} and p.id=${id}
+      ${oauthClient ? tx`and (p.oauth_client is null or p.oauth_client=${oauthClient})` : tx``}`;
   if (!row) throw notFound('job preview');
   return present(row);
 }
@@ -194,17 +200,27 @@ export async function processJobPreview(
       join job_plans p on p.workspace_id=v.workspace_id and p.id=v.plan_id
       where v.workspace_id=${workspaceId} and v.id=${row.version_id}
       and v.withdrawn_at is null and p.status<>'archived'`;
-    // The OAuth request already matched the exact app's actor. The worker
-    // rechecks the current role and the immutable draft's authoring member.
+    const draft = version && (await findJobDraft(tx, workspaceId, { versionId: row.version_id }));
     const ownDraft =
-      version?.kind === 'shared' &&
+      version &&
       !version.approved_at &&
-      isOAuthActorFor(version.created_by, row.requester_id);
+      (draft
+        ? draft.member_id === row.requester_id
+        : isOAuthActorFor(version.created_by, row.requester_id));
+    const [grant] = row.oauth_client
+      ? await tx<{ role: string; scopes: string[] }[]>`
+        select role,scopes from retainer_token_access(${row.requester_id},${workspaceId},${row.oauth_client})`
+      : [];
+    const oauthScope = draft && jobDraftState(draft) === 'pending' ? 'write' : 'read';
     if (
       row.attempts > 2 ||
       !version ||
       !member ||
       member.role === 'viewer' ||
+      (draft && (draft.successor_id || version.validation.status !== 'valid')) ||
+      (row.oauth_client &&
+        (!grant?.role ||
+          (!grant.scopes.includes(oauthScope) && !grant.scopes.includes('admin')))) ||
       (!ownDraft && !jobPreviewAccess(version, version, row.requester_id, member.role === 'admin'))
     ) {
       await finish(

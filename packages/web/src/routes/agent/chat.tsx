@@ -17,6 +17,7 @@ import {
   RelativeTime,
 } from '../../ui/index.js';
 import { MessageScroller, MessageScrollerItem } from '../../ui/message.js';
+import { jobsKey } from '../jobs/model.js';
 import { failedToLoad, QueryError } from '../state.js';
 import type { ChatsSearch } from './chats-search.js';
 import { Composer } from './composer.js';
@@ -310,7 +311,10 @@ function Conversation({ chat, updatedAt }: { chat: AgentChatDetail; updatedAt: n
   const staleBefore = useRef(0);
   const turnSettled = () => {
     staleBefore.current = Date.now();
-    return refresh();
+    return Promise.all([
+      refresh(),
+      client.invalidateQueries({ queryKey: [...jobsKey(session.workspace.id), 'draft'] }),
+    ]);
   };
   useEffect(() => {
     if (!busy && updatedAt >= staleBefore.current) setMessages(chat.messages as ChatMessage[]);

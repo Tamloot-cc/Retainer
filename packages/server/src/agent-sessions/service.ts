@@ -71,6 +71,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools, memberSendTool } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
+import { jobCliIdentity } from '../job-runtime/cli-access.js';
 import { getSchema } from '../schema/compiled.js';
 import { chatContext, datePart, workspaceDate } from './context.js';
 import { TASK_RETENTION } from './maintenance.js';
@@ -294,7 +295,11 @@ export class AgentSessions {
       this.config.routines,
       client === 'web' || client === 'whatsapp',
       client === 'cli' && !!caller.cli,
-      this.config.jobs === true && client === 'web' && !!caller.person && !caller.staff,
+      this.config.jobs === true &&
+        !this.config.keys &&
+        !caller.staff &&
+        ((client === 'web' && caller.person?.check.kind === 'session') ||
+          (client === 'cli' && !!jobCliIdentity(caller))),
       this.config.manualWorkMovedToJobs?.(caller.workspaceId),
     );
     const [row] = await tx<SessionRow[]>`
@@ -853,6 +858,7 @@ export class AgentSessions {
         client: session.client,
         routines: pinsRoutines(tools),
         jobs: pinsJobs(tools),
+        jobAuthoring: tools.some(({ name }) => name === 'get_job_plan_for_edit'),
         manualWorkMovedToJobs,
         jobBatchReview: pinsJobBatchReview(tools),
         builds: pinsBuilds(tools),

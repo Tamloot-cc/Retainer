@@ -5431,6 +5431,48 @@ export const jobBulkReviews = pgTable(
   ],
 ).enableRLS();
 
+export const jobDrafts = pgTable(
+  'job_drafts',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    planId: uuid('plan_id').notNull(),
+    versionId: uuid('version_id').notNull(),
+    preparedBy: jsonb('prepared_by').$type<Actor>().notNull(),
+    memberId: uuid('member_id').notNull(),
+    identity: text('identity').notNull(),
+    baseVersionId: uuid('base_version_id'),
+    createsPlan: boolean('creates_plan').notNull(),
+    predecessorId: uuid('predecessor_id'),
+    prepareKey: text('prepare_key'),
+    prepareHash: text('prepare_hash'),
+    startRequestId: uuid('start_request_id'),
+    startInput: jsonb('start_input'),
+    focusRecordId: uuid('focus_record_id'),
+    startedJobId: uuid('started_job_id'),
+    proposedTriggers: jsonb('proposed_triggers').notNull().default([]),
+    appliedTriggers: jsonb('applied_triggers').notNull().default({}),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'job_drafts_version_fk',
+      columns: [t.workspaceId, t.planId, t.versionId],
+      foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
+    }).onDelete('cascade'),
+    unique().on(t.versionId, t.workspaceId),
+    unique().on(t.workspaceId, t.predecessorId),
+    unique().on(t.workspaceId, t.identity, t.prepareKey),
+    check(
+      'job_drafts_start',
+      sql`(${t.startRequestId} is null)=(${t.startInput} is null) and
+        (${t.startRequestId} is not null or (${t.startedJobId} is null and ${t.focusRecordId} is null))`,
+    ),
+    check('job_drafts_prepare_key', sql`(${t.prepareKey} is null)=(${t.prepareHash} is null)`),
+    tenantPolicy('job_drafts_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 export const jobPreviews = pgTable(
   'job_previews',
   {
@@ -5439,6 +5481,7 @@ export const jobPreviews = pgTable(
     planId: uuid('plan_id').notNull(),
     versionId: uuid('version_id').notNull(),
     requesterId: uuid('requester_id').notNull(),
+    oauthClient: text('oauth_client'),
     focusRecordId: uuid('focus_record_id'),
     input: jsonb('input'),
     permissions: jsonb('permissions').$type<string[]>().notNull(),

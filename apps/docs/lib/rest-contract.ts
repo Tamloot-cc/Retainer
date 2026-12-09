@@ -1312,6 +1312,118 @@ endpoint({
   response: { schema: ref('Recording') },
 });
 
+const jobBrowserSecurity: NonNullable<OperationObject['security']> = [
+  { secureSession: [] },
+  { localSession: [] },
+];
+const jobAuthorSecurity: NonNullable<OperationObject['security']> = [
+  ...jobBrowserSecurity,
+  { cliBearer: [] },
+];
+
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
+  path: '/v1/job-plans/{planId}/authoring',
+  operationId: 'get-job-plan-for-edit',
+  summary: 'Read an editable Job plan definition',
+  access: 'read',
+  security: jobAuthorSecurity,
+  parameters: [
+    query('draftId', 'Exact pending draft to inspect. Omit to read the active version.', id),
+  ],
+  response: { schema: ref('JobPlanAuthoring') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-drafts',
+  operationId: 'prepare-job-draft',
+  summary: 'Prepare a Job draft for validation and browser review',
+  access: 'write',
+  security: jobAuthorSecurity,
+  description:
+    'Send a complete candidate. Target the current active version for a shared edit or supply revisesDraftId to refine a pending draft. CLI preparation requires elevation.',
+  parameters: [idempotency],
+  request: {},
+  response: { status: 202, schema: ref('JobDraftReference') },
+  additionalResponses: {
+    '409': response(
+      'The base changed, the predecessor is closed, or the key was used for a different request.',
+      ref('Error'),
+    ),
+  },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
+  path: '/v1/job-drafts/{draftId}',
+  operationId: 'get-job-draft-status',
+  summary: 'Read draft validation and review state',
+  access: 'read',
+  security: jobAuthorSecurity,
+  response: { schema: ref('JobDraftStatus') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
+  path: '/v1/job-drafts/{draftId}/review',
+  operationId: 'get-job-draft-review',
+  summary: 'Open the exact draft in a browser session',
+  access: 'read',
+  security: jobBrowserSecurity,
+  response: { schema: ref('JobDraftReview') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-drafts/{draftId}/approve',
+  operationId: 'approve-job-draft',
+  summary: 'Approve the exact shared Job version',
+  access: 'admin',
+  security: jobBrowserSecurity,
+  description:
+    'Requires current admin authority in a browser session and any named member’s consent.',
+  request: { example: {} },
+  response: { schema: object({ versionId: id }) },
+  additionalResponses: {
+    '409': response('The saved base changed or the candidate cannot be approved.', ref('Error')),
+  },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-drafts/{draftId}/triggers',
+  operationId: 'activate-job-draft-trigger',
+  summary: 'Activate one trigger proposal on the approved version',
+  access: 'admin',
+  security: jobBrowserSecurity,
+  request: { example: { index: 0 } },
+  response: { status: 201, schema: object({ triggerId: id }) },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'post',
+  path: '/v1/job-plans/{planId}/versions/{versionId}/preview',
+  operationId: 'preview-job-version',
+  summary: 'Queue a dry run of an exact Job plan version',
+  access: 'write',
+  security: jobAuthorSecurity,
+  description: 'The sandbox reports reached effects. CLI previews require elevation.',
+  request: { example: { input: {} } },
+  response: { status: 202, schema: ref('JobPreviewReport') },
+});
+endpoint({
+  tag: 'Jobs',
+  method: 'get',
+  path: '/v1/job-plans/{planId}/versions/{versionId}/preview/{previewId}',
+  operationId: 'get-job-preview',
+  summary: 'Read the requesting member’s dry-run report',
+  access: 'read',
+  security: jobAuthorSecurity,
+  response: { schema: ref('JobPreviewReport') },
+});
+
 export const contract: Document = {
   openapi: '3.2.0',
   info: {
@@ -1329,6 +1441,11 @@ export const contract: Document = {
   components: {
     securitySchemes: {
       bearerAuth: { type: 'http', scheme: 'bearer', description: 'A workspace API key.' },
+      cliBearer: {
+        type: 'http',
+        scheme: 'bearer',
+        description: 'A first-party Retainer CLI workspace login.',
+      },
       recorderBearer: {
         type: 'http',
         scheme: 'bearer',

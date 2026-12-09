@@ -2,6 +2,12 @@ import { writeFileSync } from 'node:fs';
 import {
   calendarRestQuerySchema,
   EVENT_QUERY_COLUMNS,
+  jobAuthoringInput,
+  jobDraftInput,
+  jobDraftTriggerInput,
+  jobPlanVersionInput,
+  jobPrepareInput,
+  jobPreviewInput,
   nameSpeakersSchema,
   recordingPartSchema,
   recordingSettingsSchema,
@@ -34,7 +40,22 @@ import { createViewSchema, updateViewSchema, viewDraftSchema } from '../../src/v
 import { buildResponseSchemas } from './openapi-responses.js';
 
 function jsonSchema(validator: z.ZodType) {
-  const { $schema: _, ...schema } = z.toJSONSchema(validator, { io: 'input' });
+  const { $schema: _, ...schema } = z.toJSONSchema(validator, {
+    io: 'input',
+    override({ zodSchema, jsonSchema }) {
+      if (zodSchema === jobPlanVersionInput) {
+        for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
+        jsonSchema.$ref = '#/components/schemas/JobPlanVersionInput';
+      } else if (zodSchema === jobDraftInput.options[1].shape.triggers.unwrap().element) {
+        for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
+        jsonSchema.$ref = '#/components/schemas/JobProposedTrigger';
+      } else if (zodSchema === jobPrepareInput.shape.input) {
+        jsonSchema.additionalProperties = true;
+      }
+    },
+  });
+  // JSON payloads are unrestricted values in these object maps; the override removes their recursive reference.
+  if (validator === jobAuthoringInput || validator === jobPreviewInput) delete schema.$defs;
   return schema;
 }
 
@@ -66,6 +87,8 @@ const batchRecordInput = upsertRecordInput.extend({ match: uniqueMatch }).meta({
 
 export const requestValidators = {
   'accept-merge': mergeSuggestionInput,
+  'activate-job-draft-trigger': jobDraftTriggerInput,
+  'approve-job-draft': z.strictObject({}),
   'aggregate-records': viewAggregateSchema,
   'check-view': viewDraftSchema,
   'check-view-on-object': viewDraftSchema,
@@ -89,6 +112,8 @@ export const requestValidators = {
   'name-recording-speakers': nameSpeakersSchema,
   'recording-part': recordingPartSchema,
   'query-events': eventQueryInput,
+  'prepare-job-draft': jobAuthoringInput,
+  'preview-job-version': jobPreviewInput,
   'query-calendar': calendarRestQuerySchema,
   'query-records': viewQuerySchema,
   'remember-fact': rememberInputSchema,

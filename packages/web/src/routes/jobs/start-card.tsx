@@ -84,7 +84,7 @@ function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan
   );
 }
 
-function triggerLabel(
+export function triggerLabel(
   source: JobTriggerInput['source'],
   objects: { id: string; name: string; fields: { key: string; name: string }[] }[] | undefined,
 ) {

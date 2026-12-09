@@ -11,7 +11,7 @@ const v1Reads = new RegExp(
   `^/v1/(review|assertions/${id}|schema(?:/changes(?:/${id})?)?|extensions(?:/catalog|/${id})?|routines(?:/capabilities|/(?:jobs|previews|drafts)/${id}|/${id}(?:/enrollments|/runs/${id})?)?|records/(?:${id}(?:/(?:assertions|events|linked|delete-impact))?|${record}/(?:context|timeline|facts))|builds/${id}/status|enrollments(?:/${id})?|dashboards(?:/${id})?|views/${id}|objects/${object}/views|events/${id}(?:/content)?)$`,
 );
 const jobReads = new RegExp(
-  `^/v1/(job-record-actions|job-plans(?:/${id}(?:/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
+  `^/v1/(job-record-actions|job-drafts/${id}|job-plans(?:/${id}(?:/authoring|/versions/${id}/preview/${id})?)?|jobs(?:/capabilities|/${id}(?:/(?:runs|actions))?)?)$`,
 );
 const jobReadPosts = new RegExp(`^/v1/job-plans/${id}/jobs/bulk-reviews$`);
 const v1ReadPosts = new RegExp(
@@ -25,7 +25,7 @@ const jobDecisions = new RegExp(
   `^/v1/(job-plans/${id}/(?:versions/${id}/preview|pause|resume|held|run-now)|jobs/${id}/(?:stop|retry|deliveries))$`,
 );
 const v1WritePosts = new RegExp(
-  `^/v1/(routines(?:/${id}/(?:run|enrollments))?|enrollments/${id}/stop|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
+  `^/v1/(job-drafts|routines(?:/${id}/(?:run|enrollments))?|enrollments/${id}/stop|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
 const v1WritePatches = new RegExp(`^/v1/records/${id}$`);
 

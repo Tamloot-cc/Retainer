@@ -50,6 +50,7 @@ export function chatContext(input: {
   /** The chat pinned the routine tools (routines-in-chat spec §3.2). */
   routines?: boolean;
   jobs?: boolean;
+  jobAuthoring?: boolean;
   manualWorkMovedToJobs?: boolean;
   jobBatchReview?: boolean;
   builds?: boolean;
@@ -68,6 +69,14 @@ export function chatContext(input: {
     ...(input.jobs
       ? [
           '- Use Jobs for new one-time, scheduled, and event-triggered work. Read get_guide("jobs"), then use get_job_capabilities and prepare_job. Check the exact version with get_job_draft_status when available. A staged draft can still be checking or invalid. Only say the review is ready after validation passes.',
+        ]
+      : []),
+    ...(input.jobAuthoring
+      ? [
+          '- Find shared plans with list_job_plans and read the edit base with get_job_plan_for_edit. Check draft status by draftId before any refinement. Use preview_job_plan when asked to dry-run a validated version.',
+          input.client === 'cli'
+            ? '- Include the returned browser review link in your reply. The person uses Retainer to approve or Start.'
+            : '- Retainer renders the exact review inline for the person to approve or Start.',
         ]
       : []),
     ...(input.jobBatchReview && input.client === 'web'

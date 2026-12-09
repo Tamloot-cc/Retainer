@@ -28,3 +28,28 @@ Tool availability depends on server features and scopes such as `write` and `sch
 Share the review link for builds, runs, enrollments, and individual record actions. The person confirms in their browser. Preparing a routine action queues no work. To stop an enrollment, use the controls on its routine page.
 
 The [agent guide](../agents.md#tools) covers additional tools and their behavior. Use [the API reference](../api/index.mdx) for HTTP clients.
+
+## Jobs authoring
+
+On a Jobs-enabled workspace, connect over OAuth as a member with write access
+to prepare drafts. Use `get_job_capabilities` for the schema, supported
+operations, and available account-bound tools.
+
+| Step | Tools |
+| --- | --- |
+| Find a plan | `list_job_plans`, `get_job_plan` |
+| Read the editable definition and current base | `get_job_plan_for_edit` |
+| Stage a one-off, shared plan, edit, or refinement | `prepare_job` |
+| Check validation and review state | `get_job_draft_status` |
+| Dry-run the exact validated version with sample input | `preview_job_plan`, `get_job_preview` |
+
+Send the full version to `prepare_job`. A one-off includes `input` and may
+include `focusRecordId`. A shared edit sends
+`target: { planId, expectedActiveVersionId }`. When refining an unapproved
+draft, check its status by `draftId` and send `revisesDraftId` with the complete
+revision. Use an optional `idempotencyKey` to retry the same preparation.
+
+Share the returned browser review link. Say the plan is ready once validation
+passes. The signed-in owner starts a one-off in Retainer. A browser admin
+approves a shared version and separately activates any proposed triggers.
+Named members consent to account use through the same review.

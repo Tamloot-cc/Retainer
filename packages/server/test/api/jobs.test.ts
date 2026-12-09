@@ -290,7 +290,7 @@ async function setup() {
   return { app, person, profile, request, service, sql, workspace };
 }
 
-it('lets a chat stage a draft and only the reviewing session replay its Start', async () => {
+it('keeps an older pinned chat card and its credential-bound Start receipts', async () => {
   const { app, profile, request, service, workspace } = await setup();
   const second = await app.signIn(profile);
   const agent = (path: string, token: string, body: unknown) =>
@@ -305,6 +305,10 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
   const created = await request('/v1/agent/chats', { body: { client: 'web' } });
   expect(created.status).toBe(201);
   const chat = (await created.json()) as { id: string };
+  await db.owner`update agent_sessions set tools=(
+    select jsonb_agg(tool order by position) from jsonb_array_elements(tools) with ordinality as t(tool,position)
+    where tool->>'name' not in ('list_job_plans','get_job_plan','get_job_plan_for_edit','preview_job_plan','get_job_preview')
+  ) where id=${chat.id}`;
   const token = await request(`/v1/agent/chats/${chat.id}/token`, { body: {} });
   expect(token.status).toBe(200);
   const stream = (await token.json()) as { token: string };
