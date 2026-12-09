@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cronProblem, nextInZone, validTimeZone } from './cron.js';
+import { cronProblem, nextInZone, validTimeZone } from '../job-runtime/cron.js';
 import { triggerMatches } from './matcher.js';
 
 describe('routine schedules', () => {

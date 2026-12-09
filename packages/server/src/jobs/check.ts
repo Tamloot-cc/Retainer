@@ -6,7 +6,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import type { JobVersion } from '../job-runtime/types.js';
-import { describeObjects } from '../routines/capabilities.js';
+import { describeObjects } from '../records/plan-data.js';
 import { getSchema } from '../schema/compiled.js';
 
 export function jobSdkDescription(

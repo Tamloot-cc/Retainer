@@ -31,7 +31,9 @@ import { AppError, forbidden, notFound } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { calendarOwnerTool, toolContract } from '../extensions/tools.js';
 import { claimIdempotencyKey, requestHash, storeIdempotentResult } from '../idempotency.js';
+import { nextInZone } from '../job-runtime/cron.js';
 import { lockJobConfiguration } from '../job-runtime/delivery.js';
+import { rescheduleJobsInZone } from '../job-runtime/schedule.js';
 import { matchingRecords } from '../records/query.js';
 import { adminIdentity } from '../routine-runtime/admission.js';
 import {
@@ -49,9 +51,7 @@ import {
   ownerConnection,
 } from './calendar-owner.js';
 import { type Capabilities, capabilities, type RoutineConfig } from './capabilities.js';
-import { nextInZone } from './cron.js';
 import { checkEnrollmentInput, Enrollments } from './enrollments.js';
-import { rescheduleJobsInZone } from './job-schedule.js';
 import { checkCode, checkManifest, fieldFor, mapFilter, objectFor } from './manifest.js';
 import { fireTick, previewTargets, recentTriggerCount, scheduleTargets } from './matcher.js';
 import { pauseRoutine, queueRun } from './runs.js';

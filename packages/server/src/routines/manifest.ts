@@ -10,56 +10,19 @@ import {
 import type { Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { calendarOwnerTool } from '../extensions/tools.js';
-import { builtInNames, compileFilter } from '../records/query.js';
+import { cronProblem } from '../job-runtime/cron.js';
+import { fieldFor, mapFilter } from '../records/plan-data.js';
+import { compileFilter } from '../records/query.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
-import type { FieldState } from '../schema/types.js';
 import type { Capabilities } from './capabilities.js';
-import { cronProblem } from './cron.js';
+
+export { fieldFor, mapFilter } from '../records/plan-data.js';
 
 /** An object by API name or universal ID; hidden and inactive ones are not found. */
 export function objectFor(schema: CompiledSchema, ref: string): CompiledObject | undefined {
   const byId = schema.objectsByUniversalId.get(ref);
   if (byId && byId.state.status === 'active' && !byId.hidden) return byId;
   return schema.objectsByName.get(ref);
-}
-
-/** A field by key or API name. */
-export function fieldFor(object: CompiledObject, ref: string): FieldState | undefined {
-  return object.activeFields.find((field) => field.key === ref) ?? object.fieldsByName.get(ref);
-}
-
-/**
- * A filter's field references moved between keys and names: the manifest
- * stores keys, so a rename does not break it; the record query takes names.
- */
-export function mapFilter(
-  object: CompiledObject,
-  filter: RoutineFilter,
-  to: 'key' | 'name',
-  depth = 0,
-): RoutineFilter {
-  if (depth > 8) throw new AppError(422, 'invalid_filter', 'filters nest at most 8 levels deep');
-  if (!filter || typeof filter !== 'object' || Array.isArray(filter))
-    throw new AppError(422, 'invalid_filter', 'a filter is an object of field conditions');
-  const out: RoutineFilter = {};
-  for (const [ref, condition] of Object.entries(filter)) {
-    if (ref === 'and' || ref === 'or') {
-      if (!Array.isArray(condition))
-        throw new AppError(422, 'invalid_filter', `${ref} takes an array of filters`);
-      out[ref] = condition.map((child) => mapFilter(object, child as RoutineFilter, to, depth + 1));
-    } else if (ref === 'not')
-      out.not = mapFilter(object, condition as RoutineFilter, to, depth + 1);
-    else if (builtInNames(object).includes(ref)) out[ref] = condition;
-    else {
-      const field = fieldFor(object, ref);
-      if (!field)
-        throw new AppError(422, 'unknown_field', `${object.name} has no field "${ref}"`, {
-          field: ref,
-        });
-      out[to === 'key' ? field.key : field.name] = condition;
-    }
-  }
-  return out;
 }
 
 /**
