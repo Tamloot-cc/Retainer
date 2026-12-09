@@ -5343,6 +5343,9 @@ export const jobPlans = pgTable(
       columns: [t.workspaceId, t.id, t.activeVersionId],
       foreignColumns: [jobPlanVersions.workspaceId, jobPlanVersions.planId, jobPlanVersions.id],
     }),
+    index('job_plans_active_version_idx')
+      .on(t.activeVersionId)
+      .where(sql`${t.activeVersionId} is not null`),
     check(
       'job_plans_kind',
       sql`${t.kind} in ('shared','one_off') and (${t.kind}='one_off')=(${t.ownerUserId} is not null)`,
@@ -5566,6 +5569,9 @@ export const jobs = pgTable(
       columns: [t.workspaceId, t.id, t.finalRunId],
       foreignColumns: [jobRuns.workspaceId, jobRuns.jobId, jobRuns.id],
     }),
+    index('jobs_plan_idx').on(t.planId),
+    index('jobs_version_idx').on(t.versionId),
+    index('jobs_final_run_idx').on(t.finalRunId).where(sql`${t.finalRunId} is not null`),
     uniqueIndex('jobs_live_focus_uq')
       .on(t.workspaceId, t.planId, t.focusRecordId)
       .where(sql`${t.keyMode}='record' and ${t.state} in ${jobLiveStates}`),
@@ -5621,6 +5627,8 @@ export const jobTriggerOccurrences = pgTable(
       columns: [t.workspaceId, t.planId, t.triggerId],
       foreignColumns: [jobTriggers.workspaceId, jobTriggers.planId, jobTriggers.id],
     }).onDelete('cascade'),
+    index('job_occurrences_trigger_idx').on(t.workspaceId, t.planId, t.triggerId),
+    index('job_occurrences_version_idx').on(t.versionId),
     index('job_occurrences_due_idx')
       .on(t.workspaceId, t.capturedAt, t.id)
       .where(sql`${t.routedAt} is null`),
@@ -5727,6 +5735,7 @@ export const jobActions = pgTable(
       columns: [t.workspaceId, t.jobId, t.retryOf],
       foreignColumns: [t.workspaceId, t.jobId, t.id],
     }),
+    index('job_actions_first_run_idx').on(t.firstRunId),
     check('job_action_kind', sql`${t.kind} in ('record_write','model','tool','agent_call')`),
     check('job_action_status', sql`${t.status} in ('pending','done','failed','unknown')`),
     check(
@@ -5772,6 +5781,10 @@ export const jobDeliveryReceipts = pgTable(
       columns: [t.workspaceId, t.resultJobId, t.resultActionId],
       foreignColumns: [jobActions.workspaceId, jobActions.jobId, jobActions.id],
     }),
+    index('job_receipts_result_job_idx').on(t.resultJobId).where(sql`${t.resultJobId} is not null`),
+    index('job_receipts_result_action_idx')
+      .on(t.resultActionId)
+      .where(sql`${t.resultActionId} is not null`),
     check(
       'job_receipt_disposition',
       sql`${t.disposition} in ('started','delivered','ignored','active_job_conflict')`,
@@ -5819,6 +5832,9 @@ export const jobInbox = pgTable(
       columns: [t.workspaceId, t.jobId, t.runId],
       foreignColumns: [jobRuns.workspaceId, jobRuns.jobId, jobRuns.id],
     }),
+    index('job_inbox_job_idx').on(t.jobId),
+    index('job_inbox_receipt_idx').on(t.receiptId),
+    index('job_inbox_run_idx').on(t.runId, t.seq).where(sql`${t.runId} is not null`),
     index('job_inbox_pending_idx')
       .on(t.workspaceId, t.jobId, t.seq)
       .where(sql`${t.handledAt} is null and ${t.runId} is null`),
@@ -5845,6 +5861,7 @@ export const jobThreads = pgTable(
       columns: [t.workspaceId, t.jobId, t.firstActionId],
       foreignColumns: [jobActions.workspaceId, jobActions.jobId, jobActions.id],
     }).onDelete('cascade'),
+    index('job_threads_first_action_idx').on(t.firstActionId),
     tenantPolicy('job_threads_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -5871,6 +5888,8 @@ export const jobQuestions = pgTable(
       columns: [t.workspaceId, t.recordId],
       foreignColumns: [records.workspaceId, records.id],
     }),
+    index('job_questions_job_idx').on(t.workspaceId, t.jobId),
+    index('job_questions_record_idx').on(t.recordId).where(sql`${t.recordId} is not null`),
     uniqueIndex('job_questions_open_uq')
       .on(t.workspaceId, t.jobId)
       .where(sql`${t.closedAt} is null`),
