@@ -820,15 +820,12 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
           ? await api.jobPlanForEdit(first(), options.draft)
           : await api.jobPlan(first()),
       );
-    case 'job-plan prepare': {
-      const draft = await api.prepareJobDraft(await readInput(), options['idempotency-key']);
-      return done({
-        ...draft,
-        reviewUrl: draft.reviewUrl ?? new URL(draft.reviewPath, server).href,
-      });
-    }
+    case 'job-plan prepare':
     case 'job-plan draft-status': {
-      const draft = await api.jobDraftStatus(first());
+      const draft =
+        command === 'job-plan prepare'
+          ? await api.prepareJobDraft(await readInput(), options['idempotency-key'])
+          : await api.jobDraftStatus(first());
       return done({
         ...draft,
         reviewUrl: draft.reviewUrl ?? new URL(draft.reviewPath, server).href,

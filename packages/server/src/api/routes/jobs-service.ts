@@ -100,12 +100,13 @@ export function createJobsApi(
           triggers: await readJobTriggers(tx, workspaceId, draft.plan_id, currentRole === 'admin'),
         })),
       ]);
+      const labels = accounts.map(({ label }) => label);
       const presented = presentJobVersion(
         {
           ...version,
           grant_ceiling: jobGrantCeiling.parse(version.grant_ceiling),
           member_name: review.member.name,
-          account_labels: accounts.map(({ label }) => label),
+          account_labels: labels,
         },
         { ...caller, scopes: WORKSPACE_ROLE_SCOPES[currentRole] },
         presentation.schema,
@@ -113,7 +114,7 @@ export function createJobsApi(
       return {
         ...status,
         ...review,
-        accounts: accounts.map(({ label }) => label),
+        accounts: labels,
         version: { ...presented, source: version.source, validation: status.validation },
         baseVersionId: draft.base_version_id,
         startedJobId: draft.started_job_id,

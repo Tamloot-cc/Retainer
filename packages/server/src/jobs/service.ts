@@ -140,6 +140,8 @@ type AuthoringAccess = {
   cli?: NonNullable<Caller['cli']> | NonNullable<NonNullable<Caller['agent']>['cli']>;
   legacyChat?: boolean;
 };
+/** What draft ownership reads: the member, and the client identity when it is an OAuth client. */
+type DraftOwner = Pick<AuthoringAccess, 'userId' | 'oauth'> & { identity?: string };
 type JobPage = { limit?: number; cursor?: string };
 type JobFilter = JobPage & { planId?: string; focusRecordId?: string; state?: JobView['state'] };
 type Question = {
@@ -465,7 +467,7 @@ export class Jobs {
     throw forbidden('this credential cannot author jobs');
   }
 
-  private ownsDraft(draft: JobDraftRow, access: AuthoringAccess) {
+  private ownsDraft(draft: JobDraftRow, access: DraftOwner) {
     return (
       draft.member_id === access.userId && (!access.oauth || draft.identity === access.identity)
     );
@@ -475,7 +477,7 @@ export class Jobs {
     tx: Tx,
     workspaceId: string,
     draft: JobDraftRow,
-    access?: AuthoringAccess,
+    access?: DraftOwner,
   ): Promise<JobDraftStatus> {
     const successor = draft.successor_id
       ? await findJobDraft(tx, workspaceId, { id: draft.successor_id })
@@ -705,7 +707,7 @@ export class Jobs {
         tx,
         workspaceId,
         draft,
-        identity.admin ? undefined : { userId: identity.userId, role: 'viewer', identity: '' },
+        identity.admin ? undefined : { userId: identity.userId },
       );
       const principal = named?.userId ?? draft.member_id;
       const member = await liveJobMember(tx, workspaceId, principal);

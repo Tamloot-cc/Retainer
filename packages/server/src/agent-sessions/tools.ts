@@ -51,6 +51,9 @@ export const pinsBuilds = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_build');
 export const pinsJobs = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_job');
+/** Whether the chat pinned the shared Jobs authoring tools, not only the older one-off set. */
+export const pinsJobAuthoring = (tools: readonly { name: string }[]) =>
+  tools.some((tool) => tool.name === 'get_job_plan_for_edit');
 export const pinsJobBatchReview = (tools: readonly { name: string }[]) =>
   tools.some((tool) => tool.name === 'prepare_job_bulk_start');
 
