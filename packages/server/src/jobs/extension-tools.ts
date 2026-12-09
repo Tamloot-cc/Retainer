@@ -5,7 +5,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
 import { reserveJobAction } from '../job-runtime/actions.js';
-import { admitJob } from '../job-runtime/authority.js';
+import { accessLost, admitJob } from '../job-runtime/authority.js';
 import type { JobAction, JobLease, JobRun } from '../job-runtime/types.js';
 import type { JobActionGuard } from './action-broker.js';
 import { jobGmailActions } from './gmail-actions.js';
@@ -32,8 +32,7 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
         grant &&
         matchesJobTool(candidate, grant),
     );
-    if (!account || !tool)
-      throw new AppError(409, 'job_authority_lost', 'the approved extension tool is unavailable');
+    if (!account || !tool) throw accessLost('the approved extension tool is unavailable');
 
     const [run] = await tx<
       (Pick<JobRun, 'effects_until' | 'cause' | 'cause_depth'> & { plan_id: string })[]
