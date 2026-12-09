@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { jobIntentKey } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { admitJob, lockJobAdmission } from './authority.js';
-import { findJobThreadOwner, lockThread } from './delivery.js';
+import { findJobThreadOwner, lockJobThread } from './delivery.js';
 import { lockJob } from './state.js';
 import {
   type IntentSteps,
@@ -54,11 +55,7 @@ export async function reserveJobAction(
     throw new AppError(422, 'invalid_intent', 'send intents require job scope');
   if (request.account && requestHash(request.account) !== requestHash(admission.account))
     throw intentConflict();
-  const intentKey = JSON.stringify(
-    intent.scope === 'batch'
-      ? ['batch', lease.runId, intent.step, intent.item]
-      : ['job', intent.step, intent.item],
-  );
+  const intentKey = jobIntentKey(lease.runId, intent);
   const body = { operation, input };
   const hash = requestHash({ ...body, account: admission.account });
   const [prior] = await tx<
@@ -209,13 +206,7 @@ export async function claimJobThread(
   identity: JobThreadIdentity,
 ): Promise<void> {
   await lockJobAdmission(tx, lease);
-  await lockThread(
-    tx,
-    lease.workspaceId,
-    identity.provider,
-    identity.connectionId,
-    identity.providerThreadId,
-  );
+  await lockJobThread(tx, lease.workspaceId, identity);
   const initial = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
   const { account } = await admitJob(tx, lease, actionOperation(initial));
   const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);

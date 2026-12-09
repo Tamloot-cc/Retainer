@@ -107,6 +107,7 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
   expect(draft.status).toBe(200);
   const { versions } = (await draft.json()) as JobPlan & { versions: JobPlanVersion[] };
   expect(versions[0]?.validation.status).toBe('pending');
+  expect(versions[0]?.source).toBe(source);
   expect((await request(`/v1/job-plans/${planId}/jobs/prepare`, { body: start })).status).toBe(409);
 
   const checked = await checkJobPlan(
@@ -126,6 +127,7 @@ it('lets a chat stage a draft and only the reviewing session replay its Start', 
   const reviewed = await request(`/v1/job-plans/${planId}/jobs/prepare`, { body: start });
   expect(reviewed.status).toBe(200);
   const prepared = (await reviewed.json()) as PreparedJob;
+  expect(prepared).toMatchObject({ source, input: {} });
   const path = `/v1/job-plans/${planId}/jobs`;
   const body = { ...start, approvalProof: prepared.approvalProof };
   expect((await request(path, { body, key: requestId, cookie: second.cookie })).status).toBe(409);

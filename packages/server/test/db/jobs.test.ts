@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE } from '../../src/db/client.js';
 import {
@@ -33,6 +33,7 @@ import type {
 } from '../../src/job-runtime/types.js';
 import { Jobs, jobReviewDigest } from '../../src/jobs/service.js';
 import { logEventFor } from '../../src/memory/service.js';
+import { JobReads } from '../../src/reads/jobs.js';
 import { createRecord } from '../../src/records/service.js';
 import { getSchema } from '../../src/schema/compiled.js';
 import { applyTemplate } from '../../src/templates/apply.js';
@@ -180,6 +181,62 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false) {
 }
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+it('discloses shared plan code only to its authorized reviewers', async () => {
+  const f = await fixture(4, 2, true);
+  const reads = new JobReads(f.sql);
+  const ordinary = await reads.plan(f.other, f.plan.id);
+  expect(ordinary.versions[0]).not.toHaveProperty('source');
+  expect((await reads.plan(f.caller, f.plan.id)).versions[0]?.source).toBe(f.version.source);
+  const proposed = await f.jobs.createVersion(f.caller, f.plan.id, {
+    goal: 'Proceed',
+    completionCriteria: 'Done',
+    source: 'export function main() {}',
+    inputSchema: validInput,
+    grantCeiling: { ...emptyGrant, triggerMember: { userId: f.other.userId, accounts: [] } },
+    limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+    intentSteps: {},
+  });
+  const named = await reads.plan(f.other, f.plan.id);
+  expect(named.versions.find(({ id }) => id === proposed.id)?.source).toBe(proposed.source);
+});
+
+it('claims each pending plan check once and rejects its stale result after recovery', async () => {
+  const { jobs, owner, caller, plan, workspaceId } = await fixture();
+  const draft = async () =>
+    jobs.createVersion(caller, plan.id, {
+      goal: 'Proceed',
+      completionCriteria: 'Done',
+      source: 'export function main() {}',
+      inputSchema: validInput,
+      grantCeiling: emptyGrant,
+      limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+      intentSteps: {},
+    });
+  const first = await draft();
+  const second = await draft();
+  const taken = await Promise.all([
+    jobs.claimValidation(workspaceId),
+    jobs.claimValidation(workspaceId),
+  ]);
+  expect(taken.map((version) => version?.id).sort()).toEqual([first.id, second.id].sort());
+  expect(await jobs.claimValidation(workspaceId)).toBeUndefined();
+
+  await owner`update job_plan_versions set validation=validation||'{"nextCheckAt":"2000-01-01"}' where id=${first.id}`;
+  const recovered = await jobs.claimValidation(workspaceId);
+  expect(recovered).toMatchObject({ id: first.id, validation: { attempt: 2 } });
+  const rejected = {
+    status: 'invalid',
+    sourceDigest: first.source_digest,
+    sdkVersion: first.sdk_version,
+  } as const;
+  await expect(
+    jobs.recordValidation(workspaceId, plan.id, first.id, rejected, 1),
+  ).rejects.toMatchObject({ code: 'stale_version' });
+  expect(await jobs.recordValidation(workspaceId, plan.id, first.id, rejected, 2)).toMatchObject({
+    validation: rejected,
+  });
+});
 
 async function sandboxTool(f: Fixture, jobId: string) {
   const binding: JobAccountBinding = {
@@ -357,6 +414,41 @@ describe('Jobs transaction engine', () => {
     expect(
       required(await f.engine.claim(f.workspaceId, id)).deliveries.map(({ kind }) => kind),
     ).toEqual(['answer']);
+  });
+
+  it('fences an ask report when its focus is being merged', async () => {
+    const f = await fixture();
+    const { record } = await f.recordFixture();
+    const from = await record();
+    const to = await record();
+    const id = await f.start('start', from);
+    const attempt = required(await f.engine.claim(f.workspaceId, id));
+    const settlement = await inWorkspace(f.sql, f.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, f.workspaceId);
+      await lockJobConfiguration(tx, f.workspaceId);
+      const [connection] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      await tx`select id from records where id in (${from},${to}) order by id for update`;
+      const reportResult = f.engine
+        .settle(attempt.lease, {
+          ...report,
+          ending: { kind: 'ask', question: 'Proceed?' },
+        })
+        .then(
+          () => 'settled',
+          (error: { code?: string }) => error.code,
+        );
+      await vi.waitFor(async () => {
+        const [blocked] = await f.owner<{ waiting: boolean }[]>`select exists (
+          select 1 from pg_stat_activity where ${required(connection).pid}=any(pg_blocking_pids(pid))
+        ) as waiting`;
+        expect(blocked?.waiting).toBe(true);
+      });
+      await moveJobsForRecord(tx, f.workspaceId, from, to);
+      return { reportResult };
+    });
+    expect(await settlement.reportResult).toBe('stale_lease');
+    const recovered = required(await f.engine.claim(f.workspaceId, id));
+    expect(recovered.run).toMatchObject({ id: attempt.run.id, focus_at_claim: to });
   });
 
   it('keeps stable intents across attempts and bars new effects after Stop', async () => {

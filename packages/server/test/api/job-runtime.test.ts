@@ -13,7 +13,7 @@ import { generateKeyPair } from 'jose';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { Caller } from '../../src/caller.js';
-import { RUNTIME_ROLE } from '../../src/db/client.js';
+import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace } from '../../src/db/tx.js';
 import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
@@ -476,9 +476,7 @@ it('waits on the scoped workspace agent and reuses its durable answer after an a
   ]);
 }, 25_000);
 
-it('claims the Gmail thread before sending and keeps a provider acknowledgment after Stop', async () => {
-  const owner = await member();
-  const { workspaceId, userId } = owner;
+function gmailJobCatalog() {
   const manifest = gmailManifest({
     packageDigest: 'a'.repeat(64),
     handlerDigest: 'b'.repeat(64),
@@ -487,6 +485,181 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },
   ]);
+  return catalog;
+}
+
+async function connectGmailFixture(
+  owner: Awaited<ReturnType<typeof member>>,
+  catalog: ExtensionCatalog,
+  sql: Sql,
+) {
+  const { workspaceId, userId } = owner;
+  const release = required(catalog.list()[0]);
+  const installationId = randomUUID();
+  const connectionId = randomUUID();
+  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,
+    granted_actor,granted_scopes,created_by) values(${installationId},${workspaceId},${GMAIL.registration},${release.manifest.version},
+    ${release.digest},'active','ok','agent','["read","write"]',${db.owner.json(owner.actor)})`;
+  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health,settings)
+    values(${connectionId},${workspaceId},${installationId},${db.owner.json(owner.actor)},${userId},'active','ok',${db.owner.json(
+      {
+        gmailCompose: true,
+        gmailConnectionId: 'ca_fixture',
+        gmailComposioUserId: `retainer-gmail-${'a'.repeat(64)}`,
+        gmailAddress: 'operator@example.test',
+      },
+    )})`;
+  const tool = required(
+    await inWorkspace(sql, workspaceId, async (tx) =>
+      (await installedTools(tx, catalog.runtime)).find(({ name }) => name === 'gmail_send_email'),
+    ),
+  );
+  const grant = {
+    operation: tool.name,
+    registrationId: tool.registrationId,
+    functionId: tool.functionId,
+    connection: tool.connection,
+    model: tool.model,
+    effectClass: tool.effect,
+    inputDigest: requestHash(tool.inputSchema),
+    outputDigest: requestHash(tool.outputSchema),
+  };
+  return { installationId, grant };
+}
+
+it('returns a pre-submit Gmail worker failure to the agent on its next tool poll', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const catalog = gmailJobCatalog();
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  const { grant } = await connectGmailFixture(owner, catalog, sql);
+  const jobs = new Jobs(sql, {
+    catalog: catalog.runtime,
+    approvalSecret: 'job-runtime-test-approval-secret',
+  });
+  const engine = new JobEngine(sql);
+  const queue = new ExtensionQueue(sql, catalog.runtime);
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: jobGmailActions(catalog.runtime, queue),
+    agent: { enqueue: enqueueJobAgent },
+    recordWrite: jobRecordActions(sql),
+  });
+  const runtimeSecret = 'job-agent-fixture-runtime-secret';
+  const app = startTestApp(db, {
+    jobRuntime: Object.assign(broker, { agentTool: jobAgentTool(sql, broker) }),
+    agent: { runtimeSecret },
+  });
+
+  const source = `export async function main(): Promise<JobReport> {
+    return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false };
+  }`;
+  const { artifact } = await checkJobPlan(
+    source,
+    { input: inputSchema, objects: [], tools: [], model: false, agent: true },
+    AbortSignal.timeout(10_000),
+  );
+  const plan = await jobs.createPlan(owner, 'one_off');
+  const version = await jobs.createVersion(owner, plan.id, {
+    goal: 'Send a follow-up',
+    completionCriteria: 'Mail accepted',
+    source,
+    inputSchema,
+    grantCeiling: { records: [], model: true, tools: [grant] },
+    limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
+    intentSteps: {
+      followUp: { scope: 'batch', operation: 'agent.turn' },
+      send: { scope: 'job', operation: grant.operation },
+    },
+  });
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: required(artifact),
+  });
+  const input = { expectedVersionId: version.id, input: {} };
+  const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
+  const jobId = required(
+    (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
+  );
+  const claim = required(await engine.claim(workspaceId, jobId));
+  await broker.invoke(claim.lease, {
+    intent: { scope: 'batch', step: 'followUp', item: 'primary' },
+    kind: 'agent_call',
+    operation: 'agent.turn',
+    input: {
+      instructions: 'Send the follow-up using the approved slot.',
+      slots: [{ scope: 'job', step: 'send', item: 'follow-up' }],
+    },
+  });
+
+  const stop = new AbortController();
+  const delivery = Promise.withResolvers<{ sessionId: string; jobToken: string }>();
+  const drive = jobAgentWorker({
+    sql,
+    context: (lease) => broker.context(lease),
+    driver: {
+      async deliver(task) {
+        delivery.resolve(task);
+      },
+      async deliverCustomer() {
+        throw new Error('unexpected customer task');
+      },
+    },
+  });
+  const worker = drive(modelRun(claim), stop.signal);
+  try {
+    const { sessionId, jobToken } = await Promise.race([
+      delivery.promise,
+      worker.then(() => {
+        throw new Error('agent worker stopped before delivering the task');
+      }),
+    ]);
+    const url = `/v1/agent/runtime/sessions/${sessionId}`;
+    const turn = await app.request(`${url}/claim`, { key: runtimeSecret, body: { job: jobToken } });
+    expect(turn.status, JSON.stringify(turn.body)).toBe(200);
+    const call = () =>
+      app.request(`${url}/tools/${grant.operation}`, {
+        key: turn.body.turnToken,
+        body: {
+          toolCallId: 'send-follow-up',
+          input: {
+            slot: '0',
+            input: { to: [{ email: 'dana@example.test' }], subject: 'Follow-up', body: 'Hello.' },
+          },
+        },
+      });
+    expect((await call()).body).toEqual({ pending: true });
+    const [action] = await db.owner<{ extension_job_id: string; dispatch_nonce: string | null }[]>`
+      select extension_job_id,dispatch_nonce from job_actions
+      where job_id=${jobId} and kind='tool' and dispatch_state='reserved'`;
+    expect(required(action).dispatch_nonce).toBeNull();
+    const gmailRun = required(
+      await queue.claim(workspaceId, required(action).extension_job_id, 'gmail-agent-test'),
+    );
+    // Draft creation fails before the Gmail worker receives a send nonce.
+    await queue.complete(gmailRun, { status: 'failed', code: 'provider_invalid_request' });
+
+    expect((await call()).body).toMatchObject({
+      ok: false,
+      error: { code: 'provider_invalid_request' },
+    });
+    expect(
+      await db.owner`
+      select status,dispatch_nonce,error_code from job_actions where job_id=${jobId} and kind='tool'`,
+    ).toEqual([{ status: 'failed', dispatch_nonce: null, error_code: 'provider_invalid_request' }]);
+  } finally {
+    stop.abort();
+    await worker;
+  }
+});
+
+it('claims the Gmail thread before sending and keeps a provider acknowledgment after Stop', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const catalog = gmailJobCatalog();
   const release = required(catalog.list()[0]);
   const { privateKey, publicKey } = await generateKeyPair('EdDSA');
   const tokens = new RunTokens({
@@ -506,25 +679,7 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
     approvalSecret: 'job-runtime-test-approval-secret',
   });
   const engine = new JobEngine(sql);
-  const installationId = randomUUID();
-  const connectionId = randomUUID();
-  await db.owner`insert into extension_installations(id,workspace_id,registration_id,version,release_digest,state,connection_health,
-    granted_actor,granted_scopes,created_by) values(${installationId},${workspaceId},${GMAIL.registration},${manifest.version},
-    ${release.digest},'active','ok','agent','["read","write"]',${db.owner.json(owner.actor)})`;
-  await db.owner`insert into extension_connections(id,workspace_id,installation_id,owner,owner_id,state,health,settings)
-    values(${connectionId},${workspaceId},${installationId},${db.owner.json(owner.actor)},${userId},'active','ok',${db.owner.json(
-      {
-        gmailCompose: true,
-        gmailConnectionId: 'ca_fixture',
-        gmailComposioUserId: `retainer-gmail-${'a'.repeat(64)}`,
-        gmailAddress: 'operator@example.test',
-      },
-    )})`;
-  const tool = required(
-    await inWorkspace(sql, workspaceId, async (tx) =>
-      (await installedTools(tx, catalog.runtime)).find(({ name }) => name === 'gmail_send_email'),
-    ),
-  );
+  const { installationId, grant } = await connectGmailFixture(owner, catalog, sql);
   const source = `export async function main(): Promise<JobReport> {
     return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false };
   }`;
@@ -547,21 +702,10 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
       grantCeiling: {
         records: [],
         model: false,
-        tools: [
-          {
-            operation: tool.name,
-            registrationId: tool.registrationId,
-            functionId: tool.functionId,
-            connection: tool.connection,
-            model: tool.model,
-            effectClass: tool.effect,
-            inputDigest: requestHash(tool.inputSchema),
-            outputDigest: requestHash(tool.outputSchema),
-          },
-        ],
+        tools: [grant],
       },
       limits: { maxRuns: 1, maxDays: 1, maxSends: 1 },
-      intentSteps: { send: { scope: 'job', operation: tool.name } },
+      intentSteps: { send: { scope: 'job', operation: grant.operation } },
     }),
   );
   await jobs.recordValidation(workspaceId, plan.id, version.id, {
@@ -586,7 +730,7 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
   const request: JobEffectRequest = {
     intent: { scope: 'job', step: 'send', item: 'summary' },
     kind: 'tool',
-    operation: tool.name,
+    operation: grant.operation,
     input: { to: [{ email: 'dana@example.test' }], subject: 'Summary', body: 'The task is done.' },
   };
   const action = await broker.invoke(lease, request);

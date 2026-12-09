@@ -7,6 +7,7 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import { type InstalledTool, installedTools } from '../extensions/tools.js';
 import { requestHash } from '../idempotency.js';
 import { getSchema } from '../schema/compiled.js';
+import { supportsJobTool } from './gmail-actions.js';
 
 function toolGrant(tool: InstalledTool): JobGrantCeiling['tools'][number] {
   return {
@@ -19,6 +20,21 @@ function toolGrant(tool: InstalledTool): JobGrantCeiling['tools'][number] {
     inputDigest: requestHash(tool.inputSchema),
     outputDigest: requestHash(tool.outputSchema),
   };
+}
+
+/** Whether an installed tool still has the contract a plan's grant approved. */
+export function matchesToolGrant(tool: InstalledTool, grant: JobGrantCeiling['tools'][number]) {
+  return (
+    tool.name === grant.operation &&
+    tool.status !== 'conflict' &&
+    tool.registrationId === grant.registrationId &&
+    tool.functionId === grant.functionId &&
+    tool.effect === grant.effectClass &&
+    tool.connection === grant.connection &&
+    tool.model === grant.model &&
+    requestHash(tool.inputSchema) === grant.inputDigest &&
+    requestHash(tool.outputSchema) === grant.outputDigest
+  );
 }
 
 export function jobCapabilities(
@@ -62,9 +78,7 @@ export function jobCapabilities(
         agent: options.agent,
         tools: tools
           .filter(
-            (tool) =>
-              tool.status !== 'conflict' &&
-              (tool.effect !== 'send' || tool.name === 'gmail_send_email'),
+            (tool) => tool.status !== 'conflict' && supportsJobTool(tool.name, tool.registrationId),
           )
           .map((tool) => {
             const connection = connections.find(

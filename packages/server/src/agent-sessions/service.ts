@@ -934,11 +934,8 @@ export class AgentSessions {
       } catch (error) {
         if (error instanceof z.ZodError)
           return toolError('invalid_job_request', 'the input does not match this job tool');
-        if (error instanceof AppError) {
-          if (['stale_lease', 'job_authority_lost', 'turn_cancelled'].includes(error.code))
-            throw turnCancelled();
-          return toolError(error.code, error.message);
-        }
+        if (jobAgentFenced(error)) throw turnCancelled();
+        if (error instanceof AppError) return toolError(error.code, error.message);
         throw error;
       }
     }

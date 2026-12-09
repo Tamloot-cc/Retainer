@@ -271,6 +271,7 @@ function ActionRetry({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
+  const description = useId();
   const [key] = useState(() => crypto.randomUUID());
   const retry = useMutation({
     mutationFn: (expectedRequestHash: string) =>
@@ -288,12 +289,13 @@ function ActionRetry({
       <dialog
         ref={dialog}
         aria-labelledby={title}
+        aria-describedby={description}
         className="m-auto max-w-sm rounded-lg border border-border bg-popover p-4 text-foreground backdrop:bg-black/45 modal:overscroll-contain backdrop:overflow-hidden backdrop:overscroll-contain"
       >
         <h1 id={title} className="font-semibold">
           Authorize another attempt?
         </h1>
-        <p className="my-3 text-sm">
+        <p id={description} className="my-3 text-sm">
           The first attempt may have reached the provider. Retrying could repeat it.
         </p>
         <form method="dialog" className="flex justify-end gap-2">
