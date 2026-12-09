@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { executeRoutine } from '@retainer/runner/routine';
 import type { EnrollmentDetail, ReviewQueue, RoutineRunContext } from '@retainer/shared';
 import { afterEach, beforeAll, expect, it } from 'vitest';
-import { completeTask, expireTasks, lockTaskForEnding } from '../../src/agent-runtime/tasks.js';
+import { completeTask, lockTaskForEnding } from '../../src/agent-runtime/tasks.js';
+import { loadConfig } from '../../src/config.js';
 import { inWorkspace } from '../../src/db/tx.js';
+import { configuredAgentMaintenance } from '../../src/extension-control/configuration.js';
 import type { RunTokens } from '../../src/extension-runtime/tokens.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
-import { expireRoutineTaskWaits } from '../../src/routine-runtime/agent-tasks.js';
 import { dispatchRoutines } from '../../src/routines/matcher.js';
+import { ChangeMaintenance } from '../../src/worker/changes.js';
 import { RoutineExecutor, RoutineMaintenance } from '../../src/worker/routines.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { startTestApp } from '../helpers/app.js';
@@ -781,8 +783,19 @@ it('preserves a parked snapshot and a new event during replay, and settles an ex
   const event = await s.claim(id);
   await s.executor.execute(event.run);
   await db.owner`update routine_runs set expires_at=now()-interval '1 second' where id=${event.run.runId}`;
-  await expireTasks(s.app.sql, s.workspace);
-  await expireRoutineTaskWaits(s.app.sql, s.workspace);
+  const discovery = db.connect({ role: 'retainer_executor', max: 1 });
+  const maintenance = new ChangeMaintenance(
+    s.app.sql,
+    discovery,
+    undefined,
+    undefined,
+    undefined,
+    configuredAgentMaintenance(loadConfig({ DATABASE_URL: db.url }), s.app.sql, discovery),
+  );
+  expect((await maintenance.tick()).failed).toBe(0);
+  expect(
+    await db.owner`select status, code from routine_runs where id = ${event.run.runId}`,
+  ).toEqual([{ status: 'expired', code: 'run_expired' }]);
   expect(await s.enrollment(id)).toMatchObject({
     status: 'active',
     lastLog: { reason: 'event', ended: 'none' },

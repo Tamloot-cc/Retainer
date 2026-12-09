@@ -73,8 +73,8 @@ export function agentMaintenance(
 ) {
   return async (deadline: number) => {
     let failed = 0;
-    await dispatcher?.tick(deadline).catch(() => failed++);
     await maintainAgents(sql, discovery, deadline, expireLegacyWaits).catch(() => failed++);
+    await dispatcher?.tick(deadline).catch(() => failed++);
     return failed;
   };
 }
