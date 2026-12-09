@@ -115,6 +115,24 @@ it('rejects a main without a report and checks the types of granted tools', asyn
   expect(wrongBody.artifact).toBeUndefined();
 }, 15_000);
 
+it('types both history surfaces as action metadata', async () => {
+  await fixture(`
+    export async function main({ history, retainer }: JobContext): Promise<JobReport> {
+      for (const page of [history, await retainer.history()]) {
+        for (const item of page.items) {
+          if (item.status === 'pending') continue;
+          if (item.status === 'done') {
+            // @ts-expect-error History does not include stored effect results.
+            console.log(item.result);
+          }
+          console.log(item.actionId, item.intentKey, item.operation, item.errorCode);
+        }
+      }
+      return ${done};
+    }
+  `);
+}, 15_000);
+
 it('runs fixed steps in a fresh child on every attempt and keeps logical intent keys', async () => {
   const { context, invocation, deliveryId } = await fixture(`
     let starts = 0;

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { actorSchema } from './actor.js';
 import { agentOutputSchemaSchema } from './agent-tasks.js';
+import { reviewAnswerOptionSchema } from './enrollments.js';
 import { FIELD_TYPES } from './field-types.js';
 import { inputSchema } from './input-schema.js';
 
@@ -51,7 +52,7 @@ export const jobEndingSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('ask'),
     question: boundedText,
-    options: z.array(boundedText).min(1).max(20).optional(),
+    options: z.array(reviewAnswerOptionSchema).min(1).max(20).optional(),
     next: nextLook.optional(),
   }),
   z.strictObject({ kind: z.literal('finish'), outcome: boundedText }),
@@ -130,13 +131,15 @@ const jobDeliverySchema = z.discriminatedUnion('kind', [
 export type JobDelivery = z.infer<typeof jobDeliverySchema>;
 
 const actionStatus = z.enum(['pending', 'done', 'failed', 'unknown']);
-const actionFields = {
+const actionMetadata = {
   actionId: z.uuid(),
   status: actionStatus,
-  result: z.json().optional(),
   errorCode: z.string().min(1).max(80).optional(),
 };
-export const jobActionResultSchema = z.strictObject(actionFields);
+export const jobActionResultSchema = z.strictObject({
+  ...actionMetadata,
+  result: z.json().optional(),
+});
 export type JobActionResult = z.infer<typeof jobActionResultSchema>;
 
 export const jobRuntimeContextSchema = z.strictObject({
@@ -159,7 +162,7 @@ export const jobRuntimeContextSchema = z.strictObject({
   history: z.strictObject({
     items: z.array(
       z.strictObject({
-        ...actionFields,
+        ...actionMetadata,
         intentKey: z.string(),
         operation: z.string(),
       }),

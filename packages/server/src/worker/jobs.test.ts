@@ -108,19 +108,25 @@ it('claims other workspaces while a plan check is in progress', async () => {
   const stop = new AbortController();
   const run = claim();
   const draftWorkspace = randomUUID();
-  const started = Promise.withResolvers<void>();
-  const finishCheck = Promise.withResolvers<void>();
+  let markStarted!: () => void;
+  let finishCheck!: () => void;
+  const started = new Promise<void>((resolve) => {
+    markStarted = resolve;
+  });
+  const checkFinished = new Promise<void>((resolve) => {
+    finishCheck = resolve;
+  });
   const validate = vi.fn(async (workspaceId: string) => {
     expect(workspaceId).toBe(draftWorkspace);
-    started.resolve();
-    await finishCheck.promise;
+    markStarted();
+    await checkFinished;
     return true;
   });
   const { executor, options } = configure({
     discover: async () => [draftWorkspace, run.lease.workspaceId],
     claim: async (workspaceId) => {
       if (workspaceId !== run.lease.workspaceId) return null;
-      await started.promise;
+      await started;
       return run;
     },
     validate,
@@ -130,7 +136,7 @@ it('claims other workspaces while a plan check is in progress', async () => {
   try {
     await vi.waitFor(() => expect(stop.signal.aborted).toBe(true));
   } finally {
-    finishCheck.resolve();
+    finishCheck();
     stop.abort();
     await done;
   }
