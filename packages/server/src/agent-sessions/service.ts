@@ -925,6 +925,7 @@ export class AgentSessions {
         agentCaller(tx, workspaceId, verified.access, verified.binding),
       );
     } catch (error) {
+      if (jobAgentFenced(error)) throw turnCancelled();
       if (error instanceof AppError) return toolError(error.code, error.message);
       throw error;
     }
