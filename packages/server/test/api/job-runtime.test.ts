@@ -32,6 +32,7 @@ import { jobGmailActions } from '../../src/jobs/gmail-actions.js';
 import { jobModelWorker, reserveModelAction } from '../../src/jobs/model-actions.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { Jobs } from '../../src/jobs/service.js';
+import { createModelProxy } from '../../src/model/proxy.js';
 import { VERSION } from '../../src/version.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -164,24 +165,41 @@ it('executes a checked plan and settles its typed model answer through the real 
   expect((await app.request(`${JOB_RUNTIME_PREFIX}run`)).status).toBe(401);
   const stop = new AbortController();
   let providerCalls = 0;
+  const record = vi.fn(async () => {});
+  const trace = vi.fn(async () => {});
+  const proxy = createModelProxy({
+    tokens,
+    apiKey: 'fixture-provider-key',
+    upstream: 'https://anthropic.invalid',
+    record,
+    trace,
+    fetch: async (url, options) => {
+      providerCalls++;
+      expect(String(url)).toBe('https://anthropic.invalid/v1/messages');
+      expect(new Headers(options?.headers).get('x-api-key')).toBe('fixture-provider-key');
+      return Response.json({
+        model: 'fixture-model',
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: JSON.stringify({ summary: 'Task finished' }) }],
+        usage: { input_tokens: 8, output_tokens: 4 },
+      });
+    },
+  });
   const drive = jobModelWorker({
     sql,
     tokens,
     origin: new URL('https://model.invalid'),
     model: 'fixture-model',
     dailyLimit: 5,
-    transport: async (_url, options) => {
-      providerCalls++;
+    transport: async (url, options) => {
       const token = required(new Headers(options?.headers).get('x-api-key'));
       expect(await tokens.verifyModel(token)).toMatchObject({
         kind: 'job',
         jobId,
         runId: lease.runId,
       });
-      return Response.json({
-        stop_reason: 'end_turn',
-        content: [{ type: 'text', text: JSON.stringify({ summary: 'Task finished' }) }],
-      });
+      const request = new Request(url, options);
+      return proxy(request, new URL(request.url).pathname);
     },
   });
   const worker = drive(modelRun(claim), stop.signal);
@@ -196,6 +214,24 @@ it('executes a checked plan and settles its typed model answer through the real 
     const { report: usable } = z.object({ report: jobReportSchema }).parse(execution.output);
     await expect(engine.settle(lease, usable)).resolves.toMatchObject({ state: 'done' });
     expect(providerCalls).toBe(1);
+    expect(record).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        kind: 'job',
+        jobId,
+        runId: lease.runId,
+      }),
+      expect.objectContaining({ inputTokens: 8, outputTokens: 4 }),
+    );
+    expect(trace).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        kind: 'job',
+        jobId,
+        runId: lease.runId,
+      }),
+      expect.objectContaining({ outcome: 'completed' }),
+    );
     expect(
       await inWorkspace(
         sql,
