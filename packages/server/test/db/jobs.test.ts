@@ -537,6 +537,48 @@ describe('Jobs transaction engine', () => {
     expect(rows).toEqual([{ version_id: f.version.id }, { version_id: f.version.id }]);
   });
 
+  it('requires the active version to carry an approval before capturing a transition', async () => {
+    const f = await fixture(4, 0, true);
+    const { type, stage, record } = await f.recordFixture();
+    const focus = await record();
+    await f.jobs.createTrigger(f.caller, f.plan.id, {
+      expectedVersionId: f.version.id,
+      mode: 'start',
+      keyMode: 'occurrence',
+      source: {
+        kind: 'record_change',
+        objectTypeId: type,
+        operation: 'update',
+        fieldKey: stage,
+        enteredValue: 'done',
+      },
+    });
+    const draft = await f.writeVersion();
+    // Deliberately point at a validated draft to exercise the persistence guard.
+    await inWorkspace(f.owner, f.workspaceId, async (tx) => {
+      await lockJobConfiguration(tx, f.workspaceId, true);
+      await tx`update job_plans set active_version_id=${draft.id} where id=${f.plan.id}`;
+    });
+    await inWorkspace(f.sql, f.workspaceId, async (tx) => {
+      await lockSchemaShared(tx, f.workspaceId);
+      await lockJobConfiguration(tx, f.workspaceId);
+      await captureJobTransitions(tx, f.workspaceId, [
+        {
+          recordId: focus,
+          objectTypeId: type,
+          operation: 'update',
+          before: { [stage]: 'todo' },
+          after: { [stage]: 'done' },
+          cause: [],
+          causeDepth: 0,
+        },
+      ]);
+    });
+    expect(
+      await f.owner`select id from job_trigger_occurrences where plan_id=${f.plan.id}`,
+    ).toEqual([]);
+  });
+
   it('routes one receipt to its recipients, stops a merge collision and fences a deleted focus', async () => {
     const f = await fixture(4, 0, true);
     const { record } = await f.recordFixture();

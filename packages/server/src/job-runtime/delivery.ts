@@ -211,7 +211,11 @@ type ChangeTrigger = {
   source_spec: Extract<TriggerSource, { kind: 'record_change' }>;
 };
 
-/** Called before publication takes the change counter, under the configuration lock. */
+/**
+ * The record writer holds the shared jobs configuration lock from before its
+ * record locks through commit. Capture uses that same transaction before feed
+ * publication takes the change counter. Approval takes the exclusive lock.
+ */
 export async function captureJobTransitions(
   tx: Tx,
   workspaceId: string,
@@ -220,9 +224,11 @@ export async function captureJobTransitions(
   if (!changes.length) return;
   const triggers = await tx<
     ChangeTrigger[]
-  >`select t.id,t.plan_id,t.key_mode,t.source_spec,p.active_version_id as version_id
+  >`select t.id,t.plan_id,t.key_mode,t.source_spec,v.id as version_id
     from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+    join job_plan_versions v on v.workspace_id=p.workspace_id and v.plan_id=p.id and v.id=p.active_version_id
     where t.workspace_id=${workspaceId} and t.status='enabled' and t.source_kind='record_change' and p.status='active'
+    and v.approved_at is not null and v.withdrawn_at is null
     and t.source_spec->>'objectTypeId'=any(${[...new Set(changes.map((change) => change.objectTypeId))]}::text[])
     order by t.plan_id,t.id`;
   for (const change of changes) {
