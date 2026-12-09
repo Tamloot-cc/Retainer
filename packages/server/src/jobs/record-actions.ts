@@ -9,6 +9,7 @@ import { lockSource } from '../memory/events.js';
 import { requireObject, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { insertRecord, lockRecord, writeFields } from '../records/write.js';
+import type { JobActionGuard } from './action-broker.js';
 
 const recordAction = z.strictObject({
   object: z.string().min(1),
@@ -25,7 +26,11 @@ class RecordedAction extends Error {
 
 /** Shared record writer for sandbox and agent effects. */
 export function jobRecordActions(sql: Sql) {
-  return async (lease: JobLease, request: JobEffectRequest): Promise<JobAction> => {
+  return async (
+    lease: JobLease,
+    request: JobEffectRequest,
+    guard?: JobActionGuard,
+  ): Promise<JobAction> => {
     const operation = request.operation;
     if (operation !== 'records.patch' && operation !== 'records.upsert')
       throw new AppError(422, 'invalid_operation', 'unknown record write operation');
@@ -54,7 +59,9 @@ export function jobRecordActions(sql: Sql) {
             and job_id=${lease.jobId} and intent_key=${key}`;
           if (existing) {
             // Reuse an admitted intent even if its target now points at a merged or deleted record.
-            return reserveJobAction(tx, lease, action);
+            const reserved = await reserveJobAction(tx, lease, action);
+            await guard?.(tx);
+            return reserved;
           }
 
           const values = Object.fromEntries(
@@ -96,6 +103,7 @@ export function jobRecordActions(sql: Sql) {
           );
 
           const reserved = await reserveJobAction(tx, lease, action);
+          await guard?.(tx);
           const admitted = await submitJobAction(tx, lease, reserved.id);
           if (!admitted.dispatchGranted || !admitted.dispatch_nonce)
             throw new RecordedAction(admitted);

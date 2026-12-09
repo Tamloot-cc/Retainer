@@ -25,6 +25,11 @@ import {
 } from '../agent-runtime/access.js';
 import { eraseAgentContent } from '../agent-runtime/erasure.js';
 import {
+  admitJobAgentParent,
+  jobAgentFenced,
+  jobAgentParentForSession,
+} from '../agent-runtime/job-tasks.js';
+import {
   completeTask,
   leaseTask,
   lockTaskForEnding,
@@ -221,6 +226,13 @@ export class AgentSessions {
     private readonly extensions: {
       catalog?: RuntimeCatalog | undefined;
       queue?: ExtensionQueue | undefined;
+      jobTool?:
+        | ((
+            binding: AgentBinding,
+            name: string,
+            input: unknown,
+          ) => Promise<RetainerToolResult | { pending: true }>)
+        | undefined;
     } = {},
   ) {}
 
@@ -914,6 +926,20 @@ export class AgentSessions {
       if (error instanceof AppError) return toolError(error.code, error.message);
       throw error;
     }
+    if (caller.agent?.task?.kind === 'job') {
+      if (!this.extensions.jobTool)
+        return toolError('tool_unavailable', 'the job tool broker is unavailable');
+      try {
+        return await this.extensions.jobTool(caller.agent, name, input.input ?? {});
+      } catch (error) {
+        if (error instanceof AppError) {
+          if (['stale_lease', 'job_authority_lost', 'turn_cancelled'].includes(error.code))
+            throw turnCancelled();
+          return toolError(error.code, error.message);
+        }
+        throw error;
+      }
+    }
     // A dry run's task (§7.2, `routines.md` §5.1): its writes are reported,
     // not made, and it calls no extension tool.
     const dry = caller.agent?.task?.mode === 'dry';
@@ -1050,6 +1076,20 @@ export class AgentSessions {
     const workspaceId = turnTokenWorkspace(token);
     const input = parse(reportBody, body);
     return inWorkspace(this.sql, workspaceId, async (tx) => {
+      const initial = await verifyTurnToken(tx, token, sessionId);
+      const jobParent =
+        initial.access.kind === 'task' && initial.live
+          ? await jobAgentParentForSession(tx, sessionId)
+          : undefined;
+      let jobFenced = false;
+      if (jobParent) {
+        try {
+          await admitJobAgentParent(tx, jobParent);
+        } catch (error) {
+          if (!jobAgentFenced(error)) throw error;
+          jobFenced = true;
+        }
+      }
       const verified = await verifyTurnToken(tx, token, sessionId, { lock: true });
       const { turn } = verified;
       if (verified.access.kind === 'whatsapp')
@@ -1123,10 +1163,11 @@ export class AgentSessions {
             values (${turn.workspace_id}, (now() at time zone 'utc')::date, ${subject}, 1)
             on conflict (workspace_id, day, subject) do update set steps = agent_days.steps + 1`;
       }
-      if (!verified.live)
+      if (!verified.live || jobFenced)
         return {
           action: 'stop' as const,
-          reason: turn.status === 'cancelled' ? ('cancelled' as const) : ('stale' as const),
+          reason:
+            jobFenced || turn.status === 'cancelled' ? ('cancelled' as const) : ('stale' as const),
         };
       // A task's limits are the whole task's: a job delivered again continues
       // the same session (§10.1).

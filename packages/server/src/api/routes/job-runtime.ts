@@ -10,13 +10,20 @@ import {
 } from '@retainer/shared';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
+import type { RetainerToolResult } from '../../agent-sessions/tools.js';
 import { bearerToken } from '../../auth/middleware.js';
+import type { AgentBinding } from '../../caller.js';
 import { AppError } from '../../errors.js';
 import type { JobTokenLease, RunTokens } from '../../extension-runtime/tokens.js';
 import { idParam, readBody } from '../../http/request.js';
 import type { AppEnv } from '../../http/response.js';
 
 export interface JobRuntime {
+  agentTool?(
+    binding: AgentBinding,
+    name: string,
+    input: unknown,
+  ): Promise<RetainerToolResult | { pending: true }>;
   context(lease: JobTokenLease): Promise<JobRuntimeContext>;
   read(
     lease: JobTokenLease,

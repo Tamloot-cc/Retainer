@@ -13,6 +13,7 @@ export * from './field-types.js';
 export * from './gmail.js';
 export * from './hosted-onboarding.js';
 export * from './input-schema.js';
+export * from './job-agent.js';
 export * from './job-runtime.js';
 export * from './jobs-api.js';
 export * from './mcp-address.js';

@@ -27,6 +27,7 @@ import { requestHash } from '../../src/idempotency.js';
 import { JobEngine } from '../../src/job-runtime/engine.js';
 import type { ClaimedJobRun } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
+import { enqueueJobAgent, jobAgentTool, jobAgentWorker } from '../../src/jobs/agent-bridge.js';
 import { jobGmailActions } from '../../src/jobs/gmail-actions.js';
 import { jobModelWorker, reserveModelAction } from '../../src/jobs/model-actions.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
@@ -222,6 +223,225 @@ function modelRun(claim: ClaimedJobRun) {
     effectsUntil: required(claim.run.effects_until),
   };
 }
+
+it('waits on the scoped workspace agent and reuses its durable answer after an attempt restarts', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  const jobs = new Jobs(sql, { approvalSecret: 'job-runtime-test-approval-secret' });
+  const engine = new JobEngine(sql, 'job-runtime-test-ending-secret');
+  const { privateKey, publicKey } = await generateKeyPair('EdDSA');
+  const tokens = new RunTokens({
+    issuer: origin,
+    keyId: 'test',
+    signingKey: privateKey,
+    verificationKey: publicKey,
+  });
+  const unavailable = async () => {
+    throw new Error('this job has no approved extension tools');
+  };
+  const broker = new JobActionBroker({
+    sql,
+    engine,
+    tool: { enqueue: unavailable, retry: unavailable },
+    agent: { enqueue: enqueueJobAgent },
+    recordWrite: jobRecordActions(sql),
+  });
+  const runtimeSecret = 'job-agent-fixture-runtime-secret';
+  const app = startTestApp(db, {
+    runTokens: tokens,
+    jobRuntime: Object.assign(broker, { agentTool: jobAgentTool(sql, broker) }),
+    agent: { runtimeSecret },
+  });
+  const source = `
+    export async function main({ retainer }: JobContext): Promise<JobReport> {
+      const agent = await retainer.agent({ scope: 'batch', step: 'followUp', item: 'primary' }, {
+        instructions: 'Follow up with Dana until she confirms.',
+      });
+      if (agent.status !== 'done') throw Error('agent unavailable');
+      return agent.result;
+    }
+  `;
+  const { artifact } = await checkJobPlan(
+    source,
+    {
+      input: inputSchema,
+      objects: [],
+      tools: [],
+      model: false,
+      agent: true,
+    },
+    AbortSignal.timeout(10_000),
+  );
+  const checked = required(artifact);
+  const plan = required(await jobs.createPlan(owner, 'one_off'));
+  const version = required(
+    await jobs.createVersion(owner, plan.id, {
+      goal: 'Follow up with Dana',
+      completionCriteria: 'Dana has confirmed',
+      source,
+      inputSchema,
+      grantCeiling: { records: [], model: true, tools: [] },
+      limits: { maxRuns: 3, maxDays: 1, maxSends: 0, runSeconds: 600 },
+      intentSteps: { followUp: { scope: 'batch', operation: 'agent.turn' } },
+    }),
+  );
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: checked,
+  });
+  const input = { expectedVersionId: version.id, input: {} };
+  const { approvalProof } = await jobs.prepareStart(owner, plan.id, input);
+  const jobId = required(
+    (await jobs.start(owner, plan.id, { ...input, approvalProof }, 'start')).jobId,
+  );
+  const execute = async (claim: ClaimedJobRun, signal = AbortSignal.timeout(10_000)) => {
+    const effectsUntil = required(claim.run.effects_until);
+    const invocation: JobInvocation = {
+      kind: 'job_plan',
+      protocolVersion: 1,
+      releaseDigest: 'a'.repeat(64),
+      jobId,
+      runId: claim.lease.runId,
+      attempt: claim.run.attempt,
+      apiOrigin: origin,
+      deadline: effectsUntil.toISOString(),
+      artifact: checked,
+      runToken: await tokens.issueJob(claim.lease, effectsUntil),
+    };
+    return executeJobPlan(invocation, signal, app.inProcessFetch);
+  };
+  let deliveries = 0;
+  let markFirstTurn!: (turn: { url: string; key: string }) => void;
+  const firstTurn = new Promise<{ url: string; key: string }>((resolve) => {
+    markFirstTurn = resolve;
+  });
+  const step = {
+    stepId: 'job-agent-fixture-step',
+    usage: { input: 12, output: 2, cacheRead: 0, cacheWrite: 0 },
+    webSearches: 0,
+    toolCalls: 1,
+  };
+  const output = {
+    ending: { kind: 'finish', outcome: 'Confirmed' },
+    notes: { confirmed: true },
+    log: 'Dana confirmed',
+    changed: true,
+  };
+  const drive = jobAgentWorker({
+    sql,
+    context: (lease) => broker.context(lease),
+    driver: {
+      deliverCustomer: unavailable,
+      async deliver({ sessionId, jobToken }) {
+        deliveries++;
+        const url = `/v1/agent/runtime/sessions/${sessionId}`;
+        const claim = await app.request(`${url}/claim`, {
+          key: runtimeSecret,
+          body: { job: jobToken },
+        });
+        expect(claim.status, JSON.stringify(claim.body)).toBe(200);
+        expect(claim.body.session.tools.map(({ name }: { name: string }) => name)).toEqual([
+          'job_history',
+        ]);
+        const key = claim.body.turnToken;
+        const budget = await app.request(`${url}/report`, { key, body: step });
+        expect(budget.body).toMatchObject({ action: 'continue' });
+        const history = await app.request(`${url}/tools/job_history`, {
+          key,
+          body: { toolCallId: 'fixture-history', input: {} },
+        });
+        expect(history.body).toMatchObject({
+          ok: true,
+          output: { items: [{ operation: 'agent.turn', status: 'pending' }] },
+        });
+        const denied = await app.request(`${url}/tools/gmail_send_email`, {
+          key,
+          body: { toolCallId: 'fixture-denied', input: { slot: '0' } },
+        });
+        expect(denied.body).toMatchObject({ ok: false, error: { code: 'tool_not_available' } });
+        if (deliveries === 1) {
+          markFirstTurn({ url, key });
+          return;
+        }
+        const { notes, ...report } = output;
+        const close = await app.request(`${url}/close`, {
+          key,
+          body: {
+            status: 'completed',
+            durationMs: 1,
+            answer: { ...report, notesJson: JSON.stringify(notes) },
+          },
+        });
+        expect(close.status, JSON.stringify(close.body)).toBe(200);
+      },
+    },
+  });
+  const claim = required(await engine.claim(workspaceId, jobId));
+  const firstAbort = new AbortController();
+  const firstWorker = drive(modelRun(claim), firstAbort.signal);
+  const firstRun = execute(
+    claim,
+    AbortSignal.any([firstAbort.signal, AbortSignal.timeout(10_000)]),
+  );
+  const first = await Promise.race([
+    firstTurn,
+    firstRun.then(() => {
+      throw new Error('sandbox ended before the agent claimed');
+    }),
+  ]).finally(async () => {
+    firstAbort.abort();
+    await Promise.all([firstWorker, firstRun]);
+  });
+  await engine.fail(claim.lease, 'execution_unavailable');
+  const restarted = required(await engine.claim(workspaceId, jobId));
+  expect(restarted.lease.runId).toBe(claim.lease.runId);
+  expect(restarted.lease.fence).not.toBe(claim.lease.fence);
+  const fencedTool = await app.request(`${first.url}/tools/job_history`, {
+    key: first.key,
+    body: { toolCallId: 'stale-tool', input: {} },
+  });
+  expect(fencedTool.body).toMatchObject({ ok: false, error: { code: 'stale_lease' } });
+  expect(
+    (await app.request(`${first.url}/report`, { key: first.key, body: step })).body,
+  ).toMatchObject({ action: 'stop', reason: 'cancelled' });
+  await app.request(`${first.url}/close`, {
+    key: first.key,
+    body: {
+      status: 'completed',
+      durationMs: 1,
+      answer: {
+        ending: { kind: 'finish', outcome: 'Stale' },
+        notesJson: '{}',
+        log: '',
+        changed: true,
+      },
+    },
+  });
+  const stop = new AbortController();
+  const worker = drive(modelRun(restarted), stop.signal);
+  try {
+    await expect(execute(restarted)).resolves.toMatchObject({
+      status: 'succeeded',
+      output: { report: output },
+    });
+  } finally {
+    stop.abort();
+    await worker;
+  }
+  await engine.fail(restarted.lease, 'execution_unavailable');
+  const recovered = required(await engine.claim(workspaceId, jobId));
+  const next = await execute(recovered);
+  expect(next).toMatchObject({ status: 'succeeded', output: { report: output } });
+  const { report } = z.object({ report: jobReportSchema }).parse(next.output);
+  await expect(engine.settle(recovered.lease, report)).resolves.toMatchObject({ state: 'done' });
+  expect(deliveries).toBe(2);
+  expect(await db.owner`select kind,status,result from job_actions where job_id=${jobId}`).toEqual([
+    { kind: 'agent_call', status: 'done', result: output },
+  ]);
+}, 25_000);
 
 it('claims the Gmail thread before sending and keeps a provider acknowledgment after Stop', async () => {
   const owner = await member();

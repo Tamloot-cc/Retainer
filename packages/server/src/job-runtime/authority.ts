@@ -109,7 +109,11 @@ export async function checkOperation(
       tool && authority.accounts.find((binding) => binding.registrationId === tool.registrationId);
     if (tool && account && scopes.includes(tool.effectClass === 'read' ? 'read' : 'write'))
       return { ...admission, account };
-  } else if (op.kind === 'model' && authority.model && scopes.includes('read')) {
+  } else if (
+    (op.kind === 'model' || (op.kind === 'agent_call' && op.operation === 'agent.turn')) &&
+    authority.model &&
+    scopes.includes('read')
+  ) {
     return admission;
   }
   throw new AppError(

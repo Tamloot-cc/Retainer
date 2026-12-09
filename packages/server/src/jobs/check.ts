@@ -14,11 +14,21 @@ export function jobSdkDescription(
   workspace: string,
   version: JobVersion,
   catalog: RuntimeCatalog,
+  available: { model: boolean; agent: boolean },
 ) {
   return inWorkspace(sql, workspace, async (tx): Promise<JobSdkDescription> => {
     await lockSchemaShared(tx, workspace);
     const schema = await getSchema(tx, workspace);
     const grant = version.grant_ceiling;
+    const agent = Object.values(version.intent_steps).some(
+      ({ operation }) => operation === 'agent.turn',
+    );
+    if (agent && (!grant.model || !available.agent))
+      throw new AppError(
+        422,
+        'job_agent_unavailable',
+        'the workspace agent is unavailable for this plan',
+      );
     const declared = await installedTools(tx, catalog);
     const tools = grant.tools.map((entry) => {
       const tool = declared.find(
@@ -61,10 +71,8 @@ export function jobSdkDescription(
       objects,
       tools,
       input: inputSchema.parse(version.input_schema),
-      model: grant.model,
-      agent:
-        grant.model &&
-        Object.values(version.intent_steps).some(({ operation }) => operation === 'agent.turn'),
+      model: grant.model && available.model,
+      agent,
     });
   });
 }

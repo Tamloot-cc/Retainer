@@ -23,17 +23,22 @@ import { type CompiledObject, getSchema } from '../schema/compiled.js';
 import { readJobEventContent } from './evidence.js';
 
 type ReadRequest = z.infer<typeof jobReadRequestSchema>;
+export type JobActionGuard = (tx: Tx) => Promise<void>;
 type Adapter = {
   enqueue(tx: Tx, lease: JobLease, request: JobEffectRequest): Promise<JobAction>;
   retry(tx: Tx, lease: JobLease, action: JobAction): Promise<JobAction>;
 };
 type Options = {
   sql: Sql;
-  engine: Pick<JobEngine, 'context' | 'validateEnding'>;
+  engine: Pick<JobEngine, 'context' | 'validateEnding' | 'fail'>;
   tool: Adapter;
   wakeTools?: () => Promise<void>;
   model?: Pick<Adapter, 'enqueue'>;
-  recordWrite: (lease: JobLease, request: JobEffectRequest) => Promise<JobAction>;
+  recordWrite: (
+    lease: JobLease,
+    request: JobEffectRequest,
+    guard?: JobActionGuard,
+  ) => Promise<JobAction>;
   agent?: Pick<Adapter, 'enqueue'>;
 };
 
@@ -81,11 +86,33 @@ async function history(tx: Tx, lease: JobLease, cursor: string | undefined) {
 export class JobActionBroker {
   constructor(private readonly options: Options) {}
 
+  private async withAuthority<T>(lease: JobLease, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'job_authority_lost') {
+        try {
+          await this.options.engine.fail(lease, error.code);
+        } catch (settlement) {
+          if (!(settlement instanceof AppError) || settlement.code !== 'stale_lease')
+            throw settlement;
+        }
+      }
+      throw error;
+    }
+  }
+
   async context(lease: JobLease): Promise<JobRuntimeContext> {
-    const { job, run, version, deliveries, timeZone } = await this.options.engine.context(lease);
-    const actions = await inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
-      await admitJob(tx, lease);
-      return history(tx, lease, undefined);
+    const {
+      context: { job, run, version, deliveries, timeZone },
+      actions,
+    } = await this.withAuthority(lease, async () => {
+      const context = await this.options.engine.context(lease);
+      const actions = await inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
+        await admitJob(tx, lease);
+        return history(tx, lease, undefined);
+      });
+      return { context, actions };
     });
     return jobRuntimeContextSchema.parse({
       job: {
@@ -116,60 +143,73 @@ export class JobActionBroker {
     });
   }
 
-  async read(lease: JobLease, { operation, args }: ReadRequest): Promise<Json> {
-    return inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
-      if (operation === 'history') {
-        const { cursor } = z.strictObject({ cursor: z.uuid().optional() }).parse(args);
-        await admitJob(tx, lease);
-        return history(tx, lease, cursor);
-      }
-      const schema = await getSchema(tx, lease.workspaceId);
-      const object = requireObject(schema, z.string().min(1).parse(args.object));
-      if (operation === 'events.content') {
-        const { id } = getRequest.parse(args);
+  async read(
+    lease: JobLease,
+    { operation, args }: ReadRequest,
+    guard?: JobActionGuard,
+  ): Promise<Json> {
+    return this.withAuthority(lease, () =>
+      inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
+        if (operation === 'history') {
+          const { cursor } = z.strictObject({ cursor: z.uuid().optional() }).parse(args);
+          await admitJob(tx, lease);
+          await guard?.(tx);
+          return history(tx, lease, cursor);
+        }
+        const schema = await getSchema(tx, lease.workspaceId);
+        const object = requireObject(schema, z.string().min(1).parse(args.object));
         await admitJob(tx, lease, {
           kind: 'record_read',
-          operation: 'records.get',
+          operation: operation === 'events.content' ? 'records.get' : operation,
           objectTypeId: object.id,
         });
-        return object.isEvent ? readJobEventContent(tx, lease, object.id, id) : null;
-      }
-      await admitJob(tx, lease, { kind: 'record_read', operation, objectTypeId: object.id });
-      if (operation === 'records.get') {
-        const { id } = getRequest.parse(args);
-        try {
-          const record = await getRecord(tx, lease.workspaceId, schema, id);
-          return record.object === object.name ? z.json().parse(keyed(schema, record)) : null;
-        } catch (error) {
-          if (error instanceof AppError && error.status === 404) return null;
-          throw error;
+        await guard?.(tx);
+        if (operation === 'events.content') {
+          const { id } = getRequest.parse(args);
+          return object.isEvent ? readJobEventContent(tx, lease, object.id, id) : null;
         }
-      }
-      const { object: _object, ...input } = queryRequest.parse(args);
-      const page = await queryRecords(tx, lease.workspaceId, schema, object, {
-        ...input,
-        limit: Math.min(input.limit, 100),
-        ...(input.filter ? { filter: mapFilter(object, input.filter, 'name') } : {}),
-        ...(input.sort
-          ? {
-              sort: input.sort.map((entry) => ({
-                ...entry,
-                field: nameForKey(object, entry.field),
-              })),
-            }
-          : {}),
-      });
-      return z.json().parse({
-        records: page.records.map((record) => keyed(schema, record)),
-        count: page.records.length,
-        nextCursor: page.nextCursor,
-      });
-    });
+        if (operation === 'records.get') {
+          const { id } = getRequest.parse(args);
+          try {
+            const record = await getRecord(tx, lease.workspaceId, schema, id);
+            return record.object === object.name ? z.json().parse(keyed(schema, record)) : null;
+          } catch (error) {
+            if (error instanceof AppError && error.status === 404) return null;
+            throw error;
+          }
+        }
+        const { object: _object, ...input } = queryRequest.parse(args);
+        const page = await queryRecords(tx, lease.workspaceId, schema, object, {
+          ...input,
+          limit: Math.min(input.limit, 100),
+          ...(input.filter ? { filter: mapFilter(object, input.filter, 'name') } : {}),
+          ...(input.sort
+            ? {
+                sort: input.sort.map((entry) => ({
+                  ...entry,
+                  field: nameForKey(object, entry.field),
+                })),
+              }
+            : {}),
+        });
+        return z.json().parse({
+          records: page.records.map((record) => keyed(schema, record)),
+          count: page.records.length,
+          nextCursor: page.nextCursor,
+        });
+      }),
+    );
   }
 
-  async invoke(lease: JobLease, request: JobEffectRequest): Promise<JobActionResult> {
+  async invoke(
+    lease: JobLease,
+    request: JobEffectRequest,
+    guard?: JobActionGuard,
+  ): Promise<JobActionResult> {
     if (request.kind === 'record_write')
-      return result(await this.options.recordWrite(lease, request));
+      return this.withAuthority(lease, async () =>
+        result(await this.options.recordWrite(lease, request, guard)),
+      );
     const adapter =
       request.kind === 'agent_call'
         ? this.options.agent
@@ -178,54 +218,65 @@ export class JobActionBroker {
           : this.options.tool;
     if (!adapter)
       throw new AppError(409, 'job_runtime_unavailable', 'this job operation has no runtime');
-    const outcome = await inWorkspace(this.options.sql, lease.workspaceId, async (tx) =>
-      result(await adapter.enqueue(tx, lease, request)),
+    const outcome = await this.withAuthority(lease, () =>
+      inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
+        if (guard) {
+          await admitJob(tx, lease);
+          await guard(tx);
+        }
+        return result(await adapter.enqueue(tx, lease, request));
+      }),
     );
     if (request.kind === 'tool' && outcome.status === 'pending') await this.options.wakeTools?.();
     return outcome;
   }
 
-  async poll(lease: JobLease, actionId: string) {
-    return inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
-      await admitJob(tx, lease);
-      const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
-      if (
-        action.kind !== 'tool' ||
-        action.status !== 'pending' ||
-        action.dispatch_state !== 'reserved' ||
-        action.dispatch_fence !== lease.fence ||
-        !action.extension_job_id
-      )
-        return result(action);
-      const [terminal] = await tx<{ code: string | null }[]>`
+  async poll(lease: JobLease, actionId: string, guard?: JobActionGuard) {
+    return this.withAuthority(lease, () =>
+      inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
+        await admitJob(tx, lease);
+        await guard?.(tx);
+        const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
+        if (
+          action.kind !== 'tool' ||
+          action.status !== 'pending' ||
+          action.dispatch_state !== 'reserved' ||
+          action.dispatch_fence !== lease.fence ||
+          !action.extension_job_id
+        )
+          return result(action);
+        const [terminal] = await tx<{ code: string | null }[]>`
         select code from extension_jobs where workspace_id=${lease.workspaceId}
           and id=${action.extension_job_id} and status in ('failed','cancelled')`;
-      if (!terminal) return result(action);
-      const [failed] = await tx<JobAction[]>`update job_actions set status='failed',
+        if (!terminal) return result(action);
+        const [failed] = await tx<JobAction[]>`update job_actions set status='failed',
         error_code=${terminal.code ?? 'tool_failed'},finished_at=clock_timestamp()
         where id=${action.id} and dispatch_state='reserved' and status='pending' returning *`;
-      return result(failed ?? action);
-    });
+        return result(failed ?? action);
+      }),
+    );
   }
 
   async dispatchRetry(lease: JobLease, actionId: string) {
-    const outcome = await inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
-      await admitJob(tx, lease);
-      const [claimed] = await tx`select 1 from job_inbox
+    const outcome = await this.withAuthority(lease, () =>
+      inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
+        await admitJob(tx, lease);
+        const [claimed] = await tx`select 1 from job_inbox
         where job_id=${lease.jobId} and run_id=${lease.runId}
           and kind='action_retry' and payload->>'actionId'=${actionId}`;
-      if (!claimed)
-        throw new AppError(403, 'job_retry_not_claimed', 'this batch did not claim that retry');
-      const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
-      if (!action.retry_of || action.kind !== 'tool') throw notFound('job action retry');
-      return result(await this.options.tool.retry(tx, lease, action));
-    });
+        if (!claimed)
+          throw new AppError(403, 'job_retry_not_claimed', 'this batch did not claim that retry');
+        const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
+        if (!action.retry_of || action.kind !== 'tool') throw notFound('job action retry');
+        return result(await this.options.tool.retry(tx, lease, action));
+      }),
+    );
     if (outcome.status === 'pending') await this.options.wakeTools?.();
     return outcome;
   }
 
   validateEnding(lease: JobLease, ending: JobEnding) {
-    return this.options.engine.validateEnding(lease, ending);
+    return this.withAuthority(lease, () => this.options.engine.validateEnding(lease, ending));
   }
 }
 

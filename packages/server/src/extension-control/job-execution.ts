@@ -6,12 +6,14 @@ import {
   jobCheckResultSchema,
   jobRunnerArtifactSchema,
 } from '@retainer/shared';
+import { agentTaskDriver } from '../agent-sessions/dispatch.js';
 import { type Config, EXECUTOR_ROLE, ownerDatabaseUrl } from '../config.js';
 import { createSql, type Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js';
 import { parseExtensionCatalog } from '../extensions/catalog.js';
 import { discoverJobWorkspaces, JobEngine } from '../job-runtime/engine.js';
+import { jobAgentWorker } from '../jobs/agent-bridge.js';
 import { jobSdkDescription } from '../jobs/check.js';
 import { jobModelWorker } from '../jobs/model-actions.js';
 import { Jobs } from '../jobs/service.js';
@@ -21,6 +23,7 @@ import { type Executable, ExecutionRegistry } from '../worker/extensions.js';
 import { JobExecutor } from '../worker/jobs.js';
 import { LambdaDriver } from '../worker/lambda-driver.js';
 import { LauncherDriver } from '../worker/launch-driver.js';
+import { jobRuntimeFrom } from './job-runtime.js';
 
 export function jobExecutable(config: Config) {
   if (!config.RETAINER_EXTENSION_EXECUTABLES) return undefined;
@@ -60,6 +63,24 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     : config.RETAINER_EXTENSION_DRIVER === 'launcher'
       ? new URL(MODEL_PROXY_PATH, apiOrigin)
       : undefined;
+  const agentDriver = agentTaskDriver(config);
+  const runtime = agentDriver && jobRuntimeFrom(config, sql, catalog);
+  const actionWorkers = [
+    ...(modelOrigin
+      ? [
+          jobModelWorker({
+            sql,
+            tokens,
+            origin: modelOrigin,
+            model: config.RETAINER_ROUTINE_MODEL,
+            dailyLimit: config.RETAINER_ROUTINE_MODEL_CALLS_PER_DAY,
+          }),
+        ]
+      : []),
+    ...(agentDriver && runtime
+      ? [jobAgentWorker({ sql, driver: agentDriver, context: (lease) => runtime.context(lease) })]
+      : []),
+  ];
   let after: string | null = null;
   const driver = (() => {
     if (config.RETAINER_EXTENSION_DRIVER === 'lambda')
@@ -77,7 +98,10 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     if (!version) return;
     const identity = { sourceDigest: version.source_digest, sdkVersion: version.sdk_version };
     try {
-      const description = await jobSdkDescription(sql, workspaceId, version, catalog);
+      const description = await jobSdkDescription(sql, workspaceId, version, catalog, {
+        model: !!modelOrigin,
+        agent: !!runtime,
+      });
       const duration = JOB_CHECK_SECONDS * 1000;
       const result = await driver.invoke(
         executable,
@@ -161,17 +185,21 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     fail: (lease, code) => engine.fail(lease, code),
     concurrency: Math.min(4, config.RETAINER_EXECUTOR_CONCURRENCY),
     tokens,
-    ...(modelOrigin
-      ? {
-          runActions: jobModelWorker({
-            sql,
-            tokens,
-            origin: modelOrigin,
-            model: config.RETAINER_ROUTINE_MODEL,
-            dailyLimit: config.RETAINER_ROUTINE_MODEL_CALLS_PER_DAY,
-          }),
-        }
-      : {}),
+    runActions: async (claim, signal) => {
+      const workers = new AbortController();
+      const workerSignal = AbortSignal.any([signal, workers.signal]);
+      const results = await Promise.allSettled(
+        actionWorkers.map(async (worker) => {
+          try {
+            await worker(claim, workerSignal);
+          } catch (error) {
+            workers.abort();
+            throw error;
+          }
+        }),
+      );
+      for (const result of results) if (result.status === 'rejected') throw result.reason;
+    },
     executable,
     driver,
     apiOrigin,

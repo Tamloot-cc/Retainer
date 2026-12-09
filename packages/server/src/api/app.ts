@@ -231,7 +231,6 @@ export type AppDeps = {
   /** The workspace agent's private WhatsApp channel; needs `agent` with a read store. */
   agentWhatsApp?: WhatsAppChannelConfig | undefined;
   jobs?: (JobsApi & JobDraftTools) | undefined;
-  jobAgentAvailable?: boolean | undefined;
   routines?: {
     available?: boolean;
     modelAvailable?: boolean;
@@ -298,7 +297,7 @@ export function createApp(deps: AppDeps) {
             {
               catalog: extensions.catalog.runtime,
               model: deps.routines?.modelAvailable ?? !!deps.model?.apiKey,
-              agent: deps.jobAgentAvailable === true,
+              agent: !!deps.jobRuntime.agentTool,
             },
           )
         : undefined));
@@ -345,7 +344,12 @@ export function createApp(deps: AppDeps) {
             routines: routinesAvailable,
             jobs: jobsAvailable,
           },
-          agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
+          {
+            ...agentExtensions(deps.sql, deps.extensionCatalog ?? new ExtensionCatalog()),
+            ...(!deps.restricted && deps.jobRuntime?.agentTool
+              ? { jobTool: deps.jobRuntime.agentTool }
+              : {}),
+          },
         )
       : undefined;
   const whatsapp =
