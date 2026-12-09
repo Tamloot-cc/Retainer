@@ -249,7 +249,8 @@ acquire their record locks before locking the job and checking the fence.
 Merge/delete must invoke the jobs lifecycle in the same record transaction.
 Schema and extension admission must precede the job lock. The change counter
 remains the last lock in a record write. Feed consumers read it without
-taking its lock. Use
+taking its lock. Gmail import holds the exclusive schema lock while it takes
+the mailbox thread lock and writes evidence, as described in §8. Use
 [`moveEnrollments` and `stopDeletedEnrollments`](../../packages/server/src/routine-runtime/enrollment-lifecycle.ts)
 as placement references, and add low-level jobs hooks at the corresponding
 [merge](../../packages/server/src/records/merge.ts) and
@@ -604,34 +605,146 @@ establishes whether Gmail accepted the message.
 
 ## 8. Phase 1 server seams
 
-These server-only interfaces are the integration boundary. `Tx` is already
-workspace scoped. Transaction helpers keep the caller's commit boundary,
-while methods on the control service and engine open their own transactions.
-Runtime arguments come from verified tokens or trusted workers. The control
-service takes the authenticated `Caller` from product interfaces.
+Server paths below are relative to `packages/server/src`. `Tx` is the
+caller's already workspace-scoped transaction. Transaction-bound helpers
+use that same commit boundary. `JobSources`, `JobEngine` and `Jobs` methods
+open their own workspace transactions. Runtime uses verified leases.
+Product routes pass the authenticated `Caller`.
+
+| Owner | Files and responsibilities |
+| --- | --- |
+| `jobs/contract` | `job-runtime/{types,delivery,state,engine,authority,actions}.ts`, `jobs/service.ts`, and the Jobs tables, migrations and database invariants. Owns captured-occurrence dispatch, receipt and inbox admission and schedule advancement in `jobs/sources.ts`. |
+| `jobs/model` | `changes/collect.ts`, record merge/delete call sites, `sources/gmail.ts` and `sources/job-gmail.ts`, Gmail observations and `routines/job-schedule.ts` with the time-zone hook. Owns source qualification, schedule calendar math and ingress fixtures. The calendar helpers are called by `jobs/sources.ts`. |
+| Runtime lane | Runner, worker driver and execution loop, lease transport and the provider/action broker. The broker reserves thread ownership through `claimJobThread`. |
+| Product lane | `packages/shared/src/jobs-api.ts`, the public REST/MCP/chat/UI adapters and `packages/sdk`. Shared sandbox and transport contracts live separately in `packages/shared/src/job-runtime.ts`. |
+
+### Capture, routing and record lifecycle
+
+The exports below are from `job-runtime/delivery.ts`. The request and
+receipt types are from `job-runtime/types.ts`.
 
 ```ts
-// job-runtime/delivery.ts — source and record lifecycle lane
 lockJobConfiguration(tx: Tx, workspaceId: string, exclusive?: boolean): Promise<void>
 captureJobTransitions(tx: Tx, workspaceId: string, changes: readonly RecordTransition[]): Promise<void>
+lockThread(tx: Tx, workspaceId: string, provider: string, account: string, thread: string): Promise<void>
+findJobThreadOwner(tx: Tx, workspaceId: string, provider: string, account: string, thread: string):
+  Promise<{ jobId: string; planId: string; live: boolean; focusRecordId: string | null } | undefined>
+lockPlanRouting(tx: Tx, workspaceId: string, planId: string): Promise<void>
 routeJobDelivery(tx: Tx, workspaceId: string, source: JobDeliverySource): Promise<DeliveryReceipt>
 moveJobsForRecord(tx: Tx, workspaceId: string, from: string, to: string): Promise<void>
 stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise<void>
+```
 
-// job-runtime/engine.ts — worker lane
+- **Record capture.** Take the schema lock and any applicable grant or extension
+  locks, then `lockJobConfiguration(tx, workspaceId)` shared, then the CRM
+  record locks. At publication, call `captureJobTransitions` before the change
+  counter lock. `RecordTransition` is `{ recordId, objectTypeId, operation,
+  before, after, cause, causeDepth }`. Use `create` or `update`, snapshots by
+  field key and an empty `before` for creation. The engine matches the net
+  changes and persists the occurrence and exact approved, unwithdrawn
+  version. Approval, withdrawal and trigger configuration take the same
+  Jobs lock exclusively. The record, occurrence and feed commit together.
+- **Captured dispatch.** Invoke `jobs.sources.process(workspaceId, limit?)`
+  or `new JobSources(sql).process(workspaceId, limit?)`, defined in
+  `jobs/sources.ts`. It returns the count processed. Its captured path takes
+  schema, applicable grant and extension locks, shared Jobs configuration,
+  canonical CRM focus, then the plan routing lock and occurrence row. It
+  deduplicates by occurrence ID and commits the receipt, job creation or
+  selection, inbox and routed marker together. It loads the saved version.
+  An occurrence-mode trigger creates one job per occurrence. A record-mode
+  trigger can join its plan's live record job under that job's pinned grant
+  and version. All captured starts go through this worker path.
+- **Direct delivery and fan-out.** `JobDeliverySource` contains `{ planId,
+  sourceKind, sourceScope, sourceId, kind, payload, jobIds, cause?,
+  causeDepth? }`. It takes recipient candidates for a single plan. Use
+  `routeJobDelivery` for a wake or reply and the captured path for a triggered
+  start. The routing helper locks the plan, rechecks targets under job locks
+  in ID order, and writes one receipt and all accepted inbox rows. A caller
+  can take `lockPlanRouting` before choosing that plan's recipients when
+  selection must serialize with starts. `DeliveryReceipt` is `{ id, planId,
+  disposition, jobId, actionId }`. IDs other than `id` and `planId` can be
+  null. A fan-out receipt's `jobId` is one recipient reference.
+- **Gmail.** Header qualification may use `findJobThreadOwner` as a read.
+  In the admitted evidence-write transaction, Gmail holds the exclusive
+  schema lock and shared Jobs configuration lock before taking
+  `lockThread(tx, workspaceId, 'gmail', connectionId, providerThreadId)`.
+  Recheck ownership there and keep the thread lock through evidence and
+  routing. Use the connection ID as `account` and the provider thread ID as
+  `thread`. An owned inbound message routes only to the owner with payload
+  `{ eventId, connectionId, threadId }`. A reply to a terminal owner stays
+  on the timeline. For an unowned new
+  thread, select the matching wake plans and their linked live jobs, then
+  call `routeJobDelivery` once per plan in plan-ID order with `kind: 'event'`
+  and `{ recordId: eventId }`. Both paths use `sourceKind: 'gmail'`,
+  `sourceScope: 'gmail/' + connectionId` and the provider message ID as
+  `sourceId`. The adapter owns inbound/sent classification and mailbox import
+  dedupe. The provider broker uses the same thread lock when claiming ownership.
+- **Schedules.** `JobSources.process` reads due `job_triggers` rows and
+  rechecks the enabled trigger and its active version under locks. It takes
+  the latest elapsed UTC tick, uses the trigger ID for `sourceScope` and its
+  unjittered ISO timestamp for `sourceId`, then commits the receipt, inbox
+  and next tick together. `routines/job-schedule.ts` in the model lane exports
+  `jobScheduleDueAt(triggerId: string, tick: Date): Date`,
+  `latestJobScheduleTick(cron: string, zone: string, first: Date, now: Date): Date`
+  and `rescheduleJobsInZone(tx: Tx, workspaceId: string, zone: string): Promise<void>`.
+  The time-zone writer takes the exclusive Jobs configuration lock before
+  updating the zone and recalculating due times in the same transaction.
+  `JobEngine.tick` handles job timers and expiry. Cron trigger dispatch goes
+  through `JobSources.process`.
+- **Merge/delete.** Keep the normal CRM record locks and use the same
+  transaction for `moveJobsForRecord(tx, workspaceId, mergedAwayId, survivorId)`
+  or `stopJobsForRecords(tx, workspaceId, deletedIds)`. The engine takes job
+  locks in ID order. Moving a live job fences its attempt and preserves its
+  batch for recovery on the survivor. A record-mode collision stops the
+  incoming job. Delete stops affected live jobs and fences their attempts.
+
+### Worker and broker
+
+```ts
+// job-runtime/engine.ts
+discoverJobWorkspaces(executor: Sql, limit: number, afterId?: string | null): Promise<string[]>
 JobEngine.claim(workspaceId: string, jobId?: string): Promise<ClaimedJobRun | null>
+JobEngine.context(lease: JobLease): Promise<ClaimedJobRun>
 JobEngine.tick(workspaceId: string, limit?: number): Promise<number>
 JobEngine.settle(lease: JobLease, report: JobReport): Promise<JobSettlement>
 JobEngine.fail(lease: JobLease, code: string): Promise<JobSettlement>
 
-// job-runtime/authority.ts and actions.ts — runtime and action broker lane
+// job-runtime/authority.ts and actions.ts
+lockJobAdmission(tx: Tx, lease: JobLease): Promise<void>
 admitJob(tx: Tx, lease: JobLease, operation?: JobOperation): Promise<JobAdmission>
 reserveJobAction(tx: Tx, lease: JobLease, request: JobActionRequest): Promise<JobAction>
 submitJobAction(tx: Tx, lease: JobLease, actionId: string, dispatch?: JobDispatch): Promise<JobAction>
 resolveJobAction(tx: Tx, workspaceId: string, actionId: string, nonce: string, outcome: JobActionOutcome): Promise<JobAction>
 claimJobThread(tx: Tx, lease: JobLease, actionId: string, identity: JobThreadIdentity): Promise<void>
+```
 
-// jobs/service.ts — REST, MCP, chat and Review lane
+`JobLease` carries `{ workspaceId, jobId, runId, fence }`. For CRM effects,
+`lockJobAdmission` precedes CRM locks. Use `admitJob` under those locks to
+check the live fence and grant. The broker hands off to the provider only
+when `submitJobAction` returns `dispatchGranted: true` and its transaction
+has committed. Use a separate transaction for thread claiming if action
+reservation already took the job lock.
+
+### Product service
+
+`Jobs` is exported by `jobs/service.ts`. Instantiate it with
+`new Jobs(sql, { catalog, approvalSecret })`. Use a stable server secret
+across web/API processes for the approval proof. `catalog` resolves
+approved tool contracts. `recordValidation` is a worker entry point that
+persists the compiler result and, for a valid version, the artifact for that
+exact source digest and SDK version.
+
+```ts
+Jobs.createPlan(caller: Caller, kind: PlanKind): Promise<PlanRow | undefined>
+Jobs.createVersion(caller: Caller, planId: string, input: unknown): Promise<JobVersion | undefined>
+Jobs.consentVersion(caller: Caller, planId: string, versionId: string, digest: string, withdraw?: boolean): Promise<JobVersion>
+Jobs.approveVersion(caller: Caller, planId: string, versionId: string, expectedActiveVersionId: string | null): Promise<JobVersion>
+Jobs.archive(caller: Caller, planId: string): Promise<PlanRow>
+Jobs.withdrawVersion(caller: Caller, planId: string, versionId: string): Promise<PlanRow>
+Jobs.createTrigger(caller: Caller, planId: string, input: {
+  expectedVersionId: string; mode: 'start' | 'wake'; source: JobTriggerSpec; keyMode?: KeyMode;
+}): Promise<TriggerRow | undefined>
+Jobs.disableTrigger(caller: Caller, planId: string, triggerId: string): Promise<void>
 Jobs.prepareStart(caller: Caller, planId: string, input: PrepareJobStart): Promise<PreparedJobStart>
 Jobs.start(caller: Caller, planId: string, input: StartJob, key: string): Promise<DeliveryReceipt>
 Jobs.note(caller: Caller, jobId: string, text: string, key: string): Promise<DeliveryReceipt>
@@ -639,12 +752,33 @@ Jobs.answer(caller: Caller, questionId: string, answer: JobAnswer): Promise<Deli
 Jobs.stop(caller: Caller, jobId: string): Promise<JobView>
 Jobs.retry(caller: Caller, jobId: string): Promise<JobView>
 Jobs.authorizeActionRetry(caller: Caller, jobId: string, actionId: string, input: ActionRetry, key: string): Promise<JobAction>
+Jobs.pendingValidations(workspaceId: string, limit?: number): Promise<JobVersion[]>
+Jobs.recordValidation(workspaceId: string, planId: string, versionId: string, validation: Exclude<JobValidation, { status: 'pending' }>): Promise<JobVersion>
 ```
 
-`JobLease` carries `{ workspaceId, jobId, runId, fence }`. The source lane
-passes record-free source IDs and evidence references, plus `before` and
-`after` snapshots only for transition capture. For CRM lifecycle calls the
-caller already holds the record locks. Control and runtime own no edits to
-existing record writers or source adapters. Job questions use a separate
-`job_questions` relation and `Jobs.answer`; Review can combine the jobs list
-with its existing enrollment slice.
+`PlanRow` and `TriggerRow` above name the internal database results for this
+handoff. Product list/detail adapters can
+use `plans(caller, page?)`, `getPlan(caller, planId)`, `list(caller, filters?)`,
+`get(caller, jobId)`, and `runs/actions(caller, jobId, page?)`. Pagination is
+`{ limit?, cursor? }` in and `{ items, nextCursor }` out. `list` also accepts
+`planId`, `focusRecordId` and `state`. On `jobs/integration`, the product
+lane owns `reads/jobs.ts`, `api/routes/jobs-service.ts`, and the additional
+`Jobs.proposeDraft(caller, surface, draft, input)` and
+`Jobs.startReceipt(caller, planId, key)` adapters. `startReceipt` returns
+`Promise<DeliveryReceipt | null>`.
+
+Keep `jobPlanVersionInput`, `jobTriggerInput`, `jobStartInput` and the public
+DTOs in `packages/shared/src/jobs-api.ts`. `createVersion` parses the draft
+server-side. Pass `sdkVersion: String(JOB_SDK_VERSION)` from shared runtime
+when supplying it. `createTrigger` accepts public `objectId` and optional
+`transition: { fieldKey, enteredValue }` and normalizes them to persisted
+`objectTypeId`, `fieldKey` and `enteredValue`. `PrepareJobStart` takes
+`{ expectedVersionId, focusRecordId?, input }`, with a nullable focus.
+`PreparedJobStart` includes the opaque `approvalProof`, `versionId`, focus ID
+and label, goal and completion criteria, principal ID and name, permissions,
+accounts, limits and normalized input. `StartJob` adds the proof to the prepare
+input. Pass `Idempotency-Key` separately to Start, note and action retry.
+Map successful Start to `{ jobId, receiptId: receipt.id }`, notes to
+`{ receiptId: receipt.id }` and action retry to `{ actionId: action.id }`.
+`JobAnswer` is `{ text } | { option }`. Review reads `job_questions` for the
+recipient and uses `Jobs.answer` for Jobs requests.
