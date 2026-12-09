@@ -4,8 +4,6 @@ import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { AppError } from '../errors.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
-import { lockJobAdmission } from '../job-runtime/authority.js';
-import { lockJobConfiguration } from '../job-runtime/delivery.js';
 import type { JobAction, JobActionRequest, JobLease } from '../job-runtime/types.js';
 import { lockSource } from '../memory/events.js';
 import { requireObject, withWrite } from '../records/service.js';
@@ -44,8 +42,6 @@ export function jobRecordActions(sql: Sql) {
         sql,
         caller,
         async (tx, context) => {
-          await lockJobAdmission(tx, lease);
-          await lockJobConfiguration(tx, lease.workspaceId);
           const object = requireObject(context.schema, input.object);
           const action: JobActionRequest = {
             intent: request.intent,
@@ -114,7 +110,7 @@ export function jobRecordActions(sql: Sql) {
             result: { id: record.id, fields: keyed },
           });
         },
-        { asPerson: false },
+        { asPerson: false, jobLease: lease },
       );
     } catch (error) {
       if (!(error instanceof RecordedAction)) throw error;
