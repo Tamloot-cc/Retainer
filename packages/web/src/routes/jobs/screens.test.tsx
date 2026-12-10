@@ -316,6 +316,7 @@ it('lists live jobs whose plan the list no longer shows, and stops loading when 
   const other = await screen.findByRole('list', { name: 'Other live jobs' });
   expect(within(other).getByText('Archived follow-up')).toBeTruthy();
   expect(screen.queryByText('Loading jobs…')).toBeNull();
+  expect(screen.queryByText('No jobs yet')).toBeNull();
   expect(api.jobs).toHaveBeenCalledWith(
     expect.objectContaining({ planHidden: true, ended: false }),
   );

@@ -76,7 +76,7 @@ export function JobsPage() {
           <QueryError error={plans.error} retry={() => void plans.refetch()} />
         ) : !plans.data || (!oneOff.data && !failedToLoad(oneOff)) ? (
           <Loading>Loading jobs…</Loading>
-        ) : !shared.length && !oneOffJobs.length ? (
+        ) : !shared.length && !oneOffJobs.length && !otherJobs.length ? (
           <Empty
             title="No jobs yet"
             description={inChat ? 'Describe work you want to hand off in a new chat.' : undefined}
