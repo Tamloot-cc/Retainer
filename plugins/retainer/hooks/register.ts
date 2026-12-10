@@ -32,6 +32,9 @@ export type ServerState =
   | 'disabled'
   | undefined;
 
+/** The neon pink of Retainer's logo (packages/web/public/logo.svg). */
+export const BRAND_PINK = '#ff35bb';
+
 export function indicator(state: ServerState) {
   switch (state) {
     case 'needs-auth':
@@ -43,7 +46,7 @@ export function indicator(state: ServerState) {
     case 'disabled':
       return { text: '○ retainer · off', color: 'gray' } as const;
     default:
-      return { text: '● retainer', color: 'green' } as const;
+      return { text: '● retainer', color: BRAND_PINK } as const;
   }
 }
 

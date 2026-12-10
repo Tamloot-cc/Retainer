@@ -45,12 +45,12 @@ work.
   them; if Retainer is slow or signed out, Claude starts without them and
   can still read them with `get_context`.
 - **An indicator under the prompt.** `● retainer` shows in the footer on
-  the right of the prompt: green when Retainer is connected, yellow
-  `○ retainer · sign in` when it needs you to sign in, red when the
-  connection failed. Click it, or run `/retainer`, to open the Retainer
-  pane: its connection, workspace, the memory loaded at the start, and the
-  after-turn check's last decisions in this session, with a button to sign
-  in or reconnect.
+  the right of the prompt: pink, as in Retainer's logo, when Retainer is
+  connected, yellow `○ retainer · sign in` when it needs you to sign in,
+  red when the connection failed. Click it, or run `/retainer`, to open
+  the Retainer pane: its connection, workspace, the memory loaded at the
+  start, and the after-turn check's last decisions in this session, with a
+  button to sign in or reconnect.
 - **`/retainer status`** prints the same in the chat.
 - **Retainer in the spinner.** While Claude uses a Retainer tool, the
   spinner says so: `· retainer searching…`, `reading`, `logging`, `saving`.

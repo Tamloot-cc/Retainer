@@ -122,7 +122,7 @@ const ENGINE_PROMPT = { sections: [{ id: 'intro', text: 'You are Claude.', scope
 
 describe('the footer indicator', () => {
   test('each server state has its own look', () => {
-    assert.deepEqual(indicator('connected'), { text: '● retainer', color: 'green' });
+    assert.deepEqual(indicator('connected'), { text: '● retainer', color: '#ff35bb' });
     assert.equal(indicator(undefined).text, '● retainer');
     assert.equal(indicator('needs-auth').color, 'yellow');
     assert.equal(indicator('failed').color, 'red');
