@@ -194,7 +194,9 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     await expect(review.getByText('Job started', { exact: true })).toBeVisible();
     await expect(review.getByRole('button', { name: 'Start job' })).toHaveCount(0);
     await review.getByRole('link', { name: 'Open job' }).click();
-    await expect(review.getByRole('heading', { name: 'Revised handoff check' })).toBeVisible();
+    // The job page is titled by the job's record and links to its plan above the title.
+    await expect(review.getByRole('link', { name: 'Revised handoff check' }).first()).toBeVisible();
+    await review.getByText('What this job does').click();
     await expect(review.getByText('Check the revised handoff')).toBeVisible();
     await review.goto(`${accounts.url}/app/w/browser-jobs/jobs`);
     await expect(review.getByText('Revised handoff check')).toBeVisible();
