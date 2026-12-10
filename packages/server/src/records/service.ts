@@ -54,7 +54,7 @@ import { getRecord, type PresentedRecord } from './read.js';
 import { acceptAssertion, type DecisionResult, rejectAssertion } from './review.js';
 import { normalizeFieldValue, prepareValues } from './values.js';
 import {
-  cascadeSet,
+  deletionPlan,
   type FieldWriteStatus,
   insertRecord,
   lockRecord,
@@ -575,13 +575,16 @@ export async function patchRecord(
   });
 }
 
-/** Records outside `roots` that deleting them would take along, counted by object. */
-async function cascadeCounts(tx: Tx, schema: CompiledSchema, roots: string[]) {
-  const cascades = await cascadeSet(tx, schema, roots);
+/**
+ * Records outside `roots` that deleting them would take along, counted by
+ * object: cascades and whole event threads, the same plan deletion follows.
+ */
+async function cascadeCounts(tx: Tx, workspaceId: string, schema: CompiledSchema, roots: string[]) {
+  const plan = await deletionPlan(tx, workspaceId, schema, roots);
   return deletionCounts(
     tx,
     schema,
-    [...cascades].filter((id) => !roots.includes(id)),
+    plan.filter((id) => !roots.includes(id)),
   );
 }
 
@@ -610,7 +613,10 @@ export async function deletionCounts(
 export async function deleteImpact(sql: Sql, caller: Caller, id: string): Promise<DeleteImpact> {
   return withRead(sql, caller, async (tx, schema) => {
     const record = await getRecord(tx, caller.workspaceId, schema, id);
-    return { id: record.id, records: await cascadeCounts(tx, schema, [record.id]) };
+    return {
+      id: record.id,
+      records: await cascadeCounts(tx, caller.workspaceId, schema, [record.id]),
+    };
   });
 }
 
@@ -645,7 +651,10 @@ export async function bulkDeleteImpact(
         });
       roots.add(row.id);
     }
-    return { ids: [...roots], records: await cascadeCounts(tx, schema, [...roots]) };
+    return {
+      ids: [...roots],
+      records: await cascadeCounts(tx, caller.workspaceId, schema, [...roots]),
+    };
   });
 }
 

@@ -567,6 +567,21 @@ describe('LinkedIn thread snapshots', () => {
       body: { values: { account: companyId } },
     });
     expect(linked.status, await linked.clone().text()).toBe(200);
+    // The preview counts the whole conversation the cascade reaches, not one delta.
+    for (const [path, init] of [
+      [`/v1/records/${companyId}/delete-impact`, {}],
+      ['/v1/records/delete-impact', { method: 'POST', body: { ids: [companyId] } }],
+    ] as const) {
+      const impact = await app.v1(path, {
+        cookie: target.owner.cookie,
+        workspace: target.id,
+        ...init,
+      });
+      expect(impact.status, await impact.clone().text()).toBe(200);
+      expect(((await impact.json()) as { records: unknown }).records).toEqual([
+        { object: 'conversation', count: 2 },
+      ]);
+    }
     const deleted = await app.v1(`/v1/records/${companyId}`, {
       cookie: target.owner.cookie,
       workspace: target.id,

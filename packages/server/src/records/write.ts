@@ -758,17 +758,18 @@ export async function cascadeSet(
   return ids;
 }
 
+/** Every record deleting `roots` deletes, sorted; delete previews count the same set. */
 export async function deletionPlan(
   tx: Tx,
   workspace: string,
   schema: CompiledSchema,
-  rootId: string,
+  roots: string | readonly string[],
 ) {
   // Deleting an event deletes its whole thread, including a thread a cascade
   // reaches through another record, so expand threads and cascades until stable.
   // Each pass walks only the records the last one added.
   const ids = new Set<string>();
-  let frontier = [rootId];
+  let frontier = typeof roots === 'string' ? [roots] : [...new Set(roots)];
   while (frontier.length > 0) {
     for (const id of frontier) ids.add(id);
     const threadEvents = await tx<{ id: string }[]>`
