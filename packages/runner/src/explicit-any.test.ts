@@ -1,0 +1,32 @@
+import { expect, it } from 'vitest';
+import { explicitAnyPositions } from './explicit-any.js';
+
+it('finds the any type in type positions', () => {
+  const source = [
+    'const a: any = 1;',
+    'const b = x as any;',
+    'function f(c: Record<string, any>): any[] { return []; }',
+  ].join('\n');
+  expect(explicitAnyPositions(source)).toEqual([
+    { line: 1, column: 10 },
+    { line: 2, column: 16 },
+    { line: 3, column: 30 },
+    { line: 3, column: 37 },
+  ]);
+});
+
+it('ignores any in comments, strings, templates, keys, properties and calls', () => {
+  const source = [
+    '// any here',
+    '/* any */ const s = "any" + \'any\';',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: plan source text
+    'const t = `any ${ { any: 1 }.any } any`;',
+    'const o = { any: 2 }; o.any; list.any(); const anything = 1;',
+  ].join('\n');
+  expect(explicitAnyPositions(source)).toEqual([]);
+});
+
+it('finds any inside a template expression', () => {
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: plan source text
+  expect(explicitAnyPositions('const t = `${(x as any).y}`;')).toEqual([{ line: 1, column: 20 }]);
+});

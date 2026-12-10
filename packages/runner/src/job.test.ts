@@ -115,6 +115,33 @@ it('rejects a main without a report and checks the types of granted tools', asyn
   expect(wrongBody.artifact).toBeUndefined();
 }, 15_000);
 
+it('refuses the any type and catches a misread send status', async () => {
+  const signal = AbortSignal.timeout(10_000);
+  const send = `await retainer.tools.call({ scope: 'job', step: 'send', item: 'one' }, 'gmail_send_email', { body: 'hi' })`;
+  // The Clinic Demo job's bug: a cast to any hid that a send ends 'done', never 'ok'.
+  const cast = await checkJobPlan(
+    `export async function main({ retainer }: JobContext): Promise<JobReport> {
+      const res: any = ${send};
+      if (res.status !== 'ok') throw new Error('unresolved');
+      return ${done};
+    }`,
+    description,
+    signal,
+  );
+  expect(cast.artifact).toBeUndefined();
+  expect(cast.problems).toEqual([expect.objectContaining({ code: 'explicit_any', at: '2:18' })]);
+  const typed = await checkJobPlan(
+    `export async function main({ retainer }: JobContext): Promise<JobReport> {
+      const res = ${send};
+      if (res.status !== 'ok') throw new Error('unresolved');
+      return ${done};
+    }`,
+    description,
+    signal,
+  );
+  expect(typed.problems).toEqual([expect.objectContaining({ code: 'TS2367' })]);
+}, 15_000);
+
 it('types both history surfaces as action metadata', async () => {
   await fixture(`
     export async function main({ history, retainer }: JobContext): Promise<JobReport> {

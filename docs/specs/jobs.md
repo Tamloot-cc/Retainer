@@ -171,7 +171,10 @@ mark (§9), the action log and the pinned plan version (§10) and the tables
 - **A shared plan has versions.** A new version is checked in the sandbox,
   then an admin approves it. Approval pins the exact code, tools and
   permissions the admin saw, and the named member consents separately when
-  the plan acts on their account (§10).
+  the plan acts on their account (§10). A tool is pinned by name, extension
+  and effect, not by release: jobs use the release the workspace has
+  installed now, so an extension upgrade reaches approved jobs without new
+  approval. The admin who upgrades owns that change (decided 2026-12-10).
 - **An admin can pause a shared plan.** Its jobs stop claiming runs, and
   starts that were captured stay held. Resume continues them, or the admin
   discards what was held. An admin can also run a schedule once now.
@@ -645,7 +648,7 @@ This section is brief on purpose. Its privacy side is deferred (§15).
 - **Checked again at each run.** The grant alone is not enough. Before a run
   starts, Retainer checks that the member the job acts for still has that
   access and that the account it uses is still connected. If not, the job
-  becomes Stuck and says why.
+  becomes Stuck and says why. An upgraded extension is not a loss of access.
 - **A job is pinned to the plan version it started on.** A new version
   applies to jobs that start after its approval. Approval binds the exact
   code, tool identities and permissions shown on the card. An edit requires
