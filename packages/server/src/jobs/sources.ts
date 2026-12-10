@@ -723,7 +723,10 @@ export class JobSources {
           select id,source_spec from job_triggers where workspace_id=${workspaceId} and (id=${triggerId}
             or (plan_id=${trigger.plan_id} and status='enabled' and source_kind='record_event' and mode='start'
               and source_spec->>'objectTypeId'=${spec.objectTypeId}
-              and source_spec->'focus'->>'objectTypeId'=${spec.focus.objectTypeId}))
+              and source_spec->'focus'->>'objectTypeId'=${spec.focus.objectTypeId}
+              -- Never one enabled after the captured trigger: the event may predate it.
+              and coalesce(after_position,0)<=(select coalesce(after_position,0) from job_triggers
+                where workspace_id=${workspaceId} and id=${triggerId})))
           order by id=${triggerId} desc,id`
           : [{ id: triggerId, source_spec: spec }];
     const schema = await getSchema(tx, workspaceId);
