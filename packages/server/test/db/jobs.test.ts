@@ -1324,6 +1324,27 @@ describe('Jobs transaction engine', () => {
     expect((await f.engine.fail(run.lease, 'job_authority_lost')).state).toBe('stuck');
   });
 
+  it('keeps sending after its extension upgrades to a new release', async () => {
+    const f = await fixture();
+    const id = await f.start();
+    const { binding, request } = await sandboxTool(f, id);
+    // An automatic upgrade moves the installation; the approved binding still names the old release.
+    await f.owner`update extension_installations set release_digest='next-release',version='1.0.1'
+      where id=${binding.installationId}`;
+    const run = required(await f.engine.claim(f.workspaceId, id));
+    const admission = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      admitJob(tx, run.lease, request.operation),
+    );
+    expect(admission.account?.installationId).toBe(binding.installationId);
+    const action = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+      reserveJobAction(tx, run.lease, request),
+    );
+    expect(
+      (await dispatch(f, run, action.id, required(binding.connectionId))).dispatchGranted,
+    ).toBe(true);
+    expect((await f.jobs.get(f.caller, id)).state).not.toBe('stuck');
+  });
+
   it('orders a provider dispatch against connection revocation', async () => {
     const f = await fixture();
     const id = await f.start();

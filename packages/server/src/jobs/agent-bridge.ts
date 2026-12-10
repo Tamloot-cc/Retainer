@@ -177,7 +177,7 @@ function availableTools(
       const account = authority.accounts.find(
         (entry) => entry.installationId === tool.installationId,
       );
-      if (!grant || account?.releaseDigest !== tool.releaseDigest) return [];
+      if (!grant || !account) return [];
       return [
         {
           name: tool.name,

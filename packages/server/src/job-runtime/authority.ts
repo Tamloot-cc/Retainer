@@ -41,7 +41,7 @@ export async function checkJobAccount(
   effect: JobGrantCeiling['tools'][number]['effectClass'],
 ) {
   const [row] = await tx<{ allowed: boolean }[]>`select
-    i.state='active' and i.registration_id=${binding.registrationId} and i.release_digest=${binding.releaseDigest}
+    i.state='active' and i.registration_id=${binding.registrationId}
     and coalesce(i.granted_scopes ? ${effect === 'read' ? 'read' : 'write'},false)
     and (case when ${binding.connectionId}::uuid is null then i.connection_health='ok'
       else coalesce(c.state='active' and c.health='ok' and c.generation=${binding.generation}

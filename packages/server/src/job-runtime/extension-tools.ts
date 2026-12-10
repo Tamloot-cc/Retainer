@@ -56,7 +56,6 @@ export async function admitCalendarCopyReceipt(tx: Tx, workspaceId: string, run:
       (action.status === 'pending' || action.status === 'unknown') &&
       account?.registrationId === run.registrationId &&
       account.installationId === run.installationId &&
-      account.releaseDigest === run.releaseDigest &&
       account.connectionId === run.connectionId &&
       account.generation === run.connectionGeneration
     )

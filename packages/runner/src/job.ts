@@ -24,6 +24,7 @@ import {
 } from '@retainer/shared';
 import { z } from 'zod';
 import { ApiError } from './api-error.js';
+import { explicitAnyPositions } from './explicit-any.js';
 import { JOB_SANDBOX_PRELUDE } from './job-sandbox.js';
 import { type JobSdkDescription, jobSdkDeclarations } from './job-types.js';
 import { typeCheck } from './sandbox-compiler.js';
@@ -48,10 +49,17 @@ export async function checkJobPlan(
     };
   const types = jobSdkDeclarations(description);
   const checked = await typeCheck(types, source, true, signal, 'JobContext', 'Promise<JobReport>');
+  const anyProblems: RoutineProblem[] = explicitAnyPositions(source).map(({ line, column }) => ({
+    part: 'code',
+    at: `${line}:${column}`,
+    code: 'explicit_any',
+    message:
+      'do not use the any type or name anything any (quote a key: { "any": 1 }; in a regex write /an[y]/): the SDK types let the check catch a misread result, such as a tool status that is never "ok"',
+  }));
   try {
-    if (checked.problems.length || !checked.js) {
+    if (anyProblems.length || checked.problems.length || !checked.js) {
       return {
-        problems: checked.problems.slice(0, 40).map((problem) => ({
+        problems: [...anyProblems, ...checked.problems].slice(0, 40).map((problem) => ({
           ...problem,
           message: problem.message.slice(0, 1_024),
         })),

@@ -17,9 +17,7 @@ export function matchesJobTool(tool: InstalledTool, grant: JobGrantCeiling['tool
     tool.functionId === grant.functionId &&
     tool.connection === grant.connection &&
     tool.effect === grant.effectClass &&
-    tool.model === grant.model &&
-    requestHash(tool.inputSchema) === grant.inputDigest &&
-    requestHash(tool.outputSchema) === grant.outputDigest
+    tool.model === grant.model
   );
 }
 
