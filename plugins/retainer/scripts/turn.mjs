@@ -375,8 +375,60 @@ export function wakeMessage(session, turnId, later = 0) {
   ].join('\n');
 }
 
-/** Failures in a row, other than an expired sign-in, before the check says it is broken. */
+/** Failures in a row in one session, other than an expired sign-in, before the check says it is broken. */
 export const FAILURES_BEFORE_WARNING = 3;
+
+/** The check says it is broken, or that the sign-in expired, at most this often. */
+export const WARNING_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Counts a failed check in `state` (the hook's state.json, changed in place)
+ * and says whether to tell the person now. Failures count per session: one
+ * session's checks can fail every time (a project's environment can break
+ * them) while another's pass, and a pass elsewhere must not hide that.
+ */
+export function recordFailure(state, session, now) {
+  state.failuresBySession ??= {};
+  const failures = (state.failuresBySession[session] ?? 0) + 1;
+  state.failuresBySession[session] = failures;
+  const warn =
+    failures >= FAILURES_BEFORE_WARNING && now - (state.failureWarnedAt ?? 0) > WARNING_EVERY_MS;
+  if (warn) state.failureWarnedAt = now;
+  return { failures, warn };
+}
+
+/**
+ * Clears a session's failures after a check in it passed. Only a pass on the
+ * person's sign-in clears the expired-sign-in warning: a pass on an API key
+ * says nothing about the sign-in.
+ */
+export function recordSuccess(state, session, { signedIn }) {
+  delete state.failuresBySession?.[session];
+  if (signedIn) state.authWarnedAt = 0;
+}
+
+/** Variables that make `claude -p` run on an API key or token rather than the person's sign-in. */
+const KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+
+/**
+ * The environments to run the classifier in: the person's Claude Code
+ * sign-in, and, when the environment has an API key, that key as the
+ * fallback for when Claude Code is not signed in. A project's own
+ * ANTHROPIC_API_KEY (from a .env its shell loads) would otherwise make
+ * `claude -p` run on that key and bill its account, or fail where that
+ * account refuses.
+ */
+export function classifierEnvs(env) {
+  // The off switch doubles as a recursion guard, should hooks run anyway.
+  const withKey = { ...env, RETAINER_CRM_HOOK: 'off' };
+  if (!KEY_VARIABLES.some((name) => env[name])) return [withKey];
+  const signIn = { ...withKey };
+  for (const name of KEY_VARIABLES) delete signIn[name];
+  return [signIn, withKey];
+}
+
+/** Past this size the log moves to crm-check.log.1, replacing the one before. */
+export const LOG_MAX_BYTES = 1024 * 1024;
 
 /**
  * What Claude reads when the classifier has failed several turns in a row for

@@ -22,6 +22,7 @@ import {
   openSync,
   readFileSync,
   readSync,
+  renameSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -29,14 +30,18 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
   classifierArgs,
-  FAILURES_BEFORE_WARNING,
+  classifierEnvs,
   failureMessage,
   isAuthFailure,
+  LOG_MAX_BYTES,
   lastTurn,
   promptsAfter,
   readClassifierOutput,
+  recordFailure,
+  recordSuccess,
   skipReason,
   turnText,
+  WARNING_EVERY_MS,
   wakeMessage,
   withFinalReply,
 } from './turn.mjs';
@@ -45,38 +50,58 @@ const WAKE = 2;
 const CLASSIFIER_TIMEOUT_MS = 90_000;
 /** Reading more than this of a transcript is wasted work: the turn is near its end. */
 const TAIL_BYTES = 4 * 1024 * 1024;
-const WARNING_EVERY_MS = 24 * 60 * 60 * 1000;
 
 const dataDir = process.env.CLAUDE_PLUGIN_DATA || join(homedir(), '.claude', 'retainer-plugin');
+const logPath = join(dataDir, 'crm-check.log');
+const statePath = join(dataDir, 'state.json');
 
 function log(message) {
   try {
-    appendFileSync(join(dataDir, 'crm-check.log'), `${new Date().toISOString()} ${message}\n`);
+    appendFileSync(logPath, `${new Date().toISOString()} ${message}\n`);
   } catch {
     // Logging must never break the hook.
   }
 }
 
+/**
+ * Moves the log to crm-check.log.1 once it passes LOG_MAX_BYTES. A rename is
+ * one step, so a check in another session appending meanwhile loses nothing:
+ * its line lands in one file or the other.
+ */
+function rotateLog() {
+  try {
+    if (statSync(logPath).size > LOG_MAX_BYTES) renameSync(logPath, `${logPath}.1`);
+  } catch {
+    // No log yet, or another check just moved it: either way, nothing to do.
+  }
+}
+
 function readState() {
   try {
-    return JSON.parse(readFileSync(join(dataDir, 'state.json'), 'utf8'));
+    return JSON.parse(readFileSync(statePath, 'utf8'));
   } catch {
     return { checked: {} };
   }
 }
 
+/** Keeps the last 200 sessions of a per-session map; older ones will never stop again. */
+const keepLast = (bySession) => Object.fromEntries(Object.entries(bySession).slice(-200));
+
 /**
  * Applies a change to the state as it is on disk now, not as this process
  * read it: checks in other sessions run at the same time and write it too.
+ * It is written whole and renamed into place, so they never read half of it.
  */
 function updateState(change) {
   const state = readState();
   state.checked ??= {};
   change(state);
-  // Keep the last 200 sessions; older ones will never stop again.
-  state.checked = Object.fromEntries(Object.entries(state.checked).slice(-200));
+  state.checked = keepLast(state.checked);
+  if (state.failuresBySession) state.failuresBySession = keepLast(state.failuresBySession);
   try {
-    writeFileSync(join(dataDir, 'state.json'), JSON.stringify(state));
+    const next = `${statePath}.${process.pid}`;
+    writeFileSync(next, JSON.stringify(state));
+    renameSync(next, statePath);
   } catch (error) {
     log(`could not save state: ${error.message}`);
   }
@@ -101,12 +126,33 @@ async function readStdin() {
   return JSON.parse(text);
 }
 
-/** Runs the classifier with `claude -p` (see classifierArgs) on the turn's text. */
-function classify(text) {
+const clip = (output) => output.slice(0, 300).replace(/\s+/g, ' ');
+
+/**
+ * Runs the classifier on the turn's text on the person's sign-in, and on the
+ * environment's API key only when Claude Code is not signed in: any other
+ * failure would fail the same way on the key, and bill its account.
+ * `signedIn` says which ran; `logged` is what the log keeps of a failure.
+ */
+async function classify(text) {
+  const [signIn, key] = classifierEnvs(process.env);
+  const result = await runClassifier(text, signIn);
+  if (result.ok || !key || !isAuthFailure(result.output)) {
+    return { ...result, signedIn: true, logged: clip(result.output) };
+  }
+  const retry = await runClassifier(text, key);
+  return {
+    ...retry,
+    signedIn: false,
+    logged: `${clip(result.output)} | with the API key: ${clip(retry.output)}`,
+  };
+}
+
+/** Runs the classifier with `claude -p` (see classifierArgs) in `env`. */
+function runClassifier(text, env) {
   return new Promise((resolve) => {
     const child = spawn('claude', classifierArgs(), {
-      // The off switch doubles as a recursion guard, should hooks run anyway.
-      env: { ...process.env, RETAINER_CRM_HOOK: 'off' },
+      env,
       cwd: homedir(),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -138,6 +184,7 @@ async function main() {
   if (input.stop_hook_active) return 0;
   const session = input.session_id ?? 'unknown';
   mkdirSync(dataDir, { recursive: true });
+  rotateLog();
   const state = readState();
   state.checked ??= {};
   if (input.prompt_id && state.checked[session] === input.prompt_id) {
@@ -167,45 +214,35 @@ async function main() {
 
   const result = await classify(turnText(turn));
   if (!result.ok) {
-    log(`${session} classifier failed: ${result.output.slice(0, 300).replace(/\s+/g, ' ')}`);
-    // Not checked after all: a later Stop for this turn may try again.
+    log(`${session} classifier failed: ${result.logged}`);
+    const auth = isAuthFailure(result.output);
+    let outcome;
     updateState((s) => {
+      // Not checked after all: a later Stop for this turn may try again.
       if (s.checked[session] === turn.id) delete s.checked[session];
+      if (auth) {
+        // An expired sign-in is said at once, at most once a day.
+        outcome = { warn: Date.now() - (s.authWarnedAt ?? 0) > WARNING_EVERY_MS };
+        if (outcome.warn) s.authWarnedAt = Date.now();
+      } else {
+        // Any other failure stays in the log, until it keeps happening in this session.
+        outcome = recordFailure(s, session, Date.now());
+      }
     });
-    if (isAuthFailure(result.output)) {
-      if (Date.now() - (state.authWarnedAt ?? 0) <= WARNING_EVERY_MS) return 0;
-      updateState((s) => {
-        s.authWarnedAt = Date.now();
-      });
-      process.stderr.write(
-        "Retainer's CRM check could not run: Claude Code's sign-in for `claude -p` has " +
-          'expired. Tell the user, in one line, to run `claude auth login` in a terminal so ' +
-          'turns keep being checked for CRM updates. Do nothing else.',
-      );
-      return WAKE;
-    }
-    // Any other failure stays in the log, until it keeps happening.
-    let failures = 0;
-    let warn = false;
-    updateState((s) => {
-      s.failures = (s.failures ?? 0) + 1;
-      failures = s.failures;
-      warn =
-        failures >= FAILURES_BEFORE_WARNING &&
-        Date.now() - (s.failureWarnedAt ?? 0) > WARNING_EVERY_MS;
-      if (warn) s.failureWarnedAt = Date.now();
-    });
-    if (!warn) return 0;
-    process.stderr.write(failureMessage(failures));
+    if (!outcome.warn) return 0;
+    process.stderr.write(
+      auth
+        ? "Retainer's CRM check could not run: Claude Code's sign-in for `claude -p` has " +
+            'expired. Tell the user, in one line, to run `claude auth login` in a terminal so ' +
+            'turns keep being checked for CRM updates. Do nothing else.'
+        : failureMessage(outcome.failures),
+    );
     return WAKE;
   }
   // Read again: another session may have failed while the classifier ran.
   const current = readState();
-  if (current.authWarnedAt || current.failures) {
-    updateState((s) => {
-      s.authWarnedAt = 0;
-      s.failures = 0;
-    });
+  if ((result.signedIn && current.authWarnedAt) || current.failuresBySession?.[session]) {
+    updateState((s) => recordSuccess(s, session, result));
   }
 
   const { verdict } = result;
