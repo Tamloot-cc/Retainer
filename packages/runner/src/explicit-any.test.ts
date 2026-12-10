@@ -41,3 +41,20 @@ it('ignores any in regular expression literals but not around divisions', () => 
   ].join('\n');
   expect(explicitAnyPositions(source)).toEqual([{ line: 5, column: 25 }]);
 });
+
+it('tells a type any before a ternary colon from a property or binding named any', () => {
+  const source = [
+    'const res = ready ? result as any : null;',
+    'const options: { any?: boolean; all: any } = {};',
+    'const { any } = object; const { a, any: b = 1 } = object;',
+    'function h({ any }: { any: boolean }, any2: string): void {}',
+    'const any = 1; let n = object?.any; const pair: [string, any] = ["", 1];',
+    'type T<A> = A extends any ? A : never;',
+  ].join('\n');
+  expect(explicitAnyPositions(source)).toEqual([
+    { line: 1, column: 31 },
+    { line: 2, column: 38 },
+    { line: 5, column: 58 },
+    { line: 6, column: 23 },
+  ]);
+});
