@@ -416,7 +416,9 @@ describe('the discover_schema guide', () => {
         'not_possible',
         'customer_agent',
         'find_times',
-        ...(name === 'jobs' ? [...JOB_GUIDE_TOOLS, 'one_off'] : []),
+        ...(name === 'jobs'
+          ? [...JOB_GUIDE_TOOLS, 'one_off', 'record_change', 'record_event', 'send_gap']
+          : []),
         ...(name === 'routines' ? ['prepare_job'] : []),
       ]);
       const named = new Set(res.body.match(/\b[a-z]+(?:_[a-z]+)+\b/g));

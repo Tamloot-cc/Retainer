@@ -2,6 +2,7 @@ import type { Actor } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
+import { promptingDelivery } from './plan-rules.js';
 import { closeJob, fenceJobRun } from './state.js';
 import type {
   DeliveryKind,
@@ -130,9 +131,12 @@ export async function appendJobInbox(
     const { focusRecordId: _absent, ...withoutFocus } = payload;
     payload = withoutFocus;
   }
+  // A person's or an outside delivery is claimed ahead of timers and trigger starts (§11.4).
+  const urgent = promptingDelivery(kind, payload);
   const [sequence] = await tx<{ seq: string }[]>`update jobs set next_inbox_seq=next_inbox_seq+1,
     next_run_at=case when state='stuck' then null else
-      greatest(retry_after,least(next_run_at,clock_timestamp())) end
+      greatest(retry_after,least(next_run_at,clock_timestamp())) end,
+    urgent_at=case when ${urgent} then coalesce(urgent_at,clock_timestamp()) else urgent_at end
     where id=${job.id} and workspace_id=${workspaceId} returning next_inbox_seq::text as seq`;
   if (!sequence) throw new Error('job inbox sequence unavailable');
   await tx`insert into job_inbox(workspace_id,plan_id,job_id,receipt_id,seq,kind,payload,cause,cause_depth)

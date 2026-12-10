@@ -3,7 +3,9 @@ import {
   type Actor,
   checkInputSchema,
   inputSchema,
+  JOB_PLAN_LIVE_JOBS_MAX,
   JOB_SDK_VERSION,
+  JOB_SWEEP_DEFAULT_STARTS,
   type JobBulkPrepareInput,
   type JobBulkStartInput,
   type JobBulkStartReceipt,
@@ -14,10 +16,16 @@ import {
   type JobHeldResult,
   type JobPlan,
   type JobPlanAuthoring,
+  type JobPlanJobsResult,
+  type JobPlanStats,
   type JobPreviewInput,
   type JobRunNowInput,
+  type JobSweep,
   type JobTriggerInput,
+  type JobTriggerPreview,
+  type JobTriggerSource,
   jobBulkPrepareInput,
+  jobPlanRules,
   jobPlanVersionInput,
   jobRecordActionConfig,
   sameActor,
@@ -74,6 +82,7 @@ import {
   type JobAccountBinding,
   type JobAction,
   type JobAnswer,
+  type JobAuthority,
   type JobValidation,
   type JobVersion,
   type JobView,
@@ -98,7 +107,15 @@ import {
   jobDraftState,
 } from './drafts.js';
 import { createJobPreview, jobPreviewAccess, readJobPreview } from './previews.js';
-import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources.js';
+import { checkJobFilter, jobFilterClause, jobFilterObject, jobRules } from './rules.js';
+import {
+  authorityFor,
+  dueWithJitter,
+  JobSources,
+  liveJobCount,
+  lockJobFocus,
+  sweepQuery,
+} from './sources.js';
 import { jobToolBinding, jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const sourceSchema = z.strictObject({
@@ -107,12 +124,13 @@ const sourceSchema = z.strictObject({
   goal: z.string().min(1).max(5000),
   completionCriteria: z.string().min(1).max(5000),
   source: z.string().min(1),
-  sdkVersion: z.string().min(1).max(100).default('1'),
+  sdkVersion: z.string().min(1).max(100).default(String(JOB_SDK_VERSION)),
   inputSchema,
   grantCeiling: ceilingSchema,
   limits: limitsSchema,
   intentSteps: intentStepsSchema,
   recordAction: jobRecordActionConfig.optional(),
+  rules: jobPlanRules.optional(),
 });
 export type NewJobVersion = z.input<typeof sourceSchema>;
 export type JobTriggerSpec =
@@ -155,6 +173,10 @@ type Question = {
   closed_at: Date | null;
 };
 const conflict = (code: string, message: string) => new AppError(409, code, message);
+/** A person's Start on a record the plan's stop rule matches (§10.1). */
+const stopRuleConflict = (recordId: string | null) =>
+  new AppError(409, 'job_stop_rule', 'the plan’s stop rule matches this record', { recordId });
+
 const staleVersion = () => conflict('stale_version', 'the plan version has changed');
 const staleEditBase = () =>
   conflict('stale_version', 'the active version changed. Read it before preparing another edit.');
@@ -357,14 +379,17 @@ export class Jobs {
         !schema.visibleObjectIds.includes(version.recordAction.objectTypeId))
     )
       throw fieldError('record actions require a shared plan and a visible record type');
+    const stop = version.rules?.stopWhen;
+    if (stop) await checkJobFilter(tx, caller.workspaceId, schema, stop.objectTypeId, stop.filter);
+    const rules = version.rules && Object.keys(version.rules).length ? version.rules : null;
     const [saved] = await tx<
       JobVersion[]
     >`insert into job_plan_versions(workspace_id,plan_id,number,name,description,goal,completion_criteria,
-        source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,record_action,created_by)
+        source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,record_action,rules,created_by)
         values(${caller.workspaceId},${plan.id},(select coalesce(max(number),0)+1 from job_plan_versions where plan_id=${plan.id}),
         ${version.name},${version.description ?? null},${version.goal},${version.completionCriteria},${version.source},${createHash('sha256').update(version.source).digest('hex')},${version.sdkVersion},
         ${tx.json(jsonValue(version.inputSchema))},${tx.json(jsonValue(version.intentSteps))},${tx.json(jsonValue(version.grantCeiling))},${tx.json(jsonValue(version.limits))},
-        ${version.recordAction ? tx.json(version.recordAction) : null},${tx.json(jsonValue(caller.actor))}) returning *`;
+        ${version.recordAction ? tx.json(version.recordAction) : null},${rules ? tx.json(jsonValue(rules)) : null},${tx.json(jsonValue(caller.actor))}) returning *`;
     if (!saved) throw new Error('job plan version insert returned no row');
     return saved;
   }
@@ -724,10 +749,13 @@ export class Jobs {
           where workspace_id=${workspaceId} and id=${draft.started_job_id}`
         : [];
       const ready = status.state === 'pending' && status.validation.status === 'valid';
+      // Approving a shared plan's version moves its live jobs to it (§10.3).
+      const liveJobs = plan.kind === 'shared' ? await liveJobCount(tx, workspaceId, plan.id) : 0;
       return {
         version,
         status,
         draft,
+        liveJobs,
         currentRole: identity.admin
           ? ('admin' as const)
           : identity.canWrite
@@ -994,7 +1022,10 @@ export class Jobs {
 
   private async setPlanPause(tx: Tx, workspaceId: string, plan: Plan, status: 'active' | 'paused') {
     if (status === plan.status) return;
-    await tx`update job_plans set status=${status},updated_at=clock_timestamp()
+    // Resuming clears an automatic pause and its count of failed runs (§10.4).
+    await tx`update job_plans set status=${status},updated_at=clock_timestamp(),
+      paused_reason=${status === 'paused' ? 'admin' : null},
+      failed_streak=case when ${status === 'active'} then 0 else failed_streak end
       where workspace_id=${workspaceId} and id=${plan.id}`;
     if (status === 'paused') {
       const leased = await tx<JobView[]>`select j.* from jobs j
@@ -1208,20 +1239,51 @@ export class Jobs {
     if (input.mode === 'start') validateInput(inputSchema.parse(version.input_schema), {});
     if (input.mode === 'start' && (!version.consented_by || version.consent_withdrawn_at))
       throw conflict('job_consent_required', 'a start trigger needs a consenting member');
+    const eventStart = source.kind === 'record_event' && input.mode === 'start';
+    const sweep = source.kind === 'schedule' && !!source.records;
     if (
-      (source.kind === 'record_event') !== (input.mode === 'wake') ||
-      (input.mode === 'wake' && input.keyMode) ||
+      (source.kind !== 'record_event' && input.mode === 'wake') ||
+      (input.mode === 'wake' &&
+        (input.keyMode || (source.kind === 'record_event' && source.focus))) ||
+      (eventStart && (!source.focus || (input.keyMode ?? 'record') !== 'record')) ||
       (source.kind === 'record_change' && !input.keyMode) ||
-      (source.kind === 'schedule' && input.keyMode === 'record')
+      (source.kind === 'schedule' && input.keyMode && (input.keyMode === 'record') !== sweep)
     )
       throw fieldError('trigger mode and key mode do not match its source');
-    const keyMode = source.kind === 'schedule' ? 'occurrence' : (input.keyMode ?? null);
+    const keyMode =
+      source.kind === 'schedule'
+        ? sweep
+          ? 'record'
+          : 'occurrence'
+        : eventStart
+          ? 'record'
+          : (input.keyMode ?? null);
+    // A filter names fields of one object; it is checked against the schema now (§7.1).
+    const schema = await getSchema(tx, caller.workspaceId);
+    const filtered =
+      source.kind === 'record_change'
+        ? source.filter && { objectTypeId: source.objectTypeId, filter: source.filter }
+        : source.kind === 'record_event'
+          ? source.focus
+          : source.records;
+    if (filtered) {
+      const object = schema.objectsById.get(filtered.objectTypeId);
+      if (!object || object.isEvent || !schema.visibleObjectIds.includes(object.id))
+        throw fieldError('a trigger filter needs a visible record type');
+      await checkJobFilter(tx, caller.workspaceId, schema, filtered.objectTypeId, filtered.filter);
+    }
+    if (source.kind === 'schedule' && source.records)
+      try {
+        sweepQuery(tx, caller.workspaceId, schema, source.records);
+      } catch (error) {
+        if (error instanceof AppError) throw fieldError(error.message);
+        throw error;
+      }
     const [enabled] = await tx`select * from job_triggers where workspace_id=${caller.workspaceId}
       and plan_id=${planId} and status='enabled' and mode=${input.mode}
       and source_spec=${tx.json(jsonValue(source))}::jsonb and key_mode is not distinct from ${keyMode}`;
     if (enabled) return enabled;
     if (source.kind !== 'schedule') {
-      const schema = await getSchema(tx, caller.workspaceId);
       const object = schema.objectsById.get(source.objectTypeId);
       if (
         !object ||
@@ -1682,6 +1744,9 @@ export class Jobs {
         recordId: existing.focus_record_id,
       });
     const version = prepared.version;
+    for (const recordId of batch.recordIds)
+      if (await jobRules.stopMatches(tx, workspaceId, version.rules, recordId))
+        throw stopRuleConflict(recordId);
     const authority = authorityFor(version, identity.userId, false, prepared.accounts, true);
     authority.basis = 'shared_plan';
     const items = [];
@@ -1813,6 +1878,10 @@ export class Jobs {
             'active_job_conflict',
             existing.id,
           );
+        if (
+          await jobRules.stopMatches(tx, caller.workspaceId, version.rules, prepared.focusRecordId)
+        )
+          throw stopRuleConflict(prepared.focusRecordId);
       }
       const authority = authorityFor(version, identity.userId, false, prepared.accounts);
       authority.basis = current.kind === 'shared' ? 'shared_plan' : 'member';
@@ -1950,6 +2019,234 @@ export class Jobs {
         payload,
         jobIds: [job.id],
       });
+    });
+  }
+
+  /**
+   * Stops every live job of a shared plan, or puts every Stuck one back in
+   * line (§10.5). An admin decision on the active version; jobs a retry cannot
+   * restart (run limit, lost account) stay Stuck and are not counted.
+   */
+  async controlPlanJobs(
+    caller: Caller,
+    planId: string,
+    expectedVersionId: string,
+    control: 'stop' | 'retry',
+  ): Promise<JobPlanJobsResult> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const { workspaceId } = caller;
+      const { cli } = await this.controlMember(tx, caller, 'admin');
+      const states = control === 'stop' ? ['running', 'waiting', 'needs_you', 'stuck'] : ['stuck'];
+      if (control === 'retry') {
+        // Authority locks come before the configuration lock, as a single retry takes them.
+        const authorities = await tx<
+          { authority: JobAuthority }[]
+        >`select distinct authority from jobs
+          where workspace_id=${workspaceId} and plan_id=${requireUuid.parse(planId)} and state='stuck'`;
+        for (const userId of [
+          ...new Set(authorities.map((row) => row.authority.principalUserId)),
+        ].sort())
+          await lockJobMember(tx, workspaceId, userId);
+        const registrations = authorities.flatMap((row) =>
+          row.authority.accounts.map((account) => account.registrationId),
+        );
+        for (const registration of [...new Set(registrations)].sort())
+          await lockExtension(tx, workspaceId, registration, true);
+      }
+      await this.adminPlan(tx, caller, planId, expectedVersionId);
+      await recheckCliDataWrite(tx, workspaceId, cli, 'admin');
+      const jobs = await tx<JobView[]>`select * from jobs where workspace_id=${workspaceId}
+        and plan_id=${planId} and state=any(${states}::text[]) order by id for update`;
+      let affectedJobs = 0;
+      const now = await jobClock(tx);
+      for (const job of jobs) {
+        if (control === 'stop') {
+          await closeJob(tx, job, 'stopped', 'person_stopped');
+          affectedJobs++;
+          continue;
+        }
+        if (
+          job.expires_at <= now ||
+          (!(await openRun(tx, job)) && job.runs_started >= job.limits.maxRuns)
+        )
+          continue;
+        try {
+          await checkLiveAuthority(tx, workspaceId, job);
+        } catch (error) {
+          if (error instanceof AppError) continue;
+          throw error;
+        }
+        await tx`update jobs set state='waiting',state_reason=null,failure_streak=0,
+          retry_after=null,next_run_at=clock_timestamp() where id=${job.id}`;
+        affectedJobs++;
+      }
+      return { planId, affectedJobs };
+    });
+  }
+
+  /** What a shared plan's jobs are doing (§14): live by state, ended by outcome, sends. */
+  async planStats(caller: Caller, planId: string): Promise<JobPlanStats> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.controlMember(tx, caller, 'read');
+      // A CLI read reports the login's role; a browser session reports admin directly.
+      const admin = identity.admin || identity.role === 'admin';
+      const plan = await this.plan(tx, caller, planId, admin);
+      if (!admin && plan.owner_user_id !== identity.userId)
+        throw forbidden('plan statistics need an admin or the plan owner');
+      const live = { running: 0, waiting: 0, needs_you: 0, stuck: 0 };
+      const ended: JobPlanStats['ended'] = [];
+      const rows = await tx<{ state: JobView['state']; outcome: string | null; count: number }[]>`
+        select state,case when state in ('running','waiting','needs_you','stuck') then null else outcome end as outcome,
+          count(*)::integer as count from jobs where workspace_id=${caller.workspaceId} and plan_id=${plan.id}
+        group by 1,2 order by 3 desc,1,2`;
+      for (const row of rows) {
+        if (row.state in live) live[row.state as keyof typeof live] += row.count;
+        else
+          ended.push({
+            state: row.state as 'done' | 'stopped' | 'expired',
+            outcome: row.outcome,
+            count: row.count,
+          });
+      }
+      const [sends] = await tx<{ n: number }[]>`select count(*)::integer as n from job_actions a
+        join jobs j on j.workspace_id=a.workspace_id and j.id=a.job_id
+        where a.workspace_id=${caller.workspaceId} and j.plan_id=${plan.id} and a.effect_class='send'
+          and a.status in ('done','unknown') and a.created_at>clock_timestamp()-interval '30 days'`;
+      return { live, ended, sendsLast30Days: sends?.n ?? 0 };
+    });
+  }
+
+  /** A plan's latest sweeps, newest first (§14). */
+  async planSweeps(caller: Caller, planId: string, options: JobPage = {}) {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.controlMember(tx, caller, 'read');
+      // A CLI read reports the login's role; a browser session reports admin directly.
+      const admin = identity.admin || identity.role === 'admin';
+      const plan = await this.plan(tx, caller, planId, admin);
+      if (!admin && plan.owner_user_id !== identity.userId)
+        throw forbidden('sweeps need an admin or the plan owner');
+      const n = pageSize(options);
+      const rows = await tx<
+        {
+          id: string;
+          trigger_id: string;
+          tick_at: Date;
+          matched: number;
+          started: number;
+          skipped_live: number;
+          skipped_stop: number;
+          skipped_reentry: number;
+          capped: number;
+          started_at: Date;
+          finished_at: Date | null;
+          stamp: string;
+        }[]
+      >`select *,started_at::text as stamp from job_sweeps where workspace_id=${caller.workspaceId}
+        and plan_id=${plan.id} and ${after(tx, tx`started_at`, tx`id`, options.cursor, true)}
+        order by started_at desc,id desc limit ${n + 1}`;
+      const result = page(rows, n);
+      return {
+        ...result,
+        items: result.items.map(
+          (row): JobSweep => ({
+            id: row.id,
+            triggerId: row.trigger_id,
+            tickAt: row.tick_at.toISOString(),
+            matched: row.matched,
+            started: row.started,
+            skippedLive: row.skipped_live,
+            skippedStop: row.skipped_stop,
+            skippedReentry: row.skipped_reentry,
+            capped: row.capped,
+            startedAt: row.started_at.toISOString(),
+            finishedAt: row.finished_at?.toISOString() ?? null,
+          }),
+        ),
+      };
+    });
+  }
+
+  /**
+   * What a trigger's filter matches now, before it is saved (§7.3): how many
+   * records, five of them, and how many would start a job now (no live job,
+   * not stopped by the rule, allowed to enter again, under the start cap).
+   */
+  async previewTrigger(
+    caller: Caller,
+    planId: string,
+    source: JobTriggerSource,
+  ): Promise<JobTriggerPreview> {
+    return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
+      const identity = await this.controlMember(tx, caller, 'read');
+      if (!identity.canWrite) throw forbidden('previewing a trigger needs an editor');
+      const plan = await this.plan(tx, caller, planId, identity.admin);
+      const schema = await getSchema(tx, caller.workspaceId);
+      const spec =
+        source.kind === 'schedule'
+          ? source.records
+          : source.kind === 'record_event'
+            ? source.focus && { ...source.focus, reenter: 'always' as const }
+            : {
+                objectTypeId: source.objectTypeId,
+                filter: source.filter,
+                reenter: 'always' as const,
+              };
+      if (!spec) throw fieldError('only a trigger that names records can be previewed');
+      const object = jobFilterObject(schema, spec.objectTypeId);
+      if (object.isEvent) throw fieldError('a trigger filter needs a visible record type');
+      const query =
+        'focusField' in spec && spec.focusField
+          ? sweepQuery(tx, caller.workspaceId, schema, { ...spec, reenter: spec.reenter })
+          : {
+              focus: tx`r.id`,
+              where: jobFilterClause(tx, caller.workspaceId, schema, object, spec.filter),
+            };
+      const [version] = plan.active_version_id
+        ? await tx<
+            JobVersion[]
+          >`select * from job_plan_versions where workspace_id=${caller.workspaceId}
+            and id=${plan.active_version_id}`
+        : [];
+      const stop = version?.rules?.stopWhen;
+      let stopClause = tx`false`;
+      if (stop) {
+        try {
+          const stopObject = jobFilterObject(schema, stop.objectTypeId);
+          stopClause = tx`exists (select 1 from records r where ${jobFilterClause(tx, caller.workspaceId, schema, stopObject, stop.filter)} and r.id=f.focus)`;
+        } catch {
+          stopClause = tx`true`;
+        }
+      }
+      const reenter = spec.reenter;
+      const days = typeof reenter === 'object' ? reenter.afterDays : 0;
+      const [counts] = await tx<{ matched: number; would_start: number }[]>`
+        with m as (select r.id,${query.focus} as focus from records r where ${query.where}),
+        f as (select distinct focus from m where focus is not null)
+        select (select count(*)::integer from m) as matched,
+          (select count(*)::integer from f where not exists (
+            select 1 from jobs j where j.workspace_id=${caller.workspaceId} and j.plan_id=${plan.id}
+              and j.focus_record_id=f.focus and (j.state in ('running','waiting','needs_you','stuck')
+                or (${reenter !== 'always'} and j.ended_at is not null
+                  and (${reenter === 'never'} or j.ended_at>clock_timestamp()-${days}*interval '24 hours'))))
+            and not ${stopClause}) as would_start`;
+      const sample = await tx<{ id: string; label: string | null }[]>`
+        select r.id,r.label from records r where ${query.where} order by r.id limit 5`;
+      const cap =
+        source.kind === 'schedule'
+          ? ((spec as { maxStarts?: number }).maxStarts ?? JOB_SWEEP_DEFAULT_STARTS)
+          : Infinity;
+      return {
+        matched: counts?.matched ?? 0,
+        sample,
+        wouldStart: Math.min(
+          counts?.would_start ?? 0,
+          cap,
+          Math.max(
+            0,
+            JOB_PLAN_LIVE_JOBS_MAX - (await liveJobCount(tx, caller.workspaceId, plan.id)),
+          ),
+        ),
+      };
     });
   }
 

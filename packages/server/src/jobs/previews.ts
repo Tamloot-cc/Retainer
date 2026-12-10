@@ -153,6 +153,8 @@ async function sample(tx: Tx, workspaceId: string, row: PreviewRow, version: Job
       focusRecordId: focus,
       notes: {},
       timer: null,
+      previous: focus ? { jobs: [], sends: [] } : null,
+      sendAllowedAt: null,
     },
     run: { id: row.attempt_id, now, timeZone: clock.time_zone, finalReason: null },
     deliveries: [

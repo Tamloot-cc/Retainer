@@ -136,7 +136,7 @@ describe('operator-selected Lambda drivers', () => {
       output: {
         problems: [],
         artifact: {
-          sdkVersion: 1,
+          sdkVersion: 2,
           sourceDigest: digest,
           compiledDigest: digest,
           sdkDigest: digest,

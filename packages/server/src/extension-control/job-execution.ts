@@ -15,10 +15,11 @@ import { MODEL_PROXY_PATH, type RunTokens } from '../extension-runtime/tokens.js
 import { parseExtensionCatalog } from '../extensions/catalog.js';
 import { discoverJobWorkspaces, JobEngine } from '../job-runtime/engine.js';
 import type { JobVersion } from '../job-runtime/types.js';
-import { jobAgentWorker } from '../jobs/agent-bridge.js';
+import { jobAgentWorker, jobFocusContext } from '../jobs/agent-bridge.js';
 import { jobSdkDescription } from '../jobs/check.js';
 import { jobModelWorker } from '../jobs/model-actions.js';
 import { previewFailure, processJobPreview } from '../jobs/previews.js';
+import { jobRules } from '../jobs/rules.js';
 import { Jobs } from '../jobs/service.js';
 import { JobSources } from '../jobs/sources.js';
 import { log } from '../log.js';
@@ -59,7 +60,10 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
   const apiOrigin = config.RETAINER_EXTENSION_API_ORIGIN ?? config.RETAINER_PUBLIC_ORIGIN;
   if (!secret || !apiOrigin || !config.RETAINER_EXTENSION_RUN_PRIVATE_KEY)
     throw new Error('job execution configuration is incomplete');
-  const engine = new JobEngine(sql, secret);
+  const engine = new JobEngine(sql, secret, {
+    concurrency: config.RETAINER_JOBS_CONCURRENCY,
+    rules: jobRules,
+  });
   const sources = new JobSources(sql);
   const plans = new Jobs(sql);
   const catalog = parseExtensionCatalog(config.RETAINER_EXTENSION_CATALOG).runtime;
@@ -89,6 +93,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
             catalog,
             driver: agentDriver,
             context: (lease) => runtime.context(lease),
+            focus: jobFocusContext(sql, runtime),
           }),
         ]
       : []),
@@ -235,7 +240,7 @@ export function createJobExecutor(config: Config, sql: Sql, discovery: Sql, toke
     },
     settle: (lease, report) => engine.settle(lease, report),
     fail: (lease, code) => engine.fail(lease, code),
-    concurrency: Math.min(4, config.RETAINER_EXECUTOR_CONCURRENCY),
+    concurrency: Math.min(config.RETAINER_JOBS_CONCURRENCY, config.RETAINER_EXECUTOR_CONCURRENCY),
     tokens,
     runActions: async (claim, signal) => {
       const workers = new AbortController();

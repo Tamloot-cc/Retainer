@@ -3762,7 +3762,13 @@
                 "properties": {
                   "operation": {
                     "type": "string",
-                    "enum": ["records.get", "records.query", "records.upsert", "records.patch"]
+                    "enum": [
+                      "records.get",
+                      "records.query",
+                      "records.upsert",
+                      "records.patch",
+                      "records.remember"
+                    ]
                   },
                   "objectTypeId": {
                     "type": "string",
@@ -3963,6 +3969,40 @@
           "required": ["objectTypeId", "label"],
           "additionalProperties": false
         },
+        "rules": {
+          "type": "object",
+          "properties": {
+            "stopWhen": {
+              "description": "A job stops when its focus record matches this filter: opt-out and the goal.",
+              "type": "object",
+              "properties": {
+                "objectTypeId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "filter": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/$defs/__schema1"
+                  }
+                }
+              },
+              "required": ["objectTypeId", "filter"],
+              "additionalProperties": false
+            },
+            "sendGapHours": {
+              "description": "The fewest hours between two messages the plan starts by itself to one record.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 720
+            }
+          },
+          "additionalProperties": false
+        },
         "intentSteps": {
           "type": "object",
           "propertyNames": {
@@ -4030,6 +4070,15 @@
                 },
                 "enteredValue": {
                   "type": ["string", "number", "boolean", "null"]
+                },
+                "filter": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/$defs/__schema0"
+                  }
                 }
               },
               "required": ["kind", "objectTypeId", "operation"],
@@ -4046,6 +4095,27 @@
                   "type": "string",
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "focus": {
+                  "type": "object",
+                  "properties": {
+                    "objectTypeId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "filter": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "$ref": "#/$defs/__schema0"
+                      }
+                    }
+                  },
+                  "required": ["objectTypeId"],
+                  "additionalProperties": false
                 }
               },
               "required": ["kind", "objectTypeId"],
@@ -4062,6 +4132,56 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 100
+                },
+                "records": {
+                  "type": "object",
+                  "properties": {
+                    "objectTypeId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "filter": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "$ref": "#/$defs/__schema0"
+                      }
+                    },
+                    "focusField": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "reenter": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": ["always", "never"]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "afterDays": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3650
+                            }
+                          },
+                          "required": ["afterDays"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "maxStarts": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000
+                    }
+                  },
+                  "required": ["objectTypeId", "reenter"],
+                  "additionalProperties": false
                 }
               },
               "required": ["kind", "cron"],
@@ -4305,7 +4425,13 @@
                     "properties": {
                       "operation": {
                         "type": "string",
-                        "enum": ["records.get", "records.query", "records.upsert", "records.patch"]
+                        "enum": [
+                          "records.get",
+                          "records.query",
+                          "records.upsert",
+                          "records.patch",
+                          "records.remember"
+                        ]
                       },
                       "objectTypeId": {
                         "type": "string",
@@ -4504,6 +4630,40 @@
                 }
               },
               "required": ["objectTypeId", "label"],
+              "additionalProperties": false
+            },
+            "rules": {
+              "type": "object",
+              "properties": {
+                "stopWhen": {
+                  "description": "A job stops when its focus record matches this filter: opt-out and the goal.",
+                  "type": "object",
+                  "properties": {
+                    "objectTypeId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "filter": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "$ref": "#/$defs/__schema1"
+                      }
+                    }
+                  },
+                  "required": ["objectTypeId", "filter"],
+                  "additionalProperties": false
+                },
+                "sendGapHours": {
+                  "description": "The fewest hours between two messages the plan starts by itself to one record.",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 720
+                }
+              },
               "additionalProperties": false
             },
             "intentSteps": {
@@ -4782,6 +4942,15 @@
                       },
                       "enteredValue": {
                         "type": ["string", "number", "boolean", "null"]
+                      },
+                      "filter": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "$ref": "#/$defs/__schema1"
+                        }
                       }
                     },
                     "required": ["kind", "objectTypeId", "operation"],
@@ -4798,6 +4967,27 @@
                         "type": "string",
                         "format": "uuid",
                         "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "focus": {
+                        "type": "object",
+                        "properties": {
+                          "objectTypeId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "filter": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "$ref": "#/$defs/__schema1"
+                            }
+                          }
+                        },
+                        "required": ["objectTypeId"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["kind", "objectTypeId"],
@@ -4814,6 +5004,56 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 100
+                      },
+                      "records": {
+                        "type": "object",
+                        "properties": {
+                          "objectTypeId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "filter": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "$ref": "#/$defs/__schema1"
+                            }
+                          },
+                          "focusField": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "reenter": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["always", "never"]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "afterDays": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 3650
+                                  }
+                                },
+                                "required": ["afterDays"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          "maxStarts": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000
+                          }
+                        },
+                        "required": ["objectTypeId", "reenter"],
+                        "additionalProperties": false
                       }
                     },
                     "required": ["kind", "cron"],
@@ -4882,6 +5122,11 @@
         },
         "canPreview": {
           "type": "boolean"
+        },
+        "liveJobs": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "required": [

@@ -349,6 +349,36 @@ export const commandGroups = [
         'job-plan resume <plan> --expected-version <version>',
       ],
       [
+        'job-plan stop-all',
+        '<plan> --expected-version <version>',
+        'Workspace · elevation · stops every live job of the plan',
+        'job-plan stop-all <plan> --expected-version <version>',
+      ],
+      [
+        'job-plan retry-all',
+        '<plan> --expected-version <version>',
+        'Workspace · elevation · puts every Stuck job of the plan back in line',
+        'job-plan retry-all <plan> --expected-version <version>',
+      ],
+      [
+        'job-plan stats',
+        '<plan>',
+        'Workspace · live jobs by state, ended jobs by outcome, sends in 30 days',
+        'job-plan stats <plan>',
+      ],
+      [
+        'job-plan sweeps',
+        '<plan>',
+        'Workspace · the latest sweeps and what each one started or skipped',
+        'job-plan sweeps <plan>',
+      ],
+      [
+        'job-plan trigger-preview',
+        '<plan> --file <path|->',
+        'Workspace · what a trigger matches now and how many jobs it would start',
+        'job-plan trigger-preview <plan> --file trigger.json',
+      ],
+      [
         'job-plan run-now',
         '<plan> --file <path|-> --idempotency-key <key>',
         'Workspace · elevation',

@@ -793,6 +793,7 @@ const responses = {
       canApprove: z.boolean(),
       canActivate: z.boolean(),
       canPreview: z.boolean(),
+      liveJobs: z.int().optional(),
     }),
   ),
   JobPreviewReport: response<JobPreviewReport>()(

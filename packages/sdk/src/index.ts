@@ -79,7 +79,9 @@ import type {
   JobPlan,
   JobPlanAuthoring,
   JobPlanDetail,
+  JobPlanJobsResult,
   JobPlanKind,
+  JobPlanStats,
   JobPlanVersion,
   JobPlanVersionInput,
   JobPrepareInput,
@@ -92,8 +94,11 @@ import type {
   JobStartInput,
   JobStartReceipt,
   JobState,
+  JobSweep,
   JobTrigger,
   JobTriggerInput,
+  JobTriggerPreview,
+  JobTriggerSource,
   JobView,
   LinkedRecordPage,
   LogEventResult,
@@ -2086,6 +2091,39 @@ export class RetainerClient {
   }
   createJobTrigger(planId: string, input: JobTriggerInput) {
     return this.post<JobTrigger>(`/v1/job-plans/${encodeURIComponent(planId)}/triggers`, input);
+  }
+  /** What a trigger's filter matches now, and how many jobs it would start. */
+  previewJobTrigger(planId: string, source: JobTriggerSource) {
+    return this.post<JobTriggerPreview>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/triggers/preview`,
+      { source },
+    );
+  }
+  jobPlanStats(planId: string, signal?: AbortSignal) {
+    return this.get<JobPlanStats>(`/v1/job-plans/${encodeURIComponent(planId)}/stats`, {}, signal);
+  }
+  jobPlanSweeps(
+    planId: string,
+    params: { limit?: number; cursor?: string } = {},
+    signal?: AbortSignal,
+  ) {
+    return this.get<Page<JobSweep>>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/sweeps`,
+      params,
+      signal,
+    );
+  }
+  /** Stops every live job of a plan. */
+  stopJobPlanJobs(planId: string, expectedVersionId: string) {
+    return this.post<JobPlanJobsResult>(`/v1/job-plans/${encodeURIComponent(planId)}/jobs/stop`, {
+      expectedVersionId,
+    });
+  }
+  /** Puts every Stuck job of a plan back in line. */
+  retryJobPlanJobs(planId: string, expectedVersionId: string) {
+    return this.post<JobPlanJobsResult>(`/v1/job-plans/${encodeURIComponent(planId)}/jobs/retry`, {
+      expectedVersionId,
+    });
   }
   disableJobTrigger(planId: string, triggerId: string) {
     return this.send<void>(

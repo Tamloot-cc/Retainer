@@ -1,0 +1,84 @@
+import type { Tx } from '../db/tx.js';
+import { requestHash } from '../idempotency.js';
+import { findReceipt, lockPlanRouting, routeJobDelivery, saveReceipt } from './delivery.js';
+
+/** Merged records are followed to their survivor at most this many hops. */
+const MERGE_HOPS = 16;
+
+type EventRoute = {
+  planId: string;
+  source: { sourceKind: 'record_event' | 'gmail'; sourceScope: string; sourceId: string };
+  eventId: string;
+  objectTypeId: string;
+  /** The event's participants and the records it is about. */
+  linkedRecordIds: readonly string[];
+  cause?: readonly string[];
+  causeDepth?: number;
+};
+
+type StartTrigger = {
+  id: string;
+  version_id: string;
+  focus_type: string;
+};
+
+/**
+ * Routes one new message or event to one plan (jobs-upgrade §8.2). A live
+ * job of the plan on a linked record gets an event delivery. With none, an
+ * enabled start trigger on this event type captures one occurrence per
+ * linked record of its focus object; the start path then checks the filter
+ * and the stop rule against the record as it is, and starts the job.
+ */
+export async function routeJobEvent(tx: Tx, workspaceId: string, route: EventRoute) {
+  await lockPlanRouting(tx, workspaceId, route.planId);
+  const linked = [...new Set(route.linkedRecordIds)];
+  const focus = await tx<{ id: string; object_type_id: string }[]>`
+    with recursive focus as (
+      select id,merged_into_id,deleted_at,object_type_id,0 as hops from records where workspace_id=${workspaceId}
+        and id=any(${linked}::uuid[]) and private_to_user is null
+      union all
+      select r.id,r.merged_into_id,r.deleted_at,r.object_type_id,focus.hops+1 from focus
+      join records r on r.workspace_id=${workspaceId} and r.id=focus.merged_into_id
+      where focus.hops<${MERGE_HOPS} and r.private_to_user is null
+    )
+    select distinct id,object_type_id from focus where merged_into_id is null and deleted_at is null
+    order by id`;
+  const ids = focus.map((row) => row.id);
+  const recipients = await tx<{ id: string }[]>`
+    select id from jobs where workspace_id=${workspaceId} and plan_id=${route.planId}
+      and focus_record_id=any(${ids}::uuid[]) and state in ('running','waiting','needs_you','stuck')
+    order by id`;
+  const delivery = {
+    ...route.source,
+    planId: route.planId,
+    kind: 'event' as const,
+    payload: { recordId: route.eventId },
+    jobIds: recipients.map(({ id }) => id),
+    cause: route.cause ?? [],
+    causeDepth: route.causeDepth ?? 0,
+  };
+  const ownCause = route.cause?.includes(route.planId) || (route.causeDepth ?? 0) >= 8;
+  const [trigger] =
+    recipients.length || ownCause
+      ? []
+      : await tx<StartTrigger[]>`
+        select t.id,v.id as version_id,t.source_spec->'focus'->>'objectTypeId' as focus_type
+        from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+        join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
+        where t.workspace_id=${workspaceId} and t.plan_id=${route.planId} and t.status='enabled'
+          and t.source_kind='record_event' and t.mode='start'
+          and t.source_spec->>'objectTypeId'=${route.objectTypeId}
+          and p.status in ('active','paused') and v.approved_at is not null and v.withdrawn_at is null
+        order by t.id limit 1`;
+  const starts = trigger ? focus.filter((row) => row.object_type_id === trigger.focus_type) : [];
+  if (!trigger || !starts.length) return routeJobDelivery(tx, workspaceId, delivery);
+  const hash = requestHash({ kind: delivery.kind, payload: delivery.payload });
+  const prior = await findReceipt(tx, workspaceId, delivery, hash);
+  if (prior) return prior;
+  for (const record of starts)
+    await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,
+        key_mode,event_id,cause,cause_depth)
+      values(${workspaceId},${route.planId},${trigger.version_id},${trigger.id},${record.id},'record',
+        ${route.eventId},${tx.json([...delivery.cause])},${delivery.causeDepth})`;
+  return saveReceipt(tx, workspaceId, delivery, hash, 'started');
+}

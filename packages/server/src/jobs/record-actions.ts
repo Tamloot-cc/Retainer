@@ -6,6 +6,7 @@ import { AppError } from '../errors.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
 import type { JobAction, JobActionRequest, JobLease } from '../job-runtime/types.js';
 import { lockSource } from '../memory/events.js';
+import { planRemember, rememberFact } from '../memory/facts.js';
 import { requireObject, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { insertRecord, lockRecord, writeFields } from '../records/write.js';
@@ -15,6 +16,13 @@ const recordAction = z.strictObject({
   object: z.string().min(1),
   id: z.uuid().optional(),
   values: z.record(z.string(), z.json()),
+  source: z.uuid().optional(),
+});
+
+const rememberAction = z.strictObject({
+  object: z.string().min(1),
+  id: z.uuid(),
+  text: z.string().trim().min(1).max(5_000),
   source: z.uuid().optional(),
 });
 
@@ -32,6 +40,7 @@ export function jobRecordActions(sql: Sql) {
     guard?: JobActionGuard,
   ): Promise<JobAction> => {
     const operation = request.operation;
+    if (operation === 'records.remember') return remember(sql, lease, request, guard);
     if (operation !== 'records.patch' && operation !== 'records.upsert')
       throw new AppError(422, 'invalid_operation', 'unknown record write operation');
     const input = recordAction.parse(request.input);
@@ -125,4 +134,80 @@ export function jobRecordActions(sql: Sql) {
       return error.action;
     }
   };
+}
+
+/**
+ * A fact on a record, as the `remember` tool writes it, with the job's agent
+ * as the actor (jobs-upgrade §9.3). Granted by `records.remember` on the
+ * record's object.
+ */
+async function remember(
+  sql: Sql,
+  lease: JobLease,
+  request: JobEffectRequest,
+  guard?: JobActionGuard,
+): Promise<JobAction> {
+  const input = rememberAction.parse(request.input);
+  const caller: Caller = {
+    workspaceId: lease.workspaceId,
+    actor: { type: 'agent', id: lease.jobId },
+    scopes: ['write'],
+  };
+  try {
+    return await withWrite(
+      sql,
+      caller,
+      async (tx, context) => {
+        const object = requireObject(context.schema, input.object);
+        if (object.isEvent)
+          throw new AppError(422, 'wrong_object', 'remember a fact on a record, not an event');
+        const action: JobActionRequest = {
+          intent: request.intent,
+          operation: {
+            kind: 'record_write',
+            operation: 'records.remember',
+            objectTypeId: object.id,
+          },
+          input,
+        };
+        const key = jobIntentKey(lease.runId, request.intent);
+        const [existing] = await tx<{ id: string }[]>`
+          select id from job_actions where workspace_id=${lease.workspaceId}
+            and job_id=${lease.jobId} and intent_key=${key}`;
+        if (existing) {
+          const reserved = await reserveJobAction(tx, lease, action);
+          await guard?.(tx);
+          return reserved;
+        }
+        const plan = await planRemember(tx, context, input.id, {
+          text: input.text,
+          ...(input.source ? { source: input.source } : {}),
+        });
+        if (plan.target.kind !== 'record')
+          throw new AppError(422, 'wrong_object', 'remember a fact on a record');
+        // rememberFact locks the cited event, then the record, in the order deletion takes.
+        const [record] = await tx<{ object_type_id: string }[]>`select object_type_id from records
+          where workspace_id=${lease.workspaceId} and id=${plan.destination}`;
+        if (record?.object_type_id !== object.id)
+          throw new AppError(422, 'wrong_object', 'the record belongs to a different object type');
+        const reserved = await reserveJobAction(tx, lease, action);
+        await guard?.(tx);
+        const admitted = await submitJobAction(tx, lease, reserved.id);
+        if (!admitted.dispatchGranted || !admitted.dispatch_nonce)
+          throw new RecordedAction(admitted);
+        const { fact } = await rememberFact(tx, context, plan, {
+          text: input.text,
+          ...(input.source ? { source: input.source } : {}),
+        });
+        return resolveJobAction(tx, lease.workspaceId, admitted.id, admitted.dispatch_nonce, {
+          status: 'done',
+          result: { factId: fact.id },
+        });
+      },
+      { asPerson: false, jobLease: lease },
+    );
+  } catch (error) {
+    if (!(error instanceof RecordedAction)) throw error;
+    return error.action;
+  }
 }

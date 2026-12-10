@@ -491,7 +491,7 @@ describe('Jobs ingress against Postgres', () => {
     expect(closed?.state).toBe('fenced');
   });
 
-  it('routes an owned Gmail reply from an unmatched sender and suppresses self imports and late fall-through', async () => {
+  it('routes an owned Gmail reply from an unmatched sender, suppresses self imports and lets a reply after the job ended fall through', async () => {
     const gmail = await setupGmailEvidence(db);
     const mailbox = await gmail.mailbox(randomUUID());
     const person = await gmail.person('dana@example.com');
@@ -565,7 +565,9 @@ describe('Jobs ingress against Postgres', () => {
     });
     const inbox = await db.owner<{ job_id: string; kind: string }[]>`
       select job_id,kind from job_inbox where job_id in (${owned.id},${uncoupled.id}) order by kind`;
+    // The late reply in the ended job's thread falls through to the event trigger (jobs-upgrade §8.2).
     expect(inbox).toEqual([
+      { job_id: uncoupled.id, kind: 'event' },
       { job_id: uncoupled.id, kind: 'event' },
       { job_id: uncoupled.id, kind: 'event' },
       { job_id: owned.id, kind: 'reply' },

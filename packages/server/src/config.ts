@@ -252,6 +252,8 @@ const configSchema = z
     RETAINER_AGENT_WORKSPACE_DAILY_STEPS: z.coerce.number().int().min(1).default(20000),
     RETAINER_EXECUTOR_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(8),
     RETAINER_JOB_ENDING_SECRET: z.preprocess(emptyToUndefined, z.string().min(32).optional()),
+    /** Live job runs at a time in one workspace (jobs-upgrade §11.4). Raise it only on a measurement. */
+    RETAINER_JOBS_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
     RETAINER_EXTENSION_DRIVER: z.enum(['launcher', 'lambda']).default('launcher'),
     RETAINER_EXTENSION_LAMBDA_PREFIX: z.preprocess(
       emptyToUndefined,

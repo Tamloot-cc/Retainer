@@ -55,6 +55,10 @@ export function jobSdkDescription(
           query: operations.includes('records.query'),
           upsert: !object.isEvent && operations.includes('records.upsert'),
           patch: !object.isEvent && operations.includes('records.patch'),
+          remember: !object.isEvent && operations.includes('records.remember'),
+          ...(schema.objectsByName.get(object.name)?.state.class === 'calendar'
+            ? { calendar: true }
+            : {}),
         },
       ];
     });

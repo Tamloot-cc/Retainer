@@ -177,11 +177,6 @@ export async function appendGmailMessage(
     join records r on r.id = d.message_id and r.workspace_id = d.workspace_id
     where d.workspace_id=${workspaceId} and d.connection_id=${binding.connectionId}
       and d.provider_message_id=${input.messageId}`;
-  const [threadObserved] =
-    prior || owner
-      ? [true]
-      : await tx`select 1 from gmail_deliveries where workspace_id=${workspaceId}
-        and connection_id=${binding.connectionId} and provider_thread_id=${input.threadId} limit 1`;
   const observe = async (eventId: string, objectTypeId: string) => {
     // The delivery row and inbox write share a commit, including for a Gmail
     // observation that matched no job. Old mailbox copies stay consumed.
@@ -193,8 +188,7 @@ export async function appendGmailMessage(
       sent: input.sent,
       eventId,
       objectTypeId,
-      participantIds: participants.map(({ recordId }) => recordId),
-      firstInThread: !threadObserved,
+      linkedRecordIds: links.map(({ recordId }) => recordId),
       owner,
     });
   };

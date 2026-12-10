@@ -68,4 +68,24 @@ revision of a pending draft. Open the review URL to Start a one-off or
 approve a shared version in Retainer. Trigger activation and any named
 account consent are separate decisions in the browser.
 
+### Running plans
+
+Read how a shared plan's jobs are doing, check what a trigger would match
+before you propose it, and act on all of a plan's jobs at once:
+
+```sh
+retainer job-plan stats <plan-id>
+retainer job-plan sweeps <plan-id>
+retainer job-plan trigger-preview <plan-id> --file trigger.json
+retainer job-plan stop-all <plan-id> --expected-version <version-id>
+retainer job-plan retry-all <plan-id> --expected-version <version-id>
+```
+
+`stats` counts live jobs by state, ended jobs by outcome and the plan's sends
+in the last 30 days. `sweeps` lists the latest sweeps with what each started
+or skipped. `trigger-preview` takes `{"source": {...}}` and returns how many
+records the trigger matches now, five of them, and how many jobs it would
+start. `stop-all` stops every live job and `retry-all` puts every Stuck job
+back in line. Both need admin elevation and the plan's active version.
+
 <cli-command-reference />

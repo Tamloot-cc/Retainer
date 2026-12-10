@@ -5,6 +5,7 @@ import { AppError, notFound } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { admitJob, lockJobAdmission } from './authority.js';
 import { findJobThreadOwner, lockJobThread } from './delivery.js';
+import { sendRefusal } from './plan-rules.js';
 import { lockJob } from './state.js';
 import {
   type IntentSteps,
@@ -62,20 +63,50 @@ export async function reserveJobAction(
     JobAction[]
   >`select * from job_actions where workspace_id=${lease.workspaceId}
     and job_id=${lease.jobId} and intent_key=${intentKey} for update`;
-  if (prior) {
+  // A send a plan rule refused never went out: the same intent may ask again later.
+  const refused = prior && isRuleRefusal(prior);
+  if (prior && !refused) {
     if (prior.request_hash !== hash) throw intentConflict();
     return prior;
   }
-  if (effect === 'send') await chargeSend(tx, lease.jobId, version.max_sends);
-  const [action] = await tx<
-    JobAction[]
-  >`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,
-    request_hash,request,resolved_input,account_binding,effect_class,extension_job_id,created_by)
+  const refusal = effect === 'send' ? await sendRefusal(tx, lease, request.rules) : null;
+  if (!refusal && effect === 'send') await chargeSend(tx, lease.jobId, version.max_sends);
+  const values = {
+    hash,
+    body: tx.json(jsonValue(body)),
+    resolved: tx.json(jsonValue(request.resolvedInput ?? input)),
+    account: tx.json(jsonValue(admission.account)),
+    actor: tx.json(jsonValue(admission.actor)),
+  };
+  const [action] = prior
+    ? await tx<
+        JobAction[]
+      >`update job_actions set request_hash=${values.hash},request=${values.body},
+        resolved_input=${values.resolved},account_binding=${values.account},created_by=${values.actor},
+        extension_job_id=${request.extensionJobId ?? null},created_at=clock_timestamp(),
+        status=${refusal ? 'failed' : 'pending'},error_code=${refusal},
+        finished_at=${refusal ? tx`clock_timestamp()` : null}
+      where id=${prior.id} returning *`
+    : await tx<
+        JobAction[]
+      >`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,
+    request_hash,request,resolved_input,account_binding,effect_class,extension_job_id,created_by,
+    status,error_code,finished_at)
     values(${lease.workspaceId},${lease.jobId},${lease.runId},${intentKey},${operation.kind},${operation.operation},
-      ${hash},${tx.json(jsonValue(body))},${tx.json(jsonValue(request.resolvedInput ?? input))},${tx.json(jsonValue(admission.account))},${effect},
-      ${request.extensionJobId ?? null},${tx.json(jsonValue(admission.actor))}) returning *`;
+      ${values.hash},${values.body},${values.resolved},${values.account},${effect},
+      ${request.extensionJobId ?? null},${values.actor},${refusal ? 'failed' : 'pending'},${refusal},
+      ${refusal ? tx`clock_timestamp()` : null}) returning *`;
   if (!action) throw new Error('job action insert returned no row');
   return action;
+}
+
+/** A send refused by the stop rule or send spacing: failed before anything was dispatched. */
+export function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispatch_state'>) {
+  return (
+    action.status === 'failed' &&
+    action.dispatch_state === 'reserved' &&
+    (action.error_code === 'stop_rule' || action.error_code === 'send_gap')
+  );
 }
 
 export async function chargeSend(tx: Tx, jobId: string, ceiling: number) {
@@ -226,10 +257,14 @@ export async function claimJobThread(
     identity.connectionId,
     identity.providerThreadId,
   );
-  if (owner && owner.jobId !== lease.jobId)
+  if (owner?.live && owner.jobId !== lease.jobId)
     throw new AppError(409, 'job_thread_owned', 'the thread belongs to a different job');
+  // A thread whose job ended passes to this job, so a reply after a restart comes here (§8.2).
   await tx`insert into job_threads(workspace_id,provider,connection_id,provider_thread_id,job_id,first_action_id)
-    values(${lease.workspaceId},${identity.provider},${identity.connectionId},${identity.providerThreadId},${lease.jobId},${actionId}) on conflict do nothing`;
+    values(${lease.workspaceId},${identity.provider},${identity.connectionId},${identity.providerThreadId},${lease.jobId},${actionId})
+    on conflict (workspace_id,provider,connection_id,provider_thread_id) do update
+      set job_id=excluded.job_id,first_action_id=excluded.first_action_id
+      where job_threads.job_id<>excluded.job_id`;
   await tx`update job_actions set provider_thread_id=${identity.providerThreadId} where id=${actionId}`;
 }
 
