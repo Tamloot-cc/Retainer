@@ -354,6 +354,22 @@ other record can take them. To free them, pass the record's ID, which the
 retainer-ops record release <record-id> --workspace acme-clinic
 ```
 
+Archiving a job plan keeps it and its history. To remove an archived plan,
+or one that was never approved, for good, with its versions, drafts,
+triggers, receipts, bulk reviews and its jobs' runs, actions and deliveries,
+stop its live jobs first, then run the command once without
+`--confirm-workspace`. It lists what it would remove and gives the workspace
+ID to confirm with:
+
+```sh
+retainer-ops job-plan purge <plan-id> --workspace acme-clinic
+retainer-ops job-plan purge <plan-id> --workspace acme-clinic --confirm-workspace <workspace-id>
+```
+
+It refuses an approved plan that isn't archived, a plan with a live job, and
+a plan whose runs, previews, tool calls or agent tasks are still in progress,
+and says which; it lists what it would remove only once nothing blocks it.
+
 ## Upgrading
 
 Back up Postgres, pull the release, rebuild, and restart. Startup runs forward-only migrations and adds missing built-in system types to older workspaces. It leaves deleted types deleted and skips template objects and fields. Check the upgrade log. If a custom object blocks a built-in name, rename it and restart.

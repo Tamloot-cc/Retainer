@@ -6,6 +6,7 @@ import { listOrganizations } from '../db/organizations.js';
 import { getWorkspace, listWorkspaces } from '../db/workspaces.js';
 import { AppError } from '../errors.js';
 import { connectionMeasures } from '../extensions/measures.js';
+import { describeContents, purgeJobPlan } from '../jobs/purge.js';
 import { dailyUsage } from '../model/usage.js';
 import { routineRetirementReadiness } from '../routine-runtime/retirement.js';
 import { TEMPLATE_NAMES } from '../templates/index.js';
@@ -18,7 +19,6 @@ import {
   setWorkspaceMember,
 } from '../workspaces/organizations.js';
 import { createWorkspace } from '../workspaces/workspaces.js';
-
 import {
   assignCustomerNumber,
   listCustomerNumbers,
@@ -55,6 +55,11 @@ API keys
 Records
   retainer-ops record release <record-id> --workspace <slug|id>
                                            Free a deleted record's unique values, such as its email
+
+Jobs
+  retainer-ops job-plan purge <plan-id> --workspace <slug|id> --confirm-workspace <id>
+                                           Remove an archived or never-approved plan for good,
+                                           with its versions, drafts, triggers and jobs
 
 Legacy routines
   retainer-ops routine retirement-readiness --workspace <slug|id>
@@ -366,6 +371,21 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
           result.released.length === 0
             ? 'The record holds no unique values.'
             : `Released ${result.released.map((r) => r.value).join(', ')}.`,
+          result,
+        );
+        return 0;
+      }
+      case 'job-plan purge': {
+        if (rest.length > 1) throw new AppError(400, 'invalid_request', 'purge one plan at a time');
+        const result = await purgeJobPlan(io.sql, {
+          workspace: required(values.workspace, 'workspace'),
+          plan: required(rest[0] ?? values.id, 'id'),
+          confirmWorkspace: values['confirm-workspace'],
+        });
+        const removed = describeContents(result.removed);
+        print(
+          `Removed job plan ${result.plan.id} from ${result.workspace.slug} for good` +
+            (removed ? `, with ${removed}.` : '.'),
           result,
         );
         return 0;
