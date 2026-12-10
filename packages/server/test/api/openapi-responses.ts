@@ -732,8 +732,10 @@ const jobVersion = jobPlanVersionInput.extend({
   id,
   planId: id,
   number: z.int(),
+  description: text.nullable(),
   validation: jobDraftReference.shape.validation,
   permissions: z.array(text),
+  access: z.array(text),
   approvalDigest: text,
   consent: z
     .object({
@@ -798,6 +800,7 @@ const responses = {
       id,
       planId: id,
       versionId: id,
+      name: text,
       goal: text,
       completionCriteria: text,
       focusRecordId: id.nullable(),
@@ -1069,7 +1072,7 @@ const responses = {
         .array(
           z.object({
             id,
-            job: z.object({ id, goal: text }),
+            job: z.object({ id, name: text, description: text.nullable(), goal: text }),
             record: z.object({ id, label: text.nullable() }).nullable(),
             question: text,
             options: z.array(text),

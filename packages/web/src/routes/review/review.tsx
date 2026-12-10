@@ -658,7 +658,7 @@ export function ReviewPage() {
                 writable={canWrite}
                 onAnswered={() => {
                   const name =
-                    'job' in item ? item.job.goal : (item.record.label ?? item.routine.name);
+                    'job' in item ? item.job.name : (item.record.label ?? item.routine.name);
                   setAnswerStatus(`Answered the question for ${name}.`);
                   void refresh();
                 }}

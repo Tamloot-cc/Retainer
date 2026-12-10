@@ -294,6 +294,8 @@ export type PreparedJobStart = {
   versionId: string;
   focusRecordId: string | null;
   principalUserId: string;
+  name: string;
+  description: string | null;
   goal: string;
   completionCriteria: string;
   source: string;
@@ -302,6 +304,7 @@ export type PreparedJobStart = {
   permissions: string[];
   input: JobInput;
   accounts: JobAccountBinding[];
+  grant: JobGrantCeiling;
   limits: JobLimits;
   approvalProof: string;
 };
@@ -322,6 +325,8 @@ export type JobVersion = {
   id: string;
   plan_id: string;
   number: number;
+  name: string;
+  description: string | null;
   goal: string;
   completion_criteria: string;
   source: string;

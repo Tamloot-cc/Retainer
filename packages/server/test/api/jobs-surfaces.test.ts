@@ -147,6 +147,7 @@ it('stages a bulk job review with OAuth while the signed-in browser retains Star
     const draft = await callTool<{ planId: string; versionId: string }>(client, 'prepare_job', {
       kind: 'shared',
       version: {
+        name: 'Review a shared Jobs plan',
         goal: 'Review a shared Jobs plan',
         completionCriteria: 'The job ends',
         source,

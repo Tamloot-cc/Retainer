@@ -66,7 +66,21 @@ export const jobRecordActionConfig = z.strictObject({
   label: z.string().trim().min(1).max(80),
 });
 
+export const JOB_NAME_MAX = 60;
 export const jobPlanVersionInput = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(JOB_NAME_MAX)
+    .describe('A short title people see in lists, such as "Pre-treatment reminders".'),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .optional()
+    .describe('One or two plain sentences: what the job does, for whom, and when it stops.'),
   goal: z.string().trim().min(1).max(4000),
   completionCriteria: z.string().trim().min(1).max(4000),
   source: z
@@ -196,6 +210,7 @@ export const jobDraftCard = z.discriminatedUnion('kind', [
     kind: z.literal('job_plan'),
     planId: z.uuid(),
     versionId: z.uuid(),
+    name: z.string().optional(),
     goal: z.string(),
     triggers: z.array(jobTriggerDraft).max(10).optional(),
   }),
@@ -275,16 +290,22 @@ export type JobPlan = {
   kind: JobPlanKind;
   status: 'draft' | 'active' | 'paused' | 'archived';
   activeVersionId: string | null;
+  /** The name and description of the active version, or of the latest one before approval. */
+  name: string | null;
+  description: string | null;
   goal: string | null;
   createdAt: string;
 };
 
-export type JobPlanVersion = Omit<JobPlanVersionInput, 'source'> & {
+export type JobPlanVersion = Omit<JobPlanVersionInput, 'source' | 'description'> & {
   id: string;
   planId: string;
   number: number;
+  description: string | null;
   validation: { status: 'pending' | 'valid' | 'invalid'; problems?: string[] };
   permissions: string[];
+  /** The permissions in plain words, with the account each send uses where it is known. */
+  access: string[];
   source?: string;
   approvalDigest: string;
   consent?: {
@@ -332,6 +353,7 @@ export type JobPreviewReport = {
   id: string;
   planId: string;
   versionId: string;
+  name: string;
   goal: string;
   completionCriteria: string;
   permissions: string[];
@@ -345,6 +367,8 @@ export type PreparedJob = {
   planId: string;
   versionId: string;
   approvalProof: string;
+  name: string;
+  description: string | null;
   goal: string;
   completionCriteria: string;
   source?: string;
@@ -353,6 +377,7 @@ export type PreparedJob = {
   member: { id: string; name: string };
   accounts: { label: string; provider: string }[];
   permissions: string[];
+  access: string[];
   limits: JobLimits;
   input: JobJson;
 };
@@ -361,6 +386,8 @@ export type JobView = {
   id: string;
   planId: string;
   versionId: string;
+  name: string;
+  description: string | null;
   goal: string;
   focus: { id: string; label: string | null } | null;
   state: JobState;
@@ -371,6 +398,7 @@ export type JobView = {
 
 export type JobDetail = JobView & {
   completionCriteria: string;
+  access: string[];
   stateReason: string | null;
   endedAt: string | null;
   expiresAt: string;
@@ -406,7 +434,7 @@ export type JobActionView = {
 
 export type JobQuestion = {
   id: string;
-  job: { id: string; goal: string };
+  job: { id: string; name: string; description: string | null; goal: string };
   record: { id: string; label: string | null } | null;
   question: string;
   options: string[];

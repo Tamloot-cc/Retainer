@@ -8,6 +8,7 @@ import { QueryError } from '../state.js';
 import { JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
 import { jobsKey } from './model.js';
+import { sendNoun } from './plain.js';
 import { JobPlanControls, JobVersionControls } from './plan-controls.js';
 import { JobPreview } from './preview.js';
 import { JobTriggers } from './triggers.js';
@@ -45,9 +46,11 @@ export function JobPlanPage() {
   const visibleVersions = (plan?.versions ?? []).filter(
     ({ id }) => !selectedVersion || id === selectedVersion,
   );
+  const shown = selectedVersion ? visibleVersions[0] : plan;
   return (
     <Page
-      title={(selectedVersion ? visibleVersions[0] : plan)?.goal ?? 'Job plan'}
+      title={shown?.name ?? 'Job plan'}
+      {...(shown?.description ? { description: shown.description } : {})}
       actions={
         base ? (
           <Button variant="outline" disabled={edit.isPending} onClick={() => edit.mutate(base)}>
@@ -131,13 +134,16 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
         reviewing={ready}
         details={{
           title: `Version ${version.number}`,
+          name: version.name,
+          description: version.description,
           goal: version.goal,
           completion: version.completionCriteria,
           source: version.source,
           member: grant?.member ?? 'The member who starts the job',
-          account: grant?.accounts.join(', '),
-          permissions: version.permissions,
+          accounts: grant?.accounts,
+          access: version.access,
           limits: version.limits,
+          sendNoun: sendNoun(version.grantCeiling),
         }}
         error={error?.message}
         status={status}

@@ -23,19 +23,32 @@ function field(raw: string, min: number, max: number, names: string[] = []) {
   return [...allowed].sort((a, b) => a - b);
 }
 
-/** Five-field UTC cron with lists, ranges, steps and month/weekday names; DOM/DOW use OR. */
-export function nextOccurrence(cron: string, after: Date): Date {
-  if (!Number.isFinite(after.getTime())) throw new Error('invalid scheduling time');
+/**
+ * The values each field of a five-field cron allows, sorted, with Sunday as 0.
+ * Throws on a cron the scheduler would refuse.
+ */
+export function cronFields(cron: string) {
   const parts = cron.trim().split(/\s+/);
   if (parts.length !== 5) throw new Error('invalid UTC cron');
   const [minuteText, hourText, dayText, monthText, weekdayText] = parts;
   if (!minuteText || !hourText || !dayText || !monthText || !weekdayText)
     throw new Error('invalid UTC cron');
-  const minutes = field(minuteText, 0, 59),
-    hours = field(hourText, 0, 23),
-    days = field(dayText, 1, 31),
-    months = field(monthText, 1, 12, MONTHS),
-    weekdays = field(weekdayText, 0, 7, DAYS).map((day) => (day === 7 ? 0 : day));
+  return {
+    minutes: field(minuteText, 0, 59),
+    hours: field(hourText, 0, 23),
+    days: field(dayText, 1, 31),
+    months: field(monthText, 1, 12, MONTHS),
+    weekdays: [...new Set(field(weekdayText, 0, 7, DAYS).map((day) => day % 7))].sort(
+      (a, b) => a - b,
+    ),
+  };
+}
+
+/** Five-field UTC cron with lists, ranges, steps and month/weekday names; DOM/DOW use OR. */
+export function nextOccurrence(cron: string, after: Date): Date {
+  if (!Number.isFinite(after.getTime())) throw new Error('invalid scheduling time');
+  const { minutes, hours, days, months, weekdays } = cronFields(cron);
+  const [, , dayText, , weekdayText] = cron.trim().split(/\s+/);
   const date = new Date(after);
   date.setUTCHours(0, 0, 0, 0);
   for (let n = 0; n <= 366 * 8 + 1; n++, date.setUTCDate(date.getUTCDate() + 1)) {

@@ -43,7 +43,9 @@ operations, and available account-bound tools.
 | Check validation and review state | `get_job_draft_status` |
 | Dry-run the exact validated version with sample input | `preview_job_plan`, `get_job_preview` |
 
-Send the full version to `prepare_job`. A one-off includes `input` and may
+Send the full version to `prepare_job`, with a short `name` (at most 60
+characters, such as "Pre-treatment reminders") and a `description` of what
+the job does, for whom and when it stops. A one-off includes `input` and may
 include `focusRecordId`. A shared edit sends
 `target: { planId, expectedActiveVersionId }`. When refining an unapproved
 draft, check its status by `draftId` and send `revisesDraftId` with the complete

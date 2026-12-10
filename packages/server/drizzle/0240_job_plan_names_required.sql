@@ -1,0 +1,2 @@
+ALTER TABLE "job_plan_versions" ALTER COLUMN "name" SET NOT NULL;--> statement-breakpoint
+ALTER TABLE "job_plan_versions" ADD CONSTRAINT "job_version_name" CHECK (char_length("job_plan_versions"."name") between 1 and 60);

@@ -5367,6 +5367,8 @@ export const jobPlanVersions = pgTable(
     workspaceId: workspaceId(),
     planId: uuid('plan_id').notNull(),
     number: integer('number').notNull(),
+    name: text('name').notNull(),
+    description: text('description'),
     goal: text('goal').notNull(),
     completionCriteria: text('completion_criteria').notNull(),
     source: text('source').notNull(),
@@ -5398,6 +5400,7 @@ export const jobPlanVersions = pgTable(
       [jobPlans.workspaceId, jobPlans.id],
     ),
     check('job_version_number', sql`${t.number}>0`),
+    check('job_version_name', sql`char_length(${t.name}) between 1 and 60`),
     tenantPolicy('job_versions_workspace', t.workspaceId),
   ],
 ).enableRLS();

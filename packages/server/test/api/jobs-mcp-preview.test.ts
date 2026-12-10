@@ -20,6 +20,7 @@ import { connect, fetchClientMetadata } from '../helpers/oauth.js';
 
 const db = useTestDatabase();
 const version = {
+  name: 'Review a shared Jobs draft',
   goal: 'Review a shared Jobs draft',
   completionCriteria: 'The job ends',
   source: `export async function main(): Promise<JobReport> {

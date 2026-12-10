@@ -245,6 +245,7 @@ it('discovers approved record actions and admits concurrent bulk Starts exactly 
   const records = await Promise.all([record(), record(), record()]);
   const [first, second, third] = records as [string, string, string];
   const actionVersion = await jobs.createVersion(caller, plan.id, {
+    name: 'Run on selected tasks',
     goal: 'Run on selected tasks',
     completionCriteria: 'Done',
     source: version.source,
@@ -555,6 +556,7 @@ it('previews an unapproved version in the sandbox and reports where live results
     return { ending: {kind: 'finish', outcome: 'unreachable'}, notes: {}, log: '', changed: true };
   }`;
   const version = await jobs.createVersion(caller, plan.id, {
+    name: 'Show the first effect',
     goal: 'Show the first effect',
     completionCriteria: 'Has a draft',
     source,
@@ -656,6 +658,7 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = 
   const writeVersion = async (triggerUserId: string = userId) => {
     const version = required(
       await jobs.createVersion(caller, plan.id, {
+        name: 'Proceed',
         goal: 'Proceed',
         completionCriteria: 'Done',
         source: 'export function main() {}',
@@ -794,6 +797,7 @@ it('discloses shared plan code only to its authorized reviewers', async () => {
   expect(ordinary.versions[0]).not.toHaveProperty('source');
   expect((await reads.plan(f.caller, f.plan.id)).versions[0]?.source).toBe(f.version.source);
   const proposed = await f.jobs.createVersion(f.caller, f.plan.id, {
+    name: 'Proceed',
     goal: 'Proceed',
     completionCriteria: 'Done',
     source: 'export function main() {}',
@@ -810,6 +814,7 @@ it('claims each pending plan check once and rejects its stale result after recov
   const { jobs, owner, caller, plan, workspaceId } = await fixture();
   const draft = async () =>
     jobs.createVersion(caller, plan.id, {
+      name: 'Proceed',
       goal: 'Proceed',
       completionCriteria: 'Done',
       source: 'export function main() {}',

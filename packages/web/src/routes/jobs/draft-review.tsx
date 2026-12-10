@@ -6,6 +6,7 @@ import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobApproval, preparedDetails } from './approval.js';
 import { jobsKey } from './model.js';
+import { sendNoun } from './plain.js';
 import { JobPreview } from './preview.js';
 import { triggerLabel } from './start-card.js';
 import { JobTriggers } from './triggers.js';
@@ -94,6 +95,17 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     onSettled: refresh,
   });
   const jobId = draft.startedJobId ?? confirm.data?.jobId;
+  const sources = [
+    ...draft.triggers.filter(({ status }) => status === 'enabled').map(({ source }) => source),
+    ...draft.proposals.filter(({ triggerId }) => !triggerId).map(({ input }) => input.source),
+  ];
+  // Only record triggers need object names; a schedule reads on its own.
+  const capabilities = useQuery({
+    queryKey: [...key, 'capabilities'],
+    queryFn: ({ signal }) => api.jobCapabilities(signal),
+    enabled: sources.some(({ kind }) => kind !== 'schedule'),
+  });
+  const when = sources.map((source) => triggerLabel(source, capabilities.data?.objects));
   const canConsent =
     draft.state === 'pending' &&
     !draft.stale &&
@@ -109,14 +121,18 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
         reviewing={draft.state === 'pending'}
         details={{
           title: draft.kind === 'one_off' ? 'One-off job' : 'Shared job plan',
+          name: version.name,
+          description: version.description,
           goal: version.goal,
+          when,
           completion: version.completionCriteria,
           source: version.source,
           member:
             draft.kind === 'shared' && !grant ? 'The member who starts the job' : draft.member.name,
-          account: draft.accounts.join(', '),
-          permissions: version.permissions,
+          accounts: draft.accounts,
+          access: version.access,
           limits: version.limits,
+          sendNoun: sendNoun(version.grantCeiling),
           ...(currentProof ? preparedDetails(currentProof) : {}),
           version: `${version.number} · ${version.id}`,
           ...(draft.baseVersionId ? { baseVersion: draft.baseVersionId } : {}),

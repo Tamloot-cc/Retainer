@@ -76,9 +76,12 @@ export function JobsPage() {
               <ItemCard
                 key={job.id}
                 icon={<ClipboardList size={16} aria-hidden />}
-                title={job.goal}
+                title={job.name}
                 status={<JobStateBadge state={job.state} />}
-                description={job.outcome ?? job.focus?.label}
+                description={
+                  [job.focus?.label, job.description, job.outcome].filter(Boolean).join(' · ') ||
+                  undefined
+                }
                 link={{ to: '/jobs/$jobId', params: { jobId: job.id } }}
               />
             ))}
@@ -103,8 +106,9 @@ export function JobsPage() {
               <ItemCard
                 key={plan.id}
                 icon={<Workflow size={16} aria-hidden />}
-                title={plan.goal ?? 'Untitled plan'}
+                title={plan.name ?? 'Untitled plan'}
                 status={<Badge>{plan.status}</Badge>}
+                description={plan.description ?? undefined}
                 link={{ to: '/jobs/plans/$planId', params: { planId: plan.id } }}
               />
             ))}

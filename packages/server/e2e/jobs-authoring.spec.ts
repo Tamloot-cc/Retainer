@@ -26,6 +26,7 @@ test.use({ withMicrosoft: false, jobsAuthoring: true });
 const profile = { name: 'Alex Carter', email: 'alex@example.test', sub: 'jobs-browser-admin' };
 const named = { name: 'Riley Chen', email: 'riley@example.test', sub: 'jobs-browser-named' };
 const version = {
+  name: 'Check this handoff',
   goal: 'Check this handoff',
   completionCriteria: 'The handoff is checked',
   source: `export async function main({ job }: JobContext): Promise<JobReport> {
@@ -121,7 +122,12 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
           name: 'prepare_job',
           input: {
             ...initial,
-            version: { ...version, goal: 'Check the revised handoff' },
+            version: {
+              ...version,
+              name: 'Revised handoff check',
+              description: 'Checks the handoff once and stops when it is checked.',
+              goal: 'Check the revised handoff',
+            },
             input: { reason: 'Revised sample' },
             revisesDraftId: firstId,
           },
@@ -153,7 +159,13 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
   await expect(page.getByText('Draft superseded')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start job' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Open revised draft' }).click();
+  await expect(page.getByRole('heading', { name: 'Revised handoff check' })).toBeVisible();
+  await expect(
+    page.getByText('Checks the handoff once and stops when it is checked.'),
+  ).toBeVisible();
   await expect(page.getByText('Check the revised handoff')).toBeVisible();
+  await expect(page.getByText('Up to 1 run, 1 day')).toBeVisible();
+  await expect(page.getByText('No records or tools')).toBeVisible();
   await expect(page.getByText('Customer handoff')).toBeVisible();
   await expect(page.getByText(/Revised sample/)).toBeVisible();
   await expect(page.getByText('Plan code')).toBeVisible();
@@ -182,7 +194,10 @@ test('renders the persisted one-off inline, refines it and remembers Start in a 
     await expect(review.getByText('Job started', { exact: true })).toBeVisible();
     await expect(review.getByRole('button', { name: 'Start job' })).toHaveCount(0);
     await review.getByRole('link', { name: 'Open job' }).click();
-    await expect(review.getByRole('heading', { name: 'Check the revised handoff' })).toBeVisible();
+    await expect(review.getByRole('heading', { name: 'Revised handoff check' })).toBeVisible();
+    await expect(review.getByText('Check the revised handoff')).toBeVisible();
+    await review.goto(`${accounts.url}/app/w/browser-jobs/jobs`);
+    await expect(review.getByText('Revised handoff check')).toBeVisible();
   } finally {
     await fresh.close();
   }
@@ -228,6 +243,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await request(`/v1/job-drafts/${base.draftId}/approve`, {});
     const planPath = `${accounts.url}/app/w/browser-jobs/jobs/plans/${base.planId}`;
     await page.goto(planPath);
+    await expect(page.getByRole('heading', { name: 'Check this handoff', level: 1 })).toBeVisible();
     accounts.anthropic?.enqueue(
       {
         blocks: [
@@ -260,6 +276,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
       target: { planId: base.planId, expectedActiveVersionId: base.versionId },
       version: {
         ...version,
+        name: 'Check handoffs every day',
         goal: 'Check handoffs every day',
         recordAction: { objectTypeId: taskType, label: 'Check handoff' },
         grantCeiling: {
@@ -272,6 +289,10 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await accounts.checkJobDrafts(workspaceId);
     await page.goto(new URL(draft.reviewPath, accounts.url).href);
     await expect(page.getByText(base.versionId, { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Check handoffs every day' })).toBeVisible();
+    // The proposed schedule reads plainly on the card and in the trigger list.
+    await expect(page.getByText('Every day at 08:00')).toHaveCount(2);
+    await expect(page.getByText('0 8 * * *')).toHaveCount(0);
     await expect(page.getByText('Waiting for the named member’s account consent')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve version' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);

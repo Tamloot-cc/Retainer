@@ -25,7 +25,7 @@ Postgres can enforce their identities independently.
 | Relation | Columns and invariants |
 | --- | --- |
 | `job_plans` | `id`, `kind` (`shared`, `one_off`), `status` (`draft`, `active`, `archived`), `owner_user_id` for one-offs, `active_version_id`, `feed_position`, `feed_error`, `created_by`, `created_at`, `updated_at`. The active version FK includes the plan ID. At most one job ever references a one-off plan. |
-| `job_plan_versions` | `id`, `plan_id`, `number`, `goal`, `completion_criteria`, `source`, `source_digest`, `sdk_version`, `input_schema`, `intent_steps`, `grant_ceiling`, `limits`, `validation` (source and SDK digest, status and result), `consented_by`, `consent_digest`, `consented_at`, `consent_withdrawn_at`, `created_by`, `created_at`, `approved_by`, `approved_at`, `withdrawn_by`, `withdrawn_at`. Unique `(workspace_id, plan_id, number)`. Content is append-only. Approval and withdrawal metadata are written once. |
+| `job_plan_versions` | `id`, `plan_id`, `number`, `name` (1 to 60 characters), `description` (optional), `goal`, `completion_criteria`, `source`, `source_digest`, `sdk_version`, `input_schema`, `intent_steps`, `grant_ceiling`, `limits`, `validation` (source and SDK digest, status and result), `consented_by`, `consent_digest`, `consented_at`, `consent_withdrawn_at`, `created_by`, `created_at`, `approved_by`, `approved_at`, `withdrawn_by`, `withdrawn_at`. Unique `(workspace_id, plan_id, number)`. Content is append-only. Approval and withdrawal metadata are written once. |
 | `job_triggers` | `id`, `plan_id`, `status` (`enabled`, `disabled`, `blocked`), `mode` (`start`, `wake`), `source_kind` (`record_change`, `record_event`, `schedule`), `source_spec`, `key_mode` (`record`, `occurrence`, null for wake), `after_position` for feed triggers, `next_tick_at`, `due_at` for schedules, `blocked_code`, `created_by`, `created_at`, `updated_at`. Source and routing fields are immutable after creation. Replacing a trigger disables it and creates a new ID. |
 | `jobs` | `id`, `plan_id`, `plan_kind` (FK includes plan kind), `version_id` (FK includes plan ID), `key_mode`, nullable `focus_record_id`, `input`, `state`, `authority`, `started_by`, `started_at`, `expires_at`, `limits`, `runs_started`, `send_count`, `failure_streak`, `final_run_id`, `notes`, `timer_generation`, `timer_at`, `timer_reason`, `next_run_at`, `retry_after`, `next_inbox_seq`, `ended_at`, `outcome`, `state_reason`. A partial unique index on `(workspace_id, plan_id, focus_record_id)` covers record-mode jobs in `running`, `waiting`, `needs_you`, `stuck`. A second partial unique index on `(workspace_id, plan_id)` covers all one-off jobs. Record mode requires a focus. `timer_at` and `timer_reason` are paired. |
 | `job_trigger_occurrences` | `id`, `plan_id`, `version_id` (FK includes plan ID), `trigger_id` (FK includes plan ID), `focus_record_id`, `key_mode`, `cause`, `cause_depth`, `captured_at`, `routed_at`. Immutable qualified transition captured under the approved version. Index unrouted rows by `(workspace_id, captured_at, id)`. |
@@ -475,7 +475,7 @@ payloads in collection views.
 | --- | --- | --- |
 | `GET /v1/job-plans` · `GET /v1/job-plans/:planId` | List with `cursor`, `limit`, or fetch one with active and pending version metadata. | Read scope and visibility |
 | `POST /v1/job-plans` | `{ kind }` → `201` with draft plan. | Human write scope, admin for shared |
-| `POST /v1/job-plans/:planId/versions` | `{ goal, completionCriteria, source, inputSchema, grantCeiling, limits, intentSteps }` → `202` with immutable candidate and validation status. Type checking is completed by the runner and shown in plan detail. | Owner of one-off, human admin for shared |
+| `POST /v1/job-plans/:planId/versions` | `{ name, description?, goal, completionCriteria, source, inputSchema, grantCeiling, limits, intentSteps }` → `202` with immutable candidate and validation status. Type checking is completed by the runner and shown in plan detail. | Owner of one-off, human admin for shared |
 | `POST /v1/job-plans/:planId/versions/:versionId/consent` | `{ bindingDigest }` → `200` with consent tied to that version. `DELETE` on the same path withdraws it. | Named member, live write and account grant |
 | `POST /v1/job-plans/:planId/versions/:versionId/approve` | `{ expectedActiveVersionId }` → `200` with active version. Refuse incomplete validation or required consent and return `409 stale_version` on compare-and-set failure. | Human admin, shared only |
 | `POST /v1/job-plans/:planId/archive` | `{}` → `200` with archived plan. | Owner of one-off, human admin for shared |
@@ -825,8 +825,11 @@ when supplying it. The REST trigger source names the resolved `objectTypeId`
 and includes `fieldKey` and `enteredValue` for a scalar transition.
 `PrepareJobStart` takes `{ expectedVersionId, focusRecordId?, input }`.
 `PreparedJobStart` includes the opaque `approvalProof`, `versionId`, focus ID
-and label, goal and completion criteria, principal ID and name, permissions,
-accounts, limits and normalized input. `StartJob` adds the proof to the prepare
+and label, name, description, goal and completion criteria, principal ID and
+name, permissions, access (the permissions with the mailbox each send uses),
+accounts, limits and normalized input. Plan versions and job detail carry the
+same `access` list. The approval digest leaves out the name and description:
+a version never changes, so its ID already pins them. `StartJob` adds the proof to the prepare
 input. Pass `Idempotency-Key` separately to Start, note and action retry.
 Map successful Start to `{ jobId, receiptId: receipt.id }`, notes to
 `{ receiptId: receipt.id }` and action retry to `{ actionId: action.id }`.

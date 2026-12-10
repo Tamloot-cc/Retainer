@@ -42,7 +42,7 @@ export function AgentQuestionCard({
           <>
             {'job' in item ? (
               <Link to="/jobs/$jobId" params={{ jobId: item.job.id }}>
-                {item.job.goal}
+                {item.job.name}
               </Link>
             ) : (
               <>
@@ -57,6 +57,11 @@ export function AgentQuestionCard({
         }
       />
       <ReviewCardBody>
+        {'job' in item && item.job.description ? (
+          <p dir="auto" className="text-sm text-muted-foreground">
+            {item.job.description}
+          </p>
+        ) : null}
         <p id={`${id}-question`} className="whitespace-pre-wrap text-sm">
           {item.question}
         </p>

@@ -98,6 +98,8 @@ export function draftStartInput(row: JobDraftRow): JobPrepareInput {
 
 export function jobAuthoringDefinition(version: JobVersion): JobPlanAuthoring['definition'] {
   return {
+    name: version.name,
+    ...(version.description ? { description: version.description } : {}),
     goal: version.goal,
     completionCriteria: version.completion_criteria,
     source: version.source,

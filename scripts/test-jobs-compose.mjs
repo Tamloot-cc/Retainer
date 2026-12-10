@@ -488,6 +488,7 @@ try {
   );
   const plan = await client.createJobPlan('shared');
   const version = await client.createJobPlanVersion(plan.id, {
+    name: 'Done-task summaries',
     goal: 'Email me a summary each time a task moves to Done.',
     completionCriteria: 'Gmail accepts the task summary.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -580,6 +581,7 @@ try {
       focusRecordId: dana.id,
       input: {},
       version: {
+        name: 'Dana follow-up',
         goal: 'Follow up with Dana until she confirms',
         completionCriteria: 'Dana confirms she will attend.',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
