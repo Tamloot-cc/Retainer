@@ -127,6 +127,7 @@ const objects = jobObjects(
       {
         nameSingular: 'person',
         labelSingular: 'Patient',
+        labelPlural: 'Patients',
         fields: [
           field('doNotContact', 'Do not contact', 'boolean'),
           field('patientStatus', 'Status', 'select', [
@@ -138,6 +139,7 @@ const objects = jobObjects(
       {
         nameSingular: 'task',
         labelSingular: 'Task',
+        labelPlural: 'Tasks',
         fields: [
           field('kind', 'Kind', 'select', [
             ['xray', 'X-ray'],

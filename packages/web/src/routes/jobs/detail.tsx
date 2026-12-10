@@ -18,7 +18,7 @@ import {
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
 import { jobsKey, useJobWords } from './model.js';
-import { actionErrorText, actionText, wokeText } from './plain.js';
+import { actionErrorText, actionText, stateReasonText, wokeText } from './plain.js';
 import { JobStateBadge } from './state.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -109,7 +109,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           <dt className="font-medium">State</dt>
           <dd className="space-y-1">
             <JobStateBadge state={job.state} />
-            {job.stateReason ? <p className="break-words">{job.stateReason}</p> : null}
+            {stateReasonText(job) ? <p className="break-words">{stateReasonText(job)}</p> : null}
           </dd>
           {live && job.timer ? (
             <>

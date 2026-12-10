@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Entry, EntryText, RelativeTime } from '../../ui/entry.js';
 import { Badge } from '../../ui/index.js';
+import { stateReasonText } from './plain.js';
 
 const states = {
   running: ['Running', 'neutral', CircleDot],
@@ -71,6 +72,7 @@ export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record'
   const [, , Icon] = states[job.state];
   const title = name === 'plan' ? job.name : (job.focus?.label ?? job.name);
   const live = !job.endedAt;
+  const reason = job.state === 'done' ? null : stateReasonText(job);
   return (
     <Entry
       icon={Icon}
@@ -98,10 +100,8 @@ export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record'
         )
       }
     >
-      {job.state === 'stuck' || job.state === 'stopped' ? (
-        job.stateReason ? (
-          <EntryText>{job.stateReason}</EntryText>
-        ) : null
+      {reason ? (
+        <EntryText>{reason}</EntryText>
       ) : live && job.timer ? (
         <EntryText>{job.timer.reason}</EntryText>
       ) : job.outcome ? (

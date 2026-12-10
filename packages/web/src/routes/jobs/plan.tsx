@@ -27,7 +27,7 @@ import { byCursor, QueryError } from '../state.js';
 import { JobAccess, JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
 import { jobsKey, useJobWords } from './model.js';
-import { limitsText, rulesText, sendNoun } from './plain.js';
+import { countOf, limitsText, rulesText, sendNoun } from './plain.js';
 import { JobPlanControls, JobVersionControls, PlanConfirmation } from './plan-controls.js';
 import { JobPreview } from './preview.js';
 import { JobRow, LiveCounts } from './state.js';
@@ -311,16 +311,18 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
         </Section>
       ) : null}
       <Section title={state ? `${stateFilterWords[state]} jobs` : 'All jobs'}>
-        <SelectMenu
-          label="Show"
-          size="small"
-          value={state ?? 'all'}
-          options={stateFilters.map((value) => ({
-            value: value ?? 'all',
-            label: value ? stateFilterWords[value] : 'All jobs',
-          }))}
-          onChange={(value) => setState(value === 'all' ? undefined : (value as JobState))}
-        />
+        <div className="w-fit">
+          <SelectMenu
+            label="Show"
+            size="small"
+            value={state ?? 'all'}
+            options={stateFilters.map((value) => ({
+              value: value ?? 'all',
+              label: value ? stateFilterWords[value] : 'All jobs',
+            }))}
+            onChange={(value) => setState(value === 'all' ? undefined : (value as JobState))}
+          />
+        </div>
         {jobs.error ? <QueryError error={jobs.error} retry={() => void jobs.refetch()} /> : null}
         {jobs.data && !rows.length ? (
           <p className="text-sm text-muted-foreground">No jobs here yet.</p>
@@ -355,12 +357,12 @@ const activeGrant = (plan: JobPlanDetail) =>
   plan.versions.find(({ id }) => id === plan.activeVersionId)?.grantCeiling ?? { tools: [] };
 
 /** Why a matching record got no job, in words, with how many. */
-function skippedText(sweep: JobSweep, who: string) {
+function skippedText(sweep: JobSweep, records: (count: number) => string) {
   const parts = [
-    sweep.skippedLive ? `${count(sweep.skippedLive, who)} already had a live job` : null,
-    sweep.skippedStop ? `${count(sweep.skippedStop, who)} matched the stop rule` : null,
-    sweep.skippedReentry ? `${count(sweep.skippedReentry, who)} had a job too recently` : null,
-    sweep.capped ? `${count(sweep.capped, who)} wait for the next run (over the limit)` : null,
+    sweep.skippedLive ? `${records(sweep.skippedLive)} already had a live job` : null,
+    sweep.skippedStop ? `${records(sweep.skippedStop)} matched the stop rule` : null,
+    sweep.skippedReentry ? `${records(sweep.skippedReentry)} had a job too recently` : null,
+    sweep.capped ? `${records(sweep.capped)} wait for the next run (over the limit)` : null,
   ].filter((part): part is string => !!part);
   return parts.length ? `Skipped: ${parts.join('; ')}.` : 'Nothing skipped.';
 }
@@ -382,12 +384,8 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
   });
   if (sweeps.error) return null;
   const rows = sweeps.data?.pages.flatMap(({ items }) => items) ?? [];
-  const who = (trigger: JobTrigger | undefined) => {
-    const records = trigger?.source.kind === 'schedule' ? trigger.source.records : undefined;
-    return records
-      ? (objects.get(records.objectTypeId)?.view.labelSingular.toLowerCase() ?? 'record')
-      : 'record';
-  };
+  const objectOf = (trigger: JobTrigger | undefined) =>
+    trigger?.source.kind === 'schedule' ? trigger.source.records?.objectTypeId : undefined;
   return (
     <section className="space-y-2" aria-label="Recent checks for matching records">
       <h2 className="font-semibold">Recent checks for matching records</h2>
@@ -398,7 +396,8 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
       ) : null}
       <EntryList label="Recent checks">
         {rows.map((sweep) => {
-          const noun = who(plan.triggers.find(({ id }) => id === sweep.triggerId));
+          const objectId = objectOf(plan.triggers.find(({ id }) => id === sweep.triggerId));
+          const records = (n: number) => countOf(objects, objectId, n);
           return (
             <Entry
               key={sweep.id}
@@ -412,7 +411,7 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
               time={<RelativeTime at={sweep.tickAt} />}
             >
               <EntryText>
-                {count(sweep.matched, noun)} matched. {skippedText(sweep, noun)}
+                {records(sweep.matched)} matched. {skippedText(sweep, records)}
               </EntryText>
             </Entry>
           );

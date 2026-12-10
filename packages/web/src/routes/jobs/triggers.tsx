@@ -4,10 +4,7 @@ import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice } from '../../ui/index.js';
 import { jobsKey, useJobWords } from './model.js';
-import { type JobObjects, triggerText } from './plain.js';
-
-const plural = (count: number, one: string) =>
-  `${count} ${count === 1 ? one : one.endsWith('y') ? `${one.slice(0, -1)}ies` : `${one}s`}`;
+import { countOf, type JobObjects, triggerText } from './plain.js';
 
 /** Whether a trigger names records, so it can say how many match now. */
 export const namesRecords = (source: JobTriggerSource) =>
@@ -47,15 +44,15 @@ export function TriggerMatches({
       : source.kind === 'record_event'
         ? source.focus?.objectTypeId
         : source.objectTypeId;
-  const noun = (objectId && objects.get(objectId)?.view.labelSingular.toLowerCase()) || 'record';
   const names = sample.map(({ label }) => label ?? 'Untitled record');
+  // Only a schedule starts jobs from what matches; the others wait for a change or a message.
   const starts =
-    source.kind === 'schedule'
-      ? `The next run would start ${plural(wouldStart, 'job')}.`
-      : `${plural(wouldStart, 'job')} could start now.`;
+    source.kind === 'schedule' && matched
+      ? ` The next run would start ${wouldStart} job${wouldStart === 1 ? '' : 's'}.`
+      : '';
   return (
     <p className="text-sm text-muted-foreground">
-      Matches {plural(matched, noun)} now. {matched ? starts : ''}
+      Matches {countOf(objects, objectId, matched)} now.{starts}
       {names.length ? ` For example: ${names.join(', ')}.` : ''}
     </p>
   );

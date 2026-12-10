@@ -137,6 +137,14 @@ export function jobObjects(
 const noun = (view: ObjectView | undefined, fallback = 'record') =>
   (view?.labelSingular ?? fallback).toLowerCase();
 
+/** "1 task", "60 tasks": a count of an object's records, with the schema's plural. */
+export function countOf(objects: JobObjects, objectTypeId: string | undefined, count: number) {
+  const view = objectTypeId ? objects.get(objectTypeId)?.view : undefined;
+  const one = noun(view);
+  const many = view ? view.labelPlural.toLowerCase() : 'records';
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 /** A filter keyed by field key, rekeyed by field name so the views' words can read it. */
 function byName(filter: unknown, names: ReadonlyMap<string, string>): unknown {
   if (Array.isArray(filter)) return filter.map((part) => byName(part, names));
@@ -215,7 +223,7 @@ export function triggerText(source: JobTriggerSource, objects: JobObjects, mode 
       ? `for each ${noun(matched)} that matches: ${filter}`
       : `for each ${noun(matched)}`;
     const one = sweep.focusField
-      ? `one job for the ${noun(matched)}’s ${focus?.label.toLowerCase() ?? who}`
+      ? `one job for the ${noun(matched)}’s ${who}`
       : `one job for each ${who}`;
     return [
       `${when}, ${each}: ${one}.`,
@@ -351,4 +359,30 @@ export function actionText(
     : action.effectClass === 'write'
       ? 'Made a change'
       : 'Asked the model';
+}
+
+const reasonWords: Record<string, string> = {
+  stop_rule: 'Its record matches the plan’s stop rule.',
+  person_stopped: 'A person stopped it.',
+  discarded_by_admin: 'An admin discarded its held work.',
+  focus_deleted: 'Its record was deleted.',
+  focus_merged_into_active_job: 'Its record was merged into one that already had a job.',
+  paused_plan_closed: 'Its plan was closed while paused.',
+  time_limit: 'It reached its time limit.',
+  run_limit: 'It reached its run limit.',
+  final_window_expired: 'Its last run did not finish in time.',
+  job_authority_lost: 'It lost access to an account or record it needs.',
+  invalid_job_artifact: 'Its plan needs a new approved version.',
+};
+
+/** Why a job is Stuck, Stopped or Expired, in words. The server stores a code. */
+export function stateReasonText(job: { state: string; stateReason: string | null }) {
+  const reason = job.stateReason;
+  if (!reason) return null;
+  return (
+    reasonWords[reason] ??
+    (job.state === 'stuck'
+      ? 'Its runs failed twice in a row. Retry it once the cause is fixed.'
+      : null)
+  );
 }

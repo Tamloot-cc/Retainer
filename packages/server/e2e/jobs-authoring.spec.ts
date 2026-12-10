@@ -291,7 +291,7 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await expect(page.getByText(base.versionId, { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Check handoffs every day' })).toBeVisible();
     // The proposed schedule reads plainly on the card and in the trigger list.
-    await expect(page.getByText('Every day at 08:00')).toHaveCount(2);
+    await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(2);
     await expect(page.getByText('0 8 * * *')).toHaveCount(0);
     await expect(page.getByText('Waiting for the named member’s account consent')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve version' })).toBeDisabled();
@@ -313,8 +313,8 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await page.reload();
     await expect(page.getByText('Applied', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Disable', exact: true }).click();
-    await expect(page.getByText('disabled', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Turn off', exact: true }).click();
+    await expect(page.getByText('Off', { exact: true })).toBeVisible();
     expect(await request<JobDraftReview>(`/v1/job-drafts/${draft.draftId}/review`)).toMatchObject({
       proposals: [{ triggerId: expect.any(String) }],
     });

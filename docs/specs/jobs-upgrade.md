@@ -1,7 +1,8 @@
 # Jobs upgrade: spec
 
 Status: **accepted** 2026-12-10. PR 1 (server and runner) is built; §22
-lists where it differs from this text. PR 2 (screens) is not started.
+lists where it differs from this text. PR 2 (screens) is built; §23 lists
+where it differs.
 
 This spec upgrades [Jobs](jobs.md). It keeps the four parts (plan, trigger,
 job, run) and the engine. It changes how jobs start, what a run can read,
@@ -1133,3 +1134,26 @@ here. Each choice is the simplest one that serves the two target jobs.
 | 17  | Versions on SDK 1        | A version checked against SDK 1 is not checked again. Its runs fail with `invalid_job_artifact`, and an admin approves a new version. There are no users to carry over                                                                                                                                   |
 | 18  | Run now on a sweep       | Run now starts a plain schedule's job. A plan whose only schedule is a sweep gets `409 job_run_now_sweep`: a sweep starts its jobs at its next tick                                                                                                                                                      |
 | 19  | Several start triggers   | Capture records every start trigger of the plan that could take the record then (`job_trigger_occurrences.trigger_ids`), the first one as `trigger_id`. The start path tries their filters in that order; a trigger enabled later never takes an earlier change or event                                 |
+
+## 23. As built: PR 2
+
+PR 2 builds the screens of §14 and the review card of §13. Plans are written
+and changed through the chat, so every screen shows a trigger, a filter and
+a rule in plain words and none edits them. A sweep reads "For each … that
+matches", never "sweep".
+
+| #  | Topic              | As built                                                                                                                                                                                                                                                                                                                                                            |
+| -- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1  | No editors         | PR 1's "Left for PR 2" list named an editor for rules, a filter builder and a sweeps setup. They are not built: the review card, the plan page and the trigger list say them in words, and the chat changes them                                                                                                                                                    |
+| 2  | Review card        | The card of a pending draft lists each trigger in words with what it matches now (`/triggers/preview`, editors only). Only a schedule says how many jobs its next run would start. It adds Rules, and for a shared plan with live jobs, how many continue on the version                                                                                            |
+| 3  | Jobs list          | Shared plans first, a paused plan on top. Each plan shows its status, its live jobs by state (`/stats`), and up to five of its jobs with the Stuck ones first, then links to the plan. One-off jobs are listed apart (`GET /v1/jobs?planKind=one_off`)                                                                                                              |
+| 4  | Counts for others  | `/stats` and `/sweeps` are for an admin or the plan's owner (§22, 13). Anyone else sees a plan's jobs without the counts and without the recent checks                                                                                                                                                                                                              |
+| 5  | Plan page          | A banner says why a plan paused and how to resume. Then the active version in words, the triggers with their match counts, the jobs by state and outcome, Stuck jobs, Retry all Stuck and Stop all live (admins), every job with a state filter, the recent checks, then the versions                                                                               |
+| 6  | Job page           | Titled by its record. Each run says what woke it, what it did (actions grouped by the run that asked for them, a refused send with its reason) and how it ended with the next look. This needed four fields on the run and two on the action, below                                                                                                                 |
+| 7  | Record page        | A Jobs section above the tabs lists the record's jobs, live first, with the plan, state, next look and reason or outcome. The plan's Start button stays in the record's header, where it was                                                                                                                                                                        |
+| 8  | Server reads added | A run carries `woke` (each delivery kind it handled, with a start's source), `ending` (its report's ending, a delay turned into a time) and `finalReason`. An action carries `runId` and `effectClass`. A job in a list carries `timer`, `stateReason` and `endedAt`. A blocked trigger carries `blockedCode`. `GET /v1/jobs` takes `planKind`. No column was added |
+| 9  | Codes in words     | The server stores codes for a job's state reason, a run's failure and an action's error. The screens map the known ones to words (`send_gap` reads "Not sent: too soon after the last message") and never show a code. An unknown Stuck reason reads as two failed runs                                                                                             |
+| 10 | Access words       | `records.remember` reads "Remember facts about Patients" in every Access list                                                                                                                                                                                                                                                                                       |
+| 11 | Filter words       | A filter reads through the same words as saved views. Those now say a yes-or-no value as Yes or No, and a list of values as "X-ray, Dentist or Hygienist"                                                                                                                                                                                                           |
+| 12 | Trigger controls   | A trigger's status reads On, Off or Blocked, a blocked one says why, and Disable is called Turn off                                                                                                                                                                                                                                                                 |
+

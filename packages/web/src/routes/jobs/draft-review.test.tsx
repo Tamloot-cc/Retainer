@@ -221,6 +221,7 @@ it('says a sweep, its live match count, the rules and the jobs that move, in pla
       {
         nameSingular: 'person',
         labelSingular: 'Patient',
+        labelPlural: 'Patients',
         fields: [
           field('doNotContact', 'Do not contact', 'boolean'),
           field('patientStatus', 'Status', 'select', [
@@ -232,6 +233,7 @@ it('says a sweep, its live match count, the rules and the jobs that move, in pla
       {
         nameSingular: 'task',
         labelSingular: 'Task',
+        labelPlural: 'Tasks',
         fields: [
           field('kind', 'Kind', 'select', [
             ['xray', 'X-ray'],
