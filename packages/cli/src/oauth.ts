@@ -104,8 +104,8 @@ async function tokens(discovery: Discovery, body: Record<string, string>): Promi
 export class KeyMode extends Error {}
 
 export class LoginRequired extends Error {
-  constructor() {
-    super('Log in to this Retainer server first.');
+  constructor(message = 'Log in to this Retainer server first.') {
+    super(message);
   }
 }
 

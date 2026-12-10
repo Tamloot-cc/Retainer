@@ -65,6 +65,7 @@ export type AccountsTestApp = {
       cookie: string;
       workspace?: string;
       staffGrant?: string;
+      idempotencyKey?: string;
       method?: string;
       body?: unknown;
     },
@@ -269,6 +270,7 @@ export function startAccountsApp(
           cookie: init.cookie,
           ...(init.workspace ? { 'x-retainer-workspace': init.workspace } : {}),
           ...(init.staffGrant ? { 'x-retainer-platform-admin': init.staffGrant } : {}),
+          ...(init.idempotencyKey ? { 'idempotency-key': init.idempotencyKey } : {}),
           ...('headers' in body ? body.headers : {}),
         },
       });

@@ -95,6 +95,31 @@ it('reports wrong usage and a missing login without a prompt', async () => {
   });
 });
 
+it('asks for a new login after one refusal from the account route', async () => {
+  let requests = 0;
+  const server = createServer((_request, response) => {
+    requests += 1;
+    response.writeHead(401, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { code: 'unauthorized', message: 'Login ended.' } }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing test address');
+    const origin = `http://127.0.0.1:${address.port}`;
+    await saveFixtureLogin(origin, 'sales');
+    await expect(command('whoami', '--server', origin)).resolves.toMatchObject({
+      code: 3,
+      data: { error: 'not_logged_in', message: 'Login ended.' },
+    });
+    expect(requests).toBe(1);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 it('explains key mode and returns a nonzero exit code', async () => {
   const server = createServer((_request, response) => response.writeHead(404).end());
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
