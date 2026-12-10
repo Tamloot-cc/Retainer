@@ -33,7 +33,16 @@ export function JobsPage() {
       api.jobs({ signal, planKind: 'one_off', ...(pageParam ? { cursor: pageParam } : {}) }),
     ...byCursor,
   });
+  // Live jobs of shared plans the list does not show, such as a plan archived
+  // while its jobs carry on, which only the plan's admins still see.
+  const otherLive = useQuery({
+    queryKey: [...key, 'other-live'],
+    queryFn: ({ signal }) => api.jobs({ signal, planKind: 'shared', ended: false, limit: 100 }),
+    enabled: !!plans.data && !plans.hasNextPage,
+  });
   const shared = attentionFirst(plans.data?.pages.flatMap(({ items }) => items) ?? []);
+  const listed = new Set(shared.map(({ id }) => id));
+  const otherJobs = (otherLive.data?.items ?? []).filter(({ planId }) => !listed.has(planId));
   const oneOffJobs = oneOff.data?.pages.flatMap(({ items }) => items) ?? [];
   const inChat = canStart('job', session);
   return (
@@ -60,7 +69,7 @@ export function JobsPage() {
       <Stack>
         {failedToLoad(plans) ? (
           <QueryError error={plans.error} retry={() => void plans.refetch()} />
-        ) : !plans.data || !oneOff.data ? (
+        ) : !plans.data || (!oneOff.data && !failedToLoad(oneOff)) ? (
           <Loading>Loading jobs…</Loading>
         ) : !shared.length && !oneOffJobs.length ? (
           <Empty
@@ -81,6 +90,18 @@ export function JobsPage() {
           <Button disabled={plans.isFetchingNextPage} onClick={() => void plans.fetchNextPage()}>
             More plans
           </Button>
+        ) : null}
+        {otherJobs.length ? (
+          <Section
+            title="Other live jobs"
+            hint="Jobs still running for plans this list doesn’t show, such as an archived plan."
+          >
+            <EntryList label="Other live jobs">
+              {otherJobs.map((job) => (
+                <JobRow key={job.id} job={job} name="plan" />
+              ))}
+            </EntryList>
+          </Section>
         ) : null}
         {failedToLoad(oneOff) ? (
           <QueryError error={oneOff.error} retry={() => void oneOff.refetch()} />

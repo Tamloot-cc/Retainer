@@ -302,3 +302,18 @@ it('promises no next look for a Stuck job, whose timer waits for a retry', async
   expect(row?.textContent).toContain('Stuck');
   expect(row?.textContent).not.toContain('Next look');
 });
+
+it('lists live jobs whose plan the list no longer shows, and stops loading when one-offs fail', async () => {
+  vi.spyOn(api, 'jobPlans').mockResolvedValue({ items: [], nextCursor: null });
+  vi.spyOn(api, 'jobs').mockImplementation(async (options = {}) => {
+    if (options.planKind === 'one_off') throw new Error('Server unavailable');
+    return {
+      items: [job('kept', { name: 'Archived follow-up', planId: 'gone' })],
+      nextCursor: null,
+    };
+  });
+  show(<JobsPage />);
+  const other = await screen.findByRole('list', { name: 'Other live jobs' });
+  expect(within(other).getByText('Archived follow-up')).toBeTruthy();
+  expect(screen.queryByText('Loading jobs…')).toBeNull();
+});

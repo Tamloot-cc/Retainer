@@ -33,9 +33,8 @@ export function TriggerMatches({
   const { session } = useWorkspace();
   const enabled = namesRecords(source) && canMutate(session);
   const preview = useQuery({
-    // Not under the jobs key: stopping or retrying jobs does not change what matches.
-    queryKey: [session.workspace.id, 'job-trigger-preview', planId, source],
-    staleTime: 60_000,
+    // Under the jobs key: stopping jobs or approving a version changes what would start.
+    queryKey: [...jobsKey(session.workspace.id), 'trigger-preview', planId, source],
     queryFn: () => api.previewJobTrigger(planId, source),
     enabled,
     retry: false,
