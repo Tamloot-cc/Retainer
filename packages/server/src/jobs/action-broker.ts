@@ -13,7 +13,7 @@ import { AppError, notFound } from '../errors.js';
 import { readAction } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
-import { planPrevious, sendAllowedAt } from '../job-runtime/plan-rules.js';
+import { planPrevious, sendAllowedAt, sendRefusal } from '../job-runtime/plan-rules.js';
 import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
 import { keyed, mapFilter } from '../records/plan-data.js';
 import { queryInputSchema, queryRecords } from '../records/query.js';
@@ -23,6 +23,7 @@ import { contextInputSchema, contextPack } from '../retrieval/context.js';
 import { timelineInputSchema, timelinePage } from '../retrieval/timeline.js';
 import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readJobEventContent } from './evidence.js';
+import { jobRules } from './rules.js';
 
 type ReadRequest = z.infer<typeof jobReadRequestSchema>;
 export type JobActionGuard = (tx: Tx) => Promise<void>;
@@ -356,8 +357,21 @@ export class JobActionBroker {
           and kind='action_retry' and payload->>'actionId'=${actionId}`;
         if (!claimed)
           throw new AppError(403, 'job_retry_not_claimed', 'this batch did not claim that retry');
-        const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
+        const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
         if (!action.retry_of || action.kind !== 'tool') throw notFound('job action retry');
+        // An authorized resend still honors the stop rule; its prompted run is exempt from the gap.
+        const refusal =
+          action.effect_class === 'send' &&
+          action.status === 'pending' &&
+          action.dispatch_state === 'reserved'
+            ? await sendRefusal(tx, lease, jobRules)
+            : null;
+        if (refusal) {
+          await tx`update jobs set send_count=greatest(send_count-1,0) where id=${lease.jobId}`;
+          const [refused] = await tx<JobAction[]>`update job_actions set status='failed',
+            error_code=${refusal},finished_at=clock_timestamp() where id=${action.id} returning *`;
+          return result(refused ?? action);
+        }
         return result(await this.options.tool.retry(tx, lease, action));
       }),
     );

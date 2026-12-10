@@ -1121,10 +1121,14 @@ export class Jobs {
       if (replay) return replay;
       const plan = await this.plan(tx, caller, planId, true);
       requireSharedVersion(plan, version.id, ['active']);
-      const [trigger] = await tx<{ id: string }[]>`
-        select id from job_triggers where workspace_id=${workspaceId} and plan_id=${planId}
-        and status='enabled' and source_kind='schedule' order by id limit 1`;
+      const [trigger] = await tx<{ id: string; sweep: boolean }[]>`
+        select id,source_spec ? 'records' as sweep from job_triggers where workspace_id=${workspaceId}
+        and plan_id=${planId} and status='enabled' and source_kind='schedule'
+        order by source_spec ? 'records',id limit 1`;
       if (!trigger) throw conflict('job_no_schedule', 'this plan has no enabled schedule');
+      // A sweep starts one job per record on its own schedule, not one job now.
+      if (trigger.sweep)
+        throw conflict('job_run_now_sweep', 'a sweep starts its jobs at its next scheduled time');
       const job = await createJob(tx, workspaceId, {
         planId,
         planKind: 'shared',
@@ -1838,6 +1842,8 @@ export class Jobs {
         (current.kind === 'shared' && current.active_version_id !== version.id)
       )
         throw staleVersion();
+      if (await jobRules.stopMatches(tx, caller.workspaceId, version.rules, prepared.focusRecordId))
+        throw stopRuleConflict(prepared.focusRecordId);
       if (current.kind === 'one_off') {
         this.requireDraftStart(prepared, input, receiptKey.sourceId);
         const proof = input.approvalProof;
@@ -1878,10 +1884,6 @@ export class Jobs {
             'active_job_conflict',
             existing.id,
           );
-        if (
-          await jobRules.stopMatches(tx, caller.workspaceId, version.rules, prepared.focusRecordId)
-        )
-          throw stopRuleConflict(prepared.focusRecordId);
       }
       const authority = authorityFor(version, identity.userId, false, prepared.accounts);
       authority.basis = current.kind === 'shared' ? 'shared_plan' : 'member';

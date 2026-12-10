@@ -27,6 +27,7 @@ import type {
   JobVersion,
 } from '../../src/job-runtime/types.js';
 import { JobActionBroker } from '../../src/jobs/action-broker.js';
+import { jobAuthoringDefinition } from '../../src/jobs/drafts.js';
 import { jobRecordActions } from '../../src/jobs/record-actions.js';
 import { jobRules } from '../../src/jobs/rules.js';
 import { Jobs } from '../../src/jobs/service.js';
@@ -234,7 +235,9 @@ const tool = (operation: string, effectClass: 'send' | 'write') => ({
 });
 
 /** The clinic's plan of §15: grants, limits and rules, approved and consented by the admin. */
-async function clinicPlan(options: { tools?: boolean; rules?: JobPlanRules } = {}) {
+async function clinicPlan(
+  options: { tools?: boolean; rules?: JobPlanRules; limits?: typeof limits } = {},
+) {
   const planId = randomUUID();
   const versionId = randomUUID();
   const withTools = options.tools ?? true;
@@ -282,7 +285,7 @@ async function clinicPlan(options: { tools?: boolean; rules?: JobPlanRules } = {
       values(${versionId},${workspaceId},${planId},1,'Pre-treatment follow-up',
         'Get every consulted patient to book and complete their pre-treatment tasks',
         'No open pre-treatment task','source','digest','2','{"type":"object","properties":{}}',
-        ${tx.json(steps)},${tx.json(ceiling)},${tx.json(limits)},${tx.json(rules)},
+        ${tx.json(steps)},${tx.json(ceiling)},${tx.json(options.limits ?? limits)},${tx.json(rules)},
         '{"status":"valid","sourceDigest":"digest","sdkVersion":"2"}',
         ${people.admin.id},'consent',now(),${tx.json(system)},now(),${tx.json(system)})`;
     await tx`update job_plans set status='active',active_version_id=${versionId},
@@ -911,5 +914,101 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
     await expect(
       jobs.start(session, plan.planId, { ...input, approvalProof }, 'opted-out'),
     ).rejects.toMatchObject({ code: 'job_stop_rule' });
+  });
+
+  it('counts failed final runs toward the pause', async () => {
+    const plan = await clinicPlan({ tools: false, rules: {}, limits: { ...limits, maxRuns: 1 } });
+    for (let index = 0; index < 5; index++) {
+      const jobId = await startedJob(plan, await patient(`Final ${index}`));
+      for (;;) {
+        const claimed = required(await engine.claim(workspaceId, jobId));
+        if (!(await engine.fail(claimed.lease, 'runner_crashed')).retrying) break;
+      }
+    }
+    const [paused] =
+      await db.owner`select status,paused_reason from job_plans where id=${plan.planId}`;
+    expect(paused).toEqual({ status: 'paused', paused_reason: 'failures' });
+  });
+
+  it('keeps the rules when a plan is read for editing', async () => {
+    const plan = await clinicPlan();
+    const [version] = await db.owner<JobVersion[]>`select * from job_plan_versions
+      where id=${plan.versionId}`;
+    expect(jobAuthoringDefinition(required(version)).rules).toEqual(plan.rules);
+  });
+
+  it('refuses Run now for a sweep, and starts nothing after its trigger is disabled', async () => {
+    const plan = await clinicPlan({ tools: false, rules: {} });
+    const sweep = await sweepTrigger(plan);
+    await expect(
+      jobs.runNow(session, plan.planId, { expectedVersionId: plan.versionId, input: {} }, 'now'),
+    ).rejects.toMatchObject({ code: 'job_run_now_sweep' });
+    await openTask(await patient('Disabled'), 'X-ray');
+    await sources.process(workspaceId);
+    await db.owner`update job_triggers set status='disabled' where id=${sweep}`;
+    await sources.process(workspaceId);
+    const [closed] = await db.owner`select started,finished_at is not null as finished
+      from job_sweeps where trigger_id=${sweep}`;
+    expect(closed).toEqual({ started: 0, finished: true });
+  });
+
+  it('closes an open sweep when an admin discards held work', async () => {
+    const plan = await clinicPlan({ tools: false, rules: {} });
+    const sweep = await sweepTrigger(plan);
+    await openTask(await patient('Held'), 'X-ray');
+    await sources.process(workspaceId);
+    await jobs.pause(session, plan.planId, plan.versionId, true);
+    await jobs.held(session, plan.planId, { expectedVersionId: plan.versionId, action: 'discard' });
+    await jobs.pause(session, plan.planId, plan.versionId, false);
+    await sources.process(workspaceId);
+    const [closed] = await db.owner`select started,finished_at is not null as finished
+      from job_sweeps where trigger_id=${sweep}`;
+    expect(closed).toEqual({ started: 0, finished: true });
+  });
+
+  it('starts a record-change job when a second trigger of the plan takes the record', async () => {
+    const plan = await clinicPlan({ tools: false, rules: {} });
+    const status = await fieldKey(objects.task, 'status');
+    const change = (value: string) => ({
+      kind: 'record_change',
+      objectTypeId: objects.task,
+      operation: 'update',
+      filter: { [status]: { eq: value } },
+    });
+    await trigger(plan, change('done'), 'record');
+    await trigger(plan, change('in_progress'), 'record');
+    const task = await openTask(await patient('Second'), 'X-ray');
+    await patchRecord(sql, caller, task, { values: { status: 'in_progress' } });
+    await sources.process(workspaceId);
+    await sources.process(workspaceId);
+    expect(await liveJob(plan.planId, task)).toBeDefined();
+  });
+
+  it('refuses an authorized resend once the record opts out', async () => {
+    const plan = await clinicPlan();
+    const focus = await patient('Resent');
+    const jobId = await startedJob(plan, focus);
+    const first = required(await engine.claim(workspaceId, jobId));
+    const sent = await send(first.lease, 'reminder', '1');
+    await engine.settle(first.lease, wait('waiting for an answer'));
+    const [action] = await db.owner<
+      { request_hash: string }[]
+    >`update job_actions set status='unknown'
+      where id=${sent.actionId} returning request_hash`;
+    const replacement = await jobs.authorizeActionRetry(
+      session,
+      jobId,
+      sent.actionId,
+      { expectedRequestHash: required(action).request_hash, acknowledgeUnknown: true },
+      'resend',
+    );
+    const retry = required(await engine.claim(workspaceId, jobId));
+    await patchRecord(sql, caller, focus, { values: { doNotContact: true } });
+    expect(await broker.dispatchRetry(retry.lease, replacement.id)).toMatchObject({
+      status: 'failed',
+      errorCode: 'stop_rule',
+    });
+    const [job] = await db.owner`select send_count from jobs where id=${jobId}`;
+    expect(job).toEqual({ send_count: 1 });
   });
 });

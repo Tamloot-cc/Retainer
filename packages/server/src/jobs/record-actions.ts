@@ -185,10 +185,11 @@ async function remember(
         });
         if (plan.target.kind !== 'record')
           throw new AppError(422, 'wrong_object', 'remember a fact on a record');
-        // rememberFact locks the cited event, then the record, in the order deletion takes.
-        const [record] = await tx<{ object_type_id: string }[]>`select object_type_id from records
-          where workspace_id=${lease.workspaceId} and id=${plan.destination}`;
-        if (record?.object_type_id !== object.id)
+        // The cited event, then the record, then the job: the order deletion takes.
+        // rememberFact takes the same row locks again below.
+        if (input.source) await lockSource(tx, context, input.source);
+        const record = await lockRecord(tx, lease.workspaceId, plan.target.id);
+        if (record.object_type_id !== object.id)
           throw new AppError(422, 'wrong_object', 'the record belongs to a different object type');
         const reserved = await reserveJobAction(tx, lease, action);
         await guard?.(tx);

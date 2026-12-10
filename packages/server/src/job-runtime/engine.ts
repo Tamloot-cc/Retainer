@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { Fragment } from 'postgres';
 import type { Sql } from '../db/client.js';
 import { inWorkspace, jsonValue, lockSchemaShared, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
@@ -52,6 +53,16 @@ export async function discoverJobWorkspaces(
   const rows = await executor<{ workspace_id: string }[]>`
     select workspace_id from retainer_jobs_due(${afterId}::uuid,${limit}::integer)`;
   return rows.map((row) => row.workspace_id);
+}
+
+/**
+ * The plan row before any of its job rows: settlement and failures update the
+ * plan's failure count, and feed routing holds the plan row while it delivers
+ * to jobs (§11.2).
+ */
+async function lockPlanRow(tx: Tx, workspaceId: string, planId: string | Fragment) {
+  await tx`select 1 from job_plans where workspace_id=${workspaceId} and id=${planId}
+    for no key update`;
 }
 
 /** Stable for the transaction only after lockJobConfiguration. */
@@ -143,6 +154,7 @@ export class JobEngine {
     >`select count(*)::integer as n from job_runs where workspace_id=${workspaceId}
       and state='leased' and lease_until>clock_timestamp()`;
     if (!count || count.n >= this.concurrency) return null;
+    await lockPlanRow(tx, workspaceId, candidate.plan_id);
     let [job] = await tx<
       JobView[]
     >`select * from jobs where workspace_id=${workspaceId} and id=${jobId} for update skip locked`;
@@ -400,6 +412,11 @@ export class JobEngine {
 
   private async leaseRows(tx: Tx, lease: JobLease, lockFocus = false) {
     await lockJobAdmission(tx, lease);
+    await lockPlanRow(
+      tx,
+      lease.workspaceId,
+      tx`(select plan_id from jobs where workspace_id=${lease.workspaceId} and id=${lease.jobId})`,
+    );
     // Inserting a question takes a foreign-key lock on the focus. Take it
     // before the job lock, in the same order as record merge and deletion.
     if (lockFocus)
@@ -626,6 +643,7 @@ export class JobEngine {
   ): Promise<JobSettlement> {
     await abandonDispatches(tx, run);
     await tx`update job_runs set state='failed',lease_until=null,effects_until=null,failure_code=${code},finished_at=clock_timestamp() where id=${run.id}`;
+    await this.countPlanFailure(tx, job);
     let state: JobState;
     if (run.final_reason) {
       state = 'expired';
@@ -633,7 +651,6 @@ export class JobEngine {
     } else {
       await tx`update job_inbox set run_id=null where run_id=${run.id} and handled_at is null`;
       state = job.failure_streak >= 1 ? 'stuck' : 'waiting';
-      await this.countPlanFailure(tx, job);
       const now = await jobClock(tx);
       const retry = state === 'stuck' ? null : earlier(shifted(now, FALLBACK_MS), job.expires_at);
       if (state === 'stuck') await closeQuestions(tx, job.id);

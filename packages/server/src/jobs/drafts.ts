@@ -108,5 +108,6 @@ export function jobAuthoringDefinition(version: JobVersion): JobPlanAuthoring['d
     limits: version.limits,
     intentSteps: version.intent_steps,
     ...(version.record_action ? { recordAction: version.record_action } : {}),
+    ...(version.rules ? { rules: version.rules } : {}),
   };
 }

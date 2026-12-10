@@ -14,6 +14,8 @@ type EventRoute = {
   linkedRecordIds: readonly string[];
   cause?: readonly string[];
   causeDepth?: number;
+  /** The change-feed position of the event, so a start trigger enabled later skips it. */
+  position?: string;
 };
 
 type StartTrigger = {
@@ -44,10 +46,11 @@ export async function routeJobEvent(tx: Tx, workspaceId: string, route: EventRou
     select distinct id,object_type_id from focus where merged_into_id is null and deleted_at is null
     order by id`;
   const ids = focus.map((row) => row.id);
+  // Locked, so a job finishing now is either seen ended or sees this delivery.
   const recipients = await tx<{ id: string }[]>`
     select id from jobs where workspace_id=${workspaceId} and plan_id=${route.planId}
       and focus_record_id=any(${ids}::uuid[]) and state in ('running','waiting','needs_you','stuck')
-    order by id`;
+    order by id for update`;
   const delivery = {
     ...route.source,
     planId: route.planId,
@@ -68,6 +71,7 @@ export async function routeJobEvent(tx: Tx, workspaceId: string, route: EventRou
         where t.workspace_id=${workspaceId} and t.plan_id=${route.planId} and t.status='enabled'
           and t.source_kind='record_event' and t.mode='start'
           and t.source_spec->>'objectTypeId'=${route.objectTypeId}
+          and (${route.position ?? null}::bigint is null or coalesce(t.after_position,0)<${route.position ?? null}::bigint)
           and p.status in ('active','paused') and v.approved_at is not null and v.withdrawn_at is null
         order by t.id limit 1`;
   const starts = trigger ? focus.filter((row) => row.object_type_id === trigger.focus_type) : [];

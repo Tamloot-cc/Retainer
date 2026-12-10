@@ -264,6 +264,9 @@ export class JobSources {
     await tx`update job_plans p set feed_position=c.position from change_counters c
       where p.workspace_id=${workspaceId} and p.id=${planId} and c.workspace_id=p.workspace_id
         and p.feed_error is null and p.feed_position<c.position`;
+    // A held sweep is discarded too. Pages take the configuration lock before the sweep row.
+    await tx`update job_sweeps set finished_at=clock_timestamp()
+      where workspace_id=${workspaceId} and plan_id=${planId} and finished_at is null`;
   }
 
   async process(workspaceId: string, limit = 50) {
@@ -345,6 +348,33 @@ export class JobSources {
    */
   private async sweepPage(tx: Tx, workspaceId: string, sweepId: string): Promise<boolean | null> {
     await lockSchemaShared(tx, workspaceId);
+    const state = () => tx<
+      {
+        status: string;
+        source_spec: Extract<TriggerSource, { kind: 'schedule' }>;
+        plan_status: string;
+        version_id: string | null;
+      }[]
+    >`select t.status,t.source_spec,p.status as plan_status,p.active_version_id as version_id
+      from job_sweeps s join job_triggers t on t.workspace_id=s.workspace_id and t.id=s.trigger_id
+      join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
+      where s.workspace_id=${workspaceId} and s.id=${sweepId}`;
+    // The first read only chooses the grant to lock. Everything is read again
+    // under the configuration lock, so a Disable, a pause or an approval that
+    // commits meanwhile is seen.
+    const [planned] = await state();
+    const [plannedVersion] = planned?.version_id
+      ? await tx<JobVersion[]>`select * from job_plan_versions
+          where workspace_id=${workspaceId} and id=${planned.version_id}`
+      : [];
+    const plannedMember = plannedVersion?.grant_ceiling.triggerMember;
+    if (plannedVersion && plannedMember)
+      await lockAuthority(
+        tx,
+        workspaceId,
+        authorityFor(plannedVersion, plannedMember.userId, true, plannedMember.accounts),
+      );
+    await lockJobConfiguration(tx, workspaceId);
     const [sweep] = await tx<Sweep[]>`select * from job_sweeps where workspace_id=${workspaceId}
       and id=${sweepId} and finished_at is null for update skip locked`;
     if (!sweep) return null;
@@ -356,28 +386,19 @@ export class JobSources {
         where id=${sweep.id}`;
       return true;
     };
-    const [trigger] = await tx<
-      {
-        status: string;
-        source_spec: Extract<TriggerSource, { kind: 'schedule' }>;
-        plan_status: string;
-        version_id: string | null;
-      }[]
-    >`select t.status,t.source_spec,p.status as plan_status,p.active_version_id as version_id
-      from job_triggers t join job_plans p on p.workspace_id=t.workspace_id and p.id=t.plan_id
-      where t.workspace_id=${workspaceId} and t.id=${sweep.trigger_id}`;
+    const [trigger] = await state();
     if (trigger?.plan_status === 'paused') return null;
     const spec = trigger?.source_spec.records;
     if (!trigger || !spec || trigger.status !== 'enabled' || trigger.plan_status !== 'active')
       return close();
+    // A version approved after the first read needs its own grant locked: the next pass does it.
+    if (trigger.version_id !== planned?.version_id) return null;
     const [version] = await tx<JobVersion[]>`select * from job_plan_versions
       where workspace_id=${workspaceId} and id=${trigger.version_id}
         and approved_at is not null and withdrawn_at is null`;
     const member = version?.grant_ceiling.triggerMember;
     if (!version || !member) return close();
     const authority = authorityFor(version, member.userId, true, member.accounts);
-    await lockAuthority(tx, workspaceId, authority);
-    await lockJobConfiguration(tx, workspaceId);
     // A member or account that cannot act starts nothing, rather than a Stuck job per record.
     if (!(await triggerAvailable(tx, workspaceId, version))) return close();
     const schema = await getSchema(tx, workspaceId);
@@ -524,6 +545,7 @@ export class JobSources {
         linkedRecordIds: event.related_record_ids,
         cause: event.cause,
         causeDepth: event.cause_depth,
+        position: event.position,
       });
     const position =
       events.length === batch ? (events.at(-1)?.position ?? head.position) : head.position;
@@ -671,30 +693,52 @@ export class JobSources {
    * that no longer fits the schema blocks the trigger.
    */
   private async passesFilter(tx: Tx, workspaceId: string, triggerId: string, focus: string) {
-    const [trigger] = await tx<{ source_spec: TriggerSource }[]>`
-      select source_spec from job_triggers where workspace_id=${workspaceId} and id=${triggerId}`;
+    const [trigger] = await tx<{ plan_id: string; source_spec: TriggerSource }[]>`
+      select plan_id,source_spec from job_triggers where workspace_id=${workspaceId} and id=${triggerId}`;
     const spec = trigger?.source_spec;
-    const condition =
-      spec?.kind === 'record_change' && spec.filter
-        ? { objectTypeId: spec.objectTypeId, filter: spec.filter }
-        : spec?.kind === 'record_event' && spec.focus
-          ? spec.focus
-          : undefined;
-    if (!condition) return true;
-    try {
-      return await recordMatches(
-        tx,
-        workspaceId,
-        await getSchema(tx, workspaceId),
-        condition.objectTypeId,
-        condition.filter,
-        focus,
-      );
-    } catch (error) {
-      if (!(error instanceof AppError) || error.code !== 'invalid_filter') throw error;
-      await tx`update job_triggers set status='blocked',blocked_code='invalid_filter',updated_at=clock_timestamp()
-        where workspace_id=${workspaceId} and id=${triggerId}`;
-      return false;
+    if (!trigger || !spec) return true;
+    // Capture keeps one trigger per plan and change. A record change passes if
+    // the captured trigger, or another enabled trigger of the plan for the same
+    // change with no transition of its own, takes the record as it is now.
+    const candidates =
+      spec.kind === 'record_change'
+        ? await tx<
+            { id: string; source_spec: Extract<TriggerSource, { kind: 'record_change' }> }[]
+          >`
+          select id,source_spec from job_triggers where workspace_id=${workspaceId} and (id=${triggerId}
+            or (plan_id=${trigger.plan_id} and status='enabled' and source_kind='record_change' and mode='start'
+              and source_spec->>'objectTypeId'=${spec.objectTypeId}
+              and source_spec->>'operation'=${spec.operation} and not source_spec ? 'fieldKey'))
+          order by id=${triggerId} desc,id`
+        : [{ id: triggerId, source_spec: spec }];
+    const schema = await getSchema(tx, workspaceId);
+    for (const candidate of candidates) {
+      const source = candidate.source_spec;
+      const condition =
+        source.kind === 'record_change'
+          ? source.filter && { objectTypeId: source.objectTypeId, filter: source.filter }
+          : source.kind === 'record_event'
+            ? source.focus
+            : undefined;
+      if (!condition) return true;
+      try {
+        if (
+          await recordMatches(
+            tx,
+            workspaceId,
+            schema,
+            condition.objectTypeId,
+            condition.filter,
+            focus,
+          )
+        )
+          return true;
+      } catch (error) {
+        if (!(error instanceof AppError) || error.code !== 'invalid_filter') throw error;
+        await tx`update job_triggers set status='blocked',blocked_code='invalid_filter',updated_at=clock_timestamp()
+          where workspace_id=${workspaceId} and id=${candidate.id}`;
+      }
     }
+    return false;
   }
 }
