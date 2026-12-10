@@ -58,9 +58,9 @@ type Seed = {
 /** A version, never approved unless `approved`. */
 async function addVersion(tx: Tx, planId: string, number: number, approved: boolean) {
   const id = randomUUID();
-  await tx`insert into job_plan_versions(id,workspace_id,plan_id,number,goal,completion_criteria,
+  await tx`insert into job_plan_versions(id,workspace_id,plan_id,number,name,goal,completion_criteria,
       source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,approved_by,approved_at,created_by)
-    values(${id},${workspace.id},${planId},${number},${`Follow up ${number}`},'done','source','digest','1',
+    values(${id},${workspace.id},${planId},${number},${`Follow-up ${number}`},${`Follow up ${number}`},'done','source','digest','1',
       '{}','{}','{}','{}',${approved ? tx.json(system) : null},${approved ? new Date() : null},${tx.json(system)})`;
   return id;
 }
