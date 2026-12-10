@@ -157,14 +157,20 @@ export function JobRecordStart({
 /** The jobs working on a record: live ones first, each with its plan, state and next look. */
 export function RecordJobs({ recordId }: { recordId: string }) {
   const { session } = useWorkspace();
-  const jobs = useQuery({
-    queryKey: [...jobsKey(session.workspace.id), 'record', recordId],
-    queryFn: ({ signal }) => api.jobs({ signal, focusRecordId: recordId, limit: 20 }),
+  const key = [...jobsKey(session.workspace.id), 'record', recordId];
+  // Live jobs first, all of them; then the latest that ended.
+  const live = useQuery({
+    queryKey: [...key, 'live'],
+    queryFn: ({ signal }) =>
+      api.jobs({ signal, focusRecordId: recordId, ended: false, limit: 100 }),
     enabled: !!session.jobsAvailable,
   });
-  const rows = [...(jobs.data?.items ?? [])].sort(
-    (a, b) => Number(!!a.endedAt) - Number(!!b.endedAt),
-  );
+  const ended = useQuery({
+    queryKey: [...key, 'ended'],
+    queryFn: ({ signal }) => api.jobs({ signal, focusRecordId: recordId, ended: true, limit: 10 }),
+    enabled: !!session.jobsAvailable,
+  });
+  const rows = [...(live.data?.items ?? []), ...(ended.data?.items ?? [])];
   if (!rows.length) return null;
   return (
     <Section

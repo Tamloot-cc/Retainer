@@ -111,7 +111,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
             <JobStateBadge state={job.state} />
             {stateReasonText(job) ? <p className="break-words">{stateReasonText(job)}</p> : null}
           </dd>
-          {live && job.timer ? (
+          {live && job.state !== 'stuck' && job.timer ? (
             <>
               <dt className="font-medium">Next look</dt>
               <dd className="break-words">
@@ -247,8 +247,19 @@ function RunEnding({ run }: { run: JobRunView }) {
     const failed = failureText(run);
     return failed ? <p className="text-muted-foreground">{failed}</p> : null;
   }
-  if (ending.kind === 'finish')
+  if (run.settledState === 'stopped')
     return (
+      <p className="break-words">
+        <span className="font-medium">Stopped:</span> its record matches the plan’s stop rule.
+      </p>
+    );
+  if (ending.kind === 'finish')
+    return run.settledState && run.settledState !== 'done' && run.settledState !== 'expired' ? (
+      <p className="break-words">
+        <span className="font-medium">Meant to finish</span> ({ending.outcome}), but news had
+        arrived, so it runs again.
+      </p>
+    ) : (
       <p className="break-words">
         <span className="font-medium">Finished:</span> {ending.outcome}
         {last}
@@ -259,6 +270,8 @@ function RunEnding({ run }: { run: JobRunView }) {
       {' '}
       Next look <JobTime value={ending.next.at} />: {ending.next.reason}
     </>
+  ) : ending.kind === 'ask' ? (
+    ' It waits for the answer and checks back later.'
   ) : (
     ' It waits for news.'
   );
@@ -363,15 +376,15 @@ function JobStory({
           );
         })}
       </Timeline>
-      {runs.hasNextPage ? (
+      {runs.hasNextPage || actions.hasNextPage ? (
         <Button
-          disabled={runs.isFetchingNextPage}
+          disabled={runs.isFetchingNextPage || actions.isFetchingNextPage}
           onClick={() => {
-            void runs.fetchNextPage();
+            if (runs.hasNextPage) void runs.fetchNextPage();
             if (actions.hasNextPage) void actions.fetchNextPage();
           }}
         >
-          Earlier runs
+          {runs.hasNextPage ? 'Earlier runs' : 'Earlier actions'}
         </Button>
       ) : null}
     </section>

@@ -115,26 +115,23 @@ const shownJobs = 5;
 function PlanGroup({ plan }: { plan: JobPlan }) {
   const { session } = useWorkspace();
   const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
-  const started = plan.status !== 'draft';
   // Counts are for an admin or the plan's owner; others see the plan's jobs without them.
   const stats = useQuery({
     queryKey: [...key, 'stats'],
     queryFn: ({ signal }) => api.jobPlanStats(plan.id, signal),
-    enabled: started,
     retry: false,
   });
-  const stuck = stats.data?.live.stuck ?? 0;
+  // Stuck jobs come first, read without the counts so anyone sees the ones they can open.
   const stuckJobs = useQuery({
-    queryKey: [...key, 'jobs', 'stuck'],
+    queryKey: [...key, 'jobs', 'stuck', shownJobs],
     queryFn: ({ signal }) =>
       api.jobs({ signal, planId: plan.id, state: 'stuck', limit: shownJobs }),
-    enabled: stuck > 0,
   });
   const latest = useQuery({
     queryKey: [...key, 'jobs', 'latest'],
     queryFn: ({ signal }) => api.jobs({ signal, planId: plan.id, limit: shownJobs }),
-    enabled: started,
   });
+  const stuck = stats.data?.live.stuck ?? stuckJobs.data?.items.length ?? 0;
   const rows = [
     ...(stuckJobs.data?.items ?? []),
     ...(latest.data?.items ?? []).filter(

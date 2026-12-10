@@ -19,10 +19,16 @@ export function TriggerMatches({
   planId,
   source,
   objects,
+  predict = true,
 }: {
   planId: string;
   source: JobTriggerSource;
   objects: JobObjects;
+  /**
+   * Whether to say how many jobs the next run would start. The preview applies
+   * the active version's stop rule, so a draft's card says only what matches.
+   */
+  predict?: boolean;
 }) {
   const { session } = useWorkspace();
   const enabled = namesRecords(source) && canMutate(session);
@@ -47,7 +53,7 @@ export function TriggerMatches({
   const names = sample.map(({ label }) => label ?? 'Untitled record');
   // Only a schedule starts jobs from what matches; the others wait for a change or a message.
   const starts =
-    source.kind === 'schedule' && matched
+    predict && source.kind === 'schedule' && matched
       ? ` The next run would start ${wouldStart} job${wouldStart === 1 ? '' : 's'}.`
       : '';
   return (
@@ -90,7 +96,7 @@ export function JobTriggers({
                 {statusWords[trigger.status]}
               </Badge>
               <div className="min-w-0 flex-1 space-y-0.5">
-                {triggerText(trigger.source, objects, trigger.mode).map((line) => (
+                {triggerText(trigger.source, objects, trigger.mode, trigger.keyMode).map((line) => (
                   <p key={line}>{line}</p>
                 ))}
               </div>

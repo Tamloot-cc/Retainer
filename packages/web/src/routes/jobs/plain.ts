@@ -38,10 +38,10 @@ function weekdays(days: number[]) {
 
 /**
  * A five-field cron in plain words, such as "Sun–Thu at 09:00". Shapes it
- * cannot say plainly come back as "Schedule <cron>", so it is never wrong.
+ * cannot say plainly come back as "On a custom schedule", so it never shows code.
  */
 export function scheduleText(cron: string) {
-  const fallback = `Schedule ${cron}`;
+  const fallback = 'On a custom schedule';
   const [minuteText = '', hourText = '', dayText = '', monthText = '', weekdayText = ''] = cron
     .trim()
     .split(/\s+/);
@@ -204,7 +204,12 @@ export function reenterText(reenter: JobReenter, who: string) {
  * A trigger in plain words: when it acts, on which records, and what it
  * does. A sweep reads "For each … that matches", never "sweep".
  */
-export function triggerText(source: JobTriggerSource, objects: JobObjects, mode = 'start') {
+export function triggerText(
+  source: JobTriggerSource,
+  objects: JobObjects,
+  mode = 'start',
+  keyMode?: 'occurrence' | 'record',
+) {
   if (source.kind === 'schedule') {
     const when = scheduleText(source.cron);
     const sweep = source.records;
@@ -258,7 +263,12 @@ export function triggerText(source: JobTriggerSource, objects: JobObjects, mode 
     when = `When a ${what}’s ${entered.field} becomes ${entered.value}`;
   } else
     when = source.operation === 'create' ? `When a ${what} is created` : `When a ${what} changes`;
-  const does = mode === 'start' ? `one job for the ${what}` : `it wakes the ${what}’s live job`;
+  const does =
+    mode !== 'start'
+      ? `it wakes the ${what}’s live job`
+      : keyMode === 'occurrence'
+        ? `a new job each time, even while the ${what} has one`
+        : `one job for the ${what}`;
   return [`${when}${filter ? ` and matches: ${filter}` : ''}: ${does}.`];
 }
 
@@ -292,7 +302,8 @@ export function wokeText(
   woke: JobRunView['woke'],
   { sweep = false }: { sweep?: boolean } = {},
 ): string {
-  if (!woke.length) return 'Picked up again after a retry';
+  // A failed run hands its deliveries back for the next one, so it keeps none.
+  if (!woke.length) return '';
   const text = joinWords(
     woke
       .map(({ kind, source }) => {

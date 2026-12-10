@@ -26,7 +26,7 @@ import { newChat } from '../agent/first-message.js';
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess, JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
-import { jobsKey, useJobWords } from './model.js';
+import { jobsKey, notAllowed, useJobWords } from './model.js';
 import { countOf, limitsText, rulesText, sendNoun } from './plain.js';
 import { JobPlanControls, JobVersionControls, PlanConfirmation } from './plan-controls.js';
 import { JobPreview } from './preview.js';
@@ -114,7 +114,7 @@ export function JobPlanPage() {
               {plan.triggers.length ? (
                 <JobTriggers planId={plan.id} triggers={plan.triggers} />
               ) : null}
-              {plan.kind === 'shared' && plan.status !== 'draft' ? (
+              {plan.kind === 'shared' ? (
                 <>
                   <PlanJobs plan={plan} />
                   {plan.triggers.some(
@@ -232,9 +232,8 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
     retry: false,
   });
   const stuck = useQuery({
-    queryKey: [...key, 'jobs', 'stuck'],
+    queryKey: [...key, 'jobs', 'stuck', 50],
     queryFn: ({ signal }) => api.jobs({ signal, planId: plan.id, state: 'stuck', limit: 50 }),
-    enabled: (stats.data?.live.stuck ?? 0) > 0,
   });
   const jobs = useInfiniteQuery({
     queryKey: [...key, 'jobs', 'all', state],
@@ -248,12 +247,17 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
     ...byCursor,
   });
   const live = stats.data ? Object.values(stats.data.live).reduce((a, b) => a + b, 0) : 0;
-  const stuckCount = stats.data?.live.stuck ?? 0;
+  const stuckCount = stats.data?.live.stuck ?? stuck.data?.items.length ?? 0;
   const control =
     canMutate(session, 'admin') && plan.activeVersionId && plan.status !== 'archived'
       ? plan.activeVersionId
       : null;
-  const refresh = () => client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) });
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
+      // Stopping a job closes its open questions.
+      client.invalidateQueries({ queryKey: [session.workspace.id, 'review'] }),
+    ]);
   const rows = jobs.data?.pages.flatMap(({ items }) => items) ?? [];
   return (
     <section className="space-y-3" aria-label="Jobs">
@@ -263,8 +267,8 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <LiveCounts stats={stats.data} />
             <Badge>
-              {count(stats.data.sendsLast30Days, sendNoun(activeGrant(plan)) ?? 'message')} sent in
-              30 days
+              {count(stats.data.sendsLast30Days, sendNoun(activeGrant(plan)) ?? 'message')} sent or
+              tried in 30 days
             </Badge>
           </div>
           <EndedSummary stats={stats.data} />
@@ -296,6 +300,9 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
             />
           ) : null}
         </div>
+      ) : null}
+      {stats.error && !notAllowed(stats.error) ? (
+        <QueryError error={stats.error} retry={() => void stats.refetch()} />
       ) : null}
       {message ? <Notice>{message}</Notice> : null}
       {stuck.data?.items.length ? (
@@ -382,13 +389,16 @@ function PlanSweeps({ plan }: { plan: JobPlanDetail }) {
     ...byCursor,
     retry: false,
   });
-  if (sweeps.error) return null;
+  if (sweeps.error && notAllowed(sweeps.error)) return null;
   const rows = sweeps.data?.pages.flatMap(({ items }) => items) ?? [];
   const objectOf = (trigger: JobTrigger | undefined) =>
     trigger?.source.kind === 'schedule' ? trigger.source.records?.objectTypeId : undefined;
   return (
     <section className="space-y-2" aria-label="Recent checks for matching records">
       <h2 className="font-semibold">Recent checks for matching records</h2>
+      {sweeps.error ? (
+        <QueryError error={sweeps.error} retry={() => void sweeps.refetch()} />
+      ) : null}
       {sweeps.data && !rows.length ? (
         <p className="text-sm text-muted-foreground">
           No check has run yet. The first runs at the next scheduled time.

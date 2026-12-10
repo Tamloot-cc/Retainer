@@ -274,7 +274,9 @@ it('says a sweep, its live match count, the rules and the jobs that move, in pla
   );
   expect(when).toContain('A patient can get a new job 30 days after the last one ended.');
   expect(when).toContain('At most 100 new jobs each time.');
-  expect(when).toContain('The next run would start 23 jobs. For example: X-ray for Dana.');
+  // A draft's card counts what matches; how many would start depends on the active rules.
+  expect(when).toContain('For example: X-ray for Dana.');
+  expect(when).not.toContain('The next run would start');
   expect(preview).toHaveBeenCalledWith(planId, expect.objectContaining({ kind: 'schedule' }));
   expect(await dd('Rules')).toBe(
     'A job stops, and none starts, when its patient matches: Do not contact is Yes or Status is any of In treatment or Not proceeding.' +

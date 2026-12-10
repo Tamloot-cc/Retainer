@@ -526,6 +526,11 @@ export type JobRunView = {
   ending: JobRunEnding | null;
   /** Set when the run was the job's last because a limit was reached. */
   finalReason: 'time_limit' | 'run_limit' | null;
+  /**
+   * The job's state once this run settled, which can differ from its ending: a
+   * finish with news waiting runs again, and a send refused by the stop rule stops it.
+   */
+  settledState: JobState | null;
 };
 
 export type JobDeliveryKind =

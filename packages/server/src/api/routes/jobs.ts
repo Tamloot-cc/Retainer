@@ -79,6 +79,8 @@ type JobListQuery = Pagination & {
   focusRecordId?: string;
   state?: JobState;
   planKind?: JobPlanKind;
+  /** Only jobs that ended (true) or that are still live (false). */
+  ended?: boolean;
 };
 
 /** The public job service used by both REST and the builder's tools. */
@@ -241,6 +243,10 @@ const filters = z.object({
   focusRecordId: z.uuid().optional(),
   state: jobState.optional(),
   planKind: jobPlanKind.optional(),
+  ended: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
 });
 const maxPlanBody = 256 * 1024;
 const maxDeliveryBody = 32 * 1024;
@@ -491,7 +497,7 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.get('/jobs', requireScope('read'), async (c) => {
     const parsed = filters.safeParse(c.req.query());
     if (!parsed.success) throw zodError(parsed.error);
-    const { planId, focusRecordId, state, planKind } = parsed.data;
+    const { planId, focusRecordId, state, planKind, ended } = parsed.data;
     return c.json(
       await jobs.listJobs(c.get('caller'), {
         ...page(c),
@@ -499,6 +505,7 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
         ...(focusRecordId ? { focusRecordId } : {}),
         ...(state ? { state } : {}),
         ...(planKind ? { planKind } : {}),
+        ...(ended === undefined ? {} : { ended }),
       }),
     );
   });

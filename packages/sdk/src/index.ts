@@ -2215,6 +2215,8 @@ export class RetainerClient {
     focusRecordId?: string;
     state?: JobState;
     planKind?: JobPlanKind;
+    /** Only jobs that ended (true) or that are still live (false). */
+    ended?: boolean;
   } = {}) {
     return this.get<Page<JobView>>('/v1/jobs', params, signal);
   }

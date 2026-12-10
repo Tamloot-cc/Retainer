@@ -266,7 +266,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
       .first(),
   ).toBeVisible();
   await expect(
-    page.getByText('Matches 6 tasks now. The next run would start 5 jobs.').first(),
+    page.getByText('Matches 6 tasks now. For example:', { exact: false }).first(),
   ).toBeVisible();
   await expect(
     page

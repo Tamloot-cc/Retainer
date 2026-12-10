@@ -73,7 +73,7 @@ function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
             {triggers.map((trigger) => (
               <li key={JSON.stringify(trigger)}>
-                {triggerText(trigger.source, objects, trigger.mode).join(' ')}
+                {triggerText(trigger.source, objects, trigger.mode, trigger.keyMode).join(' ')}
               </li>
             ))}
           </ul>

@@ -37,6 +37,7 @@ type JobFilters = Page & {
   focusRecordId?: string;
   state?: JobState;
   planKind?: JobPlan['kind'];
+  ended?: boolean;
 };
 type PlanRow = {
   id: string;
@@ -486,13 +487,17 @@ export class JobReads {
     });
   }
 
-  listJobs(caller: Caller, { cursor, limit, planId, focusRecordId, state, planKind }: JobFilters) {
+  listJobs(
+    caller: Caller,
+    { cursor, limit, planId, focusRecordId, state, planKind, ended }: JobFilters,
+  ) {
     return this.read(caller, async (tx) => {
       const rows = await tx<JobRow[]>`${jobRows(tx, caller)}
         ${planId ? tx`and j.plan_id=${planId}` : tx``}
         ${focusRecordId ? tx`and j.focus_record_id=${focusRecordId}` : tx``}
         ${state ? tx`and j.state=${state}` : tx``}
         ${planKind ? tx`and j.plan_kind=${planKind}` : tx``}
+        ${ended === undefined ? tx`` : ended ? tx`and j.ended_at is not null` : tx`and j.ended_at is null`}
         and ${after(tx, tx`j.started_at`, tx`j.id`, cursor, true)}
         order by j.started_at desc,j.id desc limit ${limit + 1}`;
       const result = page(rows, limit);
@@ -544,11 +549,12 @@ export class JobReads {
           failure_code: string | null;
           final_reason: JobRunView['finalReason'];
           reported_ending: JobEnding | null;
+          settled_state: JobState | null;
           woke: JobRunView['woke'];
           stamp: string;
         }[]
       >`select r.id,r.number,r.version_id,r.state,r.claimed_at,r.finished_at,r.log_line,r.changed,
-          r.failure_code,r.final_reason,r.reported_ending,r.claimed_at::text as stamp,
+          r.failure_code,r.final_reason,r.reported_ending,r.settlement_result->>'state' as settled_state,r.claimed_at::text as stamp,
           coalesce((select jsonb_agg(jsonb_build_object('kind',w.kind,'source',w.source) order by w.first)
             from (select i.kind,case when i.kind='start' then d.source_kind end as source,min(i.seq) as first
               from job_inbox i left join job_delivery_receipts d
@@ -574,6 +580,7 @@ export class JobReads {
             woke: row.woke,
             ending: presentRunEnding(row.reported_ending, row.finished_at),
             finalReason: row.final_reason,
+            settledState: row.settled_state,
           }),
         ),
       };

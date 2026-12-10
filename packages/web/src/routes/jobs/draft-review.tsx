@@ -100,10 +100,10 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   ];
   const { objects } = useJobWords();
   const pending = draft.state === 'pending';
-  const when = sources.map(({ source, mode }) => ({
-    text: triggerText(source, objects, mode),
+  const when = sources.map(({ source, mode, keyMode }) => ({
+    text: triggerText(source, objects, mode, keyMode),
     note: pending ? (
-      <TriggerMatches planId={draft.planId} source={source} objects={objects} />
+      <TriggerMatches planId={draft.planId} source={source} objects={objects} predict={false} />
     ) : undefined,
   }));
   const noun = sendNoun(version.grantCeiling);
@@ -224,7 +224,7 @@ function ProposedTriggers({ draft }: { draft: JobDraftReview }) {
         {draft.proposals.map(({ index, input, triggerId }) => (
           <li key={index} className="flex flex-wrap items-center gap-2 py-2 text-sm">
             <span className="min-w-0 flex-1">
-              {triggerText(input.source, objects, input.mode).join(' ')}
+              {triggerText(input.source, objects, input.mode, input.keyMode).join(' ')}
             </span>
             {triggerId ? (
               <Badge>Applied</Badge>

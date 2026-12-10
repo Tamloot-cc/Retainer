@@ -42,7 +42,7 @@ describe('scheduleText', () => {
     '0 9 31 * *',
     'nonsense here * * *',
   ])('keeps %s as a schedule', (cron) => {
-    expect(scheduleText(cron)).toBe(`Schedule ${cron}`);
+    expect(scheduleText(cron)).toBe('On a custom schedule');
   });
 });
 
@@ -211,6 +211,13 @@ describe('triggerText', () => {
     expect(
       triggerText({ kind: 'record_change', objectTypeId: PATIENT, operation: 'create' }, objects),
     ).toEqual(['When a patient is created: one job for the patient.']);
+    const changed = { kind: 'record_change', objectTypeId: PATIENT, operation: 'update' } as const;
+    expect(triggerText(changed, objects, 'start', 'record')).toEqual([
+      'When a patient changes: one job for the patient.',
+    ]);
+    expect(triggerText(changed, objects, 'start', 'occurrence')).toEqual([
+      'When a patient changes: a new job each time, even while the patient has one.',
+    ]);
   });
 
   it('never shows field keys or option values', () => {
@@ -269,7 +276,7 @@ describe('runs and actions in words', () => {
         { kind: 'reply', source: null },
       ]),
     ).toBe('Its next look came due and a reply arrived');
-    expect(wokeText([])).toBe('Picked up again after a retry');
+    expect(wokeText([])).toBe('');
   });
 
   it('says what an action did and why it was refused', () => {

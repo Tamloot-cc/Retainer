@@ -262,19 +262,20 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
 });
 
 it('lists a record’s jobs with live ones first, each with its plan and next look', async () => {
-  vi.spyOn(api, 'jobs').mockResolvedValue({
-    items: [
-      job('old', {
-        name: 'Lead chase',
-        state: 'done',
-        timer: null,
-        endedAt: iso(-24),
-        outcome: 'Converted: call booked by the rep',
-      }),
-      job('now', { name: 'Pre-treatment follow-up' }),
-    ],
+  const jobs = vi.spyOn(api, 'jobs').mockImplementation(async ({ ended } = {}) => ({
+    items: ended
+      ? [
+          job('old', {
+            name: 'Lead chase',
+            state: 'done',
+            timer: null,
+            endedAt: iso(-24),
+            outcome: 'Converted: call booked by the rep',
+          }),
+        ]
+      : [job('now', { name: 'Pre-treatment follow-up' })],
     nextCursor: null,
-  });
+  }));
   show(<RecordJobs recordId="dana" />);
   const rows = within(
     await screen.findByRole('list', { name: 'Jobs on this record' }),
@@ -283,4 +284,20 @@ it('lists a record’s jobs with live ones first, each with its plan and next lo
   expect(rows[0]?.textContent).toContain('Next look tomorrow');
   expect(rows[0]?.textContent).toContain('No answer to the first reminder');
   expect(rows[1]?.textContent).toContain('Converted: call booked by the rep');
+  expect(jobs).toHaveBeenCalledWith(
+    expect.objectContaining({ focusRecordId: 'dana', ended: false }),
+  );
+});
+
+it('promises no next look for a Stuck job, whose timer waits for a retry', async () => {
+  vi.spyOn(api, 'jobs').mockImplementation(async ({ ended } = {}) => ({
+    items: ended ? [] : [job('stuck', { name: 'Pre-treatment follow-up', state: 'stuck' })],
+    nextCursor: null,
+  }));
+  show(<RecordJobs recordId="dana" />);
+  const [row] = within(
+    await screen.findByRole('list', { name: 'Jobs on this record' }),
+  ).getAllByRole('listitem');
+  expect(row?.textContent).toContain('Stuck');
+  expect(row?.textContent).not.toContain('Next look');
 });

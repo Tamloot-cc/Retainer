@@ -1585,21 +1585,27 @@ it('tells each run’s story: what woke it, the actions it asked for and how it 
     1,
   );
   expect((await reads.listJobs(f.caller, { limit: 10, planKind: 'shared' })).items).toEqual([]);
+  expect((await reads.listJobs(f.caller, { limit: 10, ended: false })).items).toHaveLength(1);
+  expect((await reads.listJobs(f.caller, { limit: 10, ended: true })).items).toEqual([]);
   await f.jobs.note(f.caller, jobId, 'She called back', 'story-note');
   const second = required(await f.engine.claim(f.workspaceId, jobId));
   await f.engine.settle(second.lease, report);
 
   const runs = (await reads.runs(f.caller, jobId, { limit: 10 })).items;
-  expect(runs.map(({ number, woke, ending }) => ({ number, woke, ending }))).toEqual([
+  expect(
+    runs.map(({ number, woke, ending, settledState }) => ({ number, woke, ending, settledState })),
+  ).toEqual([
     {
       number: 2,
       woke: [{ kind: 'note', source: null }],
       ending: { kind: 'finish', outcome: 'done' },
+      settledState: 'done',
     },
     {
       number: 1,
       woke: [{ kind: 'start', source: 'manual_start' }],
       ending: { kind: 'wait', next: { at: expect.any(String), reason: 'No answer yet' } },
+      settledState: 'waiting',
     },
   ]);
   const [settled] = await f.owner<{ finished_at: Date }[]>`
@@ -1612,4 +1618,5 @@ it('tells each run’s story: what woke it, the actions it asked for and how it 
     expect.objectContaining({ id: action.id, runId: first.run.id, effectClass: 'read' }),
   ]);
   expect(await reads.job(f.caller, jobId)).toMatchObject({ state: 'done', timer: null });
+  expect((await reads.listJobs(f.caller, { limit: 10, ended: true })).items).toHaveLength(1);
 });

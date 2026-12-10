@@ -72,6 +72,8 @@ export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record'
   const [, , Icon] = states[job.state];
   const title = name === 'plan' ? job.name : (job.focus?.label ?? job.name);
   const live = !job.endedAt;
+  // A Stuck job's timer is held until it is retried, so it promises no look.
+  const timer = live && job.state !== 'stuck' ? job.timer : null;
   const reason = job.state === 'done' ? null : stateReasonText(job);
   return (
     <Entry
@@ -85,9 +87,9 @@ export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record'
         </>
       }
       time={
-        live && job.timer ? (
+        timer ? (
           <>
-            Next look <RelativeTime at={job.timer.at} />
+            Next look <RelativeTime at={timer.at} />
           </>
         ) : job.endedAt ? (
           <>
@@ -102,8 +104,8 @@ export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record'
     >
       {reason ? (
         <EntryText>{reason}</EntryText>
-      ) : live && job.timer ? (
-        <EntryText>{job.timer.reason}</EntryText>
+      ) : timer ? (
+        <EntryText>{timer.reason}</EntryText>
       ) : job.outcome ? (
         <EntryText>{job.outcome}</EntryText>
       ) : null}
