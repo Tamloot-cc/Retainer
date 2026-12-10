@@ -766,17 +766,21 @@ export async function deletionPlan(
 ) {
   // Deleting an event deletes its whole thread, including a thread a cascade
   // reaches through another record, so expand threads and cascades until stable.
-  let ids = new Set([rootId]);
-  for (;;) {
+  // Each pass walks only the records the last one added.
+  const ids = new Set<string>();
+  let frontier = [rootId];
+  while (frontier.length > 0) {
+    for (const id of frontier) ids.add(id);
     const threadEvents = await tx<{ id: string }[]>`
       select m.event_id as id from event_bodies m join records r on r.id=m.event_id
       where m.workspace_id=${workspace} and r.deleted_at is null
         and m.thread_id in (select thread_id from event_bodies
-          where workspace_id=${workspace} and event_id=any(${[...ids]}::uuid[]) and thread_id is not null)`;
-    const next = await cascadeSet(tx, schema, [...ids, ...threadEvents.map(({ id }) => id)]);
-    if (next.size === ids.size) return [...next].sort();
-    ids = next;
+          where workspace_id=${workspace} and event_id=any(${frontier}::uuid[]) and thread_id is not null)`;
+    const roots = [...frontier, ...threadEvents.map(({ id }) => id).filter((id) => !ids.has(id))];
+    for (const id of roots) ids.add(id);
+    frontier = [...(await cascadeSet(tx, schema, roots))].filter((id) => !ids.has(id));
   }
+  return [...ids].sort();
 }
 
 export type ReviewedDeletion = { expectedUpdatedAt: string; fingerprint: string };

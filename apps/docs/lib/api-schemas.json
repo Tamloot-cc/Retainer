@@ -5880,6 +5880,11 @@
           "type": "boolean",
           "const": true
         },
+        "linkedInSync": {
+          "description": "Part of a LinkedIn conversation synced from Companion; deleting it deletes the whole conversation and stops its sync.",
+          "type": "boolean",
+          "const": true
+        },
         "source": {
           "type": "object",
           "properties": {

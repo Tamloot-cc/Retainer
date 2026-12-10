@@ -198,6 +198,12 @@ const eventDetails = response<EventDetails>()(
       .literal(true)
       .optional()
       .describe('Full text is available at GET /v1/events/{id}/content.'),
+    linkedInSync: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Part of a LinkedIn conversation synced from Companion; deleting it deletes the whole conversation and stops its sync.',
+      ),
     source: z
       .object({
         sourceItemId: id,

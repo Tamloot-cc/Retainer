@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { LINKEDIN_SYNC_MODE } from './linkedin.js';
 import { isoDateTimeSchema } from './values.js';
 
 /**
@@ -125,7 +126,7 @@ export type RecorderIdentityView = {
   person: { id: string; name: string };
   canRecord: boolean;
   /** Present when the server takes LinkedIn thread snapshots. */
-  linkedinSyncMode?: 'thread-snapshot';
+  linkedinSyncMode?: typeof LINKEDIN_SYNC_MODE;
   canSyncLinkedIn?: boolean;
 };
 

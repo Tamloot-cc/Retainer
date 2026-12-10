@@ -121,13 +121,13 @@ export async function recordConsent(
   person: Person,
   workspaceId: string,
   record: () => Promise<Response>,
-  /** Refuse a viewer: the consent grants a write the role cannot make. */
-  writable = false,
+  /** LinkedIn sync writes events, so a viewer cannot allow it. */
+  linkedIn = false,
 ): Promise<Response> {
   return (await sql.begin(async (tx) => {
     await lockWorkspaceOrganization(tx, workspaceId);
     const access = await workspaceAccess(tx, person, workspaceId);
-    if (writable && access.role === 'viewer')
+    if (linkedIn && access.role === 'viewer')
       throw forbidden('Viewers cannot allow LinkedIn message sync.');
     return record();
   })) as Response;

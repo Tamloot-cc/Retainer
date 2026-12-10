@@ -613,6 +613,11 @@ describe('LinkedIn thread snapshots', () => {
       'Older 0',
     ]);
     expect(transcript.ids.at(-1)).toBe(first);
+    const read = await app.v1(`/v1/events/${first}`, {
+      cookie: target.owner.cookie,
+      workspace: target.id,
+    });
+    expect(await read.json()).toMatchObject({ event: { linkedInSync: true } });
     const search = await app.v1('/v1/search', {
       cookie: target.owner.cookie,
       workspace: target.id,

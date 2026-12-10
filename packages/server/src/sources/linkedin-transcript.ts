@@ -32,7 +32,6 @@ export function rowKey(row: LinkedInSnapshotRow): string {
 }
 
 export type Alignment =
-  | { kind: 'seed' }
   | { kind: 'contained' }
   | { kind: 'extend'; prefix: number; suffix: number }
   | { kind: 'unresolved' };
@@ -52,7 +51,8 @@ export function alignWindow(
 ): Alignment {
   const m = stored.length;
   const n = incoming.length;
-  if (m === 0) return { kind: 'seed' };
+  // An empty transcript takes the whole window as its first delta.
+  if (m === 0) return { kind: 'extend', prefix: 0, suffix: n };
   for (let start = 0; start + n <= m; start++) {
     if (incoming.every((key, i) => key === stored[start + i])) return { kind: 'contained' };
   }

@@ -666,6 +666,7 @@ export function createAccountsApp(deps: AccountsDeps) {
           'invalid_request',
           'Recorder consent belongs to the selected workspace.',
         );
+      const linkedIn = body.recorderLinkedIn === true;
       return connections.recordConsent(
         sql,
         c.get('person'),
@@ -673,9 +674,9 @@ export function createAccountsApp(deps: AccountsDeps) {
         () =>
           deps.auth.recordRecorderConsent(request, workspaceId, {
             schedule: body.recorderSchedule === true,
-            linkedIn: body.recorderLinkedIn === true,
+            linkedIn,
           }),
-        body.recorderLinkedIn === true,
+        linkedIn,
       );
     }
     // An app sign-in never shows this page; nothing else may ask for identity.

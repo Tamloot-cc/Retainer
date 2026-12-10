@@ -503,6 +503,11 @@ export type EventDetails = {
    * transcript): read it with `GET /v1/events/:id/content` or get_event_content.
    */
   content?: true;
+  /**
+   * Part of a LinkedIn conversation synced from Companion: deleting it deletes
+   * the whole conversation and stops it from syncing again.
+   */
+  linkedInSync?: true;
   /** Managed evidence is immutable; explicit reads preserve superseded citations. */
   source?: {
     sourceItemId: string;

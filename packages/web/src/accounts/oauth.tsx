@@ -255,6 +255,7 @@ function PersonConsent({ account }: { account: Account }) {
   const name = client.data?.name ?? 'This app';
   const choice = reachable.find(({ workspace }) => workspace.id === picked);
   const recorder = clientId === RECORDER_CLIENT_ID;
+  const offerLinkedIn = Boolean(recorder && choice && choice.workspace.role !== 'viewer');
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
 
   async function answer(accept: boolean) {
@@ -266,9 +267,7 @@ function PersonConsent({ account }: { account: Account }) {
         accept,
         ...(accept && picked ? { workspaceId: picked } : {}),
         ...(accept && recorder && { recorderSchedule: true }),
-        ...(accept && recorder && choice && choice.workspace.role !== 'viewer' && allowLinkedIn
-          ? { recorderLinkedIn: true }
-          : {}),
+        ...(accept && offerLinkedIn && allowLinkedIn ? { recorderLinkedIn: true } : {}),
       });
       window.location.assign(url);
     } catch (e) {
@@ -377,7 +376,7 @@ function PersonConsent({ account }: { account: Account }) {
               </ul>
             </div>
           ) : null}
-          {recorder && choice && choice.workspace.role !== 'viewer' ? (
+          {offerLinkedIn ? (
             <Checkbox
               checked={allowLinkedIn}
               onChange={(event) => setAllowLinkedIn(event.target.checked)}

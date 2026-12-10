@@ -197,11 +197,16 @@ async function searchEvents(
       select event_id as id from body_hits where thread_id is null
       union
       select newest.event_id from (select distinct thread_id from body_hits) t
+      -- A LinkedIn thread's newest is its last delta by position; any other
+      -- thread's is its latest body.
       cross join lateral (
-        select n.event_id from event_bodies n
-        left join linkedin_deltas d on d.workspace_id = n.workspace_id and d.event_id = n.event_id
-        where n.workspace_id = ${workspaceId} and n.thread_id = t.thread_id
-        order by coalesce(d.position, 0) desc, n.occurred_at desc, n.event_id desc limit 1
+        select coalesce(
+          (select d.event_id from linkedin_deltas d
+            where d.workspace_id = ${workspaceId} and d.thread_id = t.thread_id
+            order by d.position desc limit 1),
+          (select n.event_id from event_bodies n
+            where n.workspace_id = ${workspaceId} and n.thread_id = t.thread_id
+            order by n.occurred_at desc, n.event_id desc limit 1)) as event_id
       ) newest
     ), candidates as (
       select id, true as own from records

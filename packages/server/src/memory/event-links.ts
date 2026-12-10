@@ -276,6 +276,7 @@ type EventColumnsRow = {
   external_id: string | null;
   source: EventDetails['source'] | null;
   content: boolean;
+  linkedin_sync: boolean;
   recording: EventDetails['recording'] | null;
   conversation: EventDetails['conversation'] | null;
 };
@@ -296,6 +297,7 @@ export async function eventDetails(
     tx<EventColumnsRow[]>`
       select e.record_id,${eventActivityTime(tx)} as occurred_at,e.channel,e.external_id,
         exists(select 1 from event_bodies b where b.workspace_id=e.workspace_id and b.event_id=e.record_id) as content,
+        exists(select 1 from linkedin_deltas d where d.workspace_id=e.workspace_id and d.event_id=e.record_id) as linkedin_sync,
         (select jsonb_build_object('id',rec.id,'durationMs',rec.duration_ms,'transcript',rec.transcript,
           'partial',rec.partial,'calendarEntry',rec.calendar_entry,'audio',rec.audio_key is not null)
           || case when rec.notes_status <> 'off' then jsonb_build_object('notesStatus',rec.notes_status) else '{}'::jsonb end
@@ -330,6 +332,7 @@ export async function eventDetails(
       about: eventLinks?.about ?? [],
       ...(row.source ? { source: row.source } : {}),
       ...(row.content ? { content: true as const } : {}),
+      ...(row.linkedin_sync ? { linkedInSync: true as const } : {}),
       ...(row.recording ? { recording: row.recording } : {}),
       ...(row.conversation ? { conversation: row.conversation } : {}),
     });

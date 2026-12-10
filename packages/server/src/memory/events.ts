@@ -590,19 +590,43 @@ export function currentSourceEvidence(tx: Tx, event: Fragment): Fragment {
   return tx`not exists(select 1 from source_revisions revision where revision.event_id=${event} and not revision.is_current)`;
 }
 
-/** Every event of a thread remains citable, while activity shows the newest one per thread. */
+/**
+ * The event type's `medium` value for `medium`, or none when the type has no
+ * medium field or classifies medium differently.
+ */
+export function mediumFields(object: CompiledObject, medium: string): Record<string, unknown> {
+  const field = object.fieldsByName.get('medium');
+  if (!field) return {};
+  try {
+    return { [field.name]: normalizeFieldValue(field, medium) };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Every event of a thread remains citable, while activity shows the newest one
+ * per thread. A thread is either all LinkedIn deltas, newest by position, or
+ * has none and keeps its time order.
+ */
 export function currentActivityEvidence(tx: Tx, event: Fragment): Fragment {
   return tx`${currentSourceEvidence(tx, event)}
     and not exists(
       select 1 from event_bodies m
-      join event_bodies newer on newer.workspace_id=m.workspace_id
-        and newer.thread_id=m.thread_id
       left join whatsapp_messages wm on wm.workspace_id=m.workspace_id and wm.event_id=m.event_id
-      left join whatsapp_messages wn on wn.workspace_id=newer.workspace_id and wn.event_id=newer.event_id
       ${linkedInDeltaJoin(tx, 'm', 'lm')}
-      ${linkedInDeltaJoin(tx, 'newer', 'ln')}
-      where m.event_id=${event}
-        and (${eventBodyOrder(tx, 'newer', 'wn', 'ln')})>(${eventBodyOrder(tx, 'm', 'wm', 'lm')})
+      where m.event_id=${event} and case
+        when lm.position is not null then exists(
+          select 1 from linkedin_deltas ln
+          where ln.workspace_id=lm.workspace_id and ln.thread_id=lm.thread_id
+            and ln.position>lm.position)
+        else exists(
+          select 1 from event_bodies newer
+          left join whatsapp_messages wn on wn.workspace_id=newer.workspace_id
+            and wn.event_id=newer.event_id
+          where newer.workspace_id=m.workspace_id and newer.thread_id=m.thread_id
+            and (${eventBodyOrder(tx, 'newer', 'wn')})>(${eventBodyOrder(tx, 'm', 'wm')}))
+      end
     )`;
 }
 

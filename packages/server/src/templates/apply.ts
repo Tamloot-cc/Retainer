@@ -42,15 +42,9 @@ export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> 
   await tx`update workspaces set definitions_digest = ${storage?.calendars ? definitions.digest : null} where id = ${workspaceId}`;
 }
 
-/** Starter's bindings, plus the LinkedIn slot when the template (or one it extends) has the field. */
+/** Starter's bindings, plus the LinkedIn slot when the template has the field. */
 function templateBindings(template: Template): WorkspaceBindingsInput {
-  let linkedin: string | undefined;
-  for (
-    let t: Template | undefined = template;
-    t && !linkedin;
-    t = t.extends ? getTemplate(t.extends) : undefined
-  )
-    linkedin = t.contactLinkedIn;
+  const linkedin = template.contactLinkedIn;
   return linkedin
     ? {
         ...STARTER_WORKSPACE_BINDINGS,

@@ -33,20 +33,21 @@ export function eventBodyOrder(
   tx: Tx,
   body: 'b' | 'c' | 'm' | 'newer',
   message: 'm' | 'cm' | 'wm' | 'wn',
-  linkedin: 'lb' | 'lc' | 'lm' | 'ln',
+  /** The joined LinkedIn delta; leave it out when the thread is known to have none. */
+  linkedin?: 'lb' | 'lc',
 ) {
   const occurred = tx(`${body}.occurred_at`);
   const original = tx(`${body}.original_date`);
   const event = tx(`${body}.event_id`);
   const provider = tx(`${message}.message_id`);
-  const position = tx(`${linkedin}.position`);
-  return tx`coalesce(${position},0),
+  const position = linkedin ? tx`coalesce(${tx(`${linkedin}.position`)},0),` : tx``;
+  return tx`${position}
     case when ${provider} is null then ${occurred} else coalesce(${original},${occurred}) end,
     coalesce(${provider},${event}::text),${event}`;
 }
 
 /** Joins a body's LinkedIn delta, if any, under `alias` for `eventBodyOrder`. */
-export function linkedInDeltaJoin(tx: Tx, body: 'b' | 'c' | 'm' | 'newer', alias: string) {
+export function linkedInDeltaJoin(tx: Tx, body: 'b' | 'c' | 'm', alias: string) {
   return tx`left join linkedin_deltas ${tx(alias)} on ${tx(alias)}.workspace_id=${tx(body)}.workspace_id
     and ${tx(alias)}.event_id=${tx(body)}.event_id`;
 }

@@ -163,9 +163,9 @@ export function EventPage() {
         onOpenChange={(open) => {
           if (!busy) setConfirm(open);
         }}
-        title={e.channel === 'linkedin' ? 'Delete this LinkedIn conversation?' : 'Delete this event?'}
+        title={e.linkedInSync ? 'Delete this LinkedIn conversation?' : 'Delete this event?'}
         description={
-          e.channel === 'linkedin'
+          e.linkedInSync
             ? 'This deletes every message of the conversation and stops it from syncing from Companion again. You cannot undo this. The values it recorded are retracted and affected records recomputed.'
             : 'The values it recorded are retracted and affected records recomputed. Facts with no other live sources are hidden.'
         }

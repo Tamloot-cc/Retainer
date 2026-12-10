@@ -26,7 +26,11 @@ describe('alignWindow', () => {
   const stored = keys('B', 'C');
 
   it('seeds an empty transcript and keeps contained windows unchanged', () => {
-    expect(alignWindow([], keys('A'), untimed(1))).toEqual({ kind: 'seed' });
+    expect(alignWindow([], keys('A'), untimed(1))).toEqual({
+      kind: 'extend',
+      prefix: 0,
+      suffix: 1,
+    });
     expect(alignWindow(stored, keys('B', 'C'), untimed(2))).toEqual({ kind: 'contained' });
     expect(alignWindow(stored, keys('C'), untimed(1))).toEqual({ kind: 'contained' });
   });

@@ -13,11 +13,12 @@ import type { Caller } from '../caller.js';
 import type { Sql } from '../db/client.js';
 import { recheckRecorder } from '../db/recorder.js';
 import type { Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
+import { AppError, forbidden } from '../errors.js';
 import { requestHash } from '../idempotency.js';
 import { storeEventBody } from '../memory/event-bodies.js';
-import { logEvent } from '../memory/events.js';
+import { logEvent, mediumFields } from '../memory/events.js';
 import { lockLinkedInThread } from '../memory/linkedin-threads.js';
+import { eventTypeProblem } from '../recordings/service.js';
 import { withRead, withWrite } from '../records/service.js';
 import { resolveRecordId, type WriteContext } from '../records/write.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
@@ -41,10 +42,15 @@ import {
 const channel = 'linkedin';
 
 const threadId = z.string().regex(/^[A-Za-z0-9_=-]{1,256}$/);
+/** Parsed to the profile's canonical slug, the value contacts match on. */
 const profileUrl = z
   .string()
   .max(1000)
-  .refine((url) => canonicalLinkedInProfile(url) !== null, 'Expected a LinkedIn /in/ profile URL.');
+  .transform((url, ctx) => {
+    const slug = canonicalLinkedInProfile(url)?.slug;
+    if (!slug) ctx.addIssue({ code: 'custom', message: 'Expected a LinkedIn /in/ profile URL.' });
+    return slug ?? z.NEVER;
+  });
 const label = z.string().trim().min(1).max(200);
 /** Rows compare by their exact time, so a finer precision than milliseconds would collapse. */
 const timestamp = isoDateTimeSchema.refine(
@@ -105,9 +111,8 @@ async function destinations(tx: Tx, workspaceId: string, schema: CompiledSchema)
     contact.hidden ||
     contact.state.status !== 'active' ||
     !linkedin?.id ||
-    !conversation?.isEvent ||
-    conversation.hidden ||
-    conversation.state.status !== 'active'
+    !conversation ||
+    eventTypeProblem(conversation)
   )
     throw bindingMissing();
   return { contact, linkedin: linkedin.id, conversation };
@@ -119,15 +124,15 @@ async function matchContact(
   workspaceId: string,
   target: { contact: { id: string }; linkedin: string },
   slug: string,
-): Promise<string | null> {
-  const rows = await tx<{ id: string }[]>`
-    select distinct r.id from record_identifiers i
+): Promise<{ id: string; label: string } | null> {
+  const rows = await tx<{ id: string; label: string }[]>`
+    select distinct r.id, r.label from record_identifiers i
     join records r on r.id = i.record_id and r.workspace_id = i.workspace_id
     where i.workspace_id = ${workspaceId} and i.kind = 'linkedin' and i.value = ${slug}
       and i.field_id = ${target.linkedin} and r.object_type_id = ${target.contact.id}
       and r.deleted_at is null and r.merged_into_id is null and r.private_to_user is null
     order by r.id limit 2`;
-  return rows.length === 1 ? (rows[0]?.id ?? null) : null;
+  return rows.length === 1 ? (rows[0] ?? null) : null;
 }
 
 async function readThread(tx: Tx, workspaceId: string, userId: string, providerThreadId: string) {
@@ -156,12 +161,7 @@ async function checkContact(
   contact: string,
 ) {
   if (!thread) return;
-  let stored: string | null = thread.contact_id;
-  try {
-    stored = await resolveRecordId(tx, workspaceId, thread.contact_id);
-  } catch {
-    stored = null;
-  }
+  const stored = await resolveRecordId(tx, workspaceId, thread.contact_id).catch(() => null);
   if (stored !== contact)
     throw new AppError(
       409,
@@ -172,8 +172,29 @@ async function checkContact(
 
 function recorderOf(caller: Caller) {
   if (!caller.recorder?.linkedIn)
-    throw new AppError(403, 'forbidden', 'Reconnect Retainer Companion to allow LinkedIn sync.');
+    throw forbidden('Reconnect Retainer Companion to allow LinkedIn sync.');
   return caller.recorder;
+}
+
+/**
+ * The checks both routes make, in order: the live grant, the bindings, the
+ * thread's tombstone, then its contact. Null when no contact matches.
+ */
+async function resolveThread(
+  tx: Tx,
+  caller: Caller,
+  schema: CompiledSchema,
+  input: { threadId: string; profileUrl: string },
+) {
+  const { workspaceId } = caller;
+  await recheckRecorder(tx, caller, true);
+  const target = await destinations(tx, workspaceId, schema);
+  const thread = await readThread(tx, workspaceId, recorderOf(caller).userId, input.threadId);
+  refuseRetracted(thread);
+  const contact = await matchContact(tx, workspaceId, target, input.profileUrl);
+  if (!contact) return null;
+  await checkContact(tx, workspaceId, thread, contact.id);
+  return { target, thread, contact };
 }
 
 /** `POST /v1/recorder/linkedin/contact`: whether the thread's profile matches, and its head. */
@@ -182,31 +203,23 @@ export function lookupLinkedInContact(
   caller: Caller,
   input: z.infer<typeof linkedInContactInput>,
 ): Promise<LinkedInContactResult> {
-  const recorder = recorderOf(caller);
-  const profile = canonicalLinkedInProfile(input.profileUrl);
-  if (!profile) throw new Error('The profile URL was validated');
+  recorderOf(caller);
   return withRead(
     sql,
     caller,
     async (tx, schema) => {
-      await recheckRecorder(tx, caller, true);
-      const target = await destinations(tx, caller.workspaceId, schema);
-      const thread = await readThread(tx, caller.workspaceId, recorder.userId, input.threadId);
-      refuseRetracted(thread);
-      const contact = await matchContact(tx, caller.workspaceId, target, profile.slug);
-      if (!contact) return { matched: false };
-      await checkContact(tx, caller.workspaceId, thread, contact);
-      return { matched: true, revisionId: thread?.head ?? null };
+      const found = await resolveThread(tx, caller, schema, input);
+      return found ? { matched: true, revisionId: found.thread?.head ?? null } : { matched: false };
     },
     { schema: true },
   );
 }
 
 /** Everything a retry must repeat exactly for its capture ID to replay. */
-function snapshotRequestHash(input: SnapshotInput, slug: string) {
+function snapshotRequestHash(input: SnapshotInput) {
   return requestHash({
     threadId: input.threadId,
-    profile: slug,
+    profile: input.profileUrl,
     expectedRevisionId: input.expectedRevisionId,
     truncated: input.truncated === true,
     messages: input.messages.map((m) => ({
@@ -244,11 +257,6 @@ async function writeDelta(
   rows: StoredRow[],
 ) {
   const { occurredAt, quality } = deltaTime(rows);
-  const medium = target.conversation.fieldsByName.get('medium');
-  const fields =
-    medium?.type === 'select' && medium.settings.options?.some((o) => o.value === 'message')
-      ? { [medium.name]: 'message' }
-      : {};
   const summary = summaryFor(quality, occurredAt);
   const event = await logEvent(
     tx,
@@ -260,7 +268,7 @@ async function writeDelta(
       occurredAt,
       title: thread.title,
       ...(summary && { summary }),
-      fields,
+      fields: mediumFields(target.conversation, 'message'),
       participants: [{ recordId: thread.contact }],
       about: [],
     },
@@ -290,21 +298,15 @@ export function importLinkedInSnapshot(
   input: SnapshotInput,
 ): Promise<LinkedInSnapshotResult> {
   const recorder = recorderOf(caller);
-  const profile = canonicalLinkedInProfile(input.profileUrl);
-  if (!profile) throw new Error('The profile URL was validated');
   return withWrite(sql, caller, async (tx, context) => {
     const { workspaceId, schema } = context;
     const identity = { workspaceId, userId: recorder.userId, providerThreadId: input.threadId };
-    // Recheck the live grant once this import holds the thread, so one queued
+    // Check the live grant once this import holds the thread, so one queued
     // behind another cannot land after the member disconnects.
     await lockLinkedInThread(tx, identity);
-    await recheckRecorder(tx, caller, true);
-    const target = await destinations(tx, workspaceId, schema);
-    const existing = await readThread(tx, workspaceId, recorder.userId, input.threadId);
-    refuseRetracted(existing);
-    const contact = await matchContact(tx, workspaceId, target, profile.slug);
-    if (!contact) return { matched: false };
-    await checkContact(tx, workspaceId, existing, contact);
+    const found = await resolveThread(tx, caller, schema, input);
+    if (!found) return { matched: false };
+    const { target, thread: existing, contact } = found;
     // The mapping exists from the first matched capture, so every capture ID,
     // skipped ones included, keeps a receipt.
     const thread =
@@ -312,12 +314,12 @@ export function importLinkedInSnapshot(
       (
         await tx<Thread[]>`
           insert into linkedin_threads (workspace_id, user_id, provider_thread_id, contact_id)
-          values (${workspaceId}, ${recorder.userId}, ${input.threadId}, ${contact})
+          values (${workspaceId}, ${recorder.userId}, ${input.threadId}, ${contact.id})
           returning id, contact_id, head, retracted_at`
       )[0];
     if (!thread) throw new Error('LinkedIn thread insert returned no row');
 
-    const hash = snapshotRequestHash(input, profile.slug);
+    const hash = snapshotRequestHash(input);
     const [receipt] = await tx<{ request_hash: string; response: LinkedInSnapshotResult }[]>`
       select request_hash, response from linkedin_receipts
       where workspace_id = ${workspaceId} and thread_id = ${thread.id}
@@ -369,26 +371,20 @@ export function importLinkedInSnapshot(
     const [observed] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
     const observedAt = (observed?.now ?? new Date()).toISOString();
     const stamp = (rows: typeof incoming): StoredRow[] => rows.map((r) => ({ ...r, observedAt }));
-    const parts =
-      alignment.kind === 'seed'
-        ? { prefix: [], suffix: stamp(incoming) }
-        : {
-            prefix: stamp(incoming.slice(0, alignment.prefix)),
-            suffix: stamp(incoming.slice(incoming.length - alignment.suffix)),
-          };
+    const parts = {
+      prefix: stamp(incoming.slice(0, alignment.prefix)),
+      suffix: stamp(incoming.slice(incoming.length - alignment.suffix)),
+    };
     if ([parts.prefix, parts.suffix].some((rows) => renderDelta(rows).length > EVENT_CONTENT_MAX))
       return skip('transcript_limit');
 
     const head = randomUUID();
     await tx`update linkedin_threads set head = ${head}, updated_at = clock_timestamp()
       where id = ${thread.id}`;
-    const [contactRow] = await tx<
-      { label: string }[]
-    >`select label from records where id = ${contact}`;
     const about = {
       id: thread.id,
-      contact,
-      title: `LinkedIn conversation with ${contactRow?.label || 'contact'}`,
+      contact: contact.id,
+      title: `LinkedIn conversation with ${contact.label || 'contact'}`,
     };
     const first = deltas[0]?.position ?? 0;
     const last = newest?.position ?? -1;
