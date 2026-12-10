@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Tx } from '../../src/db/tx.js';
 import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
+import { recordTrace } from '../../src/model/trace.js';
 import { runCli } from '../../src/operator/commands.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
 import { mastraRows, seedMastra, total } from '../helpers/agent.js';
@@ -400,6 +401,50 @@ describe('retainer-ops job-plan purge', () => {
       err: expect.stringContaining('the plan has 1 live job(s)'),
     });
     expect((await rowsOf(plan)).plans).toBe(1);
+  });
+
+  it('records no trace a late model report sends for a purged run', async () => {
+    const target = await seed();
+    expect((await purge(target.planId)).code).toBe(0);
+    if (!target.jobId || !target.runId) throw new Error('seed made no job');
+    await recordTrace(
+      db.owner,
+      {
+        kind: 'job',
+        workspaceId: workspace.id,
+        jobId: target.jobId,
+        runId: target.runId,
+        actionId: randomUUID(),
+        attempt: 1,
+        model: 'claude',
+        maxTokens: 10,
+      },
+      {
+        type: 'model_call',
+        id: randomUUID(),
+        outcome: 'started',
+        requestedModel: null,
+        startedAt: new Date().toISOString(),
+      },
+    );
+    expect(await rowsOf(target)).toEqual(nothing);
+  });
+
+  it('waits for a trace report in flight and removes what it wrote', async () => {
+    const target = await seed();
+    const report = await holdLock(
+      db,
+      (tx) => tx`select 1 from job_runs where id = ${target.runId} for key share`,
+      (
+        tx,
+      ) => tx`insert into model_calls(workspace_id,owner_kind,owner_id,attempt,provider,started_at,outcome)
+        values(${workspace.id},'job',${target.runId},2,'anthropic',now(),'started')`,
+    );
+    const pending = purge(target.planId);
+    await lockWaiters(db, 1);
+    await report.release();
+    expect((await pending).code).toBe(0);
+    expect(await rowsOf(target)).toEqual(nothing);
   });
 
   it('removes a plan once when two operators run it at the same time', async () => {

@@ -212,7 +212,6 @@ export async function purgeJobPlan(
       );
     }
 
-    await tx`delete ${traces}`;
     // Mastra's tables have no workspace column: erase while the sessions still map them.
     if (sessions.length > 0) await eraseAgentContent(tx, workspaceId, sessions);
     await tx`delete from job_plans where workspace_id = ${workspaceId} and id = ${planId}`;
@@ -222,6 +221,9 @@ export async function purgeJobPlan(
     if (toolCalls.length > 0)
       await tx`delete from extension_jobs where workspace_id = ${workspaceId}
         and id = any(${toolCallIds}::uuid[])`;
+    // Last: a trace report holds its owner's row (model/trace.ts), so the
+    // deletes above waited for any in flight, and this removes what it wrote.
+    await tx`delete ${traces}`;
     return {
       workspace: { id: workspaceId, slug: workspace.slug },
       plan: { id: planId, status: plan.status, goal: plan.goal },
