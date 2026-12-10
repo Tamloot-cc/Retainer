@@ -412,6 +412,8 @@ export type JobPlanVersion = Omit<JobPlanVersionInput, 'source' | 'description'>
 export type JobTrigger = Omit<JobTriggerInput, 'expectedVersionId'> & {
   id: string;
   status: 'enabled' | 'disabled' | 'blocked';
+  /** Why a blocked trigger is blocked, such as `invalid_filter`. */
+  blockedCode?: string;
   sourceLabel?: string;
 };
 
@@ -481,18 +483,20 @@ export type JobView = {
   goal: string;
   focus: { id: string; label: string | null } | null;
   state: JobState;
+  /** Why a job is Stuck or Stopped, in the server's words. */
+  stateReason: string | null;
   startedBy: Actor;
   startedAt: string;
+  endedAt: string | null;
   outcome: string | null;
+  /** The next look: when the job wakes by itself, and why. */
+  timer: { at: string; reason: string } | null;
 };
 
 export type JobDetail = JobView & {
   completionCriteria: string;
   access: string[];
-  stateReason: string | null;
-  endedAt: string | null;
   expiresAt: string;
-  timer: { at: string; reason: string } | null;
   question: JobQuestion | null;
   notes: JobJson;
   limits: JobLimits;
@@ -512,11 +516,44 @@ export type JobRunView = {
   logLine: string | null;
   changed: boolean | null;
   failureCode: string | null;
+  /**
+   * What woke the run, one entry per kind of delivery it handled. `source`
+   * says where a start came from (`manual_start`, `manual_schedule`,
+   * `schedule`, `record_change`, `record_event`); it is null otherwise.
+   */
+  woke: { kind: JobDeliveryKind; source: string | null }[];
+  /** How the run ended, as its report said. Null until it settles. */
+  ending: JobRunEnding | null;
+  /** Set when the run was the job's last because a limit was reached. */
+  finalReason: 'time_limit' | 'run_limit' | null;
+  /**
+   * The job's state once this run settled, which can differ from its ending: a
+   * finish with news waiting runs again, and a send refused by the stop rule stops it.
+   */
+  settledState: JobState | null;
 };
+
+export type JobDeliveryKind =
+  | 'start'
+  | 'reply'
+  | 'event'
+  | 'timer'
+  | 'answer'
+  | 'note'
+  | 'action_retry'
+  | 'expiry';
+
+export type JobRunEnding =
+  | { kind: 'wait'; next: { at: string; reason: string } | null }
+  | { kind: 'ask'; question: string; next: { at: string; reason: string } | null }
+  | { kind: 'finish'; outcome: string };
 
 export type JobActionView = {
   id: string;
+  /** The run that first asked for the action. */
+  runId: string;
   operation: string;
+  effectClass: 'read' | 'write' | 'send';
   status: 'pending' | 'done' | 'failed' | 'unknown';
   createdAt: string;
   finishedAt: string | null;

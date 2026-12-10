@@ -1997,7 +1997,7 @@ export class RetainerClient {
   jobCapabilities(signal?: AbortSignal) {
     return this.get<JobCapabilities>('/v1/jobs/capabilities', {}, signal);
   }
-  jobPlans({ signal, ...params }: PageOptions = {}) {
+  jobPlans({ signal, ...params }: PageOptions & { kind?: JobPlanKind } = {}) {
     return this.get<Page<JobPlan>>('/v1/job-plans', params, signal);
   }
   jobPlan(planId: string, signal?: AbortSignal) {
@@ -2214,6 +2214,11 @@ export class RetainerClient {
     planId?: string;
     focusRecordId?: string;
     state?: JobState;
+    planKind?: JobPlanKind;
+    /** Only jobs that ended (true) or that are still live (false). */
+    ended?: boolean;
+    /** Only jobs whose plan the caller can no longer see, such as an archived plan's. */
+    planHidden?: boolean;
   } = {}) {
     return this.get<Page<JobView>>('/v1/jobs', params, signal);
   }

@@ -10,14 +10,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Notice } from '../../ui/index.js';
+import { Button, Notice } from '../../ui/index.js';
 import { JobApproval } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey } from './model.js';
 import { sendNoun } from './plain.js';
-
-const statusLabels = { draft: 'Draft', active: 'Active', paused: 'Paused', archived: 'Archived' };
+import { PlanStatusBadge } from './state.js';
 
 export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
   const { session } = useWorkspace();
@@ -44,7 +43,7 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge>{statusLabels[plan.status]}</Badge>
+        <PlanStatusBadge plan={plan} />
         {control && plan.status === 'active' ? (
           <>
             <Button
@@ -94,11 +93,6 @@ export function JobPlanControls({ plan }: { plan: JobPlanDetail }) {
           />
         ) : null}
       </div>
-      {plan.status === 'paused' ? (
-        <p className="text-sm text-muted-foreground">
-          Resume to let held jobs run and accept new starts.
-        </p>
-      ) : null}
       {setActive.error ? <Notice error>{setActive.error.message}</Notice> : null}
       {message ? <Notice>{message}</Notice> : null}
     </div>
@@ -245,14 +239,17 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
   );
 }
 
-function PlanConfirmation({
+export function PlanConfirmation({
   label,
   description,
   decide,
+  variant = 'destructive',
 }: {
   label: string;
   description: string;
   decide: () => Promise<void>;
+  /** Primary for a step that undoes nothing, such as retrying Stuck jobs. */
+  variant?: 'destructive' | 'primary';
 }) {
   const [open, setOpen] = useState(false);
   const mutation = useMutation({ mutationFn: decide, onSuccess: () => setOpen(false) });
@@ -284,7 +281,7 @@ function PlanConfirmation({
             </Button>
             <Button
               type="button"
-              variant="destructive"
+              variant={variant}
               disabled={mutation.isPending}
               onClick={() => mutation.mutate()}
             >

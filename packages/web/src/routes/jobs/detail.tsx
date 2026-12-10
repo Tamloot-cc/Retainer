@@ -1,13 +1,25 @@
-import type { JobActionView, JobDetail } from '@retainer/shared';
+import type { JobActionView, JobDetail, JobRunView } from '@retainer/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
+import { CircleAlert, Flag, Play } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
+import {
+  Badge,
+  Button,
+  Loading,
+  Notice,
+  Page,
+  RecordLink,
+  Stack,
+  Timeline,
+  TimelineItem,
+} from '../../ui/index.js';
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
-import { JobStateBadge } from './list.js';
-import { jobsKey } from './model.js';
+import { jobsKey, useJobWords } from './model.js';
+import { actionErrorText, actionText, lastRunText, stateReasonText, wokeText } from './plain.js';
+import { JobStateBadge } from './state.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const isLive = (job: JobDetail) => !['done', 'stopped', 'expired'].includes(job.state);
@@ -61,9 +73,13 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
     },
   });
   const live = isLive(job);
+  const { tools } = useJobWords();
+  const noun = job.limits.maxSends > 0 ? 'send' : null;
   return (
     <Page
-      title={job.name}
+      eyebrow={job.name}
+      eyebrowLink={{ to: '/jobs/plans/$planId', params: { planId: job.planId } }}
+      title={job.focus ? (job.focus.label ?? 'Untitled record') : job.name}
       {...(job.description ? { description: job.description } : {})}
       actions={
         job.canControl && live ? (
@@ -88,55 +104,66 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
         <Link className="w-fit text-sm underline" to="/jobs">
           All jobs
         </Link>
-        <div>
-          <JobStateBadge state={job.state} />
-        </div>
         {control.error ? <Notice error>{control.error.message}</Notice> : null}
-        {job.stateReason ? <Notice announce={false}>{job.stateReason}</Notice> : null}
         <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-          <dt className="font-medium">Instructions</dt>
-          <dd dir="auto" className="whitespace-pre-wrap break-words">
-            {job.goal}
+          <dt className="font-medium">State</dt>
+          <dd className="space-y-1">
+            <JobStateBadge state={job.state} />
+            {stateReasonText(job) ? <p className="break-words">{stateReasonText(job)}</p> : null}
           </dd>
-          <dt className="font-medium">Finished when</dt>
-          <dd>{job.completionCriteria}</dd>
-          <dt className="font-medium">Started</dt>
-          <dd>
-            <JobTime value={job.startedAt} />
-          </dd>
-          {job.focus ? (
+          {live && job.state !== 'stuck' && job.timer ? (
             <>
-              <dt className="font-medium">Record</dt>
-              <dd>{job.focus.label ?? 'Untitled record'}</dd>
+              <dt className="font-medium">Next look</dt>
+              <dd className="break-words">
+                <JobTime value={job.timer.at} /> · {job.timer.reason}
+              </dd>
             </>
           ) : null}
           {job.outcome ? (
             <>
               <dt className="font-medium">Outcome</dt>
-              <dd>{job.outcome}</dd>
+              <dd className="break-words">{job.outcome}</dd>
             </>
           ) : null}
-          {job.timer ? (
+          {job.focus ? (
             <>
-              <dt className="font-medium">Next look</dt>
-              <dd>
-                <JobTime value={job.timer.at} /> · {job.timer.reason}
+              <dt className="font-medium">Record</dt>
+              <dd className="min-w-0">
+                <RecordLink id={job.focus.id}>{job.focus.label ?? 'Untitled record'}</RecordLink>
               </dd>
             </>
           ) : null}
-          <dt className="font-medium">Runs</dt>
+          <dt className="font-medium">Plan</dt>
           <dd>
-            {job.runsStarted} of {job.limits.maxRuns}
+            <Link to="/jobs/plans/$planId" params={{ planId: job.planId }} className="underline">
+              {job.name}
+            </Link>
           </dd>
-          <dt className="font-medium">Sends</dt>
+          <dt className="font-medium">Started</dt>
           <dd>
-            {job.sendCount} of {job.limits.maxSends}
+            <JobTime value={job.startedAt} />
           </dd>
-          <dt className="font-medium">Access</dt>
-          <dd className="min-w-0 break-words">
-            <JobAccess access={job.access} />
+          <dt className="font-medium">Used</dt>
+          <dd>
+            {job.runsStarted} of {job.limits.maxRuns} runs
+            {noun ? `, ${job.sendCount} of ${job.limits.maxSends} messages` : ''}
           </dd>
         </dl>
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer font-medium">What this job does</summary>
+          <dl className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-[max-content_minmax(0,1fr)]">
+            <dt className="font-medium">Instructions</dt>
+            <dd dir="auto" className="whitespace-pre-wrap break-words">
+              {job.goal}
+            </dd>
+            <dt className="font-medium">Finished when</dt>
+            <dd className="break-words">{job.completionCriteria}</dd>
+            <dt className="font-medium">Access</dt>
+            <dd className="min-w-0 break-words">
+              <JobAccess access={job.access} />
+            </dd>
+          </dl>
+        </details>
         {job.question ? (
           <Notice announce={false}>
             <Link to="/review" search={{ tab: 'jobQuestions' }}>
@@ -145,7 +172,7 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           </Notice>
         ) : null}
         {job.canControl && live ? <JobNote jobId={job.id} onSent={refresh} /> : null}
-        <JobHistory job={job} queryKey={queryKey} refresh={refresh} />
+        <JobStory job={job} queryKey={queryKey} refresh={refresh} tools={tools} />
       </Stack>
     </Page>
   );
@@ -198,14 +225,79 @@ function JobNote({ jobId, onSent }: { jobId: string; onSent: () => Promise<void>
   );
 }
 
-function JobHistory({
+/** Why a run failed, in words. */
+function failureText(run: JobRunView) {
+  if (run.state === 'leased') return 'Running now';
+  if (run.state === 'retry_due') return 'Failed once. It tries again soon.';
+  if (run.state === 'fenced') return 'Cut short when the job was stopped or changed';
+  if (run.state === 'failed') return 'This run failed';
+  return null;
+}
+
+/** How a run ended, in words, with the next look and its reason. */
+function RunEnding({ run }: { run: JobRunView }) {
+  const ending = run.ending;
+  const last = lastRunText(run.finalReason);
+  if (!ending || run.state !== 'settled') {
+    const failed = failureText(run);
+    return failed ? <p className="text-muted-foreground">{failed}</p> : null;
+  }
+  if (run.settledState === 'stopped')
+    return (
+      <p className="break-words">
+        <span className="font-medium">Stopped:</span> its record matches the plan’s stop rule.
+      </p>
+    );
+  if (ending.kind === 'finish')
+    return run.settledState && run.settledState !== 'done' && run.settledState !== 'expired' ? (
+      <p className="break-words">
+        <span className="font-medium">Meant to finish</span> ({ending.outcome}), but news had
+        arrived, so it runs again.
+      </p>
+    ) : (
+      <p className="break-words">
+        <span className="font-medium">Finished:</span> {ending.outcome}
+        {last}
+      </p>
+    );
+  const next = ending.next ? (
+    <>
+      {' '}
+      Next look <JobTime value={ending.next.at} />: {ending.next.reason}
+    </>
+  ) : ending.kind === 'ask' ? (
+    ' It waits for the answer and checks back later.'
+  ) : (
+    ' It waits for news.'
+  );
+  if (ending.kind === 'ask')
+    return (
+      <p className="break-words">
+        <span className="font-medium">Asked a person:</span> {ending.question}
+        {next}
+        {last}
+      </p>
+    );
+  return (
+    <p className="break-words">
+      <span className="font-medium">Waits.</span>
+      {next}
+      {last}
+    </p>
+  );
+}
+
+/** One record's story: each run with what woke it, what it did, and how it ended. */
+function JobStory({
   job,
   queryKey,
   refresh,
+  tools,
 }: {
   job: JobDetail;
   queryKey: readonly string[];
   refresh: () => Promise<void>;
+  tools: readonly { operation: string; label: string }[];
 }) {
   const runs = useInfiniteQuery({
     queryKey: [...queryKey, 'runs'],
@@ -216,75 +308,94 @@ function JobHistory({
   const actions = useInfiniteQuery({
     queryKey: [...queryKey, 'actions'],
     queryFn: ({ pageParam, signal }) =>
-      api.jobActions(job.id, { signal, ...(pageParam ? { cursor: pageParam } : {}) }),
+      api.jobActions(job.id, { signal, limit: 100, ...(pageParam ? { cursor: pageParam } : {}) }),
     ...byCursor,
   });
   const runRows = runs.data?.pages.flatMap(({ items }) => items) ?? [];
-  const actionRows = actions.data?.pages.flatMap(({ items }) => items) ?? [];
+  const byRun = new Map<string, JobActionView[]>();
+  for (const action of actions.data?.pages.flatMap(({ items }) => items) ?? [])
+    byRun.set(action.runId, [action, ...(byRun.get(action.runId) ?? [])]);
+  const sweep = !!job.focus;
   return (
-    <>
-      <section className="space-y-2">
-        <h2 className="font-semibold">Runs</h2>
-        {runs.error ? <QueryError error={runs.error} retry={() => void runs.refetch()} /> : null}
-        {runs.data && !runRows.length ? (
-          <p className="text-sm text-muted-foreground">No runs yet</p>
-        ) : null}
-        <ol className="divide-y divide-border">
-          {runRows.map((run) => (
-            <li key={run.id} className="py-2 text-sm">
-              <span className="font-medium">Run {run.number}</span>
-              {' · '}
-              <JobTime value={run.claimedAt} />
+    <section className="space-y-3" aria-label="Story">
+      <h2 className="font-semibold">Story</h2>
+      {runs.error ? <QueryError error={runs.error} retry={() => void runs.refetch()} /> : null}
+      {actions.error ? (
+        <QueryError error={actions.error} retry={() => void actions.refetch()} />
+      ) : null}
+      {runs.data && !runRows.length ? (
+        <p className="text-sm text-muted-foreground">No runs yet. The first run starts soon.</p>
+      ) : null}
+      <Timeline label="Runs">
+        {runRows.map((run) => {
+          const done = byRun.get(run.id) ?? [];
+          return (
+            <TimelineItem
+              key={run.id}
+              icon={
+                run.state === 'failed' ? CircleAlert : run.ending?.kind === 'finish' ? Flag : Play
+              }
+              tone={run.state === 'failed' ? 'error' : 'neutral'}
+            >
               <p>
-                {run.logLine ??
-                  run.failureCode ??
-                  (run.state === 'leased' ? 'Running' : run.state.replaceAll('_', ' '))}
+                <span className="font-medium">Run {run.number}</span>
+                {' · '}
+                <JobTime value={run.claimedAt} />
               </p>
-            </li>
-          ))}
-        </ol>
-        {runs.hasNextPage ? (
-          <Button disabled={runs.isFetchingNextPage} onClick={() => void runs.fetchNextPage()}>
-            More runs
-          </Button>
-        ) : null}
-      </section>
-      <section className="space-y-2">
-        <h2 className="font-semibold">Actions</h2>
-        {actions.error ? (
-          <QueryError error={actions.error} retry={() => void actions.refetch()} />
-        ) : null}
-        {actions.data && !actionRows.length ? (
-          <p className="text-sm text-muted-foreground">No actions yet</p>
-        ) : null}
-        <ul className="divide-y divide-border">
-          {actionRows.map((action) => (
-            <li key={action.id} className="space-y-1 py-2 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{action.operation}</span>
-                <Badge tone={action.status === 'unknown' ? 'pending' : 'neutral'}>
-                  {action.status}
-                </Badge>
-                <JobTime value={action.createdAt} />
-              </div>
-              {action.errorCode ? <p>{action.errorCode}</p> : null}
-              {action.status === 'unknown' && action.retryRequestHash ? (
-                <ActionRetry jobId={job.id} action={action} refresh={refresh} />
+              <p className="text-muted-foreground">{wokeText(run.woke, { sweep })}</p>
+              {done.length ? (
+                <ul aria-label={`What run ${run.number} did`} className="space-y-1">
+                  {done.map((action) => (
+                    <li key={action.id} className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>{actionText(action, tools)}</span>
+                        <ActionStatus action={action} />
+                      </div>
+                      {action.status === 'failed' && actionErrorText(action.errorCode) ? (
+                        <p className="text-muted-foreground">{actionErrorText(action.errorCode)}</p>
+                      ) : null}
+                      {action.status === 'unknown' && action.retryRequestHash ? (
+                        <ActionRetry jobId={job.id} action={action} refresh={refresh} />
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
               ) : null}
-            </li>
-          ))}
-        </ul>
-        {actions.hasNextPage ? (
-          <Button
-            disabled={actions.isFetchingNextPage}
-            onClick={() => void actions.fetchNextPage()}
-          >
-            More actions
-          </Button>
-        ) : null}
-      </section>
-    </>
+              {run.logLine ? (
+                <p dir="auto" className="whitespace-pre-wrap break-words text-muted-foreground">
+                  {run.logLine}
+                </p>
+              ) : null}
+              <RunEnding run={run} />
+            </TimelineItem>
+          );
+        })}
+      </Timeline>
+      {runs.hasNextPage || actions.hasNextPage ? (
+        <Button
+          disabled={runs.isFetchingNextPage || actions.isFetchingNextPage}
+          onClick={() => {
+            if (runs.hasNextPage) void runs.fetchNextPage();
+            if (actions.hasNextPage) void actions.fetchNextPage();
+          }}
+        >
+          {runs.hasNextPage ? 'Earlier runs' : 'Earlier actions'}
+        </Button>
+      ) : null}
+    </section>
   );
+}
+
+const actionStatus = {
+  pending: ['In progress', 'neutral'],
+  done: ['Done', 'success'],
+  failed: ['Not done', 'error'],
+  unknown: ['Unknown: may have gone out', 'pending'],
+} as const;
+
+function ActionStatus({ action }: { action: JobActionView }) {
+  const [label, tone] = actionStatus[action.status];
+  return <Badge tone={tone}>{label}</Badge>;
 }
 
 function ActionRetry({

@@ -503,6 +503,26 @@ it.each(['archive', 'withdraw'] as const)(
   },
 );
 
+it('lists the jobs whose plan a member can no longer see, such as an archived plan’s', async () => {
+  const f = await fixture(4, 0, true);
+  const job = await f.start('outlives-its-plan');
+  const reads = new JobReads(f.sql);
+  const editor: Caller = {
+    ...f.caller,
+    scopes: f.caller.scopes.filter((scope) => scope !== 'admin'),
+  };
+  // A shared plan stays visible to its trigger member; for anyone else, only while it is active.
+  await f.owner`update job_plan_versions set grant_ceiling=jsonb_set(grant_ceiling,'{triggerMember,userId}',
+    to_jsonb(${required(f.other.userId)}::text)) where plan_id=${f.plan.id}`;
+  expect((await reads.listJobs(editor, { limit: 10, planHidden: true })).items).toEqual([]);
+  await f.jobs.archive(f.caller, f.plan.id);
+  expect((await reads.listPlans(editor, { limit: 10 })).items).toEqual([]);
+  expect(
+    (await reads.listJobs(editor, { limit: 10, planHidden: true, ended: false })).items,
+  ).toEqual([expect.objectContaining({ id: job })]);
+  expect((await reads.listJobs(f.caller, { limit: 10, planHidden: true })).items).toEqual([]);
+});
+
 it('runs an approved schedule now exactly once without moving the automatic tick', async () => {
   const f = await fixture(4, 0, true, {
     ...validInput,
@@ -1560,4 +1580,65 @@ describe('Jobs transaction engine', () => {
     await inWorkspace(f.sql, f.workspaceId, (tx) => stopJobsForRecords(tx, f.workspaceId, [to]));
     await expect(f.engine.settle(run.lease, report)).rejects.toMatchObject({ code: 'stale_lease' });
   });
+});
+
+it('tells each run’s story: what woke it, the actions it asked for and how it ended', async () => {
+  const f = await fixture();
+  const reads = new JobReads(f.sql);
+  const jobId = await f.start('story');
+  const first = required(await f.engine.claim(f.workspaceId, jobId));
+  const action = await inWorkspace(f.sql, f.workspaceId, (tx) =>
+    reserveJobAction(tx, first.lease, modelAction),
+  );
+  await f.engine.settle(first.lease, {
+    ...report,
+    ending: { kind: 'wait', next: { delayMs: 3_600_000, reason: 'No answer yet' } },
+  });
+  const waiting = await reads.job(f.caller, jobId);
+  expect(waiting.timer?.reason).toBe('No answer yet');
+  expect((await reads.listJobs(f.caller, { limit: 10 })).items[0]).toMatchObject({
+    id: jobId,
+    timer: { reason: 'No answer yet' },
+    endedAt: null,
+  });
+  expect((await reads.listJobs(f.caller, { limit: 10, planKind: 'one_off' })).items).toHaveLength(
+    1,
+  );
+  expect((await reads.listJobs(f.caller, { limit: 10, planKind: 'shared' })).items).toEqual([]);
+  expect((await reads.listJobs(f.caller, { limit: 10, ended: false })).items).toHaveLength(1);
+  expect((await reads.listPlans(f.caller, { limit: 10, kind: 'shared' })).items).toEqual([]);
+  expect((await reads.listPlans(f.caller, { limit: 10, kind: 'one_off' })).items).toHaveLength(1);
+  expect((await reads.listJobs(f.caller, { limit: 10, ended: true })).items).toEqual([]);
+  await f.jobs.note(f.caller, jobId, 'She called back', 'story-note');
+  const second = required(await f.engine.claim(f.workspaceId, jobId));
+  await f.engine.settle(second.lease, report);
+
+  const runs = (await reads.runs(f.caller, jobId, { limit: 10 })).items;
+  expect(
+    runs.map(({ number, woke, ending, settledState }) => ({ number, woke, ending, settledState })),
+  ).toEqual([
+    {
+      number: 2,
+      woke: [{ kind: 'note', source: null }],
+      ending: { kind: 'finish', outcome: 'done' },
+      settledState: 'done',
+    },
+    {
+      number: 1,
+      woke: [{ kind: 'start', source: 'manual_start' }],
+      ending: { kind: 'wait', next: { at: expect.any(String), reason: 'No answer yet' } },
+      settledState: 'waiting',
+    },
+  ]);
+  const [settled] = await f.owner<{ finished_at: Date }[]>`
+    select finished_at from job_runs where id=${first.run.id}`;
+  const wait = runs[1]?.ending;
+  expect(wait?.kind === 'wait' && wait.next?.at).toBe(
+    new Date(required(settled).finished_at.getTime() + 3_600_000).toISOString(),
+  );
+  expect((await reads.actions(f.caller, jobId, { limit: 10 })).items).toEqual([
+    expect.objectContaining({ id: action.id, runId: first.run.id, effectClass: 'read' }),
+  ]);
+  expect(await reads.job(f.caller, jobId)).toMatchObject({ state: 'done', timer: null });
+  expect((await reads.listJobs(f.caller, { limit: 10, ended: true })).items).toHaveLength(1);
 });

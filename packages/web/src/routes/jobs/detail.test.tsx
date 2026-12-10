@@ -61,6 +61,10 @@ it('refreshes a live job and its history through the final background settlement
             logLine: 'Finished in the worker',
             changed: true,
             failureCode: null,
+            woke: [{ kind: 'start', source: 'manual_start' }],
+            settledState: 'waiting',
+            ending: { kind: 'finish', outcome: 'Dana confirmed' },
+            finalReason: null,
           },
         ]
       : [],
@@ -71,7 +75,9 @@ it('refreshes a live job and its history through the final background settlement
       ? [
           {
             id: 'action-1',
+            runId: 'run-1',
             operation: 'gmail_send_email',
+            effectClass: 'send',
             status: 'done',
             createdAt: now,
             finishedAt: now,
@@ -82,6 +88,7 @@ it('refreshes a live job and its history through the final background settlement
       : [],
     nextCursor: null,
   }));
+  vi.spyOn(api, 'jobCapabilities').mockResolvedValue(capabilities);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -101,11 +108,129 @@ it('refreshes a live job and its history through the final background settlement
   expect(screen.getByText('Confirm the appointment', { selector: 'dd' })).toBeTruthy();
   expect(screen.getByText('Send Gmail messages from clinic@example.test')).toBeTruthy();
   expect(screen.getByText('Read Patients')).toBeTruthy();
-  expect(await screen.findByText('No runs yet')).toBeTruthy();
-  expect(await screen.findByText('No actions yet')).toBeTruthy();
+  expect(await screen.findByText('No runs yet. The first run starts soon.')).toBeTruthy();
 
   settled = true;
-  expect(await screen.findByText('Dana confirmed', {}, { timeout: 7000 })).toBeTruthy();
+  expect(
+    await screen.findByText('Dana confirmed', { selector: 'dd' }, { timeout: 7000 }),
+  ).toBeTruthy();
   expect(await screen.findByText('Finished in the worker')).toBeTruthy();
-  expect(await screen.findByText('gmail_send_email')).toBeTruthy();
+  expect(screen.getByText('Started by a person')).toBeTruthy();
+  expect(screen.getByText('Send an email')).toBeTruthy();
+  expect(screen.queryByText('gmail_send_email')).toBeNull();
 }, 10_000);
+
+const capabilities = { objects: [], member: null, model: false, agent: false, tools: [] };
+
+function renderJob() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceContext.Provider
+        value={{
+          session: { workspace: { id: 'workspace' } } as Session,
+          schema: { objects: [] } as unknown as SchemaDescription,
+        }}
+      >
+        <JobPage />
+      </WorkspaceContext.Provider>
+    </QueryClientProvider>,
+  );
+}
+
+it('tells one record’s story: what woke each run, what it sent, how it ended and the next look', async () => {
+  router.params = { jobId: 'job-2' };
+  const at = (day: number, hour = 9) => new Date(Date.UTC(2026, 11, day, hour)).toISOString();
+  vi.spyOn(api, 'jobCapabilities').mockResolvedValue(capabilities);
+  vi.spyOn(api, 'job').mockResolvedValue({
+    id: 'job-2',
+    planId: 'plan-1',
+    versionId: 'version-1',
+    name: 'Pre-treatment follow-up',
+    description: null,
+    goal: 'Get Dana to book',
+    completionCriteria: 'All tasks are done',
+    access: [],
+    state: 'waiting',
+    stateReason: null,
+    focus: { id: 'dana', label: 'Dana Levi' },
+    startedBy: { type: 'agent', id: 'trigger' },
+    startedAt: at(6),
+    endedAt: null,
+    outcome: null,
+    expiresAt: at(30),
+    timer: { at: at(13), reason: 'Hygienist still open' },
+    question: null,
+    notes: {},
+    limits: { maxRuns: 40, maxDays: 45, maxSends: 10 },
+    runsStarted: 2,
+    sendCount: 2,
+    canControl: false,
+  });
+  vi.spyOn(api, 'jobRuns').mockResolvedValue({
+    items: [
+      {
+        id: 'run-2',
+        number: 2,
+        state: 'settled',
+        claimedAt: at(8, 14),
+        finishedAt: at(8, 14),
+        logLine: null,
+        changed: true,
+        failureCode: null,
+        woke: [{ kind: 'reply', source: null }],
+        settledState: 'waiting',
+        ending: { kind: 'wait', next: { at: at(13), reason: 'Hygienist still open' } },
+        finalReason: null,
+      },
+      {
+        id: 'run-1',
+        number: 1,
+        state: 'settled',
+        claimedAt: at(6),
+        finishedAt: at(6),
+        logLine: null,
+        changed: true,
+        failureCode: null,
+        woke: [{ kind: 'start', source: 'schedule' }],
+        settledState: 'waiting',
+        ending: { kind: 'wait', next: { at: at(9), reason: 'No answer to the first reminder' } },
+        finalReason: null,
+      },
+    ],
+    nextCursor: null,
+  });
+  const action = (id: string, runId: string, extra: object) => ({
+    id,
+    runId,
+    operation: 'gmail_send_email',
+    effectClass: 'send' as const,
+    status: 'done' as const,
+    createdAt: at(6),
+    finishedAt: at(6),
+    errorCode: null,
+    retryRequestHash: null,
+    ...extra,
+  });
+  vi.spyOn(api, 'jobActions').mockResolvedValue({
+    items: [
+      action('a3', 'run-2', {}),
+      action('a2', 'run-2', { operation: 'google_calendar_create_event' }),
+      action('a1', 'run-1', {}),
+      action('a0', 'run-1', { status: 'failed', errorCode: 'send_gap' }),
+    ],
+    nextCursor: null,
+  });
+  renderJob();
+  expect(await screen.findByRole('heading', { name: 'Dana Levi' })).toBeTruthy();
+  expect(screen.getAllByRole('link', { name: 'Pre-treatment follow-up' })).toHaveLength(2);
+  expect(await screen.findByText('A reply arrived')).toBeTruthy();
+  expect(screen.getByText('Started because the record matched')).toBeTruthy();
+  expect(screen.getByText('Book a calendar entry')).toBeTruthy();
+  expect(screen.getByText('Not sent: too soon after the last message')).toBeTruthy();
+  expect(screen.queryByText('send_gap')).toBeNull();
+  expect(screen.getAllByText(/Hygienist still open/)).toHaveLength(2);
+  expect(screen.getByText(/No answer to the first reminder/)).toBeTruthy();
+  const runs = screen.getByRole('list', { name: 'What run 1 did' });
+  expect(runs.textContent).toContain('Not done');
+});

@@ -7,6 +7,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
+import { joinOr } from '../../fields/common.js';
 import { recordTitle } from '../state.js';
 import { aggregateLabel, isPlainObject, operatorLabel } from './list-state.js';
 
@@ -24,8 +25,8 @@ export function fieldLabel(object: ObjectView, key: string) {
 }
 
 function valueLabel(value: unknown, options: Map<string, string>, relative: boolean): string {
-  if (Array.isArray(value))
-    return value.map((item) => valueLabel(item, options, relative)).join(' or ');
+  if (Array.isArray(value)) return joinOr(value.map((item) => valueLabel(item, options, relative)));
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'string')
     return options.get(value) ?? (relative ? value.replaceAll('_', ' ') : value);
   if (isPlainObject(value)) {

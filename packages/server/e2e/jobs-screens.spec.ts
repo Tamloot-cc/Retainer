@@ -1,0 +1,601 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { BrowserContext, Page } from '@playwright/test';
+import type {
+  JobCapabilities,
+  JobDraftReference,
+  JobPlanVersionInput,
+  JobStartReceipt,
+  JobTriggerInput,
+} from '@retainer/shared';
+import { createOrganization, setOrganizationMember } from '../src/workspaces/organizations.js';
+import { createWorkspace } from '../src/workspaces/workspaces.js';
+import { expect, test } from './accounts-fixtures.js';
+
+// The clinic plan of jobs-upgrade §15 with patients in every state the screens show.
+test.use({ withMicrosoft: false, jobsAuthoring: true });
+
+const profile = { name: 'Ada Front', email: 'ada@clinic.test', sub: 'jobs-screens-admin' };
+const SLUG = 'clinic-jobs';
+// Set to save the screenshots of §20 at phone and desktop width, light and dark.
+const shots = process.env.JOBS_SCREENSHOTS_DIR;
+
+test.beforeEach(async ({ accounts, context }) => {
+  await accounts.signIn(context, profile);
+  const org = await createOrganization(accounts.owner, { name: 'Clinic' });
+  await setOrganizationMember(accounts.owner, {
+    organization: org.id,
+    email: profile.email,
+    role: 'owner',
+  });
+  await createWorkspace(accounts.owner, {
+    organization: org.id,
+    name: 'Smile Clinic',
+    slug: SLUG,
+    template: 'clinic',
+  });
+});
+
+function api(context: BrowserContext, url: string, workspaceId: string) {
+  return async <T>(path: string, data?: unknown, headers: Record<string, string> = {}) => {
+    const response = await context.request.fetch(`${url}${path}`, {
+      headers: {
+        origin: url,
+        'x-retainer-client': 'web',
+        'x-retainer-workspace': workspaceId,
+        ...headers,
+      },
+      ...(data !== undefined ? { method: 'POST', data } : {}),
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    return (await response.json()) as T;
+  };
+}
+
+async function capture(page: Page, name: string) {
+  if (!shots) return;
+  await mkdir(shots, { recursive: true });
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [width, height, label] of [
+      [1280, 900, 'desktop'],
+      [390, 844, 'phone'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(150);
+      await page.screenshot({
+        path: join(shots, `${name}-${label}-${scheme}.png`),
+        fullPage: true,
+      });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+}
+
+const hours = (n: number) => new Date(Date.now() + n * 3_600_000);
+
+test('the clinic plan reads plainly on the review card, the Jobs list, the plan, a job and a record', async ({
+  accounts,
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  const sql = accounts.owner;
+  const [workspace] = await sql<{ id: string }[]>`select id from workspaces where slug=${SLUG}`;
+  const [admin] = await sql<{ id: string }[]>`select id from users where email=${profile.email}`;
+  if (!workspace || !admin) throw new Error('Missing the clinic workspace');
+  const workspaceId = workspace.id;
+  const request = api(context, accounts.url, workspaceId);
+  const app = `${accounts.url}/app/w/${SLUG}`;
+
+  // The clinic's fields: a patient's status and opt-out, and a task's kind.
+  const options = (...pairs: [string, string][]) => ({
+    options: pairs.map(([value, label]) => ({ value, label })),
+  });
+  await request('/v1/schema/changes', {
+    operations: [
+      { op: 'update_object', object: 'person', labelSingular: 'Patient', labelPlural: 'Patients' },
+      {
+        op: 'create_field',
+        object: 'person',
+        field: {
+          name: 'patientStatus',
+          label: 'Status',
+          type: 'select',
+          settings: options(
+            ['consulted', 'Consulted'],
+            ['in_treatment', 'In treatment'],
+            ['not_proceeding', 'Not proceeding'],
+          ),
+        },
+      },
+      {
+        op: 'create_field',
+        object: 'person',
+        field: { name: 'doNotContact', label: 'Do not contact', type: 'boolean' },
+      },
+      {
+        op: 'create_field',
+        object: 'task',
+        field: {
+          name: 'kind',
+          label: 'Kind',
+          type: 'select',
+          settings: options(
+            ['xray', 'X-ray'],
+            ['dentist', 'Dentist'],
+            ['hygienist', 'Hygienist'],
+            ['gum', 'Gum specialist'],
+          ),
+        },
+      },
+    ],
+  });
+  const patients: Record<string, string> = {};
+  for (const [first, last, email] of [
+    ['Dana', 'Levi', 'dana@example.test'],
+    ['Noa', 'Cohen', 'noa@example.test'],
+    ['Avi', 'Mizrahi', 'avi@example.test'],
+    ['Maya', 'Shapiro', 'maya@example.test'],
+    ['Yoni', 'Katz', 'yoni@example.test'],
+    ['Eli', 'Peretz', 'eli@example.test'],
+    ['Rivka', 'Gold', 'rivka@example.test'],
+  ] as const) {
+    const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+      values: { name: `${first} ${last}`, emails: email, patientStatus: 'consulted' },
+    });
+    patients[first] = record.id;
+  }
+  for (const [first, kind, label] of [
+    ['Dana', 'xray', 'X-ray'],
+    ['Dana', 'hygienist', 'Hygienist'],
+    ['Noa', 'dentist', 'Dentist check'],
+    ['Avi', 'gum', 'Gum specialist'],
+    ['Eli', 'xray', 'X-ray'],
+    ['Tamar', 'xray', 'X-ray'],
+  ] as const) {
+    if (!patients[first]) {
+      const { record } = await request<{ record: { id: string } }>('/v1/objects/person/records', {
+        values: { name: `${first} Ben-David`, patientStatus: 'consulted' },
+      });
+      patients[first] = record.id;
+    }
+    await request('/v1/objects/task/records', {
+      values: { title: `${label} for ${first}`, status: 'todo', kind, person: patients[first] },
+    });
+  }
+
+  const capabilities = await request<JobCapabilities>('/v1/jobs/capabilities');
+  const object = (name: string) => {
+    const found = capabilities.objects.find((entry) => entry.name === name);
+    if (!found) throw new Error(`Missing ${name}`);
+    const key = (field: string) => {
+      const match = found.fields.find((entry) => entry.name === field);
+      if (!match) throw new Error(`Missing ${name}.${field}`);
+      return match.key;
+    };
+    return { id: found.id, key };
+  };
+  const person = object('person');
+  const task = object('task');
+  const conversation = object('conversation');
+  const version = {
+    name: 'Pre-treatment follow-up',
+    description:
+      'Emails each consulted patient about their open pre-treatment tasks until they book. Stops on Do not contact or once treatment starts.',
+    goal: 'Get every consulted patient to book and complete their pre-treatment tasks.',
+    completionCriteria: 'All of the patient’s pre-treatment tasks are done.',
+    source: `export async function main({ job }: JobContext): Promise<JobReport> {
+      return { ending: { kind: 'finish', outcome: 'All pre-treatment tasks are done' }, notes: {}, log: String(job.id), changed: false };
+    }`,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    grantCeiling: {
+      records: [
+        { operation: 'records.get', objectTypeId: person.id },
+        { operation: 'records.query', objectTypeId: task.id },
+        { operation: 'records.patch', objectTypeId: person.id },
+        { operation: 'records.remember', objectTypeId: person.id },
+      ],
+      tools: [],
+      model: false,
+      triggerMember: { userId: admin.id, accounts: [] },
+    },
+    limits: { maxRuns: 40, maxDays: 45, maxSends: 10, runSeconds: 300 },
+    rules: {
+      stopWhen: {
+        objectTypeId: person.id,
+        filter: {
+          or: [
+            { [person.key('doNotContact')]: true },
+            { [person.key('patientStatus')]: { in: ['in_treatment', 'not_proceeding'] } },
+          ],
+        },
+      },
+      sendGapHours: 72,
+    },
+    recordAction: { objectTypeId: person.id, label: 'Start follow-up' },
+    intentSteps: {},
+  } satisfies JobPlanVersionInput;
+  const triggers: Omit<JobTriggerInput, 'expectedVersionId'>[] = [
+    {
+      mode: 'start',
+      keyMode: 'record',
+      source: {
+        kind: 'schedule',
+        cron: '0 9 * * 0-4',
+        records: {
+          objectTypeId: task.id,
+          filter: {
+            [task.key('kind')]: { in: ['xray', 'dentist', 'hygienist', 'gum'] },
+            [task.key('status')]: { neq: 'done' },
+          },
+          focusField: task.key('person'),
+          reenter: { afterDays: 30 },
+          maxStarts: 100,
+        },
+      },
+    },
+    {
+      mode: 'start',
+      keyMode: 'record',
+      source: {
+        kind: 'record_event',
+        objectTypeId: conversation.id,
+        focus: { objectTypeId: person.id, filter: { [person.key('patientStatus')]: 'consulted' } },
+      },
+    },
+  ];
+  const draft = await request<JobDraftReference>('/v1/job-drafts', {
+    kind: 'shared',
+    version,
+    triggers,
+  });
+  await accounts.checkJobDrafts(workspaceId);
+
+  // The review card: the sweep in words with what it matches now, and the rules.
+  await page.goto(new URL(draft.reviewPath, accounts.url).href);
+  const card = page.getByText('Shared job plan').locator('xpath=ancestor::*[.//dt][1]');
+  await expect(page.getByRole('heading', { name: 'Pre-treatment follow-up' })).toBeVisible();
+  await expect(
+    page
+      .getByText(
+        'Sun–Thu at 09:00, for each task that matches: Kind is any of X-ray, Dentist, Hygienist or Gum specialist and Status is not Done: one job for the task’s patient.',
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Matches 6 tasks now. For example:', { exact: false }).first(),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByText(
+        'A job stops, and none starts, when its patient matches: Do not contact is Yes or Status is any of In treatment or Not proceeding.',
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByText(
+        'A new conversation about a patient that matches: Status is Consulted, joins the patient’s live job, or starts one.',
+      )
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByText(/sweep/i)).toHaveCount(0);
+  await expect(card).toBeVisible();
+  await capture(page, '1-review-card');
+
+  await page.getByRole('button', { name: 'Consent to use my account' }).click();
+  await page.getByRole('button', { name: 'Approve version' }).click();
+  await expect(page.getByText('Version approved')).toBeVisible();
+  for (const _trigger of triggers)
+    await page.getByRole('button', { name: 'Enable trigger' }).first().click();
+  await expect(page.getByText('Applied', { exact: true })).toHaveCount(2);
+  const planId = draft.planId;
+  const versionId = draft.versionId;
+  const [sweepTrigger] = await sql<{ id: string }[]>`select id from job_triggers
+    where plan_id=${planId} and source_kind='schedule'`;
+  if (!sweepTrigger) throw new Error('Missing the sweep trigger');
+
+  // Patients in every state: each starts as the sweep would, then the story is written down.
+  const jobs: Record<string, string> = {};
+  for (const first of ['Dana', 'Noa', 'Avi', 'Maya', 'Yoni', 'Eli', 'Rivka']) {
+    const started = await request<JobStartReceipt>(
+      `/v1/job-plans/${planId}/jobs`,
+      { expectedVersionId: versionId, focusRecordId: patients[first], input: {} },
+      { 'idempotency-key': randomUUID() },
+    );
+    jobs[first] = started.jobId;
+  }
+  await sql`update job_delivery_receipts set source_kind='schedule',source_scope=${sweepTrigger.id}
+    where plan_id=${planId} and source_kind='manual_start'`;
+  const actor = { type: 'agent', id: `job:${planId}` };
+  let seq = 100;
+  async function run(
+    first: string,
+    number: number,
+    at: Date,
+    woke: { kind: string; source?: string }[],
+    ending: unknown,
+    done: { operation: string; status?: string; error?: string }[] = [],
+    failed?: string,
+  ) {
+    const jobId = jobs[first] as string;
+    const [row] = await sql<
+      { id: string }[]
+    >`insert into job_runs(workspace_id,job_id,number,version_id,
+        state,retry_until,available_at,claimed_at,finished_at,notes_at_claim,reported_ending,changed,failure_code,log_line)
+      values(${workspaceId},${jobId},${number},${versionId},${failed ? 'failed' : 'settled'},${at},${at},${at},${at},
+        '{}',${ending ? sql.json(ending as never) : null},${!failed},${failed ?? null},null) returning id`;
+    const runId = row?.id as string;
+    for (const { kind, source } of woke) {
+      if (kind === 'start') {
+        await sql`update job_inbox set run_id=${runId},handled_at=${at},received_at=${at}
+          where job_id=${jobId} and kind='start'`;
+        continue;
+      }
+      const [receipt] = await sql<{ id: string }[]>`insert into job_delivery_receipts(workspace_id,
+          plan_id,source_kind,source_scope,source_id,request_hash,disposition,result_job_id)
+        values(${workspaceId},${planId},${source ?? kind},'fixture',${randomUUID()},'fixture','delivered',${jobId})
+        returning id`;
+      await sql`insert into job_inbox(workspace_id,plan_id,job_id,receipt_id,seq,kind,payload,received_at,run_id,handled_at)
+        values(${workspaceId},${planId},${jobId},${receipt?.id ?? ''},${seq++},${kind},'{}',${at},${runId},${at})`;
+    }
+    for (const [index, action] of done.entries())
+      await sql`insert into job_actions(workspace_id,job_id,first_run_id,intent_key,kind,operation,request_hash,
+          request,status,effect_class,created_by,created_at,finished_at,error_code)
+        values(${workspaceId},${jobId},${runId},${`${number}-${index}`},'tool',${action.operation},'fixture','{}',
+          ${action.status ?? 'done'},${action.operation === 'gmail_send_email' ? 'send' : 'write'},${sql.json(actor)},
+          ${at},${at},${action.error ?? null})`;
+  }
+  const email = { operation: 'gmail_send_email' };
+  const book = { operation: 'google_calendar_create_event' };
+  const wait = (at: Date, reason: string) => ({
+    kind: 'wait',
+    next: { at: at.toISOString(), reason },
+  });
+  // Dana: reminded, replied, booked her X-ray; the hygienist is still open.
+  await run(
+    'Dana',
+    1,
+    hours(-50),
+    [{ kind: 'start' }],
+    wait(hours(22), 'No answer to the first reminder'),
+    [email],
+  );
+  await run(
+    'Dana',
+    2,
+    hours(-2),
+    [{ kind: 'reply' }],
+    wait(hours(70), 'X-ray on Thursday; hygienist still open'),
+    [book, email],
+  );
+  // Noa: one reminder, waiting.
+  await run(
+    'Noa',
+    1,
+    hours(-26),
+    [{ kind: 'start' }],
+    wait(hours(46), 'No answer to the first reminder'),
+    [email],
+  );
+  // Eli: an early look wanted a second reminder; the gap refused it.
+  await run(
+    'Eli',
+    1,
+    hours(-40),
+    [{ kind: 'start' }],
+    wait(hours(-1), 'No answer to the first reminder'),
+    [email],
+  );
+  await run(
+    'Eli',
+    2,
+    hours(-1),
+    [{ kind: 'timer' }],
+    wait(hours(32), 'Too soon for a second reminder'),
+    [{ operation: 'gmail_send_email', status: 'failed', error: 'send_gap' }],
+  );
+  // Avi: two runs failed in a row, so the job is Stuck.
+  await run('Avi', 1, hours(-6), [{ kind: 'start' }], null, [], 'run_failed');
+  await run('Avi', 2, hours(-5), [], null, [], 'run_failed');
+  // Maya: done in three runs.
+  await run(
+    'Maya',
+    1,
+    hours(-120),
+    [{ kind: 'start' }],
+    wait(hours(-50), 'No answer to the first reminder'),
+    [email],
+  );
+  await run(
+    'Maya',
+    2,
+    hours(-50),
+    [{ kind: 'reply' }],
+    wait(hours(-3), 'Hygienist booked for Monday'),
+    [book, email],
+  );
+  await run('Maya', 3, hours(-3), [{ kind: 'timer' }], {
+    kind: 'finish',
+    outcome: 'All pre-treatment tasks are done',
+  });
+  // Rivka: four reminders and no answer.
+  await run(
+    'Rivka',
+    1,
+    hours(-300),
+    [{ kind: 'start' }],
+    { kind: 'finish', outcome: 'No answer after 4 reminders' },
+    [email],
+  );
+  // Yoni started treatment, so the stop rule ended his job.
+  await run(
+    'Yoni',
+    1,
+    hours(-30),
+    [{ kind: 'start' }],
+    wait(hours(40), 'No answer to the first reminder'),
+    [email],
+  );
+  const yoni = await context.request.fetch(`${accounts.url}/v1/records/${patients.Yoni}`, {
+    method: 'PATCH',
+    headers: {
+      origin: accounts.url,
+      'x-retainer-client': 'web',
+      'x-retainer-workspace': workspaceId,
+    },
+    data: { values: { patientStatus: 'in_treatment' } },
+  });
+  expect(yoni.ok(), await yoni.text()).toBe(true);
+
+  const set = (first: string, values: Record<string, unknown>) =>
+    sql`update jobs set ${sql(values)} where id=${jobs[first] ?? ''}`;
+  const timer = (at: Date, reason: string) => ({ timer_at: at, timer_reason: reason });
+  await set('Dana', {
+    state: 'waiting',
+    runs_started: 2,
+    send_count: 2,
+    ...timer(hours(70), 'X-ray on Thursday; hygienist still open'),
+  });
+  await set('Noa', {
+    state: 'waiting',
+    runs_started: 1,
+    send_count: 1,
+    ...timer(hours(46), 'No answer to the first reminder'),
+  });
+  await set('Eli', {
+    state: 'waiting',
+    runs_started: 2,
+    send_count: 1,
+    ...timer(hours(32), 'Too soon for a second reminder'),
+  });
+  await set('Avi', {
+    state: 'stuck',
+    state_reason: 'run_failed',
+    runs_started: 2,
+    failure_streak: 2,
+  });
+  await set('Maya', {
+    state: 'done',
+    runs_started: 3,
+    send_count: 2,
+    ended_at: hours(-3),
+    outcome: 'All pre-treatment tasks are done',
+  });
+  await set('Rivka', {
+    state: 'done',
+    runs_started: 4,
+    send_count: 4,
+    ended_at: hours(-280),
+    outcome: 'No answer after 4 reminders',
+  });
+  await set('Yoni', {
+    state: 'stopped',
+    state_reason: 'stop_rule',
+    runs_started: 1,
+    send_count: 1,
+    ended_at: hours(-4),
+  });
+  for (const first of ['Dana', 'Noa', 'Eli', 'Avi', 'Maya', 'Rivka', 'Yoni'])
+    await sql`update jobs set started_at=(select min(claimed_at) from job_runs where job_id=${jobs[first] ?? ''})
+      where id=${jobs[first] ?? ''}`;
+  // The last three mornings' checks for matching records.
+  for (const [ago, matched, started, live, stop, reentry] of [
+    [2, 6, 2, 3, 1, 0],
+    [26, 7, 1, 5, 0, 1],
+    [50, 9, 4, 1, 0, 0],
+  ] as const)
+    await sql`insert into job_sweeps(workspace_id,plan_id,trigger_id,tick_at,matched,started,skipped_live,
+        skipped_stop,skipped_reentry,capped,started_at,finished_at)
+      values(${workspaceId},${planId},${sweepTrigger.id},${hours(-ago)},${matched},${started},${live},${stop},
+        ${reentry},0,${hours(-ago)},${hours(-ago)})`;
+
+  // The plan page: the triggers and rules in words, the last checks, Stuck jobs and the controls.
+  await page.goto(`${app}/jobs/plans/${planId}`);
+  await expect(
+    page.getByRole('heading', { name: 'Pre-treatment follow-up', level: 1 }),
+  ).toBeVisible();
+  const jobsSection = page.getByRole('region', { name: 'Jobs' });
+  await expect(jobsSection.getByText('1 stuck', { exact: true })).toBeVisible();
+  await expect(jobsSection.getByText('3 waiting', { exact: true })).toBeVisible();
+  await expect(
+    jobsSection.getByText('2 done: All pre-treatment tasks are done', { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    jobsSection.getByText('1 done: All pre-treatment tasks are done', { exact: true }),
+  ).toBeVisible();
+  await expect(jobsSection.getByText('1 stopped', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry 1 Stuck job' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop 4 live jobs' })).toBeVisible();
+  const stuck = page.getByRole('list', { name: 'Stuck jobs' });
+  await expect(stuck.getByText('Avi Mizrahi')).toBeVisible();
+  await expect(stuck.getByText(/Its runs failed twice in a row/)).toBeVisible();
+  const checks = page.getByRole('list', { name: 'Recent checks' });
+  await expect(checks.getByText('Started 2 jobs', { exact: true })).toBeVisible();
+  await expect(
+    checks.getByText(
+      '6 tasks matched. Skipped: 3 tasks already had a live job; 1 task matched the stop rule.',
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/run_failed|stop_rule|send_gap|records\.remember|0 9 \* \* 0-4/),
+  ).toHaveCount(0);
+  await expect(page.getByText('Remember facts about Patients').first()).toBeVisible();
+  await capture(page, '3-plan-page');
+
+  // The plan pauses itself after failures: the list and the plan say why.
+  await request(`/v1/job-plans/${planId}/pause`, { expectedVersionId: versionId });
+  await sql`update job_plans set paused_reason='failures' where id=${planId}`;
+  await page.goto(`${app}/jobs`);
+  const group = page.getByRole('region', { name: 'Pre-treatment follow-up' });
+  await expect(group.getByText('Paused after failures', { exact: true })).toBeVisible();
+  await expect(group.getByText('1 stuck', { exact: true })).toBeVisible();
+  await expect(group.getByRole('list').getByRole('listitem').first()).toContainText('Avi Mizrahi');
+  await expect(group.getByRole('link', { name: 'See all 7 jobs' })).toBeVisible();
+  await capture(page, '2-jobs-list');
+  await page.goto(`${app}/jobs/plans/${planId}`);
+  await expect(
+    page.getByText('This plan paused itself after five runs in a row failed.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume plan' })).toBeVisible();
+  await capture(page, '3-plan-page-paused');
+  await request(`/v1/job-plans/${planId}/resume`, { expectedVersionId: versionId });
+
+  // Dana's job: one record's story.
+  await page.goto(`${app}/jobs/${jobs.Dana}`);
+  await expect(page.getByRole('heading', { name: 'Dana Levi', level: 1 })).toBeVisible();
+  const story = page.getByRole('list', { name: 'Runs' });
+  await expect(story.getByText('A reply arrived')).toBeVisible();
+  await expect(story.getByText('Started because the record matched')).toBeVisible();
+  await expect(story.getByText('Book a calendar entry')).toBeVisible();
+  await expect(story.getByText(/X-ray on Thursday; hygienist still open/)).toBeVisible();
+  await capture(page, '4-job-page');
+  await page.goto(`${app}/jobs/${jobs.Eli}`);
+  await expect(page.getByText('Not sent: too soon after the last message')).toBeVisible();
+  await capture(page, '4-job-page-gap');
+
+  // Dana's record: her jobs, with the next look and its reason.
+  await page.goto(`${app}/r/${patients.Dana}`);
+  const recordJobs = page.getByRole('list', { name: 'Jobs on this record' });
+  await expect(recordJobs.getByText('Pre-treatment follow-up')).toBeVisible();
+  await expect(recordJobs.getByText('X-ray on Thursday; hygienist still open')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start follow-up' })).toBeVisible();
+  await capture(page, '5-record-page');
+
+  // A revision says how many live jobs move to it.
+  const revision = await request<JobDraftReference>('/v1/job-drafts', {
+    kind: 'shared',
+    target: { planId, expectedActiveVersionId: versionId },
+    version: { ...version, rules: { ...version.rules, sendGapHours: 96 } },
+  });
+  await accounts.checkJobDrafts(workspaceId);
+  await page.goto(new URL(revision.reviewPath, accounts.url).href);
+  await expect(
+    page.getByText('4 live jobs continue on this version at their next run.'),
+  ).toBeVisible();
+  await expect(page.getByText(/At least 4 days between messages/).first()).toBeVisible();
+  await capture(page, '1-review-card-revision');
+});

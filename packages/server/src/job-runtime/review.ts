@@ -15,6 +15,7 @@ const recordPermission = new Map([
   ['records.query', 'Search'],
   ['records.upsert', 'Create or update'],
   ['records.patch', 'Update'],
+  ['records.remember', 'Remember facts about'],
 ]);
 
 /**
