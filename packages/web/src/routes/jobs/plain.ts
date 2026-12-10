@@ -84,7 +84,8 @@ export function scheduleText(cron: string) {
   return when === 'Every day' ? often : `${often}, ${when}`;
 }
 
-const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
+/** "1 job", "3 jobs". */
+export const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
 
 /** What a send is called on this plan: an email when every send tool is Gmail. */
 export function sendNoun(grant: Pick<JobGrantCeiling, 'tools'>) {
@@ -297,6 +298,23 @@ export function rulesText(
   return lines;
 }
 
+const startWords: Record<string, string> = {
+  manual_start: 'started by a person',
+  manual_schedule: 'started by Run now',
+  record_change: 'started when the record changed',
+  record_event: 'started by a new message or event',
+};
+
+const wokeWords = {
+  reply: 'a reply arrived',
+  event: 'a new message or event',
+  timer: 'its next look came due',
+  answer: 'a person answered its question',
+  note: 'a person sent a note',
+  action_retry: 'a person authorized a retry',
+  expiry: 'it reached its time limit',
+} as const;
+
 /** What woke a run, in words. */
 export function wokeText(
   woke: JobRunView['woke'],
@@ -305,37 +323,34 @@ export function wokeText(
   // A failed run hands its deliveries back for the next one, so it keeps none.
   if (!woke.length) return '';
   const text = joinWords(
-    woke
-      .map(({ kind, source }) => {
-        if (kind === 'start')
-          return source === 'manual_start'
-            ? 'Started by a person'
-            : source === 'manual_schedule'
-              ? 'Started by Run now'
-              : source === 'schedule'
-                ? sweep
-                  ? 'Started because the record matched'
-                  : 'Started on schedule'
-                : source === 'record_change'
-                  ? 'Started when the record changed'
-                  : source === 'record_event'
-                    ? 'Started by a new message or event'
-                    : 'Started';
-        return {
-          reply: 'A reply arrived',
-          event: 'A new message or event',
-          timer: 'Its next look came due',
-          answer: 'A person answered its question',
-          note: 'A person sent a note',
-          action_retry: 'A person authorized a retry',
-          expiry: 'It reached its time limit',
-        }[kind];
-      })
-      .map((words) => words.charAt(0).toLowerCase() + words.slice(1)),
+    woke.map(({ kind, source }) => {
+      if (kind !== 'start') return wokeWords[kind];
+      if (source === 'schedule')
+        return sweep ? 'started because the record matched' : 'started on schedule';
+      return (source && startWords[source]) || 'started';
+    }),
     'and',
   );
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+const blockedWords: Record<string, string> = {
+  invalid_filter:
+    'Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan.',
+  cursor_expired:
+    'It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again.',
+};
+
+/** Why a trigger is blocked, in words. */
+export const blockedText = (code: string | undefined) =>
+  (code && blockedWords[code]) ||
+  'It is blocked and starts nothing. Ask the agent to fix the plan.';
+
+/** The note on a job's last run when a limit ended it. */
+export const lastRunText = (reason: 'time_limit' | 'run_limit' | null) =>
+  reason
+    ? ` It was the last run: the job reached its ${reason === 'time_limit' ? 'time' : 'run'} limit.`
+    : '';
 
 const errorWords: Record<string, string> = {
   send_gap: 'Not sent: too soon after the last message',

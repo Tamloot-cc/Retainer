@@ -96,7 +96,7 @@ afterEach(() => {
 });
 
 it('lists plans first with live jobs by state, Stuck jobs under their plan, and one-offs apart', async () => {
-  vi.spyOn(api, 'jobPlans').mockResolvedValue({
+  const plans = vi.spyOn(api, 'jobPlans').mockImplementation(async ({ kind } = {}) => ({
     items: [
       plan('quiet'),
       plan('clinic', {
@@ -105,9 +105,9 @@ it('lists plans first with live jobs by state, Stuck jobs under their plan, and 
         pausedReason: 'failures',
       }),
       plan('solo', { kind: 'one_off' }),
-    ],
+    ].filter((entry) => !kind || entry.kind === kind),
     nextCursor: null,
-  });
+  }));
   vi.spyOn(api, 'jobPlanStats').mockImplementation(async (id) =>
     id === 'clinic'
       ? stats({ waiting: 12, stuck: 1 }, [{ state: 'done', outcome: 'Booked', count: 9 }])
@@ -144,6 +144,7 @@ it('lists plans first with live jobs by state, Stuck jobs under their plan, and 
   expect(await screen.findByText('One-off check')).toBeTruthy();
   expect(screen.queryByText('Plan solo')).toBeNull();
   expect(jobs).toHaveBeenCalledWith(expect.objectContaining({ planKind: 'one_off' }));
+  expect(plans).toHaveBeenCalledWith(expect.objectContaining({ kind: 'shared' }));
 });
 
 const detail = (extra: Partial<JobPlanDetail> = {}): JobPlanDetail => ({

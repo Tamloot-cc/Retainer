@@ -8,9 +8,7 @@ import { Button, Empty, GroupCard, Loading, Page, Section, Stack } from '../../u
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, failedToLoad, QueryError } from '../state.js';
 import { jobsKey } from './model.js';
-import { JobRow, LiveCounts, PlanStatusBadge } from './state.js';
-
-export { JobStateBadge } from './state.js';
+import { JobRow, LiveCounts, liveTotal, PlanStatusBadge } from './state.js';
 
 /** Plans that need a person come first: paused ones, then the rest in their order. */
 const attentionFirst = (plans: JobPlan[]) =>
@@ -26,7 +24,7 @@ export function JobsPage() {
   const plans = useInfiniteQuery({
     queryKey: [...key, 'plans'],
     queryFn: ({ pageParam, signal }) =>
-      api.jobPlans({ signal, ...(pageParam ? { cursor: pageParam } : {}) }),
+      api.jobPlans({ signal, kind: 'shared', ...(pageParam ? { cursor: pageParam } : {}) }),
     ...byCursor,
   });
   const oneOff = useInfiniteQuery({
@@ -35,9 +33,7 @@ export function JobsPage() {
       api.jobs({ signal, planKind: 'one_off', ...(pageParam ? { cursor: pageParam } : {}) }),
     ...byCursor,
   });
-  const shared = attentionFirst(
-    plans.data?.pages.flatMap(({ items }) => items).filter(({ kind }) => kind === 'shared') ?? [],
-  );
+  const shared = attentionFirst(plans.data?.pages.flatMap(({ items }) => items) ?? []);
   const oneOffJobs = oneOff.data?.pages.flatMap(({ items }) => items) ?? [];
   const inChat = canStart('job', session);
   return (
@@ -138,7 +134,7 @@ function PlanGroup({ plan }: { plan: JobPlan }) {
       (job) => !stuckJobs.data?.items.some(({ id }) => id === job.id),
     ),
   ].slice(0, shownJobs);
-  const live = stats.data ? Object.values(stats.data.live).reduce((a, b) => a + b, 0) : 0;
+  const live = stats.data ? liveTotal(stats.data) : 0;
   const ended = stats.data?.ended.reduce((sum, { count }) => sum + count, 0) ?? 0;
   const total = live + ended;
   return (

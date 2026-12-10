@@ -440,9 +440,10 @@ export class JobReads {
     });
   }
 
-  listPlans(caller: Caller, { cursor, limit }: Page) {
+  listPlans(caller: Caller, { cursor, limit, kind }: Page & { kind?: JobPlan['kind'] }) {
     return this.read(caller, async (tx) => {
       const rows = await tx<PlanRow[]>`${planRows(tx, caller)}
+        ${kind ? tx`and p.kind=${kind}` : tx``}
         and ${after(tx, tx`p.created_at`, tx`p.id`, cursor, true)}
         order by p.created_at desc,p.id desc limit ${limit + 1}`;
       const result = page(rows, limit);

@@ -4,7 +4,7 @@ import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice } from '../../ui/index.js';
 import { jobsKey, useJobWords } from './model.js';
-import { countOf, type JobObjects, triggerText } from './plain.js';
+import { blockedText, countOf, type JobObjects, triggerText } from './plain.js';
 
 /** Whether a trigger names records, so it can say how many match now. */
 export const namesRecords = (source: JobTriggerSource) =>
@@ -33,7 +33,9 @@ export function TriggerMatches({
   const { session } = useWorkspace();
   const enabled = namesRecords(source) && canMutate(session);
   const preview = useQuery({
-    queryKey: [...jobsKey(session.workspace.id), 'trigger-preview', planId, source],
+    // Not under the jobs key: stopping or retrying jobs does not change what matches.
+    queryKey: [session.workspace.id, 'job-trigger-preview', planId, source],
+    staleTime: 60_000,
     queryFn: () => api.previewJobTrigger(planId, source),
     enabled,
     retry: false,
@@ -113,11 +115,7 @@ export function JobTriggers({
             </div>
             {trigger.status === 'blocked' ? (
               <Notice error announce={false}>
-                {trigger.blockedCode === 'invalid_filter'
-                  ? 'Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan.'
-                  : trigger.blockedCode === 'cursor_expired'
-                    ? 'It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again.'
-                    : 'It is blocked and starts nothing. Ask the agent to fix the plan.'}
+                {blockedText(trigger.blockedCode)}
               </Notice>
             ) : trigger.status === 'enabled' ? (
               <TriggerMatches planId={planId} source={trigger.source} objects={objects} />

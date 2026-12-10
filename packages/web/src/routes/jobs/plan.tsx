@@ -27,10 +27,10 @@ import { byCursor, QueryError } from '../state.js';
 import { JobAccess, JobApproval } from './approval.js';
 import { JobBulkReviewCard } from './bulk-review.js';
 import { jobsKey, notAllowed, useJobWords } from './model.js';
-import { countOf, limitsText, rulesText, sendNoun } from './plain.js';
+import { count, countOf, limitsText, rulesText, sendNoun } from './plain.js';
 import { JobPlanControls, JobVersionControls, PlanConfirmation } from './plan-controls.js';
 import { JobPreview } from './preview.js';
-import { JobRow, LiveCounts } from './state.js';
+import { JobRow, jobStateLabel, LiveCounts, liveTotal } from './state.js';
 import { JobTriggers } from './triggers.js';
 
 export function JobPlanPage() {
@@ -201,9 +201,6 @@ function PlanSummary({ version }: { version: JobPlanVersion }) {
   );
 }
 
-const endedWords = { done: 'Done', stopped: 'Stopped', expired: 'Expired' } as const;
-const count = (value: number, noun: string) => `${value} ${noun}${value === 1 ? '' : 's'}`;
-
 /** How the plan's jobs ended, grouped by outcome: "12 done: All tasks are done". */
 function EndedSummary({ stats }: { stats: JobPlanStats }) {
   if (!stats.ended.length) return null;
@@ -211,7 +208,7 @@ function EndedSummary({ stats }: { stats: JobPlanStats }) {
     <ul className="space-y-1 text-sm">
       {stats.ended.map(({ state, outcome, count: n }) => (
         <li key={`${state}:${outcome}`} className="break-words">
-          {n} {endedWords[state].toLowerCase()}
+          {n} {jobStateLabel(state).toLowerCase()}
           {outcome ? `: ${outcome}` : ''}
         </li>
       ))}
@@ -246,7 +243,7 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
       }),
     ...byCursor,
   });
-  const live = stats.data ? Object.values(stats.data.live).reduce((a, b) => a + b, 0) : 0;
+  const live = stats.data ? liveTotal(stats.data) : 0;
   const stuckCount = stats.data?.live.stuck ?? stuck.data?.items.length ?? 0;
   const control =
     canMutate(session, 'admin') && plan.activeVersionId && plan.status !== 'archived'
@@ -317,7 +314,7 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
           </EntryList>
         </Section>
       ) : null}
-      <Section title={state ? `${stateFilterWords[state]} jobs` : 'All jobs'}>
+      <Section title={state ? `${jobStateLabel(state)} jobs` : 'All jobs'}>
         <div className="w-fit">
           <SelectMenu
             label="Show"
@@ -325,7 +322,7 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
             value={state ?? 'all'}
             options={stateFilters.map((value) => ({
               value: value ?? 'all',
-              label: value ? stateFilterWords[value] : 'All jobs',
+              label: value ? jobStateLabel(value) : 'All jobs',
             }))}
             onChange={(value) => setState(value === 'all' ? undefined : (value as JobState))}
           />
@@ -350,15 +347,6 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
 }
 
 const stateFilters = [undefined, 'waiting', 'needs_you', 'stuck', 'done', 'stopped'] as const;
-const stateFilterWords = {
-  running: 'Running',
-  waiting: 'Waiting',
-  needs_you: 'Needs you',
-  stuck: 'Stuck',
-  done: 'Done',
-  stopped: 'Stopped',
-  expired: 'Expired',
-} satisfies Record<JobState, string>;
 
 const activeGrant = (plan: JobPlanDetail) =>
   plan.versions.find(({ id }) => id === plan.activeVersionId)?.grantCeiling ?? { tools: [] };

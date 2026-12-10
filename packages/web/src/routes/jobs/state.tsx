@@ -26,6 +26,13 @@ const states = {
   readonly [string, 'neutral' | 'pending' | 'error' | 'success', typeof Clock]
 >;
 
+/** A job state in words, such as "Needs you". */
+export const jobStateLabel = (state: JobState) => states[state][0];
+
+/** How many of a plan's jobs are live. */
+export const liveTotal = (stats: JobPlanStats) =>
+  Object.values(stats.live).reduce((sum, value) => sum + value, 0);
+
 export function JobStateBadge({ state }: { state: JobState }) {
   const [label, tone] = states[state];
   return <Badge tone={tone}>{label}</Badge>;

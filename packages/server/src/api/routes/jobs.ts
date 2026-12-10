@@ -97,7 +97,10 @@ export interface JobsApi {
   reviewDraft(caller: Caller, id: string): Promise<JobDraftReview>;
   approveDraft(caller: Caller, id: string): Promise<{ versionId: string }>;
   activateDraftTrigger(caller: Caller, id: string, index: number): Promise<{ triggerId: string }>;
-  listPlans(caller: Caller, page: Pagination): Promise<Page<JobPlan>>;
+  listPlans(
+    caller: Caller,
+    page: Pagination & { kind?: JobPlanKind },
+  ): Promise<Page<JobPlan>>;
   plan(caller: Caller, planId: string): Promise<JobPlanDetail>;
   createPlan(caller: Caller, kind: JobPlanKind): Promise<JobPlan>;
   createVersion(
@@ -251,6 +254,13 @@ const filters = z.object({
 const maxPlanBody = 256 * 1024;
 const maxDeliveryBody = 32 * 1024;
 
+function planKindFilter(kind: string | undefined) {
+  if (kind === undefined) return {};
+  const parsed = jobPlanKind.safeParse(kind);
+  if (!parsed.success) throw zodError(parsed.error);
+  return { kind: parsed.data };
+}
+
 function page(c: Context): Pagination {
   const cursor = c.req.query('cursor');
   if (cursor !== undefined && (cursor.length === 0 || cursor.length > 512))
@@ -280,7 +290,12 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     return c.json(await jobs.recordActions(c.get('caller'), object.data));
   });
   app.get('/job-plans', requireScope('read'), async (c) =>
-    c.json(await jobs.listPlans(c.get('caller'), page(c))),
+    c.json(
+      await jobs.listPlans(c.get('caller'), {
+        ...page(c),
+        ...planKindFilter(c.req.query('kind')),
+      }),
+    ),
   );
   app.post('/job-plans', requireScope('write'), async (c) => {
     const { kind } = await readBody(c, planInput, maxDeliveryBody);

@@ -18,7 +18,7 @@ import {
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
 import { jobsKey, useJobWords } from './model.js';
-import { actionErrorText, actionText, stateReasonText, wokeText } from './plain.js';
+import { actionErrorText, actionText, lastRunText, stateReasonText, wokeText } from './plain.js';
 import { JobStateBadge } from './state.js';
 
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -237,12 +237,7 @@ function failureText(run: JobRunView) {
 /** How a run ended, in words, with the next look and its reason. */
 function RunEnding({ run }: { run: JobRunView }) {
   const ending = run.ending;
-  const last =
-    run.finalReason === 'time_limit'
-      ? ' It was the last run: the job reached its time limit.'
-      : run.finalReason === 'run_limit'
-        ? ' It was the last run: the job reached its run limit.'
-        : '';
+  const last = lastRunText(run.finalReason);
   if (!ending || run.state !== 'settled') {
     const failed = failureText(run);
     return failed ? <p className="text-muted-foreground">{failed}</p> : null;

@@ -1586,6 +1586,8 @@ it('tells each run’s story: what woke it, the actions it asked for and how it 
   );
   expect((await reads.listJobs(f.caller, { limit: 10, planKind: 'shared' })).items).toEqual([]);
   expect((await reads.listJobs(f.caller, { limit: 10, ended: false })).items).toHaveLength(1);
+  expect((await reads.listPlans(f.caller, { limit: 10, kind: 'shared' })).items).toEqual([]);
+  expect((await reads.listPlans(f.caller, { limit: 10, kind: 'one_off' })).items).toHaveLength(1);
   expect((await reads.listJobs(f.caller, { limit: 10, ended: true })).items).toEqual([]);
   await f.jobs.note(f.caller, jobId, 'She called back', 'story-note');
   const second = required(await f.engine.claim(f.workspaceId, jobId));
