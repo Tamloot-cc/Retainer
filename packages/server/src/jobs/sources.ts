@@ -706,20 +706,26 @@ export class JobSources {
       select plan_id,source_spec from job_triggers where workspace_id=${workspaceId} and id=${triggerId}`;
     const spec = trigger?.source_spec;
     if (!trigger || !spec) return true;
-    // Capture keeps one trigger per plan and change. A record change passes if
-    // the captured trigger, or another enabled trigger of the plan for the same
-    // change with no transition of its own, takes the record as it is now.
+    // Capture keeps one trigger per plan and record. The record passes if the
+    // captured trigger, or another enabled start trigger of the plan for the
+    // same change or event type, takes it as it is now. A record-change trigger
+    // with its own transition only counts when it was the one captured.
     const candidates =
       spec.kind === 'record_change'
-        ? await tx<
-            { id: string; source_spec: Extract<TriggerSource, { kind: 'record_change' }> }[]
-          >`
+        ? await tx<{ id: string; source_spec: TriggerSource }[]>`
           select id,source_spec from job_triggers where workspace_id=${workspaceId} and (id=${triggerId}
             or (plan_id=${trigger.plan_id} and status='enabled' and source_kind='record_change' and mode='start'
               and source_spec->>'objectTypeId'=${spec.objectTypeId}
               and source_spec->>'operation'=${spec.operation} and not source_spec ? 'fieldKey'))
           order by id=${triggerId} desc,id`
-        : [{ id: triggerId, source_spec: spec }];
+        : spec.kind === 'record_event' && spec.focus
+          ? await tx<{ id: string; source_spec: TriggerSource }[]>`
+          select id,source_spec from job_triggers where workspace_id=${workspaceId} and (id=${triggerId}
+            or (plan_id=${trigger.plan_id} and status='enabled' and source_kind='record_event' and mode='start'
+              and source_spec->>'objectTypeId'=${spec.objectTypeId}
+              and source_spec->'focus'->>'objectTypeId'=${spec.focus.objectTypeId}))
+          order by id=${triggerId} desc,id`
+          : [{ id: triggerId, source_spec: spec }];
     const schema = await getSchema(tx, workspaceId);
     for (const candidate of candidates) {
       const source = candidate.source_spec;

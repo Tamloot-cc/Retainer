@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Actor, JobEffectRequest, JobPlanRules } from '@retainer/shared';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Caller } from '../../src/caller.js';
 import { RUNTIME_ROLE, type Sql } from '../../src/db/client.js';
 import { inWorkspace, type Tx } from '../../src/db/tx.js';
@@ -1010,5 +1010,51 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
     });
     const [job] = await db.owner`select send_count from jobs where id=${jobId}`;
     expect(job).toEqual({ send_count: 1 });
+  });
+
+  it('starts an event job through a later start trigger when the first one refuses the record', async () => {
+    const plan = await clinicPlan({ tools: false, rules: {} });
+    const treatment = await fieldKey(objects.person, 'treatment');
+    const start = (value: string) => ({
+      kind: 'record_event',
+      objectTypeId: objects.conversation,
+      focus: { objectTypeId: objects.person, filter: { [treatment]: { eq: value } } },
+    });
+    const ids = [await trigger(plan, start('consulted'), 'record')];
+    ids.push(await trigger(plan, start('consulted'), 'record'));
+    // The trigger tried first takes only booked patients; the other takes this one.
+    await db.owner`update job_triggers set source_spec=${db.owner.json(start('booked') as never)}
+      where id=${[...ids].sort()[0] as string}`;
+    const focus = await patient('Second trigger');
+    await reply(focus, `thread-${randomUUID()}`, `message-${randomUUID()}`);
+    await sources.process(workspaceId);
+    await sources.process(workspaceId);
+    expect(await liveJob(plan.planId, focus)).toBeDefined();
+  });
+
+  it('claims nothing once a failure that paused the plan commits while the claim waits', async () => {
+    const plan = await clinicPlan({ tools: false, rules: {} });
+    const jobId = await startedJob(plan, await patient('Paused mid-claim'));
+    // Runs other tests left leased fill the default concurrency; this claim must reach the plan row.
+    const wide = new JobEngine(sql, 'jobs-upgrade-test-ending-secret', {
+      concurrency: 32,
+      rules: jobRules,
+    });
+    let claim: ReturnType<typeof engine.claim> | undefined;
+    await db.owner.begin(async (tx) => {
+      await tx`select 1 from job_plans where id=${plan.planId} for no key update`;
+      await tx`update job_plans set status='paused',paused_reason='failures' where id=${plan.planId}`;
+      const [blocker] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`;
+      claim = wide.claim(workspaceId, jobId);
+      await vi.waitFor(async () => {
+        const [row] = await db.owner<
+          { n: number }[]
+        >`select count(*)::int as n from pg_stat_activity
+          where ${required(blocker).pid}=any(pg_blocking_pids(pid))`;
+        expect(row?.n).toBe(1);
+      });
+    });
+    expect(await claim).toBeNull();
+    await db.owner`update job_plans set status='active',paused_reason=null where id=${plan.planId}`;
   });
 });

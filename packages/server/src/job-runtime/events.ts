@@ -68,7 +68,10 @@ export async function routeJobEvent(tx: Tx, workspaceId: string, route: EventRou
     causeDepth: route.causeDepth ?? 0,
   };
   const ownCause = causeLoops(route.planId, route.cause, route.causeDepth);
-  const [trigger] =
+  // Every enabled start trigger counts: each linked record is captured once,
+  // by the first trigger on its object, and the start path tries the
+  // plan's other triggers on that object before it gives up (sources.ts).
+  const triggers =
     recipients.length || ownCause
       ? []
       : await tx<StartTrigger[]>`
@@ -80,13 +83,16 @@ export async function routeJobEvent(tx: Tx, workspaceId: string, route: EventRou
           and t.source_spec->>'objectTypeId'=${route.objectTypeId}
           and (${route.position ?? null}::bigint is null or coalesce(t.after_position,0)<${route.position ?? null}::bigint)
           and p.status in ('active','paused') and v.approved_at is not null and v.withdrawn_at is null
-        order by t.id limit 1`;
-  const starts = trigger ? focus.filter((row) => row.object_type_id === trigger.focus_type) : [];
-  if (!trigger || !starts.length) return routeJobDelivery(tx, workspaceId, delivery);
+        order by t.id`;
+  const starts = focus.flatMap((record) => {
+    const trigger = triggers.find((candidate) => candidate.focus_type === record.object_type_id);
+    return trigger ? [{ record, trigger }] : [];
+  });
+  if (!starts.length) return routeJobDelivery(tx, workspaceId, delivery);
   const hash = requestHash({ kind: delivery.kind, payload: delivery.payload });
   const prior = await findReceipt(tx, workspaceId, delivery, hash);
   if (prior) return prior;
-  for (const record of starts)
+  for (const { record, trigger } of starts)
     await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,
         key_mode,event_id,cause,cause_depth)
       values(${workspaceId},${route.planId},${trigger.version_id},${trigger.id},${record.id},'record',

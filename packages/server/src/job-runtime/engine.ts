@@ -167,6 +167,8 @@ export class JobEngine {
       and state='leased' and lease_until>clock_timestamp()`;
     if (!count || count.n >= this.concurrency) return null;
     await lockPlanRow(tx, workspaceId, candidate.plan_id);
+    // A failure that paused the plan may have committed while this claim waited for the row.
+    if (await planPaused(tx, workspaceId, candidate.plan_id)) return null;
     let [job] = await tx<
       JobView[]
     >`select * from jobs where workspace_id=${workspaceId} and id=${jobId} for update skip locked`;
