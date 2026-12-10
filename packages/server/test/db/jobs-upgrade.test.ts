@@ -984,6 +984,32 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
     expect(await liveJob(plan.planId, task)).toBeDefined();
   });
 
+  it('does not let a record-change trigger added after the change take it', async () => {
+    const plan = await clinicPlan({ tools: false, rules: {} });
+    const status = await fieldKey(objects.task, 'status');
+    await trigger(
+      plan,
+      {
+        kind: 'record_change',
+        objectTypeId: objects.task,
+        operation: 'update',
+        filter: { [status]: { eq: 'done' } },
+      },
+      'record',
+    );
+    const task = await openTask(await patient('Late trigger'), 'X-ray');
+    await patchRecord(sql, caller, task, { values: { status: 'in_progress' } });
+    // Added after the change was captured: it never saw that change.
+    await trigger(
+      plan,
+      { kind: 'record_change', objectTypeId: objects.task, operation: 'update' },
+      'record',
+    );
+    await sources.process(workspaceId);
+    await sources.process(workspaceId);
+    expect(await liveJob(plan.planId, task)).toBeUndefined();
+  });
+
   it('refuses an authorized resend once the record opts out', async () => {
     const plan = await clinicPlan();
     const focus = await patient('Resent');

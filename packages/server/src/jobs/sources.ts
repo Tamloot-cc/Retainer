@@ -643,7 +643,9 @@ export class JobSources {
     if (!authority || !member || current.withdrawn_at || (source.recordId && !focus))
       return ignore();
     // A trigger's filter is checked against the record as it is now (§7.1, §8.1).
-    if (focus && !(await this.passesFilter(tx, workspaceId, source.triggerId, focus)))
+    const occurrence =
+      source.sourceScope === occurrenceSource.sourceScope ? source.sourceId : undefined;
+    if (focus && !(await this.passesFilter(tx, workspaceId, source.triggerId, focus, occurrence)))
       return ignore();
     const old =
       source.keyMode === 'record'
@@ -701,7 +703,13 @@ export class JobSources {
    * filter on the changed record, an event start's on its focus. A filter
    * that no longer fits the schema blocks the trigger.
    */
-  private async passesFilter(tx: Tx, workspaceId: string, triggerId: string, focus: string) {
+  private async passesFilter(
+    tx: Tx,
+    workspaceId: string,
+    triggerId: string,
+    focus: string,
+    occurrenceId?: string,
+  ) {
     const [trigger] = await tx<{ plan_id: string; source_spec: TriggerSource }[]>`
       select plan_id,source_spec from job_triggers where workspace_id=${workspaceId} and id=${triggerId}`;
     const spec = trigger?.source_spec;
@@ -716,7 +724,10 @@ export class JobSources {
           select id,source_spec from job_triggers where workspace_id=${workspaceId} and (id=${triggerId}
             or (plan_id=${trigger.plan_id} and status='enabled' and source_kind='record_change' and mode='start'
               and source_spec->>'objectTypeId'=${spec.objectTypeId}
-              and source_spec->>'operation'=${spec.operation} and not source_spec ? 'fieldKey'))
+              and source_spec->>'operation'=${spec.operation} and not source_spec ? 'fieldKey'
+              -- Only one that existed when the change was captured.
+              and created_at<=coalesce((select captured_at from job_trigger_occurrences
+                where workspace_id=${workspaceId} and id=${occurrenceId ?? null}::uuid),clock_timestamp())))
           order by id=${triggerId} desc,id`
         : spec.kind === 'record_event' && spec.focus
           ? await tx<{ id: string; source_spec: TriggerSource }[]>`
