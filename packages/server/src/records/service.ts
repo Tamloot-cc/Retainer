@@ -733,18 +733,26 @@ export async function eventsAmong(
 /**
  * Deleting an event type (6.4): every live record of it is deleted through
  * the same lifecycle as deleting one event, in the schema change's own
- * transaction, so no claim keeps citing an event of a deleted type.
+ * transaction, so no claim keeps citing an event of a deleted type. As when
+ * deleting one event, a thread goes whole, including events of it that were
+ * moved to another type.
  */
 export async function deleteEventsOfType(
   tx: Tx,
   context: WriteContext,
   objectTypeId: string,
 ): Promise<void> {
+  const { workspaceId } = context;
   const rows = await tx<{ id: string }[]>`
-    select id from records
-    where workspace_id = ${context.workspaceId} and object_type_id = ${objectTypeId}
-      and deleted_at is null
-    order by id for update`;
+    select r.id from records r
+    where r.workspace_id = ${workspaceId} and r.deleted_at is null
+      and (r.object_type_id = ${objectTypeId} or r.id in (
+        select m.event_id from event_bodies m
+        where m.workspace_id = ${workspaceId} and m.thread_id in (
+          select b.thread_id from event_bodies b join records e on e.id = b.event_id
+          where b.workspace_id = ${workspaceId} and b.thread_id is not null
+            and e.object_type_id = ${objectTypeId} and e.deleted_at is null)))
+    order by r.id for update`;
   const deleted = await markDeleted(
     tx,
     context,

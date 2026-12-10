@@ -595,6 +595,68 @@ describe('LinkedIn thread snapshots', () => {
     expect((await lookup(access, threadId)).status).toBe(409);
   });
 
+  it('deletes a whole thread with its event type, even parts moved to another type', async () => {
+    const target = await workspace('Type deletion');
+    await addContact(target, linkedin(profileUrl));
+    const created = await app.v1('/v1/schema/changes', {
+      cookie: target.owner.cookie,
+      workspace: target.id,
+      method: 'POST',
+      body: {
+        operations: [
+          {
+            op: 'create_object',
+            object: {
+              nameSingular: 'archivedChat',
+              namePlural: 'archivedChats',
+              labelSingular: 'Archived chat',
+              labelPlural: 'Archived chats',
+              class: 'event',
+              fields: [],
+            },
+          },
+        ],
+      },
+    });
+    expect(((await created.json()) as { status: string }).status).toBe('applied');
+    const access = await login(target.owner.cookie, target.id);
+    const threadId = 'type-thread';
+    const seeded = (await (
+      await snapshot(access, { threadId, expectedRevisionId: null, messages: rows('A', 'B') })
+    ).json()) as Imported;
+    const newest = (await (
+      await snapshot(access, {
+        threadId,
+        expectedRevisionId: seeded.revisionId,
+        messages: rows('A', 'B', 'C'),
+      })
+    ).json()) as Imported;
+    const moved = await app.v1('/v1/events/move', {
+      cookie: target.owner.cookie,
+      workspace: target.id,
+      method: 'POST',
+      body: {
+        from: 'conversation',
+        to: 'archivedChat',
+        events: [newest.eventId],
+        drop: ['medium'],
+      },
+    });
+    expect(moved.status, await moved.clone().text()).toBe(200);
+    const removed = await app.v1('/v1/schema/changes', {
+      cookie: target.owner.cookie,
+      workspace: target.id,
+      method: 'POST',
+      body: { operations: [{ op: 'delete_object', object: 'archivedChat' }] },
+    });
+    expect(removed.status, await removed.clone().text()).toBe(200);
+    const live = await db.owner<{ id: string }[]>`
+      select r.id from linkedin_deltas d join records r on r.id=d.event_id
+      where d.workspace_id=${target.id} and r.deleted_at is null`;
+    expect(live).toEqual([]);
+    expect((await lookup(access, threadId)).status).toBe(409);
+  });
+
   it('pages and searches a long thread by position, not time', async () => {
     const target = await workspace('Long thread');
     await addContact(target, linkedin(profileUrl));
