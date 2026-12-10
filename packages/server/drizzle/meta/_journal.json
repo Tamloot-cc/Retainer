@@ -1692,15 +1692,36 @@
     {
       "idx": 241,
       "version": "7",
-      "when": 1796914060017,
-      "tag": "0241_linkedin-snapshots",
+      "when": 1796912575012,
+      "tag": "0241_jobs_upgrade",
       "breakpoints": true
     },
     {
       "idx": 242,
       "version": "7",
-      "when": 1796914062179,
-      "tag": "0242_linkedin-snapshots-access",
+      "when": 1796912581679,
+      "tag": "0242_jobs_upgrade_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 243,
+      "version": "7",
+      "when": 1796923574965,
+      "tag": "0243_jobs_occurrence_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1796930799502,
+      "tag": "0244_linkedin-snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 245,
+      "version": "7",
+      "when": 1796930802060,
+      "tag": "0245_linkedin-snapshots-access",
       "breakpoints": true
     }
   ]

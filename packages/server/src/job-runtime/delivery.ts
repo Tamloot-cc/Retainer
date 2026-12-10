@@ -2,6 +2,7 @@ import type { Actor } from '@retainer/shared';
 import { jsonValue, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { requestHash } from '../idempotency.js';
+import { promptingDelivery } from './plan-rules.js';
 import { closeJob, fenceJobRun } from './state.js';
 import type {
   DeliveryKind,
@@ -130,14 +131,25 @@ export async function appendJobInbox(
     const { focusRecordId: _absent, ...withoutFocus } = payload;
     payload = withoutFocus;
   }
+  // A person's or an outside delivery is claimed ahead of timers and trigger starts (§11.4).
+  const urgent = promptingDelivery(kind, payload);
   const [sequence] = await tx<{ seq: string }[]>`update jobs set next_inbox_seq=next_inbox_seq+1,
     next_run_at=case when state='stuck' then null else
-      greatest(retry_after,least(next_run_at,clock_timestamp())) end
+      greatest(retry_after,least(next_run_at,clock_timestamp())) end,
+    urgent_at=case when ${urgent} then coalesce(urgent_at,clock_timestamp()) else urgent_at end
     where id=${job.id} and workspace_id=${workspaceId} returning next_inbox_seq::text as seq`;
   if (!sequence) throw new Error('job inbox sequence unavailable');
   await tx`insert into job_inbox(workspace_id,plan_id,job_id,receipt_id,seq,kind,payload,cause,cause_depth)
     values(${workspaceId},${job.plan_id},${job.id},${accepted.id},${sequence.seq}::bigint,${kind},
       ${tx.json(jsonValue({ ...payload, ...(kind === 'start' ? { receiptId: accepted.id } : {}) }))},${tx.json([...cause])},${causeDepth})`;
+}
+
+/** A chain of job effects stops at this depth (jobs.md §9). */
+const MAX_CAUSE_DEPTH = 8;
+
+/** Whether a delivery comes from the plan's own effects, or from a chain too deep to follow. */
+export function causeLoops(planId: string, cause?: readonly string[], depth?: number) {
+  return !!cause?.includes(planId) || (depth ?? 0) >= MAX_CAUSE_DEPTH;
 }
 
 export async function routeJobDelivery(
@@ -154,8 +166,7 @@ export async function routeJobDelivery(
     JobView[]
   >`select * from jobs where workspace_id=${workspaceId} and plan_id=${source.planId}
     and id=any(${[...source.jobIds]}::uuid[]) and state in ('running','waiting','needs_you','stuck') order by id for update`;
-  const eligible =
-    source.cause?.includes(source.planId) || (source.causeDepth ?? 0) >= 8 ? [] : recipients;
+  const eligible = causeLoops(source.planId, source.cause, source.causeDepth) ? [] : recipients;
   const accepted = await saveReceipt(
     tx,
     workspaceId,
@@ -249,12 +260,13 @@ export async function captureJobTransitions(
     and t.source_spec->>'objectTypeId'=any(${[...new Set(changes.map((change) => change.objectTypeId))]}::text[])
     order by t.plan_id,t.id`;
   for (const change of changes) {
-    if (change.causeDepth >= 8) continue;
-    const matched = new Set<string>();
+    if (change.causeDepth >= MAX_CAUSE_DEPTH) continue;
+    // One occurrence per plan: its first matching trigger, plus every other
+    // trigger of the plan that matched, which the start path tries in turn.
+    const matched = new Map<string, ChangeTrigger[]>();
     for (const trigger of triggers) {
       const source = trigger.source_spec;
       if (
-        matched.has(trigger.plan_id) ||
         change.cause.includes(trigger.plan_id) ||
         source.objectTypeId !== change.objectTypeId ||
         source.operation !== change.operation
@@ -270,10 +282,15 @@ export async function captureJobTransitions(
         )
           continue;
       }
-      await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
-        values(${workspaceId},${trigger.plan_id},${trigger.version_id},${trigger.id},${change.recordId},${trigger.key_mode},
+      matched.set(trigger.plan_id, [...(matched.get(trigger.plan_id) ?? []), trigger]);
+    }
+    for (const [planId, [trigger, ...others]] of matched) {
+      if (!trigger) continue;
+      await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,trigger_ids,
+          focus_record_id,key_mode,cause,cause_depth)
+        values(${workspaceId},${planId},${trigger.version_id},${trigger.id},
+          ${[trigger.id, ...others.map(({ id }) => id)]}::uuid[],${change.recordId},${trigger.key_mode},
           ${tx.json([...change.cause])},${change.causeDepth})`;
-      matched.add(trigger.plan_id);
     }
   }
 }

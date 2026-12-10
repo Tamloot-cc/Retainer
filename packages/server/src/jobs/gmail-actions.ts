@@ -15,6 +15,7 @@ import { getSchema } from '../schema/compiled.js';
 import { providerId } from '../sources/gmail.js';
 import { gmailReplyTarget, resolveGmailRecipients } from '../sources/gmail-compose.js';
 import type { JobActionGuard } from './action-broker.js';
+import { jobRules } from './rules.js';
 
 const send = 'gmail_send_email';
 
@@ -115,14 +116,17 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
         throw new AppError(403, 'job_tool_unavailable', 'this tool has no approved jobs adapter');
       const input = gmailComposeInputSchema.parse(request.input);
       await lockJobAdmission(tx, lease);
+      // A send a plan rule refused resolves its envelope again, as a new one does.
       const [existing] = await tx`select 1 from job_actions where workspace_id=${lease.workspaceId}
-        and job_id=${lease.jobId} and intent_key=${jobIntentKey(lease.runId, request.intent)}`;
+        and job_id=${lease.jobId} and intent_key=${jobIntentKey(lease.runId, request.intent)}
+        and not (status='failed' and dispatch_state='reserved' and error_code in ('stop_rule','send_gap'))`;
       const operation = { kind: 'tool', operation: send } as const;
       if (existing)
         return queueReserved(
           tx,
           lease,
           await reserveJobAction(tx, lease, {
+            rules: jobRules,
             intent: request.intent,
             operation,
             input,
@@ -180,7 +184,8 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
           account.connectionId,
           reply.threadId,
         );
-        if (owner && owner.jobId !== lease.jobId)
+        // A thread whose job ended passes to the job that writes in it next (§8.2).
+        if (owner?.live && owner.jobId !== lease.jobId)
           throw new AppError(409, 'job_thread_owned', 'the thread belongs to a different job');
       }
       const resolvedInput = envelopeSchema.parse({
@@ -194,6 +199,7 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
         tx,
         lease,
         await reserveJobAction(tx, lease, {
+          rules: jobRules,
           intent: request.intent,
           operation,
           input,

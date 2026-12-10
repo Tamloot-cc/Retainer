@@ -9,6 +9,7 @@ import { enqueueJobAgent, jobAgentTool } from '../jobs/agent-bridge.js';
 import { jobExtensionTools } from '../jobs/extension-tools.js';
 import { reserveModelAction } from '../jobs/model-actions.js';
 import { jobRecordActions } from '../jobs/record-actions.js';
+import { jobRules } from '../jobs/rules.js';
 
 export function jobRuntimeFrom(
   config: Config,
@@ -21,7 +22,10 @@ export function jobRuntimeFrom(
   const agent = !!agentTaskDriver(config);
   const broker = new JobActionBroker({
     sql,
-    engine: new JobEngine(sql, secret),
+    engine: new JobEngine(sql, secret, {
+      concurrency: config.RETAINER_JOBS_CONCURRENCY,
+      rules: jobRules,
+    }),
     tool: jobExtensionTools(catalog, new ExtensionQueue(sql, catalog)),
     ...(wakeTools ? { wakeTools } : {}),
     recordWrite: jobRecordActions(sql),

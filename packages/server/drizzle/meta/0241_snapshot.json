@@ -1,5 +1,5 @@
 {
-  "id": "722c2354-ba6b-4d2c-8e95-11e5c461de2c",
+  "id": "ce61d03b-a202-4330-9f9b-7068d5303a98",
   "prevId": "a3db2fbd-7482-44c6-abd6-7707cc0caa79",
   "version": "7",
   "dialect": "postgresql",
@@ -14390,6 +14390,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "rules": {
+          "name": "rules",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "validation": {
           "name": "validation",
           "type": "jsonb",
@@ -14589,6 +14595,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "failed_streak": {
+          "name": "failed_streak",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "paused_reason": {
+          "name": "paused_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "jsonb",
@@ -14700,6 +14719,14 @@
         "job_plans_status": {
           "name": "job_plans_status",
           "value": "\"job_plans\".\"status\" in ('draft','active','paused','archived')\n        and (\"job_plans\".\"status\" not in ('active','paused') or \"job_plans\".\"active_version_id\" is not null)\n        and (\"job_plans\".\"status\"<>'paused' or \"job_plans\".\"kind\"='shared')"
+        },
+        "job_plans_paused_reason": {
+          "name": "job_plans_paused_reason",
+          "value": "\"job_plans\".\"paused_reason\" is null or \"job_plans\".\"paused_reason\" in ('admin','failures')"
+        },
+        "job_plans_failed_streak": {
+          "name": "job_plans_failed_streak",
+          "value": "\"job_plans\".\"failed_streak\">=0"
         }
       },
       "isRLSEnabled": true
@@ -15183,6 +15210,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "version_id": {
+          "name": "version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -15451,6 +15484,219 @@
       },
       "isRLSEnabled": true
     },
+    "public.job_sweeps": {
+      "name": "job_sweeps",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trigger_id": {
+          "name": "trigger_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tick_at": {
+          "name": "tick_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cursor": {
+          "name": "cursor",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "matched": {
+          "name": "matched",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "started": {
+          "name": "started",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "skipped_live": {
+          "name": "skipped_live",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "skipped_stop": {
+          "name": "skipped_stop",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "skipped_reentry": {
+          "name": "skipped_reentry",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "capped": {
+          "name": "capped",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "job_sweeps_plan_idx": {
+          "name": "job_sweeps_plan_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "plan_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_sweeps_open_idx": {
+          "name": "job_sweeps_open_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_sweeps\".\"finished_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "job_sweeps_workspace_id_workspaces_id_fk": {
+          "name": "job_sweeps_workspace_id_workspaces_id_fk",
+          "tableFrom": "job_sweeps",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "job_sweeps_trigger_fk": {
+          "name": "job_sweeps_trigger_fk",
+          "tableFrom": "job_sweeps",
+          "tableTo": "job_triggers",
+          "columnsFrom": [
+            "workspace_id",
+            "plan_id",
+            "trigger_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "plan_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "job_sweeps_workspace_id_plan_id_trigger_id_tick_at_unique": {
+          "name": "job_sweeps_workspace_id_plan_id_trigger_id_tick_at_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "plan_id",
+            "trigger_id",
+            "tick_at"
+          ]
+        }
+      },
+      "policies": {
+        "job_sweeps_workspace": {
+          "name": "job_sweeps_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "retainer_app"
+          ],
+          "using": "\"job_sweeps\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "\"job_sweeps\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "job_sweeps_counts": {
+          "name": "job_sweeps_counts",
+          "value": "\"job_sweeps\".\"matched\">=0 and \"job_sweeps\".\"started\">=0 and \"job_sweeps\".\"skipped_live\">=0 and \"job_sweeps\".\"skipped_stop\">=0\n        and \"job_sweeps\".\"skipped_reentry\">=0 and \"job_sweeps\".\"capped\">=0"
+        }
+      },
+      "isRLSEnabled": true
+    },
     "public.job_threads": {
       "name": "job_threads",
       "schema": "",
@@ -15621,6 +15867,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "cause": {
           "name": "cause",
@@ -15970,7 +16222,7 @@
         },
         "job_trigger_mode": {
           "name": "job_trigger_mode",
-          "value": "(\"job_triggers\".\"mode\"='wake' and \"job_triggers\".\"source_kind\"='record_event' and \"job_triggers\".\"key_mode\" is null)\n    or (\"job_triggers\".\"mode\"='start' and \"job_triggers\".\"key_mode\" is not null and\n    ((\"job_triggers\".\"source_kind\"='schedule' and \"job_triggers\".\"key_mode\"='occurrence') or (\"job_triggers\".\"source_kind\"='record_change' and \"job_triggers\".\"key_mode\" in ('record','occurrence'))))"
+          "value": "(\"job_triggers\".\"mode\"='wake' and \"job_triggers\".\"source_kind\"='record_event' and \"job_triggers\".\"key_mode\" is null)\n    or (\"job_triggers\".\"mode\"='start' and \"job_triggers\".\"key_mode\" is not null and\n    ((\"job_triggers\".\"source_kind\"='schedule' and \"job_triggers\".\"key_mode\"=case when \"job_triggers\".\"source_spec\" ? 'records' then 'record' else 'occurrence' end)\n      or (\"job_triggers\".\"source_kind\"='record_change' and \"job_triggers\".\"key_mode\" in ('record','occurrence'))\n      or (\"job_triggers\".\"source_kind\"='record_event' and \"job_triggers\".\"key_mode\"='record' and \"job_triggers\".\"source_spec\" ? 'focus')))"
         }
       },
       "isRLSEnabled": true
@@ -16132,6 +16384,12 @@
         },
         "retry_after": {
           "name": "retry_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "urgent_at": {
+          "name": "urgent_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -16563,319 +16821,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "public.linkedin_deltas": {
-      "name": "linkedin_deltas",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event_id": {
-          "name": "event_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rows": {
-          "name": "rows",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "linkedin_deltas_workspace_id_workspaces_id_fk": {
-          "name": "linkedin_deltas_workspace_id_workspaces_id_fk",
-          "tableFrom": "linkedin_deltas",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "linkedin_deltas_thread_fk": {
-          "name": "linkedin_deltas_thread_fk",
-          "tableFrom": "linkedin_deltas",
-          "tableTo": "linkedin_threads",
-          "columnsFrom": [
-            "workspace_id",
-            "thread_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "linkedin_deltas_workspace_id_event_id_pk": {
-          "name": "linkedin_deltas_workspace_id_event_id_pk",
-          "columns": [
-            "workspace_id",
-            "event_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {
-        "linkedin_deltas_position_uq": {
-          "name": "linkedin_deltas_position_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "thread_id",
-            "position"
-          ]
-        }
-      },
-      "policies": {
-        "linkedin_deltas_workspace": {
-          "name": "linkedin_deltas_workspace",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "retainer_app"
-          ],
-          "using": "\"linkedin_deltas\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
-          "withCheck": "\"linkedin_deltas\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.linkedin_receipts": {
-      "name": "linkedin_receipts",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "capture_id": {
-          "name": "capture_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "request_hash": {
-          "name": "request_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "response": {
-          "name": "response",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "linkedin_receipts_workspace_id_workspaces_id_fk": {
-          "name": "linkedin_receipts_workspace_id_workspaces_id_fk",
-          "tableFrom": "linkedin_receipts",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "linkedin_receipts_thread_fk": {
-          "name": "linkedin_receipts_thread_fk",
-          "tableFrom": "linkedin_receipts",
-          "tableTo": "linkedin_threads",
-          "columnsFrom": [
-            "workspace_id",
-            "thread_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "linkedin_receipts_workspace_id_thread_id_capture_id_pk": {
-          "name": "linkedin_receipts_workspace_id_thread_id_capture_id_pk",
-          "columns": [
-            "workspace_id",
-            "thread_id",
-            "capture_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {
-        "linkedin_receipts_workspace": {
-          "name": "linkedin_receipts_workspace",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "retainer_app"
-          ],
-          "using": "\"linkedin_receipts\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
-          "withCheck": "\"linkedin_receipts\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.linkedin_threads": {
-      "name": "linkedin_threads",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "uuidv7()"
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_thread_id": {
-          "name": "provider_thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "head": {
-          "name": "head",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "retracted_at": {
-          "name": "retracted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "linkedin_threads_workspace_id_workspaces_id_fk": {
-          "name": "linkedin_threads_workspace_id_workspaces_id_fk",
-          "tableFrom": "linkedin_threads",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "linkedin_threads_identity_uq": {
-          "name": "linkedin_threads_identity_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "user_id",
-            "provider_thread_id"
-          ]
-        },
-        "linkedin_threads_ws_id_uq": {
-          "name": "linkedin_threads_ws_id_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "id"
-          ]
-        }
-      },
-      "policies": {
-        "linkedin_threads_workspace": {
-          "name": "linkedin_threads_workspace",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "retainer_app"
-          ],
-          "using": "\"linkedin_threads\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid",
-          "withCheck": "\"linkedin_threads\".\"workspace_id\" = nullif(current_setting('app.workspace_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": true
     },
     "public.merge_suggestions": {
       "name": "merge_suggestions",
@@ -18282,13 +18227,6 @@
         },
         "recorder_schedule": {
           "name": "recorder_schedule",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "recorder_linkedin": {
-          "name": "recorder_linkedin",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

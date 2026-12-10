@@ -10,6 +10,11 @@ enrollments and agent tasks stay in service during both PRs.
 [Authoring Jobs in Chat, MCP, and CLI](jobs-authoring.md) proposes the
 shared preparation and browser review flow for new plans and revisions.
 
+Updated on 2026-12-10 for the [Jobs upgrade](jobs-upgrade.md): §1, §2 and
+§6 describe the sweep, filters on triggers, the event start, the context
+reads, the plan rules, live jobs that follow the active version, the
+failing-plan pause and the plan controls as built.
+
 ## 1. Storage
 
 Use Drizzle and generated migrations in
@@ -24,16 +29,17 @@ Postgres can enforce their identities independently.
 
 | Relation | Columns and invariants |
 | --- | --- |
-| `job_plans` | `id`, `kind` (`shared`, `one_off`), `status` (`draft`, `active`, `archived`), `owner_user_id` for one-offs, `active_version_id`, `feed_position`, `feed_error`, `created_by`, `created_at`, `updated_at`. The active version FK includes the plan ID. At most one job ever references a one-off plan. |
-| `job_plan_versions` | `id`, `plan_id`, `number`, `name` (1 to 60 characters), `description` (optional), `goal`, `completion_criteria`, `source`, `source_digest`, `sdk_version`, `input_schema`, `intent_steps`, `grant_ceiling`, `limits`, `validation` (source and SDK digest, status and result), `consented_by`, `consent_digest`, `consented_at`, `consent_withdrawn_at`, `created_by`, `created_at`, `approved_by`, `approved_at`, `withdrawn_by`, `withdrawn_at`. Unique `(workspace_id, plan_id, number)`. Content is append-only. Approval and withdrawal metadata are written once. |
-| `job_triggers` | `id`, `plan_id`, `status` (`enabled`, `disabled`, `blocked`), `mode` (`start`, `wake`), `source_kind` (`record_change`, `record_event`, `schedule`), `source_spec`, `key_mode` (`record`, `occurrence`, null for wake), `after_position` for feed triggers, `next_tick_at`, `due_at` for schedules, `blocked_code`, `created_by`, `created_at`, `updated_at`. Source and routing fields are immutable after creation. Replacing a trigger disables it and creates a new ID. |
-| `jobs` | `id`, `plan_id`, `plan_kind` (FK includes plan kind), `version_id` (FK includes plan ID), `key_mode`, nullable `focus_record_id`, `input`, `state`, `authority`, `started_by`, `started_at`, `expires_at`, `limits`, `runs_started`, `send_count`, `failure_streak`, `final_run_id`, `notes`, `timer_generation`, `timer_at`, `timer_reason`, `next_run_at`, `retry_after`, `next_inbox_seq`, `ended_at`, `outcome`, `state_reason`. A partial unique index on `(workspace_id, plan_id, focus_record_id)` covers record-mode jobs in `running`, `waiting`, `needs_you`, `stuck`. A second partial unique index on `(workspace_id, plan_id)` covers all one-off jobs. Record mode requires a focus. `timer_at` and `timer_reason` are paired. |
-| `job_trigger_occurrences` | `id`, `plan_id`, `version_id` (FK includes plan ID), `trigger_id` (FK includes plan ID), `focus_record_id`, `key_mode`, `cause`, `cause_depth`, `captured_at`, `routed_at`. Immutable qualified transition captured under the approved version. Index unrouted rows by `(workspace_id, captured_at, id)`. |
+| `job_plans` | `id`, `kind` (`shared`, `one_off`), `status` (`draft`, `active`, `paused`, `archived`), `paused_reason` (`admin`, `failures`), `failed_streak`, `owner_user_id` for one-offs, `active_version_id`, `feed_position`, `feed_error`, `created_by`, `created_at`, `updated_at`. The active version FK includes the plan ID. At most one job ever references a one-off plan. Only a shared plan can be paused. `failed_streak` counts failed runs in a row across the plan's jobs: each failed run of a shared plan (not each attempt) adds one, a settled run resets it, and at five an active plan becomes `paused` with `paused_reason='failures'`. An admin's pause sets `admin`. Resuming clears both. |
+| `job_plan_versions` | `id`, `plan_id`, `number`, `name` (1 to 60 characters), `description` (optional), `goal`, `completion_criteria`, `source`, `source_digest`, `sdk_version`, `input_schema`, `intent_steps`, `grant_ceiling`, `limits`, `record_action`, `rules` (`{ stopWhen?, sendGapHours? }`, nullable), `validation` (source and SDK digest, status and result), `consented_by`, `consent_digest`, `consented_at`, `consent_withdrawn_at`, `created_by`, `created_at`, `approved_by`, `approved_at`, `withdrawn_by`, `withdrawn_at`. Unique `(workspace_id, plan_id, number)`. Content is append-only. Approval and withdrawal metadata are written once. |
+| `job_triggers` | `id`, `plan_id`, `status` (`enabled`, `disabled`, `blocked`), `mode` (`start`, `wake`), `source_kind` (`record_change`, `record_event`, `schedule`), `source_spec`, `key_mode` (`record`, `occurrence`, null for wake), `after_position` for feed triggers, `next_tick_at`, `due_at` for schedules, `blocked_code` (`cursor_expired`, `invalid_filter`), `created_by`, `created_at`, `updated_at`. `source_spec` holds the parsed source, including a record change's `filter`, an event start's `focus` and a sweep's `records` (§2). The `job_trigger_mode` check allows a `wake` only on `record_event` with no key mode, and a `start` as: a `schedule` in `occurrence` mode, or in `record` mode exactly when its spec has `records`; a `record_change` in either mode; a `record_event` in `record` mode when its spec has `focus`. Source and routing fields are immutable after creation. Replacing a trigger disables it and creates a new ID. |
+| `jobs` | `id`, `plan_id`, `plan_kind` (FK includes plan kind), `version_id` (FK includes plan ID), `key_mode`, nullable `focus_record_id`, `input`, `state`, `authority`, `started_by`, `started_at`, `expires_at`, `limits`, `runs_started`, `send_count`, `failure_streak`, `final_due_at`, `final_run_id`, `notes`, `timer_generation`, `timer_at`, `timer_reason`, `next_run_at`, `retry_after`, `urgent_at`, `next_inbox_seq`, `ended_at`, `outcome`, `state_reason`. `urgent_at` is set when a prompting delivery joins the inbox (§2) and cleared at claim. A shared plan's job changes `version_id`, `authority`, `limits` and `expires_at` when it moves to the active version (§4). A partial unique index on `(workspace_id, plan_id, focus_record_id)` covers record-mode jobs in `running`, `waiting`, `needs_you`, `stuck`. A second partial unique index on `(workspace_id, plan_id)` covers all one-off jobs. Record mode requires a focus. `timer_at` and `timer_reason` are paired. |
+| `job_trigger_occurrences` | `id`, `plan_id`, `version_id` (FK includes plan ID), `trigger_id` (FK includes plan ID), `focus_record_id`, `key_mode`, nullable `event_id`, `cause`, `cause_depth`, `captured_at`, `routed_at`. Immutable qualified transition captured under the approved version, or one linked record of an event that a start trigger captured, with the event in `event_id`. Index unrouted rows by `(workspace_id, captured_at, id)`. |
 | `job_delivery_receipts` | `id`, `plan_id`, `source_kind`, `source_scope`, `source_id`, `request_hash`, `approval_credential_ref`, `disposition`, nullable `result_job_id`, nullable `result_action_id`, `accepted_at`. Unique `(workspace_id, plan_id, source_kind, source_scope, source_id)`. `disposition` is `started`, `delivered`, `ignored` or `active_job_conflict`. A receipt exists independently of its inbox recipients. |
 | `job_inbox` | `id`, `plan_id`, `job_id`, `receipt_id`, per-job `seq`, `kind`, `payload`, `cause`, `cause_depth`, `received_at`, nullable `run_id`, nullable `handled_at`. Unique `(workspace_id, job_id, seq)` and `(workspace_id, job_id, receipt_id)`. Tenant FKs from `(workspace_id, plan_id, job_id)` and `(workspace_id, plan_id, receipt_id)` prove the plan match. `(workspace_id, job_id, run_id)` links a batch. `handled_at` requires a run. |
-| `job_runs` | `id` (also the batch ID), `job_id`, `number`, `state` (`leased`, `retry_due`, `settled`, `failed`, `fenced`), `attempt`, `fence`, `lease_until`, `effects_until`, `retry_until`, `available_at`, `claimed_at`, `finished_at`, `final_reason` (`time_limit`, `run_limit`, null), `timer_at_claim`, `timer_reason_at_claim`, `notes_at_claim`, `focus_at_claim`, `cause`, `cause_depth`, `reported_ending`, `report_hash`, `settlement_result`, `log_line`, `changed`, `failure_code`. Unique `(workspace_id, job_id, number)` and one partial unique open run (`leased`, `retry_due`) per job. `running` on the job means work is due or leased. The run row distinguishes the two. |
-| `job_actions` | `id`, `job_id`, `first_run_id`, `intent_key`, `kind` (`record_write`, `model`, `tool`, `agent_call`), `operation`, `request_hash`, `request`, `resolved_input`, `account_binding`, `status` (`pending`, `done`, `failed`, `unknown`), `effect_class`, `dispatch_nonce`, `dispatch_state` (`reserved`, `submitted`), `dispatch_at`, `extension_job_id`, `provider_idempotency_key`, `provider_draft_id`, `provider_message_id`, `provider_thread_id`, `result`, `error_code`, `retry_of`, `created_by`, `created_at`, `finished_at`. Unique `(workspace_id, job_id, intent_key)` and unique non-null `extension_job_id`. One authorized replacement per original action row. `agent_call` is written starting in PR 2. |
-| `job_threads` | `provider`, `connection_id`, `provider_thread_id`, `job_id`, `first_action_id`, `created_at`. Unique `(workspace_id, provider, connection_id, provider_thread_id)`. A claim stays with its original job after it ends, so a late reply cannot fall through to another job. Key by connected account, never by the CRM thread group. |
+| `job_runs` | `id` (also the batch ID), `job_id`, `number`, `version_id` (the plan version the run used), `state` (`leased`, `retry_due`, `settled`, `failed`, `fenced`), `attempt`, `fence`, `lease_until`, `effects_until`, `retry_until`, `available_at`, `claimed_at`, `finished_at`, `final_reason` (`time_limit`, `run_limit`, null), `timer_at_claim`, `timer_reason_at_claim`, `notes_at_claim`, `focus_at_claim`, `cause`, `cause_depth`, `reported_ending`, `report_hash`, `settlement_result`, `log_line`, `changed`, `failure_code`. Unique `(workspace_id, job_id, number)` and one partial unique open run (`leased`, `retry_due`) per job. `running` on the job means work is due or leased. The run row distinguishes the two. |
+| `job_actions` | `id`, `job_id`, `first_run_id`, `intent_key`, `kind` (`record_write`, `model`, `tool`, `agent_call`), `operation`, `request_hash`, `request`, `resolved_input`, `account_binding`, `status` (`pending`, `done`, `failed`, `unknown`), `effect_class`, `dispatch_nonce`, `dispatch_state` (`reserved`, `submitted`), `dispatch_at`, `extension_job_id`, `provider_idempotency_key`, `provider_draft_id`, `provider_message_id`, `provider_thread_id`, `result`, `error_code`, `retry_of`, `created_by`, `created_at`, `finished_at`. Unique `(workspace_id, job_id, intent_key)` and unique non-null `extension_job_id`. One authorized replacement per original action row. `agent_call` is written starting in PR 2. A send a plan rule refused is `failed` with `error_code` `stop_rule` or `send_gap` and `dispatch_state` `reserved`. It charges no send, and a later admission of the same intent key reuses the row. `records.remember` is a `record_write`. |
+| `job_threads` | `provider`, `connection_id`, `provider_thread_id`, `job_id`, `first_action_id`, `created_at`. Unique `(workspace_id, provider, connection_id, provider_thread_id)`. A live job's claim cannot be taken. Once its job has ended, the claim passes to the next job that sends in the thread, and until then a message in the thread is routed as a new message (§2). Key by connected account, never by the CRM thread group. |
+| `job_sweeps` | `id`, `plan_id`, `trigger_id` (FK includes plan ID, cascades), `tick_at`, `cursor` (the last record ID read), `matched`, `started`, `skipped_live`, `skipped_stop`, `skipped_reentry`, `capped`, `started_at`, nullable `finished_at`. Unique `(workspace_id, plan_id, trigger_id, tick_at)`. One row per sweep tick. Counts are non-negative and add up across pages. Index open rows by `(workspace_id, started_at)`. |
 
 Use `job_questions` with `id`, `job_id`, nullable `record_id`,
 `recipient_user_id`, `question`, `options`, `answer`, `answered_by`,
@@ -45,6 +51,8 @@ question per job. Extend the
 leases, schedules, focus lookups, unclaimed inbox rows and history pages.
 Expose due workspace IDs only to the executor discovery role, following
 [Retainer's tenant and executor rules](../../ARCHITECTURE.md#7-tenancy-and-auth).
+`retainer_jobs_due` also returns a workspace with an open sweep of an active
+plan.
 
 Version limits require `{ maxRuns, maxDays, maxSends }` as integers. Runs
 and days are positive and sends may be zero. `expires_at` is Start time
@@ -52,8 +60,14 @@ plus `maxDays` elapsed days. Optional `runSeconds` defaults to 120 and is
 bounded by 600 seconds. A grant ceiling lists operation/object pairs, model
 permission, and allowed tool contracts. Its optional `triggerMember` lists
 the user ID and exact account bindings for automatic starts. `intent_steps`
-is a map from step name to the allowed operation and scope. These fields and
-the normalized input schema are covered by the version review digest.
+is a map from step name to the allowed operation and scope. The grant's
+record operations are `records.get`, `records.query`, `records.upsert`,
+`records.patch` and `records.remember`. Optional `rules` holds `stopWhen`, a
+`{ objectTypeId, filter }` whose filter is the `records.query` filter keyed
+by field key, and `sendGapHours`, an integer from 1 to 720. A version with
+a `stopWhen` that does not compile against the schema is refused with
+`422 invalid_filter`. These fields and the normalized input schema are
+covered by the version review digest.
 
 Keep identity rows for the lifetime of the job or plan, including terminal
 jobs. Pruning verbose traces must preserve receipt IDs, thread claims, action
@@ -80,10 +94,11 @@ a receipt, then return the HTTP conflict outside the transaction.
 | Source | `source_scope` | `source_id` |
 | --- | --- | --- |
 | Manual start | authenticated user ID | `Idempotency-Key` |
-| Captured record change | `job_trigger_occurrences` | occurrence ID |
+| Captured record change or event start | `job_trigger_occurrences` | occurrence ID |
 | Record event | `record_changes` | feed position |
 | Gmail message | `gmail/<connectionId>` | provider message ID |
 | Schedule | trigger ID | scheduled UTC instant, before jitter |
+| Sweep start | trigger ID | `<scheduled UTC instant>/<focus record ID>` |
 | Timer | job ID | timer generation, incremented when replaced or cleared |
 | Question answer | job ID | question ID |
 | Person's note | job ID and authenticated user ID | `Idempotency-Key` |
@@ -93,7 +108,10 @@ a receipt, then return the HTTP conflict outside the transaction.
 One admitted source per plan produces a receipt and all its inbox rows in one
 transaction, including the start or selection of the job. The dispatcher
 marks a captured occurrence routed in that transaction. A scheduled
-admission advances the trigger in the same transaction. Generic record-event
+admission advances the trigger in the same transaction. A sweep's tick
+inserts its `job_sweeps` row in that transaction instead of a receipt, and
+each sweep page commits its starts' receipts, jobs and inbox rows with the
+row's cursor and counts. Generic record-event
 feed advancement commits with routing and receipts. Direct answers, notes,
 timers and starts write their inbox rows in their originating transaction.
 
@@ -119,18 +137,50 @@ timers and starts write their inbox rows in their originating transaction.
   before/after values in the collector. `Done → Open → Done` in separate
   commits yields two qualifying occurrences even if both are drained later.
   Multiple edits in one transaction produce its net change. Ignore merge
-  side effects for start triggers.
-- `record_event` is wake-only. Match a new event of a configured visible
-  event type and its canonical focus links. Gmail ingress below handles Gmail
-  events so the generic feed routes each message once. Snapshot recipients
-  from the source and sort job IDs before locking them.
-- `schedule` is occurrence-only and has no focus. Use five-field cron and
+  side effects for start triggers. An optional `filter` on the record is
+  checked when the dispatcher routes the occurrence, against the record as
+  it is then. A record that does not match gets an ignored receipt.
+- `record_event` matches a new event of a configured visible event type and
+  its canonical focus links: its participants and the records it is about.
+  A `wake` trigger only delivers. A `start` trigger needs
+  `focus: { objectTypeId, filter? }` and key mode `record`. Gmail ingress
+  below handles Gmail events so the generic feed routes each message once.
+  Snapshot recipients from the source and sort job IDs before locking them.
+- `schedule` without `records` is occurrence-only and has no focus. Use
+  five-field cron and
   the workspace IANA time zone via
   [the routine cron helpers](../../packages/server/src/routines/cron.ts).
   Store the unjittered tick and its due time separately. Choose a stable
   0–59 second offset from trigger ID and tick. Select only the latest elapsed
   tick after an outage, and wait for that tick's due time if necessary. A
   zone change recomputes the next tick from the change time.
+- `schedule` with `records: { objectTypeId, filter?, focusField?, reenter,
+  maxStarts? }` is a sweep, always in `record` mode. The tick opens a
+  `job_sweeps` row, unique per trigger and tick. Each worker pass reads up
+  to five pages of 200 matching records, ordered by ID after the row's
+  cursor, one page per transaction. A page takes the schema lock, the sweep
+  row (`skip locked`), the trigger member's authority locks and the shared
+  Jobs configuration lock, then the focus record locks in ID order, then
+  the plan routing lock. `focusField` must name a `many_to_one` relation to
+  a visible type, and a record with it empty starts nothing. Each distinct
+  focus with an existing sweep receipt is passed over. Otherwise it is
+  counted as `skipped_live` (a live record job of the plan, which is not
+  woken), `skipped_stop` (the stop rule matches), `skipped_reentry`
+  (`reenter` is `never`, or `{ afterDays }` and a job of the plan on it
+  ended within that many days) or `capped` (`maxStarts`, 100 by default and
+  1,000 at most, or 1,000 live jobs of the plan), or else started. A start
+  is a record-mode job with the trigger member's authority and a `start`
+  delivery. A short page closes the row. A paused plan holds its open sweep.
+  A disabled trigger, an inactive plan, or a member or account that cannot
+  act closes it with nothing started. `retainer_jobs_due` returns a
+  workspace with an open sweep of an active plan.
+- **Filters.** A trigger's `filter`, an event start's `focus.filter` and a
+  sweep's `records.filter` are the `records.query` filter keyed by field
+  key. The object must be a visible record type, not an event type. The
+  filter is compiled and planned when the trigger is saved, and a filter
+  that does not fit returns `422 invalid_filter`. A filter that stops
+  fitting the schema later sets the trigger `blocked` with `blocked_code`
+  `invalid_filter` the next time it is evaluated.
 
 For generic record-event wake triggers, initialize the plan cursor and each
 activation boundary at the committed feed head. Scan bounded pages per plan
@@ -141,10 +191,21 @@ current head. This preserves the distinction between a missed occurrence and
 one observed on the feed.
 
 Resolve an existing thread owner first. If the job is live, route only to
-that job. If the owner is terminal, retain the message in the timeline. For a new thread
-or other record event, fan out to every live listening job of each matching
-plan whose focus is linked by the source, with one inbox row per job. If that
-plan has a wake match but no live listener, record it as ignored. For a
+that job as a `reply`. Every other inbound message, including one in a
+thread whose owner has ended (linked to that owner's focus record) and one
+in a thread a colleague started, goes to each plan with an enabled event
+trigger on its type, in plan-ID order, through `routeJobEvent`
+(`job-runtime/events.ts`). Under the plan routing lock it resolves the
+linked records to their merge survivors. If any has a live job of the plan,
+every such job gets an `event` delivery under one receipt. Otherwise, if the
+plan has an enabled start trigger on the event type under an approved,
+unwithdrawn active version (the lowest trigger ID when several match), it
+inserts one `job_trigger_occurrences` row with `event_id` for each linked
+record of the trigger's focus object and saves a `started` receipt for the
+event. The dispatcher then routes each occurrence like a captured record
+change, and its `start` payload carries `eventId`. With neither, the event
+gets an ignored receipt. A plan's own cause, or a cause chain at eight hops,
+starts nothing. For a
 captured transition, the dispatcher uses the saved version even if a newer
 version is now active. Disabling capture preserves occurrences already
 committed. A withdrawn version or deleted focus produces an ignored receipt.
@@ -153,8 +214,14 @@ If admission would create a new job, record an ignored receipt.
 Resolve a merged focus to its survivor under record locks. All enabled
 record-change start triggers of a plan must use the same key mode. In record
 mode an automatic start joins an existing job and keeps
-its authority. A manual start on the same plan and canonical focus returns
-`409 job_already_live` with the visible job ID and starter. Occurrence jobs
+its authority. A sweep skips it instead. Before an automatic start creates a
+job, it records an ignored receipt if the trigger's filter does not match,
+if the plan's `stopWhen` matches the focus, or if the plan already has
+1,000 live jobs. A job whose trigger member or account cannot act is created
+Stuck with `job_authority_lost`. A manual start on the same plan and
+canonical focus returns `409 job_already_live` with the visible job ID and starter. A manual or bulk
+start on a focus that matches `stopWhen` returns `409 job_stop_rule` with
+the record ID. Neither is capped by the live-job limit. Occurrence jobs
 may overlap. Two independently authored one-off plans are distinct. Retry a
 one-off Start against the same plan and version. A start trigger cannot choose
 an account from the event payload.
@@ -178,8 +245,9 @@ receipt and inbox rows commit together. The delivery key `(workspace_id,
 connection_id, provider_message_id)` records the observation even when it
 wakes no job. An existing row marks the observation as already processed,
 including for messages imported before Jobs.
-For Gmail event wake triggers, enabled state at import determines
-eligibility. Use the provider's inbound/sent metadata and the ledger's outbound
+For Gmail event triggers, enabled state at import determines
+eligibility. Every inbound message counts, not only the first of a thread.
+Use the provider's inbound/sent metadata and the ledger's outbound
 message IDs to suppress self-generated wakes. The owned-thread check and
 unowned-thread fan-out must share the mailbox/thread lock with thread claiming.
 The Gmail send adapter must reserve the provider thread before releasing a
@@ -191,6 +259,12 @@ depth. Filter a plan's own cause before starting or waking it and stop at
 the existing eight-hop ceiling. Keep the plan ID distinct from installation
 IDs. Reuse the routine matcher and the [change collector's cause path](../../packages/server/src/changes/collect.ts)
 as the reference for adding the job caller.
+
+A reply, event, answer, note or `action_retry` delivery, and a `start` that
+a person made (no `triggerId`) or an event made (`eventId`), is prompting.
+Appending one sets the job's `urgent_at` if unset. Claims order by
+`urgent_at` first (nulls last), then by due time. A run whose batch holds a
+prompting delivery is exempt from the send gap (§5).
 
 ## 3. Claim, settle and close
 
@@ -216,7 +290,9 @@ newer rows waiting.
 | `ask` | Replace the open question addressed to the pinned member, then save the same fields as `wait`. With no next timer specified, preserve a valid timer or use the fault-fallback delay, clamped to the job's expiry. New work can wake a `needs_you` job before the answer. |
 | `finish` | Save notes, log and outcome. Set `done` and close the question and timer only if no unclaimed delivery exists. Otherwise leave the job live and due now. |
 | Answer | Verify the open question and its recipient, close it, save the answer and deliver it atomically. A duplicate answer with the same value returns its receipt. A different answer gets `409 question_closed`. |
-| Failed run | Preserve committed effects and discard uncommitted notes, question and ending. On the first failure, set `retry_after` to five minutes from now, clamped to expiry. After two failed runs, set `stuck`, close the question and suspend the timer. Successful settlement clears the backoff and failure streak. |
+| Version move | At a claim that would create a new run (no open run), if the plan is shared and its active version is approved, unwithdrawn and differs from the job's, set `version_id`, the re-derived `authority` and `limits`, and `expires_at` from `started_at` and the new `maxDays` unless a final run is due (§4). Lock both the old and the new accounts' authority before the configuration lock. If the active version or the principal changed since that read, return no work. A recovered attempt keeps its run's `version_id`. |
+| Stop by rule | After any version move, if the run's version has `stopWhen` and the focus matches it, close the job `stopped` with `stop_rule` and lease nothing. At settlement, a run that does not end the job `done` or `expired` ends it `stopped` with `stop_rule` when the focus matches. |
+| Failed run | Preserve committed effects and discard uncommitted notes, question and ending. On the first failure, set `retry_after` to five minutes from now, clamped to expiry. After two failed runs, set `stuck`, close the question and suspend the timer. Successful settlement clears the backoff and failure streak. A failed run of a shared plan also increments `job_plans.failed_streak`, pausing an active plan at five. A settled run resets it. |
 | Live authority lost | Fence the active attempt and set `stuck` with a reason. Retain its batch if recovery remains possible. The person can retry after the same pinned authority is live again. Clear the failure streak and backoff on explicit retry, without restoring spent runs or sends. |
 | Stop or record deletion | Set `stopped`, fence the open attempt, close the question, clear the timer and keep unprocessed inbox rows as history. A later delivery cannot reopen it. |
 | Merge | Move jobs onto the canonical survivor under the record locks. If both records have a live record-mode job for one plan, stop the incoming one with `focus_merged_into_active_job`. Occurrence jobs move independently. Fence a moved job's active batch and refresh its focus snapshot. If an attempt remains, re-lease it under its same run ID. |
@@ -267,8 +343,10 @@ as placement references, and add low-level jobs hooks at the corresponding
 [delete](../../packages/server/src/records/write.ts) sites.
 
 Use bounded `SKIP LOCKED` claims, a per-workspace claim lock for the
-concurrency cap (initially four live leases), and rotate across due
-workspaces. The jobs executor needs adapters in the same Compose and Lambda
+concurrency cap (`RETAINER_JOBS_CONCURRENCY` live leases, 1 to 32, four by
+default), and rotate across due workspaces. Candidates order by `urgent_at`
+first, then by when their work became due. The jobs executor needs adapters
+in the same Compose and Lambda
 entry points as routines, with a minute-scale due pass for timers and
 schedules. Code, model calls, agent calls and provider I/O all execute
 outside database transactions. Claim/recovery, Stop, retry, timer, expiry,
@@ -285,7 +363,8 @@ operations, model allowance, approved tool contracts, and their account
 bindings. A binding identifies provider, installation, connection, owner and
 connection generation. A tool contract includes registration and function ID,
 effect class and input/output schema digests. Snapshot the approved limits
-onto the job at Start. Start accepts input and a version precondition. The
+onto the job at Start, and again when it moves to a new version. Start
+accepts input and a version precondition. The
 server determines the actor, member, account, scopes and budget.
 
 - **One-off Start.** An authenticated person starts a version of their own
@@ -313,7 +392,9 @@ server determines the actor, member, account, scopes and budget.
   intersect the frozen ceiling with current membership/role, version and
   consent, installation and tool contract, and exact connected-account
   authorization. Never switch to a different connection or grow the
-  ceiling. Check the applicable schema/record visibility. The run uses an
+  ceiling between version moves. A move to a newly approved version (below)
+  is the one place the ceiling changes, and only to what an admin approved.
+  Check the applicable schema/record visibility. The run uses an
   `agent` actor derived from the job credential and records the human
   principal as separate provenance. Existing record APIs still enforce
   assertions and write rules. The job runs in workspace scope with no
@@ -334,10 +415,17 @@ server determines the actor, member, account, scopes and budget.
   attempt can still report its own outcome. A reconnect with a new
   generation leaves the old grant revoked.
 
-Live jobs stay pinned when a shared version activates. A future move to a
-new version requires a separate human approval between runs. It preserves
-the original ceiling and spent budgets and requires renewed member consent
-for changed uses of their account. PR 1 exposes no version-migration route.
+A shared plan's live jobs follow its active version. At a claim that
+starts a new run, a job whose version is not the active one moves to it
+(§3). The new `authority` keeps the basis, principal and question recipient
+and takes the version's record grants, model allowance and tools. A job a
+trigger started takes the version's `triggerMember` accounts when that
+member is the job's principal. Any other job keeps its bound accounts whose
+registration the version still grants. If a granted tool then has no
+account, the job becomes Stuck with `job_authority_lost`. Spent runs and
+sends stay spent. The approval review returns `liveJobs`, the number of live
+jobs that will continue on the version. One-off plans never move. A
+withdrawn version with no successor bars new effects as before.
 
 A signed job token binds workspace, job, run, fence, audience and expiry.
 It grants the jobs runtime routes only. Authentication is an early check and
@@ -391,12 +479,19 @@ its typed result without another provider call. A completed PR 2 agent
 answer is reusable only for the same batch, intent and input hash.
 
 1. **Admit.** While holding live authority and the job lock, insert the
-   pending action and reserve its budget. For a send, increment `send_count`
-   in this commit. Reject before insertion if the ceiling is reached.
+   pending action and reserve its budget. For a send of a job with a focus
+   and version rules, first check `stopWhen` against the focus, then take
+   the plan-and-focus advisory lock (21439) and, unless the run's batch
+   holds a prompting delivery (§2), compare the plan's last Pending, Done or
+   Unknown send to that focus, in any job, with `sendGapHours`. A refusal
+   inserts (or reuses) the row as `failed` with `error_code` `stop_rule` or
+   `send_gap`, charges nothing and never dispatches. Otherwise, for a send,
+   increment `send_count` in this commit. Reject before insertion if the
+   ceiling is reached.
    Model calls also use the existing model proxy's quota. Distinct keys
    racing for the last slot can admit at most one action. A send reservation
    counts even when its outcome is Failed or Unknown, so the limit bounds
-   attempts.
+   attempts. A rule refusal is the exception: it is not an attempt.
 2. **Dispatch.** CRM writes commit with their action outcome inside the
    ordinary record write transaction. A queued tool commits its extension
    job ID with the action reservation. Reuse the extension queue with dedupe
@@ -443,7 +538,8 @@ Use the parent job's ledger for authority and intent identity.
 Persist the draft ID before the send boundary, record the draft's exact
 provider thread as the job's claim, and validate the binding and reserved
 owner again before marking `submitted`. For a reply, refuse a thread owned by
-another job before creating the draft. For a new thread, validate that the
+another live job before creating the draft. A thread whose owner has ended
+passes to this job when it claims it. For a new thread, validate that the
 provider's draft identifies the thread on which it will send. The adapter
 must fail closed before sending if it cannot establish that identity. Commit
 thread claim and send admission before network handoff so a concurrent import
@@ -473,21 +569,25 @@ payloads in collection views.
 
 | Method and path | Input and result | Admission |
 | --- | --- | --- |
-| `GET /v1/job-plans` · `GET /v1/job-plans/:planId` | List with `cursor`, `limit`, or fetch one with active and pending version metadata. | Read scope and visibility |
+| `GET /v1/job-plans` · `GET /v1/job-plans/:planId` | List with `cursor`, `limit`, or fetch one with active and pending version metadata. A plan carries `pausedReason` (`admin`, `failures`, or null when not paused), and a version its `rules`. | Read scope and visibility |
 | `POST /v1/job-plans` | `{ kind }` → `201` with draft plan. | Human write scope, admin for shared |
-| `POST /v1/job-plans/:planId/versions` | `{ name, description?, goal, completionCriteria, source, inputSchema, grantCeiling, limits, intentSteps }` → `202` with immutable candidate and validation status. Type checking is completed by the runner and shown in plan detail. | Owner of one-off, human admin for shared |
+| `POST /v1/job-plans/:planId/versions` | `{ name, description?, goal, completionCriteria, source, inputSchema, grantCeiling, limits, intentSteps, recordAction?, rules? }` → `202` with immutable candidate and validation status. Type checking is completed by the runner and shown in plan detail. | Owner of one-off, human admin for shared |
 | `POST /v1/job-plans/:planId/versions/:versionId/consent` | `{ bindingDigest }` → `200` with consent tied to that version. `DELETE` on the same path withdraws it. | Named member, live write and account grant |
 | `POST /v1/job-plans/:planId/versions/:versionId/approve` | `{ expectedActiveVersionId }` → `200` with active version. Refuse incomplete validation or required consent and return `409 stale_version` on compare-and-set failure. | Human admin, shared only |
 | `POST /v1/job-plans/:planId/archive` | `{}` → `200` with archived plan. | Owner of one-off, human admin for shared |
 | `POST /v1/job-plans/:planId/versions/:versionId/withdraw` | `{}` → `200` with withdrawn version. Clear the active pointer if it still selects this version and stop its feed/schedule admissions. | Owner of one-off, human admin for shared |
-| `POST /v1/job-plans/:planId/triggers` | `{ expectedVersionId, mode, source, keyMode? }` → `201` with enabled trigger. | Human admin, active shared plan |
+| `POST /v1/job-plans/:planId/triggers` | `{ expectedVersionId, mode, source, keyMode? }` → `201` with enabled trigger. `source` is `{ kind: 'record_change', objectTypeId, operation, fieldKey?, enteredValue?, filter? }`, `{ kind: 'record_event', objectTypeId, focus? }` with `focus: { objectTypeId, filter? }`, or `{ kind: 'schedule', cron, records? }` with `records: { objectTypeId, filter?, focusField?, reenter, maxStarts? }`. `reenter` is `'always'`, `'never'` or `{ afterDays }` (1 to 3,650). `maxStarts` is 1 to 1,000. An event start and a sweep are record mode. A filter that does not fit returns `422 invalid_filter`. | Human admin, active shared plan |
+| `POST /v1/job-plans/:planId/triggers/preview` | `{ source }` → `200 { matched, sample, wouldStart }`. Read only. `matched` counts the records the filter matches now, `sample` is up to five `{ id, label }`, and `wouldStart` counts the distinct focus records with no live job of the plan that `reenter` and the active version's `stopWhen` let in, capped by `maxStarts` and the room under 1,000 live jobs. Only a source that names records can be previewed. | Editor or admin, read scope |
+| `GET /v1/job-plans/:planId/stats` | `{ live: { running, waiting, needs_you, stuck }, ended: [{ state, outcome, count }], sendsLast30Days }`. Sends count Done and Unknown sends. | A person who is an admin, or the one-off plan's owner, read scope |
+| `GET /v1/job-plans/:planId/sweeps` | Cursor-paged `JobSweep` items, newest first: `{ id, triggerId, tickAt, matched, started, skippedLive, skippedStop, skippedReentry, capped, startedAt, finishedAt }`. | A person who is an admin, or the one-off plan's owner, read scope |
+| `POST /v1/job-plans/:planId/jobs/stop` · `POST /v1/job-plans/:planId/jobs/retry` | `{ expectedVersionId }` → `200 { planId, affectedJobs }`. Stop ends every live job of the plan as Stopped. Retry puts every Stuck job back in line, skipping one that is expired, has spent its runs, or has lost its live authority. | Human admin (browser session or CLI elevation), admin scope |
 | `DELETE /v1/job-plans/:planId/triggers/:triggerId` | `204`, disable the trigger and keep its identity/history. | Human admin |
 | `POST /v1/job-plans/:planId/jobs/prepare` | `{ expectedVersionId, focusRecordId?, input }` → `200` with version, exact source, normalized input and focus, member and account summary, limits and `approvalProof`. Evaluates proposed authority without starting work. | Same as Start |
-| `POST /v1/job-plans/:planId/jobs` | `Idempotency-Key`, `{ expectedVersionId, focusRecordId?, input, approvalProof? }` → `202 { jobId, receiptId }`. One-off Start requires the signed proof for the review the member saw. Shared Start with a focus uses record mode. | Human write scope, permitted plan and account |
+| `POST /v1/job-plans/:planId/jobs` | `Idempotency-Key`, `{ expectedVersionId, focusRecordId?, input, approvalProof? }` → `202 { jobId, receiptId }`. One-off Start requires the signed proof for the review the member saw. Shared Start with a focus uses record mode. A focus that matches the version's `stopWhen` returns `409 job_stop_rule`. | Human write scope, permitted plan and account |
 | `GET /v1/job-plans/:planId/jobs/starts/:requestId` | Return the accepted Start's `{ jobId, receiptId }` or `null`. One-off receipts require the credential that approved the Start. | Same as Start |
 | `GET /v1/jobs/capabilities` | List workspace object and field IDs, eligible tools and bindings, and enabled runtime features. | Read scope |
 | `GET /v1/jobs` · `GET /v1/jobs/:jobId` | List by `planId`, `focusRecordId` or `state`, or fetch detail with grant summary, reason, timer, outcome and open question. | Read scope and visibility |
-| `GET /v1/jobs/:jobId/runs` · `GET /v1/jobs/:jobId/actions` | Cursor-paged logs and safe action outcomes. | Read scope and visibility |
+| `GET /v1/jobs/:jobId/runs` · `GET /v1/jobs/:jobId/actions` | Cursor-paged logs and safe action outcomes. Each run carries the `versionId` it used. | Read scope and visibility |
 | `POST /v1/jobs/:jobId/deliveries` | `Idempotency-Key`, `{ text }` → `202 { receiptId }`. Free-text note to a live job. | Principal or human admin with write scope |
 | `POST /v1/review/requests/:id/answer` | Existing `{ text }` or `{ option }` answer shape → `200 { id, status: 'answered' }`. Dispatch by request owner kind. | Named recipient, write scope |
 | `POST /v1/jobs/:jobId/stop` · `POST /v1/jobs/:jobId/retry` | `{}` → `200` with job detail. Stop is idempotent for its own terminal result. Retry requires Stuck plus live pinned authority and remaining limits. | Principal or human admin with write scope |
@@ -502,17 +602,25 @@ stale leases, missing live authority or exhausted limits. A bad body gets
 handling. The TypeScript `RetainerClient` adds `jobPlans`, `jobPlan`,
 `createJobPlan`, `createJobPlanVersion`, `consentJobPlanVersion`,
 `withdrawJobPlanConsent`, `approveJobPlanVersion`, `archiveJobPlan`,
-`withdrawJobPlanVersion`, `createJobTrigger`, `disableJobTrigger`, `prepareJob`, `startJob`,
+`withdrawJobPlanVersion`, `createJobTrigger`, `disableJobTrigger`,
+`previewJobTrigger`, `jobPlanStats`, `jobPlanSweeps`, `stopJobPlanJobs`,
+`retryJobPlanJobs`, `prepareJob`, `startJob`,
 `jobs`, `job`, `jobRuns`, `jobActions`, `deliverToJob`, `stopJob`, `retryJob`
-and `retryJobAction`. Keep `answerAgentQuestion` as the client entry point
+and `retryJobAction`. The draft review (`JobDraftReview`) of a shared plan
+carries `liveJobs`, the live jobs that will continue on the version once it
+is approved. Keep `answerAgentQuestion` as the client entry point
 for answers. Use explicit mandatory idempotency keys on submission methods,
 following the existing
 [routine route](../../packages/server/src/api/routes/routines.ts) and
 [`RetainerClient`](../../packages/sdk/src/index.ts) patterns.
 
 First-party Retainer CLI decisions use the existing workspace elevation.
-An elevated admin can pause, resume, run or discard held Jobs, and run an
-enabled schedule once with its approved member's live authority. An
+An elevated admin can pause, resume, run or discard held Jobs, run an
+enabled schedule once with its approved member's live authority, and stop
+or retry all of a plan's jobs (`retainer job-plan stop-all|retry-all <plan>
+--expected-version <version>`). The CLI also reads a plan's stats and
+sweeps (`job-plan stats`, `job-plan sweeps`) and previews a trigger from a
+file (`job-plan trigger-preview <plan> --file`). An
 elevated editor can stop, retry, or add a note to their own Jobs and queue
 a sandbox preview for an owned one-off or the active approved shared version.
 A first-party CLI login can read its own preview result within that scope.
@@ -548,13 +656,16 @@ sandbox each attempt.
 Generate sandbox SDK types from shared contracts and the allowed workspace
 schema/tools. Compile `main` against those types and validate its report at
 runtime. Reject validation results for any other source digest or SDK
-version. Keep MIT package types independent of server code.
+version. `JOB_SDK_VERSION` is 2. New versions are saved and checked against
+it. A run of a version whose artifact was compiled for SDK 1 fails with
+`invalid_job_artifact`, so such a plan must be saved as a new version. Keep
+MIT package types independent of server code.
 
 ```ts
 type Intent = { scope: 'batch' | 'job'; step: string; item: string };
 type NextLook = { reason: string } & ({ at: string } | { delayMs: number });
 type Delivery = { id: string; receivedAt: string } & (
-  | { kind: 'start'; payload: { receiptId: string; triggerId?: string; focusRecordId?: string } }
+  | { kind: 'start'; payload: { receiptId: string; triggerId?: string; focusRecordId?: string; eventId?: string } }
   | { kind: 'reply'; payload: { eventId: string; connectionId: string; threadId: string } }
   | { kind: 'event'; payload: { recordId: string; triggerId?: string } }
   | { kind: 'timer'; payload: { at: string; reason: string } }
@@ -578,18 +689,34 @@ type Main = (context: JobContext) => Promise<JobReport>;
 ```
 
 `JobContext` has `job` (`id`, `goal`, `completionCriteria`, typed `input`,
-`focusRecordId`, `notes`, `timer`), `run` (`id`, `now`, `timeZone`,
+`focusRecordId`, `notes`, `timer`, `previous`, `sendAllowedAt`), `run` (`id`, `now`, `timeZone`,
 `finalReason`), ordered `deliveries: Delivery[]`, safe paged `history` and
 `retainer`. The trusted runner reads deliveries in bounded pages under the
 same lease and supplies the complete ordered batch to the plan. Admitted
 trigger sources that join a record-mode job use the
 same `start` payload. Runtime reads resolve evidence IDs through the live
 grant. `retainer.events.content(object, id)` uses the `records.get` grant for
-an event type and returns up to 16,000 characters of the event that was
-admitted to the job's inbox. The runtime returns fresh
-record data from `retainer.records.get/query`. `records.upsert/patch`,
+an event type and returns up to 16,000 characters of an event admitted to
+the job's inbox (a reply, an event, or the event in a `start`), or of any
+event directly linked to the job's focus record. The runtime returns fresh
+record data from `retainer.records.get/query`. A read of a calendar entry
+also carries its `participants` and `about` record IDs.
+`retainer.records.context(object, id, { tokenBudget? })` returns the pack
+`get_context` returns (2,000 tokens by default, 16,000 at most), and
+`retainer.records.timeline(object, id, { types?, eventTypes?, from?, to?,
+limit?, cursor? })` a page of what `get_timeline` returns. Both are runtime
+reads (`records.context`, `records.timeline`) admitted by `records.get` on
+the object, and return null for a record of another object.
+`job.previous` holds up to five ended jobs of the plan on the focus record
+(`{ id, state, outcome, endedAt }`) and up to twenty of the plan's sends to
+it in any job (`{ at, operation, status, jobId }`), newest first, leaving
+out sends a rule refused. It is null with no focus. `job.sendAllowedAt` is
+when the next unprompted send may go, or null. `records.upsert/patch`,
+`retainer.records.remember(intent, object, id, text, source?)`,
 `retainer.model` and `retainer.tools.call` require an explicit `Intent` and
-return a typed effect result. `retainer.tools.dispatchRetry(actionId)` uses
+return a typed effect result. `remember` writes a fact on a record of a
+non-event object, granted by `records.remember` on it, with the job's agent
+as the actor, and returns `{ factId }`. `retainer.tools.dispatchRetry(actionId)` uses
 the preauthorized replacement intent already in the ledger.
 `retainer.validateEnding(ending)` surfaces a
 timer validation error to code. `ask` options are trimmed, nonempty strings
@@ -602,9 +729,14 @@ Missing or invalid `JobReport` counts as a failed attempt.
 The PR 2 `retainer.agent` takes a batch intent and typed instructions/input,
 returns a validated `JobReport` plus optional declared output, and remains
 bounded by the parent's lease. A visit receives the full run context and
-the plan's input by default. The plan can set `includeRunContext: false`
-and pass selected approved inputs and claimed deliveries explicitly through
-`input`. This keeps a large run from exceeding the assistant task's input
+the plan's input by default, plus the focus record's context pack as
+`focus` when the job has a focus and its grant reads that object. The agent
+gets the read tools `records_get`, `records_query`, `records_context`,
+`records_timeline`, `events_content` and `job_history`, and
+`records_remember` among its intent slots. The plan can set
+`includeRunContext: false` and pass selected approved inputs and claimed
+deliveries explicitly through `input`. Then the visit gets no context pack
+either. This keeps a large run from exceeding the assistant task's input
 limit without changing the lease, grant or intent slots.
 On attempts with at most ten seconds left at startup, the assistant worker
 scales its start and reporting reserves to the remaining time. The runner
@@ -703,13 +835,16 @@ stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise
   deduplicates by occurrence ID and commits the receipt, job creation or
   selection, inbox and routed marker together. It loads the saved version.
   An occurrence-mode trigger creates one job per occurrence. A record-mode
-  trigger can join its plan's live record job under that job's pinned grant
-  and version. All captured starts go through this worker path.
+  trigger can join its plan's live record job under that job's grant and
+  version. All captured starts, including event starts, go through this
+  worker path. The same pass works open sweeps (§2).
 - **Direct delivery and fan-out.** `JobDeliverySource` contains `{ planId,
   sourceKind, sourceScope, sourceId, kind, payload, jobIds, cause?,
   causeDepth? }`. It takes recipient candidates for a single plan. Use
-  `routeJobDelivery` for a wake or reply and the captured path for a triggered
-  start. The routing helper locks the plan, rechecks targets under job locks
+  `routeJobDelivery` for a reply and `routeJobEvent(tx, workspaceId, route)`
+  from `job-runtime/events.ts` for a new event, which delivers to live jobs
+  or captures event-start occurrences (§2). Triggered starts take the
+  captured path. The routing helper locks the plan, rechecks targets under job locks
   in ID order, and writes one receipt and all accepted inbox rows. A caller
   can take `lockPlanRouting` before choosing that plan's recipients when
   selection must serialize with starts. `DeliveryReceipt` is `{ id, planId,
@@ -722,11 +857,11 @@ stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise
   Recheck ownership there and keep the thread lock through evidence and
   routing. Use the connection ID as `account` and the provider thread ID as
   `thread`. An owned inbound message routes only to the owner with payload
-  `{ eventId, connectionId, threadId }`. A reply to a terminal owner stays
-  on the timeline. For an unowned new
-  thread, select the matching wake plans and their linked live jobs, then
-  call `routeJobDelivery` once per plan in plan-ID order with `kind: 'event'`
-  and `{ recordId: eventId }`. Both paths use `sourceKind: 'gmail'`,
+  `{ eventId, connectionId, threadId }`. Any other inbound message, including
+  one under a terminal owner (linked to its focus record), selects the plans
+  with an enabled event trigger on its type and calls `routeJobEvent` once
+  per plan in plan-ID order, which delivers `kind: 'event'` with
+  `{ recordId: eventId }` or starts a job. Both paths use `sourceKind: 'gmail'`,
   `sourceScope: 'gmail/' + connectionId` and the provider message ID as
   `sourceId`. The adapter owns inbound/sent classification and mailbox import
   dedupe. The provider broker uses the same thread lock when claiming ownership.
@@ -734,7 +869,8 @@ stopJobsForRecords(tx: Tx, workspaceId: string, ids: readonly string[]): Promise
   rechecks the enabled trigger and its active version under locks. It takes
   the latest elapsed UTC tick, uses the trigger ID for `sourceScope` and its
   unjittered ISO timestamp for `sourceId`, then commits the receipt, inbox
-  and next tick together. `routines/job-schedule.ts` in the model lane exports
+  and next tick together. A sweep's tick inserts its `job_sweeps` row
+  instead. `routines/job-schedule.ts` in the model lane exports
   `jobScheduleDueAt(triggerId: string, tick: Date): Date`,
   `latestJobScheduleTick(cron: string, zone: string, first: Date, now: Date): Date`
   and `rescheduleJobsInZone(tx: Tx, workspaceId: string, zone: string): Promise<void>`.
@@ -796,6 +932,10 @@ Jobs.createTrigger(caller: Caller, planId: string, input: {
   expectedVersionId: string; mode: 'start' | 'wake'; source: JobTriggerSpec; keyMode?: KeyMode;
 }): Promise<TriggerRow | undefined>
 Jobs.disableTrigger(caller: Caller, planId: string, triggerId: string): Promise<void>
+Jobs.previewTrigger(caller: Caller, planId: string, source: JobTriggerSource): Promise<JobTriggerPreview>
+Jobs.planStats(caller: Caller, planId: string): Promise<JobPlanStats>
+Jobs.planSweeps(caller: Caller, planId: string, page?: JobPage): Promise<Page<JobSweep>>
+Jobs.controlPlanJobs(caller: Caller, planId: string, expectedVersionId: string, control: 'stop' | 'retry'): Promise<JobPlanJobsResult>
 Jobs.prepareStart(caller: Caller, planId: string, input: PrepareJobStart): Promise<PreparedJobStart>
 Jobs.start(caller: Caller, planId: string, input: StartJob, key: string): Promise<DeliveryReceipt>
 Jobs.note(caller: Caller, jobId: string, text: string, key: string): Promise<DeliveryReceipt>
@@ -822,7 +962,8 @@ Keep `jobPlanVersionInput`, `jobTriggerInput`, `jobStartInput` and the public
 DTOs in `packages/shared/src/jobs-api.ts`. `createVersion` parses the draft
 server-side. Pass `sdkVersion: String(JOB_SDK_VERSION)` from shared runtime
 when supplying it. The REST trigger source names the resolved `objectTypeId`
-and includes `fieldKey` and `enteredValue` for a scalar transition.
+and includes `fieldKey` and `enteredValue` for a scalar transition, and the
+optional `filter`, `focus` and `records` parts of §6.
 `PrepareJobStart` takes `{ expectedVersionId, focusRecordId?, input }`.
 `PreparedJobStart` includes the opaque `approvalProof`, `versionId`, focus ID
 and label, name, description, goal and completion criteria, principal ID and

@@ -1,6 +1,8 @@
 # Jobs lifecycle
 
-This is a design model for [jobs.md](../../specs/jobs.md) §§5–10 and §16.
+This is a design model for [jobs.md](../../specs/jobs.md) §§5–10 and §16,
+with the two claim-time rules of
+[jobs-upgrade.md](../../specs/jobs-upgrade.md) §10.1 and §11.1.
 Each action that changes durable job state represents a transaction. Delivery
 admission, claims, settlement, Stop, and the deadline sweep share a serialization
 point on the job. A timer worker can read its candidate before entering the
@@ -11,6 +13,11 @@ transaction, and an external provider can answer after the job has ended.
 | Start | Create the job and admit its start delivery together. |
 | Deliver | Append a previously unseen, qualified delivery ID to a live job. Running and Stuck jobs can receive deliveries. |
 | Claim | Lease the pending inbox as one batch, or reacquire the same batch under a fresh token. A person can retry a Stuck job if access is available. |
+| Move to the active version | At a claim that starts a new run, the job first takes the plan's active version. A recovered attempt of an open run keeps its run's version. |
+| Stop by rule at claim | At any claim, after the version move, a focus record that matches `stopWhen` ends the job as Stopped with `stop_rule`. No run starts. |
+| Refuse a send by rule | A send asked for while the record matches is refused and admits no intent. The run goes on. Its settlement ends the job as Stopped unless it finishes or is final. |
+| Approve a version | An admin moves the shared plan's active version forward. Approval and claim share a lock. |
+| Change the record | A person or an agent makes the focus record match `stopWhen` or stop matching. Nothing watches it, so a waiting job is not changed. |
 | Lose lease | Fence the old token and reserve the batch and run slot for recovery. |
 | End a run | Verify the token and commit its ending, notes, log, timer, and handled rows together. A nonfinal finish with late work leaves the job Waiting. |
 | Fail a run | Fence the token and leave its deliveries unhandled. Set a fallback if there is no timer. A second consecutive failure makes the job Stuck unless a limit ends it. |
@@ -37,6 +44,9 @@ has a pre-start state so TLC can check creation with its first delivery.
 | Stop or hard expiry versus settlement | Stop or expiry first fences settlement, clears the timer, and keeps the inbox history. Settlement first can commit its result, and a terminal result stays in place. |
 | Timer sweep versus an early wake | A wake can claim without cancelling the timer. A settlement that leaves the timer alone keeps it. A replacement or terminal transition invalidates an earlier sweep candidate. |
 | Effect admission versus fencing | Admission first reserves the intent and permits later provider reconciliation. Fencing first makes the old token ineligible for admission. |
+| Approval versus claim | Approval first: a new run starts on the new version. Claim first: the run starts on the old version and finishes on it, including recovered attempts. The next new run moves. |
+| Stop-rule change versus claim | Change first: the claim stops the job and starts no run. Claim first: the run starts, and the rule applies at its sends and at the next claim. |
+| Stop-rule change versus send admission | Change first: the send is refused and the run's settlement stops the job. Admission first: the send goes, and the job stops at its next claim if the record still matches. |
 
 ## Model choices
 
@@ -51,6 +61,18 @@ has a pre-start state so TLC can check creation with its first delivery.
   final run can recover the reserved batch or claim a new one, including an
   empty inbox. The final window can time out once that run has started.
   Losing access makes a job Stuck immediately, or Expired in the final window.
+- A run is new when no run holds the slot, so a claim after a failed run is
+  new and a claim after lease loss or a deadline fence is a recovery. The job
+  holds its version and its open run's version (`job_runs.version_id`). The
+  grant and limits that come with a version are not modeled. Two versions
+  and one approval are enough to reach every ordering.
+- The stop rule is one boolean on the focus record that the environment flips
+  at any time before the job ends. The stop at claim uses the claim's guards,
+  needs no token, and does not check the run budget, because the budget check
+  is part of leasing. A refused send is remembered for the open run across a
+  lost lease. An explicit failed run forgets it, and the next claim checks the
+  rule again. The check at a start happens before a job exists, so it is
+  upstream of this model.
 - Time advances through nondeterministic lease loss, timer observations, and
   deadline actions. A timer token represents its time and reason. A single
   representative action intent covers lease-fenced admission and reconciliation
@@ -64,20 +86,29 @@ scripts/tlc.sh docs/tla/jobs/Jobs.tla -config MutUnfencedSettlement.cfg -workers
 ```
 
 The main configuration uses three run slots, four distinct attempt tokens,
-two inbound delivery IDs plus Start and timer deliveries, and one effect intent.
-TLC from the repository runner's v1.8.0 release explored 2,720,979 distinct
-states to depth 23 with no violations. Each of the ten `Mut*.cfg` configurations
-changes one transition and produced its expected violation.
+two inbound delivery IDs plus Start and timer deliveries, one effect intent,
+two plan versions, and a stop rule that can change at any time. TLC from the
+repository runner's v1.8.0 release explored 22,778,649 distinct states to
+depth 27 with no violations, in 5 minutes 20 seconds with four workers. Each
+of the seventeen `Mut*.cfg` configurations changes one transition and
+produced its expected violation. The older ten run with one plan version.
 
-| Configuration | Expected violation | Counterexample |
-| --- | --- | --- |
-| `MutConsumeOnClaim.cfg` | `AtomicSettlement` | Claim marks rows handled before a run has settled. |
-| `MutDiscardLateRows.cfg` | `InboxRowsPersist` | Final settlement deletes a late inbox row. |
-| `MutFinishWithLateRows.cfg` | `DoneHasNoPending` | A nonfinal finish ends with a late delivery waiting. |
-| `MutFinishFinalWithLateRows.cfg` | `SettlementState` | A final finish produces Done with a late delivery waiting. |
-| `MutForgetBatch.cfg` | `FencingKeepsBatch` | Lease loss discards the batch and its reservation. |
-| `MutReclaimLateRows.cfg` | `ClaimKeepsBatch` | A replacement attempt pulls a newer row into its old batch. |
-| `MutStaleTimer.cfg` | `TimerAdmissionIsCurrent` | A sweeper fires a timer that a later settlement replaced. |
-| `MutUnfencedEffect.cfg` | `EffectAdmissionIsFenced` | A replaced worker admits a new intent using its old token. |
-| `MutUnfencedSettlement.cfg` | `FencedSettlement` | A replaced worker settles the current batch using its old token. |
-| `MutUnfencedTerminal.cfg` | `TerminalAbsorbs` | An issued token changes the job after it ends. |
+| Configuration                    | Expected violation         | Counterexample                                                                |
+| -------------------------------- | -------------------------- | ----------------------------------------------------------------------------- |
+| `MutConsumeOnClaim.cfg`          | `AtomicSettlement`         | Claim marks rows handled before a run has settled.                            |
+| `MutDiscardLateRows.cfg`         | `InboxRowsPersist`         | Final settlement deletes a late inbox row.                                    |
+| `MutFinishFinalWithLateRows.cfg` | `SettlementState`          | A final finish produces Done with a late delivery waiting.                    |
+| `MutFinishWithLateRows.cfg`      | `DoneHasNoPending`         | A nonfinal finish ends with a late delivery waiting.                          |
+| `MutForgetBatch.cfg`             | `FencingKeepsBatch`        | Lease loss discards the batch and its reservation.                            |
+| `MutIgnoreStopRule.cfg`          | `ClaimRespectsStopRule`    | A claim starts a run while the record matches the stop rule.                  |
+| `MutKeepOldVersion.cfg`          | `NewRunUsesActiveVersion`  | A new run starts on the job's old version after an approval.                  |
+| `MutMoveInFlight.cfg`            | `RecoveryKeepsRunVersion`  | A recovered attempt of an open run moves to the newly approved version.       |
+| `MutReclaimLateRows.cfg`         | `ClaimKeepsBatch`          | A replacement attempt pulls a newer row into its old batch.                   |
+| `MutSendWhileMatching.cfg`       | `SendRespectsStopRule`     | A send is admitted while the record matches the stop rule.                    |
+| `MutSettleIgnoresRefusal.cfg`    | `RefusalStopsAtSettlement` | A run whose send was refused by the rule settles and leaves the job Waiting.  |
+| `MutStaleActiveVersion.cfg`      | `VersionNeverGoesBack`     | A claim reads the active version outside the lock and moves the job back.     |
+| `MutStaleTimer.cfg`              | `TimerAdmissionIsCurrent`  | A sweeper fires a timer that a later settlement replaced.                     |
+| `MutStopRuleKeepsTimer.cfg`      | `StopRuleEndsCleanly`      | A stop at claim ends the job without the terminal cleanup, keeping its timer. |
+| `MutUnfencedEffect.cfg`          | `EffectAdmissionIsFenced`  | A replaced worker admits a new intent using its old token.                    |
+| `MutUnfencedSettlement.cfg`      | `FencedSettlement`         | A replaced worker settles the current batch using its old token.              |
+| `MutUnfencedTerminal.cfg`        | `TerminalAbsorbs`          | An issued token changes the job after it ends.                                |

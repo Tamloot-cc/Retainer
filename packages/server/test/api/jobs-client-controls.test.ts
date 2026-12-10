@@ -325,6 +325,11 @@ it('stages a bulk Start through the CLI for signed-in browser confirmation', asy
     ...stagingCli,
     'content-type': 'application/json',
   };
+  // A CLI admin reads how a shared plan's jobs are doing (jobs-upgrade §14).
+  for (const read of ['stats', 'sweeps']) {
+    const response = await app.api.request(`${ORIGIN}/v1/job-plans/${planId}/${read}`, { headers });
+    expect(response.status, await response.clone().text()).toBe(200);
+  }
   const staged = await app.api.request(`${ORIGIN}${reviewEndpoint}`, {
     method: 'POST',
     headers,

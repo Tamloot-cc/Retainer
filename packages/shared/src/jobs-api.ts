@@ -36,7 +36,13 @@ export const jobGrantCeiling = z.strictObject({
   records: z
     .array(
       z.strictObject({
-        operation: z.enum(['records.get', 'records.query', 'records.upsert', 'records.patch']),
+        operation: z.enum([
+          'records.get',
+          'records.query',
+          'records.upsert',
+          'records.patch',
+          'records.remember',
+        ]),
         objectTypeId: z.uuid(),
       }),
     )
@@ -66,6 +72,26 @@ export const jobRecordActionConfig = z.strictObject({
   label: z.string().trim().min(1).max(80),
 });
 
+/** A `records.query` filter keyed by field key, with `and`, `or`, `not` and relative dates. */
+export const jobRecordFilter = z.record(z.string(), z.json());
+export type JobRecordFilter = z.infer<typeof jobRecordFilter>;
+
+export const JOB_SEND_GAP_HOURS_MAX = 720;
+/** Rules Retainer enforces for every job of a version (jobs-upgrade §10). */
+export const jobPlanRules = z.strictObject({
+  stopWhen: z
+    .strictObject({ objectTypeId: z.uuid(), filter: jobRecordFilter })
+    .optional()
+    .describe('A job stops when its focus record matches this filter: opt-out and the goal.'),
+  sendGapHours: z
+    .int()
+    .min(1)
+    .max(JOB_SEND_GAP_HOURS_MAX)
+    .optional()
+    .describe('The fewest hours between two messages the plan starts by itself to one record.'),
+});
+export type JobPlanRules = z.infer<typeof jobPlanRules>;
+
 export const JOB_NAME_MAX = 60;
 export const jobPlanVersionInput = z.strictObject({
   name: z
@@ -91,11 +117,31 @@ export const jobPlanVersionInput = z.strictObject({
   grantCeiling: jobGrantCeiling,
   limits: jobLimits,
   recordAction: jobRecordActionConfig.optional(),
+  rules: jobPlanRules.optional(),
   intentSteps: z.record(
     z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
     z.strictObject({ scope: z.enum(['batch', 'job']), operation: z.string().min(1).max(200) }),
   ),
 });
+
+export const JOB_SWEEP_MAX_STARTS = 1000;
+export const JOB_SWEEP_DEFAULT_STARTS = 100;
+/** A plan holds at most this many live jobs started by its triggers. */
+export const JOB_PLAN_LIVE_JOBS_MAX = 1000;
+export const jobReenter = z.union([
+  z.enum(['always', 'never']),
+  z.strictObject({ afterDays: z.int().min(1).max(3650) }),
+]);
+export type JobReenter = z.infer<typeof jobReenter>;
+/** A schedule with `records` is a sweep: one job per matching record (jobs-upgrade §7). */
+export const jobSweepSpec = z.strictObject({
+  objectTypeId: z.uuid(),
+  filter: jobRecordFilter.optional(),
+  focusField: z.string().min(1).optional(),
+  reenter: jobReenter,
+  maxStarts: z.int().min(1).max(JOB_SWEEP_MAX_STARTS).optional(),
+});
+export type JobSweepSpec = z.infer<typeof jobSweepSpec>;
 
 export const jobTriggerSource = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -104,10 +150,22 @@ export const jobTriggerSource = z.discriminatedUnion('kind', [
     operation: z.enum(['create', 'update']),
     fieldKey: z.string().min(1).optional(),
     enteredValue: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+    filter: jobRecordFilter.optional(),
   }),
-  z.strictObject({ kind: z.literal('record_event'), objectTypeId: z.uuid() }),
-  z.strictObject({ kind: z.literal('schedule'), cron: z.string().trim().min(1).max(100) }),
+  z.strictObject({
+    kind: z.literal('record_event'),
+    objectTypeId: z.uuid(),
+    focus: z
+      .strictObject({ objectTypeId: z.uuid(), filter: jobRecordFilter.optional() })
+      .optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('schedule'),
+    cron: z.string().trim().min(1).max(100),
+    records: jobSweepSpec.optional(),
+  }),
 ]);
+export type JobTriggerSource = z.infer<typeof jobTriggerSource>;
 
 export const jobTriggerInput = z.strictObject({
   expectedVersionId: z.uuid(),
@@ -116,6 +174,14 @@ export const jobTriggerInput = z.strictObject({
   keyMode: z.enum(['occurrence', 'record']).optional(),
 });
 const jobTriggerDraft = jobTriggerInput.omit({ expectedVersionId: true });
+export const jobTriggerPreviewInput = z.strictObject({ source: jobTriggerSource });
+export type JobTriggerPreviewInput = z.infer<typeof jobTriggerPreviewInput>;
+/** What a trigger's filter matches now (jobs-upgrade §7.3). */
+export type JobTriggerPreview = {
+  matched: number;
+  sample: { id: string; label: string | null }[];
+  wouldStart: number;
+};
 
 export const jobPrepareInput = z.strictObject({
   expectedVersionId: z.uuid(),
@@ -230,6 +296,26 @@ export type JobPreviewInput = z.infer<typeof jobPreviewInput>;
 export type JobRunNowInput = z.infer<typeof jobRunNowInput>;
 export type JobHeldInput = z.infer<typeof jobHeldInput>;
 export type JobHeldResult = { planId: string; status: 'active' | 'paused'; affectedJobs: number };
+/** The result of a control over all of a plan's jobs (jobs-upgrade §11.3). */
+export type JobPlanJobsResult = { planId: string; affectedJobs: number };
+export type JobPlanStats = {
+  live: Record<'running' | 'waiting' | 'needs_you' | 'stuck', number>;
+  ended: { state: 'done' | 'stopped' | 'expired'; outcome: string | null; count: number }[];
+  sendsLast30Days: number;
+};
+export type JobSweep = {
+  id: string;
+  triggerId: string;
+  tickAt: string;
+  matched: number;
+  started: number;
+  skippedLive: number;
+  skippedStop: number;
+  skippedReentry: number;
+  capped: number;
+  startedAt: string;
+  finishedAt: string | null;
+};
 export type JobRecordActionConfig = z.infer<typeof jobRecordActionConfig>;
 export type JobRecordAction = JobRecordActionConfig & { planId: string; versionId: string };
 export type JobStartInput = z.infer<typeof jobStartInput>;
@@ -261,6 +347,8 @@ export type JobDraftReview = JobDraftStatus & {
   startedJobId: string | null;
   triggers: JobTrigger[];
   proposals: { index: number; input: z.infer<typeof jobTriggerDraft>; triggerId: string | null }[];
+  /** Live jobs of a shared plan that will continue on this version once it is approved. */
+  liveJobs?: number;
   canStart: boolean;
   canApprove: boolean;
   canActivate: boolean;
@@ -289,6 +377,8 @@ export type JobPlan = {
   id: string;
   kind: JobPlanKind;
   status: 'draft' | 'active' | 'paused' | 'archived';
+  /** Why a paused plan is paused: an admin, or five failed runs in a row. */
+  pausedReason?: 'admin' | 'failures' | null;
   activeVersionId: string | null;
   /** The name and description of the active version, or of the latest one before approval. */
   name: string | null;
@@ -414,6 +504,8 @@ export type JobDetail = JobView & {
 export type JobRunView = {
   id: string;
   number: number;
+  /** The plan version this run used. */
+  versionId?: string | null;
   state: 'leased' | 'retry_due' | 'settled' | 'failed' | 'fenced';
   claimedAt: string;
   finishedAt: string | null;

@@ -1,6 +1,7 @@
 # Jobs upgrade: spec
 
-Status: **proposed** 2026-12-10. Nothing here is built.
+Status: **accepted** 2026-12-10. PR 1 (server and runner) is built; §22
+lists where it differs from this text. PR 2 (screens) is not started.
 
 This spec upgrades [Jobs](jobs.md). It keeps the four parts (plan, trigger,
 job, run) and the engine. It changes how jobs start, what a run can read,
@@ -70,8 +71,8 @@ keeps the job alive between visits and uses the timer the job already has
 
 ### 1.1 Decisions for the owner
 
-Six questions are open. Each has a proposed answer, and the spec is written
-as if it were accepted. §21 has the detail.
+The owner accepted all six proposed answers on 2026-12-10, and PR 1 builds
+them. §21 has the detail.
 
 | #   | Question                                                                | Proposed answer                                                                    |
 | --- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -647,7 +648,7 @@ gets it as `records_remember`, through an intent slot like any write.
 | `jobs/agent-bridge.ts`    | Two read tools, one write tool, and the focus context in the agent's input       |
 | `runner/job-types.ts`     | The three SDK methods and the `Previous` type                                    |
 | `records/plan-data.ts`    | `keyed` returns `participants` and `about` for a calendar entry, as for an event |
-| `JOB_SDK_VERSION`         | 2. A plan version checked against 1 is checked again                             |
+| `JOB_SDK_VERSION`         | 2. A version checked against 1 is not run; it needs a new version (§22)          |
 
 The agent's input is limited to 64 KiB. The default pack is about 8,000
 characters, so the run context and the pack fit together.
@@ -1104,3 +1105,31 @@ test.
    has not been measured.
 6. **A word for the screens.** "Sweep" is this spec's word. The screens can
    say "for each record that matches".
+
+## 22. As built: PR 1
+
+PR 1 builds §7 to §12 on the server and the runner. Where the build differs
+from the text above, or settles something the text left open, it is listed
+here. Each choice is the simplest one that serves the two target jobs.
+
+| #   | Topic                    | As built                                                                                                                                                                                                                                                                                                 |
+| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Sweep pages              | A tick inserts one `job_sweeps` row. Workers read it in pages of 200 records in ID order, up to five pages a pass, each page in one transaction. A sweep whose member or account cannot act closes without starting anything, so it makes no Stuck job per record                                        |
+| 2   | Live-job cap             | 1,000 live jobs a plan, for triggers and sweeps. A person's Start and a bulk Start are not capped                                                                                                                                                                                                        |
+| 3   | Broken filters           | A trigger or sweep filter that no longer fits the schema blocks its trigger with `invalid_filter`. A stop rule that no longer fits counts as a match: no message goes out until an admin fixes the plan                                                                                                  |
+| 4   | Event start              | An event start captures one trigger occurrence per linked record of the focus object (`job_trigger_occurrences.event_id`). The start path that serves record changes then checks the filter and the stop rule and starts the job, so both take locks in one order. The start's payload carries `eventId` |
+| 5   | Thread after the job     | When a thread's job has ended, the next job that sends in that thread takes the thread over                                                                                                                                                                                                              |
+| 6   | Refused sends            | A send the stop rule or the gap refuses is a failed action with `error_code` `stop_rule` or `send_gap`. It is not charged against `maxSends`, and the same intent may ask again later                                                                                                                    |
+| 7   | Stop rule at settlement  | Every settlement checks the rule again, not only one after a refused send. A run that ends `wait` or `ask` on a record that now matches ends the job Stopped. A run that finishes stays Done                                                                                                             |
+| 8   | Gap serialization        | One advisory lock per plan and record serializes the gap check of every job of the plan. The stop rule and a record write rely on read-committed order, with no record lock                                                                                                                              |
+| 9   | Prompted runs            | A run is prompted when it holds a reply, an event, an answer, a note, an action retry, an event start or a person's Start                                                                                                                                                                                |
+| 10  | Version move             | A job moves when a new run is claimed. A recovered attempt finishes on its run's version, and one-off plans do not move. A trigger job takes the trigger member's accounts again; a person's job keeps its own accounts for the new tools. A tool with no account makes the job Stuck                    |
+| 11  | Claim during an approval | A claim that read the plan before an approval committed claims nothing. The job is claimed next time                                                                                                                                                                                                     |
+| 12  | Failing-plan pause       | It does not fence runs in flight. They finish. A plan with no reason stored but paused reads as paused by an admin                                                                                                                                                                                       |
+| 13  | Plan reads               | Stats and sweeps are for an admin or the plan's owner, in a browser session or the CLI. API keys and MCP do not read them yet                                                                                                                                                                            |
+| 14  | Trigger preview          | An editor's `POST /v1/job-plans/:planId/triggers/preview` with `{source}`. `wouldStart` counts records with no live job of the plan that the active version's stop rule does not match, that may enter again, under the start cap                                                                        |
+| 15  | REST reference           | The new routes are in `jobs-contract.md`. The generated REST reference lists only the Jobs authoring routes, as before                                                                                                                                                                                   |
+| 16  | Calendar entries in SDK  | The SDK types an entry with `participants` and `about` when the plan may read calendar entries                                                                                                                                                                                                           |
+| 17  | Versions on SDK 1        | A version checked against SDK 1 is not checked again. Its runs fail with `invalid_job_artifact`, and an admin approves a new version. There are no users to carry over                                                                                                                                   |
+| 18  | Run now on a sweep       | Run now starts a plain schedule's job. A plan whose only schedule is a sweep gets `409 job_run_now_sweep`: a sweep starts its jobs at its next tick                                                                                                                                                      |
+| 19  | Several start triggers   | Capture records every start trigger of the plan that could take the record then (`job_trigger_occurrences.trigger_ids`), the first one as `trigger_id`. The start path tries their filters in that order; a trigger enabled later never takes an earlier change or event                                 |

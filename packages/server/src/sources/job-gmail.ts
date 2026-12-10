@@ -1,8 +1,15 @@
 import type { Tx } from '../db/tx.js';
 import { type findJobThreadOwner, routeJobDelivery } from '../job-runtime/delivery.js';
+import { routeJobEvent } from '../job-runtime/events.js';
 
 type Owner = Awaited<ReturnType<typeof findJobThreadOwner>>;
 
+/**
+ * Routes one imported Gmail message to Jobs (jobs-upgrade §8.2). A message in
+ * a thread a live job owns is a reply to that job only. Any other inbound
+ * message, including one in a thread whose job ended and one in a thread a
+ * colleague started, goes to every plan with an event trigger on its type.
+ */
 export async function routeJobGmailMessage(
   tx: Tx,
   workspaceId: string,
@@ -13,8 +20,8 @@ export async function routeJobGmailMessage(
     sent?: boolean;
     eventId: string;
     objectTypeId: string;
-    participantIds: string[];
-    firstInThread: boolean;
+    /** The records the message is linked to: its matched participants, or the owner's focus. */
+    linkedRecordIds: string[];
     owner: Owner;
   },
 ) {
@@ -29,7 +36,7 @@ export async function routeJobGmailMessage(
     sourceScope: `gmail/${input.connectionId}`,
     sourceId: input.messageId,
   };
-  if (input.owner) {
+  if (input.owner?.live) {
     await routeJobDelivery(tx, workspaceId, {
       ...source,
       planId: input.owner.planId,
@@ -44,25 +51,20 @@ export async function routeJobGmailMessage(
     return;
   }
 
-  if (!input.firstInThread || !input.participantIds.length) return;
-  const participants = [...new Set(input.participantIds)];
-  const plans = await tx<{ plan_id: string; job_ids: string[] }[]>`
-    select p.id as plan_id,coalesce(array_agg(j.id order by j.id) filter(where j.id is not null),'{}') as job_ids
-    from job_plans p
-    left join jobs j on j.workspace_id=p.workspace_id and j.plan_id=p.id
-      and j.focus_record_id=any(${participants}::uuid[])
-      and j.state in ('running','waiting','needs_you','stuck')
+  if (!input.linkedRecordIds.length) return;
+  const plans = await tx<{ id: string }[]>`
+    select p.id from job_plans p
     where p.workspace_id=${workspaceId} and p.status in ('active','paused') and exists(
       select 1 from job_triggers t where t.workspace_id=p.workspace_id and t.plan_id=p.id
-        and t.status='enabled' and t.source_kind='record_event' and t.mode='wake'
+        and t.status='enabled' and t.source_kind='record_event'
         and t.source_spec->>'objectTypeId'=${input.objectTypeId})
-    group by p.id order by p.id`;
+    order by p.id`;
   for (const plan of plans)
-    await routeJobDelivery(tx, workspaceId, {
-      ...source,
-      planId: plan.plan_id,
-      kind: 'event',
-      payload: { recordId: input.eventId },
-      jobIds: plan.job_ids,
+    await routeJobEvent(tx, workspaceId, {
+      planId: plan.id,
+      source,
+      eventId: input.eventId,
+      objectTypeId: input.objectTypeId,
+      linkedRecordIds: input.linkedRecordIds,
     });
 }

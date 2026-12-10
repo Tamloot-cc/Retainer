@@ -9,6 +9,7 @@ import { accessLost, admitJob } from '../job-runtime/authority.js';
 import type { JobAction, JobLease, JobRun } from '../job-runtime/types.js';
 import type { JobActionGuard } from './action-broker.js';
 import { jobGmailActions } from './gmail-actions.js';
+import { jobRules } from './rules.js';
 import { jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue) {
@@ -68,6 +69,7 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
       await admitJob(tx, lease, operation);
       await guard?.(tx);
       const action = await reserveJobAction(tx, lease, {
+        rules: jobRules,
         intent: request.intent,
         operation,
         input: request.input,

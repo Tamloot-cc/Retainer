@@ -90,10 +90,13 @@ misses is lost.
 Every decision the check makes, and why, goes to `crm-check.log` in
 `~/.claude/plugins/data/` (in the folder for this plugin).
 
-The check runs `claude -p`, so it needs Claude Code's own sign-in. If that
-expires, the check stops working; Claude tells you once a day to run
-`claude auth login` until you do. If the check fails three turns in a row
-for any other reason, Claude tells you once a day where to find the log.
+The check runs `claude -p` on Claude Code's own sign-in, even in a project
+whose environment sets `ANTHROPIC_API_KEY`; it uses that key only when
+Claude Code is not signed in. If the sign-in expires, Claude tells you once a day
+to run `claude auth login` until you do. If the check fails three turns in
+a row in one session for any other reason, Claude tells you, at most once
+a day, where to find the log. Once the log passes a megabyte, it moves to
+`crm-check.log.1`, replacing the one before.
 
 ## License
 

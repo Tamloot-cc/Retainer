@@ -6,6 +6,7 @@ import type {
   JobLimits,
   JobPlan,
   JobPlanDetail,
+  JobPlanRules,
   JobPlanVersion,
   JobQuestion,
   JobRecordAction,
@@ -34,6 +35,7 @@ type PlanRow = {
   id: string;
   kind: JobPlan['kind'];
   status: JobPlan['status'];
+  paused_reason: 'admin' | 'failures' | null;
   active_version_id: string | null;
   owner_user_id: string | null;
   name: string | null;
@@ -55,6 +57,7 @@ export type JobVersionProjection = {
   limits: JobLimits;
   intent_steps: JobPlanVersion['intentSteps'];
   record_action: JobRecordActionConfig | null;
+  rules?: JobPlanRules | null;
   validation: { status: JobPlanVersion['validation']['status']; problems?: unknown };
   source_digest: string;
   source?: string | null;
@@ -174,6 +177,7 @@ function presentPlan(row: PlanRow): JobPlan {
     id: row.id,
     kind: row.kind,
     status: row.status,
+    pausedReason: row.status === 'paused' ? (row.paused_reason ?? 'admin') : null,
     activeVersionId: row.active_version_id,
     name: row.name,
     description: row.description,
@@ -215,6 +219,7 @@ export function presentJobVersion(
     limits: row.limits,
     intentSteps: row.intent_steps,
     ...(row.record_action ? { recordAction: row.record_action } : {}),
+    ...(row.rules ? { rules: row.rules } : {}),
     validation: { status: row.validation.status, ...(problems.length ? { problems } : {}) },
     permissions: jobAccess(schema, row.grant_ceiling),
     access: versionAccess(schema, row.grant_ceiling, kind, row.accounts),
@@ -279,7 +284,7 @@ function jobRows(tx: Tx, caller: Caller) {
 }
 
 function planRows(tx: Tx, caller: Caller) {
-  return tx`select p.id,p.kind,p.status,p.active_version_id,p.owner_user_id,p.created_at,
+  return tx`select p.id,p.kind,p.status,p.paused_reason,p.active_version_id,p.owner_user_id,p.created_at,
       p.created_at::text as stamp,shown.name,shown.description,shown.goal
     from job_plans p
     -- The active version, or before approval the latest version the caller may see.
@@ -419,7 +424,7 @@ export class JobReads {
       const versions = await tx<
         (JobVersionProjection & { member_name: string | null; accounts: JobAccountLabel[] })[]
       >`select v.id,v.plan_id,v.number,v.name,v.description,v.goal,
-        v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.record_action,v.validation-'artifact' as validation,v.source_digest,v.sdk_version,
+        v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.record_action,v.rules,v.validation-'artifact' as validation,v.source_digest,v.sdk_version,
         case when ${canReviewCode} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
           then v.source end as source,
         v.consented_by,v.consent_digest,v.consent_withdrawn_at,v.approved_at,v.withdrawn_at,m.user_name as member_name,
@@ -498,6 +503,7 @@ export class JobReads {
         {
           id: string;
           number: number;
+          version_id: string | null;
           state: JobRunView['state'];
           claimed_at: Date;
           finished_at: Date | null;
@@ -506,7 +512,7 @@ export class JobReads {
           failure_code: string | null;
           stamp: string;
         }[]
-      >`select id,number,state,claimed_at,finished_at,log_line,changed,failure_code,claimed_at::text as stamp
+      >`select id,number,version_id,state,claimed_at,finished_at,log_line,changed,failure_code,claimed_at::text as stamp
         from job_runs where workspace_id=${caller.workspaceId} and job_id=${id}
         and ${after(tx, tx`claimed_at`, tx`id`, cursor, true)}
         order by claimed_at desc,id desc limit ${limit + 1}`;
@@ -517,6 +523,7 @@ export class JobReads {
           (row): JobRunView => ({
             id: row.id,
             number: row.number,
+            versionId: row.version_id,
             state: row.state,
             claimedAt: row.claimed_at.toISOString(),
             finishedAt: row.finished_at?.toISOString() ?? null,

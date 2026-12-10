@@ -6,6 +6,7 @@ import {
   type JobRuntimeContext,
   jobAgentAnswerSchema,
   jobAgentRequestSchema,
+  TIMELINE_ITEM_KINDS,
 } from '@retainer/shared';
 import { z } from 'zod';
 import {
@@ -32,10 +33,13 @@ import type {
   JobLease,
   JobRun,
 } from '../job-runtime/types.js';
-import type { JobActionBroker } from './action-broker.js';
+import { DEFAULT_TOKEN_BUDGET, MAX_TOKEN_BUDGET } from '../retrieval/context.js';
+import { getSchema } from '../schema/compiled.js';
+import { type JobActionBroker, readGrant } from './action-broker.js';
 import { jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const turnOperation = 'agent.turn';
+const recordWrites = ['records.patch', 'records.upsert', 'records.remember'];
 const slotRequest = z.strictObject({ slot: z.string(), input: z.json() });
 const workerInterval = 500;
 const visitReportMarginMs = 5_000;
@@ -65,7 +69,7 @@ export async function enqueueJobAgent(tx: Tx, lease: JobLease, request: JobEffec
       return (
         !step ||
         step.scope !== slot.scope ||
-        (!['records.patch', 'records.upsert'].includes(step.operation) &&
+        (!recordWrites.includes(step.operation) &&
           !version?.authority.tools.some((tool) => tool.operation === step.operation))
       );
     })
@@ -98,6 +102,8 @@ type AgentWorkerOptions = {
   driver: AgentTaskDriver;
   catalog: RuntimeCatalog;
   context: (lease: JobLease) => Promise<JobRuntimeContext>;
+  /** The focus record's context pack, or null when the job may not read it. */
+  focus?: (lease: JobLease, recordId: string) => Promise<unknown>;
 };
 type Run = { lease: JobLease; effectsUntil: Date };
 const recordReadTools = [
@@ -112,11 +118,76 @@ const recordReadTools = [
     description: 'Query an approved object by field key.',
   },
   {
+    name: 'records_context',
+    operation: 'records.context',
+    description:
+      "Read a record's context: its values, linked records, current facts, recent events and coming calendar entries.",
+  },
+  {
+    name: 'records_timeline',
+    operation: 'records.timeline',
+    description:
+      "Read a page of a record's timeline, newest first: events, field changes and facts.",
+  },
+  {
     name: 'events_content',
     operation: 'events.content',
-    description: 'Read the text of a reply or event delivered to this job by its event ID.',
+    description:
+      "Read an event's text by its ID: one delivered to this job, or any event linked to the job's record.",
   },
 ] as const;
+const recordById = {
+  type: 'object',
+  required: ['object', 'id'],
+  additionalProperties: false,
+  properties: { object: { type: 'string' }, id: { type: 'string' } },
+};
+const readInputs: Record<(typeof recordReadTools)[number]['name'], unknown> = {
+  records_get: recordById,
+  events_content: recordById,
+  records_context: {
+    type: 'object',
+    required: ['object', 'id'],
+    additionalProperties: false,
+    properties: {
+      object: { type: 'string' },
+      id: { type: 'string' },
+      tokenBudget: {
+        type: 'integer',
+        description: `${DEFAULT_TOKEN_BUDGET.toLocaleString('en-US')} by default, ${MAX_TOKEN_BUDGET.toLocaleString('en-US')} at most.`,
+      },
+    },
+  },
+  records_timeline: {
+    type: 'object',
+    required: ['object', 'id'],
+    additionalProperties: false,
+    properties: {
+      object: { type: 'string' },
+      id: { type: 'string' },
+      types: {
+        type: 'array',
+        items: { type: 'string', enum: [...TIMELINE_ITEM_KINDS] },
+      },
+      eventTypes: { type: 'array', items: { type: 'string' } },
+      from: { type: 'string' },
+      to: { type: 'string' },
+      limit: { type: 'integer' },
+      cursor: { type: 'string' },
+    },
+  },
+  records_query: {
+    type: 'object',
+    required: ['object'],
+    additionalProperties: false,
+    properties: {
+      object: { type: 'string' },
+      filter: { type: 'object' },
+      limit: { type: 'integer' },
+      cursor: { type: 'string' },
+    },
+  },
+};
 const historyTool = {
   kind: 'retainer',
   name: 'job_history',
@@ -139,7 +210,23 @@ const mutations = [
     operation: 'records.upsert',
     description: 'Write an approved record using a supplied intent slot.',
   },
+  {
+    name: 'records_remember',
+    operation: 'records.remember',
+    description:
+      'Remember a plain-language fact on a record, such as "prefers mornings", using a supplied intent slot.',
+  },
 ] as const;
+const rememberInput = {
+  type: 'object',
+  required: ['object', 'id', 'text'],
+  properties: {
+    object: { type: 'string' },
+    id: { type: 'string' },
+    text: { type: 'string' },
+    source: { type: 'string', description: 'The event the fact comes from.' },
+  },
+};
 const recordMutationInput = {
   type: 'object',
   required: ['object', 'values'],
@@ -163,14 +250,15 @@ function availableTools(
   extensionTools: InstalledTool[],
 ) {
   const reads = recordReadTools.filter(({ operation }) =>
-    authority.records.some(
-      (grant) => grant.operation === (operation === 'events.content' ? 'records.get' : operation),
-    ),
+    authority.records.some((grant) => grant.operation === readGrant(operation)),
   );
   const tools = [
     ...mutations
       .filter((tool) => authority.records.some((grant) => grant.operation === tool.operation))
-      .map((tool) => ({ ...tool, input: recordMutationInput })),
+      .map((tool) => ({
+        ...tool,
+        input: tool.operation === 'records.remember' ? rememberInput : recordMutationInput,
+      })),
     ...extensionTools.flatMap((tool) => {
       if (reservedToolNames.has(tool.name) || !jobToolReady(tool)) return [];
       const grant = authority.tools.find((entry) => matchesJobTool(tool, entry));
@@ -216,25 +304,7 @@ function availableTools(
       kind: 'retainer',
       name,
       description,
-      inputSchema:
-        name !== 'records_query'
-          ? {
-              type: 'object',
-              required: ['object', 'id'],
-              additionalProperties: false,
-              properties: { object: { type: 'string' }, id: { type: 'string' } },
-            }
-          : {
-              type: 'object',
-              required: ['object'],
-              additionalProperties: false,
-              properties: {
-                object: { type: 'string' },
-                filter: { type: 'object' },
-                limit: { type: 'integer' },
-                cursor: { type: 'string' },
-              },
-            },
+      inputSchema: readInputs[name],
     })),
     ...effects,
   ];
@@ -254,6 +324,10 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
   if (!candidate) return;
   const request = jobAgentRequestSchema.parse(candidate.resolved_input);
   const context = request.includeRunContext === false ? null : await options.context(lease);
+  // The agent starts with the focus record's context pack beside the run context (§9.1).
+  const focus = context?.job.focusRecordId
+    ? await options.focus?.(lease, context.job.focusRecordId)
+    : undefined;
   await inWorkspace(options.sql, lease.workspaceId, async (tx) => {
     const [data] = await tx<{ authority: JobAuthority; intent_steps: IntentSteps; run: JobRun }[]>`
       select j.authority,v.intent_steps,row_to_json(r) as run from jobs j
@@ -263,7 +337,11 @@ async function reservedCall(options: AgentWorkerOptions, lease: JobLease, visitD
     if (!data || visitDeadline.getTime() <= Date.now()) return;
     const action = await submitJobAction(tx, lease, candidate.id);
     if (!action.dispatchGranted || !action.dispatch_nonce) return;
-    const agentInput = z.json().parse({ context, input: request.input ?? null });
+    const agentInput = z.json().parse({
+      context,
+      ...(focus ? { focus } : {}),
+      input: request.input ?? null,
+    });
     if (Buffer.byteLength(JSON.stringify(agentInput)) > AGENT_TASK_LIMITS.inputBytes) {
       await resolveJobAction(tx, lease.workspaceId, action.id, action.dispatch_nonce, {
         status: 'failed',
@@ -355,6 +433,32 @@ export function jobAgentWorker(options: AgentWorkerOptions) {
       await delay(pollInterval, undefined, { signal }).catch((error) => {
         if (!signal.aborted) throw error;
       });
+    }
+  };
+}
+
+/**
+ * The focus record's context pack for the agent's input (§9.1), or null when
+ * the job's grant may not read the record's object.
+ */
+export function jobFocusContext(sql: Sql, broker: Pick<JobActionBroker, 'read'>) {
+  return async (lease: JobLease, recordId: string) => {
+    const object = await inWorkspace(sql, lease.workspaceId, async (tx) => {
+      const [row] = await tx<{ object_type_id: string }[]>`select object_type_id from records
+        where workspace_id=${lease.workspaceId} and id=${recordId}`;
+      return (
+        row && (await getSchema(tx, lease.workspaceId)).objectsById.get(row.object_type_id)?.name
+      );
+    });
+    if (!object) return null;
+    try {
+      return await broker.read(lease, {
+        operation: 'records.context',
+        args: { object, id: recordId },
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.status === 403) return null;
+      throw error;
     }
   };
 }
