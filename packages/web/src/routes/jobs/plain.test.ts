@@ -281,14 +281,14 @@ describe('runs and actions in words', () => {
 
   it('says what an action did and why it was refused', () => {
     expect(actionText({ operation: 'gmail_send_email', effectClass: 'send' })).toBe(
-      'Sent an email',
+      'Send an email',
     );
     expect(
       actionText({ operation: 'crm_lookup', effectClass: 'read' }, [
         { operation: 'crm_lookup', label: 'Look up the CRM' },
       ]),
     ).toBe('Look up the CRM');
-    expect(actionText({ operation: 'other_tool', effectClass: 'write' })).toBe('Made a change');
+    expect(actionText({ operation: 'other_tool', effectClass: 'write' })).toBe('Make a change');
     expect(actionErrorText('send_gap')).toBe('Not sent: too soon after the last message');
     expect(actionErrorText('stop_rule')).toBe('Not sent: the record matches the stop rule');
     expect(actionErrorText('provider_500')).toBe('It failed');

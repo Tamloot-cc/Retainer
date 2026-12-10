@@ -570,7 +570,7 @@ test('the clinic plan reads plainly on the review card, the Jobs list, the plan,
   const story = page.getByRole('list', { name: 'Runs' });
   await expect(story.getByText('A reply arrived')).toBeVisible();
   await expect(story.getByText('Started because the record matched')).toBeVisible();
-  await expect(story.getByText('Booked a calendar entry')).toBeVisible();
+  await expect(story.getByText('Book a calendar entry')).toBeVisible();
   await expect(story.getByText(/X-ray on Thursday; hygienist still open/)).toBeVisible();
   await capture(page, '4-job-page');
   await page.goto(`${app}/jobs/${jobs.Eli}`);

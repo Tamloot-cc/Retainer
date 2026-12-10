@@ -364,14 +364,14 @@ export function actionErrorText(code: string | null) {
 }
 
 const operationWords: Record<string, string> = {
-  gmail_send_email: 'Sent an email',
-  google_calendar_create_event: 'Booked a calendar entry',
-  'records.patch': 'Updated a record',
-  'records.upsert': 'Saved a record',
-  'records.remember': 'Remembered a fact',
+  gmail_send_email: 'Send an email',
+  google_calendar_create_event: 'Book a calendar entry',
+  'records.patch': 'Update a record',
+  'records.upsert': 'Save a record',
+  'records.remember': 'Remember a fact',
 };
 
-/** What an action did, in words: known operations by name, the rest by their tool's label. */
+/** What an action asked to do, in words: known operations by name, the rest by their tool's label. */
 export function actionText(
   action: Pick<JobActionView, 'operation' | 'effectClass'>,
   tools: readonly { operation: string; label: string }[] = [],
@@ -381,10 +381,10 @@ export function actionText(
   const tool = tools.find(({ operation }) => operation === action.operation)?.label;
   if (tool) return tool;
   return action.effectClass === 'send'
-    ? 'Sent a message'
+    ? 'Send a message'
     : action.effectClass === 'write'
-      ? 'Made a change'
-      : 'Asked the model';
+      ? 'Make a change'
+      : 'Ask the model';
 }
 
 const reasonWords: Record<string, string> = {

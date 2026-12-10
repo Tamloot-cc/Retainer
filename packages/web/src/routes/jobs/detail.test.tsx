@@ -116,7 +116,7 @@ it('refreshes a live job and its history through the final background settlement
   ).toBeTruthy();
   expect(await screen.findByText('Finished in the worker')).toBeTruthy();
   expect(screen.getByText('Started by a person')).toBeTruthy();
-  expect(screen.getByText('Sent an email')).toBeTruthy();
+  expect(screen.getByText('Send an email')).toBeTruthy();
   expect(screen.queryByText('gmail_send_email')).toBeNull();
 }, 10_000);
 
@@ -226,7 +226,7 @@ it('tells one record’s story: what woke each run, what it sent, how it ended a
   expect(screen.getAllByRole('link', { name: 'Pre-treatment follow-up' })).toHaveLength(2);
   expect(await screen.findByText('A reply arrived')).toBeTruthy();
   expect(screen.getByText('Started because the record matched')).toBeTruthy();
-  expect(screen.getByText('Booked a calendar entry')).toBeTruthy();
+  expect(screen.getByText('Book a calendar entry')).toBeTruthy();
   expect(screen.getByText('Not sent: too soon after the last message')).toBeTruthy();
   expect(screen.queryByText('send_gap')).toBeNull();
   expect(screen.getAllByText(/Hygienist still open/)).toHaveLength(2);
