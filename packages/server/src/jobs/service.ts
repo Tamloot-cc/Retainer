@@ -3,7 +3,6 @@ import {
   type Actor,
   checkInputSchema,
   inputSchema,
-  JOB_NAME_MAX,
   JOB_SDK_VERSION,
   type JobBulkPrepareInput,
   type JobBulkStartInput,
@@ -19,6 +18,7 @@ import {
   type JobRunNowInput,
   type JobTriggerInput,
   jobBulkPrepareInput,
+  jobPlanVersionInput,
   jobRecordActionConfig,
   sameActor,
   WORKSPACE_ROLE_SCOPES,
@@ -56,7 +56,7 @@ import {
   routeJobDelivery,
   saveReceipt,
 } from '../job-runtime/delivery.js';
-import { canEditJobPlan, jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
+import { canEditJobPlan, jobAccess, jobReviewDigest } from '../job-runtime/review.js';
 import {
   closeJob,
   fenceJobRun,
@@ -102,8 +102,8 @@ import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources
 import { jobToolBinding, jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const sourceSchema = z.strictObject({
-  name: z.string().trim().min(1).max(JOB_NAME_MAX),
-  description: z.string().trim().min(1).max(1000).optional(),
+  name: jobPlanVersionInput.shape.name,
+  description: jobPlanVersionInput.shape.description,
   goal: z.string().min(1).max(5000),
   completionCriteria: z.string().min(1).max(5000),
   source: z.string().min(1),
@@ -1347,7 +1347,7 @@ export class Jobs {
         and requester_id=${access.userId} and status in ('queued','running')`;
       if ((pending?.count ?? 0) >= 3)
         throw new AppError(429, 'job_preview_limit', 'wait for one of your pending previews');
-      const permissions = jobPermissions(await getSchema(tx, workspaceId), version.grant_ceiling);
+      const permissions = jobAccess(await getSchema(tx, workspaceId), version.grant_ceiling);
       return createJobPreview(
         tx,
         workspaceId,
@@ -1446,7 +1446,7 @@ export class Jobs {
       completionCriteria: version.completion_criteria,
       focusLabel: record?.label ?? null,
       principalName: member?.user_name ?? identity.userId,
-      permissions: jobPermissions(await getSchema(tx, caller.workspaceId), version.grant_ceiling),
+      permissions: jobAccess(await getSchema(tx, caller.workspaceId), version.grant_ceiling),
       input: normalizedInput,
       version,
       draft,
@@ -1537,7 +1537,7 @@ export class Jobs {
       approvalProof,
       principalUserId: identity.userId,
       principalName: principal?.user_name ?? identity.userId,
-      permissions: jobPermissions(schema, version.grant_ceiling),
+      permissions: jobAccess(schema, version.grant_ceiling),
     };
   }
 

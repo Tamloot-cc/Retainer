@@ -27,6 +27,7 @@ describe('scheduleText', () => {
     '*/5 9-17 * * *',
     '0 9 * *',
     '*/40 * * * *',
+    '0 9 31 * *',
     'nonsense here * * *',
   ])('keeps %s as a schedule', (cron) => {
     expect(scheduleText(cron)).toBe(`Schedule ${cron}`);

@@ -205,7 +205,7 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
                   completion: version.completionCriteria,
                   source: version.source,
                   member: version.consent?.member ?? 'The schedule’s consenting member',
-                  account: version.consent?.accounts.join(', '),
+                  accounts: version.consent?.accounts,
                   access: version.access,
                   limits: version.limits,
                   sendNoun: sendNoun(version.grantCeiling),

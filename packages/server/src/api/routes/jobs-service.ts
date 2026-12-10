@@ -12,11 +12,8 @@ import type { Sql } from '../../db/client.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { RuntimeCatalog } from '../../extension-runtime/availability.js';
-import type { JobAccountBinding, JobGrantCeiling } from '../../job-runtime/types.js';
-
-type SendAccount = { registrationId: string; label: string };
-
 import { jobAccess } from '../../job-runtime/review.js';
+import type { JobAccountBinding, JobGrantCeiling } from '../../job-runtime/types.js';
 import { jobCapabilities } from '../../jobs/capabilities.js';
 import type { Jobs } from '../../jobs/service.js';
 import type { JobDraftTools } from '../../mcp/tools/jobs.js';
@@ -25,7 +22,6 @@ import {
   jobAccountLabels,
   presentJobVersion,
   readJobTriggers,
-  STARTER_ACCOUNT,
 } from '../../reads/jobs.js';
 import { getSchema } from '../../schema/compiled.js';
 import type { JobsApi } from './jobs.js';
@@ -62,11 +58,20 @@ export function createJobsApi(
       caller.userId,
     );
   }
-  async function access(caller: Caller, grant: JobGrantCeiling, accounts: SendAccount[]) {
-    const schema = await inWorkspace(sql, caller.workspaceId, (tx) =>
-      getSchema(tx, caller.workspaceId),
+  /** A prepared start's accounts and its Access list, read in one transaction. */
+  function preparedAccess(caller: Caller, bindings: JobAccountBinding[], grant: JobGrantCeiling) {
+    return inWorkspace(
+      sql,
+      caller.workspaceId,
+      async (tx) => {
+        const accounts = await jobAccountLabels(tx, caller.workspaceId, bindings);
+        return {
+          accounts: accounts.map(({ label, provider }) => ({ label, provider })),
+          access: jobAccess(await getSchema(tx, caller.workspaceId), grant, { accounts }),
+        };
+      },
+      caller.userId,
     );
-    return jobAccess(schema, grant, { accounts });
   }
   return {
     capabilities: (caller) => jobCapabilities(sql, caller, options),
@@ -95,17 +100,16 @@ export function createJobsApi(
         })),
       ]);
       const labels = accounts.map(({ label }) => label);
-      const starter = review.kind === 'shared' && !version.grant_ceiling.triggerMember;
       const presented = presentJobVersion(
         {
           ...version,
           grant_ceiling: jobGrantCeiling.parse(version.grant_ceiling),
           member_name: review.member.name,
-          account_labels: labels,
+          accounts,
         },
+        review.kind,
         { ...caller, scopes: WORKSPACE_ROLE_SCOPES[currentRole] },
         presentation.schema,
-        { accounts, fallback: starter ? STARTER_ACCOUNT : `${review.member.name}’s account` },
       );
       return {
         ...status,
@@ -186,7 +190,11 @@ export function createJobsApi(
     recordActions: (caller, objectTypeId) => reads.recordActions(caller, objectTypeId),
     prepareBulkStart: async (caller, planId, input) => {
       const prepared = await service.prepareBulkStart(caller, planId, input);
-      const labels = await accountLabels(caller, prepared.accounts);
+      const { accounts, access } = await preparedAccess(
+        caller,
+        prepared.accounts,
+        prepared.version.grant_ceiling,
+      );
       return {
         planId,
         versionId: prepared.version.id,
@@ -198,11 +206,11 @@ export function createJobsApi(
         instructions: prepared.version.source,
         records: prepared.records,
         member: { id: prepared.principalUserId, name: prepared.principalName },
-        accounts: labels.map(({ label, provider }) => ({ label, provider })),
+        accounts,
         limits: prepared.version.limits,
         input: prepared.input,
         permissions: prepared.permissions,
-        access: await access(caller, prepared.version.grant_ceiling, labels),
+        access,
       };
     },
     startBulk: (caller, planId, input, key) => service.startBulk(caller, planId, input, key),
@@ -217,7 +225,7 @@ export function createJobsApi(
       service.getPreview(caller, planId, versionId, id, surface),
     prepare: async (caller, planId, input) => {
       const prepared = await service.prepareStart(caller, planId, input);
-      const accounts = await accountLabels(caller, prepared.accounts);
+      const { accounts, access } = await preparedAccess(caller, prepared.accounts, prepared.grant);
       return {
         planId,
         versionId: prepared.versionId,
@@ -234,11 +242,11 @@ export function createJobsApi(
           id: prepared.principalUserId,
           name: prepared.principalName,
         },
-        accounts: accounts.map(({ label, provider }) => ({ label, provider })),
+        accounts,
         limits: prepared.limits,
         input: prepared.input,
         permissions: prepared.permissions,
-        access: await access(caller, prepared.grant, accounts),
+        access,
       };
     },
     start: async (caller, plan, input, key) =>

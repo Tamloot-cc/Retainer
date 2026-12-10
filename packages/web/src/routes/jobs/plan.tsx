@@ -140,7 +140,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
           completion: version.completionCriteria,
           source: version.source,
           member: grant?.member ?? 'The member who starts the job',
-          account: grant?.accounts.join(', '),
+          accounts: grant?.accounts,
           access: version.access,
           limits: version.limits,
           sendNoun: sendNoun(version.grantCeiling),

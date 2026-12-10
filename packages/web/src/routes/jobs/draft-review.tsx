@@ -95,15 +95,17 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
     onSettled: refresh,
   });
   const jobId = draft.startedJobId ?? confirm.data?.jobId;
+  const sources = [
+    ...draft.triggers.filter(({ status }) => status === 'enabled').map(({ source }) => source),
+    ...draft.proposals.filter(({ triggerId }) => !triggerId).map(({ input }) => input.source),
+  ];
+  // Only record triggers need object names; a schedule reads on its own.
   const capabilities = useQuery({
     queryKey: [...key, 'capabilities'],
     queryFn: ({ signal }) => api.jobCapabilities(signal),
-    enabled: draft.proposals.length > 0 || draft.triggers.length > 0,
+    enabled: sources.some(({ kind }) => kind !== 'schedule'),
   });
-  const when = [
-    ...draft.triggers.filter(({ status }) => status === 'enabled').map(({ source }) => source),
-    ...draft.proposals.filter(({ triggerId }) => !triggerId).map(({ input }) => input.source),
-  ].map((source) => triggerLabel(source, capabilities.data?.objects));
+  const when = sources.map((source) => triggerLabel(source, capabilities.data?.objects));
   const canConsent =
     draft.state === 'pending' &&
     !draft.stale &&
@@ -127,7 +129,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           source: version.source,
           member:
             draft.kind === 'shared' && !grant ? 'The member who starts the job' : draft.member.name,
-          account: draft.accounts.join(', '),
+          accounts: draft.accounts,
           access: version.access,
           limits: version.limits,
           sendNoun: sendNoun(version.grantCeiling),

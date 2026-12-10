@@ -17,12 +17,9 @@ const recordPermission = new Map([
   ['records.patch', 'Update'],
 ]);
 
-export function jobPermissions(schema: CompiledSchema, grant: JobGrantCeiling) {
-  return jobAccess(schema, grant);
-}
-
 /**
- * The permissions in plain words, with the account each send uses: the
+ * The permissions in plain words. With `sendsFrom`, each send also names its
+ * account: the
  * bound account's label where it is known, or `fallback` (such as "the
  * account of the member who starts it") for a member's account that is not.
  */

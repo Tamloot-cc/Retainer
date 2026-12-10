@@ -19,7 +19,7 @@ type JobApprovalDetails = {
   source?: string;
   focus?: string;
   member: string;
-  account?: string;
+  accounts?: readonly string[];
   access: readonly string[];
   limits: JobLimits;
   /** What one send is called, such as "email"; null when the plan cannot send. */
@@ -36,17 +36,16 @@ export function preparedDetails(prepared: Omit<PreparedJob, 'focus'>) {
     source: prepared.source,
     instructions: prepared.instructions,
     member: prepared.member.name,
-    account: prepared.accounts.map(({ label }) => label).join(', '),
+    accounts: prepared.accounts.map(({ label }) => label),
     access: prepared.access,
     limits: prepared.limits,
   };
 }
 
 /** The accounts that the Access list does not already name as a sender. */
-function otherAccounts(account: string | undefined, access: readonly string[]) {
-  return (account ?? '')
-    .split(', ')
-    .filter((label) => label && !access.some((entry) => entry.endsWith(` from ${label}`)))
+function otherAccounts(accounts: readonly string[] = [], access: readonly string[]) {
+  return accounts
+    .filter((label) => !access.some((entry) => entry.endsWith(` from ${label}`)))
     .join(', ');
 }
 
@@ -68,7 +67,7 @@ export function JobApproval({
   records?: PreparedJobBatch['records'];
   input?: PreparedJobBatch['input'];
 }) {
-  const accounts = otherAccounts(details.account, details.access);
+  const accounts = otherAccounts(details.accounts, details.access);
   return (
     <DraftCard
       actions={actions}
