@@ -54,7 +54,7 @@ export async function checkJobPlan(
     at: `${line}:${column}`,
     code: 'explicit_any',
     message:
-      'do not use the any type: the SDK types let the check catch a misread result, such as a tool status that is never "ok"',
+      'do not use the any type or name anything any (quote a key: { "any": 1 }): the SDK types let the check catch a misread result, such as a tool status that is never "ok"',
   }));
   try {
     if (anyProblems.length || checked.problems.length || !checked.js) {

@@ -3,15 +3,17 @@
  * refuses an explicit `any`, and an `any` turns off the checks that catch a
  * misread SDK result (such as comparing a tool status to a value it never has).
  * A small lexer skips comments, string text and regular expression literals,
- * so `any` inside them is not reported, and `any` used as a name (see
- * `namesSomething`) is not the type either.
+ * so `any` inside them is not reported.
+ *
+ * Plain text cannot reliably tell the type from a binding, key or parameter
+ * named `any`, so every `any` name is reported except a property read after a
+ * member dot (`x.any`, `x?.any`; a spread `...any` is not one). Plans don't
+ * name anything `any`; a key can be quoted (`{ 'any': 1 }`).
  */
 export function explicitAnyPositions(source: string): { line: number; column: number }[] {
   const found: { line: number; column: number }[] = [];
   // Brace depth of each open template expression, innermost last.
   const templates: number[] = [];
-  // Open brackets, innermost last.
-  const open: string[] = [];
   let depth = 0;
   let i = 0;
   const at = (index: number) => {
@@ -27,7 +29,6 @@ export function explicitAnyPositions(source: string): { line: number; column: nu
       else if (c === '$' && source[i + 1] === '{') {
         i += 2;
         templates.push(depth++);
-        open.push('{');
         return;
       } else i++;
     }
@@ -66,16 +67,11 @@ export function explicitAnyPositions(source: string): { line: number; column: nu
     } else if (c === '`') {
       i++;
       templateText();
-    } else if (c === '{' || c === '(' || c === '[') {
-      if (c === '{') depth++;
-      open.push(c);
-      i++;
-    } else if (c === ')' || c === ']') {
-      open.pop();
+    } else if (c === '{') {
+      depth++;
       i++;
     } else if (c === '}') {
       depth--;
-      open.pop();
       i++;
       if (templates.length && templates.at(-1) === depth) {
         templates.pop();
@@ -85,32 +81,11 @@ export function explicitAnyPositions(source: string): { line: number; column: nu
       const start = i;
       while (i < source.length && /[\w$]/.test(source[i] as string)) i++;
       if (source.slice(start, i) !== 'any') continue;
-      if (!namesSomething(source.slice(0, start), source.slice(i), open.at(-1)))
-        found.push(at(start));
+      const head = source.slice(0, start).trimEnd();
+      if (!head.endsWith('.') || head.endsWith('...')) found.push(at(start));
     } else i++;
   }
   return found;
-}
-
-/**
- * Whether an `any` between `before` and `after` is a name rather than the type:
- * a property (`x.any`, `x?.any`), a call (`any()`), a key or parameter
- * (`{ any: 1 }`, `{ any?: T }`, `(any: T)`), a shorthand or destructured
- * property (`{ any }`, `{ a, any = 1 }`) or a declared name (`const any`).
- * A colon after a type `any` (`ok ? x as any : y`) does not make it a key.
- */
-function namesSomething(before: string, after: string, innermost: string | undefined): boolean {
-  const head = before.trimEnd();
-  const prior = head.at(-1);
-  const rest = after.trimStart();
-  const next = rest[0];
-  if (prior === '.' || next === '(' || rest.startsWith('?.')) return true;
-  if ((next === ':' || rest.startsWith('?:')) && ['{', ',', ';', '('].includes(prior ?? ''))
-    return true;
-  if (innermost === '{' && (prior === '{' || prior === ',') && [',', '}', '='].includes(next ?? ''))
-    return true;
-  const word = /[\w$]+$/.exec(head)?.[0];
-  return word === 'const' || word === 'let' || word === 'var' || word === 'function';
 }
 
 // Keywords after which a `/` starts a regular expression, not a division.
