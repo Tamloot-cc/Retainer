@@ -62,7 +62,8 @@ retainer job-plan preview-status <plan-id> <version-id> <preview-id>
 ```
 
 Preparation and dry runs require workspace elevation. Prepare accepts a
-complete one-off or shared candidate. Add `revisesDraftId` to a complete
+complete one-off or shared candidate. Its version needs a `name` of at most 60
+characters and may have a `description`. Add `revisesDraftId` to a complete
 revision of a pending draft. Open the review URL to Start a one-off or
 approve a shared version in Retainer. Trigger activation and any named
 account consent are separate decisions in the browser.

@@ -39,6 +39,7 @@ const source = `export async function main(_context: JobContext): Promise<JobRep
   return { ending: { kind: 'finish', outcome: 'Complete' }, notes: {}, log: 'Complete', changed: true };
 }`;
 const versionInput = {
+  name: 'Finish this job',
   goal: 'Finish this job',
   completionCriteria: 'The job is complete',
   source,

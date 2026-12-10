@@ -2,10 +2,16 @@ import type { JobLimits, PreparedJob, PreparedJobBatch } from '@retainer/shared'
 import type { ReactNode } from 'react';
 import { Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
+import { limitsText } from './plain.js';
 
 type JobApprovalDetails = {
+  /** What is being approved, such as "Shared job plan" or "Version 2". */
   title: string;
+  name: string;
+  description?: string | null;
   goal: string;
+  /** The triggers in plain words. */
+  when?: readonly string[];
   version?: string;
   baseVersion?: string;
   completion: string;
@@ -14,22 +20,34 @@ type JobApprovalDetails = {
   focus?: string;
   member: string;
   account?: string;
-  permissions: readonly string[];
+  access: readonly string[];
   limits: JobLimits;
+  /** What one send is called, such as "email"; null when the plan cannot send. */
+  sendNoun?: string | null;
 };
 
 /** The approval details shared by single and batch Start cards. */
 export function preparedDetails(prepared: Omit<PreparedJob, 'focus'>) {
   return {
+    name: prepared.name,
+    description: prepared.description,
     goal: prepared.goal,
     completion: prepared.completionCriteria,
     source: prepared.source,
     instructions: prepared.instructions,
     member: prepared.member.name,
     account: prepared.accounts.map(({ label }) => label).join(', '),
-    permissions: prepared.permissions,
+    access: prepared.access,
     limits: prepared.limits,
   };
+}
+
+/** The accounts that the Access list does not already name as a sender. */
+function otherAccounts(account: string | undefined, access: readonly string[]) {
+  return (account ?? '')
+    .split(', ')
+    .filter((label) => label && !access.some((entry) => entry.endsWith(` from ${label}`)))
+    .join(', ');
 }
 
 /** The same immutable approval details are shown on a Start or shared-plan card. */
@@ -50,20 +68,22 @@ export function JobApproval({
   records?: PreparedJobBatch['records'];
   input?: PreparedJobBatch['input'];
 }) {
-  const { maxRuns, maxDays, maxSends, runSeconds } = details.limits;
+  const accounts = otherAccounts(details.account, details.access);
   return (
     <DraftCard
       actions={actions}
       notice={error ? <Notice error>{error}</Notice> : status ? <Notice>{status}</Notice> : null}
     >
-      <div>
-        <h3 className="font-semibold">{details.title}</h3>
-        <p
-          dir="auto"
-          className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground"
-        >
-          {details.goal}
-        </p>
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground">{details.title}</p>
+        <h3 dir="auto" className="break-words font-semibold">
+          {details.name}
+        </h3>
+        {details.description ? (
+          <p dir="auto" className="mt-1 break-words text-sm text-muted-foreground">
+            {details.description}
+          </p>
+        ) : null}
       </div>
       <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
         {details.version ? (
@@ -78,6 +98,22 @@ export function JobApproval({
             <dd className="break-words">{details.baseVersion}</dd>
           </>
         ) : null}
+        {details.when?.length ? (
+          <>
+            <dt className="font-medium">When</dt>
+            <dd>
+              <ul className="space-y-1">
+                {details.when.map((entry) => (
+                  <li key={entry}>{entry}</li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        ) : null}
+        <dt className="font-medium">Instructions</dt>
+        <dd dir="auto" className="max-h-64 overflow-auto whitespace-pre-wrap break-words">
+          {details.goal}
+        </dd>
         <dt className="font-medium">Finished when</dt>
         <dd dir="auto" className="whitespace-pre-wrap break-words">
           {details.completion}
@@ -102,20 +138,18 @@ export function JobApproval({
         ) : null}
         <dt className="font-medium">Acts for</dt>
         <dd className="break-words">{details.member}</dd>
-        {details.account ? (
+        {accounts ? (
           <>
             <dt className="font-medium">Connected accounts</dt>
-            <dd className="break-words">{details.account}</dd>
+            <dd className="break-words">{accounts}</dd>
           </>
         ) : null}
         <dt className="font-medium">Limits</dt>
-        <dd>
-          {maxRuns} {maxRuns === 1 ? 'run' : 'runs'}, {maxDays} {maxDays === 1 ? 'day' : 'days'},{' '}
-          {maxSends} {maxSends === 1 ? 'send' : 'sends'}
-          {runSeconds ? ` · ${runSeconds}s per run` : ''}
+        <dd>{limitsText(details.limits, details.sendNoun)}</dd>
+        <dt className="font-medium">Access</dt>
+        <dd className="min-w-0 break-words">
+          <JobAccess access={details.access} />
         </dd>
-        <dt className="font-medium">Permissions</dt>
-        <dd className="min-w-0 break-words">{details.permissions.join(', ') || 'None'}</dd>
       </dl>
       {input && Object.keys(input).length ? (
         <details open={reviewing} className="text-sm">
@@ -142,5 +176,17 @@ export function JobApproval({
         </details>
       ) : null}
     </DraftCard>
+  );
+}
+
+/** What a plan may read, change and send, one line each. */
+export function JobAccess({ access }: { access: readonly string[] }) {
+  if (!access.length) return <>No records or tools</>;
+  return (
+    <ul className="space-y-1">
+      {access.map((entry) => (
+        <li key={entry}>{entry}</li>
+      ))}
+    </ul>
   );
 }

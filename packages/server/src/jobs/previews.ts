@@ -36,7 +36,7 @@ type PreviewRow = {
   evidence: JobPreviewEvidence | null;
   problems: string[];
 };
-type ReportRow = PreviewRow & { goal: string; completion_criteria: string };
+type ReportRow = PreviewRow & { name: string; goal: string; completion_criteria: string };
 type PreviewPlan = {
   kind: JobPlan['kind'];
   owner_user_id: string | null;
@@ -64,6 +64,7 @@ function present(row: ReportRow): JobPreviewReport {
     id: row.id,
     planId: row.plan_id,
     versionId: row.version_id,
+    name: row.name,
     goal: row.goal,
     completionCriteria: row.completion_criteria,
     focusRecordId: row.focus_record_id,
@@ -89,7 +90,12 @@ export async function createJobPreview(
     values(${workspaceId},${version.plan_id},${version.id},${requesterId},${focusRecordId},
       ${tx.json(input)},${tx.json(permissions)},${oauthClient ?? ''}) returning *`;
   if (!row) throw new Error('job preview insert returned no row');
-  return present({ ...row, goal: version.goal, completion_criteria: version.completion_criteria });
+  return present({
+    ...row,
+    name: version.name,
+    goal: version.goal,
+    completion_criteria: version.completion_criteria,
+  });
 }
 
 export async function readJobPreview(
@@ -102,7 +108,7 @@ export async function readJobPreview(
   oauthClient?: string,
 ) {
   const [row] = await tx<ReportRow[]>`
-    select p.*,v.goal,v.completion_criteria from job_previews p join job_plan_versions v
+    select p.*,v.name,v.goal,v.completion_criteria from job_previews p join job_plan_versions v
       on v.workspace_id=p.workspace_id and v.plan_id=p.plan_id and v.id=p.version_id
     where p.workspace_id=${workspaceId} and p.requester_id=${requesterId}
       and p.plan_id=${planId} and p.version_id=${versionId} and p.id=${id}

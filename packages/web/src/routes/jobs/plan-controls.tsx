@@ -15,6 +15,7 @@ import { JobApproval } from './approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey } from './model.js';
+import { sendNoun } from './plain.js';
 
 const statusLabels = { draft: 'Draft', active: 'Active', paused: 'Paused', archived: 'Archived' };
 
@@ -197,14 +198,17 @@ function RunSchedule({ version }: { version: JobPlanVersion }) {
             <>
               <JobApproval
                 details={{
-                  title: version.goal,
-                  goal: 'Start one job using the active schedule’s approval.',
+                  title: 'Start one job using the active schedule’s approval.',
+                  name: version.name,
+                  description: version.description,
+                  goal: version.goal,
                   completion: version.completionCriteria,
                   source: version.source,
                   member: version.consent?.member ?? 'The schedule’s consenting member',
                   account: version.consent?.accounts.join(', '),
-                  permissions: version.permissions,
+                  access: version.access,
                   limits: version.limits,
+                  sendNoun: sendNoun(version.grantCeiling),
                 }}
               />
               {hasInputs ? (

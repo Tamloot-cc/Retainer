@@ -12,11 +12,21 @@ import type { Sql } from '../../db/client.js';
 import { inWorkspace } from '../../db/tx.js';
 import { AppError } from '../../errors.js';
 import type { RuntimeCatalog } from '../../extension-runtime/availability.js';
-import type { JobAccountBinding } from '../../job-runtime/types.js';
+import type { JobAccountBinding, JobGrantCeiling } from '../../job-runtime/types.js';
+
+type SendAccount = { registrationId: string; label: string };
+
+import { jobAccess } from '../../job-runtime/review.js';
 import { jobCapabilities } from '../../jobs/capabilities.js';
 import type { Jobs } from '../../jobs/service.js';
 import type { JobDraftTools } from '../../mcp/tools/jobs.js';
-import { JobReads, presentJobVersion, readJobTriggers } from '../../reads/jobs.js';
+import {
+  JobReads,
+  jobAccountLabels,
+  presentJobVersion,
+  readJobTriggers,
+  STARTER_ACCOUNT,
+} from '../../reads/jobs.js';
 import { getSchema } from '../../schema/compiled.js';
 import type { JobsApi } from './jobs.js';
 
@@ -48,31 +58,15 @@ export function createJobsApi(
     return inWorkspace(
       sql,
       caller.workspaceId,
-      (tx) =>
-        Promise.all(
-          accounts.map(async (binding) => {
-            const [row] = await tx<{ label: string | null }[]>`
-          select case when i.registration_id=${GOOGLE_CALENDAR_REGISTRATION_ID} then cal.owner_email
-            else a.identity end as label
-          from extension_installations i
-          left join extension_connections c on c.installation_id=i.id and c.workspace_id=i.workspace_id
-            and c.id=${binding.connectionId} and c.owner_id=${binding.ownerId} and c.generation=${binding.generation}
-          left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
-          left join calendars cal on cal.workspace_id=a.workspace_id and cal.source_account_id=a.id
-            and cal.connection_id=c.id and cal.owner_id=c.owner_id and cal.state<>'disconnected'
-          where i.workspace_id=${caller.workspaceId} and i.id=${binding.installationId}`;
-            return {
-              provider: binding.provider,
-              label:
-                row?.label ??
-                (binding.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID
-                  ? 'Google Calendar'
-                  : binding.provider),
-            };
-          }),
-        ),
+      (tx) => jobAccountLabels(tx, caller.workspaceId, accounts),
       caller.userId,
     );
+  }
+  async function access(caller: Caller, grant: JobGrantCeiling, accounts: SendAccount[]) {
+    const schema = await inWorkspace(sql, caller.workspaceId, (tx) =>
+      getSchema(tx, caller.workspaceId),
+    );
+    return jobAccess(schema, grant, { accounts });
   }
   return {
     capabilities: (caller) => jobCapabilities(sql, caller, options),
@@ -101,6 +95,7 @@ export function createJobsApi(
         })),
       ]);
       const labels = accounts.map(({ label }) => label);
+      const starter = review.kind === 'shared' && !version.grant_ceiling.triggerMember;
       const presented = presentJobVersion(
         {
           ...version,
@@ -110,6 +105,7 @@ export function createJobsApi(
         },
         { ...caller, scopes: WORKSPACE_ROLE_SCOPES[currentRole] },
         presentation.schema,
+        { accounts, fallback: starter ? STARTER_ACCOUNT : `${review.member.name}’s account` },
       );
       return {
         ...status,
@@ -141,6 +137,8 @@ export function createJobsApi(
         kind: plan.kind,
         status: plan.status,
         activeVersionId: null,
+        name: null,
+        description: null,
         goal: null,
         createdAt: plan.created_at.toISOString(),
       };
@@ -188,19 +186,23 @@ export function createJobsApi(
     recordActions: (caller, objectTypeId) => reads.recordActions(caller, objectTypeId),
     prepareBulkStart: async (caller, planId, input) => {
       const prepared = await service.prepareBulkStart(caller, planId, input);
+      const labels = await accountLabels(caller, prepared.accounts);
       return {
         planId,
         versionId: prepared.version.id,
         approvalProof: prepared.approvalProof,
+        name: prepared.version.name,
+        description: prepared.version.description,
         goal: prepared.version.goal,
         completionCriteria: prepared.version.completion_criteria,
         instructions: prepared.version.source,
         records: prepared.records,
         member: { id: prepared.principalUserId, name: prepared.principalName },
-        accounts: await accountLabels(caller, prepared.accounts),
+        accounts: labels.map(({ label, provider }) => ({ label, provider })),
         limits: prepared.version.limits,
         input: prepared.input,
         permissions: prepared.permissions,
+        access: await access(caller, prepared.version.grant_ceiling, labels),
       };
     },
     startBulk: (caller, planId, input, key) => service.startBulk(caller, planId, input, key),
@@ -220,6 +222,8 @@ export function createJobsApi(
         planId,
         versionId: prepared.versionId,
         approvalProof: prepared.approvalProof,
+        name: prepared.name,
+        description: prepared.description,
         goal: prepared.goal,
         completionCriteria: prepared.completionCriteria,
         source: prepared.source,
@@ -230,10 +234,11 @@ export function createJobsApi(
           id: prepared.principalUserId,
           name: prepared.principalName,
         },
-        accounts,
+        accounts: accounts.map(({ label, provider }) => ({ label, provider })),
         limits: prepared.limits,
         input: prepared.input,
         permissions: prepared.permissions,
+        access: await access(caller, prepared.grant, accounts),
       };
     },
     start: async (caller, plan, input, key) =>

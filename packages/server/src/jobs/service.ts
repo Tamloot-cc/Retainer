@@ -3,6 +3,7 @@ import {
   type Actor,
   checkInputSchema,
   inputSchema,
+  JOB_NAME_MAX,
   JOB_SDK_VERSION,
   type JobBulkPrepareInput,
   type JobBulkStartInput,
@@ -101,6 +102,8 @@ import { authorityFor, dueWithJitter, JobSources, lockJobFocus } from './sources
 import { jobToolBinding, jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const sourceSchema = z.strictObject({
+  name: z.string().trim().min(1).max(JOB_NAME_MAX),
+  description: z.string().trim().min(1).max(1000).optional(),
   goal: z.string().min(1).max(5000),
   completionCriteria: z.string().min(1).max(5000),
   source: z.string().min(1),
@@ -356,10 +359,10 @@ export class Jobs {
       throw fieldError('record actions require a shared plan and a visible record type');
     const [saved] = await tx<
       JobVersion[]
-    >`insert into job_plan_versions(workspace_id,plan_id,number,goal,completion_criteria,
+    >`insert into job_plan_versions(workspace_id,plan_id,number,name,description,goal,completion_criteria,
         source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,record_action,created_by)
         values(${caller.workspaceId},${plan.id},(select coalesce(max(number),0)+1 from job_plan_versions where plan_id=${plan.id}),
-        ${version.goal},${version.completionCriteria},${version.source},${createHash('sha256').update(version.source).digest('hex')},${version.sdkVersion},
+        ${version.name},${version.description ?? null},${version.goal},${version.completionCriteria},${version.source},${createHash('sha256').update(version.source).digest('hex')},${version.sdkVersion},
         ${tx.json(jsonValue(version.inputSchema))},${tx.json(jsonValue(version.intentSteps))},${tx.json(jsonValue(version.grantCeiling))},${tx.json(jsonValue(version.limits))},
         ${version.recordAction ? tx.json(version.recordAction) : null},${tx.json(jsonValue(caller.actor))}) returning *`;
     if (!saved) throw new Error('job plan version insert returned no row');
@@ -643,6 +646,7 @@ export class Jobs {
               kind: 'job_plan',
               planId: plan.id,
               versionId: saved.id,
+              name: saved.name,
               goal: saved.goal,
               ...(draft.kind === 'shared' && draft.triggers ? { triggers: draft.triggers } : {}),
             }
@@ -1436,6 +1440,8 @@ export class Jobs {
     };
     return {
       ...prepared,
+      name: version.name,
+      description: version.description,
       goal: version.goal,
       completionCriteria: version.completion_criteria,
       focusLabel: record?.label ?? null,
@@ -1483,7 +1489,7 @@ export class Jobs {
       const candidate = await this.prepare(tx, caller, plan, input, identity);
       this.requireDraftStart(candidate, input);
       const { version, normalizedInput: _input, draft: _draft, ...prepared } = candidate;
-      return { ...prepared, source: version.source };
+      return { ...prepared, source: version.source, grant: version.grant_ceiling };
     });
   }
 

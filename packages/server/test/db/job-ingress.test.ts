@@ -70,10 +70,10 @@ async function plan(workspaceId = people.workspaceId) {
   await db.owner.begin(async (tx) => {
     await tx`insert into job_plans(id,workspace_id,kind,created_by) values(
       ${planId},${workspaceId},'shared',${tx.json(system)})`;
-    await tx`insert into job_plan_versions(id,workspace_id,plan_id,number,goal,completion_criteria,
+    await tx`insert into job_plan_versions(id,workspace_id,plan_id,number,name,goal,completion_criteria,
         source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,validation,
         consented_by,consent_digest,consented_at,approved_by,approved_at,created_by)
-      values(${versionId},${workspaceId},${planId},1,'Follow up','done','source','digest','1','{}','{}',
+      values(${versionId},${workspaceId},${planId},1,'Follow up','Follow up','done','source','digest','1','{}','{}',
         ${tx.json(ceiling)},${tx.json(limits)},'{"status":"valid"}',
         ${people.dana.id},'consent',now(),${tx.json(system)},now(),${tx.json(system)})`;
     await tx`update job_plans set status='active',active_version_id=${versionId},
@@ -154,10 +154,10 @@ describe('Jobs ingress against Postgres', () => {
     await patchRecord(sql, caller, task.id, { values: { status: 'todo' } });
 
     const nextVersion = randomUUID();
-    await db.owner`insert into job_plan_versions(id,workspace_id,plan_id,number,goal,completion_criteria,
+    await db.owner`insert into job_plan_versions(id,workspace_id,plan_id,number,name,goal,completion_criteria,
           source,source_digest,sdk_version,input_schema,intent_steps,grant_ceiling,limits,validation,
           consented_by,consent_digest,consented_at,approved_by,approved_at,created_by)
-        select ${nextVersion},workspace_id,plan_id,2,goal,completion_criteria,source,source_digest,sdk_version,
+        select ${nextVersion},workspace_id,plan_id,2,name,goal,completion_criteria,source,source_digest,sdk_version,
           input_schema,intent_steps,grant_ceiling,limits,validation,consented_by,consent_digest,
           consented_at,approved_by,now(),created_by from job_plan_versions where id=${owner.versionId}`;
     const approval = await holdLock(

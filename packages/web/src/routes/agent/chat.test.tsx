@@ -171,13 +171,31 @@ function jobPlan(validation: JobPlanVersion['validation']): JobPlanDetail {
     id: versionId,
     planId,
     number: 1,
+    name: 'Dana follow-up',
+    description: null,
     goal: 'Follow up with Dana',
     completionCriteria: 'Dana confirms',
     inputSchema: {},
     limits: { maxRuns: 4, maxDays: 2, maxSends: 1 },
-    grantCeiling: { records: [], tools: [], model: false },
+    grantCeiling: {
+      records: [],
+      tools: [
+        {
+          operation: 'gmail_send_email',
+          functionId: 'a1f0c3f4-8d0b-4a39-9a43-3d3d6d6b0a11',
+          effectClass: 'send' as const,
+          inputDigest: 'in',
+          outputDigest: 'out',
+          registrationId: 'b6a7f6f2-34f6-4c29-9a3e-9e2f1f0c1b22',
+          connection: 'member' as const,
+          model: false,
+        },
+      ],
+      model: false,
+    },
     intentSteps: {},
     permissions: [],
+    access: [],
     approvalDigest: 'digest',
     approvedAt: null,
     withdrawnAt: null,
@@ -187,6 +205,8 @@ function jobPlan(validation: JobPlanVersion['validation']): JobPlanDetail {
     kind: 'one_off',
     status: 'draft',
     activeVersionId: null,
+    name: version.name,
+    description: null,
     goal: version.goal,
     createdAt: '',
     versions: [
@@ -218,6 +238,8 @@ describe('ChatPage', () => {
       planId,
       versionId: start.expectedVersionId,
       approvalProof: 'reviewed-proof',
+      name: 'Dana follow-up',
+      description: 'Asks Dana to confirm Friday and stops when she does.',
       goal: 'Follow up with Dana',
       completionCriteria: 'Dana confirms',
       source,
@@ -225,6 +247,7 @@ describe('ChatPage', () => {
       member: { id: 'owner', name: 'Ada' },
       accounts: [{ label: 'ada@example.test', provider: 'gmail' }],
       permissions: [permissions],
+      access: [`${permissions} from ada@example.test`],
       limits: { maxDays: 2, maxRuns: 4, maxSends: 1 },
       input,
     });
@@ -244,9 +267,13 @@ describe('ChatPage', () => {
     const submit = await screen.findByRole('button', { name: 'Start job' });
     expect(screen.getByText('Dana Reed', { selector: 'dd' })).toBeTruthy();
     expect(screen.getByText('Ada')).toBeTruthy();
-    expect(screen.getByText('ada@example.test')).toBeTruthy();
-    expect(screen.getByText(permissions)).toBeTruthy();
-    expect(screen.getByText('4 runs, 2 days, 1 send')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Dana follow-up' })).toBeTruthy();
+    expect(screen.getByText('Asks Dana to confirm Friday and stops when she does.')).toBeTruthy();
+    expect(screen.getByText('Follow up with Dana', { selector: 'dd' })).toBeTruthy();
+    // The Access list names the mailbox, so the account is not listed twice.
+    expect(screen.getByText(`${permissions} from ada@example.test`)).toBeTruthy();
+    expect(screen.queryByText('Connected accounts')).toBeNull();
+    expect(screen.getByText('Up to 1 email, 4 runs, 2 days')).toBeTruthy();
     const user = userEvent.setup();
     const inputSummary = screen.getByText('Starting inputs');
     const codeSummary = screen.getByText('Plan code');

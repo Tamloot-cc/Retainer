@@ -42,6 +42,7 @@ const schema = {
   additionalProperties: false,
 } as const;
 const version = {
+  name: 'Job authoring candidate',
   goal: 'Job authoring candidate',
   completionCriteria: 'The plan finishes with the selected input',
   source: `export async function main({ job }: JobContext): Promise<JobReport> {
@@ -885,5 +886,49 @@ it('requires live elevation, membership and the preparing OAuth app, with browse
     });
   } finally {
     await Promise.all([oauthEditor.client.close(), wrongApp.client.close()]);
+  }
+});
+
+it('requires a short name on every draft and shows it with the description in reviews and lists', async () => {
+  const f = await fixture();
+  const { name: _name, ...unnamed } = version;
+  expect((await f.browser('/v1/job-drafts', shared({ version: unnamed as never }))).status).toBe(
+    400,
+  );
+  const long = { ...version, name: 'A'.repeat(61) };
+  expect((await f.browser('/v1/job-drafts', shared({ version: long }))).status).toBe(400);
+  const connection = await oauth(f);
+  try {
+    expect(
+      await callTool(connection.client, 'prepare_job', { kind: 'shared', version: unnamed }),
+    ).toMatchObject({ isError: true });
+    const described = {
+      ...version,
+      name: '  Pre-treatment reminders  ',
+      description: 'Emails each patient two days before treatment. Stops after the visit.',
+    };
+    const result = await callTool<JobDraftReference>(connection.client, 'prepare_job', {
+      kind: 'shared',
+      version: described,
+    });
+    expect(result.isError, JSON.stringify(result.body)).toBe(false);
+    const expected = { name: 'Pre-treatment reminders', description: described.description };
+    expect((await review(f, result.body)).version).toMatchObject({
+      ...expected,
+      goal: version.goal,
+      access: [],
+    });
+    // An unapproved shared plan is listed only for the browser admin.
+    expect((await json<{ items: unknown[] }>(f.browser('/v1/job-plans'))).items).toContainEqual(
+      expect.objectContaining({ id: result.body.planId, ...expected }),
+    );
+    expect(
+      await callTool(connection.client, 'get_job_plan_for_edit', {
+        planId: result.body.planId,
+        draftId: result.body.draftId,
+      }),
+    ).toMatchObject({ isError: false, body: { definition: expected } });
+  } finally {
+    await connection.client.close();
   }
 });

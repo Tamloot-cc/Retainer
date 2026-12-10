@@ -124,6 +124,7 @@ it('executes a checked plan and settles its typed model answer through the real 
   const plan = required(await jobs.createPlan(owner, 'one_off'));
   const version = required(
     await jobs.createVersion(owner, plan.id, {
+      name: 'Summarize',
       goal: 'Summarize',
       completionCriteria: 'A typed summary is recorded',
       source,
@@ -338,6 +339,7 @@ it('runs a short scoped agent visit on selected input and reuses its durable ans
   const plan = required(await jobs.createPlan(owner, 'one_off'));
   const version = required(
     await jobs.createVersion(owner, plan.id, {
+      name: 'Follow up with Dana',
       goal: 'Follow up with Dana',
       completionCriteria: 'Dana has confirmed',
       source,
@@ -624,6 +626,7 @@ it('returns a pre-submit Gmail worker failure to the agent on its next tool poll
   );
   const plan = await jobs.createPlan(owner, 'one_off');
   const version = await jobs.createVersion(owner, plan.id, {
+    name: 'Send a follow-up',
     goal: 'Send a follow-up',
     completionCriteria: 'Mail accepted',
     source,
@@ -770,6 +773,7 @@ it('claims the Gmail thread before sending and keeps a provider acknowledgment a
   const plan = required(await jobs.createPlan(owner, 'one_off'));
   const version = required(
     await jobs.createVersion(owner, plan.id, {
+      name: 'Mail the summary',
       goal: 'Mail the summary',
       completionCriteria: 'Mail accepted',
       source,
@@ -969,6 +973,7 @@ async function parityToolJob(
   const source =
     "export async function main() { return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false }; }";
   const version = await jobs.createVersion(owner, plan.id, {
+    name: 'Call the approved tool',
     goal: 'Call the approved tool',
     completionCriteria: 'A result is stored',
     source,
@@ -1535,6 +1540,7 @@ it('lets the named member consent to an installed tool using its advertised bind
   expect(account).toMatchObject({ connectionId: null, ownerId: null, generation: null });
   const plan = await api.createPlan(owner, 'shared');
   const version = await api.createVersion(owner, plan.id, {
+    name: 'Look up approved entries',
     goal: 'Look up approved entries',
     completionCriteria: 'A result is stored',
     source: 'export async function main() {}',
@@ -1576,6 +1582,7 @@ it('keeps Gmail draft creation outside Jobs discovery and the approved SDK', asy
   );
   const plan = await service.createPlan(owner, 'one_off');
   const version = await service.createVersion(owner, plan.id, {
+    name: 'Draft a message',
     goal: 'Draft a message',
     completionCriteria: 'A draft is stored',
     source: 'export async function main() {}',
@@ -1724,4 +1731,86 @@ it('gives the job agent the same installed-tool intent and durable result as the
     stop.abort();
     await drive;
   }
+});
+
+it('names a Gmail job and lists the mailbox it sends from wherever it is shown', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const catalog = gmailJobCatalog();
+  const sql = db.connect({ role: RUNTIME_ROLE });
+  const { grant } = await connectGmailFixture(owner, catalog, sql);
+  const accountId = randomUUID();
+  await db.owner`insert into source_accounts(id,workspace_id,registration_id,provider,namespace,identity)
+    values(${accountId},${workspaceId},${GMAIL.registration},'gmail','ca_fixture','ca_fixture')`;
+  await db.owner`update extension_connections set source_account_id=${accountId}
+    where workspace_id=${workspaceId}`;
+  const jobs = new Jobs(sql, {
+    catalog: catalog.runtime,
+    approvalSecret: 'job-runtime-test-approval-secret',
+  });
+  const api = createJobsApi(sql, jobs, { catalog: catalog.runtime, model: false, agent: false });
+  const source = `export async function main(): Promise<JobReport> {
+    return { ending: { kind: 'finish', outcome: 'Done' }, notes: {}, log: '', changed: false };
+  }`;
+  const { artifact } = await checkJobPlan(
+    source,
+    { input: inputSchema, objects: [], tools: [], model: false, agent: false },
+    AbortSignal.timeout(10_000),
+  );
+  const plan = await jobs.createPlan(owner, 'one_off');
+  const version = await jobs.createVersion(owner, plan.id, {
+    name: 'Pre-treatment reminders',
+    description: 'Emails each patient two days before treatment. Stops after the visit.',
+    goal: 'Remind each patient with a treatment in the next two days how to prepare for it.',
+    completionCriteria: 'Every patient due this week has been reminded once',
+    source,
+    inputSchema,
+    grantCeiling: { records: [], model: false, tools: [grant] },
+    limits: { maxRuns: 2, maxDays: 1, maxSends: 1 },
+    intentSteps: { send: { scope: 'job', operation: grant.operation } },
+  });
+  await jobs.recordValidation(workspaceId, plan.id, version.id, {
+    status: 'valid',
+    sourceDigest: version.source_digest,
+    sdkVersion: version.sdk_version,
+    artifact: required(artifact),
+  });
+  const named = {
+    name: 'Pre-treatment reminders',
+    description: 'Emails each patient two days before treatment. Stops after the visit.',
+  };
+  // The Composio account ID is not shown: the verified address from the connection is.
+  const mailbox = 'Send Gmail messages from operator@example.test';
+
+  // Before Start, the plan page cannot know which mailbox the job will use.
+  const before = await api.plan(owner, plan.id);
+  expect(before).toMatchObject({ ...named, goal: expect.stringContaining('Remind each') });
+  expect(before.versions[0]).toMatchObject({
+    ...named,
+    permissions: ['Send Gmail messages'],
+    access: ['Send Gmail messages from the owner’s account'],
+  });
+
+  const input = { expectedVersionId: version.id, input: {} };
+  const prepared = await api.prepare(owner, plan.id, input);
+  expect(prepared).toMatchObject({ ...named, access: [mailbox] });
+  expect(prepared.accounts).toEqual([{ label: 'operator@example.test', provider: 'gmail' }]);
+  const { jobId } = await api.start(
+    owner,
+    plan.id,
+    { ...input, approvalProof: prepared.approvalProof },
+    'start',
+  );
+
+  expect(await api.job(owner, jobId)).toMatchObject({
+    ...named,
+    goal: expect.stringContaining('Remind each'),
+    access: [mailbox],
+  });
+  expect((await api.listJobs(owner, { limit: 10 })).items).toEqual([
+    expect.objectContaining({ id: jobId, ...named }),
+  ]);
+  expect((await api.listPlans(owner, { limit: 10 })).items).toEqual([
+    expect.objectContaining({ id: plan.id, ...named }),
+  ]);
 });

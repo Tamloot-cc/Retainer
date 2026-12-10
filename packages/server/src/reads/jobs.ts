@@ -1,3 +1,4 @@
+import { gmailRegistrationId } from '@retainer/extension/gmail-provider';
 import type {
   Actor,
   JobActionView,
@@ -22,7 +23,13 @@ import { inWorkspace, type Tx } from '../db/tx.js';
 import { AppError } from '../errors.js';
 import { admitCaller } from '../extension-runtime/admission.js';
 import { hasJobCliElevation } from '../job-runtime/cli-access.js';
-import { canEditJobPlan, jobPermissions, jobReviewDigest } from '../job-runtime/review.js';
+import {
+  canEditJobPlan,
+  jobAccess,
+  jobPermissions,
+  jobReviewDigest,
+} from '../job-runtime/review.js';
+import type { JobAccountBinding, JobAuthority } from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 type Page = { limit: number; cursor?: string };
@@ -33,6 +40,8 @@ type PlanRow = {
   status: JobPlan['status'];
   active_version_id: string | null;
   owner_user_id: string | null;
+  name: string | null;
+  description: string | null;
   goal: string | null;
   created_at: Date;
   stamp: string;
@@ -41,6 +50,8 @@ export type JobVersionProjection = {
   id: string;
   plan_id: string;
   number: number;
+  name: string;
+  description: string | null;
   goal: string;
   completion_criteria: string;
   input_schema: JobPlanVersion['inputSchema'];
@@ -62,6 +73,8 @@ type JobRow = {
   id: string;
   plan_id: string;
   version_id: string;
+  name: string;
+  description: string | null;
   goal: string;
   completion_criteria: string;
   focus_record_id: string | null;
@@ -80,6 +93,7 @@ type JobRow = {
   runs_started: number;
   send_count: number;
   principal: string | null;
+  authority: Pick<JobAuthority, 'records' | 'tools' | 'model' | 'accounts'>;
   stamp: string;
 };
 type QuestionRow = {
@@ -87,6 +101,8 @@ type QuestionRow = {
   job_id: string;
   record_id: string | null;
   label: string | null;
+  name: string;
+  description: string | null;
   goal: string;
   question: string;
   options: string[] | null;
@@ -107,12 +123,50 @@ const editor = (caller: Caller) =>
 const missing = () => new AppError(404, 'not_found', 'job or plan not found');
 const ref = (id: string | null, label: string | null) => (id ? { id, label } : null);
 
+type SendAccounts = NonNullable<Parameters<typeof jobAccess>[2]>;
+/** Who a shared plan's jobs send as when a member starts them and no member is named. */
+export const STARTER_ACCOUNT = 'the account of the member who starts it';
+/** Who a one-off plan's job sends as before it starts. */
+const OWNER_ACCOUNT = 'the owner’s account';
+
+/** Each binding's account in plain words: its mailbox or calendar owner, or the provider. */
+export function jobAccountLabels(tx: Tx, workspaceId: string, accounts: JobAccountBinding[]) {
+  return Promise.all(
+    accounts.map(async (binding) => {
+      const [row] = await tx<{ label: string | null }[]>`
+        select case when i.registration_id=${GOOGLE_CALENDAR_REGISTRATION_ID} then cal.owner_email
+          when i.registration_id=${gmailRegistrationId} then c.settings->>'gmailAddress'
+          else a.identity end as label
+        from extension_installations i
+        left join extension_connections c on c.installation_id=i.id and c.workspace_id=i.workspace_id
+          and c.id=${binding.connectionId} and c.owner_id=${binding.ownerId} and c.generation=${binding.generation}
+        left join source_accounts a on a.workspace_id=c.workspace_id and a.id=c.source_account_id
+        left join calendars cal on cal.workspace_id=a.workspace_id and cal.source_account_id=a.id
+          and cal.connection_id=c.id and cal.owner_id=c.owner_id and cal.state<>'disconnected'
+        where i.workspace_id=${workspaceId} and i.id=${binding.installationId}`;
+      return {
+        registrationId: binding.registrationId,
+        provider: binding.provider,
+        label:
+          row?.label ??
+          (binding.registrationId === GOOGLE_CALENDAR_REGISTRATION_ID
+            ? 'Google Calendar'
+            : binding.registrationId === gmailRegistrationId
+              ? 'Gmail'
+              : binding.provider),
+      };
+    }),
+  );
+}
+
 function presentPlan(row: PlanRow): JobPlan {
   return {
     id: row.id,
     kind: row.kind,
     status: row.status,
     activeVersionId: row.active_version_id,
+    name: row.name,
+    description: row.description,
     goal: row.goal,
     createdAt: row.created_at.toISOString(),
   };
@@ -122,6 +176,7 @@ export function presentJobVersion(
   row: JobVersionProjection & { member_name: string | null; account_labels: string[] },
   caller: Caller,
   schema: CompiledSchema,
+  sendsFrom?: SendAccounts,
 ): JobPlanVersion {
   const digest = jobReviewDigest(row);
   const triggerMember = row.grant_ceiling.triggerMember;
@@ -141,6 +196,8 @@ export function presentJobVersion(
     id: row.id,
     planId: row.plan_id,
     number: row.number,
+    name: row.name,
+    description: row.description,
     goal: row.goal,
     completionCriteria: row.completion_criteria,
     inputSchema: row.input_schema,
@@ -150,6 +207,18 @@ export function presentJobVersion(
     ...(row.record_action ? { recordAction: row.record_action } : {}),
     validation: { status: row.validation.status, ...(problems.length ? { problems } : {}) },
     permissions: jobPermissions(schema, row.grant_ceiling),
+    access: jobAccess(
+      schema,
+      row.grant_ceiling,
+      sendsFrom ?? {
+        // A named member's accounts are listed in binding order.
+        accounts: (triggerMember?.accounts ?? []).flatMap(({ registrationId }, index) => {
+          const label = row.account_labels[index];
+          return label ? [{ registrationId, label }] : [];
+        }),
+        fallback: triggerMember ? undefined : STARTER_ACCOUNT,
+      },
+    ),
     ...(row.source ? { source: row.source } : {}),
     approvalDigest: digest,
     approvedAt: row.approved_at?.toISOString() ?? null,
@@ -177,6 +246,8 @@ function presentJob(row: JobRow): JobView {
     id: row.id,
     planId: row.plan_id,
     versionId: row.version_id,
+    name: row.name,
+    description: row.description,
     goal: row.goal,
     focus: ref(row.focus_record_id, row.label),
     state: row.state,
@@ -189,7 +260,7 @@ function presentJob(row: JobRow): JobView {
 function presentQuestion(row: QuestionRow): JobQuestion {
   return {
     id: row.id,
-    job: { id: row.job_id, goal: row.goal },
+    job: { id: row.job_id, name: row.name, description: row.description, goal: row.goal },
     record: ref(row.record_id, row.label),
     question: row.question,
     options: row.options ?? [],
@@ -198,10 +269,10 @@ function presentQuestion(row: QuestionRow): JobQuestion {
 }
 
 function jobRows(tx: Tx, caller: Caller) {
-  return tx`select j.id,j.plan_id,j.version_id,v.goal,v.completion_criteria,j.focus_record_id,r.label,
+  return tx`select j.id,j.plan_id,j.version_id,v.name,v.description,v.goal,v.completion_criteria,j.focus_record_id,r.label,
       j.state,j.started_by,j.started_at,j.ended_at,j.expires_at,j.outcome,j.state_reason,j.timer_at,
       j.timer_reason,j.notes,j.limits,j.runs_started,j.send_count,j.started_at::text as stamp,
-      j.authority->>'principalUserId' as principal
+      j.authority->>'principalUserId' as principal,j.authority
     from jobs j join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records r on r.workspace_id=j.workspace_id and r.id=j.focus_record_id
     where j.workspace_id=${caller.workspaceId} and
@@ -210,11 +281,12 @@ function jobRows(tx: Tx, caller: Caller) {
 
 function planRows(tx: Tx, caller: Caller) {
   return tx`select p.id,p.kind,p.status,p.active_version_id,p.owner_user_id,p.created_at,
-      p.created_at::text as stamp,coalesce(v.goal,draft.goal) as goal
+      p.created_at::text as stamp,coalesce(v.goal,draft.goal) as goal,coalesce(v.name,draft.name) as name,
+      case when v.id is null then draft.description else v.description end as description
     from job_plans p
     left join job_plan_versions v on v.workspace_id=p.workspace_id and v.id=p.active_version_id
     left join lateral (
-      select goal from job_plan_versions where workspace_id=p.workspace_id and plan_id=p.id
+      select name,description,goal from job_plan_versions where workspace_id=p.workspace_id and plan_id=p.id
        and (${admin(caller)} or p.owner_user_id=${member(caller)} or grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
       order by number desc limit 1
     ) draft on true
@@ -225,7 +297,7 @@ function planRows(tx: Tx, caller: Caller) {
 }
 
 function questions(tx: Tx, caller: Caller) {
-  return tx`select q.id,q.job_id,q.record_id,d.label,v.goal,q.question,q.options,q.created_at,q.created_at::text as stamp
+  return tx`select q.id,q.job_id,q.record_id,d.label,v.name,v.description,v.goal,q.question,q.options,q.created_at,q.created_at::text as stamp
     from job_questions q join jobs j on j.workspace_id=q.workspace_id and j.id=q.job_id
     join job_plan_versions v on v.workspace_id=j.workspace_id and v.id=j.version_id
     left join records d on d.workspace_id=q.workspace_id and d.id=q.record_id
@@ -347,7 +419,7 @@ export class JobReads {
       const schema = await getSchema(tx, caller.workspaceId);
       const versions = await tx<
         (JobVersionProjection & { member_name: string | null; account_labels: string[] })[]
-      >`select v.id,v.plan_id,v.number,v.goal,
+      >`select v.id,v.plan_id,v.number,v.name,v.description,v.goal,
         v.completion_criteria,v.input_schema,v.grant_ceiling,v.limits,v.intent_steps,v.record_action,v.validation-'artifact' as validation,v.source_digest,v.sdk_version,
         case when ${canReviewCode} or v.grant_ceiling#>>'{triggerMember,userId}'=${consentingViewer}
           then v.source end as source,
@@ -358,6 +430,9 @@ export class JobReads {
         left join lateral (
           select array_agg(case when binding->>'registrationId'=${GOOGLE_CALENDAR_REGISTRATION_ID}
             then coalesce(cal.owner_email,'Google Calendar')
+            -- The verified mailbox, shown only to those who may see the account.
+            when binding->>'registrationId'=${gmailRegistrationId}
+            then coalesce(case when a.id is not null then c.settings->>'gmailAddress' end,'Gmail')
             else coalesce(a.identity,binding->>'provider') end order by ordinality) as labels
           from jsonb_array_elements(v.grant_ceiling#>'{triggerMember,accounts}') with ordinality as b(binding,ordinality)
           left join extension_connections c on c.workspace_id=v.workspace_id and c.id::text=binding->>'connectionId'
@@ -373,7 +448,14 @@ export class JobReads {
       return {
         ...presentPlan(plan),
         canEdit: editor(caller) && canEditJobPlan(plan, member(caller), admin(caller)),
-        versions: versions.map((version) => presentJobVersion(version, caller, schema)),
+        versions: versions.map((version) =>
+          presentJobVersion(
+            version,
+            caller,
+            schema,
+            plan.kind === 'one_off' ? { accounts: [], fallback: OWNER_ACCOUNT } : undefined,
+          ),
+        ),
         triggers: await readJobTriggers(tx, caller.workspaceId, id, canReview),
       };
     });
@@ -400,9 +482,11 @@ export class JobReads {
       const canControl =
         (editor(caller) && (admin(caller) || ownsJob)) ||
         (ownsJob && !job.ended_at && (await hasJobCliElevation(tx, caller)));
+      const accounts = await jobAccountLabels(tx, caller.workspaceId, job.authority.accounts ?? []);
       return {
         ...presentJob(job),
         completionCriteria: job.completion_criteria,
+        access: jobAccess(await getSchema(tx, caller.workspaceId), job.authority, { accounts }),
         stateReason: job.state_reason,
         endedAt: job.ended_at?.toISOString() ?? null,
         expiresAt: job.expires_at.toISOString(),

@@ -24,8 +24,11 @@ it('refreshes a live job and its history through the final background settlement
     id: 'job-1',
     planId: 'plan-1',
     versionId: 'version-1',
+    name: 'Appointment confirmation',
+    description: 'Asks Dana to confirm and stops when she does.',
     goal: 'Confirm the appointment',
     completionCriteria: 'Dana confirms',
+    access: ['Read Patients', 'Send Gmail messages from clinic@example.test'],
     state: 'running',
     focus: null,
     startedBy: { type: 'user', id: 'ada', name: 'Ada' },
@@ -93,6 +96,11 @@ it('refreshes a live job and its history through the final background settlement
     </QueryClientProvider>,
   );
   expect(await screen.findByText('Running')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Appointment confirmation' })).toBeTruthy();
+  expect(screen.getByText('Asks Dana to confirm and stops when she does.')).toBeTruthy();
+  expect(screen.getByText('Confirm the appointment', { selector: 'dd' })).toBeTruthy();
+  expect(screen.getByText('Send Gmail messages from clinic@example.test')).toBeTruthy();
+  expect(screen.getByText('Read Patients')).toBeTruthy();
   expect(await screen.findByText('No runs yet')).toBeTruthy();
   expect(await screen.findByText('No actions yet')).toBeTruthy();
 
