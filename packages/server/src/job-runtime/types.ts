@@ -1,10 +1,14 @@
 import {
   type Actor,
   JOB_RUNTIME_LIMITS,
+  type JOB_SDK_VERSION,
+  type JobPlanRules,
   type JobRecordActionConfig,
+  jobTriggerSource,
   reviewAnswerOptionSchema,
 } from '@retainer/shared';
 import { z } from 'zod';
+import type { Tx } from '../db/tx.js';
 
 export const liveJobStates = ['running', 'waiting', 'needs_you', 'stuck'] as const;
 export type JobState = (typeof liveJobStates)[number] | 'done' | 'stopped' | 'expired';
@@ -101,17 +105,7 @@ export type RecordTransition = {
   cause: readonly string[];
   causeDepth: number;
 };
-export const triggerSourceSchema = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('record_change'),
-    objectTypeId: z.uuid(),
-    operation: z.enum(['create', 'update']),
-    fieldKey: z.string().min(1).optional(),
-    enteredValue: jsonSchema.optional(),
-  }),
-  z.strictObject({ kind: z.literal('record_event'), objectTypeId: z.uuid() }),
-  z.strictObject({ kind: z.literal('schedule'), cron: z.string().min(1) }),
-]);
+export const triggerSourceSchema = jobTriggerSource;
 export type TriggerSource = z.infer<typeof triggerSourceSchema>;
 export type DeliveryKind =
   | 'start'
@@ -151,6 +145,7 @@ export type JobDelivery = {
 };
 export type JobView = {
   id: string;
+  workspace_id: string;
   plan_id: string;
   plan_kind: PlanKind;
   version_id: string;
@@ -174,6 +169,7 @@ export type JobView = {
   timer_reason: string | null;
   next_run_at: Date | null;
   retry_after: Date | null;
+  urgent_at: Date | null;
   ended_at: Date | null;
   outcome: string | null;
   state_reason: string | null;
@@ -183,6 +179,7 @@ export type JobRun = {
   id: string;
   job_id: string;
   number: number;
+  version_id: string | null;
   state: 'leased' | 'retry_due' | 'settled' | 'failed' | 'fenced';
   attempt: number;
   fence: string;
@@ -237,7 +234,22 @@ export const reportSchema = z.strictObject({
 export type JobReport = z.infer<typeof reportSchema>;
 export type JobAnswer = { text: string } | { option: string };
 export type JobSettlement = { jobId: string; runId: string; state: JobState; retrying: boolean };
+/**
+ * The record checks a plan's rules need (jobs-upgrade §10). The filter
+ * compiler lives above this layer, so callers pass it in.
+ */
+export type JobRules = {
+  /** Whether the focus matches the stop rule. A rule that no longer compiles matches. */
+  stopMatches(
+    tx: Tx,
+    workspaceId: string,
+    rules: JobPlanRules | null,
+    focusRecordId: string | null,
+  ): Promise<boolean>;
+};
 export type JobActionRequest = {
+  /** Checks the stop rule before a send is admitted. */
+  rules?: JobRules;
   intent: JobIntent;
   operation: JobOperation;
   input: Json;
@@ -310,7 +322,7 @@ export type PreparedJobStart = {
 };
 export type ActionRetry = { expectedRequestHash: string; acknowledgeUnknown: true };
 export type JobCompiledArtifact = {
-  sdkVersion: 1;
+  sdkVersion: typeof JOB_SDK_VERSION;
   sourceDigest: string;
   sdkDigest: string;
   compiledDigest: string;
@@ -337,6 +349,7 @@ export type JobVersion = {
   grant_ceiling: JobGrantCeiling;
   limits: JobLimits;
   record_action: JobRecordActionConfig | null;
+  rules: JobPlanRules | null;
   validation: JobValidation;
   consented_by: string | null;
   consent_digest: string | null;

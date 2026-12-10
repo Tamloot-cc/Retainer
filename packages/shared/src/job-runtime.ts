@@ -5,7 +5,7 @@ import { reviewAnswerOptionSchema } from './enrollments.js';
 import { FIELD_TYPES } from './field-types.js';
 import { inputSchema } from './input-schema.js';
 
-export const JOB_SDK_VERSION = 1 as const;
+export const JOB_SDK_VERSION = 2 as const;
 export const JOB_RUNNER_REGISTRATION_ID = 'dc276a55-8145-4ad8-a366-71c668e539f1';
 export const JOB_RUNNER_FUNCTION_ID = '61f58aa3-87e1-407a-87a8-41a1a7214ca6';
 export const JOB_RUNTIME_PREFIX = '/v1/jobs/runtime/';
@@ -83,6 +83,7 @@ const jobDeliverySchema = z.discriminatedUnion('kind', [
       receiptId: z.uuid(),
       triggerId: z.uuid().optional(),
       focusRecordId: z.uuid().optional(),
+      eventId: z.uuid().optional(),
     }),
   }),
   z.strictObject({
@@ -148,6 +149,31 @@ export const jobDeliveryCursorSchema = z
   .regex(/^(0|[1-9]\d{0,18})$/)
   .refine((cursor) => cursor.length < 19 || cursor <= '9223372036854775807');
 
+/** What this plan already did for the focus record, from the jobs and action log (jobs-upgrade §9.2). */
+export const jobPreviousSchema = z.strictObject({
+  jobs: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        state: z.enum(['done', 'stopped', 'expired']),
+        outcome: z.string().nullable(),
+        endedAt: timestamp,
+      }),
+    )
+    .max(5),
+  sends: z
+    .array(
+      z.strictObject({
+        at: timestamp,
+        operation: z.string(),
+        status: actionStatus,
+        jobId: z.uuid(),
+      }),
+    )
+    .max(20),
+});
+export type JobPrevious = z.infer<typeof jobPreviousSchema>;
+
 export const jobRuntimeContextSchema = z.strictObject({
   job: z.strictObject({
     id: z.uuid(),
@@ -157,6 +183,8 @@ export const jobRuntimeContextSchema = z.strictObject({
     focusRecordId: z.uuid().nullable(),
     notes: jsonObject,
     timer: z.strictObject({ at: timestamp, reason: boundedText }).nullable(),
+    previous: jobPreviousSchema.nullable(),
+    sendAllowedAt: timestamp.nullable(),
   }),
   run: z.strictObject({
     id: z.uuid(),
@@ -180,7 +208,14 @@ export const jobRuntimeContextSchema = z.strictObject({
 export type JobRuntimeContext = z.infer<typeof jobRuntimeContextSchema>;
 
 export const jobReadRequestSchema = z.strictObject({
-  operation: z.enum(['records.get', 'records.query', 'events.content', 'history']),
+  operation: z.enum([
+    'records.get',
+    'records.query',
+    'records.context',
+    'records.timeline',
+    'events.content',
+    'history',
+  ]),
   args: jsonObject,
 });
 
@@ -245,6 +280,9 @@ export const jobSdkDescriptionSchema = z.strictObject({
         query: z.boolean().optional(),
         upsert: z.boolean().optional(),
         patch: z.boolean().optional(),
+        remember: z.boolean().optional(),
+        /** A calendar entry, read with its participants and the records it is about. */
+        calendar: z.boolean().optional(),
       }),
     )
     .max(100),

@@ -1688,6 +1688,27 @@
       "when": 1796904750726,
       "tag": "0240_job_plan_names_required",
       "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1796912575012,
+      "tag": "0241_jobs_upgrade",
+      "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1796912581679,
+      "tag": "0242_jobs_upgrade_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 243,
+      "version": "7",
+      "when": 1796923574965,
+      "tag": "0243_jobs_occurrence_triggers",
+      "breakpoints": true
     }
   ]
 }

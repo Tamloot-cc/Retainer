@@ -151,7 +151,7 @@ it('exposes Jobs plan controls and browser-held bulk approval through REST and t
   await service.recordValidation(workspace.id, plan.id, version.id, {
     status: 'valid',
     sourceDigest: artifact.sourceDigest,
-    sdkVersion: '1',
+    sdkVersion: '2',
     artifact,
   });
   const details = await client.jobPlan(plan.id);
@@ -365,7 +365,7 @@ it('keeps an older pinned chat card and its credential-bound Start receipts', as
   await service.recordValidation(workspace.id, badPlanId, badVersionId, {
     status: 'invalid',
     sourceDigest: createHash('sha256').update(invalidSource).digest('hex'),
-    sdkVersion: '1',
+    sdkVersion: '2',
     problems: checked.problems,
   });
   expect(await badStatus()).toEqual({
@@ -417,7 +417,7 @@ it('keeps an older pinned chat card and its credential-bound Start receipts', as
   await service.recordValidation(workspace.id, planId, start.expectedVersionId, {
     status: 'valid',
     sourceDigest: artifact.sourceDigest,
-    sdkVersion: '1',
+    sdkVersion: '2',
     artifact,
   });
 
@@ -486,9 +486,9 @@ it('rejects a changed input, version or focus before writing any Start state', a
     await service.recordValidation(workspace.id, plan.id, version.id, {
       status: 'valid',
       sourceDigest: digest(source),
-      sdkVersion: '1',
+      sdkVersion: '2',
       artifact: {
-        sdkVersion: 1,
+        sdkVersion: 2,
         sourceDigest: digest(source),
         compiledDigest: digest(javascript),
         sdkDigest: 'a'.repeat(64),

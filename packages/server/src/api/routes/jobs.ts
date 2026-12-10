@@ -16,7 +16,9 @@ import {
   type JobPlan,
   type JobPlanAuthoring,
   type JobPlanDetail,
+  type JobPlanJobsResult,
   type JobPlanKind,
+  type JobPlanStats,
   type JobPlanVersion,
   type JobPlanVersionInput,
   type JobPrepareInput,
@@ -29,8 +31,11 @@ import {
   type JobStartInput,
   type JobStartReceipt,
   type JobState,
+  type JobSweep,
   type JobTrigger,
   type JobTriggerInput,
+  type JobTriggerPreview,
+  type JobTriggerSource,
   type JobView,
   jobApproveInput,
   jobAuthoringInput,
@@ -51,6 +56,7 @@ import {
   jobStartInput,
   jobState,
   jobTriggerInput,
+  jobTriggerPreviewInput,
   type Page,
   type PreparedJob,
   type PreparedJobBatch,
@@ -121,6 +127,19 @@ export interface JobsApi {
   ): Promise<JobStartReceipt>;
   withdrawVersion(caller: Caller, planId: string, versionId: string): Promise<JobPlanVersion>;
   addTrigger(caller: Caller, planId: string, input: JobTriggerInput): Promise<JobTrigger>;
+  previewTrigger(
+    caller: Caller,
+    planId: string,
+    source: JobTriggerSource,
+  ): Promise<JobTriggerPreview>;
+  planStats(caller: Caller, planId: string): Promise<JobPlanStats>;
+  planSweeps(caller: Caller, planId: string, page: Pagination): Promise<Page<JobSweep>>;
+  controlPlanJobs(
+    caller: Caller,
+    planId: string,
+    expectedVersionId: string,
+    control: 'stop' | 'retry',
+  ): Promise<JobPlanJobsResult>;
   disableTrigger(caller: Caller, planId: string, triggerId: string): Promise<void>;
   recordActions(caller: Caller, objectTypeId: string): Promise<{ items: JobRecordAction[] }>;
   prepareBulkStart(
@@ -379,6 +398,29 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
     const input = await readBody(c, jobTriggerInput, maxDeliveryBody);
     return c.json(await jobs.addTrigger(c.get('caller'), idParam(c, 'planId'), input), 201);
   });
+  app.post('/job-plans/:planId/triggers/preview', requireScope('read'), async (c) => {
+    const { source } = await readBody(c, jobTriggerPreviewInput, maxDeliveryBody);
+    return c.json(await jobs.previewTrigger(c.get('caller'), idParam(c, 'planId'), source));
+  });
+  app.get('/job-plans/:planId/stats', requireScope('read'), async (c) =>
+    c.json(await jobs.planStats(c.get('caller'), idParam(c, 'planId'))),
+  );
+  app.get('/job-plans/:planId/sweeps', requireScope('read'), async (c) =>
+    c.json(await jobs.planSweeps(c.get('caller'), idParam(c, 'planId'), page(c))),
+  );
+  for (const control of ['stop', 'retry'] as const) {
+    app.post(`/job-plans/:planId/jobs/${control}`, requireScope('admin'), async (c) => {
+      const { expectedVersionId } = await readBody(c, jobPlanControlInput, maxDeliveryBody);
+      return c.json(
+        await jobs.controlPlanJobs(
+          c.get('caller'),
+          idParam(c, 'planId'),
+          expectedVersionId,
+          control,
+        ),
+      );
+    });
+  }
   app.delete('/job-plans/:planId/triggers/:triggerId', requireScope('admin'), async (c) => {
     await jobs.disableTrigger(c.get('caller'), idParam(c, 'planId'), idParam(c, 'triggerId'));
     return c.body(null, 204);

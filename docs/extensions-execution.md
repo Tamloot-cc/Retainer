@@ -153,7 +153,9 @@ in `RETAINER_EXTENSION_BUNDLES`. Give the API and executor the same random
 `RETAINER_JOB_ENDING_SECRET` and configure the run signing keys. The API and
 executor use the extension overlay from `docker/compose.extensions.yml`.
 Plan checks start without a network. A run gets a fresh internal network
-with the API as its only peer.
+with the API as its only peer. `RETAINER_JOBS_CONCURRENCY` (default 4, at
+most 32) sets how many job runs one workspace has live at a time; the
+executor runs at most `RETAINER_EXECUTOR_CONCURRENCY` of them.
 
 Fixed-step model calls use the model proxy. For agent visits, add
 `docker/compose.agent.yml` and set `RETAINER_AGENT_UPSTREAM=http://agent:8788`

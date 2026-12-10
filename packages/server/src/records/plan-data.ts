@@ -88,6 +88,13 @@ export function keyed(schema: CompiledSchema, record: PresentedRecord): RoutineR
           about: record.event.about,
         }
       : {}),
+    // A calendar entry is read with the people and records it is attached to (jobs-upgrade §9.1).
+    ...(record.calendar
+      ? {
+          participants: record.calendar.participants.matched.map((p) => p.recordId),
+          about: record.calendar.about,
+        }
+      : {}),
   };
 }
 

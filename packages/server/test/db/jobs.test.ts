@@ -675,7 +675,7 @@ async function fixture(maxRuns = 4, maxSends = 2, shared = false, inputSchema = 
       sourceDigest: version.source_digest,
       sdkVersion: version.sdk_version,
       artifact: {
-        sdkVersion: 1,
+        sdkVersion: 2,
         sourceDigest: version.source_digest,
         sdkDigest: 'a'.repeat(64),
         compiledDigest: createHash('sha256').update(version.source).digest('hex'),
@@ -1242,8 +1242,7 @@ describe('Jobs transaction engine', () => {
         threadId: 'new-thread',
         eventId: gmailEvent.id,
         objectTypeId: conversation.id,
-        participantIds: [focus],
-        firstInThread: true,
+        linkedRecordIds: [focus],
         owner: undefined,
       }),
     );

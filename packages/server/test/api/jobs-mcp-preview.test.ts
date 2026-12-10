@@ -76,7 +76,7 @@ it('allows MCP previews only for a live OAuth connection with access to the exac
   await service.recordValidation(workspace.id, planId, versionId, {
     status: 'valid',
     sourceDigest: checked.artifact.sourceDigest,
-    sdkVersion: '1',
+    sdkVersion: '2',
     artifact: checked.artifact,
   });
   await expect(api.preview(caller, planId, versionId, { input: {} })).rejects.toMatchObject({

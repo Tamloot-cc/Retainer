@@ -26,7 +26,7 @@ type Ending =
   | { kind: 'finish'; outcome: string };
 type JobReport = { ending: Ending; endingProof?: string; notes: JsonObject; log: string; changed: boolean };
 type Delivery = { id: string; receivedAt: string } & (
-  | { kind: 'start'; payload: { receiptId: string; triggerId?: string; focusRecordId?: string } }
+  | { kind: 'start'; payload: { receiptId: string; triggerId?: string; focusRecordId?: string; eventId?: string } }
   | { kind: 'reply'; payload: { eventId: string; connectionId: string; threadId: string } }
   | { kind: 'event'; payload: { recordId: string; triggerId?: string } }
   | { kind: 'timer'; payload: { at: string; reason: string } }
@@ -48,9 +48,27 @@ type HistoryItem = {
 type History = { items: HistoryItem[]; nextCursor: string | null };
 type RecordFields = { id: string; createdAt: string; updatedAt: string };
 type EventFields = RecordFields & { occurredAt: string; participants: string[]; about: string[] };
+type CalendarFields = RecordFields & { participants: string[]; about: string[] };
 type RecordPage<T> = { records: T[]; count: number; nextCursor: string | null };
 type RecordQuery = { filter?: JsonObject; sort?: { field: string; direction?: 'asc' | 'desc' }[]; limit?: number; cursor?: string };
 type RecordWrite = { id: string; fields: Record<string, 'applied' | 'pending_review' | 'superseded'> };
+type ContextPack = {
+  record: { id: string; object: string; label: string | null; fields: JsonObject };
+  linkedRecords: JsonObject[];
+  facts: JsonObject[];
+  recentEvents: JsonObject[];
+  upcoming?: JsonObject[];
+  omitted: { linkedRecords: number; facts: number; recentEvents: number };
+  tokenEstimate: number;
+};
+type TimelineKind = 'event' | 'field_change' | 'fact' | 'entry';
+type TimelineItem = { kind: TimelineKind; at: string } & JsonObject;
+type TimelinePage = { items: TimelineItem[]; nextCursor: string | null };
+type TimelineQuery = { types?: TimelineKind[]; eventTypes?: string[]; fields?: string[]; from?: string; to?: string; limit?: number; cursor?: string };
+type Previous = {
+  jobs: { id: string; state: 'done' | 'stopped' | 'expired'; outcome: string | null; endedAt: string }[];
+  sends: { at: string; operation: string; status: 'pending' | 'done' | 'failed' | 'unknown'; jobId: string }[];
+};
 type OutputSchema =
   | { type: 'string' | 'number' | 'integer' | 'boolean' | 'null'; enum?: readonly (string | number)[]; description?: string }
   | { type: 'array'; items: OutputSchema; maxItems?: number; description?: string }
@@ -74,6 +92,9 @@ export function jobSdkDeclarations(description: JobSdkDescription): string {
   const query: string[] = [];
   const upsert: string[] = [];
   const patch: string[] = [];
+  const context: string[] = [];
+  const timeline: string[] = [];
+  const remember: string[] = [];
   const objects = description.objects.toSorted((a, b) =>
     a.schema.name.localeCompare(b.schema.name),
   );
@@ -92,10 +113,22 @@ export function jobSdkDeclarations(description: JobSdkDescription): string {
           `${JSON.stringify(field.key)}${field.required ? '' : '?'}: ${routineFieldTypeScript(field)}${field.acceptsNull && field.type !== 'json' ? ' | null' : ''}`,
       );
     aliases.push(
-      `type ${record} = ${object.schema.isEvent ? 'EventFields' : 'RecordFields'} & { ${read.join('; ')} };`,
+      `type ${record} = ${object.schema.isEvent ? 'EventFields' : object.calendar ? 'CalendarFields' : 'RecordFields'} & { ${read.join('; ')} };`,
       `type ${values} = { ${write.join('; ')} };`,
     );
-    if (object.get) get.push(`(object: ${name}, id: string): Promise<${record} | null>`);
+    if (object.get) {
+      get.push(`(object: ${name}, id: string): Promise<${record} | null>`);
+      context.push(
+        `(object: ${name}, id: string, options?: { tokenBudget?: number }): Promise<ContextPack | null>`,
+      );
+      timeline.push(
+        `(object: ${name}, id: string, query?: TimelineQuery): Promise<TimelinePage | null>`,
+      );
+    }
+    if (object.remember && !object.schema.isEvent)
+      remember.push(
+        `(intent: Intent, object: ${name}, id: string, text: string, source?: string): Promise<EffectResult<{ factId: string }>>`,
+      );
     if (object.get && object.schema.isEvent)
       evidence.push(`(object: ${name}, id: string): Promise<string | null>`);
     if (object.query)
@@ -115,13 +148,21 @@ export function jobSdkDeclarations(description: JobSdkDescription): string {
       (tool) =>
         `(intent: Intent, name: ${JSON.stringify(tool.name)}, input: ${jsonSchemaTypeScript(tool.input)}): Promise<EffectResult<${jsonSchemaTypeScript(tool.output)}>>`,
     );
-  const methods = Object.entries({ get, query, upsert, patch }).flatMap(([method, signatures]) =>
+  const methods = Object.entries({
+    get,
+    query,
+    context,
+    timeline,
+    upsert,
+    patch,
+    remember,
+  }).flatMap(([method, signatures]) =>
     signatures.length ? [`${method}: { ${signatures.join('; ')} };`] : [],
   );
   return `${sharedTypes}
 ${aliases.join('\n')}
 type JobContext = {
-  job: { id: string; goal: string; completionCriteria: string; input: ${jsonSchemaTypeScript(description.input)}; focusRecordId: string | null; notes: JsonObject; timer: { at: string; reason: string } | null };
+  job: { id: string; goal: string; completionCriteria: string; input: ${jsonSchemaTypeScript(description.input)}; focusRecordId: string | null; notes: JsonObject; timer: { at: string; reason: string } | null; previous: Previous | null; sendAllowedAt: string | null };
   run: { id: string; now: string; timeZone: string; finalReason: 'time_limit' | 'run_limit' | null };
   deliveries: Delivery[];
   history: History;

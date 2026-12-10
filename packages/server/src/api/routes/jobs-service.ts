@@ -187,6 +187,11 @@ export function createJobsApi(
       return saved;
     },
     disableTrigger: (caller, plan, trigger) => service.disableTrigger(caller, plan, trigger),
+    previewTrigger: (caller, plan, source) => service.previewTrigger(caller, plan, source),
+    planStats: (caller, plan) => service.planStats(caller, plan),
+    planSweeps: (caller, plan, page) => service.planSweeps(caller, plan, page),
+    controlPlanJobs: (caller, plan, version, control) =>
+      service.controlPlanJobs(caller, plan, version, control),
     recordActions: (caller, objectTypeId) => reads.recordActions(caller, objectTypeId),
     prepareBulkStart: async (caller, planId, input) => {
       const prepared = await service.prepareBulkStart(caller, planId, input);

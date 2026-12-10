@@ -75,6 +75,8 @@ async function fixture(source: string) {
       focusRecordId: null,
       notes: {},
       timer: null,
+      previous: null,
+      sendAllowedAt: null,
     },
     run: { id: runId, now, timeZone: 'UTC', finalReason: null },
     deliveries: [

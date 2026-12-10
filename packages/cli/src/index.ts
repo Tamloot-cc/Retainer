@@ -11,7 +11,12 @@ import {
   RetainerAccountClient,
   RetainerApiError,
 } from '@retainer/sdk';
-import { enrollmentInputSchema, jobState, pinnedMcpAddress } from '@retainer/shared';
+import {
+  enrollmentInputSchema,
+  jobState,
+  jobTriggerPreviewInput,
+  pinnedMcpAddress,
+} from '@retainer/shared';
 import { interactiveChat, sendMessage, startFailure } from './agent-chat.js';
 import { commandGroups } from './commands.js';
 import {
@@ -74,6 +79,7 @@ const fileCommands = new Set([
   'job-plan prepare',
   'job-plan run-now',
   'job-plan held',
+  'job-plan trigger-preview',
   'build prepare',
   'record create',
   'record update',
@@ -111,7 +117,12 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (options['for-edit'] && command !== 'job-plan show')
     throw new Usage('--for-edit applies to job-plan show.');
   if (command === 'job note') required(options.message, '--message <text>');
-  if (command === 'job-plan pause' || command === 'job-plan resume')
+  if (
+    command === 'job-plan pause' ||
+    command === 'job-plan resume' ||
+    command === 'job-plan stop-all' ||
+    command === 'job-plan retry-all'
+  )
     required(options['expected-version'], '--expected-version <version>');
   if (command === 'jobs' && !jobState.optional().safeParse(options.state).success)
     throw new Usage(`Choose a job state from ${jobState.options.join(', ')}.`);
@@ -852,6 +863,24 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
           ? await api.pauseJobPlan(first(), version)
           : await api.resumeJobPlan(first(), version),
       );
+    }
+    case 'job-plan stop-all':
+    case 'job-plan retry-all': {
+      const version = required(options['expected-version'], '--expected-version <version>');
+      return wrap(
+        command === 'job-plan stop-all'
+          ? await api.stopJobPlanJobs(first(), version)
+          : await api.retryJobPlanJobs(first(), version),
+      );
+    }
+    case 'job-plan stats':
+      return wrap(await api.jobPlanStats(first()));
+    case 'job-plan sweeps':
+      return wrap(await api.jobPlanSweeps(first()));
+    case 'job-plan trigger-preview': {
+      const parsed = jobTriggerPreviewInput.safeParse(await readInput());
+      if (!parsed.success) throw new Usage('Give the trigger as {"source": {...}}.');
+      return wrap(await api.previewJobTrigger(first(), parsed.data.source));
     }
     case 'job-plan run-now':
       return wrap(await api.runJobScheduleNow(first(), await readInput(), jobRequestKey()));

@@ -13,13 +13,17 @@ import { AppError, notFound } from '../errors.js';
 import { readAction } from '../job-runtime/actions.js';
 import { admitJob } from '../job-runtime/authority.js';
 import type { JobEngine } from '../job-runtime/engine.js';
+import { planPrevious, sendAllowedAt, sendRefusal } from '../job-runtime/plan-rules.js';
 import type { JobAction, JobLease, Json } from '../job-runtime/types.js';
 import { keyed, mapFilter } from '../records/plan-data.js';
 import { queryInputSchema, queryRecords } from '../records/query.js';
-import { getRecord } from '../records/read.js';
+import { findLiveRecord, getRecord } from '../records/read.js';
 import { requireObject } from '../records/service.js';
-import { type CompiledObject, getSchema } from '../schema/compiled.js';
+import { contextInputSchema, contextPack } from '../retrieval/context.js';
+import { timelineInputSchema, timelinePage } from '../retrieval/timeline.js';
+import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/compiled.js';
 import { readJobEventContent } from './evidence.js';
+import { jobRules } from './rules.js';
 
 type ReadRequest = z.infer<typeof jobReadRequestSchema>;
 export type JobActionGuard = (tx: Tx) => Promise<void>;
@@ -64,6 +68,29 @@ const queryRequest = queryInputSchema
   })
   .extend({ object: z.string().min(1) });
 const getRequest = z.strictObject({ object: z.string().min(1), id: z.uuid() });
+const contextRequest = getRequest.extend(contextInputSchema.partial().shape);
+const timelineRequest = getRequest.extend(timelineInputSchema.partial().shape);
+
+/** Read operations admitted by the grant to read an object's records (§9.1). */
+export const readGrant = (operation: ReadRequest['operation']) =>
+  operation === 'records.query' ? 'records.query' : 'records.get';
+
+/** Whether a live, visible record of this object has this ID. */
+async function isRecordOf(
+  tx: Tx,
+  workspaceId: string,
+  schema: CompiledSchema,
+  object: CompiledObject,
+  id: string,
+) {
+  try {
+    const row = await findLiveRecord(tx, workspaceId, schema, id);
+    return row.object_type_id === object.id ? row.id : null;
+  } catch (error) {
+    if (error instanceof AppError && error.status === 404) return null;
+    throw error;
+  }
+}
 
 type HistoryRow = Pick<JobAction, 'id' | 'intent_key' | 'operation' | 'status' | 'error_code'>;
 
@@ -116,13 +143,32 @@ export class JobActionBroker {
     const {
       context: { job, run, version, deliveries, timeZone, nextDeliveryCursor },
       actions,
+      previous,
+      allowedAt,
     } = await this.withAuthority(lease, async () => {
       const context = await this.options.engine.context(lease, deliveryAfter);
-      const actions = await inWorkspace(this.options.sql, lease.workspaceId, async (tx) => {
-        await admitJob(tx, lease);
-        return history(tx, lease, undefined);
-      });
-      return { context, actions };
+      const { actions, previous, allowedAt } = await inWorkspace(
+        this.options.sql,
+        lease.workspaceId,
+        async (tx) => {
+          await admitJob(tx, lease);
+          const { job, run, version } = context;
+          const focus = run.focus_at_claim;
+          return {
+            actions: await history(tx, lease, undefined),
+            previous: await planPrevious(tx, lease.workspaceId, job.plan_id, focus, job.id),
+            allowedAt: await sendAllowedAt(
+              tx,
+              lease.workspaceId,
+              job.plan_id,
+              focus,
+              version.rules,
+              context.now,
+            ),
+          };
+        },
+      );
+      return { context, actions, previous, allowedAt };
     });
     return jobRuntimeContextSchema.parse({
       job: {
@@ -136,6 +182,8 @@ export class JobActionBroker {
           run.timer_at_claim && run.timer_reason_at_claim
             ? { at: run.timer_at_claim.toISOString(), reason: run.timer_reason_at_claim }
             : null,
+        previous,
+        sendAllowedAt: allowedAt?.toISOString() ?? null,
       },
       run: {
         id: run.id,
@@ -171,13 +219,45 @@ export class JobActionBroker {
         const object = requireObject(schema, z.string().min(1).parse(args.object));
         await admitJob(tx, lease, {
           kind: 'record_read',
-          operation: operation === 'events.content' ? 'records.get' : operation,
+          operation: readGrant(operation),
           objectTypeId: object.id,
         });
         await guard?.(tx);
         if (operation === 'events.content') {
           const { id } = getRequest.parse(args);
-          return object.isEvent ? readJobEventContent(tx, lease, object.id, id) : null;
+          return object.isEvent ? readJobEventContent(tx, lease, schema, object.id, id) : null;
+        }
+        if (operation === 'records.context') {
+          const { id, tokenBudget } = contextRequest.parse(args);
+          const record = await isRecordOf(tx, lease.workspaceId, schema, object, id);
+          if (!record) return null;
+          return z
+            .json()
+            .parse(
+              await contextPack(
+                tx,
+                lease.workspaceId,
+                schema,
+                record,
+                contextInputSchema.parse({ tokenBudget }),
+              ),
+            );
+        }
+        if (operation === 'records.timeline') {
+          const { id, object: _object, ...input } = timelineRequest.parse(args);
+          const record = await isRecordOf(tx, lease.workspaceId, schema, object, id);
+          if (!record) return null;
+          return z
+            .json()
+            .parse(
+              await timelinePage(
+                tx,
+                lease.workspaceId,
+                schema,
+                record,
+                timelineInputSchema.parse(input),
+              ),
+            );
         }
         if (operation === 'records.get') {
           const { id } = getRequest.parse(args);
@@ -277,8 +357,21 @@ export class JobActionBroker {
           and kind='action_retry' and payload->>'actionId'=${actionId}`;
         if (!claimed)
           throw new AppError(403, 'job_retry_not_claimed', 'this batch did not claim that retry');
-        const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId);
+        const action = await readAction(tx, lease.workspaceId, lease.jobId, actionId, true);
         if (!action.retry_of || action.kind !== 'tool') throw notFound('job action retry');
+        // An authorized resend still honors the stop rule; its prompted run is exempt from the gap.
+        const refusal =
+          action.effect_class === 'send' &&
+          action.status === 'pending' &&
+          action.dispatch_state === 'reserved'
+            ? await sendRefusal(tx, lease, jobRules)
+            : null;
+        if (refusal) {
+          await tx`update jobs set send_count=greatest(send_count-1,0) where id=${lease.jobId}`;
+          const [refused] = await tx<JobAction[]>`update job_actions set status='failed',
+            error_code=${refusal},finished_at=clock_timestamp() where id=${action.id} returning *`;
+          return result(refused ?? action);
+        }
         return result(await this.options.tool.retry(tx, lease, action));
       }),
     );

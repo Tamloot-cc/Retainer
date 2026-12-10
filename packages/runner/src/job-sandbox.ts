@@ -10,6 +10,10 @@ const retainer = Object.freeze({
   records: Object.freeze({
     get: (object, id) => read('records.get', { object, id }),
     query: (object, input) => read('records.query', { object, ...plain(input) }),
+    context: (object, id, options) => read('records.context', { object, id, ...plain(options) }),
+    timeline: (object, id, query) => read('records.timeline', { object, id, ...plain(query) }),
+    remember: (intent, object, id, text, source) =>
+      effect(intent, 'record_write', 'records.remember', { object, id, text, source }),
     upsert: (intent, object, values, source) =>
       effect(intent, 'record_write', 'records.upsert', { object, values, source }),
     patch: (intent, object, id, values, source) =>

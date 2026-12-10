@@ -1,0 +1,159 @@
+import type { JobPlanRules, JobPrevious } from '@retainer/shared';
+import type { Tx } from '../db/tx.js';
+import { jobClock } from './state.js';
+import type { JobAuthority, JobLease, JobRules, JobVersion } from './types.js';
+
+/** Five failed runs in a row across a plan's jobs pause the plan (jobs-upgrade §11.2). */
+export const PLAN_FAILURE_PAUSE = 5;
+const HOUR_MS = 3_600_000;
+
+/** Kinds of delivery that a person or the outside world sends: they make a run prompted. */
+const PROMPTING_KINDS = ['reply', 'event', 'answer', 'note', 'action_retry'] as const;
+
+/**
+ * Whether a delivery was sent by a person or from outside: a reply, an event,
+ * an answer, a note, an authorized resend, or a start by a person (no
+ * trigger) or by an event. Such a delivery is claimed first, and a run that
+ * holds one is exempt from send spacing (§10.2, §11.4).
+ */
+export function promptingDelivery(kind: string, payload: Record<string, unknown>) {
+  if ((PROMPTING_KINDS as readonly string[]).includes(kind)) return true;
+  return kind === 'start' && (payload.eventId !== undefined || payload.triggerId === undefined);
+}
+
+/** Whether this run's batch holds a prompting delivery. */
+export async function promptedRun(tx: Tx, lease: JobLease) {
+  const rows = await tx<{ kind: string; payload: Record<string, unknown> }[]>`
+    select kind,payload from job_inbox where workspace_id=${lease.workspaceId}
+      and job_id=${lease.jobId} and run_id=${lease.runId}`;
+  return rows.some((row) => promptingDelivery(row.kind, row.payload));
+}
+
+/**
+ * The plan's last send to one focus record, in any job: a pending or Unknown
+ * send counts as sent, a failed or refused one does not.
+ */
+async function lastPlanSend(tx: Tx, workspaceId: string, planId: string, focus: string) {
+  const [row] = await tx<{ at: Date | null }[]>`
+    select max(a.created_at) as at from job_actions a join jobs j
+      on j.workspace_id=a.workspace_id and j.id=a.job_id
+    where j.workspace_id=${workspaceId} and j.plan_id=${planId} and j.focus_record_id=${focus}
+      and a.effect_class='send' and a.status in ('pending','done','unknown')`;
+  return row?.at ?? null;
+}
+
+/** When the next unprompted send to the focus is allowed, or null when it is allowed now. */
+export async function sendAllowedAt(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  focus: string | null,
+  rules: JobPlanRules | null,
+  now: Date,
+) {
+  if (!focus || !rules?.sendGapHours) return null;
+  const last = await lastPlanSend(tx, workspaceId, planId, focus);
+  if (!last) return null;
+  const allowed = new Date(last.getTime() + rules.sendGapHours * HOUR_MS);
+  return allowed > now ? allowed : null;
+}
+
+/** Serializes the gap check of every job of one plan that sends to one record. */
+async function lockPlanFocus(tx: Tx, workspaceId: string, planId: string, focus: string) {
+  await tx`select pg_advisory_xact_lock(21439,hashtext(${`${workspaceId}:${planId}:${focus}`}))`;
+}
+
+/**
+ * Why a send must be refused before it is admitted, or null (§10.1, §10.2).
+ * The caller holds the job lock.
+ */
+export async function sendRefusal(
+  tx: Tx,
+  lease: JobLease,
+  checks: JobRules | undefined,
+): Promise<'stop_rule' | 'send_gap' | null> {
+  const [job] = await tx<
+    { plan_id: string; focus_record_id: string | null; rules: JobPlanRules | null }[]
+  >`
+    select j.plan_id,j.focus_record_id,v.rules from jobs j join job_plan_versions v
+      on v.workspace_id=j.workspace_id and v.id=j.version_id
+    where j.workspace_id=${lease.workspaceId} and j.id=${lease.jobId}`;
+  if (!job?.focus_record_id || !job.rules) return null;
+  if (checks && (await checks.stopMatches(tx, lease.workspaceId, job.rules, job.focus_record_id)))
+    return 'stop_rule';
+  if (!job.rules.sendGapHours) return null;
+  await lockPlanFocus(tx, lease.workspaceId, job.plan_id, job.focus_record_id);
+  if (await promptedRun(tx, lease)) return null;
+  const allowed = await sendAllowedAt(
+    tx,
+    lease.workspaceId,
+    job.plan_id,
+    job.focus_record_id,
+    job.rules,
+    await jobClock(tx),
+  );
+  return allowed ? 'send_gap' : null;
+}
+
+/** What this plan already did for the focus record (§9.2), from `jobs` and `job_actions`. */
+export async function planPrevious(
+  tx: Tx,
+  workspaceId: string,
+  planId: string,
+  focus: string | null,
+  jobId: string,
+): Promise<JobPrevious | null> {
+  if (!focus) return null;
+  const jobs = await tx<
+    { id: string; state: 'done' | 'stopped' | 'expired'; outcome: string | null; ended_at: Date }[]
+  >`select id,state,outcome,ended_at from jobs where workspace_id=${workspaceId} and plan_id=${planId}
+      and focus_record_id=${focus} and id<>${jobId} and ended_at is not null
+    order by ended_at desc,id desc limit 5`;
+  const sends = await tx<
+    {
+      created_at: Date;
+      operation: string;
+      status: 'pending' | 'done' | 'failed' | 'unknown';
+      job_id: string;
+    }[]
+  >`select a.created_at,a.operation,a.status,a.job_id from job_actions a join jobs j
+      on j.workspace_id=a.workspace_id and j.id=a.job_id
+    where j.workspace_id=${workspaceId} and j.plan_id=${planId} and j.focus_record_id=${focus}
+      and a.effect_class='send' and (a.error_code is null or a.error_code not in ('stop_rule','send_gap'))
+    order by a.created_at desc,a.id desc limit 20`;
+  return {
+    jobs: jobs.map((row) => ({
+      id: row.id,
+      state: row.state,
+      outcome: row.outcome,
+      endedAt: row.ended_at.toISOString(),
+    })),
+    sends: sends.map((row) => ({
+      at: row.created_at.toISOString(),
+      operation: row.operation,
+      status: row.status,
+      jobId: row.job_id,
+    })),
+  };
+}
+
+/**
+ * The grant a live job takes when it moves to a new version (§11.1): the
+ * version's records, model and tools, for the same member. A job a trigger
+ * started takes the version's named accounts when it names the same member;
+ * otherwise it keeps the accounts it was bound to. Returns null when a
+ * granted tool has no bound account.
+ */
+export function movedAuthority(old: JobAuthority, version: JobVersion): JobAuthority | null {
+  const grant = version.grant_ceiling;
+  const named = grant.triggerMember;
+  const accounts =
+    old.trigger && named?.userId === old.principalUserId
+      ? named.accounts
+      : old.accounts.filter((account) =>
+          grant.tools.some((tool) => tool.registrationId === account.registrationId),
+        );
+  if (grant.tools.some((tool) => !accounts.some((a) => a.registrationId === tool.registrationId)))
+    return null;
+  return { ...old, records: grant.records, model: grant.model, tools: grant.tools, accounts };
+}

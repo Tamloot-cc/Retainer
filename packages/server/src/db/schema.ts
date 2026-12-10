@@ -6,6 +6,7 @@ import type {
   FieldType,
   JobBulkPrepareInput,
   JobBulkStartReceipt,
+  JobPlanRules,
   JobPreviewEvidence,
   JobRecordActionConfig,
   ObjectClass,
@@ -5331,6 +5332,10 @@ export const jobPlans = pgTable(
     activeVersionId: uuid('active_version_id'),
     feedPosition: bigint('feed_position', { mode: 'bigint' }),
     feedError: text('feed_error'),
+    /** Failed runs in a row across the plan's jobs; five pause the plan (jobs-upgrade §11.2). */
+    failedStreak: integer('failed_streak').notNull().default(0),
+    /** Why a paused plan is paused: 'admin' or 'failures'. */
+    pausedReason: text('paused_reason'),
     createdBy: jsonb('created_by').$type<Actor>().notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -5356,6 +5361,11 @@ export const jobPlans = pgTable(
         and (${t.status} not in ('active','paused') or ${t.activeVersionId} is not null)
         and (${t.status}<>'paused' or ${t.kind}='shared')`,
     ),
+    check(
+      'job_plans_paused_reason',
+      sql`${t.pausedReason} is null or ${t.pausedReason} in ('admin','failures')`,
+    ),
+    check('job_plans_failed_streak', sql`${t.failedStreak}>=0`),
     tenantPolicy('job_plans_workspace', t.workspaceId),
   ],
 ).enableRLS();
@@ -5379,6 +5389,8 @@ export const jobPlanVersions = pgTable(
     grantCeiling: jsonb('grant_ceiling').notNull(),
     limits: jsonb('limits').notNull(),
     recordAction: jsonb('record_action').$type<JobRecordActionConfig>(),
+    /** `stopWhen` and `sendGapHours` (jobs-upgrade §10). */
+    rules: jsonb('rules').$type<JobPlanRules>(),
     validation: jsonb('validation').notNull().default({ status: 'pending' }),
     consentedBy: uuid('consented_by'),
     consentDigest: text('consent_digest'),
@@ -5553,7 +5565,9 @@ export const jobTriggers = pgTable(
       'job_trigger_mode',
       sql`(${t.mode}='wake' and ${t.sourceKind}='record_event' and ${t.keyMode} is null)
     or (${t.mode}='start' and ${t.keyMode} is not null and
-    ((${t.sourceKind}='schedule' and ${t.keyMode}='occurrence') or (${t.sourceKind}='record_change' and ${t.keyMode} in ('record','occurrence'))))`,
+    ((${t.sourceKind}='schedule' and ${t.keyMode}=case when ${t.sourceSpec} ? 'records' then 'record' else 'occurrence' end)
+      or (${t.sourceKind}='record_change' and ${t.keyMode} in ('record','occurrence'))
+      or (${t.sourceKind}='record_event' and ${t.keyMode}='record' and ${t.sourceSpec} ? 'focus')))`,
     ),
     tenantPolicy('job_triggers_workspace', t.workspaceId),
   ],
@@ -5587,6 +5601,8 @@ export const jobs = pgTable(
     timerReason: text('timer_reason'),
     nextRunAt: timestamptz('next_run_at'),
     retryAfter: timestamptz('retry_after'),
+    /** Set when a person's or an outside delivery joins the inbox; claim orders by it first. */
+    urgentAt: timestamptz('urgent_at'),
     nextInboxSeq: bigint('next_inbox_seq', { mode: 'bigint' }).notNull().default(sql`0`),
     endedAt: timestamptz('ended_at'),
     outcome: text('outcome'),
@@ -5657,6 +5673,13 @@ export const jobTriggerOccurrences = pgTable(
     triggerId: uuid('trigger_id').notNull(),
     focusRecordId: uuid('focus_record_id').notNull(),
     keyMode: text('key_mode').notNull(),
+    /** The event that started this occurrence, for an event start (jobs-upgrade §8). */
+    eventId: uuid('event_id'),
+    /**
+     * Every enabled start trigger of the plan that could take this record when
+     * it was captured, `trigger_id` first. The start path tries only these.
+     */
+    triggerIds: uuid('trigger_ids').array().notNull().default(sql`'{}'::uuid[]`),
     cause: jsonb('cause').$type<string[]>().notNull(),
     causeDepth: integer('cause_depth').notNull(),
     capturedAt: timestamptz('captured_at').notNull().default(sql`clock_timestamp()`),
@@ -5682,6 +5705,48 @@ export const jobTriggerOccurrences = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * One tick of a sweep: a schedule with a record filter that starts one job
+ * per matching record (jobs-upgrade §7.2). The row holds the page cursor and
+ * the counts, so a crash resumes from the cursor.
+ */
+export const jobSweeps = pgTable(
+  'job_sweeps',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    planId: uuid('plan_id').notNull(),
+    triggerId: uuid('trigger_id').notNull(),
+    tickAt: timestamptz('tick_at').notNull(),
+    cursor: uuid('cursor'),
+    matched: integer('matched').notNull().default(0),
+    started: integer('started').notNull().default(0),
+    skippedLive: integer('skipped_live').notNull().default(0),
+    skippedStop: integer('skipped_stop').notNull().default(0),
+    skippedReentry: integer('skipped_reentry').notNull().default(0),
+    capped: integer('capped').notNull().default(0),
+    startedAt: timestamptz('started_at').notNull().default(sql`clock_timestamp()`),
+    finishedAt: timestamptz('finished_at'),
+  },
+  (t) => [
+    // Leads with the trigger foreign key, so a trigger delete finds its sweeps.
+    unique().on(t.workspaceId, t.planId, t.triggerId, t.tickAt),
+    foreignKey({
+      name: 'job_sweeps_trigger_fk',
+      columns: [t.workspaceId, t.planId, t.triggerId],
+      foreignColumns: [jobTriggers.workspaceId, jobTriggers.planId, jobTriggers.id],
+    }).onDelete('cascade'),
+    index('job_sweeps_plan_idx').on(t.workspaceId, t.planId, t.startedAt),
+    index('job_sweeps_open_idx').on(t.workspaceId, t.startedAt).where(sql`${t.finishedAt} is null`),
+    check(
+      'job_sweeps_counts',
+      sql`${t.matched}>=0 and ${t.started}>=0 and ${t.skippedLive}>=0 and ${t.skippedStop}>=0
+        and ${t.skippedReentry}>=0 and ${t.capped}>=0`,
+    ),
+    tenantPolicy('job_sweeps_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
 export const jobRuns = pgTable(
   'job_runs',
   {
@@ -5689,6 +5754,8 @@ export const jobRuns = pgTable(
     workspaceId: workspaceId(),
     jobId: uuid('job_id').notNull(),
     number: integer('number').notNull(),
+    /** The plan version this run used (jobs-upgrade §11.1). */
+    versionId: uuid('version_id'),
     state: text('state').notNull(),
     attempt: integer('attempt').notNull().default(1),
     fence: bigint('fence', { mode: 'bigint' }).notNull().default(sql`1`),

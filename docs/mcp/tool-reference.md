@@ -51,6 +51,13 @@ include `focusRecordId`. A shared edit sends
 draft, check its status by `draftId` and send `revisesDraftId` with the complete
 revision. Use an optional `idempotencyKey` to retry the same preparation.
 
+Work on many records is one job per record. A shared plan proposes triggers
+that start them: a `schedule` with `records` (a sweep: one job for each
+matching record without a live one), a `record_change` with a `filter`, or a
+`record_event` start with a `focus`. The version's `rules` say when to stop
+(`stopWhen`, a filter on the job's record) and how far apart sends to one
+record must be (`sendGapHours`). `get_guide("jobs")` teaches the pattern.
+
 Share the returned browser review link. Say the plan is ready once validation
 passes. The signed-in owner starts a one-off in Retainer. A browser admin
 approves a shared version and separately activates any proposed triggers.
