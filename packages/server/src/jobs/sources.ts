@@ -55,6 +55,8 @@ type StartSource = {
   keyMode: KeyMode;
   recordId: string | null;
   eventId?: string | null;
+  /** For a captured occurrence: every trigger that could take the record then, `triggerId` first. */
+  triggerIds?: string[];
   sourceKind: 'record_change' | 'schedule';
   sourceScope: string;
   sourceId: string;
@@ -70,6 +72,7 @@ type Occurrence = {
   key_mode: KeyMode;
   focus_record_id: string;
   event_id: string | null;
+  trigger_ids: string[];
   cause: string[];
   cause_depth: number;
 };
@@ -322,6 +325,7 @@ export class JobSources {
         keyMode: occurrence.key_mode,
         recordId: occurrence.focus_record_id,
         eventId: occurrence.event_id,
+        triggerIds: occurrence.trigger_ids,
         ...occurrenceSource,
         sourceId: occurrence.id,
         cause: occurrence.cause,
@@ -643,9 +647,15 @@ export class JobSources {
     if (!authority || !member || current.withdrawn_at || (source.recordId && !focus))
       return ignore();
     // A trigger's filter is checked against the record as it is now (§7.1, §8.1).
-    const occurrence =
-      source.sourceScope === occurrenceSource.sourceScope ? source.sourceId : undefined;
-    if (focus && !(await this.passesFilter(tx, workspaceId, source.triggerId, focus, occurrence)))
+    if (
+      focus &&
+      !(await this.passesFilter(
+        tx,
+        workspaceId,
+        source.triggerIds?.length ? source.triggerIds : [source.triggerId],
+        focus,
+      ))
+    )
       return ignore();
     const old =
       source.keyMode === 'record'
@@ -703,43 +713,22 @@ export class JobSources {
    * filter on the changed record, an event start's on its focus. A filter
    * that no longer fits the schema blocks the trigger.
    */
+  /**
+   * Whether the record passes the filter of any trigger that could take it
+   * when it was captured: the captured trigger first, then the others that
+   * are still enabled (§7.1, §8.1). The record is checked as it is now.
+   */
   private async passesFilter(
     tx: Tx,
     workspaceId: string,
-    triggerId: string,
+    [captured, ...others]: string[],
     focus: string,
-    occurrenceId?: string,
   ) {
-    const [trigger] = await tx<{ plan_id: string; source_spec: TriggerSource }[]>`
-      select plan_id,source_spec from job_triggers where workspace_id=${workspaceId} and id=${triggerId}`;
-    const spec = trigger?.source_spec;
-    if (!trigger || !spec) return true;
-    // Capture keeps one trigger per plan and record. The record passes if the
-    // captured trigger, or another enabled start trigger of the plan for the
-    // same change or event type, takes it as it is now. A record-change trigger
-    // with its own transition only counts when it was the one captured.
-    const candidates =
-      spec.kind === 'record_change'
-        ? await tx<{ id: string; source_spec: TriggerSource }[]>`
-          select id,source_spec from job_triggers where workspace_id=${workspaceId} and (id=${triggerId}
-            or (plan_id=${trigger.plan_id} and status='enabled' and source_kind='record_change' and mode='start'
-              and source_spec->>'objectTypeId'=${spec.objectTypeId}
-              and source_spec->>'operation'=${spec.operation} and not source_spec ? 'fieldKey'
-              -- Only one that existed when the change was captured.
-              and created_at<=coalesce((select captured_at from job_trigger_occurrences
-                where workspace_id=${workspaceId} and id=${occurrenceId ?? null}::uuid),clock_timestamp())))
-          order by id=${triggerId} desc,id`
-        : spec.kind === 'record_event' && spec.focus
-          ? await tx<{ id: string; source_spec: TriggerSource }[]>`
-          select id,source_spec from job_triggers where workspace_id=${workspaceId} and (id=${triggerId}
-            or (plan_id=${trigger.plan_id} and status='enabled' and source_kind='record_event' and mode='start'
-              and source_spec->>'objectTypeId'=${spec.objectTypeId}
-              and source_spec->'focus'->>'objectTypeId'=${spec.focus.objectTypeId}
-              -- Never one enabled after the captured trigger: the event may predate it.
-              and coalesce(after_position,0)<=(select coalesce(after_position,0) from job_triggers
-                where workspace_id=${workspaceId} and id=${triggerId})))
-          order by id=${triggerId} desc,id`
-          : [{ id: triggerId, source_spec: spec }];
+    const candidates = await tx<{ id: string; source_spec: TriggerSource }[]>`
+      select id,source_spec from job_triggers where workspace_id=${workspaceId}
+        and (id=${captured ?? null}::uuid or (id=any(${others}::uuid[]) and status='enabled'))
+      order by id=${captured ?? null}::uuid desc,array_position(${others}::uuid[],id)`;
+    if (!candidates.length) return true;
     const schema = await getSchema(tx, workspaceId);
     for (const candidate of candidates) {
       const source = candidate.source_spec;

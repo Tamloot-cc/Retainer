@@ -261,11 +261,12 @@ export async function captureJobTransitions(
     order by t.plan_id,t.id`;
   for (const change of changes) {
     if (change.causeDepth >= MAX_CAUSE_DEPTH) continue;
-    const matched = new Set<string>();
+    // One occurrence per plan: its first matching trigger, plus every other
+    // trigger of the plan that matched, which the start path tries in turn.
+    const matched = new Map<string, ChangeTrigger[]>();
     for (const trigger of triggers) {
       const source = trigger.source_spec;
       if (
-        matched.has(trigger.plan_id) ||
         change.cause.includes(trigger.plan_id) ||
         source.objectTypeId !== change.objectTypeId ||
         source.operation !== change.operation
@@ -281,10 +282,15 @@ export async function captureJobTransitions(
         )
           continue;
       }
-      await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
-        values(${workspaceId},${trigger.plan_id},${trigger.version_id},${trigger.id},${change.recordId},${trigger.key_mode},
+      matched.set(trigger.plan_id, [...(matched.get(trigger.plan_id) ?? []), trigger]);
+    }
+    for (const [planId, [trigger, ...others]] of matched) {
+      if (!trigger) continue;
+      await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,trigger_ids,
+          focus_record_id,key_mode,cause,cause_depth)
+        values(${workspaceId},${planId},${trigger.version_id},${trigger.id},
+          ${[trigger.id, ...others.map(({ id }) => id)]}::uuid[],${change.recordId},${trigger.key_mode},
           ${tx.json([...change.cause])},${change.causeDepth})`;
-      matched.add(trigger.plan_id);
     }
   }
 }

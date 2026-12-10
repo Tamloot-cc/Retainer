@@ -1049,8 +1049,12 @@ describe('jobs upgrade: sweeps, rules and plan controls', () => {
     const ids = [await trigger(plan, start('consulted'), 'record')];
     ids.push(await trigger(plan, start('consulted'), 'record'));
     // The trigger tried first takes only booked patients; the other takes this one.
+    // The other was enabled later, after records changed in the workspace.
+    const [first, later] = [...ids].sort() as [string, string];
     await db.owner`update job_triggers set source_spec=${db.owner.json(start('booked') as never)}
-      where id=${[...ids].sort()[0] as string}`;
+      where id=${first}`;
+    await db.owner`update job_triggers set after_position=coalesce(after_position,0)+50
+      where id=${later}`;
     const focus = await patient('Second trigger');
     await reply(focus, `thread-${randomUUID()}`, `message-${randomUUID()}`);
     await sources.process(workspaceId);

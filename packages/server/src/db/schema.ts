@@ -5675,6 +5675,11 @@ export const jobTriggerOccurrences = pgTable(
     keyMode: text('key_mode').notNull(),
     /** The event that started this occurrence, for an event start (jobs-upgrade §8). */
     eventId: uuid('event_id'),
+    /**
+     * Every enabled start trigger of the plan that could take this record when
+     * it was captured, `trigger_id` first. The start path tries only these.
+     */
+    triggerIds: uuid('trigger_ids').array().notNull().default(sql`'{}'::uuid[]`),
     cause: jsonb('cause').$type<string[]>().notNull(),
     causeDepth: integer('cause_depth').notNull(),
     capturedAt: timestamptz('captured_at').notNull().default(sql`clock_timestamp()`),

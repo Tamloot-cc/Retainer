@@ -104,8 +104,8 @@ async function seed(
     const triggerId = randomUUID();
     await tx`insert into job_triggers(id,workspace_id,plan_id,status,mode,source_kind,source_spec,key_mode,created_by)
       values(${triggerId},${workspace.id},${planId},'disabled','start','schedule','{}','occurrence',${tx.json(system)})`;
-    await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
-      values(${workspace.id},${planId},${versionId},${triggerId},${randomUUID()},'occurrence','[]',0)`;
+    await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,trigger_ids,focus_record_id,key_mode,cause,cause_depth)
+      values(${workspace.id},${planId},${versionId},${triggerId},${[triggerId]}::uuid[],${randomUUID()},'occurrence','[]',0)`;
     if (!job)
       return {
         planId,

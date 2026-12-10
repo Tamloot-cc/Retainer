@@ -1,0 +1,1 @@
+ALTER TABLE "job_trigger_occurrences" ADD COLUMN "trigger_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL;
