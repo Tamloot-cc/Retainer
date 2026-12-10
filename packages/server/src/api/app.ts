@@ -4,16 +4,14 @@ import { OAUTH_SCOPES, pinnedMcpAddress, ROUTINE_LIMITS } from '@retainer/shared
 import { type Context, Hono, type MiddlewareHandler } from 'hono';
 import { AgentSessions } from '../agent-sessions/service.js';
 import type { WhatsAppChannelConfig } from '../agent-sessions/whatsapp-configuration.js';
-import { admitCliRoutes } from '../auth/cli-routes.js';
-import { authenticate } from '../auth/middleware.js';
 import {
   cliOAuthSettings,
   installationOAuthSettings,
   oauthSettings,
   recorderOAuthSettings,
 } from '../auth/oauth-token.js';
-import { admitRecorderRoutes } from '../auth/recorder-routes.js';
 import { meRoute, sessionRoutes } from '../auth/session.js';
+import { authenticateV1 } from '../auth/v1.js';
 import { RoutineActions } from '../builds/routine-actions.js';
 import { FeatureBuilds } from '../builds/service.js';
 import { type Config, publicOriginSchema } from '../config.js';
@@ -444,26 +442,12 @@ export function createApp(deps: AppDeps) {
   };
   if (deps.runTokens)
     v1.use('/extensions/calendar/copies', acknowledgeFencedCalendarCopy(deps.sql, deps.runTokens));
-  v1.use(
-    '*',
-    authenticate(deps.sql, {
-      publicOrigin,
-      accountsSecret: deps.accountsSecret,
-      platformAdmin: deps.platformAdmin === true && !deps.restricted,
-      runTokens: deps.runTokens,
-      installationKeys: !deps.accountsSecret,
-      oauth:
-        deps.accountsSecret && publicOrigin
-          ? [
-              installationOAuthSettings(publicOrigin),
-              cliOAuthSettings(publicOrigin),
-              recorderOAuthSettings(publicOrigin),
-            ]
-          : undefined,
-    }),
-  );
-  v1.use('*', admitCliRoutes());
-  v1.use('*', admitRecorderRoutes());
+  authenticateV1(v1, deps.sql, {
+    publicOrigin,
+    accountsSecret: deps.accountsSecret,
+    platformAdmin: deps.platformAdmin === true && !deps.restricted,
+    runTokens: deps.runTokens,
+  });
   v1.use('*', async (c, next) => {
     if (
       c.get('caller').staff &&

@@ -6,8 +6,7 @@ import { runtimeRoutes } from '../api/routes/extension-runtime.js';
 import { extensionRoutes } from '../api/routes/extensions.js';
 import { jobRuntimeRoutes } from '../api/routes/job-runtime.js';
 import { webhookIngress, webhookRuntime } from '../api/routes/webhooks.js';
-import { authenticate } from '../auth/middleware.js';
-import { installationOAuthSettings } from '../auth/oauth-token.js';
+import { authenticateV1 } from '../auth/v1.js';
 import { AppError } from '../errors.js';
 import { Extensions } from '../extensions/service.js';
 import { rateLimit } from '../http/rate-limit.js';
@@ -36,20 +35,12 @@ export function createExtensionControlApp(deps: AppDeps) {
   const v1 = new Hono<AppEnv>();
   if (deps.runTokens)
     v1.use('/extensions/calendar/copies', acknowledgeFencedCalendarCopy(deps.sql, deps.runTokens));
-  v1.use(
-    '*',
-    authenticate(deps.sql, {
-      publicOrigin: deps.publicOrigin,
-      accountsSecret: deps.accountsSecret,
-      platformAdmin: deps.platformAdmin === true && !deps.restricted,
-      runTokens: deps.runTokens,
-      installationKeys: !deps.accountsSecret,
-      oauth:
-        deps.accountsSecret && deps.publicOrigin
-          ? installationOAuthSettings(deps.publicOrigin)
-          : undefined,
-    }),
-  );
+  authenticateV1(v1, deps.sql, {
+    publicOrigin: deps.publicOrigin,
+    accountsSecret: deps.accountsSecret,
+    platformAdmin: deps.platformAdmin === true && !deps.restricted,
+    runTokens: deps.runTokens,
+  });
   v1.use('*', rateLimit(deps.sql, deps.rateLimit ?? { limit: 0 }));
   const extensions = new Extensions(
     deps.sql,

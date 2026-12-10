@@ -278,6 +278,21 @@ class CommandContext {
   }
 }
 
+const unauthorized = (error: unknown) => error instanceof RetainerApiError && error.status === 401;
+
+/**
+ * A route can refuse a login the server still takes elsewhere, so a 401 alone
+ * does not mean the person has to log in again. Asks the server who this is.
+ */
+async function loginRefused(ctx: CommandContext) {
+  try {
+    await (await ctx.client()).account();
+    return false;
+  } catch (error) {
+    return error instanceof LoginRequired || unauthorized(error);
+  }
+}
+
 async function waitFor(ctx: CommandContext, id: string) {
   if (!uuid.test(id)) throw new Usage('Give the ID printed by login or an approval request.');
   const file = await readJson<LoginStatus>(loginFile(id));
@@ -1054,7 +1069,8 @@ async function main(argv: string[]) {
       return 6;
     }
     const loginNeeded =
-      error instanceof LoginRequired || (error instanceof RetainerApiError && error.status === 401);
+      error instanceof LoginRequired ||
+      (unauthorized(error) && ctx !== undefined && (await loginRefused(ctx)));
     const usage =
       error instanceof Usage ||
       (error instanceof Error &&
