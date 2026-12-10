@@ -6,6 +6,7 @@ import { inWorkspace } from '../db/tx.js';
 import { getWorkspace } from '../db/workspaces.js';
 import { AppError, notFound } from '../errors.js';
 import { lockJobConfiguration, lockPlanRouting } from '../job-runtime/delivery.js';
+import { liveJobStates } from '../job-runtime/types.js';
 
 /** What a purge removes, by table. */
 export type JobPlanContents = {
@@ -37,7 +38,6 @@ export function describeContents(contents: JobPlanContents) {
 
 type Work = {
   live_jobs: number;
-  open_runs: number;
   open_previews: number;
   open_agent_tasks: number;
 };
@@ -75,8 +75,10 @@ export async function purgeJobPlan(
     await lockPlanRouting(tx, workspaceId, planId);
     const [plan] = await tx<{ status: string; approved: boolean; goal: string | null }[]>`
       select p.status,
-        exists(select 1 from job_plan_versions v where v.plan_id = p.id and v.approved_at is not null) as approved,
-        (select v.goal from job_plan_versions v where v.plan_id = p.id order by v.number desc limit 1) as goal
+        exists(select 1 from job_plan_versions v where v.workspace_id = p.workspace_id and v.plan_id = p.id
+          and v.approved_at is not null) as approved,
+        (select v.goal from job_plan_versions v where v.workspace_id = p.workspace_id and v.plan_id = p.id
+          order by v.number desc limit 1) as goal
       from job_plans p where p.workspace_id = ${workspaceId} and p.id = ${planId} for update`;
     if (!plan) throw notFound('job plan in that workspace');
     if (plan.status !== 'archived' && plan.approved)
@@ -86,35 +88,40 @@ export async function purgeJobPlan(
         `the plan is ${plan.status} and has an approved version; archive it first`,
       );
 
-    const [ids] = await tx<{ runs: string[]; sessions: string[]; tool_calls: string[] }[]>`
+    // Each kind from its own index, so the runs and actions don't multiply.
+    const [ids] = await tx<
+      { runs: string[]; open_runs: number; sessions: string[]; tool_calls: string[] }[]
+    >`
+      with plan_jobs as (select id from jobs where workspace_id = ${workspaceId} and plan_id = ${planId}),
+      plan_runs as (select id, state from job_runs
+        where workspace_id = ${workspaceId} and job_id in (select id from plan_jobs))
       select
-        coalesce(array_agg(distinct r.id) filter (where r.id is not null), '{}') as runs,
-        coalesce(array_agg(distinct t.session_id) filter (where t.session_id is not null), '{}') as sessions,
-        coalesce(array_agg(distinct a.extension_job_id) filter (where a.extension_job_id is not null), '{}')
-          as tool_calls
-      from jobs j
-      left join job_runs r on r.job_id = j.id
-      left join job_actions a on a.job_id = j.id
-      left join agent_tasks t on t.job_action_id = a.id
-      where j.workspace_id = ${workspaceId} and j.plan_id = ${planId}`;
-    const runs = ids?.runs ?? [];
-    const sessions = ids?.sessions ?? [];
+        array(select id from plan_runs) as runs,
+        (select count(*) from plan_runs where state in ('leased', 'retry_due'))::int as open_runs,
+        -- A job's agent task always names its action's first run (agent_tasks_caller).
+        array(select session_id from agent_tasks
+          where workspace_id = ${workspaceId} and job_run_id in (select id from plan_runs)) as sessions,
+        array(select distinct extension_job_id from job_actions
+          where workspace_id = ${workspaceId} and job_id in (select id from plan_jobs)
+            and extension_job_id is not null) as tool_calls`;
+    if (!ids) throw new Error('job plan IDs query returned no row');
+    const { runs, sessions } = ids;
     // Locked until the purge commits: an extension retry takes the same row
     // lock, so it cannot queue a tool call whose job action is going away.
     const toolCalls = await tx<{ id: string; status: string }[]>`
       select id, status from extension_jobs
-      where workspace_id = ${workspaceId} and id = any(${ids?.tool_calls ?? []}::uuid[])
+      where workspace_id = ${workspaceId} and id = any(${ids.tool_calls}::uuid[])
       order by id for update`;
+    const toolCallIds = toolCalls.map((call) => call.id);
 
     const [work] = await tx<Work[]>`
       select
         (select count(*) from jobs where workspace_id = ${workspaceId} and plan_id = ${planId}
-          and state in ('running', 'waiting', 'needs_you', 'stuck'))::int as live_jobs,
-        (select count(*) from job_runs where id = any(${runs}::uuid[])
-          and state in ('leased', 'retry_due'))::int as open_runs,
+          and state = any(${[...liveJobStates]}::text[]))::int as live_jobs,
         (select count(*) from job_previews where workspace_id = ${workspaceId} and plan_id = ${planId}
           and status in ('queued', 'running'))::int as open_previews,
-        (select count(*) from agent_tasks t where t.session_id = any(${sessions}::uuid[])
+        (select count(*) from agent_tasks t
+          where t.workspace_id = ${workspaceId} and t.session_id = any(${sessions}::uuid[])
           and (t.state in ('staged', 'queued', 'running')
             -- The turn fence of a deleted chat (agent-sessions/maintenance.ts): a
             -- cancelled turn's runtime may still save until it stops or times out.
@@ -134,7 +141,7 @@ export async function purgeJobPlan(
     ).length;
     const busy = (
       [
-        [work.open_runs, 'open run(s)'],
+        [ids.open_runs, 'open run(s)'],
         [work.open_previews, 'preview(s) in progress'],
         [openToolCalls, 'unfinished tool call(s)'],
         [work.open_agent_tasks, 'unfinished agent task(s)'],
@@ -150,29 +157,52 @@ export async function purgeJobPlan(
     const traces = tx`
       from model_calls where workspace_id = ${workspaceId}
         and ((owner_kind = 'job' and owner_id = any(${runs}::uuid[]))
-          or (owner_kind = 'extension' and owner_id = any(${toolCalls.map((call) => call.id)}::uuid[])))`;
-    const [counts] = await tx<Omit<JobPlanContents, 'toolCalls'>[]>`
+          or (owner_kind = 'extension' and owner_id = any(${toolCallIds}::uuid[])))`;
+    const [counts] = await tx<Omit<JobPlanContents, 'runs' | 'agentTasks' | 'toolCalls'>[]>`
+      with plan_jobs as (select id from jobs where workspace_id = ${workspaceId} and plan_id = ${planId})
       select
-        (select count(*) from job_plan_versions where plan_id = ${planId})::int as versions,
-        (select count(*) from job_drafts where plan_id = ${planId})::int as drafts,
-        (select count(*) from job_previews where plan_id = ${planId})::int as previews,
-        (select count(*) from job_bulk_reviews where plan_id = ${planId})::int as "bulkReviews",
-        (select count(*) from job_triggers where plan_id = ${planId})::int as triggers,
-        (select count(*) from job_trigger_occurrences where plan_id = ${planId})::int as occurrences,
-        (select count(*) from job_delivery_receipts where plan_id = ${planId})::int as receipts,
-        (select count(*) from jobs where workspace_id = ${workspaceId} and plan_id = ${planId})::int as jobs,
-        ${runs.length}::int as runs,
-        (select count(*) from job_actions a join jobs j on j.id = a.job_id
-          where j.workspace_id = ${workspaceId} and j.plan_id = ${planId})::int as actions,
-        (select count(*) from job_inbox where plan_id = ${planId})::int as inbox,
-        (select count(*) from job_questions q join jobs j on j.id = q.job_id
-          where j.workspace_id = ${workspaceId} and j.plan_id = ${planId})::int as questions,
-        (select count(*) from job_threads t join jobs j on j.id = t.job_id
-          where j.workspace_id = ${workspaceId} and j.plan_id = ${planId})::int as threads,
-        ${sessions.length}::int as "agentTasks",
+        (select count(*) from job_plan_versions where workspace_id = ${workspaceId} and plan_id = ${planId})::int
+          as versions,
+        (select count(*) from job_drafts where workspace_id = ${workspaceId} and plan_id = ${planId})::int as drafts,
+        (select count(*) from job_previews where workspace_id = ${workspaceId} and plan_id = ${planId})::int
+          as previews,
+        (select count(*) from job_bulk_reviews where workspace_id = ${workspaceId} and plan_id = ${planId})::int
+          as "bulkReviews",
+        (select count(*) from job_triggers where workspace_id = ${workspaceId} and plan_id = ${planId})::int
+          as triggers,
+        (select count(*) from job_trigger_occurrences where workspace_id = ${workspaceId} and plan_id = ${planId})::int
+          as occurrences,
+        (select count(*) from job_delivery_receipts where workspace_id = ${workspaceId} and plan_id = ${planId})::int
+          as receipts,
+        (select count(*) from plan_jobs)::int as jobs,
+        (select count(*) from job_actions where workspace_id = ${workspaceId}
+          and job_id in (select id from plan_jobs))::int as actions,
+        (select count(*) from job_inbox where workspace_id = ${workspaceId}
+          and job_id in (select id from plan_jobs))::int as inbox,
+        (select count(*) from job_questions where workspace_id = ${workspaceId}
+          and job_id in (select id from plan_jobs))::int as questions,
+        (select count(*) from job_threads where workspace_id = ${workspaceId}
+          and job_id in (select id from plan_jobs))::int as threads,
         (select count(*) ${traces})::int as "modelTraces"`;
     if (!counts) throw new Error('job plan contents query returned no row');
-    const contents: JobPlanContents = { ...counts, toolCalls: toolCalls.length };
+    const contents: JobPlanContents = {
+      versions: counts.versions,
+      drafts: counts.drafts,
+      previews: counts.previews,
+      bulkReviews: counts.bulkReviews,
+      triggers: counts.triggers,
+      occurrences: counts.occurrences,
+      receipts: counts.receipts,
+      jobs: counts.jobs,
+      runs: runs.length,
+      actions: counts.actions,
+      inbox: counts.inbox,
+      questions: counts.questions,
+      threads: counts.threads,
+      agentTasks: sessions.length,
+      toolCalls: toolCalls.length,
+      modelTraces: counts.modelTraces,
+    };
 
     if (input.confirmWorkspace !== workspaceId) {
       throw new AppError(
@@ -191,7 +221,7 @@ export async function purgeJobPlan(
         and id = any(${sessions}::uuid[]) and kind = 'task'`;
     if (toolCalls.length > 0)
       await tx`delete from extension_jobs where workspace_id = ${workspaceId}
-        and id = any(${toolCalls.map((call) => call.id)}::uuid[])`;
+        and id = any(${toolCallIds}::uuid[])`;
     return {
       workspace: { id: workspaceId, slug: workspace.slug },
       plan: { id: planId, status: plan.status, goal: plan.goal },

@@ -6,6 +6,7 @@ import { listOrganizations } from '../db/organizations.js';
 import { getWorkspace, listWorkspaces } from '../db/workspaces.js';
 import { AppError } from '../errors.js';
 import { connectionMeasures } from '../extensions/measures.js';
+import { describeContents, purgeJobPlan } from '../jobs/purge.js';
 import { dailyUsage } from '../model/usage.js';
 import { routineRetirementReadiness } from '../routine-runtime/retirement.js';
 import { TEMPLATE_NAMES } from '../templates/index.js';
@@ -18,14 +19,12 @@ import {
   setWorkspaceMember,
 } from '../workspaces/organizations.js';
 import { createWorkspace } from '../workspaces/workspaces.js';
-
 import {
   assignCustomerNumber,
   listCustomerNumbers,
   setCustomerNumberWhatsApp,
   unassignCustomerNumber,
 } from './customer-numbers.js';
-import { describeContents, purgeJobPlan } from './job-plans.js';
 import { releaseDeletedRecord } from './records.js';
 
 export const USAGE = `Usage: retainer-ops <command>

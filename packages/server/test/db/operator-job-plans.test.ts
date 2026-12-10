@@ -4,6 +4,7 @@ import type { Tx } from '../../src/db/tx.js';
 import { lockJobConfiguration } from '../../src/job-runtime/delivery.js';
 import { runCli } from '../../src/operator/commands.js';
 import { createWorkspace } from '../../src/workspaces/workspaces.js';
+import { mastraRows, seedMastra, total } from '../helpers/agent.js';
 import { holdLock, lockWaiters, useTestDatabase } from '../helpers/db.js';
 
 const db = useTestDatabase();
@@ -49,6 +50,7 @@ type Seed = {
   jobId: string | null;
   runId: string | null;
   sessionId: string | null;
+  agentRunId: string | null;
   toolCallId: string | null;
 };
 
@@ -82,15 +84,14 @@ async function seed(
 ): Promise<Seed> {
   const { status = 'archived', approved = true, job = true } = options;
   const planId = randomUUID();
-  return db.owner.begin(async (sql) => {
+  const seeded: Seed = await db.owner.begin(async (sql) => {
     const tx = sql as unknown as Tx;
     await tx`insert into job_plans(id,workspace_id,kind,created_by)
       values(${planId},${workspace.id},'shared',${tx.json(system)})`;
     const versionId = await addVersion(tx, planId, 1, approved);
     const draftVersion = await addVersion(tx, planId, 2, false);
-    if (status === 'active' || status === 'paused')
-      await tx`update job_plans set status=${status},active_version_id=${versionId} where id=${planId}`;
-    else await tx`update job_plans set status=${status} where id=${planId}`;
+    await tx`update job_plans set status=${status},
+      active_version_id=${status === 'active' || status === 'paused' ? versionId : null} where id=${planId}`;
     await tx`insert into job_drafts(workspace_id,plan_id,version_id,prepared_by,member_id,identity,creates_plan)
       values(${workspace.id},${planId},${draftVersion},${tx.json(system)},${randomUUID()},'member',false)`;
     const previewStatus = options.previewStatus ?? 'complete';
@@ -105,7 +106,15 @@ async function seed(
     await tx`insert into job_trigger_occurrences(workspace_id,plan_id,version_id,trigger_id,focus_record_id,key_mode,cause,cause_depth)
       values(${workspace.id},${planId},${versionId},${triggerId},${randomUUID()},'occurrence','[]',0)`;
     if (!job)
-      return { planId, versionId, jobId: null, runId: null, sessionId: null, toolCallId: null };
+      return {
+        planId,
+        versionId,
+        jobId: null,
+        runId: null,
+        sessionId: null,
+        agentRunId: null,
+        toolCallId: null,
+      };
 
     const jobId = randomUUID();
     const live = options.jobState === 'running';
@@ -142,8 +151,9 @@ async function seed(
         '[]','{}',now()+interval '1 day',${agentAction},${runId},1,${nonce})`;
     // A cancelled turn whose runtime has not stopped may still save (agent spec §5.4).
     const turn = options.turn ?? 'stopped';
+    const agentRunId = randomUUID();
     await tx`insert into agent_turns(workspace_id,session_id,generation,status,run_id,token_hash,access,deadline,stopped_at)
-      values(${workspace.id},${sessionId},1,${turn === 'stopped' ? 'completed' : turn},${randomUUID()},'hash','{}',
+      values(${workspace.id},${sessionId},1,${turn === 'stopped' ? 'completed' : turn},${agentRunId},'hash','{}',
         now()+interval '5 minutes',${turn === 'stopped' ? new Date() : null})`;
     // Traces of the run's and the tool call's model calls go; usage counts stay.
     for (const [kind, owner] of [
@@ -166,13 +176,16 @@ async function seed(
       values(${workspace.id},${jobId},${randomUUID()},'Send it?',now())`;
     await tx`insert into job_threads(workspace_id,provider,connection_id,provider_thread_id,job_id,first_action_id)
       values(${workspace.id},'gmail',${randomUUID()},${randomUUID()},${jobId},${toolAction})`;
-    return { planId, versionId, jobId, runId, sessionId, toolCallId };
+    return { planId, versionId, jobId, runId, sessionId, agentRunId, toolCallId };
   });
+  if (seeded.sessionId && seeded.agentRunId)
+    await seedMastra(db.owner, seeded.sessionId, seeded.agentRunId);
+  return seeded;
 }
 
 /** Rows that belong to the plan, table by table. */
-async function rowsOf(seed: Seed) {
-  const [row] = await db.owner<Record<string, number>[]>`
+async function rowsOf(seed: Seed): Promise<Record<string, number> & { plans: number }> {
+  const [row] = await db.owner<(Record<string, number> & { plans: number })[]>`
     with plan_jobs as (select id from jobs where plan_id = ${seed.planId})
     select
       (select count(*) from job_plans where id = ${seed.planId})::int as plans,
@@ -194,7 +207,12 @@ async function rowsOf(seed: Seed) {
       (select count(*) from extension_jobs where id = ${seed.toolCallId})::int as tool_calls,
       (select count(*) from model_calls where owner_id in (${seed.runId}, ${seed.toolCallId}))::int as model_traces,
       (select count(*) from ai_usage where job_id = ${seed.jobId})::int as usage`;
-  return row;
+  if (!row) throw new Error('row counts query returned no row');
+  const mastra =
+    seed.sessionId && seed.agentRunId
+      ? total(await mastraRows(db.owner, [seed.sessionId], [seed.agentRunId]))
+      : 0;
+  return { ...row, mastra: mastra > 0 ? 1 : 0 };
 }
 
 const everything = {
@@ -217,6 +235,7 @@ const everything = {
   tool_calls: 1,
   model_traces: 2,
   usage: 1,
+  mastra: 1,
 };
 const nothing = { ...Object.fromEntries(Object.keys(everything).map((key) => [key, 0])), usage: 1 };
 
@@ -279,7 +298,7 @@ describe('retainer-ops job-plan purge', () => {
     expect(purged.out).toBe(
       `Removed job plan ${draft.planId} from ${workspace.slug} for good, with 2 versions, 1 drafts, 1 previews, 1 bulk reviews, 1 triggers, 1 occurrences.`,
     );
-    expect((await rowsOf(draft))?.plans).toBe(0);
+    expect((await rowsOf(draft)).plans).toBe(0);
   });
 
   it('asks for the workspace ID and removes nothing without it', async () => {
@@ -302,7 +321,7 @@ describe('retainer-ops job-plan purge', () => {
         code: 1,
         err: expect.stringContaining(`the plan is ${status} and has an approved version`),
       });
-      expect((await rowsOf(plan))?.plans).toBe(1);
+      expect((await rowsOf(plan)).plans).toBe(1);
     }
   });
 
@@ -380,7 +399,7 @@ describe('retainer-ops job-plan purge', () => {
       code: 1,
       err: expect.stringContaining('the plan has 1 live job(s)'),
     });
-    expect((await rowsOf(plan))?.plans).toBe(1);
+    expect((await rowsOf(plan)).plans).toBe(1);
   });
 
   it('removes a plan once when two operators run it at the same time', async () => {
