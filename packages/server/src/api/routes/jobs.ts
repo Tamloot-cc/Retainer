@@ -97,10 +97,7 @@ export interface JobsApi {
   reviewDraft(caller: Caller, id: string): Promise<JobDraftReview>;
   approveDraft(caller: Caller, id: string): Promise<{ versionId: string }>;
   activateDraftTrigger(caller: Caller, id: string, index: number): Promise<{ triggerId: string }>;
-  listPlans(
-    caller: Caller,
-    page: Pagination & { kind?: JobPlanKind },
-  ): Promise<Page<JobPlan>>;
+  listPlans(caller: Caller, page: Pagination & { kind?: JobPlanKind }): Promise<Page<JobPlan>>;
   plan(caller: Caller, planId: string): Promise<JobPlanDetail>;
   createPlan(caller: Caller, kind: JobPlanKind): Promise<JobPlan>;
   createVersion(
