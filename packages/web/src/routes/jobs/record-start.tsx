@@ -4,12 +4,19 @@ import {
   type JobRecordAction,
   type PreparedJobBatch,
 } from '@retainer/shared';
-import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  skipToken,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { EntryList } from '../../ui/entry.js';
 import { Button, Notice, Section } from '../../ui/index.js';
+import { byCursor } from '../state.js';
 import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
@@ -159,10 +166,16 @@ export function RecordJobs({ recordId }: { recordId: string }) {
   const { session } = useWorkspace();
   const key = [...jobsKey(session.workspace.id), 'record', recordId];
   // Live jobs first, all of them; then the latest that ended.
-  const live = useQuery({
+  const live = useInfiniteQuery({
     queryKey: [...key, 'live'],
-    queryFn: ({ signal }) =>
-      api.jobs({ signal, focusRecordId: recordId, ended: false, limit: 100 }),
+    queryFn: ({ pageParam, signal }) =>
+      api.jobs({
+        signal,
+        focusRecordId: recordId,
+        ended: false,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
+    ...byCursor,
     enabled: !!session.jobsAvailable,
   });
   const ended = useQuery({
@@ -170,7 +183,9 @@ export function RecordJobs({ recordId }: { recordId: string }) {
     queryFn: ({ signal }) => api.jobs({ signal, focusRecordId: recordId, ended: true, limit: 10 }),
     enabled: !!session.jobsAvailable,
   });
-  const rows = [...(live.data?.items ?? []), ...(ended.data?.items ?? [])];
+  const liveJobs = live.data?.pages.flatMap(({ items }) => items) ?? [];
+  // The ended ones follow once every live job is listed.
+  const rows = [...liveJobs, ...(live.hasNextPage ? [] : (ended.data?.items ?? []))];
   if (!rows.length) return null;
   return (
     <Section
@@ -182,6 +197,11 @@ export function RecordJobs({ recordId }: { recordId: string }) {
           <JobRow key={job.id} job={job} name="plan" />
         ))}
       </EntryList>
+      {live.hasNextPage ? (
+        <Button disabled={live.isFetchingNextPage} onClick={() => void live.fetchNextPage()}>
+          More live jobs
+        </Button>
+      ) : null}
     </Section>
   );
 }

@@ -38,6 +38,8 @@ type JobFilters = Page & {
   state?: JobState;
   planKind?: JobPlan['kind'];
   ended?: boolean;
+  /** Only jobs whose plan the caller can no longer see, such as an archived plan's. */
+  planHidden?: boolean;
 };
 type PlanRow = {
   id: string;
@@ -328,10 +330,14 @@ function planRows(tx: Tx, caller: Caller) {
          or grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null})
       order by id=p.active_version_id desc nulls last,number desc limit 1
     ) shown on true
-    where p.workspace_id=${caller.workspaceId}
-      and (${admin(caller)} or p.owner_user_id=${member(caller)} or p.active_version_id is not null and p.kind='shared'
-        or exists (select 1 from job_plan_versions candidate where candidate.workspace_id=p.workspace_id
-          and candidate.plan_id=p.id and candidate.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null}))`;
+    where p.workspace_id=${caller.workspaceId} and ${planVisible(tx, caller)}`;
+}
+
+/** Whether the caller may see plan `p`: an admin, its owner, its trigger member, or anyone once it is shared and active. */
+function planVisible(tx: Tx, caller: Caller) {
+  return tx`(${admin(caller)} or p.owner_user_id=${member(caller)} or p.active_version_id is not null and p.kind='shared'
+    or exists (select 1 from job_plan_versions candidate where candidate.workspace_id=p.workspace_id
+      and candidate.plan_id=p.id and candidate.grant_ceiling#>>'{triggerMember,userId}'=${caller.userId ?? null}))`;
 }
 
 function questions(tx: Tx, caller: Caller) {
@@ -490,7 +496,7 @@ export class JobReads {
 
   listJobs(
     caller: Caller,
-    { cursor, limit, planId, focusRecordId, state, planKind, ended }: JobFilters,
+    { cursor, limit, planId, focusRecordId, state, planKind, ended, planHidden }: JobFilters,
   ) {
     return this.read(caller, async (tx) => {
       const rows = await tx<JobRow[]>`${jobRows(tx, caller)}
@@ -499,6 +505,7 @@ export class JobReads {
         ${state ? tx`and j.state=${state}` : tx``}
         ${planKind ? tx`and j.plan_kind=${planKind}` : tx``}
         ${ended === undefined ? tx`` : ended ? tx`and j.ended_at is not null` : tx`and j.ended_at is null`}
+        ${planHidden ? tx`and not exists (select 1 from job_plans p where p.workspace_id=j.workspace_id and p.id=j.plan_id and ${planVisible(tx, caller)})` : tx``}
         and ${after(tx, tx`j.started_at`, tx`j.id`, cursor, true)}
         order by j.started_at desc,j.id desc limit ${limit + 1}`;
       const result = page(rows, limit);

@@ -81,6 +81,8 @@ type JobListQuery = Pagination & {
   planKind?: JobPlanKind;
   /** Only jobs that ended (true) or that are still live (false). */
   ended?: boolean;
+  /** Only jobs whose plan the caller can no longer see. */
+  planHidden?: boolean;
 };
 
 /** The public job service used by both REST and the builder's tools. */
@@ -244,6 +246,10 @@ const filters = z.object({
   state: jobState.optional(),
   planKind: jobPlanKind.optional(),
   ended: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+  planHidden: z
     .enum(['true', 'false'])
     .transform((value) => value === 'true')
     .optional(),
@@ -509,7 +515,7 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
   app.get('/jobs', requireScope('read'), async (c) => {
     const parsed = filters.safeParse(c.req.query());
     if (!parsed.success) throw zodError(parsed.error);
-    const { planId, focusRecordId, state, planKind, ended } = parsed.data;
+    const { planId, focusRecordId, state, planKind, ended, planHidden } = parsed.data;
     return c.json(
       await jobs.listJobs(c.get('caller'), {
         ...page(c),
@@ -518,6 +524,7 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
         ...(state ? { state } : {}),
         ...(planKind ? { planKind } : {}),
         ...(ended === undefined ? {} : { ended }),
+        ...(planHidden ? { planHidden } : {}),
       }),
     );
   });

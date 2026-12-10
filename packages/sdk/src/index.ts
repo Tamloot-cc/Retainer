@@ -2217,6 +2217,8 @@ export class RetainerClient {
     planKind?: JobPlanKind;
     /** Only jobs that ended (true) or that are still live (false). */
     ended?: boolean;
+    /** Only jobs whose plan the caller can no longer see, such as an archived plan's. */
+    planHidden?: boolean;
   } = {}) {
     return this.get<Page<JobView>>('/v1/jobs', params, signal);
   }

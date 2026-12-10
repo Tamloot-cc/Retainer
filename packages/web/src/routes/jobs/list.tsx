@@ -33,16 +33,21 @@ export function JobsPage() {
       api.jobs({ signal, planKind: 'one_off', ...(pageParam ? { cursor: pageParam } : {}) }),
     ...byCursor,
   });
-  // Live jobs of shared plans the list does not show, such as a plan archived
-  // while its jobs carry on, which only the plan's admins still see.
-  const otherLive = useQuery({
+  // Live jobs whose plan the caller can no longer see, such as a plan archived
+  // while its jobs carry on.
+  const otherLive = useInfiniteQuery({
     queryKey: [...key, 'other-live'],
-    queryFn: ({ signal }) => api.jobs({ signal, planKind: 'shared', ended: false, limit: 100 }),
-    enabled: !!plans.data && !plans.hasNextPage,
+    queryFn: ({ pageParam, signal }) =>
+      api.jobs({
+        signal,
+        planHidden: true,
+        ended: false,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
+    ...byCursor,
   });
   const shared = attentionFirst(plans.data?.pages.flatMap(({ items }) => items) ?? []);
-  const listed = new Set(shared.map(({ id }) => id));
-  const otherJobs = (otherLive.data?.items ?? []).filter(({ planId }) => !listed.has(planId));
+  const otherJobs = otherLive.data?.pages.flatMap(({ items }) => items) ?? [];
   const oneOffJobs = oneOff.data?.pages.flatMap(({ items }) => items) ?? [];
   const inChat = canStart('job', session);
   return (
@@ -102,6 +107,14 @@ export function JobsPage() {
               ))}
             </EntryList>
           </Section>
+        ) : null}
+        {otherLive.hasNextPage ? (
+          <Button
+            disabled={otherLive.isFetchingNextPage}
+            onClick={() => void otherLive.fetchNextPage()}
+          >
+            More live jobs
+          </Button>
         ) : null}
         {failedToLoad(oneOff) ? (
           <QueryError error={oneOff.error} retry={() => void oneOff.refetch()} />

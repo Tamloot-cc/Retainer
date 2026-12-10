@@ -503,6 +503,26 @@ it.each(['archive', 'withdraw'] as const)(
   },
 );
 
+it('lists the jobs whose plan a member can no longer see, such as an archived plan’s', async () => {
+  const f = await fixture(4, 0, true);
+  const job = await f.start('outlives-its-plan');
+  const reads = new JobReads(f.sql);
+  const editor: Caller = {
+    ...f.caller,
+    scopes: f.caller.scopes.filter((scope) => scope !== 'admin'),
+  };
+  // A shared plan stays visible to its trigger member; for anyone else, only while it is active.
+  await f.owner`update job_plan_versions set grant_ceiling=jsonb_set(grant_ceiling,'{triggerMember,userId}',
+    to_jsonb(${required(f.other.userId)}::text)) where plan_id=${f.plan.id}`;
+  expect((await reads.listJobs(editor, { limit: 10, planHidden: true })).items).toEqual([]);
+  await f.jobs.archive(f.caller, f.plan.id);
+  expect((await reads.listPlans(editor, { limit: 10 })).items).toEqual([]);
+  expect(
+    (await reads.listJobs(editor, { limit: 10, planHidden: true, ended: false })).items,
+  ).toEqual([expect.objectContaining({ id: job })]);
+  expect((await reads.listJobs(f.caller, { limit: 10, planHidden: true })).items).toEqual([]);
+});
+
 it('runs an approved schedule now exactly once without moving the automatic tick', async () => {
   const f = await fixture(4, 0, true, {
     ...validInput,
