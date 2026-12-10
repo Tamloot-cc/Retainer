@@ -81,6 +81,9 @@ export function validateWorkspaceBindings(
   );
   const emails = contact && fieldFor(contact, declaration.contact.emails);
   const phones = contact && fieldFor(contact, declaration.contact.phones);
+  const linkedInRef = declaration.contact.linkedin;
+  const linkedin =
+    contact && linkedInRef !== undefined ? fieldFor(contact, linkedInRef) : undefined;
   const notes = conversation && fieldFor(conversation, declaration.conversation.notes);
 
   const checkField = (
@@ -106,11 +109,13 @@ export function validateWorkspaceBindings(
     checkField('contact.label', label, required.contact.label);
     checkField('contact.emails', emails, required.contact.emails);
     checkField('contact.phones', phones, required.contact.phones);
+    if (linkedInRef !== undefined)
+      checkField('contact.linkedin', linkedin, required.contact.linkedin);
   }
   if (conversation) checkField('conversation.notes', notes, required.conversation.notes);
 
   for (const [role, object, supplied] of [
-    ['contact', contact, [label, emails, phones]],
+    ['contact', contact, [label, emails, phones, linkedin]],
     ['conversation', conversation, [notes]],
   ] as const) {
     for (const field of object?.fields ?? []) {
@@ -132,7 +137,7 @@ export function validateWorkspaceBindings(
   if (!contact || !label || !emails || !phones || !conversation || !notes)
     throw new Error('Validated workspace bindings are incomplete');
   const targets = {
-    contact: { object: contact, emails, phones },
+    contact: { object: contact, emails, phones, linkedin },
     conversation: { object: conversation, notes },
   };
   const ids = mapBindings(
@@ -151,8 +156,8 @@ export function validateWorkspaceBindings(
       (o) => o.nameSingular,
       (f) => f.name,
     ),
-    existingTargets: [contact, label, emails, phones, conversation, notes].map(
-      (target) => target.id ?? null,
+    existingTargets: [contact, label, emails, phones, conversation, notes, linkedin].map(
+      (target) => target?.id ?? null,
     ),
     changed: !sameValue(saved, ids),
   };

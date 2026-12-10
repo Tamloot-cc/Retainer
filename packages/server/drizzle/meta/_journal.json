@@ -1709,6 +1709,20 @@
       "when": 1796923574965,
       "tag": "0243_jobs_occurrence_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1796930799502,
+      "tag": "0244_linkedin-snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 245,
+      "version": "7",
+      "when": 1796930802060,
+      "tag": "0245_linkedin-snapshots-access",
+      "breakpoints": true
     }
   ]
 }

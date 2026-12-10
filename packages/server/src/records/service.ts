@@ -54,7 +54,7 @@ import { getRecord, type PresentedRecord } from './read.js';
 import { acceptAssertion, type DecisionResult, rejectAssertion } from './review.js';
 import { normalizeFieldValue, prepareValues } from './values.js';
 import {
-  cascadeSet,
+  deletionPlan,
   type FieldWriteStatus,
   insertRecord,
   lockRecord,
@@ -575,13 +575,16 @@ export async function patchRecord(
   });
 }
 
-/** Records outside `roots` that deleting them would take along, counted by object. */
-async function cascadeCounts(tx: Tx, schema: CompiledSchema, roots: string[]) {
-  const cascades = await cascadeSet(tx, schema, roots);
+/**
+ * Records outside `roots` that deleting them would take along, counted by
+ * object: cascades and whole event threads, the same plan deletion follows.
+ */
+async function cascadeCounts(tx: Tx, workspaceId: string, schema: CompiledSchema, roots: string[]) {
+  const plan = await deletionPlan(tx, workspaceId, schema, roots);
   return deletionCounts(
     tx,
     schema,
-    [...cascades].filter((id) => !roots.includes(id)),
+    plan.filter((id) => !roots.includes(id)),
   );
 }
 
@@ -610,7 +613,10 @@ export async function deletionCounts(
 export async function deleteImpact(sql: Sql, caller: Caller, id: string): Promise<DeleteImpact> {
   return withRead(sql, caller, async (tx, schema) => {
     const record = await getRecord(tx, caller.workspaceId, schema, id);
-    return { id: record.id, records: await cascadeCounts(tx, schema, [record.id]) };
+    return {
+      id: record.id,
+      records: await cascadeCounts(tx, caller.workspaceId, schema, [record.id]),
+    };
   });
 }
 
@@ -645,7 +651,10 @@ export async function bulkDeleteImpact(
         });
       roots.add(row.id);
     }
-    return { ids: [...roots], records: await cascadeCounts(tx, schema, [...roots]) };
+    return {
+      ids: [...roots],
+      records: await cascadeCounts(tx, caller.workspaceId, schema, [...roots]),
+    };
   });
 }
 
@@ -724,18 +733,26 @@ export async function eventsAmong(
 /**
  * Deleting an event type (6.4): every live record of it is deleted through
  * the same lifecycle as deleting one event, in the schema change's own
- * transaction, so no claim keeps citing an event of a deleted type.
+ * transaction, so no claim keeps citing an event of a deleted type. As when
+ * deleting one event, a thread goes whole, including events of it that were
+ * moved to another type.
  */
 export async function deleteEventsOfType(
   tx: Tx,
   context: WriteContext,
   objectTypeId: string,
 ): Promise<void> {
+  const { workspaceId } = context;
   const rows = await tx<{ id: string }[]>`
-    select id from records
-    where workspace_id = ${context.workspaceId} and object_type_id = ${objectTypeId}
-      and deleted_at is null
-    order by id for update`;
+    select r.id from records r
+    where r.workspace_id = ${workspaceId} and r.deleted_at is null
+      and (r.object_type_id = ${objectTypeId} or r.id in (
+        select m.event_id from event_bodies m
+        where m.workspace_id = ${workspaceId} and m.thread_id in (
+          select b.thread_id from event_bodies b join records e on e.id = b.event_id
+          where b.workspace_id = ${workspaceId} and b.thread_id is not null
+            and e.object_type_id = ${objectTypeId} and e.deleted_at is null)))
+    order by r.id for update`;
   const deleted = await markDeleted(
     tx,
     context,

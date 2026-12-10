@@ -6,10 +6,11 @@ const DEAL = 'b33dc227-3182-494c-b671-536abda83205';
 export const sales: Template = {
   name: 'sales',
   extends: 'starter',
-  version: 3,
+  version: 4,
   label: 'Sales',
   description:
     'B2B sales teams and founders selling: deals that move through stages to won or lost.',
+  contactLinkedIn: 'linkedinUrl',
   operations: [
     {
       op: 'create_object',
@@ -93,6 +94,21 @@ export const sales: Template = {
         name: 'employeeCount',
         label: 'Employees',
         type: 'number',
+      },
+    },
+    {
+      op: 'create_field',
+      object: STARTER_OBJECT_IDS.person,
+      field: {
+        // The person enrichment output's own identity and name (ENRICHMENT.personLinkedinField
+        // in packages/runner), so enrichment and LinkedIn sync share one field.
+        universalId: '940ab8d5-0072-45f8-983d-2e43bbc8315f',
+        name: 'linkedinUrl',
+        label: 'LinkedIn URL',
+        description:
+          "The person's LinkedIn profile. LinkedIn conversations synced from Companion match " +
+          'the person by this profile.',
+        type: 'links',
       },
     },
   ],

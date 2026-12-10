@@ -1,5 +1,6 @@
 import {
   type AddressValue,
+  canonicalLinkedInProfile,
   type EmailsValue,
   type FullNameValue,
   type LinksValue,
@@ -121,7 +122,8 @@ export type Identifier = { kind: IdentifierKind; value: string };
 
 /**
  * The identifiers a field value contributes: every email, phone and website
- * domain, plus the canonical value of a unique field. Null contributes none.
+ * domain, the slug of every LinkedIn profile link, plus the canonical value
+ * of a unique field. Null contributes none.
  */
 export function identifiersFor(field: FieldState, value: unknown): Identifier[] {
   if (value === null || value === undefined) return [];
@@ -148,7 +150,9 @@ export function identifiersFor(field: FieldState, value: unknown): Identifier[] 
     case 'links': {
       const links = value as LinksValue;
       for (const link of [links.primary, ...(links.additional ?? [])]) {
-        if (link) add('domain', normalizeDomain(link.url));
+        if (!link) continue;
+        add('domain', normalizeDomain(link.url));
+        add('linkedin', canonicalLinkedInProfile(link.url)?.slug ?? null);
       }
       break;
     }

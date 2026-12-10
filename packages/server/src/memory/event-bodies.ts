@@ -23,18 +23,33 @@ export function eventActivityTime(tx: Tx) {
     else e.occurred_at end`;
 }
 
-/** Shared order for transcript cursors and the latest evidence of an Activity card. */
+/**
+ * Shared order for transcript cursors and the latest evidence of an Activity
+ * card. A LinkedIn delta orders by its thread position, which is independent
+ * of its timestamps; every other source has no position and keeps its time
+ * order, with WhatsApp's provider date.
+ */
 export function eventBodyOrder(
   tx: Tx,
   body: 'b' | 'c' | 'm' | 'newer',
   message: 'm' | 'cm' | 'wm' | 'wn',
+  /** The joined LinkedIn delta; leave it out when the thread is known to have none. */
+  linkedin?: 'lb' | 'lc',
 ) {
   const occurred = tx(`${body}.occurred_at`);
   const original = tx(`${body}.original_date`);
   const event = tx(`${body}.event_id`);
   const provider = tx(`${message}.message_id`);
-  return tx`case when ${provider} is null then ${occurred} else coalesce(${original},${occurred}) end,
+  const position = linkedin ? tx`coalesce(${tx(`${linkedin}.position`)},0),` : tx``;
+  return tx`${position}
+    case when ${provider} is null then ${occurred} else coalesce(${original},${occurred}) end,
     coalesce(${provider},${event}::text),${event}`;
+}
+
+/** Joins a body's LinkedIn delta, if any, under `alias` for `eventBodyOrder`. */
+export function linkedInDeltaJoin(tx: Tx, body: 'b' | 'c' | 'm', alias: string) {
+  return tx`left join linkedin_deltas ${tx(alias)} on ${tx(alias)}.workspace_id=${tx(body)}.workspace_id
+    and ${tx(alias)}.event_id=${tx(body)}.event_id`;
 }
 
 export type EventBody = {
@@ -126,14 +141,16 @@ export async function eventContentPage(
     from event_bodies b
     left join whatsapp_messages m on m.workspace_id=b.workspace_id and m.event_id=b.event_id
     left join whatsapp_threads t on t.workspace_id=m.workspace_id and t.id=m.thread
+    ${linkedInDeltaJoin(tx, 'b', 'lb')}
     join records r on r.id=b.event_id and r.workspace_id=b.workspace_id
     where b.workspace_id=${workspaceId} and ${scope} and r.deleted_at is null
       and r.object_type_id=any(${eventTypes}::uuid[])
-      and (${after}::uuid is null or (${eventBodyOrder(tx, 'b', 'm')}) >
-        (select ${eventBodyOrder(tx, 'c', 'cm')} from event_bodies c
+      and (${after}::uuid is null or (${eventBodyOrder(tx, 'b', 'm', 'lb')}) >
+        (select ${eventBodyOrder(tx, 'c', 'cm', 'lc')} from event_bodies c
         left join whatsapp_messages cm on cm.workspace_id=c.workspace_id and cm.event_id=c.event_id
+        ${linkedInDeltaJoin(tx, 'c', 'lc')}
         where c.workspace_id=${workspaceId} and c.event_id=${after}))
-    order by ${eventBodyOrder(tx, 'b', 'm')} limit ${PAGE_SIZE + 1}`;
+    order by ${eventBodyOrder(tx, 'b', 'm', 'lb')} limit ${PAGE_SIZE + 1}`;
   const parts = rows.slice(0, PAGE_SIZE).map((row) => ({
     id: row.id,
     occurredAt: row.occurred_at.toISOString(),

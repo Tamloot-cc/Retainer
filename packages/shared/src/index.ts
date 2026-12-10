@@ -16,6 +16,7 @@ export * from './input-schema.js';
 export * from './job-agent.js';
 export * from './job-runtime.js';
 export * from './jobs-api.js';
+export * from './linkedin.js';
 export * from './mcp-address.js';
 export * from './recordings.js';
 export * from './roles.js';

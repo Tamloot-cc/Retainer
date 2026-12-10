@@ -14,7 +14,7 @@ import {
   type SchemaIssue,
   type SchemaState,
 } from '../schema/types.js';
-import { mapBindings } from '../schema/workspace-bindings.js';
+import { mapBindings, readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { repairViews } from '../views/service.js';
 
 /** A change that validates but conflicts with existing records. */
@@ -292,7 +292,7 @@ export async function persistSchema(
       const fieldId = fieldIds.get(op.fieldId) as string;
       if (op.to === true) {
         const field = findField(desired, op.objectId, op.fieldId);
-        if (field) await claimExistingValues(tx, workspaceId, fieldId, field);
+        if (field) await rebuildFieldIdentifiers(tx, workspaceId, fieldId, field, true);
       } else {
         await releaseClaims(tx, fieldId);
       }
@@ -325,6 +325,13 @@ export async function persistSchema(
       (id) => requiredId(objectIds, id),
       (id) => requiredId(fieldIds, id),
     );
+  const linkedIn = saved?.contact.linkedin;
+  if (linkedIn && linkedIn !== (await readWorkspaceBindings(tx, workspaceId))?.contact.linkedin) {
+    const field = desired.objects
+      .flatMap((o) => o.fields)
+      .find((f) => f.universalId === bindings?.contact.linkedin);
+    if (field) await rebuildFieldIdentifiers(tx, workspaceId, linkedIn, field, field.isUnique);
+  }
   const [workspace] = await tx<{ schema_version: number }[]>`
     update workspaces set schema_version = schema_version + 1, updated_at = now()
       ${saved ? tx`, workspace_bindings = ${tx.json(saved)}, initialized_at = coalesce(initialized_at, now())` : tx``}
@@ -420,27 +427,33 @@ function fieldChanged(a: FieldState, b: FieldState): boolean {
   );
 }
 
-/** Populates claims atomically when a field becomes unique (checked beforehand). */
-async function claimExistingValues(
+/**
+ * Rebuilds a field's identifiers from its stored values: as claims when it
+ * becomes unique, or when it becomes the contact binding's LinkedIn slot, so
+ * values written before identifiers carried LinkedIn slugs can match
+ * (companion-linkedin-sync.md §2).
+ */
+async function rebuildFieldIdentifiers(
   tx: Tx,
   workspaceId: string,
   fieldId: string,
   field: FieldState,
+  claim: boolean,
 ): Promise<void> {
   const records = await tx<{ id: string; value: unknown }[]>`
     select r.id, r.data -> ${field.key} as value from records r
     join fields f on f.id = ${fieldId}
     where r.workspace_id = ${workspaceId} and r.object_type_id = f.object_type_id
       and r.merged_into_id is null and r.data ? ${field.key}`;
-  await tx`delete from record_identifiers where field_id = ${fieldId}`;
-  for (const record of records) {
-    for (const identifier of identifiersFor(field, record.value)) {
-      await tx`
-        insert into record_identifiers (workspace_id, record_id, field_id, kind, value, is_claim)
-        values (${workspaceId}, ${record.id}, ${fieldId}, ${identifier.kind}, ${identifier.value},
-          true)`;
-    }
-  }
+  const found = records.flatMap((record) =>
+    identifiersFor(field, record.value).map((identifier) => ({ id: record.id, ...identifier })),
+  );
+  await tx`delete from record_identifiers where workspace_id = ${workspaceId} and field_id = ${fieldId}`;
+  await tx`
+    insert into record_identifiers (workspace_id, record_id, field_id, kind, value, is_claim)
+    select ${workspaceId}, id, ${fieldId}, kind, value, ${claim}
+    from unnest(${found.map((f) => f.id)}::uuid[], ${found.map((f) => f.kind)}::text[],
+      ${found.map((f) => f.value)}::text[]) as found(id, kind, value)`;
 }
 
 /** A field that stops being unique keeps its email/phone/domain rows, but not as claims. */

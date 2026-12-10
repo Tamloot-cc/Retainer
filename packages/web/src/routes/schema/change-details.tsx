@@ -52,7 +52,8 @@ export function isInitialWorkspaceSetup(change: SchemaChange) {
 function destinations(bindings: WorkspaceBindingsInput | null) {
   if (!bindings) return 'No destinations configured';
   const { contact, conversation } = bindings;
-  return `Contact: ${contact.object} (${contact.emails}, ${contact.phones}). Conversation: ${conversation.object} (${conversation.notes}).`;
+  const fields = [contact.emails, contact.phones, contact.linkedin].filter(Boolean).join(', ');
+  return `Contact: ${contact.object} (${fields}). Conversation: ${conversation.object} (${conversation.notes}).`;
 }
 
 export function WorkspaceBindingChanges({ diff }: { diff: WorkspaceBindingsDiff }) {

@@ -78,10 +78,12 @@ export function ConnectedApps({
               </Td>
               {showWorkspace ? <Td>{c.workspace?.name ?? 'All workspaces you can open'}</Td> : null}
               <Td>
-                {c.scopes
-                  .map((s) =>
+                {[
+                  ...c.scopes.map((s) =>
                     s === 'recorder' ? recorderScopeWords(c.recorderSchedule) : APP_SCOPE_WORDS[s],
-                  )
+                  ),
+                  c.recorderLinkedIn && 'Sync LinkedIn messages with matching contacts',
+                ]
                   .filter(Boolean)
                   .join('; ')}
               </Td>

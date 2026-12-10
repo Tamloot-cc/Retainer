@@ -29,6 +29,7 @@ import {
   INSTALLATION_CLAIM,
   installationOAuthSettings,
   oauthSettings,
+  RECORDER_LINKEDIN_CLAIM,
   RECORDER_LOGIN_CLAIM,
   RECORDER_SCHEDULE_CLAIM,
   recorderOAuthSettings,
@@ -59,7 +60,7 @@ import { AGENT_OAUTH_SCOPES, APP_SIGN_IN_SCOPES, isAppSignInScopes } from './ext
 import { microsoftAccountKey, microsoftProvider } from './microsoft.js';
 import { authorizePasskeyRegistration, proofSchema } from './passkey-changes.js';
 import { linkPinnedResource, pinnedRequest } from './pinned.js';
-import { recordRecorderLogin } from './recorder.js';
+import { type RecorderPermissions, recordRecorderLogin } from './recorder.js';
 
 /**
  * Better Auth (accounts spec A2, 4.4, 4.11, 4.12). Only this module imports
@@ -188,7 +189,7 @@ export type Auth = {
   recordRecorderConsent: (
     request: Request,
     workspaceId: string,
-    schedule: boolean,
+    permissions: RecorderPermissions,
   ) => Promise<Response>;
   validOAuthQuery: (query: string) => Promise<boolean>;
   /** RFC 8414 metadata for the authorization server. */
@@ -210,8 +211,8 @@ export function createAuth(options: AuthOptions): Auth {
     forWorkspace,
     // The account pool still holds the organization lock. Commit the reference
     // on the auth pool so Better Auth's consent can reference it.
-    recordRecorderConsent: (request, workspaceId, schedule) =>
-      recordRecorderLogin(options.sql, workspaceId, schedule, (id) => forWorkspace(request, id)),
+    recordRecorderConsent: (request, workspaceId, permissions) =>
+      recordRecorderLogin(options.sql, workspaceId, permissions, (id) => forWorkspace(request, id)),
     validOAuthQuery: (query) => verifyOAuthQueryParams(query, options.config.secret),
     authServerMetadata: oauthProviderAuthServerMetadata(auth),
     providers: signInProviders(options.config),
@@ -536,8 +537,10 @@ function betterAuthFor(options: AuthOptions) {
           if (!referenceId || !isUuid(referenceId) || referenceId === NO_WORKSPACE)
             throw new Error('refusing to issue an access token without an approved reference');
           if (resources?.includes(recorderResource)) {
-            const [row] = await sql<{ workspace_id: string; recorder_schedule: boolean }[]>`
-              select workspace_id,recorder_schedule from oauth_grant_references
+            const [row] = await sql<
+              { workspace_id: string; recorder_schedule: boolean; recorder_linkedin: boolean }[]
+            >`
+              select workspace_id,recorder_schedule,recorder_linkedin from oauth_grant_references
               where id=${referenceId} and kind='recorder'`;
             if (
               !user ||
@@ -556,6 +559,7 @@ function betterAuthFor(options: AuthOptions) {
               [WORKSPACE_CLAIM]: row.workspace_id,
               [RECORDER_LOGIN_CLAIM]: referenceId,
               ...(row.recorder_schedule && { [RECORDER_SCHEDULE_CLAIM]: true }),
+              ...(row.recorder_linkedin && { [RECORDER_LINKEDIN_CLAIM]: true }),
             };
           }
           const [reference] = await sql<

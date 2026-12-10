@@ -70,7 +70,8 @@ export type ObjectView = {
 };
 /** References use singular object names and field names in the resulting schema. */
 export type WorkspaceBindingsInput = {
-  contact: { object: string; emails: string; phones: string };
+  /** `linkedin` is optional: the links field holding each contact's LinkedIn profile. */
+  contact: { object: string; emails: string; phones: string; linkedin?: string };
   conversation: { object: string; notes: string };
 };
 
@@ -81,6 +82,7 @@ export type WorkspaceBindingsView = {
     label: BindingReference;
     emails: BindingReference;
     phones: BindingReference;
+    linkedin?: BindingReference;
   };
   conversation: { object: BindingReference; notes: BindingReference };
 };
@@ -97,6 +99,13 @@ export const WORKSPACE_BINDING_REQUIREMENTS = {
       normalizedClaims: true,
     },
     phones: { types: ['phones'], writable: true, nullable: true, unique: false },
+    linkedin: {
+      types: ['links'],
+      writable: true,
+      nullable: true,
+      unique: false,
+      optional: true,
+    },
     creation: 'Must accept any one of name, email, or phone alone.',
   },
   conversation: {
@@ -494,6 +503,11 @@ export type EventDetails = {
    * transcript): read it with `GET /v1/events/:id/content` or get_event_content.
    */
   content?: true;
+  /**
+   * Part of a LinkedIn conversation synced from Companion: deleting it deletes
+   * the whole conversation and stops it from syncing again.
+   */
+  linkedInSync?: true;
   /** Managed evidence is immutable; explicit reads preserve superseded citations. */
   source?: {
     sourceItemId: string;

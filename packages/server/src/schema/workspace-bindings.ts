@@ -14,7 +14,7 @@ export async function readWorkspaceBindings(tx: Tx, workspaceId: string) {
 /** Translates every object and field reference in a pair of bindings. */
 export function mapBindings<O, F>(
   bindings: {
-    contact: { object: O; emails: F; phones: F };
+    contact: { object: O; emails: F; phones: F; linkedin?: F | undefined };
     conversation: { object: O; notes: F };
   },
   object: (ref: O) => string,
@@ -26,6 +26,7 @@ export function mapBindings<O, F>(
       object: object(contact.object),
       emails: field(contact.emails),
       phones: field(contact.phones),
+      ...(contact.linkedin !== undefined && { linkedin: field(contact.linkedin) }),
     },
     conversation: {
       object: object(conversation.object),
@@ -80,6 +81,7 @@ export function presentWorkspaceBindings(
   const emails = contact?.fieldsById.get(bindings.contact.emails);
   const phones = contact?.fieldsById.get(bindings.contact.phones);
   const notes = conversation?.fieldsById.get(bindings.conversation.notes);
+  const linkedin = linkedInBindingField(schema, bindings);
   if (!contact || !conversation || !label?.id || !emails?.id || !phones?.id || !notes?.id)
     return null;
   return {
@@ -88,10 +90,22 @@ export function presentWorkspaceBindings(
       label: { id: label.id, name: label.name },
       emails: { id: emails.id, name: emails.name },
       phones: { id: phones.id, name: phones.name },
+      ...(linkedin?.id && { linkedin: { id: linkedin.id, name: linkedin.name } }),
     },
     conversation: {
       object: { id: conversation.id, name: conversation.name },
       notes: { id: notes.id, name: notes.name },
     },
   };
+}
+
+/** The bound contact's active LinkedIn profile field, when the workspace binds one. */
+export function linkedInBindingField(
+  schema: CompiledSchema,
+  bindings: WorkspaceBindingsInput | null,
+) {
+  const id = bindings?.contact.linkedin;
+  const contact = bindings && schema.objectsById.get(bindings.contact.object);
+  const field = id ? contact?.fieldsById.get(id) : undefined;
+  return field?.status === 'active' && field.type === 'links' ? field : undefined;
 }

@@ -14,6 +14,7 @@ import { readOnlyFieldsFor, refuseOwnedWrite } from '../extension-runtime/owned-
 import { attachFileReferences, validateFileReferences } from '../files/references.js';
 import { requestHash } from '../idempotency.js';
 import { stopJobsForRecords } from '../job-runtime/delivery.js';
+import { lockLinkedInThreadsOf, retractLinkedInThreadsOf } from '../memory/linkedin-threads.js';
 import { stopDeletedEnrollments } from '../routine-runtime/enrollment-lifecycle.js';
 import type { CompiledObject, CompiledSchema } from '../schema/compiled.js';
 import { type FieldState, relationTargetIds } from '../schema/types.js';
@@ -757,17 +758,30 @@ export async function cascadeSet(
   return ids;
 }
 
+/** Every record deleting `roots` deletes, sorted; delete previews count the same set. */
 export async function deletionPlan(
   tx: Tx,
   workspace: string,
   schema: CompiledSchema,
-  rootId: string,
+  roots: string | readonly string[],
 ) {
-  const threadEvents = await tx<{ id: string }[]>`
-    select m.event_id as id from event_bodies m join records r on r.id=m.event_id
-    where m.workspace_id=${workspace} and r.deleted_at is null
-      and m.thread_id=(select thread_id from event_bodies where event_id=${rootId})`;
-  return [...(await cascadeSet(tx, schema, [rootId, ...threadEvents.map(({ id }) => id)]))].sort();
+  // Deleting an event deletes its whole thread, including a thread a cascade
+  // reaches through another record, so expand threads and cascades until stable.
+  // Each pass walks only the records the last one added.
+  const ids = new Set<string>();
+  let frontier = typeof roots === 'string' ? [roots] : [...new Set(roots)];
+  while (frontier.length > 0) {
+    for (const id of frontier) ids.add(id);
+    const threadEvents = await tx<{ id: string }[]>`
+      select m.event_id as id from event_bodies m join records r on r.id=m.event_id
+      where m.workspace_id=${workspace} and r.deleted_at is null
+        and m.thread_id in (select thread_id from event_bodies
+          where workspace_id=${workspace} and event_id=any(${frontier}::uuid[]) and thread_id is not null)`;
+    const roots = [...frontier, ...threadEvents.map(({ id }) => id).filter((id) => !ids.has(id))];
+    for (const id of roots) ids.add(id);
+    frontier = [...(await cascadeSet(tx, schema, roots))].filter((id) => !ids.has(id));
+  }
+  return [...ids].sort();
 }
 
 export type ReviewedDeletion = { expectedUpdatedAt: string; fingerprint: string };
@@ -805,7 +819,11 @@ export async function softDeleteRecord(
       'record_changed',
       'The record was merged. Review the current record first.',
     );
-  const sorted = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
+  let sorted = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
+  // An import holding a LinkedIn thread lock may be adding a delta: wait for it
+  // and plan again, so the deletion covers every delta of the thread.
+  if (await lockLinkedInThreadsOf(tx, context.workspaceId, sorted))
+    sorted = await deletionPlan(tx, context.workspaceId, context.schema, rootId);
   const locked = await lockRecordsForUpdate(tx, context.workspaceId, sorted);
   if (reviewed) {
     await requireReviewedRecord(tx, id, reviewed.expectedUpdatedAt);
@@ -901,6 +919,7 @@ export async function markDeleted(
   if (sorted.length)
     await tx`update source_items set state='retracted',updated_at=clock_timestamp()
     where id in(select item_id from source_revisions where event_id=any(${sorted}::uuid[]) and is_current)`;
+  await retractLinkedInThreadsOf(tx, context.workspaceId, sorted);
   await tx`update source_tasks set state='local_deleted',content_digest=null where record_id=any(${sorted}::uuid[]) and state='synced' and record_id<>all(${[...(context.managedTaskRemovalIds ?? [])]}::uuid[])`;
   await closeSuggestionsFor(tx, context, sorted);
   return sorted;

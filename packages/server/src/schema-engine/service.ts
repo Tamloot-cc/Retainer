@@ -61,7 +61,12 @@ export async function describeSchema(sql: Sql, caller: Caller): Promise<SchemaDe
 
 const name = z.string().min(1).max(100);
 export const workspaceBindingsInputSchema = z.strictObject({
-  contact: z.strictObject({ object: name, emails: name, phones: name }),
+  contact: z.strictObject({
+    object: name,
+    emails: name,
+    phones: name,
+    linkedin: name.optional(),
+  }),
   conversation: z.strictObject({ object: name, notes: name }),
 });
 export const schemaChangeRequestSchema = z.strictObject({

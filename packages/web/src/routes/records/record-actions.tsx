@@ -71,6 +71,12 @@ export function DeleteDialog({
     >
       <Stack>
         {error ? <Notice error>{error}</Notice> : null}
+        {record.event?.linkedInSync ? (
+          <Notice error>
+            This is part of a LinkedIn conversation synced from Companion. Deleting it deletes every
+            message of the conversation and stops it from syncing again.
+          </Notice>
+        ) : null}
         {impact.error ? (
           <QueryError error={impact.error} retry={() => void impact.refetch()} />
         ) : null}

@@ -47,7 +47,7 @@ export type Caller = {
    * 4.7). The caller is still an agent: `userId` stays unset.
    */
   connectedBy?: string;
-  recorder?: RecorderIdentity & { schedule: boolean };
+  recorder?: RecorderIdentity & { schedule: boolean; linkedIn?: boolean };
   cli?: CliIdentity & { role: WorkspaceRole; userName: string };
   /**
    * The person whose personal memory this credential reaches, as `me`

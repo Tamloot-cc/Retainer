@@ -43,8 +43,10 @@ export function SchemaPage() {
     >
       {bindings && (
         <Muted>
-          Workspace contact: {bindings.contact.object.name}. Conversation:{' '}
-          {bindings.conversation.object.name}. Notes: {bindings.conversation.notes.name}.
+          Workspace contact: {bindings.contact.object.name}.{' '}
+          {bindings.contact.linkedin && <>LinkedIn profile: {bindings.contact.linkedin.name}. </>}
+          Conversation: {bindings.conversation.object.name}. Notes:{' '}
+          {bindings.conversation.notes.name}.
         </Muted>
       )}
       <Tabs

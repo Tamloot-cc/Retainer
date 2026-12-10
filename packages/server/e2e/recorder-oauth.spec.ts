@@ -41,6 +41,13 @@ test('the browser consents to one workspace for the native recorder', async ({
   await page.getByRole('radio', { name: /Recorder West/ }).check();
   await expect(page.getByText('Read your recordings and transcripts')).toBeVisible();
   await expect(page.getByText('Read your meeting schedule, guests, and join links')).toBeVisible();
+  const linkedIn = page.getByRole('checkbox', { name: 'Allow LinkedIn message sync' });
+  await expect(linkedIn).not.toBeChecked();
+  await linkedIn.check();
+  await page.getByRole('radio', { name: /Recorder East/ }).check();
+  await page.getByRole('radio', { name: /Recorder West/ }).check();
+  await expect(linkedIn).not.toBeChecked();
+  await linkedIn.check();
   await page.getByRole('button', { name: 'Allow' }).click();
   await expect(page).toHaveURL(/127\.0\.0\.1:55245\/callback\?/);
   const callback = new URL(page.url());
@@ -70,6 +77,7 @@ test('the browser consents to one workspace for the native recorder', async ({
     workspace: { name: 'Recorder West' },
     person: { name: 'Dana Recorder' },
     canRecord: true,
+    canSyncLinkedIn: true,
   });
   const schedule = await fetch(`${accounts.url}/v1/calendar/query`, {
     method: 'POST',
@@ -87,6 +95,8 @@ test('the browser consents to one workspace for the native recorder', async ({
   expect(schedule.status).toBe(200);
   await page.goto(`${accounts.url}/app/account`);
   await expect(
-    page.getByRole('cell', { name: 'Read your schedule and access your recordings' }),
+    page.getByRole('cell', {
+      name: 'Read your schedule and access your recordings; Sync LinkedIn messages with matching contacts',
+    }),
   ).toBeVisible();
 });

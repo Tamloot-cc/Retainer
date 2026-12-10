@@ -8,11 +8,10 @@ import { ChangeCollector } from '../changes/collect.js';
 import type { Tx } from '../db/tx.js';
 import { readOnlyFieldsFor } from '../extension-runtime/owned-fields.js';
 import { configuredNotesField, readNotesSettings } from '../recordings/notes-settings.js';
-import { normalizeFieldValue } from '../records/values.js';
 import { getSchema } from '../schema/compiled.js';
 import { readWorkspaceBindings } from '../schema/workspace-bindings.js';
 import { storeEventBody } from './event-bodies.js';
-import { CUSTOMER_AGENT_CHANNEL, logEvent } from './events.js';
+import { CUSTOMER_AGENT_CHANNEL, logEvent, mediumFields } from './events.js';
 
 export type CustomerEventRow = {
   id: string;
@@ -69,15 +68,7 @@ export async function logCustomerEvent(
   const recordId = participant.length === 1 ? participant[0]?.id : undefined;
   const occurredAt = row.started_at ?? row.created_at;
   const medium = row.channel === 'voice' ? 'call' : 'message';
-  const fields: Record<string, unknown> = {};
-  const mediumField = object.fieldsByName.get('medium');
-  if (mediumField) {
-    try {
-      fields.medium = normalizeFieldValue(mediumField, medium);
-    } catch {
-      // Other event types may use a different classification for medium.
-    }
-  }
+  const fields = mediumFields(object, medium);
   const { id } = await logEvent(
     tx,
     {

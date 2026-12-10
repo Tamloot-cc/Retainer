@@ -972,7 +972,7 @@ export const recordLinks = pgTable(
   ],
 );
 
-export const IDENTIFIER_KINDS = ['email', 'phone', 'domain', 'value'] as const;
+export const IDENTIFIER_KINDS = ['email', 'phone', 'domain', 'value', 'linkedin'] as const;
 export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
 
 /**
@@ -988,7 +988,7 @@ export const recordIdentifiers = pgTable(
     recordId: uuid('record_id').notNull(),
     fieldId: uuid('field_id').notNull(),
     kind: text('kind').$type<IdentifierKind>().notNull(),
-    /** Canonical value: lowercased email, E.164 phone, host, or JSON text. */
+    /** Canonical value: lowercased email, E.164 phone, host, LinkedIn profile slug, or JSON text. */
     value: text('value').notNull(),
     /** True when the field is unique; claims are what the unique index covers. */
     isClaim: boolean('is_claim').notNull(),
@@ -1657,6 +1657,7 @@ export const oauthGrantReferences = pgTable(
     credentialId: uuid('credential_id'),
     cliLoginId: uuid('cli_login_id').references(() => cliLogins.id, { onDelete: 'cascade' }),
     recorderSchedule: boolean('recorder_schedule').notNull().default(false),
+    recorderLinkedIn: boolean('recorder_linkedin').notNull().default(false),
   },
   (t) => [
     unique('oauth_grant_references_ws_id_uq').on(t.workspaceId, t.id),
@@ -4471,6 +4472,83 @@ export const whatsappMessages = pgTable(
   (t) => [
     tenantPolicy('whatsapp_messages_workspace', t.workspaceId),
     primaryKey({ columns: [t.workspaceId, t.business, t.messageId] }),
+  ],
+).enableRLS();
+
+/**
+ * One LinkedIn conversation as one recorder member imports it
+ * (companion-linkedin-sync.md §5). `id` is also the `event_bodies.thread_id`
+ * its delta events share. The row exists from the first matched capture;
+ * `head` is null until a capture is accepted, then changes once per accepted
+ * extension.
+ * `retracted_at` is the deletion tombstone: no import or receipt replay is
+ * honored after it.
+ */
+export const linkedinThreads = pgTable(
+  'linkedin_threads',
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    userId: uuid('user_id').notNull(),
+    providerThreadId: text('provider_thread_id').notNull(),
+    contactId: uuid('contact_id').notNull(),
+    head: uuid('head'),
+    retractedAt: timestamptz('retracted_at'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('linkedin_threads_identity_uq').on(t.workspaceId, t.userId, t.providerThreadId),
+    unique('linkedin_threads_ws_id_uq').on(t.workspaceId, t.id),
+    tenantPolicy('linkedin_threads_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/**
+ * The rows one delta event added to a LinkedIn thread, in display order, at
+ * an immutable thread position: below the minimum for a prepend, above the
+ * maximum for an append. Transcript order follows `position`, not time.
+ */
+export const linkedinDeltas = pgTable(
+  'linkedin_deltas',
+  {
+    workspaceId: workspaceId(),
+    eventId: uuid('event_id').notNull(),
+    threadId: uuid('thread_id').notNull(),
+    position: integer('position').notNull(),
+    rows: jsonb('rows').$type<unknown[]>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.eventId] }),
+    unique('linkedin_deltas_position_uq').on(t.workspaceId, t.threadId, t.position),
+    tenantFk(
+      'linkedin_deltas_thread_fk',
+      [t.workspaceId, t.threadId],
+      [linkedinThreads.workspaceId, linkedinThreads.id],
+    ),
+    tenantPolicy('linkedin_deltas_workspace', t.workspaceId),
+  ],
+).enableRLS();
+
+/** The saved result of one capture, so a retry with the same capture ID replays it. */
+export const linkedinReceipts = pgTable(
+  'linkedin_receipts',
+  {
+    workspaceId: workspaceId(),
+    threadId: uuid('thread_id').notNull(),
+    captureId: uuid('capture_id').notNull(),
+    requestHash: text('request_hash').notNull(),
+    response: jsonb('response').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.threadId, t.captureId] }),
+    tenantFk(
+      'linkedin_receipts_thread_fk',
+      [t.workspaceId, t.threadId],
+      [linkedinThreads.workspaceId, linkedinThreads.id],
+    ),
+    tenantPolicy('linkedin_receipts_workspace', t.workspaceId),
   ],
 ).enableRLS();
 

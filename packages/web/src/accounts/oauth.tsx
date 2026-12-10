@@ -9,7 +9,7 @@ import { ArrowRight, Eye, ShieldCheck, Terminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type Account, account as accountApi, signOutOfAccount } from '../api/account.js';
 import { BrandMark } from '../ui/brand.js';
-import { Button, Muted, Notice, Radio, Stack } from '../ui/index.js';
+import { Button, Checkbox, Muted, Notice, Radio, Stack } from '../ui/index.js';
 import { allWorkspaces } from './context.js';
 import { APP_SCOPE_WORDS, capital, withoutSignInError } from './format.js';
 import { NeedWorkspace } from './onboarding.js';
@@ -248,12 +248,14 @@ function PersonConsent({ account }: { account: Account }) {
       (!setupWorkspace || workspace.id === setupWorkspace) && (!pinned || workspace.id === pinned),
   );
   const [selected, setSelected] = useState('');
+  const [allowLinkedIn, setAllowLinkedIn] = useState(false);
   const picked = reachable.length === 1 ? reachable[0]?.workspace.id : selected;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const name = client.data?.name ?? 'This app';
   const choice = reachable.find(({ workspace }) => workspace.id === picked);
   const recorder = clientId === RECORDER_CLIENT_ID;
+  const offerLinkedIn = Boolean(recorder && choice && choice.workspace.role !== 'viewer');
   const can = choice ? cappedScopes(asked, choice.workspace.role) : [];
 
   async function answer(accept: boolean) {
@@ -265,6 +267,7 @@ function PersonConsent({ account }: { account: Account }) {
         accept,
         ...(accept && picked ? { workspaceId: picked } : {}),
         ...(accept && recorder && { recorderSchedule: true }),
+        ...(accept && offerLinkedIn && allowLinkedIn ? { recorderLinkedIn: true } : {}),
       });
       window.location.assign(url);
     } catch (e) {
@@ -334,7 +337,10 @@ function PersonConsent({ account }: { account: Account }) {
                 name="workspace"
                 value={workspace.id}
                 checked={picked === workspace.id}
-                onChange={() => setSelected(workspace.id)}
+                onChange={() => {
+                  setSelected(workspace.id);
+                  setAllowLinkedIn(false);
+                }}
                 label={
                   <>
                     {workspace.name}
@@ -369,6 +375,14 @@ function PersonConsent({ account }: { account: Account }) {
                 )}
               </ul>
             </div>
+          ) : null}
+          {offerLinkedIn ? (
+            <Checkbox
+              checked={allowLinkedIn}
+              onChange={(event) => setAllowLinkedIn(event.target.checked)}
+              label="Allow LinkedIn message sync"
+              description="Companion can save messages from conversations you open to this workspace’s Events when the LinkedIn profile matches an existing contact."
+            />
           ) : null}
           <Muted small>
             Its changes show as "{name} for {account.user.name || account.user.email}". It can never

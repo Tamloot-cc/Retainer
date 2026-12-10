@@ -23,4 +23,6 @@ export type Template = {
   description: string;
   extends?: TemplateName;
   operations: SchemaOperation[];
+  /** The person field the contact binding's `linkedin` slot names, when the template has one. */
+  contactLinkedIn?: string;
 };

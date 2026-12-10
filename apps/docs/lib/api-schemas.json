@@ -2773,6 +2773,11 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 100
+                },
+                "linkedin": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
                 }
               },
               "required": ["object", "emails", "phones"],
@@ -6104,6 +6109,11 @@
           "type": "boolean",
           "const": true
         },
+        "linkedInSync": {
+          "description": "Part of a LinkedIn conversation synced from Companion; deleting it deletes the whole conversation and stops its sync.",
+          "type": "boolean",
+          "const": true
+        },
         "source": {
           "type": "object",
           "properties": {
@@ -7982,6 +7992,11 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 100
+                },
+                "linkedin": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
                 }
               },
               "required": ["object", "emails", "phones"],
@@ -8033,6 +8048,11 @@
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 100
+                        },
+                        "linkedin": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
                         }
                       },
                       "required": ["object", "emails", "phones"],
@@ -8081,6 +8101,11 @@
                       "maxLength": 100
                     },
                     "phones": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "linkedin": {
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 100
@@ -8426,12 +8451,47 @@
                       },
                       "required": ["types", "writable", "nullable", "unique"]
                     },
+                    "linkedin": {
+                      "type": "object",
+                      "properties": {
+                        "types": {
+                          "readOnly": true,
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "const": "links"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 1,
+                          "maxItems": 1
+                        },
+                        "writable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "nullable": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "unique": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "optional": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": ["types", "writable", "nullable", "unique", "optional"]
+                    },
                     "creation": {
                       "type": "string",
                       "const": "Must accept any one of name, email, or phone alone."
                     }
                   },
-                  "required": ["object", "label", "emails", "phones", "creation"]
+                  "required": ["object", "label", "emails", "phones", "linkedin", "creation"]
                 },
                 "conversation": {
                   "type": "object",
@@ -8550,6 +8610,20 @@
                           "required": ["id", "name"]
                         },
                         "phones": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["id", "name"]
+                        },
+                        "linkedin": {
                           "type": "object",
                           "properties": {
                             "id": {
@@ -12647,6 +12721,13 @@
           "required": ["id", "name"]
         },
         "canRecord": {
+          "type": "boolean"
+        },
+        "linkedinSyncMode": {
+          "type": "string",
+          "const": "thread-snapshot"
+        },
+        "canSyncLinkedIn": {
           "type": "boolean"
         }
       },
