@@ -57,3 +57,21 @@ it('reports every name any, since text cannot tell it from the type', () => {
     { line: 4, column: 27 },
   ]);
 });
+
+it('reads the token before any or a slash past comments and non-null assertions', () => {
+  const source = [
+    'const m = new Map<',
+    '  string,',
+    '  // value is untyped.',
+    '  any',
+    '>();',
+    'const n = total! / (value as any) / 2;',
+    'const k = total /* units */ / (value as any) / 2;',
+    'const ok = !/any/.test(s) && s !== "" && o./* c */any;',
+  ].join('\n');
+  expect(explicitAnyPositions(source)).toEqual([
+    { line: 4, column: 3 },
+    { line: 6, column: 30 },
+    { line: 7, column: 41 },
+  ]);
+});
