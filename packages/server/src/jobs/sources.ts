@@ -28,9 +28,23 @@ import {
 import { routeJobEvent } from '../job-runtime/events.js';
 import { jobScheduleDueAt, latestJobScheduleTick } from '../job-runtime/schedule.js';
 import { jobClock } from '../job-runtime/state.js';
-import type { JobAuthority, JobVersion, KeyMode, TriggerSource } from '../job-runtime/types.js';
+import {
+  type JobAuthority,
+  type JobVersion,
+  type KeyMode,
+  liveJobStates,
+  type TriggerSource,
+} from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
-import { jobFilterClause, jobFilterObject, jobRules, recordMatches } from './rules.js';
+import {
+  blockTrigger,
+  invalidJobFilter,
+  isInvalidFilter,
+  jobFilterClause,
+  jobFilterObject,
+  jobRules,
+  recordMatches,
+} from './rules.js';
 
 export const systemActor: Actor = { type: 'system', id: 'retainer' };
 
@@ -61,7 +75,7 @@ type Occurrence = {
 };
 
 /** A sweep reads matching records in pages of this size (jobs-upgrade §7.2). */
-export const SWEEP_PAGE = 200;
+const SWEEP_PAGE = 200;
 const SWEEP_PAGES_PER_PASS = 5;
 
 type Sweep = {
@@ -79,6 +93,14 @@ type SweepCounts = {
   skipped_stop: number;
   skipped_reentry: number;
   capped: number;
+};
+const noSweepCounts: SweepCounts = {
+  matched: 0,
+  started: 0,
+  skipped_live: 0,
+  skipped_stop: 0,
+  skipped_reentry: 0,
+  capped: 0,
 };
 
 const occurrenceSource = {
@@ -160,14 +182,15 @@ export { jobScheduleDueAt as dueWithJitter };
 
 /** Live jobs of a plan. A trigger starts no job past JOB_PLAN_LIVE_JOBS_MAX. */
 export async function liveJobCount(tx: Tx, workspaceId: string, planId: string) {
-  const [row] = await tx<{ n: number }[]>`select count(*)::integer as n from jobs
+  // Counting stops at the cap: past it, the exact number changes nothing.
+  const [row] = await tx<{ n: number }[]>`select count(*)::integer as n from (select 1 from jobs
     where workspace_id=${workspaceId} and plan_id=${planId}
-      and state in ('running','waiting','needs_you','stuck')`;
+      and state=any(${[...liveJobStates]}::text[]) limit ${JOB_PLAN_LIVE_JOBS_MAX}) live`;
   return row?.n ?? 0;
 }
 
 /** Whether `reenter` keeps a record that had a job of this plan out (jobs-upgrade §7.1). */
-export async function reentryBlocks(
+async function reentryBlocks(
   tx: Tx,
   workspaceId: string,
   planId: string,
@@ -227,15 +250,12 @@ export function sweepQuery(
     !target ||
     !schema.visibleObjectIds.includes(target.id)
   )
-    throw new AppError(
-      422,
-      'invalid_filter',
+    throw invalidJobFilter(
       `focusField must be a single relation of ${object.name} to a visible record type`,
     );
   return {
     object,
     where,
-    target,
     focus: tx`(select l.target_record_id from record_links l join records t
       on t.id=l.target_record_id and t.deleted_at is null
       where l.source_record_id=r.id and l.field_id=${field.id as string} order by l.target_record_id limit 1)`,
@@ -378,14 +398,15 @@ export class JobSources {
     const [sweep] = await tx<Sweep[]>`select * from job_sweeps where workspace_id=${workspaceId}
       and id=${sweepId} and finished_at is null for update skip locked`;
     if (!sweep) return null;
-    const close = async (counts?: SweepCounts, cursor?: string | null) => {
-      await tx`update job_sweeps set finished_at=clock_timestamp(),cursor=${cursor ?? sweep.cursor},
-        matched=matched+${counts?.matched ?? 0},started=started+${counts?.started ?? 0},
-        skipped_live=skipped_live+${counts?.skipped_live ?? 0},skipped_stop=skipped_stop+${counts?.skipped_stop ?? 0},
-        skipped_reentry=skipped_reentry+${counts?.skipped_reentry ?? 0},capped=capped+${counts?.capped ?? 0}
+    const save = async (counts: SweepCounts, cursor: string | null, finished: boolean) => {
+      await tx`update job_sweeps set finished_at=${finished ? tx`clock_timestamp()` : null},cursor=${cursor},
+        matched=matched+${counts.matched},started=started+${counts.started},
+        skipped_live=skipped_live+${counts.skipped_live},skipped_stop=skipped_stop+${counts.skipped_stop},
+        skipped_reentry=skipped_reentry+${counts.skipped_reentry},capped=capped+${counts.capped}
         where id=${sweep.id}`;
-      return true;
+      return finished;
     };
+    const close = (counts = noSweepCounts, cursor = sweep.cursor) => save(counts, cursor, true);
     const [trigger] = await state();
     if (trigger?.plan_status === 'paused') return null;
     const spec = trigger?.source_spec.records;
@@ -406,9 +427,8 @@ export class JobSources {
     try {
       query = sweepQuery(tx, workspaceId, schema, spec);
     } catch (error) {
-      if (!(error instanceof AppError) || error.code !== 'invalid_filter') throw error;
-      await tx`update job_triggers set status='blocked',blocked_code='invalid_filter',updated_at=clock_timestamp()
-        where workspace_id=${workspaceId} and id=${sweep.trigger_id}`;
+      if (!isInvalidFilter(error)) throw error;
+      await blockTrigger(tx, workspaceId, sweep.trigger_id);
       return close();
     }
     const rows = await tx<{ id: string; focus: string | null }[]>`
@@ -428,14 +448,7 @@ export class JobSources {
       }
     }
     await lockPlanRouting(tx, workspaceId, sweep.plan_id);
-    const counts: SweepCounts = {
-      matched: rows.length,
-      started: 0,
-      skipped_live: 0,
-      skipped_stop: 0,
-      skipped_reentry: 0,
-      capped: 0,
-    };
+    const counts: SweepCounts = { ...noSweepCounts, matched: rows.length };
     const maxStarts = spec.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS;
     let live = await liveJobCount(tx, workspaceId, sweep.plan_id);
     const seen = new Set<string>();
@@ -454,7 +467,7 @@ export class JobSources {
       if (await findReceipt(tx, workspaceId, key, hash)) continue;
       const [current] = await tx`select 1 from jobs where workspace_id=${workspaceId}
         and plan_id=${sweep.plan_id} and focus_record_id=${focus} and key_mode='record'
-        and state in ('running','waiting','needs_you','stuck')`;
+        and state=any(${[...liveJobStates]}::text[])`;
       if (current) counts.skipped_live++;
       else if (await jobRules.stopMatches(tx, workspaceId, version.rules, focus))
         counts.skipped_stop++;
@@ -485,11 +498,7 @@ export class JobSources {
     }
     const cursor = rows.at(-1)?.id ?? sweep.cursor;
     if (rows.length < SWEEP_PAGE) return close(counts, cursor);
-    await tx`update job_sweeps set cursor=${cursor},matched=matched+${counts.matched},
-      started=started+${counts.started},skipped_live=skipped_live+${counts.skipped_live},
-      skipped_stop=skipped_stop+${counts.skipped_stop},skipped_reentry=skipped_reentry+${counts.skipped_reentry},
-      capped=capped+${counts.capped} where id=${sweep.id}`;
-    return false;
+    return save(counts, cursor, false);
   }
 
   private async routeFeed(tx: Tx, workspaceId: string, planId: string, batch: number) {
@@ -734,9 +743,8 @@ export class JobSources {
         )
           return true;
       } catch (error) {
-        if (!(error instanceof AppError) || error.code !== 'invalid_filter') throw error;
-        await tx`update job_triggers set status='blocked',blocked_code='invalid_filter',updated_at=clock_timestamp()
-          where workspace_id=${workspaceId} and id=${candidate.id}`;
+        if (!isInvalidFilter(error)) throw error;
+        await blockTrigger(tx, workspaceId, candidate.id);
       }
     }
     return false;

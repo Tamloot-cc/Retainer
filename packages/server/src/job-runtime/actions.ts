@@ -101,7 +101,7 @@ export async function reserveJobAction(
 }
 
 /** A send refused by the stop rule or send spacing: failed before anything was dispatched. */
-export function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispatch_state'>) {
+function isRuleRefusal(action: Pick<JobAction, 'status' | 'error_code' | 'dispatch_state'>) {
   return (
     action.status === 'failed' &&
     action.dispatch_state === 'reserved' &&

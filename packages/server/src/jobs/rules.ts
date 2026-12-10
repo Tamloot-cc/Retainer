@@ -9,6 +9,15 @@ import { type CompiledObject, type CompiledSchema, getSchema } from '../schema/c
 /** A trigger or rule filter that no longer fits the schema (jobs-upgrade §7.1). */
 export const invalidJobFilter = (message: string) => new AppError(422, 'invalid_filter', message);
 
+export const isInvalidFilter = (error: unknown) =>
+  error instanceof AppError && error.code === 'invalid_filter';
+
+/** A trigger whose filter no longer fits the schema stops until an admin fixes it. */
+export async function blockTrigger(tx: Tx, workspaceId: string, triggerId: string) {
+  await tx`update job_triggers set status='blocked',blocked_code='invalid_filter',updated_at=clock_timestamp()
+    where workspace_id=${workspaceId} and id=${triggerId}`;
+}
+
 /** The visible object a trigger or rule names, or a 422. */
 export function jobFilterObject(schema: CompiledSchema, objectTypeId: string): CompiledObject {
   const object = schema.objectsById.get(objectTypeId);
@@ -60,7 +69,6 @@ export async function checkJobFilter(
     if (error instanceof AppError) throw error;
     throw invalidJobFilter(`the filter does not fit ${object.name}`);
   }
-  return object;
 }
 
 /**
@@ -100,7 +108,7 @@ export const jobRules: JobRules = {
         focusRecordId,
       );
     } catch (error) {
-      if (error instanceof AppError && error.code === 'invalid_filter') return true;
+      if (isInvalidFilter(error)) return true;
       throw error;
     }
   },

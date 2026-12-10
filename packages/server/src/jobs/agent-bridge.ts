@@ -6,6 +6,7 @@ import {
   type JobRuntimeContext,
   jobAgentAnswerSchema,
   jobAgentRequestSchema,
+  TIMELINE_ITEM_KINDS,
 } from '@retainer/shared';
 import { z } from 'zod';
 import {
@@ -32,8 +33,9 @@ import type {
   JobLease,
   JobRun,
 } from '../job-runtime/types.js';
+import { DEFAULT_TOKEN_BUDGET, MAX_TOKEN_BUDGET } from '../retrieval/context.js';
 import { getSchema } from '../schema/compiled.js';
-import type { JobActionBroker } from './action-broker.js';
+import { type JobActionBroker, readGrant } from './action-broker.js';
 import { jobToolReady, matchesJobTool } from './tool-contracts.js';
 
 const turnOperation = 'agent.turn';
@@ -134,19 +136,15 @@ const recordReadTools = [
       "Read an event's text by its ID: one delivered to this job, or any event linked to the job's record.",
   },
 ] as const;
+const recordById = {
+  type: 'object',
+  required: ['object', 'id'],
+  additionalProperties: false,
+  properties: { object: { type: 'string' }, id: { type: 'string' } },
+};
 const readInputs: Record<(typeof recordReadTools)[number]['name'], unknown> = {
-  records_get: {
-    type: 'object',
-    required: ['object', 'id'],
-    additionalProperties: false,
-    properties: { object: { type: 'string' }, id: { type: 'string' } },
-  },
-  events_content: {
-    type: 'object',
-    required: ['object', 'id'],
-    additionalProperties: false,
-    properties: { object: { type: 'string' }, id: { type: 'string' } },
-  },
+  records_get: recordById,
+  events_content: recordById,
   records_context: {
     type: 'object',
     required: ['object', 'id'],
@@ -154,7 +152,10 @@ const readInputs: Record<(typeof recordReadTools)[number]['name'], unknown> = {
     properties: {
       object: { type: 'string' },
       id: { type: 'string' },
-      tokenBudget: { type: 'integer', description: '2,000 by default, 16,000 at most.' },
+      tokenBudget: {
+        type: 'integer',
+        description: `${DEFAULT_TOKEN_BUDGET.toLocaleString('en-US')} by default, ${MAX_TOKEN_BUDGET.toLocaleString('en-US')} at most.`,
+      },
     },
   },
   records_timeline: {
@@ -166,7 +167,7 @@ const readInputs: Record<(typeof recordReadTools)[number]['name'], unknown> = {
       id: { type: 'string' },
       types: {
         type: 'array',
-        items: { type: 'string', enum: ['event', 'field_change', 'fact', 'entry'] },
+        items: { type: 'string', enum: [...TIMELINE_ITEM_KINDS] },
       },
       eventTypes: { type: 'array', items: { type: 'string' } },
       from: { type: 'string' },
@@ -249,9 +250,7 @@ function availableTools(
   extensionTools: InstalledTool[],
 ) {
   const reads = recordReadTools.filter(({ operation }) =>
-    authority.records.some(
-      (grant) => grant.operation === (operation === 'records.query' ? operation : 'records.get'),
-    ),
+    authority.records.some((grant) => grant.operation === readGrant(operation)),
   );
   const tools = [
     ...mutations

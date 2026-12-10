@@ -1,5 +1,6 @@
 import type { JobPlanRules, JobPrevious } from '@retainer/shared';
 import type { Tx } from '../db/tx.js';
+import { jobClock } from './state.js';
 import type { JobAuthority, JobLease, JobRules, JobVersion } from './types.js';
 
 /** Five failed runs in a row across a plan's jobs pause the plan (jobs-upgrade §11.2). */
@@ -7,7 +8,7 @@ export const PLAN_FAILURE_PAUSE = 5;
 const HOUR_MS = 3_600_000;
 
 /** Kinds of delivery that a person or the outside world sends: they make a run prompted. */
-export const PROMPTING_KINDS = ['reply', 'event', 'answer', 'note', 'action_retry'] as const;
+const PROMPTING_KINDS = ['reply', 'event', 'answer', 'note', 'action_retry'] as const;
 
 /**
  * Whether a delivery was sent by a person or from outside: a reply, an event,
@@ -32,7 +33,7 @@ export async function promptedRun(tx: Tx, lease: JobLease) {
  * The plan's last send to one focus record, in any job: a pending or Unknown
  * send counts as sent, a failed or refused one does not.
  */
-export async function lastPlanSend(tx: Tx, workspaceId: string, planId: string, focus: string) {
+async function lastPlanSend(tx: Tx, workspaceId: string, planId: string, focus: string) {
   const [row] = await tx<{ at: Date | null }[]>`
     select max(a.created_at) as at from job_actions a join jobs j
       on j.workspace_id=a.workspace_id and j.id=a.job_id
@@ -58,7 +59,7 @@ export async function sendAllowedAt(
 }
 
 /** Serializes the gap check of every job of one plan that sends to one record. */
-export async function lockPlanFocus(tx: Tx, workspaceId: string, planId: string, focus: string) {
+async function lockPlanFocus(tx: Tx, workspaceId: string, planId: string, focus: string) {
   await tx`select pg_advisory_xact_lock(21439,hashtext(${`${workspaceId}:${planId}:${focus}`}))`;
 }
 
@@ -83,14 +84,13 @@ export async function sendRefusal(
   if (!job.rules.sendGapHours) return null;
   await lockPlanFocus(tx, lease.workspaceId, job.plan_id, job.focus_record_id);
   if (await promptedRun(tx, lease)) return null;
-  const [clock] = await tx<{ now: Date }[]>`select clock_timestamp() as now`;
   const allowed = await sendAllowedAt(
     tx,
     lease.workspaceId,
     job.plan_id,
     job.focus_record_id,
     job.rules,
-    clock?.now ?? new Date(),
+    await jobClock(tx),
   );
   return allowed ? 'send_gap' : null;
 }

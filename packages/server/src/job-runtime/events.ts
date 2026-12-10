@@ -1,6 +1,13 @@
 import type { Tx } from '../db/tx.js';
 import { requestHash } from '../idempotency.js';
-import { findReceipt, lockPlanRouting, routeJobDelivery, saveReceipt } from './delivery.js';
+import {
+  causeLoops,
+  findReceipt,
+  lockPlanRouting,
+  routeJobDelivery,
+  saveReceipt,
+} from './delivery.js';
+import { liveJobStates } from './types.js';
 
 /** Merged records are followed to their survivor at most this many hops. */
 const MERGE_HOPS = 16;
@@ -49,7 +56,7 @@ export async function routeJobEvent(tx: Tx, workspaceId: string, route: EventRou
   // Locked, so a job finishing now is either seen ended or sees this delivery.
   const recipients = await tx<{ id: string }[]>`
     select id from jobs where workspace_id=${workspaceId} and plan_id=${route.planId}
-      and focus_record_id=any(${ids}::uuid[]) and state in ('running','waiting','needs_you','stuck')
+      and focus_record_id=any(${ids}::uuid[]) and state=any(${[...liveJobStates]}::text[])
     order by id for update`;
   const delivery = {
     ...route.source,
@@ -60,7 +67,7 @@ export async function routeJobEvent(tx: Tx, workspaceId: string, route: EventRou
     cause: route.cause ?? [],
     causeDepth: route.causeDepth ?? 0,
   };
-  const ownCause = route.cause?.includes(route.planId) || (route.causeDepth ?? 0) >= 8;
+  const ownCause = causeLoops(route.planId, route.cause, route.causeDepth);
   const [trigger] =
     recipients.length || ownCause
       ? []

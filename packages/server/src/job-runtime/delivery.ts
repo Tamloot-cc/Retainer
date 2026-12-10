@@ -144,6 +144,14 @@ export async function appendJobInbox(
       ${tx.json(jsonValue({ ...payload, ...(kind === 'start' ? { receiptId: accepted.id } : {}) }))},${tx.json([...cause])},${causeDepth})`;
 }
 
+/** A chain of job effects stops at this depth (jobs.md §9). */
+const MAX_CAUSE_DEPTH = 8;
+
+/** Whether a delivery comes from the plan's own effects, or from a chain too deep to follow. */
+export function causeLoops(planId: string, cause?: readonly string[], depth?: number) {
+  return !!cause?.includes(planId) || (depth ?? 0) >= MAX_CAUSE_DEPTH;
+}
+
 export async function routeJobDelivery(
   tx: Tx,
   workspaceId: string,
@@ -158,8 +166,7 @@ export async function routeJobDelivery(
     JobView[]
   >`select * from jobs where workspace_id=${workspaceId} and plan_id=${source.planId}
     and id=any(${[...source.jobIds]}::uuid[]) and state in ('running','waiting','needs_you','stuck') order by id for update`;
-  const eligible =
-    source.cause?.includes(source.planId) || (source.causeDepth ?? 0) >= 8 ? [] : recipients;
+  const eligible = causeLoops(source.planId, source.cause, source.causeDepth) ? [] : recipients;
   const accepted = await saveReceipt(
     tx,
     workspaceId,
@@ -253,7 +260,7 @@ export async function captureJobTransitions(
     and t.source_spec->>'objectTypeId'=any(${[...new Set(changes.map((change) => change.objectTypeId))]}::text[])
     order by t.plan_id,t.id`;
   for (const change of changes) {
-    if (change.causeDepth >= 8) continue;
+    if (change.causeDepth >= MAX_CAUSE_DEPTH) continue;
     const matched = new Set<string>();
     for (const trigger of triggers) {
       const source = trigger.source_spec;

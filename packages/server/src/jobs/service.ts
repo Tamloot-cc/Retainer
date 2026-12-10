@@ -88,6 +88,7 @@ import {
   type JobView,
   type KeyMode,
   limitsSchema,
+  liveJobStates,
   objectSchema,
   type PlanKind,
   type PreparedJobStart,
@@ -2038,7 +2039,7 @@ export class Jobs {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
       const { workspaceId } = caller;
       const { cli } = await this.controlMember(tx, caller, 'admin');
-      const states = control === 'stop' ? ['running', 'waiting', 'needs_you', 'stuck'] : ['stuck'];
+      const states = control === 'stop' ? [...liveJobStates] : ['stuck'];
       if (control === 'retry') {
         // Authority locks come before the configuration lock, as a single retry takes them.
         const authorities = await tx<
@@ -2086,19 +2087,24 @@ export class Jobs {
     });
   }
 
+  /** A plan an admin or its owner reads. A CLI read reports the login's role; a browser session reports admin directly. */
+  private async adminOrOwnerPlan(tx: Tx, caller: Caller, planId: string, what: string) {
+    const identity = await this.controlMember(tx, caller, 'read');
+    const admin = identity.admin || identity.role === 'admin';
+    const plan = await this.plan(tx, caller, planId, admin);
+    if (!admin && plan.owner_user_id !== identity.userId)
+      throw forbidden(`${what} need an admin or the plan owner`);
+    return plan;
+  }
+
   /** What a shared plan's jobs are doing (§14): live by state, ended by outcome, sends. */
   async planStats(caller: Caller, planId: string): Promise<JobPlanStats> {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.controlMember(tx, caller, 'read');
-      // A CLI read reports the login's role; a browser session reports admin directly.
-      const admin = identity.admin || identity.role === 'admin';
-      const plan = await this.plan(tx, caller, planId, admin);
-      if (!admin && plan.owner_user_id !== identity.userId)
-        throw forbidden('plan statistics need an admin or the plan owner');
+      const plan = await this.adminOrOwnerPlan(tx, caller, planId, 'plan statistics');
       const live = { running: 0, waiting: 0, needs_you: 0, stuck: 0 };
       const ended: JobPlanStats['ended'] = [];
       const rows = await tx<{ state: JobView['state']; outcome: string | null; count: number }[]>`
-        select state,case when state in ('running','waiting','needs_you','stuck') then null else outcome end as outcome,
+        select state,case when state=any(${[...liveJobStates]}::text[]) then null else outcome end as outcome,
           count(*)::integer as count from jobs where workspace_id=${caller.workspaceId} and plan_id=${plan.id}
         group by 1,2 order by 3 desc,1,2`;
       for (const row of rows) {
@@ -2121,12 +2127,7 @@ export class Jobs {
   /** A plan's latest sweeps, newest first (§14). */
   async planSweeps(caller: Caller, planId: string, options: JobPage = {}) {
     return inWorkspace(this.sql, caller.workspaceId, async (tx) => {
-      const identity = await this.controlMember(tx, caller, 'read');
-      // A CLI read reports the login's role; a browser session reports admin directly.
-      const admin = identity.admin || identity.role === 'admin';
-      const plan = await this.plan(tx, caller, planId, admin);
-      if (!admin && plan.owner_user_id !== identity.userId)
-        throw forbidden('sweeps need an admin or the plan owner');
+      const plan = await this.adminOrOwnerPlan(tx, caller, planId, 'sweeps');
       const n = pageSize(options);
       const rows = await tx<
         {
@@ -2194,15 +2195,8 @@ export class Jobs {
                 reenter: 'always' as const,
               };
       if (!spec) throw fieldError('only a trigger that names records can be previewed');
-      const object = jobFilterObject(schema, spec.objectTypeId);
-      if (object.isEvent) throw fieldError('a trigger filter needs a visible record type');
-      const query =
-        'focusField' in spec && spec.focusField
-          ? sweepQuery(tx, caller.workspaceId, schema, { ...spec, reenter: spec.reenter })
-          : {
-              focus: tx`r.id`,
-              where: jobFilterClause(tx, caller.workspaceId, schema, object, spec.filter),
-            };
+      const query = sweepQuery(tx, caller.workspaceId, schema, spec);
+      if (query.object.isEvent) throw fieldError('a trigger filter needs a visible record type');
       const [version] = plan.active_version_id
         ? await tx<
             JobVersion[]
@@ -2227,7 +2221,7 @@ export class Jobs {
         select (select count(*)::integer from m) as matched,
           (select count(*)::integer from f where not exists (
             select 1 from jobs j where j.workspace_id=${caller.workspaceId} and j.plan_id=${plan.id}
-              and j.focus_record_id=f.focus and (j.state in ('running','waiting','needs_you','stuck')
+              and j.focus_record_id=f.focus and (j.state=any(${[...liveJobStates]}::text[])
                 or (${reenter !== 'always'} and j.ended_at is not null
                   and (${reenter === 'never'} or j.ended_at>clock_timestamp()-${days}*interval '24 hours'))))
             and not ${stopClause}) as would_start`;

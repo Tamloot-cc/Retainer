@@ -6,7 +6,7 @@ import { AppError } from '../errors.js';
 import { reserveJobAction, resolveJobAction, submitJobAction } from '../job-runtime/actions.js';
 import type { JobAction, JobActionRequest, JobLease } from '../job-runtime/types.js';
 import { lockSource } from '../memory/events.js';
-import { planRemember, rememberFact } from '../memory/facts.js';
+import { planRemember, rememberFact, rememberInputSchema } from '../memory/facts.js';
 import { requireObject, withWrite } from '../records/service.js';
 import { prepareValues } from '../records/values.js';
 import { insertRecord, lockRecord, writeFields } from '../records/write.js';
@@ -19,12 +19,9 @@ const recordAction = z.strictObject({
   source: z.uuid().optional(),
 });
 
-const rememberAction = z.strictObject({
-  object: z.string().min(1),
-  id: z.uuid(),
-  text: z.string().trim().min(1).max(5_000),
-  source: z.uuid().optional(),
-});
+const rememberAction = rememberInputSchema
+  .pick({ text: true, source: true })
+  .extend({ object: z.string().min(1), id: z.uuid() });
 
 class RecordedAction extends Error {
   constructor(readonly action: JobAction) {

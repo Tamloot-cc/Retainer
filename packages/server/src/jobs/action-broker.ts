@@ -72,7 +72,7 @@ const contextRequest = getRequest.extend(contextInputSchema.partial().shape);
 const timelineRequest = getRequest.extend(timelineInputSchema.partial().shape);
 
 /** Read operations admitted by the grant to read an object's records (§9.1). */
-const readGrant = (operation: ReadRequest['operation']) =>
+export const readGrant = (operation: ReadRequest['operation']) =>
   operation === 'records.query' ? 'records.query' : 'records.get';
 
 /** Whether a live, visible record of this object has this ID. */

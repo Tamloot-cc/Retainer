@@ -39,7 +39,7 @@ const REPORT_GRACE_MS = 15_000;
 const MAX_ATTEMPTS = 3;
 const FALLBACK_MS = 300_000;
 /** Live runs at a time in one workspace, by default (`RETAINER_JOBS_CONCURRENCY`). */
-export const DEFAULT_JOBS_CONCURRENCY = 4;
+const DEFAULT_JOBS_CONCURRENCY = 4;
 // Leave room for context metadata and JSON escaping on 8,000-character notes.
 const RUNTIME_DELIVERY_PAGE_SIZE = 12;
 const shifted = (date: Date, ms: number) => new Date(date.getTime() + ms);
@@ -53,6 +53,13 @@ export async function discoverJobWorkspaces(
   const rows = await executor<{ workspace_id: string }[]>`
     select workspace_id from retainer_jobs_due(${afterId}::uuid,${limit}::integer)`;
   return rows.map((row) => row.workspace_id);
+}
+
+/** The rules of the version a run is pinned to. */
+async function runRules(tx: Tx, lease: JobLease, run: JobRun, job: JobView) {
+  const [version] = await tx<Pick<JobVersion, 'rules'>[]>`select rules from job_plan_versions
+    where workspace_id=${lease.workspaceId} and id=${run.version_id ?? job.version_id}`;
+  return { rules: version?.rules ?? null };
 }
 
 /**
@@ -102,7 +109,12 @@ export class JobEngine {
     this.rules = options.rules;
   }
 
-  private async stopMatches(tx: Tx, workspaceId: string, job: JobView, version: JobVersion) {
+  private async stopMatches(
+    tx: Tx,
+    workspaceId: string,
+    job: JobView,
+    version: Pick<JobVersion, 'rules'>,
+  ) {
     if (!this.rules || !job.focus_record_id || !version.rules?.stopWhen) return false;
     return this.rules.stopMatches(tx, workspaceId, version.rules, job.focus_record_id);
   }
@@ -539,13 +551,13 @@ export class JobEngine {
       const [late] =
         await tx`select 1 from job_inbox where workspace_id=${lease.workspaceId} and job_id=${job.id}
         and handled_at is null and run_id is null limit 1`;
-      const [version] = await tx<JobVersion[]>`select * from job_plan_versions
-        where workspace_id=${lease.workspaceId} and id=${run.version_id ?? job.version_id}`;
       let state: JobState = 'waiting';
       if (ending.kind === 'finish' && !late) state = 'done';
       else if (run.final_reason) state = 'expired';
       // A send this run was refused by the stop rule ends the job when the run ends (§10.1).
-      else if (version && (await this.stopMatches(tx, lease.workspaceId, job, version)))
+      else if (
+        await this.stopMatches(tx, lease.workspaceId, job, await runRules(tx, lease, run, job))
+      )
         state = 'stopped';
       else if (late) state = 'running';
       else if (ending.kind === 'ask') state = 'needs_you';
