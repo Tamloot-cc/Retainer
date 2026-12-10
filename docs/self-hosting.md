@@ -367,7 +367,8 @@ retainer-ops job-plan purge <plan-id> --workspace acme-clinic --confirm-workspac
 ```
 
 It refuses an approved plan that isn't archived, a plan with a live job, and
-a plan whose runs, previews, tool calls or agent tasks are still in progress.
+a plan whose runs, previews, tool calls or agent tasks are still in progress,
+and says which; it lists what it would remove only once nothing blocks it.
 
 ## Upgrading
 

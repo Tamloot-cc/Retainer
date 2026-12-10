@@ -2066,12 +2066,14 @@ a live or merged record is refused.
 removes a job plan (4.9) for good: its versions, drafts, previews, bulk
 reviews, triggers and their occurrences, delivery receipts, and its jobs
 with their runs, actions, inbox, questions and Gmail threads, plus the agent
-sessions its agent calls opened (with their stored content) and the
-extension jobs its tool calls ran. Model usage counts stay, and so does the
-history of the writes its jobs made. Only an archived plan, or one never
-approved, goes, and only with no live job and nothing in flight (an open run
-or preview, an unfinished tool call or agent task). Without the matching
-`--confirm-workspace`, it removes nothing and lists what it would remove.
+sessions its agent calls opened (with their stored content), the extension
+jobs its tool calls ran and their model call traces. Model usage counts
+stay, and so does the history of the writes its jobs made. Only an archived
+plan, or one never approved, goes, and only with no live job and nothing in
+flight (an open run or preview, an unfinished tool call, agent task or agent
+turn); otherwise it says what blocks it. For a plan it can remove, a run
+without the matching `--confirm-workspace` removes nothing and lists what it
+would remove.
 
 `--template` is optional; without it, the first agent chooses one (3.1).
 `--slug` overrides the slug made from the name; `--json` prints JSON.

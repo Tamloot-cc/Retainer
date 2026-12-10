@@ -74,6 +74,10 @@ async function seed(
     job?: boolean;
     jobState?: 'done' | 'running';
     toolCallStatus?: 'succeeded' | 'running';
+    runState?: 'settled' | 'retry_due';
+    previewStatus?: 'complete' | 'queued';
+    taskState?: 'completed' | 'running';
+    turn?: 'stopped' | 'cancelled' | 'running';
   } = {},
 ): Promise<Seed> {
   const { status = 'archived', approved = true, job = true } = options;
@@ -89,8 +93,10 @@ async function seed(
     else await tx`update job_plans set status=${status} where id=${planId}`;
     await tx`insert into job_drafts(workspace_id,plan_id,version_id,prepared_by,member_id,identity,creates_plan)
       values(${workspace.id},${planId},${draftVersion},${tx.json(system)},${randomUUID()},'member',false)`;
-    await tx`insert into job_previews(workspace_id,plan_id,version_id,requester_id,permissions,status)
-      values(${workspace.id},${planId},${draftVersion},${randomUUID()},'[]','complete')`;
+    const previewStatus = options.previewStatus ?? 'complete';
+    await tx`insert into job_previews(workspace_id,plan_id,version_id,requester_id,permissions,status,input)
+      values(${workspace.id},${planId},${draftVersion},${randomUUID()},'[]',${previewStatus},
+        ${previewStatus === 'queued' ? tx.json({}) : null})`;
     await tx`insert into job_bulk_reviews(workspace_id,plan_id,version_id,requester_id,input)
       values(${workspace.id},${planId},${versionId},${randomUUID()},'{}')`;
     const triggerId = randomUUID();
@@ -110,7 +116,7 @@ async function seed(
         ${live ? null : new Date()},${live ? null : 'done'})`;
     const runId = randomUUID();
     await tx`insert into job_runs(id,workspace_id,job_id,number,state,retry_until,available_at,claimed_at,notes_at_claim)
-      values(${runId},${workspace.id},${jobId},1,'settled',now(),now(),now(),'{}')`;
+      values(${runId},${workspace.id},${jobId},1,${options.runState ?? 'settled'},now(),now(),now(),'{}')`;
     const toolCallId = randomUUID();
     await tx`insert into extension_jobs(id,workspace_id,installation_id,generation,release_digest,function_id,
         input,input_hash,dedupe_key,trigger_kind,status)
@@ -132,8 +138,23 @@ async function seed(
       values(${sessionId},${workspace.id},'task','task',${`job:${jobId}`},'Agent call','[]','{}','[]','{}')`;
     await tx`insert into agent_tasks(session_id,workspace_id,task_key,caller_kind,mode,state,tool_groups,
         output_schema,expires_at,job_action_id,job_run_id,job_fence,job_dispatch_nonce)
-      values(${sessionId},${workspace.id},${`job:${agentAction}`},'job','run','completed','[]','{}',
-        now()+interval '1 day',${agentAction},${runId},1,${nonce})`;
+      values(${sessionId},${workspace.id},${`job:${agentAction}`},'job','run',${options.taskState ?? 'completed'},
+        '[]','{}',now()+interval '1 day',${agentAction},${runId},1,${nonce})`;
+    // A cancelled turn whose runtime has not stopped may still save (agent spec §5.4).
+    const turn = options.turn ?? 'stopped';
+    await tx`insert into agent_turns(workspace_id,session_id,generation,status,run_id,token_hash,access,deadline,stopped_at)
+      values(${workspace.id},${sessionId},1,${turn === 'stopped' ? 'completed' : turn},${randomUUID()},'hash','{}',
+        now()+interval '5 minutes',${turn === 'stopped' ? new Date() : null})`;
+    // Traces of the run's and the tool call's model calls go; usage counts stay.
+    for (const [kind, owner] of [
+      ['job', runId],
+      ['extension', toolCallId],
+    ] as const)
+      await tx`insert into model_calls(workspace_id,owner_kind,owner_id,attempt,provider,started_at,outcome)
+        values(${workspace.id},${kind},${owner},1,'anthropic',now(),'started')`;
+    await tx`insert into ai_usage(id,workspace_id,kind,job_id,attempt,model,input_tokens,output_tokens,
+        cache_read_tokens,cache_write_tokens,usage,partial)
+      values(${randomUUID()},${workspace.id},'job',${jobId},1,'claude',1,1,0,0,'{}',false)`;
     const receiptId = randomUUID();
     await tx`insert into job_delivery_receipts(id,workspace_id,plan_id,source_kind,source_scope,source_id,
         request_hash,disposition,result_job_id,result_action_id)
@@ -170,7 +191,9 @@ async function rowsOf(seed: Seed) {
       (select count(*) from job_threads where job_id = ${seed.jobId})::int as threads,
       (select count(*) from agent_tasks where session_id = ${seed.sessionId})::int as agent_tasks,
       (select count(*) from agent_sessions where id = ${seed.sessionId})::int as agent_sessions,
-      (select count(*) from extension_jobs where id = ${seed.toolCallId})::int as tool_calls`;
+      (select count(*) from extension_jobs where id = ${seed.toolCallId})::int as tool_calls,
+      (select count(*) from model_calls where owner_id in (${seed.runId}, ${seed.toolCallId}))::int as model_traces,
+      (select count(*) from ai_usage where job_id = ${seed.jobId})::int as usage`;
   return row;
 }
 
@@ -192,8 +215,10 @@ const everything = {
   agent_tasks: 1,
   agent_sessions: 1,
   tool_calls: 1,
+  model_traces: 2,
+  usage: 1,
 };
-const nothing = Object.fromEntries(Object.keys(everything).map((key) => [key, 0]));
+const nothing = { ...Object.fromEntries(Object.keys(everything).map((key) => [key, 0])), usage: 1 };
 
 describe('retainer-ops job-plan purge', () => {
   it('removes an archived plan and everything that belongs to it, and only that plan', async () => {
@@ -223,6 +248,7 @@ describe('retainer-ops job-plan purge', () => {
         threads: 1,
         agentTasks: 1,
         toolCalls: 1,
+        modelTraces: 2,
       },
     });
     expect(await rowsOf(target)).toEqual(nothing);
@@ -280,20 +306,42 @@ describe('retainer-ops job-plan purge', () => {
     }
   });
 
-  it('refuses a plan with a live job, or with a tool call still running', async () => {
+  it('refuses a plan with a live job', async () => {
     const live = await seed({ jobState: 'running' });
     expect(await purge(live.planId)).toMatchObject({
       code: 1,
       err: expect.stringContaining('the plan has 1 live job(s)'),
     });
     expect(await rowsOf(live)).toEqual(everything);
+  });
 
-    const busy = await seed({ toolCallStatus: 'running' });
+  it.each([
+    [{ runState: 'retry_due' }, '1 open run(s)'],
+    [{ previewStatus: 'queued' }, '1 preview(s) in progress'],
+    [{ toolCallStatus: 'running' }, '1 unfinished tool call(s)'],
+    [{ taskState: 'running' }, '1 unfinished agent task(s)'],
+    [{ turn: 'running' }, '1 unfinished agent task(s)'],
+    [{ turn: 'cancelled' }, '1 unfinished agent task(s)'],
+  ] as const)('refuses a plan with work in flight: %o', async (options, blocker) => {
+    const busy = await seed(options);
     expect(await purge(busy.planId)).toMatchObject({
       code: 1,
-      err: expect.stringContaining('1 unfinished tool call(s)'),
+      err: expect.stringContaining(`the plan still has ${blocker}`),
     });
     expect(await rowsOf(busy)).toEqual(everything);
+  });
+
+  it('waits for an extension job retry and removes the tool call it locked', async () => {
+    const target = await seed();
+    const retry = await holdLock(
+      db,
+      (tx) => tx`select 1 from extension_jobs where id = ${target.toolCallId} for update`,
+    );
+    const pending = purge(target.planId);
+    await lockWaiters(db, 1);
+    await retry.release();
+    expect((await pending).code).toBe(0);
+    expect(await rowsOf(target)).toEqual(nothing);
   });
 
   it('refuses a plan in another workspace and a malformed ID', async () => {
