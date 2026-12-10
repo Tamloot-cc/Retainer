@@ -250,7 +250,10 @@ and the conversation event and its notes field. The contact label is its
 name field. All three contact fields and the notes field are optional.
 Use unique emails, non-unique phones and non-unique notes text. Each contact
 needs to accept a name, email or phone on its own. The event needs to accept
-a title and zero participants without any business fields.
+a title and zero participants without any business fields. If contacts have a
+links field for their LinkedIn profile, bind it as the optional contact
+linkedin field: Retainer Companion matches LinkedIn conversations to contacts
+through it.
 
 ${DESIGN_RULES}
 

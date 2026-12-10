@@ -6,6 +6,8 @@ const collection = new Set([
   'GET /v1/recorder/me',
   'DELETE /v1/recorder/session',
   'GET /v1/recorder/people',
+  'POST /v1/recorder/linkedin/contact',
+  'POST /v1/recorder/linkedin/snapshots',
   'POST /v1/calendar/query',
   'GET /v1/recordings/config',
   'GET /v1/recordings/active',

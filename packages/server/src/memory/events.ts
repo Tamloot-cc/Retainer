@@ -39,7 +39,7 @@ import {
 } from '../schema/compiled.js';
 import type { FieldState } from '../schema/types.js';
 import { detachEditedTasks } from '../sources/task-detach.js';
-import { eventActivityTime, eventBodyOrder } from './event-bodies.js';
+import { eventActivityTime, eventBodyOrder, linkedInDeltaJoin } from './event-bodies.js';
 import {
   type AddLinksInput,
   addLinks,
@@ -599,8 +599,10 @@ export function currentActivityEvidence(tx: Tx, event: Fragment): Fragment {
         and newer.thread_id=m.thread_id
       left join whatsapp_messages wm on wm.workspace_id=m.workspace_id and wm.event_id=m.event_id
       left join whatsapp_messages wn on wn.workspace_id=newer.workspace_id and wn.event_id=newer.event_id
+      ${linkedInDeltaJoin(tx, 'm', 'lm')}
+      ${linkedInDeltaJoin(tx, 'newer', 'ln')}
       where m.event_id=${event}
-        and (${eventBodyOrder(tx, 'newer', 'wn')})>(${eventBodyOrder(tx, 'm', 'wm')})
+        and (${eventBodyOrder(tx, 'newer', 'wn', 'ln')})>(${eventBodyOrder(tx, 'm', 'wm', 'lm')})
     )`;
 }
 

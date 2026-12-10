@@ -100,6 +100,7 @@ export type Connection = {
   person: { id: string; name: string; email: string };
   scopes: (Scope | 'recorder')[];
   recorderSchedule?: boolean;
+  recorderLinkedIn?: boolean;
   connectedAt: string;
 };
 
@@ -274,6 +275,7 @@ export const account = {
     installationId?: string;
     expectedGeneration?: number;
     recorderSchedule?: true;
+    recorderLinkedIn?: true;
   }) =>
     call<{ url: string }>('/account/oauth/consent', {
       method: 'POST',
@@ -284,6 +286,7 @@ export const account = {
         ...(input.installationId ? { installationId: input.installationId } : {}),
         ...(input.expectedGeneration ? { expectedGeneration: input.expectedGeneration } : {}),
         ...(input.recorderSchedule ? { recorderSchedule: true } : {}),
+        ...(input.recorderLinkedIn ? { recorderLinkedIn: true } : {}),
       },
     }),
   invitation: (tokenOrId: string) =>

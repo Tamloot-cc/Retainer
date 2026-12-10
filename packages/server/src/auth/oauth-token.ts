@@ -90,6 +90,7 @@ export function cliOAuthSettings(publicOrigin: string): OAuthSettings {
 
 export const RECORDER_LOGIN_CLAIM = 'recorder_login';
 export const RECORDER_SCHEDULE_CLAIM = 'recorder_schedule';
+export const RECORDER_LINKEDIN_CLAIM = 'recorder_linkedin';
 export function recorderOAuthSettings(publicOrigin: string): OAuthSettings {
   const origin = new URL(publicOrigin).origin;
   return {
@@ -241,7 +242,11 @@ export async function lookupOAuthToken(
       },
       scopes: access.scopes,
       connectedBy: userId,
-      recorder: { ...recorder, schedule: claims[RECORDER_SCHEDULE_CLAIM] === true },
+      recorder: {
+        ...recorder,
+        schedule: claims[RECORDER_SCHEDULE_CLAIM] === true,
+        linkedIn: claims[RECORDER_LINKEDIN_CLAIM] === true,
+      },
     };
   }
   if (settings.mode === 'installation') return installationCaller(sql, claims, settings);

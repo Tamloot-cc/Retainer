@@ -1,5 +1,7 @@
 import {
   GOOGLE_CALENDAR_REGISTRATION_ID,
+  LINKEDIN_SNAPSHOT_LIMITS,
+  LINKEDIN_SYNC_MODE,
   nameSpeakersSchema,
   recordingPartSchema,
   recordingSettingsSchema,
@@ -27,6 +29,12 @@ import { recordingNotesPlan } from '../../recordings/notes-settings.js';
 import { recallDelivery, verifyRecallSignature } from '../../recordings/recall.js';
 import { isAdmin, type RecordingOptions, Recordings } from '../../recordings/service.js';
 import { withRead } from '../../records/service.js';
+import {
+  importLinkedInSnapshot,
+  linkedInContactInput,
+  linkedInSnapshotInput,
+  lookupLinkedInContact,
+} from '../../sources/linkedin.js';
 
 /** The recording API (docs/specs/recording.md §9), under /v1. */
 export function recordingRoutes(
@@ -65,6 +73,8 @@ export function recordingRoutes(
           workspace: { id: caller.workspaceId, name: access.workspace_name, slug: workspace.slug },
           person: { id: identity.userId, name: access.user_name },
           canRecord: access.scopes.includes('write'),
+          linkedinSyncMode: LINKEDIN_SYNC_MODE,
+          canSyncLinkedIn: identity.linkedIn === true && access.scopes.includes('write'),
           ...(workspace.installation && { googleCalendarInstallationId: workspace.installation }),
         };
       }),
@@ -82,6 +92,14 @@ export function recordingRoutes(
       throw new AppError(403, 'forbidden', 'a recorder login is required');
     const { q } = query(z.strictObject({ q: z.string().trim().min(1).max(200) }), c.req.query());
     return c.json({ people: await recordings.people(c.get('caller'), q) });
+  });
+  app.post('/recorder/linkedin/contact', requireScope('write'), async (c) => {
+    const input = await readBody(c, linkedInContactInput, 4096);
+    return c.json(await lookupLinkedInContact(sql, c.get('caller'), input));
+  });
+  app.post('/recorder/linkedin/snapshots', requireScope('write'), async (c) => {
+    const input = await readBody(c, linkedInSnapshotInput, LINKEDIN_SNAPSHOT_LIMITS.requestBytes);
+    return c.json(await importLinkedInSnapshot(sql, c.get('caller'), input));
   });
   app.get('/recordings/config', requireScope('read'), async (c) =>
     c.json(await recordings.config(c.get('caller'))),

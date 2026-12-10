@@ -124,6 +124,9 @@ export type RecorderIdentityView = {
   googleCalendarInstallationId?: string;
   person: { id: string; name: string };
   canRecord: boolean;
+  /** Present when the server takes LinkedIn thread snapshots. */
+  linkedinSyncMode?: 'thread-snapshot';
+  canSyncLinkedIn?: boolean;
 };
 
 /** A person a recorder can add to a meeting (companion-app.md §6.2): the record, its name and email. */

@@ -1,4 +1,4 @@
-import type { Actor } from '@retainer/shared';
+import type { Actor, WorkspaceBindingsInput } from '@retainer/shared';
 import { CALENDAR_ENTRY_TYPE_ID } from '@retainer/shared';
 import type { StaffBinding } from '../db/platform-admin.js';
 import type { ApiKeyScope } from '../db/schema.js';
@@ -9,6 +9,7 @@ import { runSchemaChange, type SchemaChangeResult, SYSTEM_ACTOR } from '../schem
 import { STARTER_WORKSPACE_BINDINGS } from './base.js';
 import { definitionsFor } from './definitions.js';
 import { getTemplate, TEMPLATE_NAMES, templateOperations } from './index.js';
+import type { Template } from './types.js';
 
 export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> {
   const definitions = definitionsFor();
@@ -41,6 +42,23 @@ export async function seedWorkspace(tx: Tx, workspaceId: string): Promise<void> 
   await tx`update workspaces set definitions_digest = ${storage?.calendars ? definitions.digest : null} where id = ${workspaceId}`;
 }
 
+/** Starter's bindings, plus the LinkedIn slot when the template (or one it extends) has the field. */
+function templateBindings(template: Template): WorkspaceBindingsInput {
+  let linkedin: string | undefined;
+  for (
+    let t: Template | undefined = template;
+    t && !linkedin;
+    t = t.extends ? getTemplate(t.extends) : undefined
+  )
+    linkedin = t.contactLinkedIn;
+  return linkedin
+    ? {
+        ...STARTER_WORKSPACE_BINDINGS,
+        contact: { ...STARTER_WORKSPACE_BINDINGS.contact, linkedin },
+      }
+    : STARTER_WORKSPACE_BINDINGS;
+}
+
 export async function applyTemplate(
   tx: Tx,
   input: {
@@ -62,7 +80,7 @@ export async function applyTemplate(
     ...(input.staff ? { staff: input.staff } : {}),
     scopes: input.scopes,
     operations: templateOperations(template),
-    workspaceBindings: STARTER_WORKSPACE_BINDINGS,
+    workspaceBindings: templateBindings(template),
     reason: `Template ${template.name} v${template.version}`,
     template: { name: template.name, version: template.version },
     owner: 'workspace',

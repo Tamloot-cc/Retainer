@@ -22,6 +22,7 @@ export type Connection = {
   /** What the app asked for and the person allowed; their role caps it. */
   scopes: string[];
   recorderSchedule?: boolean;
+  recorderLinkedIn?: boolean;
   connectedAt: string;
 };
 
@@ -37,6 +38,7 @@ type ConnectionRow = {
   user_email: string;
   scopes: string[];
   recorder_schedule: boolean | null;
+  recorder_linkedin: boolean | null;
   created_at: Date;
 };
 
@@ -49,6 +51,7 @@ const toConnection = (row: ConnectionRow): Connection => ({
   person: { id: row.user_id, name: row.user_name, email: row.user_email },
   scopes: row.scopes.filter((s) => connectionScopes.includes(s)),
   ...(row.recorder_schedule && { recorderSchedule: true }),
+  ...(row.recorder_linkedin && { recorderLinkedIn: true }),
   connectedAt: row.created_at.toISOString(),
 });
 
@@ -57,7 +60,7 @@ function connections(sql: Sql, where: ReturnType<Sql>) {
     select oc.id, coalesce(c.name, c.client_id) as app_name, c.uri as app_uri,
       w.id as workspace_id, w.slug as workspace_slug, w.name as workspace_name,
       u.id as user_id, u.name as user_name, u.email as user_email,
-      oc.scopes, rr.recorder_schedule, oc.created_at
+      oc.scopes, rr.recorder_schedule, rr.recorder_linkedin, oc.created_at
     from oauth_consents oc
     join oauth_clients c on c.client_id = oc.client_id
     left join oauth_grant_references rr on rr.id=oc.reference_id and rr.kind='recorder'
@@ -118,10 +121,14 @@ export async function recordConsent(
   person: Person,
   workspaceId: string,
   record: () => Promise<Response>,
+  /** Refuse a viewer: the consent grants a write the role cannot make. */
+  writable = false,
 ): Promise<Response> {
   return (await sql.begin(async (tx) => {
     await lockWorkspaceOrganization(tx, workspaceId);
-    await workspaceAccess(tx, person, workspaceId);
+    const access = await workspaceAccess(tx, person, workspaceId);
+    if (writable && access.role === 'viewer')
+      throw forbidden('Viewers cannot allow LinkedIn message sync.');
     return record();
   })) as Response;
 }

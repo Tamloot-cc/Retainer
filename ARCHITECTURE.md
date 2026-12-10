@@ -174,7 +174,7 @@ merging user, and the consolidator writes no actor-stamped rows.
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `records`            | One row per entity: `workspace_id`, `object_type_id`, `data jsonb` (keyed by field `key`), `search tsvector` and `label` (5.1), built-in columns                                                                                        |
 | `record_links`       | Relations as edges: `field_id`, `source_record_id`, `target_record_id`. Real foreign keys with cascade delete                                                                                                                           |
-| `record_identifiers` | Normalized identifiers pointing at a record: every email, phone and website domain, plus the value of every `is_unique` field. `(workspace_id, field_id, value)` is unique for `is_unique` fields (the standard `person.emails` is one) |
+| `record_identifiers` | Normalized identifiers pointing at a record: every email, phone and website domain, the slug of every LinkedIn profile link, plus the value of every `is_unique` field. `(workspace_id, field_id, value)` is unique for `is_unique` fields (the standard `person.emails` is one) |
 
 `records.data` is a **cache computed from `field_assertions`** (below). If the
 layout ever needs to change, records are rebuilt from assertions.
@@ -418,7 +418,11 @@ source import may send `content` with its event (Granola sends the
 transcript as text, beside the transcript file). Events that share a
 `thread_id` read as one conversation, oldest first: every message of a
 Gmail thread is its own citable event, and activity, search and queries
-show the thread through its newest one.
+show the thread through its newest one. A LinkedIn conversation synced from
+Companion is a thread of delta events, each holding the rows one capture
+added; its order is each delta's thread position, not its time, so older
+messages loaded later read first without becoming the newest
+([companion-linkedin-sync.md](docs/specs/companion-linkedin-sync.md)).
 
 `get_event_content` and `GET /v1/events/:id/content` return the text, five
 parts per page; any event of a thread returns the whole thread. An event

@@ -915,6 +915,13 @@ const responses = {
               nullable: z.literal(true),
               unique: z.literal(false),
             }),
+            linkedin: z.object({
+              types: z.tuple([z.literal('links')]).readonly(),
+              writable: z.literal(true),
+              nullable: z.literal(true),
+              unique: z.literal(false),
+              optional: z.literal(true),
+            }),
             creation: z.literal(WORKSPACE_BINDING_REQUIREMENTS.contact.creation),
           }),
           conversation: z.object({
@@ -940,6 +947,7 @@ const responses = {
               label: z.object({ id, name: text }),
               emails: z.object({ id, name: text }),
               phones: z.object({ id, name: text }),
+              linkedin: z.object({ id, name: text }).optional(),
             }),
             conversation: z.object({
               object: z.object({ id, name: text }),
@@ -1198,6 +1206,8 @@ const responses = {
       googleCalendarInstallationId: id.optional(),
       person: z.object({ id, name: text }),
       canRecord: z.boolean(),
+      linkedinSyncMode: z.literal('thread-snapshot').optional(),
+      canSyncLinkedIn: z.boolean().optional(),
     }),
   ),
   RecorderPeople: response<RecorderPeopleView>()(

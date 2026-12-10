@@ -631,6 +631,7 @@ export function createAccountsApp(deps: AccountsDeps) {
         installationId: z.uuid().optional(),
         expectedGeneration: z.number().int().positive().optional(),
         recorderSchedule: z.literal(true).optional(),
+        recorderLinkedIn: z.literal(true).optional(),
       }),
     );
     const cli = cliConsent(body.oauth_query, deps.publicOrigin);
@@ -665,8 +666,16 @@ export function createAccountsApp(deps: AccountsDeps) {
           'invalid_request',
           'Recorder consent belongs to the selected workspace.',
         );
-      return connections.recordConsent(sql, c.get('person'), workspaceId, () =>
-        deps.auth.recordRecorderConsent(request, workspaceId, body.recorderSchedule === true),
+      return connections.recordConsent(
+        sql,
+        c.get('person'),
+        workspaceId,
+        () =>
+          deps.auth.recordRecorderConsent(request, workspaceId, {
+            schedule: body.recorderSchedule === true,
+            linkedIn: body.recorderLinkedIn === true,
+          }),
+        body.recorderLinkedIn === true,
       );
     }
     // An app sign-in never shows this page; nothing else may ask for identity.

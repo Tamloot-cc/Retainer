@@ -199,8 +199,9 @@ async function searchEvents(
       select newest.event_id from (select distinct thread_id from body_hits) t
       cross join lateral (
         select n.event_id from event_bodies n
+        left join linkedin_deltas d on d.workspace_id = n.workspace_id and d.event_id = n.event_id
         where n.workspace_id = ${workspaceId} and n.thread_id = t.thread_id
-        order by n.occurred_at desc, n.event_id desc limit 1
+        order by coalesce(d.position, 0) desc, n.occurred_at desc, n.event_id desc limit 1
       ) newest
     ), candidates as (
       select id, true as own from records

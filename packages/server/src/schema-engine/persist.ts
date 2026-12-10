@@ -325,6 +325,17 @@ export async function persistSchema(
       (id) => requiredId(objectIds, id),
       (id) => requiredId(fieldIds, id),
     );
+  const [previous] = saved
+    ? await tx<{ workspace_bindings: WorkspaceBindingsInput | null }[]>`
+        select workspace_bindings from workspaces where id = ${workspaceId}`
+    : [];
+  const linkedIn = saved?.contact.linkedin;
+  if (linkedIn && linkedIn !== previous?.workspace_bindings?.contact.linkedin) {
+    const field = desired.objects
+      .flatMap((o) => o.fields)
+      .find((f) => f.universalId === bindings?.contact.linkedin);
+    if (field) await refreshLinkedInIdentifiers(tx, workspaceId, linkedIn, field);
+  }
   const [workspace] = await tx<{ schema_version: number }[]>`
     update workspaces set schema_version = schema_version + 1, updated_at = now()
       ${saved ? tx`, workspace_bindings = ${tx.json(saved)}, initialized_at = coalesce(initialized_at, now())` : tx``}
@@ -418,6 +429,38 @@ function fieldChanged(a: FieldState, b: FieldState): boolean {
     a.status !== b.status ||
     JSON.stringify(a.settings) !== JSON.stringify(b.settings)
   );
+}
+
+/**
+ * Rebuilds the `linkedin` identifiers of a links field when it becomes the
+ * contact binding's LinkedIn slot, so values written before identifiers
+ * carried LinkedIn slugs can match (companion-linkedin-sync.md §2).
+ */
+async function refreshLinkedInIdentifiers(
+  tx: Tx,
+  workspaceId: string,
+  fieldId: string,
+  field: FieldState,
+): Promise<void> {
+  const records = await tx<{ id: string; value: unknown }[]>`
+    select r.id, r.data -> ${field.key} as value from records r
+    join fields f on f.id = ${fieldId}
+    where r.workspace_id = ${workspaceId} and r.object_type_id = f.object_type_id
+      and r.merged_into_id is null and r.data ? ${field.key}`;
+  const ids: string[] = [];
+  const slugs: string[] = [];
+  for (const record of records) {
+    for (const identifier of identifiersFor(field, record.value)) {
+      if (identifier.kind !== 'linkedin') continue;
+      ids.push(record.id);
+      slugs.push(identifier.value);
+    }
+  }
+  await tx`delete from record_identifiers where field_id = ${fieldId} and kind = 'linkedin'`;
+  await tx`
+    insert into record_identifiers (workspace_id, record_id, field_id, kind, value, is_claim)
+    select ${workspaceId}, id, ${fieldId}, 'linkedin', slug, ${field.isUnique}
+    from unnest(${ids}::uuid[], ${slugs}::text[]) as found(id, slug)`;
 }
 
 /** Populates claims atomically when a field becomes unique (checked beforehand). */
