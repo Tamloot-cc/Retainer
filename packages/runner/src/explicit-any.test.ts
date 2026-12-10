@@ -30,3 +30,14 @@ it('finds any inside a template expression', () => {
   // biome-ignore lint/suspicious/noTemplateCurlyInString: plan source text
   expect(explicitAnyPositions('const t = `${(x as any).y}`;')).toEqual([{ line: 1, column: 20 }]);
 });
+
+it('ignores any in regular expression literals but not around divisions', () => {
+  const source = [
+    'const p = /any/;',
+    'const q = /[/]any\\/any/gi.test(s);',
+    'if (!/any/.test(s)) f(/any/);',
+    'function g() { return /any/; }',
+    'const r = a / b / (c as any);',
+  ].join('\n');
+  expect(explicitAnyPositions(source)).toEqual([{ line: 5, column: 25 }]);
+});

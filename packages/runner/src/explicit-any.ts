@@ -2,9 +2,9 @@
  * Finds the `any` type written in plan source. TypeScript has no option that
  * refuses an explicit `any`, and an `any` turns off the checks that catch a
  * misread SDK result (such as comparing a tool status to a value it never has).
- * A small lexer skips comments and string text, so `any` inside them is not
- * reported; a property (`x.any`), a key (`{ any: 1 }`) or a call (`any()`) is
- * not the type either.
+ * A small lexer skips comments, string text and regular expression literals,
+ * so `any` inside them is not reported; a property (`x.any`), a key
+ * (`{ any: 1 }`) or a call (`any()`) is not the type either.
  */
 export function explicitAnyPositions(source: string): { line: number; column: number }[] {
   const found: { line: number; column: number }[] = [];
@@ -42,6 +42,24 @@ export function explicitAnyPositions(source: string): { line: number; column: nu
       while (i < source.length && source[i] !== c && source[i] !== '\n')
         i += source[i] === '\\' ? 2 : 1;
       i++;
+    } else if (c === '/' && regexCanStart(source.slice(0, i))) {
+      // A regular expression literal: skip its body, escapes and character
+      // classes included. It never spans a line, so an unclosed one was a
+      // division after all.
+      let j = i + 1;
+      let inClass = false;
+      while (j < source.length && source[j] !== '\n') {
+        const r = source[j];
+        if (r === '\\') j++;
+        else if (r === '[') inClass = true;
+        else if (r === ']') inClass = false;
+        else if (r === '/' && !inClass) break;
+        j++;
+      }
+      if (source[j] === '/') {
+        i = j + 1;
+        while (i < source.length && /[a-z]/.test(source[i] as string)) i++;
+      } else i++;
     } else if (c === '`') {
       i++;
       templateText();
@@ -65,4 +83,33 @@ export function explicitAnyPositions(source: string): { line: number; column: nu
     } else i++;
   }
   return found;
+}
+
+// Keywords after which a `/` starts a regular expression, not a division.
+const BEFORE_REGEX = new Set([
+  'return',
+  'typeof',
+  'case',
+  'do',
+  'else',
+  'in',
+  'of',
+  'new',
+  'delete',
+  'void',
+  'throw',
+  'instanceof',
+  'yield',
+  'await',
+]);
+
+/** A `/` after a value (a name, number, `)` or `]`) divides; anywhere else it starts a regex. */
+function regexCanStart(before: string): boolean {
+  const text = before.trimEnd();
+  const last = text.at(-1);
+  if (last === undefined) return true;
+  if (last === ')' || last === ']' || last === '}') return false;
+  if (!/[\w$]/.test(last)) return true;
+  const word = /[\w$]+$/.exec(text)?.[0] ?? '';
+  return BEFORE_REGEX.has(word);
 }
