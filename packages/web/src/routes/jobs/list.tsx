@@ -1,53 +1,49 @@
-import type { JobState } from '@retainer/shared';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import type { JobPlan } from '@retainer/shared';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ClipboardList, MessageSquarePlus, Workflow } from 'lucide-react';
+import { MessageSquarePlus } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
-import { Badge, Button, Empty, ItemCard, ItemCards, Loading, Page, Stack } from '../../ui/index.js';
+import { EntryList } from '../../ui/entry.js';
+import { Button, Empty, GroupCard, Loading, Page, Section, Stack } from '../../ui/index.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, failedToLoad, QueryError } from '../state.js';
 import { jobsKey } from './model.js';
+import { JobRow, LiveCounts, PlanStatusBadge } from './state.js';
 
-const states = {
-  running: ['Running', 'neutral'],
-  waiting: ['Waiting', 'neutral'],
-  needs_you: ['Needs you', 'pending'],
-  stuck: ['Stuck', 'error'],
-  done: ['Done', 'success'],
-  stopped: ['Stopped', 'neutral'],
-  expired: ['Expired', 'neutral'],
-} as const satisfies Record<
-  JobState,
-  readonly [string, 'neutral' | 'pending' | 'error' | 'success']
->;
+export { JobStateBadge } from './state.js';
 
-export function JobStateBadge({ state }: { state: JobState }) {
-  const [label, tone] = states[state];
-  return <Badge tone={tone}>{label}</Badge>;
-}
+/** Plans that need a person come first: paused ones, then the rest in their order. */
+const attentionFirst = (plans: JobPlan[]) =>
+  [...plans].sort(
+    (a, b) =>
+      Number(b.status === 'paused') - Number(a.status === 'paused') ||
+      Number(a.status === 'archived') - Number(b.status === 'archived'),
+  );
 
 export function JobsPage() {
   const { session } = useWorkspace();
   const key = jobsKey(session.workspace.id);
-  const jobs = useInfiniteQuery({
-    queryKey: key,
-    queryFn: ({ pageParam, signal }) =>
-      api.jobs({ signal, ...(pageParam ? { cursor: pageParam } : {}) }),
-    ...byCursor,
-  });
   const plans = useInfiniteQuery({
     queryKey: [...key, 'plans'],
     queryFn: ({ pageParam, signal }) =>
       api.jobPlans({ signal, ...(pageParam ? { cursor: pageParam } : {}) }),
     ...byCursor,
   });
-  const jobRows = jobs.data?.pages.flatMap(({ items }) => items) ?? [];
-  const planRows =
-    plans.data?.pages.flatMap(({ items }) => items).filter((plan) => plan.kind === 'shared') ?? [];
+  const oneOff = useInfiniteQuery({
+    queryKey: [...key, 'one-off'],
+    queryFn: ({ pageParam, signal }) =>
+      api.jobs({ signal, planKind: 'one_off', ...(pageParam ? { cursor: pageParam } : {}) }),
+    ...byCursor,
+  });
+  const shared = attentionFirst(
+    plans.data?.pages.flatMap(({ items }) => items).filter(({ kind }) => kind === 'shared') ?? [],
+  );
+  const oneOffJobs = oneOff.data?.pages.flatMap(({ items }) => items) ?? [];
   const inChat = canStart('job', session);
   return (
     <Page
       title="Jobs"
+      description="Each plan runs one job per record. Open a plan to see all its jobs."
       actions={
         <>
           {session.routinesAvailable ? (
@@ -66,60 +62,115 @@ export function JobsPage() {
       }
     >
       <Stack>
-        {failedToLoad(jobs) ? (
-          <QueryError error={jobs.error} retry={() => void jobs.refetch()} />
-        ) : !jobs.data ? (
+        {failedToLoad(plans) ? (
+          <QueryError error={plans.error} retry={() => void plans.refetch()} />
+        ) : !plans.data || !oneOff.data ? (
           <Loading>Loading jobs…</Loading>
-        ) : jobRows.length ? (
-          <ItemCards label="Jobs">
-            {jobRows.map((job) => (
-              <ItemCard
-                key={job.id}
-                icon={<ClipboardList size={16} aria-hidden />}
-                title={job.name}
-                status={<JobStateBadge state={job.state} />}
-                description={
-                  [job.focus?.label, job.description, job.outcome].filter(Boolean).join(' · ') ||
-                  undefined
-                }
-                link={{ to: '/jobs/$jobId', params: { jobId: job.id } }}
-              />
-            ))}
-          </ItemCards>
-        ) : (
+        ) : !shared.length && !oneOffJobs.length ? (
           <Empty
             title="No jobs yet"
             description={inChat ? 'Describe work you want to hand off in a new chat.' : undefined}
           />
-        )}
-        {jobs.hasNextPage ? (
-          <Button disabled={jobs.isFetchingNextPage} onClick={() => void jobs.fetchNextPage()}>
-            More jobs
-          </Button>
         ) : null}
-        {failedToLoad(plans) ? (
-          <QueryError error={plans.error} retry={() => void plans.refetch()} />
-        ) : null}
-        {planRows.length ? (
-          <ItemCards label="Shared plans">
-            {planRows.map((plan) => (
-              <ItemCard
-                key={plan.id}
-                icon={<Workflow size={16} aria-hidden />}
-                title={plan.name ?? 'Untitled plan'}
-                status={<Badge>{plan.status}</Badge>}
-                description={plan.description ?? undefined}
-                link={{ to: '/jobs/plans/$planId', params: { planId: plan.id } }}
-              />
-            ))}
-          </ItemCards>
+        {shared.length ? (
+          <Section title="Plans">
+            <Stack>
+              {shared.map((plan) => (
+                <PlanGroup key={plan.id} plan={plan} />
+              ))}
+            </Stack>
+          </Section>
         ) : null}
         {plans.hasNextPage ? (
           <Button disabled={plans.isFetchingNextPage} onClick={() => void plans.fetchNextPage()}>
             More plans
           </Button>
         ) : null}
+        {failedToLoad(oneOff) ? (
+          <QueryError error={oneOff.error} retry={() => void oneOff.refetch()} />
+        ) : null}
+        {oneOffJobs.length ? (
+          <Section title="One-off jobs">
+            <EntryList label="One-off jobs">
+              {oneOffJobs.map((job) => (
+                <JobRow key={job.id} job={job} name="plan" />
+              ))}
+            </EntryList>
+          </Section>
+        ) : null}
+        {oneOff.hasNextPage ? (
+          <Button disabled={oneOff.isFetchingNextPage} onClick={() => void oneOff.fetchNextPage()}>
+            More one-off jobs
+          </Button>
+        ) : null}
       </Stack>
     </Page>
+  );
+}
+
+/** How many jobs of a plan the list shows before "See all". */
+const shownJobs = 5;
+
+/** A plan with its live jobs counted by state, its Stuck jobs, then its latest jobs. */
+function PlanGroup({ plan }: { plan: JobPlan }) {
+  const { session } = useWorkspace();
+  const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
+  const started = plan.status !== 'draft';
+  // Counts are for an admin or the plan's owner; others see the plan's jobs without them.
+  const stats = useQuery({
+    queryKey: [...key, 'stats'],
+    queryFn: ({ signal }) => api.jobPlanStats(plan.id, signal),
+    enabled: started,
+    retry: false,
+  });
+  const stuck = stats.data?.live.stuck ?? 0;
+  const stuckJobs = useQuery({
+    queryKey: [...key, 'jobs', 'stuck'],
+    queryFn: ({ signal }) =>
+      api.jobs({ signal, planId: plan.id, state: 'stuck', limit: shownJobs }),
+    enabled: stuck > 0,
+  });
+  const latest = useQuery({
+    queryKey: [...key, 'jobs', 'latest'],
+    queryFn: ({ signal }) => api.jobs({ signal, planId: plan.id, limit: shownJobs }),
+    enabled: started,
+  });
+  const rows = [
+    ...(stuckJobs.data?.items ?? []),
+    ...(latest.data?.items ?? []).filter(
+      (job) => !stuckJobs.data?.items.some(({ id }) => id === job.id),
+    ),
+  ].slice(0, shownJobs);
+  const live = stats.data ? Object.values(stats.data.live).reduce((a, b) => a + b, 0) : 0;
+  const ended = stats.data?.ended.reduce((sum, { count }) => sum + count, 0) ?? 0;
+  const total = live + ended;
+  return (
+    <GroupCard
+      title={plan.name ?? 'Untitled plan'}
+      link={{ to: '/jobs/plans/$planId', params: { planId: plan.id } }}
+      tone={plan.status === 'paused' || stuck > 0 ? 'attention' : 'neutral'}
+      status={
+        <>
+          <PlanStatusBadge plan={plan} />
+          {stats.data ? <LiveCounts stats={stats.data} /> : null}
+        </>
+      }
+      description={plan.description}
+      footer={
+        total > rows.length ? (
+          <Link to="/jobs/plans/$planId" params={{ planId: plan.id }} className="underline">
+            See all {total} jobs
+          </Link>
+        ) : undefined
+      }
+    >
+      {rows.length ? (
+        <EntryList label={`Jobs of ${plan.name ?? 'this plan'}`}>
+          {rows.map((job) => (
+            <JobRow key={job.id} job={job} />
+          ))}
+        </EntryList>
+      ) : undefined}
+    </GroupCard>
   );
 }

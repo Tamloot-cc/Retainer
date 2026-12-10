@@ -42,7 +42,7 @@ import { useRememberCommand } from '../command-recents.js';
 import { DeveloperFacts, useAgentDescription, useApiName } from '../developer.js';
 import { EventDetailsView } from '../events/event-details.js';
 import { ExtensionRecordButtons } from '../extensions/record-buttons.js';
-import { JobRecordButtons } from '../jobs/record-start.js';
+import { JobRecordButtons, RecordJobs } from '../jobs/record-start.js';
 import { RoutineButtons } from '../routines/record-buttons.js';
 import {
   classLabel,
@@ -309,6 +309,7 @@ export function RecordView({
           </PropertyList>
         </Section>
       ) : null}
+      {!r.event && !r.calendar ? <RecordJobs recordId={r.id} /> : null}
       <MemoryTabs record={r} nav={nav} />
       {history ? (
         <FieldHistoryDialog recordId={rid} field={history} onClose={() => setHistory(null)} />

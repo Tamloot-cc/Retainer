@@ -8,11 +8,13 @@ import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/reac
 import { Play } from 'lucide-react';
 import { useState } from 'react';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
-import { Button, Notice } from '../../ui/index.js';
+import { EntryList } from '../../ui/entry.js';
+import { Button, Notice, Section } from '../../ui/index.js';
 import { JobBatchApproval, JobBatchStarted } from './batch-approval.js';
 import { JobDialog } from './dialog.js';
 import { JobInputForm } from './input-fields.js';
 import { jobsKey } from './model.js';
+import { JobRow } from './state.js';
 
 const maxJobBatchSize = 50;
 
@@ -149,5 +151,31 @@ export function JobRecordStart({
         </div>
       )}
     </JobDialog>
+  );
+}
+
+/** The jobs working on a record: live ones first, each with its plan, state and next look. */
+export function RecordJobs({ recordId }: { recordId: string }) {
+  const { session } = useWorkspace();
+  const jobs = useQuery({
+    queryKey: [...jobsKey(session.workspace.id), 'record', recordId],
+    queryFn: ({ signal }) => api.jobs({ signal, focusRecordId: recordId, limit: 20 }),
+    enabled: !!session.jobsAvailable,
+  });
+  const rows = [...(jobs.data?.items ?? [])].sort(
+    (a, b) => Number(!!a.endedAt) - Number(!!b.endedAt),
+  );
+  if (!rows.length) return null;
+  return (
+    <Section
+      title="Jobs"
+      hint="Jobs working on this record. Its emails are under Events, and what they learned is in its fields and Facts."
+    >
+      <EntryList label="Jobs on this record">
+        {rows.map((job) => (
+          <JobRow key={job.id} job={job} name="plan" />
+        ))}
+      </EntryList>
+    </Section>
   );
 }

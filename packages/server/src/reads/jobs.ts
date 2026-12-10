@@ -3,6 +3,7 @@ import type {
   Actor,
   JobActionView,
   JobDetail,
+  JobEnding,
   JobLimits,
   JobPlan,
   JobPlanDetail,
@@ -11,6 +12,7 @@ import type {
   JobQuestion,
   JobRecordAction,
   JobRecordActionConfig,
+  JobRunEnding,
   JobRunView,
   JobState,
   JobTrigger,
@@ -30,7 +32,12 @@ import type { JobAccountBinding, JobAuthority } from '../job-runtime/types.js';
 import { type CompiledSchema, getSchema } from '../schema/compiled.js';
 
 type Page = { limit: number; cursor?: string };
-type JobFilters = Page & { planId?: string; focusRecordId?: string; state?: JobState };
+type JobFilters = Page & {
+  planId?: string;
+  focusRecordId?: string;
+  state?: JobState;
+  planKind?: JobPlan['kind'];
+};
 type PlanRow = {
   id: string;
   kind: JobPlan['kind'];
@@ -255,10 +262,36 @@ function presentJob(row: JobRow): JobView {
     goal: row.goal,
     focus: ref(row.focus_record_id, row.label),
     state: row.state,
+    stateReason: row.state_reason,
     startedBy: row.started_by,
     startedAt: row.started_at.toISOString(),
+    endedAt: row.ended_at?.toISOString() ?? null,
     outcome: row.outcome,
+    timer:
+      row.timer_at && row.timer_reason
+        ? { at: row.timer_at.toISOString(), reason: row.timer_reason }
+        : null,
   };
+}
+
+/** A run's reported ending as the screens read it, with a delay turned into a time. */
+export function presentRunEnding(
+  ending: JobEnding | null,
+  finishedAt: Date | null,
+): JobRunEnding | null {
+  if (!ending) return null;
+  if (ending.kind === 'finish') return { kind: 'finish', outcome: ending.outcome };
+  const next = ending.next;
+  const at =
+    next && 'at' in next
+      ? next.at
+      : next && finishedAt
+        ? new Date(finishedAt.getTime() + next.delayMs).toISOString()
+        : null;
+  const look = next && at ? { at, reason: next.reason } : null;
+  return ending.kind === 'ask'
+    ? { kind: 'ask', question: ending.question, next: look }
+    : { kind: 'wait', next: look };
 }
 
 function presentQuestion(row: QuestionRow): JobQuestion {
@@ -346,9 +379,10 @@ export async function readJobTriggers(
       mode: JobTrigger['mode'];
       source_spec: JobTrigger['source'];
       key_mode: JobTrigger['keyMode'] | null;
+      blocked_code: string | null;
       object_label: string | null;
     }[]
-  >`select t.id,t.status,t.mode,t.source_spec,t.key_mode,o.label_singular as object_label
+  >`select t.id,t.status,t.mode,t.source_spec,t.key_mode,t.blocked_code,o.label_singular as object_label
         from job_triggers t left join object_types o on o.workspace_id=t.workspace_id
           and o.id::text=t.source_spec->>'objectTypeId'
         where t.workspace_id=${workspaceId} and t.plan_id=${planId} and (${includeDisabled} or t.status='enabled')
@@ -360,6 +394,9 @@ export async function readJobTriggers(
     source: trigger.source_spec,
     ...(trigger.object_label ? { sourceLabel: trigger.object_label } : {}),
     ...(trigger.key_mode ? { keyMode: trigger.key_mode } : {}),
+    ...(trigger.status === 'blocked' && trigger.blocked_code
+      ? { blockedCode: trigger.blocked_code }
+      : {}),
   }));
 }
 
@@ -449,12 +486,13 @@ export class JobReads {
     });
   }
 
-  listJobs(caller: Caller, { cursor, limit, planId, focusRecordId, state }: JobFilters) {
+  listJobs(caller: Caller, { cursor, limit, planId, focusRecordId, state, planKind }: JobFilters) {
     return this.read(caller, async (tx) => {
       const rows = await tx<JobRow[]>`${jobRows(tx, caller)}
         ${planId ? tx`and j.plan_id=${planId}` : tx``}
         ${focusRecordId ? tx`and j.focus_record_id=${focusRecordId}` : tx``}
         ${state ? tx`and j.state=${state}` : tx``}
+        ${planKind ? tx`and j.plan_kind=${planKind}` : tx``}
         and ${after(tx, tx`j.started_at`, tx`j.id`, cursor, true)}
         order by j.started_at desc,j.id desc limit ${limit + 1}`;
       const result = page(rows, limit);
@@ -479,13 +517,7 @@ export class JobReads {
         ...presentJob(job),
         completionCriteria: job.completion_criteria,
         access: jobAccess(await getSchema(tx, caller.workspaceId), authority, { accounts }),
-        stateReason: job.state_reason,
-        endedAt: job.ended_at?.toISOString() ?? null,
         expiresAt: job.expires_at.toISOString(),
-        timer:
-          job.timer_at && job.timer_reason
-            ? { at: job.timer_at.toISOString(), reason: job.timer_reason }
-            : null,
         question: question ? presentQuestion(question) : null,
         notes: job.notes,
         limits: job.limits,
@@ -510,12 +542,21 @@ export class JobReads {
           log_line: string | null;
           changed: boolean | null;
           failure_code: string | null;
+          final_reason: JobRunView['finalReason'];
+          reported_ending: JobEnding | null;
+          woke: JobRunView['woke'];
           stamp: string;
         }[]
-      >`select id,number,version_id,state,claimed_at,finished_at,log_line,changed,failure_code,claimed_at::text as stamp
-        from job_runs where workspace_id=${caller.workspaceId} and job_id=${id}
-        and ${after(tx, tx`claimed_at`, tx`id`, cursor, true)}
-        order by claimed_at desc,id desc limit ${limit + 1}`;
+      >`select r.id,r.number,r.version_id,r.state,r.claimed_at,r.finished_at,r.log_line,r.changed,
+          r.failure_code,r.final_reason,r.reported_ending,r.claimed_at::text as stamp,
+          coalesce((select jsonb_agg(jsonb_build_object('kind',w.kind,'source',w.source) order by w.first)
+            from (select i.kind,case when i.kind='start' then d.source_kind end as source,min(i.seq) as first
+              from job_inbox i left join job_delivery_receipts d
+                on d.workspace_id=i.workspace_id and d.id=i.receipt_id
+              where i.workspace_id=r.workspace_id and i.run_id=r.id group by 1,2) w),'[]'::jsonb) as woke
+        from job_runs r where r.workspace_id=${caller.workspaceId} and r.job_id=${id}
+        and ${after(tx, tx`r.claimed_at`, tx`r.id`, cursor, true)}
+        order by r.claimed_at desc,r.id desc limit ${limit + 1}`;
       const result = page(rows, limit);
       return {
         ...result,
@@ -530,6 +571,9 @@ export class JobReads {
             logLine: row.log_line,
             changed: row.changed,
             failureCode: row.failure_code,
+            woke: row.woke,
+            ending: presentRunEnding(row.reported_ending, row.finished_at),
+            finalReason: row.final_reason,
           }),
         ),
       };
@@ -547,7 +591,9 @@ export class JobReads {
       const rows = await tx<
         {
           id: string;
+          first_run_id: string;
           operation: string;
+          effect_class: JobActionView['effectClass'];
           status: JobActionView['status'];
           created_at: Date;
           finished_at: Date | null;
@@ -555,7 +601,7 @@ export class JobReads {
           retry_request_hash: string | null;
           stamp: string;
         }[]
-      >`select a.id,a.operation,a.status,a.created_at,a.finished_at,a.error_code,a.created_at::text as stamp,
+      >`select a.id,a.first_run_id,a.operation,a.effect_class,a.status,a.created_at,a.finished_at,a.error_code,a.created_at::text as stamp,
         case when ${canRetry} and a.status='unknown' and a.effect_class='send' and not exists (
           select 1 from job_actions retry where retry.workspace_id=a.workspace_id and retry.retry_of=a.id
         ) then a.request_hash end as retry_request_hash
@@ -568,7 +614,9 @@ export class JobReads {
         items: result.items.map(
           (row): JobActionView => ({
             id: row.id,
+            runId: row.first_run_id,
             operation: row.operation,
+            effectClass: row.effect_class,
             status: row.status,
             createdAt: row.created_at.toISOString(),
             finishedAt: row.finished_at?.toISOString() ?? null,

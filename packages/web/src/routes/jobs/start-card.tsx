@@ -1,12 +1,12 @@
-import type { JobDraftCard, JobPlanDetail, JobTriggerInput } from '@retainer/shared';
+import type { JobDraftCard, JobPlanDetail } from '@retainer/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { JobApproval, preparedDetails } from './approval.js';
-import { jobsKey } from './model.js';
-import { scheduleText, sendNoun } from './plain.js';
+import { jobsKey, useJobWords } from './model.js';
+import { sendNoun, triggerText } from './plain.js';
 
 export function JobDraftReview({ draft }: { draft: JobDraftCard }) {
   if (draft.kind === 'job_plan') return <JobPlanCard draft={draft} />;
@@ -25,11 +25,7 @@ function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan
     queryFn: ({ signal }) => api.jobPlan(draft.planId, signal),
     enabled: shouldReviewTriggers,
   });
-  const capabilities = useQuery({
-    queryKey: [...key, 'capabilities'],
-    queryFn: ({ signal }) => api.jobCapabilities(signal),
-    enabled: triggers.length > 0,
-  });
+  const { objects } = useJobWords(triggers.length > 0);
   const enable = useMutation({
     mutationFn: async () => {
       for (const trigger of triggers) {
@@ -77,7 +73,7 @@ function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
             {triggers.map((trigger) => (
               <li key={JSON.stringify(trigger)}>
-                {triggerLabel(trigger.source, capabilities.data?.objects)}
+                {triggerText(trigger.source, objects, trigger.mode).join(' ')}
               </li>
             ))}
           </ul>
@@ -85,20 +81,6 @@ function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan
       ) : null}
     </DraftCard>
   );
-}
-
-export function triggerLabel(
-  source: JobTriggerInput['source'],
-  objects: { id: string; name: string; fields: { key: string; name: string }[] }[] | undefined,
-) {
-  if (source.kind === 'schedule') return scheduleText(source.cron);
-  const object = objects?.find((entry) => entry.id === source.objectTypeId);
-  const name = object?.name ?? 'record';
-  if (source.kind === 'record_event') return `New ${name} activity`;
-  const field = object?.fields.find(({ key }) => key === source.fieldKey)?.name ?? source.fieldKey;
-  if (field && source.enteredValue !== undefined)
-    return `${name} ${field} becomes ${String(source.enteredValue)}`;
-  return `${name} ${source.operation === 'create' ? 'created' : 'updated'}`;
 }
 
 function waitingMessage({

@@ -2,6 +2,7 @@ import {
   type Actor,
   JOB_RUNTIME_LIMITS,
   type JOB_SDK_VERSION,
+  type JobDeliveryKind,
   type JobPlanRules,
   type JobRecordActionConfig,
   jobTriggerSource,
@@ -107,15 +108,7 @@ export type RecordTransition = {
 };
 export const triggerSourceSchema = jobTriggerSource;
 export type TriggerSource = z.infer<typeof triggerSourceSchema>;
-export type DeliveryKind =
-  | 'start'
-  | 'reply'
-  | 'event'
-  | 'timer'
-  | 'answer'
-  | 'note'
-  | 'action_retry'
-  | 'expiry';
+export type DeliveryKind = JobDeliveryKind;
 export type DeliveryReceipt = {
   id: string;
   planId: string;

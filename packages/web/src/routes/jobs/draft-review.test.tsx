@@ -121,7 +121,10 @@ it('titles the review card with the plan name and lists its schedule, limits and
     if (!(dd instanceof HTMLElement)) throw new Error(`no value for ${term}`);
     return dd;
   };
-  expect(details('When').textContent).toBe('Sun–Thu at 09:00');
+  expect(details('When').textContent).toBe('Sun–Thu at 09:00: starts one job each time.');
+  expect(details('Rules').textContent).toBe(
+    'None. A job stops only when it finishes or reaches a limit.',
+  );
   expect(details('Instructions').textContent).toBe(draft.version.goal);
   expect(details('Limits').textContent).toBe('Up to 300 emails, 40 runs, 120 days');
   expect(
@@ -131,4 +134,151 @@ it('titles the review card with the plan name and lists its schedule, limits and
   ).toEqual(['Search Tasks', 'Read Patients', 'Send Gmail messages from clinic@example.test']);
   expect(screen.queryByText('Connected accounts')).toBeNull();
   expect(screen.queryByText(/0 9 \* \* 0-4/)).toBeNull();
+});
+
+const patient = 'b1d6f7a0-8f1e-4f53-9f1a-2a8d9c3e4b51';
+const task = 'c2e7a8b1-9a2f-4a64-8b2b-3b9e0d4f5c62';
+
+it('says a sweep, its live match count, the rules and the jobs that move, in plain words', async () => {
+  vi.spyOn(api, 'jobDraftReview').mockResolvedValue({
+    ...draft,
+    version: {
+      ...draft.version,
+      rules: {
+        stopWhen: {
+          objectTypeId: patient,
+          filter: {
+            or: [{ k_dnc: true }, { k_status: { in: ['in_treatment', 'not_proceeding'] } }],
+          },
+        },
+        sendGapHours: 72,
+      },
+    },
+    liveJobs: 37,
+    proposals: [
+      {
+        index: 0,
+        input: {
+          mode: 'start',
+          source: {
+            kind: 'schedule',
+            cron: '0 9 * * 0-4',
+            records: {
+              objectTypeId: task,
+              filter: { k_kind: { in: ['xray', 'dentist'] }, k_state: { neq: 'done' } },
+              focusField: 'k_person',
+              reenter: { afterDays: 30 },
+            },
+          },
+        },
+        triggerId: null,
+      },
+    ],
+  });
+  vi.spyOn(api, 'jobCapabilities').mockResolvedValue({
+    objects: [
+      {
+        id: patient,
+        name: 'person',
+        event: false,
+        fields: [
+          { key: 'k_dnc', name: 'doNotContact', type: 'boolean' },
+          { key: 'k_status', name: 'patientStatus', type: 'select' },
+        ],
+      },
+      {
+        id: task,
+        name: 'task',
+        event: false,
+        fields: [
+          { key: 'k_kind', name: 'kind', type: 'select' },
+          { key: 'k_state', name: 'status', type: 'select' },
+          { key: 'k_person', name: 'person', type: 'relation' },
+        ],
+      },
+    ],
+    member: null,
+    model: false,
+    agent: false,
+    tools: [],
+  });
+  const preview = vi.spyOn(api, 'previewJobTrigger').mockResolvedValue({
+    matched: 60,
+    wouldStart: 23,
+    sample: [{ id: 't1', label: 'X-ray for Dana' }],
+  });
+  const field = (name: string, label: string, type: string, options?: [string, string][]) => ({
+    name,
+    label,
+    type,
+    settings: {
+      ...(options ? { options: options.map(([value, label]) => ({ value, label })) } : {}),
+      ...(type === 'relation' ? { targetObject: 'person' } : {}),
+    },
+  });
+  const schema = {
+    objects: [
+      {
+        nameSingular: 'person',
+        labelSingular: 'Patient',
+        fields: [
+          field('doNotContact', 'Do not contact', 'boolean'),
+          field('patientStatus', 'Status', 'select', [
+            ['in_treatment', 'In treatment'],
+            ['not_proceeding', 'Not proceeding'],
+          ]),
+        ],
+      },
+      {
+        nameSingular: 'task',
+        labelSingular: 'Task',
+        fields: [
+          field('kind', 'Kind', 'select', [
+            ['xray', 'X-ray'],
+            ['dentist', 'Dentist'],
+          ]),
+          field('status', 'Status', 'select', [['done', 'Done']]),
+          field('person', 'Patient', 'relation'),
+        ],
+      },
+    ],
+  } as unknown as SchemaDescription;
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <WorkspaceContext.Provider
+        value={{
+          session: {
+            workspace: { id: 'workspace' },
+            actor: { type: 'user', id: 'ada' },
+            scopes: ['read', 'write', 'admin'],
+          } as Session,
+          schema,
+        }}
+      >
+        <StoredJobDraftCard draftId={draft.draftId} />
+      </WorkspaceContext.Provider>
+    </QueryClientProvider>,
+  );
+  const dd = async (term: string) => {
+    const dt = await screen.findByText(term, { selector: 'dt' });
+    return dt.nextElementSibling?.textContent ?? '';
+  };
+  expect(await screen.findByText(/Matches 60 tasks now/)).toBeTruthy();
+  const when = await dd('When');
+  expect(when).toContain(
+    'Sun–Thu at 09:00, for each task that matches: Kind is any of X-ray or Dentist and Status is not Done: one job for the task’s patient.',
+  );
+  expect(when).toContain('A patient can get a new job 30 days after the last one ended.');
+  expect(when).toContain('At most 100 new jobs each time.');
+  expect(when).toContain('The next run would start 23 jobs. For example: X-ray for Dana.');
+  expect(preview).toHaveBeenCalledWith(planId, expect.objectContaining({ kind: 'schedule' }));
+  expect(await dd('Rules')).toBe(
+    'A job stops, and none starts, when its patient matches: Do not contact is Yes or Status is any of In treatment or Not proceeding.' +
+      'At least 3 days between emails it sends on its own. An answer to a reply goes out at once.',
+  );
+  expect(await dd('Live jobs')).toBe('37 live jobs continue on this version at their next run.');
+  expect(screen.queryByText(/sweep/i)).toBeNull();
+  expect(screen.queryByText(/k_kind|xray|send_gap/)).toBeNull();
 });

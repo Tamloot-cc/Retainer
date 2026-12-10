@@ -1,0 +1,112 @@
+import type { JobPlan, JobPlanStats, JobState, JobView } from '@retainer/shared';
+import { Link } from '@tanstack/react-router';
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  CircleStop,
+  Clock,
+  Hourglass,
+  MessageCircleQuestionMark,
+} from 'lucide-react';
+import { Entry, EntryText, RelativeTime } from '../../ui/entry.js';
+import { Badge } from '../../ui/index.js';
+
+const states = {
+  running: ['Running', 'neutral', CircleDot],
+  waiting: ['Waiting', 'neutral', Clock],
+  needs_you: ['Needs you', 'pending', MessageCircleQuestionMark],
+  stuck: ['Stuck', 'error', CircleAlert],
+  done: ['Done', 'success', CircleCheck],
+  stopped: ['Stopped', 'neutral', CircleStop],
+  expired: ['Expired', 'neutral', Hourglass],
+} as const satisfies Record<
+  JobState,
+  readonly [string, 'neutral' | 'pending' | 'error' | 'success', typeof Clock]
+>;
+
+export function JobStateBadge({ state }: { state: JobState }) {
+  const [label, tone] = states[state];
+  return <Badge tone={tone}>{label}</Badge>;
+}
+
+/** A plan's status, with a self-pause called out. */
+export function PlanStatusBadge({ plan }: { plan: Pick<JobPlan, 'status' | 'pausedReason'> }) {
+  if (plan.status === 'paused')
+    return (
+      <Badge tone="pending">
+        {plan.pausedReason === 'failures' ? 'Paused after failures' : 'Paused'}
+      </Badge>
+    );
+  if (plan.status === 'draft') return <Badge>Not approved yet</Badge>;
+  if (plan.status === 'archived') return <Badge>Archived</Badge>;
+  return <Badge tone="success">Active</Badge>;
+}
+
+const liveOrder = ['stuck', 'needs_you', 'running', 'waiting'] as const;
+
+/** A plan's live jobs counted by state, attention first: "3 Stuck", "12 Waiting". */
+export function LiveCounts({ stats }: { stats: Pick<JobPlanStats, 'live'> }) {
+  const shown = liveOrder.filter((state) => stats.live[state] > 0);
+  if (!shown.length) return <Badge>No live jobs</Badge>;
+  return (
+    <>
+      {shown.map((state) => {
+        const [label, tone] = states[state];
+        return (
+          <Badge key={state} tone={tone}>
+            {stats.live[state]} {label.toLowerCase()}
+          </Badge>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * One job in a list: the record it works on (or, on a record's page, its
+ * plan), its state, and what comes next or how it ended.
+ */
+export function JobRow({ job, name = 'record' }: { job: JobView; name?: 'record' | 'plan' }) {
+  const [, , Icon] = states[job.state];
+  const title = name === 'plan' ? job.name : (job.focus?.label ?? job.name);
+  const live = !job.endedAt;
+  return (
+    <Entry
+      icon={Icon}
+      title={
+        <>
+          <Link to="/jobs/$jobId" params={{ jobId: job.id }} className="font-medium underline">
+            {title}
+          </Link>
+          <JobStateBadge state={job.state} />
+        </>
+      }
+      time={
+        live && job.timer ? (
+          <>
+            Next look <RelativeTime at={job.timer.at} />
+          </>
+        ) : job.endedAt ? (
+          <>
+            Ended <RelativeTime at={job.endedAt} />
+          </>
+        ) : (
+          <>
+            Started <RelativeTime at={job.startedAt} />
+          </>
+        )
+      }
+    >
+      {job.state === 'stuck' || job.state === 'stopped' ? (
+        job.stateReason ? (
+          <EntryText>{job.stateReason}</EntryText>
+        ) : null
+      ) : live && job.timer ? (
+        <EntryText>{job.timer.reason}</EntryText>
+      ) : job.outcome ? (
+        <EntryText>{job.outcome}</EntryText>
+      ) : null}
+    </Entry>
+  );
+}

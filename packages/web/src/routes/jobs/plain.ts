@@ -1,6 +1,20 @@
 import { cronFields } from '@retainer/extension';
-import type { JobGrantCeiling, JobLimits } from '@retainer/shared';
+import {
+  JOB_SWEEP_DEFAULT_STARTS,
+  type JobActionView,
+  type JobCapabilities,
+  type JobGrantCeiling,
+  type JobLimits,
+  type JobPlanRules,
+  type JobRecordFilter,
+  type JobReenter,
+  type JobRunView,
+  type JobTriggerSource,
+  type ObjectView,
+  type SchemaDescription,
+} from '@retainer/shared';
 import { joinWords } from '../../fields/common.js';
+import { describeFilter } from '../views/settings-summary.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -95,4 +109,246 @@ export function limitsText(limits: JobLimits, noun: string | null = 'send') {
     : '';
   const silent = noun && limits.maxSends === 0 ? `No ${noun}s. ` : '';
   return `${silent}Up to ${parts.join(', ')}${perRun}`;
+}
+
+/** The objects a plan names, by ID: the schema's view of each, and its field keys by name. */
+export type JobObjects = ReadonlyMap<
+  string,
+  { view: ObjectView; names: ReadonlyMap<string, string> }
+>;
+
+/** Joins the capabilities' IDs and field keys to the schema's labels and options. */
+export function jobObjects(
+  capabilities: Pick<JobCapabilities, 'objects'> | undefined,
+  schema: Pick<SchemaDescription, 'objects'>,
+): JobObjects {
+  const result = new Map<string, { view: ObjectView; names: Map<string, string> }>();
+  for (const object of capabilities?.objects ?? []) {
+    const view = schema.objects.find(({ nameSingular }) => nameSingular === object.name);
+    if (view)
+      result.set(object.id, {
+        view,
+        names: new Map(object.fields.map(({ key, name }) => [key, name])),
+      });
+  }
+  return result;
+}
+
+const noun = (view: ObjectView | undefined, fallback = 'record') =>
+  (view?.labelSingular ?? fallback).toLowerCase();
+
+/** A filter keyed by field key, rekeyed by field name so the views' words can read it. */
+function byName(filter: unknown, names: ReadonlyMap<string, string>): unknown {
+  if (Array.isArray(filter)) return filter.map((part) => byName(part, names));
+  if (!filter || typeof filter !== 'object') return filter;
+  return Object.fromEntries(
+    Object.entries(filter).map(([key, value]) =>
+      key === 'and' || key === 'or' || key === 'not'
+        ? [key, byName(value, names)]
+        : [names.get(key) ?? key, value],
+    ),
+  );
+}
+
+/** A record filter in plain words, such as "Status is Consulted". */
+export function filterText(
+  objects: JobObjects,
+  objectTypeId: string,
+  filter: JobRecordFilter | undefined,
+) {
+  const object = objects.get(objectTypeId);
+  if (!filter || !Object.keys(filter).length) return null;
+  if (!object) return 'a filter on fields this workspace no longer has';
+  const text = describeFilter(byName(filter, object.names) as Record<string, unknown>, object.view);
+  // The outer group needs no brackets on its own.
+  return /^\([^()]*\)$/.test(text) ? text.slice(1, -1) : text;
+}
+
+const fieldOf = (objects: JobObjects, objectTypeId: string, key: string | undefined) => {
+  const object = objects.get(objectTypeId);
+  const name = key ? object?.names.get(key) : undefined;
+  return object?.view.fields.find((field) => field.name === name);
+};
+
+function enteredText(
+  objects: JobObjects,
+  objectTypeId: string,
+  key: string,
+  value: string | number | boolean | null,
+) {
+  const field = fieldOf(objects, objectTypeId, key);
+  const label = field?.settings.options?.find((option) => option.value === value)?.label;
+  const shown =
+    value === null ? 'empty' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
+  return { field: field?.label ?? 'a field', value: label ?? shown };
+}
+
+const days = (count: number) => `${count} day${count === 1 ? '' : 's'}`;
+
+/** Who may get a second job, in words. */
+export function reenterText(reenter: JobReenter, who: string) {
+  if (reenter === 'never') return `A ${who} gets one job from this plan, never a second.`;
+  if (reenter === 'always') return `A ${who} can get a new job any time after the last one ends.`;
+  return `A ${who} can get a new job ${days(reenter.afterDays)} after the last one ended.`;
+}
+
+/**
+ * A trigger in plain words: when it acts, on which records, and what it
+ * does. A sweep reads "For each … that matches", never "sweep".
+ */
+export function triggerText(source: JobTriggerSource, objects: JobObjects, mode = 'start') {
+  if (source.kind === 'schedule') {
+    const when = scheduleText(source.cron);
+    const sweep = source.records;
+    if (!sweep) return [`${when}: starts one job each time.`];
+    const matched = objects.get(sweep.objectTypeId)?.view;
+    const focus = sweep.focusField
+      ? fieldOf(objects, sweep.objectTypeId, sweep.focusField)
+      : undefined;
+    const target = focus?.settings.targetObject
+      ? [...objects.values()].find(({ view }) => view.nameSingular === focus.settings.targetObject)
+          ?.view
+      : undefined;
+    const who = sweep.focusField ? noun(target, focus?.label.toLowerCase()) : noun(matched);
+    const filter = filterText(objects, sweep.objectTypeId, sweep.filter);
+    const each = filter
+      ? `for each ${noun(matched)} that matches: ${filter}`
+      : `for each ${noun(matched)}`;
+    const one = sweep.focusField
+      ? `one job for the ${noun(matched)}’s ${focus?.label.toLowerCase() ?? who}`
+      : `one job for each ${who}`;
+    return [
+      `${when}, ${each}: ${one}.`,
+      `It skips a ${who} that already has a live job.`,
+      reenterText(sweep.reenter, who),
+      `At most ${sweep.maxStarts ?? JOB_SWEEP_DEFAULT_STARTS} new jobs each time.`,
+    ];
+  }
+  const object = objects.get(source.objectTypeId)?.view;
+  if (source.kind === 'record_event') {
+    const event = noun(object, 'event');
+    if (!source.focus)
+      return [
+        mode === 'start'
+          ? `A new ${event} starts a job.`
+          : `A new ${event} about a record wakes that record’s live job.`,
+      ];
+    const who = noun(objects.get(source.focus.objectTypeId)?.view);
+    const filter = filterText(objects, source.focus.objectTypeId, source.focus.filter);
+    const about = filter ? `a ${who} that matches: ${filter},` : `a ${who}`;
+    return [
+      mode === 'start'
+        ? `A new ${event} about ${about} joins the ${who}’s live job, or starts one.`
+        : `A new ${event} about ${about} wakes the ${who}’s live job.`,
+    ];
+  }
+  const what = noun(object);
+  const filter = filterText(objects, source.objectTypeId, source.filter);
+  let when: string;
+  if (source.fieldKey && source.enteredValue !== undefined) {
+    const entered = enteredText(objects, source.objectTypeId, source.fieldKey, source.enteredValue);
+    when = `When a ${what}’s ${entered.field} becomes ${entered.value}`;
+  } else
+    when = source.operation === 'create' ? `When a ${what} is created` : `When a ${what} changes`;
+  const does = mode === 'start' ? `one job for the ${what}` : `it wakes the ${what}’s live job`;
+  return [`${when}${filter ? ` and matches: ${filter}` : ''}: ${does}.`];
+}
+
+const hours = (count: number) =>
+  count % 24 === 0 ? days(count / 24) : `${count} hour${count === 1 ? '' : 's'}`;
+
+/** A version's rules in words: when a job stops, and the gap between messages. */
+export function rulesText(
+  rules: JobPlanRules | null | undefined,
+  objects: JobObjects,
+  sendNoun: string | null = 'message',
+) {
+  const lines: string[] = [];
+  const stop = rules?.stopWhen;
+  if (stop) {
+    const who = noun(objects.get(stop.objectTypeId)?.view);
+    const filter = filterText(objects, stop.objectTypeId, stop.filter) ?? 'always';
+    lines.push(`A job stops, and none starts, when its ${who} matches: ${filter}.`);
+  }
+  if (rules?.sendGapHours) {
+    const what = sendNoun ?? 'message';
+    lines.push(
+      `At least ${hours(rules.sendGapHours)} between ${what}s it sends on its own. An answer to a reply goes out at once.`,
+    );
+  }
+  return lines;
+}
+
+/** What woke a run, in words. */
+export function wokeText(
+  woke: JobRunView['woke'],
+  { sweep = false }: { sweep?: boolean } = {},
+): string {
+  if (!woke.length) return 'Picked up again after a retry';
+  const text = joinWords(
+    woke
+      .map(({ kind, source }) => {
+        if (kind === 'start')
+          return source === 'manual_start'
+            ? 'Started by a person'
+            : source === 'manual_schedule'
+              ? 'Started by Run now'
+              : source === 'schedule'
+                ? sweep
+                  ? 'Started because the record matched'
+                  : 'Started on schedule'
+                : source === 'record_change'
+                  ? 'Started when the record changed'
+                  : source === 'record_event'
+                    ? 'Started by a new message or event'
+                    : 'Started';
+        return {
+          reply: 'A reply arrived',
+          event: 'A new message or event',
+          timer: 'Its next look came due',
+          answer: 'A person answered its question',
+          note: 'A person sent a note',
+          action_retry: 'A person authorized a retry',
+          expiry: 'It reached its time limit',
+        }[kind];
+      })
+      .map((words) => words.charAt(0).toLowerCase() + words.slice(1)),
+    'and',
+  );
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const errorWords: Record<string, string> = {
+  send_gap: 'Not sent: too soon after the last message',
+  stop_rule: 'Not sent: the record matches the stop rule',
+};
+
+/** An action's failure in words. Unknown codes read as a plain failure. */
+export function actionErrorText(code: string | null) {
+  if (!code) return null;
+  return errorWords[code] ?? 'It failed';
+}
+
+const operationWords: Record<string, string> = {
+  gmail_send_email: 'Sent an email',
+  google_calendar_create_event: 'Booked a calendar entry',
+  'records.patch': 'Updated a record',
+  'records.upsert': 'Saved a record',
+  'records.remember': 'Remembered a fact',
+};
+
+/** What an action did, in words: known operations by name, the rest by their tool's label. */
+export function actionText(
+  action: Pick<JobActionView, 'operation' | 'effectClass'>,
+  tools: readonly { operation: string; label: string }[] = [],
+) {
+  const known = operationWords[action.operation];
+  if (known) return known;
+  const tool = tools.find(({ operation }) => operation === action.operation)?.label;
+  if (tool) return tool;
+  return action.effectClass === 'send'
+    ? 'Sent a message'
+    : action.effectClass === 'write'
+      ? 'Made a change'
+      : 'Asked the model';
 }

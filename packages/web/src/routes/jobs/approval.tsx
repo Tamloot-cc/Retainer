@@ -10,8 +10,12 @@ type JobApprovalDetails = {
   name: string;
   description?: string | null;
   goal: string;
-  /** The triggers in plain words. */
-  when?: readonly string[];
+  /** The triggers in plain words, each with anything said under it, such as its match count. */
+  when?: readonly { text: readonly string[]; note?: ReactNode }[];
+  /** The plan's rules in plain words: when a job stops, the gap between messages. */
+  rules?: readonly string[];
+  /** How many live jobs continue on this version once it is approved (§11.1). */
+  liveJobs?: number;
   version?: string;
   baseVersion?: string;
   completion: string;
@@ -101,9 +105,14 @@ export function JobApproval({
           <>
             <dt className="font-medium">When</dt>
             <dd>
-              <ul className="space-y-1">
+              <ul className="space-y-2">
                 {details.when.map((entry) => (
-                  <li key={entry}>{entry}</li>
+                  <li key={entry.text.join(' ')} className="space-y-0.5">
+                    {entry.text.map((line) => (
+                      <p key={line}>{line}</p>
+                    ))}
+                    {entry.note}
+                  </li>
                 ))}
               </ul>
             </dd>
@@ -143,8 +152,34 @@ export function JobApproval({
             <dd className="break-words">{accounts}</dd>
           </>
         ) : null}
+        {details.rules ? (
+          <>
+            <dt className="font-medium">Rules</dt>
+            <dd>
+              {details.rules.length ? (
+                <ul className="space-y-1">
+                  {details.rules.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : (
+                'None. A job stops only when it finishes or reaches a limit.'
+              )}
+            </dd>
+          </>
+        ) : null}
         <dt className="font-medium">Limits</dt>
         <dd>{limitsText(details.limits, details.sendNoun)}</dd>
+        {details.liveJobs ? (
+          <>
+            <dt className="font-medium">Live jobs</dt>
+            <dd>
+              {details.liveJobs === 1
+                ? '1 live job continues on this version at its next run.'
+                : `${details.liveJobs} live jobs continue on this version at their next run.`}
+            </dd>
+          </>
+        ) : null}
         <dt className="font-medium">Access</dt>
         <dd className="min-w-0 break-words">
           <JobAccess access={details.access} />

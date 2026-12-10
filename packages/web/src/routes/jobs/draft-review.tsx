@@ -5,11 +5,10 @@ import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { QueryError } from '../state.js';
 import { JobApproval, preparedDetails } from './approval.js';
-import { jobsKey } from './model.js';
-import { sendNoun } from './plain.js';
+import { jobsKey, useJobWords } from './model.js';
+import { rulesText, sendNoun, triggerText } from './plain.js';
 import { JobPreview } from './preview.js';
-import { triggerLabel } from './start-card.js';
-import { JobTriggers } from './triggers.js';
+import { JobTriggers, TriggerMatches } from './triggers.js';
 
 export function JobDraftReviewPage() {
   const { draftId } = useParams({ from: '/jobs/drafts/$draftId' });
@@ -96,16 +95,18 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
   });
   const jobId = draft.startedJobId ?? confirm.data?.jobId;
   const sources = [
-    ...draft.triggers.filter(({ status }) => status === 'enabled').map(({ source }) => source),
-    ...draft.proposals.filter(({ triggerId }) => !triggerId).map(({ input }) => input.source),
+    ...draft.triggers.filter(({ status }) => status === 'enabled'),
+    ...draft.proposals.filter(({ triggerId }) => !triggerId).map(({ input }) => input),
   ];
-  // Only record triggers need object names; a schedule reads on its own.
-  const capabilities = useQuery({
-    queryKey: [...key, 'capabilities'],
-    queryFn: ({ signal }) => api.jobCapabilities(signal),
-    enabled: sources.some(({ kind }) => kind !== 'schedule'),
-  });
-  const when = sources.map((source) => triggerLabel(source, capabilities.data?.objects));
+  const { objects } = useJobWords();
+  const pending = draft.state === 'pending';
+  const when = sources.map(({ source, mode }) => ({
+    text: triggerText(source, objects, mode),
+    note: pending ? (
+      <TriggerMatches planId={draft.planId} source={source} objects={objects} />
+    ) : undefined,
+  }));
+  const noun = sendNoun(version.grantCeiling);
   const canConsent =
     draft.state === 'pending' &&
     !draft.stale &&
@@ -132,7 +133,9 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
           accounts: draft.accounts,
           access: version.access,
           limits: version.limits,
-          sendNoun: sendNoun(version.grantCeiling),
+          sendNoun: noun,
+          ...(draft.kind === 'shared' ? { rules: rulesText(version.rules, objects, noun) } : {}),
+          ...(pending && draft.liveJobs ? { liveJobs: draft.liveJobs } : {}),
           ...(currentProof ? preparedDetails(currentProof) : {}),
           version: `${version.number} · ${version.id}`,
           ...(draft.baseVersionId ? { baseVersion: draft.baseVersionId } : {}),
@@ -198,7 +201,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
       ) : null}
       {draft.canPreview && !jobId ? <JobPreview version={version} /> : null}
       {draft.triggers.length ? (
-        <JobTriggers planId={draft.planId} triggers={draft.triggers} />
+        <JobTriggers planId={draft.planId} triggers={draft.triggers} title="Plan triggers" />
       ) : null}
       {draft.proposals.length ? <ProposedTriggers draft={draft} /> : null}
     </div>
@@ -207,10 +210,7 @@ function DraftReview({ draft, standalone }: { draft: JobDraftReview; standalone:
 
 function ProposedTriggers({ draft }: { draft: JobDraftReview }) {
   const { session } = useWorkspace();
-  const capabilities = useQuery({
-    queryKey: [...jobsKey(session.workspace.id), 'capabilities'],
-    queryFn: ({ signal }) => api.jobCapabilities(signal),
-  });
+  const { objects } = useJobWords();
   const client = useQueryClient();
   const activate = useMutation({
     mutationFn: (index: number) => api.activateJobDraftTrigger(draft.draftId, index),
@@ -218,13 +218,14 @@ function ProposedTriggers({ draft }: { draft: JobDraftReview }) {
   });
   return (
     <section className="space-y-2">
-      <h3 className="font-semibold">Proposed trigger additions</h3>
+      <h3 className="font-semibold">Proposed triggers</h3>
       {activate.error ? <Notice error>{activate.error.message}</Notice> : null}
       <ul className="divide-y divide-border">
         {draft.proposals.map(({ index, input, triggerId }) => (
           <li key={index} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-            <span>{triggerLabel(input.source, capabilities.data?.objects)}</span>
-            <Badge>{input.mode === 'start' ? 'Starts jobs' : 'Wakes jobs'}</Badge>
+            <span className="min-w-0 flex-1">
+              {triggerText(input.source, objects, input.mode).join(' ')}
+            </span>
             {triggerId ? (
               <Badge>Applied</Badge>
             ) : draft.canActivate ? (

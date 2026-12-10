@@ -1,41 +1,102 @@
-import type { JobTrigger } from '@retainer/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { JobTrigger, JobTriggerSource } from '@retainer/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice } from '../../ui/index.js';
-import { jobsKey } from './model.js';
-import { scheduleText } from './plain.js';
+import { jobsKey, useJobWords } from './model.js';
+import { type JobObjects, triggerText } from './plain.js';
 
-export function JobTriggers({ planId, triggers }: { planId: string; triggers: JobTrigger[] }) {
+const plural = (count: number, one: string) =>
+  `${count} ${count === 1 ? one : one.endsWith('y') ? `${one.slice(0, -1)}ies` : `${one}s`}`;
+
+/** Whether a trigger names records, so it can say how many match now. */
+export const namesRecords = (source: JobTriggerSource) =>
+  source.kind === 'schedule'
+    ? !!source.records
+    : source.kind === 'record_event'
+      ? !!source.focus
+      : !!source.filter;
+
+/** The records a trigger matches now and how many jobs it would start (jobs-upgrade §7.3). */
+export function TriggerMatches({
+  planId,
+  source,
+  objects,
+}: {
+  planId: string;
+  source: JobTriggerSource;
+  objects: JobObjects;
+}) {
+  const { session } = useWorkspace();
+  const enabled = namesRecords(source) && canMutate(session);
+  const preview = useQuery({
+    queryKey: [...jobsKey(session.workspace.id), 'trigger-preview', planId, source],
+    queryFn: () => api.previewJobTrigger(planId, source),
+    enabled,
+    retry: false,
+  });
+  if (!enabled || preview.isPending) return null;
+  if (preview.error)
+    return (
+      <p className="text-sm text-destructive">Couldn’t count matches: {preview.error.message}</p>
+    );
+  const { matched, wouldStart, sample } = preview.data;
+  const objectId =
+    source.kind === 'schedule'
+      ? source.records?.objectTypeId
+      : source.kind === 'record_event'
+        ? source.focus?.objectTypeId
+        : source.objectTypeId;
+  const noun = (objectId && objects.get(objectId)?.view.labelSingular.toLowerCase()) || 'record';
+  const names = sample.map(({ label }) => label ?? 'Untitled record');
+  const starts =
+    source.kind === 'schedule'
+      ? `The next run would start ${plural(wouldStart, 'job')}.`
+      : `${plural(wouldStart, 'job')} could start now.`;
+  return (
+    <p className="text-sm text-muted-foreground">
+      Matches {plural(matched, noun)} now. {matched ? starts : ''}
+      {names.length ? ` For example: ${names.join(', ')}.` : ''}
+    </p>
+  );
+}
+
+const statusWords = { enabled: 'On', disabled: 'Off', blocked: 'Blocked' } as const;
+
+/** A plan's triggers in words, with how many records each matches now. */
+export function JobTriggers({
+  planId,
+  triggers,
+  title = 'When it starts and wakes',
+}: {
+  planId: string;
+  triggers: JobTrigger[];
+  title?: string;
+}) {
   const { session } = useWorkspace();
   const client = useQueryClient();
+  const { objects } = useJobWords();
   const disable = useMutation({
     mutationFn: (triggerId: string) => api.disableJobTrigger(planId, triggerId),
     onSuccess: () => void client.invalidateQueries({ queryKey: jobsKey(session.workspace.id) }),
   });
   return (
-    <section className="space-y-2">
-      <h2 className="font-semibold">Existing triggers</h2>
+    <section className="space-y-2" aria-label={title}>
+      <h2 className="font-semibold">{title}</h2>
       {triggers.some(({ source }) => source.kind === 'schedule') ? <TimeZoneLine /> : null}
       {disable.error ? <Notice error>{disable.error.message}</Notice> : null}
       <ul className="divide-y divide-border">
-        {triggers.map((trigger) => {
-          const source = trigger.source;
-          const title =
-            source.kind === 'schedule'
-              ? scheduleText(source.cron)
-              : source.kind === 'record_event'
-                ? 'New record activity'
-                : source.operation === 'create'
-                  ? 'Record created'
-                  : 'Record updated';
-          return (
-            <li key={trigger.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-              <span>
-                {title}
-                {trigger.sourceLabel ? ` · ${trigger.sourceLabel}` : ''}
-              </span>
-              <Badge>{trigger.status}</Badge>
+        {triggers.map((trigger) => (
+          <li key={trigger.id} className="space-y-1 py-2 text-sm">
+            <div className="flex flex-wrap items-start gap-2">
+              <Badge tone={trigger.status === 'blocked' ? 'error' : 'neutral'}>
+                {statusWords[trigger.status]}
+              </Badge>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                {triggerText(trigger.source, objects, trigger.mode).map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
               {trigger.status === 'enabled' && canMutate(session, 'admin') ? (
                 <Button
                   variant="outline"
@@ -43,12 +104,23 @@ export function JobTriggers({ planId, triggers }: { planId: string; triggers: Jo
                   disabled={disable.isPending}
                   onClick={() => disable.mutate(trigger.id)}
                 >
-                  Disable
+                  Turn off
                 </Button>
               ) : null}
-            </li>
-          );
-        })}
+            </div>
+            {trigger.status === 'blocked' ? (
+              <Notice error announce={false}>
+                {trigger.blockedCode === 'invalid_filter'
+                  ? 'Its filter no longer fits this workspace’s fields, so it starts nothing. Ask the agent to fix the plan.'
+                  : trigger.blockedCode === 'cursor_expired'
+                    ? 'It fell too far behind new messages and events, so it stopped listening. Ask the agent to set it up again.'
+                    : 'It is blocked and starts nothing. Ask the agent to fix the plan.'}
+              </Notice>
+            ) : trigger.status === 'enabled' ? (
+              <TriggerMatches planId={planId} source={trigger.source} objects={objects} />
+            ) : null}
+          </li>
+        ))}
       </ul>
     </section>
   );

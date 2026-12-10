@@ -2214,6 +2214,7 @@ export class RetainerClient {
     planId?: string;
     focusRecordId?: string;
     state?: JobState;
+    planKind?: JobPlanKind;
   } = {}) {
     return this.get<Page<JobView>>('/v1/jobs', params, signal);
   }
