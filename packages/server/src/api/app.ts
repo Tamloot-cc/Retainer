@@ -445,7 +445,8 @@ export function createApp(deps: AppDeps) {
   authenticateV1(v1, deps.sql, {
     publicOrigin,
     accountsSecret: deps.accountsSecret,
-    platformAdmin: deps.platformAdmin === true && !deps.restricted,
+    platformAdmin: deps.platformAdmin,
+    restricted: deps.restricted,
     runTokens: deps.runTokens,
   });
   v1.use('*', async (c, next) => {

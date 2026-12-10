@@ -38,7 +38,8 @@ export function createExtensionControlApp(deps: AppDeps) {
   authenticateV1(v1, deps.sql, {
     publicOrigin: deps.publicOrigin,
     accountsSecret: deps.accountsSecret,
-    platformAdmin: deps.platformAdmin === true && !deps.restricted,
+    platformAdmin: deps.platformAdmin,
+    restricted: deps.restricted,
     runTokens: deps.runTokens,
   });
   v1.use('*', rateLimit(deps.sql, deps.rateLimit ?? { limit: 0 }));

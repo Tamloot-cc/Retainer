@@ -10,6 +10,7 @@ import type { ExtensionInstallation } from '@retainer/extension';
 import { RECORDER_CLIENT_ID } from '@retainer/shared';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { RUNTIME_ROLE } from '../../src/config.js';
+import { CLI_CLIENT_ID } from '../../src/db/cli.js';
 import { createExtensionControlApp } from '../../src/extension-control/app.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
 import {
@@ -81,29 +82,24 @@ async function fixture(publicOrigin?: string) {
   });
   expect(created.status).toBe(201);
   const workspace = (await created.json()) as { id: string; slug: string };
-  const web = (path: string, body: unknown) =>
-    app.api.request(`${ORIGIN}${path}`, {
+  const post = (path: string, body: unknown) =>
+    app.v1(path, {
+      cookie: person.cookie,
+      workspace: workspace.id,
+      idempotencyKey: randomUUID(),
       method: 'POST',
-      headers: {
-        cookie: person.cookie,
-        origin: ORIGIN,
-        'x-retainer-client': 'web',
-        'x-retainer-workspace': workspace.id,
-        'content-type': 'application/json',
-        'idempotency-key': randomUUID(),
-      },
-      body: JSON.stringify(body),
+      body,
     });
   const input = { registrationId: manifest.universalId, version: manifest.version, settings: {} };
-  const preview = (await (await web('/v1/extensions/preview', input)).json()) as {
+  const preview = (await (await post('/v1/extensions/preview', input)).json()) as {
     planDigest: string;
   };
-  const installed = await web('/v1/extensions', { ...input, planDigest: preview.planDigest });
+  const installed = await post('/v1/extensions', { ...input, planDigest: preview.planDigest });
   expect(installed.status).toBe(201);
   const installation = (await installed.json()) as ExtensionInstallation;
   const login = await connect(app.accounts, {
     cookie: person.cookie,
-    clientId: 'retainer-cli',
+    clientId: CLI_CLIENT_ID,
     redirectUri: 'http://127.0.0.1:58374/callback',
     scope: 'read offline_access',
     resource: `${ORIGIN}/cli`,
