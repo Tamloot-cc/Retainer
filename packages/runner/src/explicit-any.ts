@@ -2,8 +2,10 @@
  * Finds the `any` type written in plan source. TypeScript has no option that
  * refuses an explicit `any`, and an `any` turns off the checks that catch a
  * misread SDK result (such as comparing a tool status to a value it never has).
- * A small lexer skips comments, string text and regular expression literals,
- * so `any` inside them is not reported.
+ * A small lexer skips comments and string text, so `any` inside them is not
+ * reported. It reports an `any` word inside a regular expression literal too,
+ * since telling a regex from a division is a guess that must fail closed:
+ * write `/an[y]/` instead.
  *
  * Plain text cannot reliably tell the type from a binding, key or parameter
  * named `any`, so every `any` name is reported except a property read after a
@@ -74,6 +76,8 @@ export function explicitAnyPositions(source: string): { line: number; column: nu
         j++;
       }
       if (source[j] === '/') {
+        for (const match of source.slice(i + 1, j).matchAll(/(?<![\w$])any(?![\w$])/g))
+          found.push(at(i + 1 + match.index));
         i = j + 1;
         while (i < source.length && /[a-z]/.test(source[i] as string)) i++;
         token(true);
@@ -100,7 +104,12 @@ export function explicitAnyPositions(source: string): { line: number; column: nu
       while (i < source.length && /[\w$]/.test(source[i] as string)) i++;
       const word = source.slice(start, i);
       if (word === 'any' && !afterDot) found.push(at(start));
-      token(!BEFORE_REGEX.has(word));
+      // A member named like a keyword (`x.in`) is still a value.
+      token(afterDot || !BEFORE_REGEX.has(word));
+    } else if ((c === '+' || c === '-') && next === c && afterValue) {
+      // Postfix `++` or `--` ends the value it follows.
+      i += 2;
+      token(true);
     } else if (c === '.') {
       // A spread is three dots; one alone is a member dot.
       const spread = next === '.' || source[i - 1] === '.';

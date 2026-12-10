@@ -31,15 +31,23 @@ it('finds any inside a template expression', () => {
   expect(explicitAnyPositions('const t = `${(x as any).y}`;')).toEqual([{ line: 1, column: 20 }]);
 });
 
-it('ignores any in regular expression literals but not around divisions', () => {
+it('reports any in regular expression literals and around divisions', () => {
   const source = [
-    'const p = /any/;',
-    'const q = /[/]any\\/any/gi.test(s);',
-    'if (!/any/.test(s)) f(/any/);',
+    'const p = /an[y]/; const q = /[/]an[y]\\/many/gi.test(s);',
+    'if (!/x/.test(s)) f(/any/);',
     'function g() { return /any/; }',
     'const r = a / b / (c as any);',
+    'const n = i++ / (v as any) / 2; const m = i-- / (v as any) / 2;',
+    'const o = stats.in / (v as any) / obj.of / 2;',
   ].join('\n');
-  expect(explicitAnyPositions(source)).toEqual([{ line: 5, column: 25 }]);
+  expect(explicitAnyPositions(source)).toEqual([
+    { line: 2, column: 22 },
+    { line: 3, column: 24 },
+    { line: 4, column: 25 },
+    { line: 5, column: 23 },
+    { line: 5, column: 55 },
+    { line: 6, column: 28 },
+  ]);
 });
 
 it('reports every name any, since text cannot tell it from the type', () => {
@@ -67,7 +75,7 @@ it('reads the token before any or a slash past comments and non-null assertions'
     '>();',
     'const n = total! / (value as any) / 2;',
     'const k = total /* units */ / (value as any) / 2;',
-    'const ok = !/any/.test(s) && s !== "" && o./* c */any;',
+    'const ok = !/an[y]/.test(s) && s !== "" && o./* c */any;',
   ].join('\n');
   expect(explicitAnyPositions(source)).toEqual([
     { line: 4, column: 3 },
