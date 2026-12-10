@@ -156,7 +156,7 @@ mark (§9), the action log and the pinned plan version (§10) and the tables
 
 | Part    | Holds                                                           | Lives                     |
 | ------- | --------------------------------------------------------------- | ------------------------- |
-| Plan    | Goal, code, permissions, limits, ending                         | Until archived. Versioned |
+| Plan    | Name, goal, code, permissions, limits, ending                   | Until archived. Versioned |
 | Trigger | When, filter, starts or wakes, one job per                      | Until switched off        |
 | Job     | Plan version, focus record, notes, log, inbox, timer, authority | Minutes to months         |
 | Run     | What woke it, its token, its trace                              | Seconds to minutes        |
@@ -171,7 +171,10 @@ mark (§9), the action log and the pinned plan version (§10) and the tables
 - **A shared plan has versions.** A new version is checked in the sandbox,
   then an admin approves it. Approval pins the exact code, tools and
   permissions the admin saw, and the named member consents separately when
-  the plan acts on their account (§10).
+  the plan acts on their account (§10). A tool is pinned by name, extension
+  and effect, not by release: jobs use the release the workspace has
+  installed now, so an extension upgrade reaches approved jobs without new
+  approval. The admin who upgrades owns that change (decided 2026-12-10).
 - **An admin can pause a shared plan.** Its jobs stop claiming runs, and
   starts that were captured stay held. Resume continues them, or the admin
   discards what was held. An admin can also run a schedule once now.
@@ -203,6 +206,17 @@ Retainer to start work for people nobody has seen yet.
 - **The goal says what counts as finished.** For "book and confirm", booking
   is progress and confirmation ends the job. The builder writes that ending
   into the plan, and the person sees it before starting.
+- **Each version has a name and a description.** The builder writes both. The
+  name is a short title of at most 60 characters, such as "Pre-treatment
+  reminders". The description says in a sentence or two what the job does,
+  for whom, and when it stops. Lists, pages, Review and the chat card show the
+  name as the title with the description under it. The goal stays on the
+  card, the plan page and the job page as the instructions. Versions saved
+  before names existed took theirs from the goal, cut to 60 characters.
+- **The card says plainly what the job may do.** An Access list shows each
+  permission, such as "Read Patients", and the mailbox a send goes from. The
+  chat card reads the trigger and limits in words: "Sun–Thu at 09:00", "Up to
+  300 emails, 40 runs, 120 days".
 
 ### 4.2 Two examples, end to end
 
@@ -645,7 +659,7 @@ This section is brief on purpose. Its privacy side is deferred (§15).
 - **Checked again at each run.** The grant alone is not enough. Before a run
   starts, Retainer checks that the member the job acts for still has that
   access and that the account it uses is still connected. If not, the job
-  becomes Stuck and says why.
+  becomes Stuck and says why. An upgraded extension is not a loss of access.
 - **A job is pinned to the plan version it started on.** A new version
   applies to jobs that start after its approval. Approval binds the exact
   code, tool identities and permissions shown on the card. An edit requires
@@ -702,7 +716,7 @@ can enforce an identity only when it has its own relation. The columns are in
 | Table                     | Holds                                                                     |
 | ------------------------- | ------------------------------------------------------------------------- |
 | `job_plans`               | Plans: kind (shared or one-off), status, and the active version           |
-| `job_plan_versions`       | Each version: goal, code, permissions, limits, validation, approval       |
+| `job_plan_versions`       | Each version: name, goal, code, permissions, limits, validation, approval |
 | `job_triggers`            | When, filter, starts or wakes, one job per, and the plan                  |
 | `job_trigger_occurrences` | A qualifying record change, captured in the write that made it            |
 | `job_delivery_receipts`   | Each delivery ID accepted once, and what became of it                     |
@@ -920,6 +934,7 @@ TLA+ model of the job's states and inbox ([`docs/tla/jobs`](../tla/jobs/README.m
 | Dry run          | Part of the build flow                   | A sandbox preview of a version on a sample, private to the member             |
 | Streak display   | The log folds runs that changed nothing  | `changed` is stored per run. No folding yet (§9)                              |
 | Tools            | Calendar and Gmail named in the examples | Gmail send, Calendar and installed extension tools, each pinned to an account |
+| Plan name        | The goal was the plan's only text        | Each version also has a name (at most 60 characters) and a description (§4.1) |
 
 Not built: moving live jobs to a new version, saving a one-off as a shared
 plan, authoring from MCP and the CLI (one-off drafts need the web chat),

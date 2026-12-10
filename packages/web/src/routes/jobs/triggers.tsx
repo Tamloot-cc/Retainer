@@ -4,6 +4,7 @@ import { TimeZoneLine } from '../../accounts/time-zone.js';
 import { api, canMutate, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Notice } from '../../ui/index.js';
 import { jobsKey } from './model.js';
+import { scheduleText } from './plain.js';
 
 export function JobTriggers({ planId, triggers }: { planId: string; triggers: JobTrigger[] }) {
   const { session } = useWorkspace();
@@ -22,7 +23,7 @@ export function JobTriggers({ planId, triggers }: { planId: string; triggers: Jo
           const source = trigger.source;
           const title =
             source.kind === 'schedule'
-              ? source.cron
+              ? scheduleText(source.cron)
               : source.kind === 'record_event'
                 ? 'New record activity'
                 : source.operation === 'create'

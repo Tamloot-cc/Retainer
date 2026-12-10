@@ -4,7 +4,7 @@ import { parseServerRange, satisfiesServerRange } from './semver.js';
 import { verifierHeaderAllowed } from './webhook.js';
 
 export type { InputSchema } from '@retainer/shared';
-export { nextOccurrence } from './cron.js';
+export { cronFields, nextOccurrence } from './cron.js';
 export {
   compareVersions,
   newestReleases,

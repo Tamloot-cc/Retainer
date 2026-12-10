@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { api, useWorkspace } from '../../api/client.js';
 import { Badge, Button, Loading, Notice, Page, Stack } from '../../ui/index.js';
 import { byCursor, QueryError } from '../state.js';
+import { JobAccess } from './approval.js';
 import { JobStateBadge } from './list.js';
 import { jobsKey } from './model.js';
 
@@ -62,7 +63,8 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const live = isLive(job);
   return (
     <Page
-      title={job.goal}
+      title={job.name}
+      {...(job.description ? { description: job.description } : {})}
       actions={
         job.canControl && live ? (
           <div className="flex flex-wrap gap-2">
@@ -92,6 +94,10 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
         {control.error ? <Notice error>{control.error.message}</Notice> : null}
         {job.stateReason ? <Notice announce={false}>{job.stateReason}</Notice> : null}
         <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+          <dt className="font-medium">Instructions</dt>
+          <dd dir="auto" className="whitespace-pre-wrap break-words">
+            {job.goal}
+          </dd>
           <dt className="font-medium">Finished when</dt>
           <dd>{job.completionCriteria}</dd>
           <dt className="font-medium">Started</dt>
@@ -125,6 +131,10 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
           <dt className="font-medium">Sends</dt>
           <dd>
             {job.sendCount} of {job.limits.maxSends}
+          </dd>
+          <dt className="font-medium">Access</dt>
+          <dd className="min-w-0 break-words">
+            <JobAccess access={job.access} />
           </dd>
         </dl>
         {job.question ? (

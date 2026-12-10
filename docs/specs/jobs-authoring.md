@@ -92,8 +92,10 @@ and sample, using the existing sandbox preview with its effect reporting and
 limits. Keep reports private to their requesting member and recheck version
 access when polling.
 
-The card and page show the goal, completion criteria, exact version, plan
-code, limits, permissions, and acting member and account where applicable.
+The card and page show the name as the title with the description under it,
+then the goal as the instructions, completion criteria, exact version, plan
+code, limits, an Access list (permissions and the mailbox each send uses), and
+acting member and account where applicable.
 For a one-off, show the focus and starting inputs. Use the existing
 browser-only Start preparation and proof with the stored request ID. The
 server rechecks the reviewed version, input, focus, account binding, and

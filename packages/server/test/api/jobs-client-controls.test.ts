@@ -135,6 +135,7 @@ it('requires elevation for CLI previews and keeps approval and Start in the brow
     cookie: person.cookie,
     workspace: workspace.id,
     body: {
+      name: 'Preview the CLI test',
       goal: 'Preview the CLI test',
       completionCriteria: 'A preview is queued',
       source: 'export async function main() {}',
@@ -198,6 +199,7 @@ async function prepareSharedPlan(objectTypeId?: string) {
   const draft = await callTool<{ planId: string; versionId: string }>(client, 'prepare_job', {
     kind: 'shared',
     version: {
+      name: 'Review a shared Jobs plan',
       goal: 'Review a shared Jobs plan',
       completionCriteria: 'The job ends',
       source,

@@ -6,6 +6,7 @@ import { Button, Notice } from '../../ui/index.js';
 import { DraftCard } from '../agent/draft-card.js';
 import { JobApproval, preparedDetails } from './approval.js';
 import { jobsKey } from './model.js';
+import { scheduleText, sendNoun } from './plain.js';
 
 export function JobDraftReview({ draft }: { draft: JobDraftCard }) {
   if (draft.kind === 'job_plan') return <JobPlanCard draft={draft} />;
@@ -67,7 +68,9 @@ function JobPlanCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_plan
         ) : null
       }
     >
-      <h3 className="font-semibold">{draft.goal}</h3>
+      <h3 dir="auto" className="break-words font-semibold">
+        {draft.name ?? draft.goal}
+      </h3>
       {triggers.length ? (
         <div>
           <h4 className="text-sm font-medium">Proposed triggers</h4>
@@ -88,7 +91,7 @@ export function triggerLabel(
   source: JobTriggerInput['source'],
   objects: { id: string; name: string; fields: { key: string; name: string }[] }[] | undefined,
 ) {
-  if (source.kind === 'schedule') return `Schedule ${source.cron}`;
+  if (source.kind === 'schedule') return scheduleText(source.cron);
   const object = objects?.find((entry) => entry.id === source.objectTypeId);
   const name = object?.name ?? 'record';
   if (source.kind === 'record_event') return `New ${name} activity`;
@@ -207,6 +210,7 @@ function JobStartCard({ draft }: { draft: Extract<JobDraftCard, { kind: 'job_sta
       details={{
         title: 'Start this job',
         ...preparedDetails(prepared),
+        ...(version ? { sendNoun: sendNoun(version.grantCeiling) } : {}),
         ...(prepared.focus ? { focus: prepared.focus.label ?? 'Untitled record' } : {}),
       }}
       input={prepared.input}

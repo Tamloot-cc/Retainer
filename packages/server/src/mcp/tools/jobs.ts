@@ -108,7 +108,8 @@ export function registerJobTools(
   server.registerTool(
     'list_job_plans',
     {
-      description: 'List visible Jobs plans and their current approved versions.',
+      description:
+        'List visible Jobs plans with their names, descriptions and current approved versions.',
       inputSchema: pageInput,
       annotations: readOnly,
     },
@@ -118,7 +119,7 @@ export function registerJobTools(
     'get_job_plan',
     {
       description:
-        'Read a plan, its visible versions, their validation and permissions, and its triggers.',
+        'Read a plan, its visible versions with their names, validation, permissions and access, and its triggers.',
       inputSchema: z.strictObject({ planId: z.uuid() }),
       annotations: readOnly,
     },
@@ -227,7 +228,7 @@ export function registerJobTools(
       'prepare_job',
       {
         description:
-          'Stage a complete plan version for validation and browser review. For an edit supply target with planId and expectedActiveVersionId. To refine a pending draft supply revisesDraftId. Check the returned draftId before saying the plan is ready.',
+          'Stage a complete plan version for validation and browser review. Give it a short name and a plain description. For an edit supply target with planId and expectedActiveVersionId. To refine a pending draft supply revisesDraftId. Check the returned draftId before saying the plan is ready.',
         inputSchema: z.discriminatedUnion('kind', [
           oneOff.extend({ idempotencyKey }),
           shared.extend({ idempotencyKey }),

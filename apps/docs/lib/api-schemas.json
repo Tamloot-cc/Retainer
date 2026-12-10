@@ -3717,6 +3717,18 @@
     "JobPlanVersionInput": {
       "type": "object",
       "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "A short title people see in lists, such as \"Pre-treatment reminders\"."
+        },
+        "description": {
+          "description": "One or two plain sentences: what the job does, for whom, and when it stops.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
         "goal": {
           "type": "string",
           "minLength": 1,
@@ -3976,6 +3988,7 @@
         }
       },
       "required": [
+        "name",
         "goal",
         "completionCriteria",
         "source",
@@ -4250,6 +4263,15 @@
         "version": {
           "type": "object",
           "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "A short title people see in lists, such as \"Pre-treatment reminders\"."
+            },
+            "description": {
+              "type": ["string", "null"]
+            },
             "goal": {
               "type": "string",
               "minLength": 1,
@@ -4545,6 +4567,12 @@
                 "type": "string"
               }
             },
+            "access": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "approvalDigest": {
               "type": "string"
             },
@@ -4596,6 +4624,8 @@
             }
           },
           "required": [
+            "name",
+            "description",
             "goal",
             "completionCriteria",
             "source",
@@ -4608,6 +4638,7 @@
             "number",
             "validation",
             "permissions",
+            "access",
             "approvalDigest",
             "approvedAt",
             "withdrawnAt"
@@ -4896,6 +4927,9 @@
           "format": "uuid",
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
+        "name": {
+          "type": "string"
+        },
         "goal": {
           "type": "string"
         },
@@ -4981,6 +5015,7 @@
         "id",
         "planId",
         "versionId",
+        "name",
         "goal",
         "completionCriteria",
         "focusRecordId",
@@ -11044,11 +11079,17 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": ["string", "null"]
+                  },
                   "goal": {
                     "type": "string"
                   }
                 },
-                "required": ["id", "goal"]
+                "required": ["id", "name", "description", "goal"]
               },
               "record": {
                 "anyOf": [

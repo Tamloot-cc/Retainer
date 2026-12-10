@@ -68,6 +68,7 @@ export async function verifyJobsPhase3({
     const plan = await client.createJobPlan('shared');
     const inputs = { reason: 'Confirm the handoff', priority: 2 };
     const decisionVersion = {
+      name: 'Get a decision on the selected tasks',
       goal: 'Get a decision on the selected tasks',
       completionCriteria: 'A person answers the question in Review.',
       inputSchema: {
@@ -95,6 +96,7 @@ export async function verifyJobsPhase3({
     const version = await client.createJobPlanVersion(plan.id, decisionVersion);
     await client.createJobPlanVersion(plan.id, {
       ...decisionVersion,
+      name: 'Draft alternative version',
       goal: 'Draft alternative version',
     });
     await until('the checked record action plan', async () => {
@@ -211,6 +213,7 @@ export async function verifyJobsPhase3({
     assert.equal((await client.jobs({ planId: plan.id })).items.length, 5);
     const schedule = await client.createJobPlan('shared');
     const scheduledVersion = await client.createJobPlanVersion(schedule.id, {
+      name: 'Check the manual schedule run',
       goal: 'Check the manual schedule run',
       completionCriteria: 'The schedule records a run.',
       inputSchema: {

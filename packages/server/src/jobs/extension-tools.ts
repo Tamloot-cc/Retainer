@@ -27,7 +27,6 @@ export function jobExtensionTools(catalog: RuntimeCatalog, queue: ExtensionQueue
     const tool = (await installedTools(tx, catalog)).find(
       (candidate) =>
         candidate.installationId === account?.installationId &&
-        candidate.releaseDigest === account.releaseDigest &&
         jobToolReady(candidate) &&
         grant &&
         matchesJobTool(candidate, grant),

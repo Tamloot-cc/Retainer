@@ -1667,6 +1667,27 @@
       "when": 1796838675873,
       "tag": "0237_job_draft_access",
       "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1796904730872,
+      "tag": "0238_job_plan_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1796904748376,
+      "tag": "0239_job_plan_names_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1796904750726,
+      "tag": "0240_job_plan_names_required",
+      "breakpoints": true
     }
   ]
 }

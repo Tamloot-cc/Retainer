@@ -7,7 +7,6 @@ import type { RuntimeCatalog } from '../extension-runtime/availability.js';
 import type { StoredBindingPlan } from '../extension-runtime/bindings.js';
 import type { ExtensionQueue } from '../extension-runtime/queue.js';
 import { installedTools } from '../extensions/tools.js';
-import { requestHash } from '../idempotency.js';
 import { reserveJobAction } from '../job-runtime/actions.js';
 import { admitJob, lockJobAdmission } from '../job-runtime/authority.js';
 import { findJobThreadOwner, lockJobThread } from '../job-runtime/delivery.js';
@@ -59,18 +58,12 @@ export function jobGmailActions(catalog: RuntimeCatalog, queue: ExtensionQueue) 
         entry.functionId === pinned?.functionId &&
         entry.registrationId === account.registrationId &&
         entry.installationId === account.installationId &&
-        entry.releaseDigest === account.releaseDigest &&
         entry.effect === 'send' &&
         entry.connection === 'member' &&
         entry.status === 'member_only',
     );
-    if (
-      !pinned ||
-      !live ||
-      requestHash(live.inputSchema) !== pinned.inputDigest ||
-      requestHash(live.outputSchema) !== pinned.outputDigest
-    )
-      throw new AppError(409, 'tool_changed', 'the job’s approved Gmail tool changed');
+    if (!pinned || !live)
+      throw new AppError(409, 'tool_changed', 'the job’s Gmail tool is not installed');
     const [run] = await tx<
       (Pick<JobRun, 'effects_until' | 'cause' | 'cause_depth'> & { plan_id: string })[]
     >`
