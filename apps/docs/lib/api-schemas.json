@@ -3986,9 +3986,7 @@
                   "propertyNames": {
                     "type": "string"
                   },
-                  "additionalProperties": {
-                    "$ref": "#/$defs/__schema1"
-                  }
+                  "additionalProperties": true
                 }
               },
               "required": ["objectTypeId", "filter"],
@@ -4076,9 +4074,7 @@
                   "propertyNames": {
                     "type": "string"
                   },
-                  "additionalProperties": {
-                    "$ref": "#/$defs/__schema0"
-                  }
+                  "additionalProperties": true
                 }
               },
               "required": ["kind", "objectTypeId", "operation"],
@@ -4109,9 +4105,7 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {
-                        "$ref": "#/$defs/__schema0"
-                      }
+                      "additionalProperties": true
                     }
                   },
                   "required": ["objectTypeId"],
@@ -4146,9 +4140,7 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {
-                        "$ref": "#/$defs/__schema0"
-                      }
+                      "additionalProperties": true
                     },
                     "focusField": {
                       "type": "string",
@@ -4649,9 +4641,7 @@
                       "propertyNames": {
                         "type": "string"
                       },
-                      "additionalProperties": {
-                        "$ref": "#/$defs/__schema1"
-                      }
+                      "additionalProperties": true
                     }
                   },
                   "required": ["objectTypeId", "filter"],
@@ -4948,9 +4938,7 @@
                         "propertyNames": {
                           "type": "string"
                         },
-                        "additionalProperties": {
-                          "$ref": "#/$defs/__schema1"
-                        }
+                        "additionalProperties": true
                       }
                     },
                     "required": ["kind", "objectTypeId", "operation"],
@@ -4981,9 +4969,7 @@
                             "propertyNames": {
                               "type": "string"
                             },
-                            "additionalProperties": {
-                              "$ref": "#/$defs/__schema1"
-                            }
+                            "additionalProperties": true
                           }
                         },
                         "required": ["objectTypeId"],
@@ -5018,9 +5004,7 @@
                             "propertyNames": {
                               "type": "string"
                             },
-                            "additionalProperties": {
-                              "$ref": "#/$defs/__schema1"
-                            }
+                            "additionalProperties": true
                           },
                           "focusField": {
                             "type": "string",

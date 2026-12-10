@@ -32,6 +32,7 @@ import {
   jobPlanKind,
   jobPlanVersionInput,
   jobPrepareInput,
+  jobRecordFilter,
   jobPreviewEvidenceSchema,
   jobTriggerInput,
   type LinkedRecordPage,
@@ -1322,7 +1323,8 @@ export function buildResponseSchemas() {
       const { $schema: _, ...schema } = z.toJSONSchema(validator, {
         io: 'input',
         override({ zodSchema, jsonSchema }) {
-          if (zodSchema === jobPrepareInput.shape.input) jsonSchema.additionalProperties = true;
+          if (zodSchema === jobPrepareInput.shape.input || zodSchema === jobRecordFilter)
+            jsonSchema.additionalProperties = true;
           const component = names.get(zodSchema);
           if (!component || zodSchema === validator) return;
           for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];

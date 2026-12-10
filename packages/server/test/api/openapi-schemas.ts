@@ -7,6 +7,7 @@ import {
   jobDraftTriggerInput,
   jobPlanVersionInput,
   jobPrepareInput,
+  jobRecordFilter,
   jobPreviewInput,
   nameSpeakersSchema,
   recordingPartSchema,
@@ -49,7 +50,7 @@ function jsonSchema(validator: z.ZodType) {
       } else if (zodSchema === jobDraftInput.options[1].shape.triggers.unwrap().element) {
         for (const key of Object.keys(jsonSchema)) delete jsonSchema[key];
         jsonSchema.$ref = '#/components/schemas/JobProposedTrigger';
-      } else if (zodSchema === jobPrepareInput.shape.input) {
+      } else if (zodSchema === jobPrepareInput.shape.input || zodSchema === jobRecordFilter) {
         jsonSchema.additionalProperties = true;
       }
     },
