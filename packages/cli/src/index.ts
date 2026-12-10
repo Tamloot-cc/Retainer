@@ -207,6 +207,9 @@ async function jsonInput(path: string): Promise<unknown> {
   }
 }
 
+const unauthorized = (error: unknown): error is RetainerApiError =>
+  error instanceof RetainerApiError && error.status === 401;
+
 class CommandContext {
   private identity?: Promise<CliAccount>;
   private tokens?: Promise<Awaited<ReturnType<typeof getTokens>>>;
@@ -229,8 +232,18 @@ class CommandContext {
     });
   }
   account() {
-    this.identity ??= this.client().then((client) => client.account());
+    this.identity ??= this.fetchAccount();
     return this.identity;
+  }
+  /** `/account` says who the login is, so a 401 there refuses the login itself. */
+  async fetchAccount() {
+    const client = await this.client();
+    try {
+      return await client.account();
+    } catch (error) {
+      if (unauthorized(error)) throw new LoginRequired(error.message);
+      throw error;
+    }
   }
   explicitWorkspace() {
     if ((this.options.workspace?.length ?? 0) > 1) throw new Usage('Give one --workspace.');
@@ -278,18 +291,16 @@ class CommandContext {
   }
 }
 
-const unauthorized = (error: unknown) => error instanceof RetainerApiError && error.status === 401;
-
 /**
- * A route can refuse a login the server still takes elsewhere, so a 401 alone
+ * A route can refuse a login the server still takes elsewhere, so its 401 alone
  * does not mean the person has to log in again. Asks the server who this is.
  */
 async function loginRefused(ctx: CommandContext) {
   try {
-    await (await ctx.client()).account();
+    await ctx.fetchAccount();
     return false;
   } catch (error) {
-    return error instanceof LoginRequired || unauthorized(error);
+    return error instanceof LoginRequired;
   }
 }
 
