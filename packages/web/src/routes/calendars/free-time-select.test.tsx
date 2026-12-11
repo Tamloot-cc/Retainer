@@ -50,9 +50,9 @@ describe('FreeTimeSelect', () => {
 
   it('drags upwards too', () => {
     const { column, schedule } = setup();
-    fireEvent.pointerDown(column, { ...pointer('pen'), clientY: y(14, 10) });
-    fireEvent.pointerMove(column, { ...pointer('pen'), clientY: y(13, 0) });
-    fireEvent.pointerUp(column, { ...pointer('pen'), clientY: y(13, 0) });
+    fireEvent.pointerDown(column, { ...pointer(), clientY: y(14, 10) });
+    fireEvent.pointerMove(column, { ...pointer(), clientY: y(13, 0) });
+    fireEvent.pointerUp(column, { ...pointer(), clientY: y(13, 0) });
     expect(schedule).toHaveBeenCalledWith({
       start: '2026-12-08T13:00',
       end: '2026-12-08T14:15',
@@ -88,28 +88,28 @@ describe('FreeTimeSelect', () => {
     expect(schedule).not.toHaveBeenCalled();
   });
 
-  it('leaves touch to scroll, and a tap picks 30 minutes', () => {
+  it.each(['touch', 'pen'])('leaves %s to scroll, and a tap picks 30 minutes', (type) => {
     const { column, schedule } = setup();
-    fireEvent.pointerDown(column, { ...pointer('touch'), clientY: y(9) });
-    fireEvent.pointerMove(column, { ...pointer('touch'), clientY: y(11) });
+    fireEvent.pointerDown(column, { ...pointer(type), clientY: y(9) });
+    fireEvent.pointerMove(column, { ...pointer(type), clientY: y(11) });
     expect(screen.queryByTestId('drag-selection')).toBeNull();
-    fireEvent.pointerUp(column, { ...pointer('touch'), clientY: y(11) });
+    fireEvent.pointerUp(column, { ...pointer(type), clientY: y(11) });
     fireEvent.click(column, { detail: 1, clientY: y(9, 10) });
     expect(schedule).toHaveBeenCalledWith({ start: '2026-12-08T09:00', end: '2026-12-08T09:30' });
   });
 
-  it('ignores a second pointer while one draws', () => {
+  it('ignores a second pointer while one draws ', () => {
     const { column, schedule } = setup();
-    const pen = { pointerId: 1, pointerType: 'pen', button: 0 };
-    const finger = { pointerId: 2, pointerType: 'pen', button: 0 };
-    fireEvent.pointerDown(column, { ...pen, clientY: y(9) });
-    fireEvent.pointerMove(column, { ...pen, clientY: y(10) });
-    fireEvent.pointerDown(column, { ...finger, clientY: y(15) });
-    fireEvent.pointerMove(column, { ...finger, clientY: y(17) });
-    fireEvent.pointerUp(column, { ...finger, clientY: y(17) });
+    const first = { pointerId: 1, pointerType: 'mouse', button: 0 };
+    const second = { pointerId: 2, pointerType: 'mouse', button: 0 };
+    fireEvent.pointerDown(column, { ...first, clientY: y(9) });
+    fireEvent.pointerMove(column, { ...first, clientY: y(10) });
+    fireEvent.pointerDown(column, { ...second, clientY: y(15) });
+    fireEvent.pointerMove(column, { ...second, clientY: y(17) });
+    fireEvent.pointerUp(column, { ...second, clientY: y(17) });
     expect(schedule).not.toHaveBeenCalled();
     expect(screen.getByTestId('drag-selection').textContent).toMatch(/9:00\s?–\s?10:00\sAM/);
-    fireEvent.pointerUp(column, { ...pen, clientY: y(10) });
+    fireEvent.pointerUp(column, { ...first, clientY: y(10) });
     expect(schedule).toHaveBeenCalledWith({
       start: '2026-12-08T09:00',
       end: '2026-12-08T10:00',

@@ -15,8 +15,8 @@ type Press = {
 /**
  * The free time of one day column (calendar-display.md §9.1). A click picks
  * 30 minutes from the half hour clicked; the keyboard path picks 9:00. With a
- * mouse or pen, pressing and dragging draws a selection snapped to 15
- * minutes, and releasing schedules it; Escape cancels. On touch a drag
+ * mouse, pressing and dragging draws a selection snapped to 15 minutes, and
+ * releasing schedules it; Escape cancels. On touch or with a pen a drag
  * scrolls and a tap picks 30 minutes.
  */
 export function FreeTimeSelect({
@@ -69,7 +69,9 @@ export function FreeTimeSelect({
         aria-label={`Choose a time on ${label}`}
         className="absolute inset-0 w-full cursor-crosshair select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         onPointerDown={(event) => {
-          if (event.pointerType === 'touch' || event.button !== 0 || press.current) return;
+          // Only a mouse drags: browsers pan for touch and pen before a handler runs
+          // (`touch-action`), so a pen drag would scroll and be cancelled.
+          if (event.pointerType !== 'mouse' || event.button !== 0 || press.current) return;
           press.current = {
             pointerId: event.pointerId,
             fromY: event.clientY,

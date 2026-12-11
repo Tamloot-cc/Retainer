@@ -578,7 +578,11 @@ What PR 2 built (§7 and §9), and the choices made while building it.
   of the home bar.
 - **Drag over free time** is `FreeTimeSelect` (`free-time-select.tsx`),
   replacing the day column's button. The maths is pure, in `drag-select.ts`.
-  A press must move 4 px to become a drag. Both ends snap outwards to 15
+  **Only a mouse drags, not a pen** (a change from §9.1): browsers decide
+  to pan for touch and pen at the press, before any handler runs
+  (`touch-action`), so a pen drag on an iPad or an Android tablet scrolled
+  the grid and was cancelled. With a pen, as on touch, a drag scrolls and a
+  tap picks 30 minutes. A press must move 4 px to become a drag. Both ends snap outwards to 15
   minutes, so the slot pressed is always in the range, and the range is at
   least 15 minutes. The selection shows its time range while dragging.
 - **The date picker** is `MonthPicker` (`ui/month-picker.tsx`), opened from
