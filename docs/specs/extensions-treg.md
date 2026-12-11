@@ -32,14 +32,14 @@ then `treg.companies.jobs` to see who is hiring.
 | Question | Decision |
 |---|---|
 | Who pays? | Retainer, from one treg team's prepaid balance. The deployment operator holds the team's token, like `EXA_API_KEY` today (§7). |
-| Which data? | One fixed set of 33 platforms for lead generation, qualification, enrichment, prospecting and scraping (§3). A workspace gets all of it or none. Members fit it to their needs through what they ask for. |
+| Which data? | One fixed set of 31 platforms for lead generation, qualification, enrichment, prospecting and scraping (§3). A workspace gets all of it or none. Members fit it to their needs through what they ask for. |
 | Which tools? | Two `read` tools, `treg_find_tool` and `treg_call` (§4). The set holds about 550 jobs, too many for a tool each. |
 | Routed or direct? | Routed tools first. treg's routed `treg.*` tools pick the cheapest provider that answers and move on when one misses. A provider's own endpoint is for a job without a route or a field only that provider returns. |
 | Spending limit per call | $0.25 (§5). The extension refuses an endpoint listed above it, and every call carries `X-Treg-Route-Max-Cost: 0.25`, which caps a routed call's whole waterfall. |
 | Bulk jobs, research agents, premium lookups | Out. The price rule removes them today, and they don't fit an agent that works one record at a time. No routed tool uses them, so routes lose nothing. |
 | Budget per workspace | None in v1. The prepaid balance is the only hard stop. |
 | Where is spend recorded? | In treg's ledger, tagged with the installation (§6). Retainer stores no cost in v1. |
-| Google Maps? | Out, by the owner's choice: Maps search, the local pack, and Maps reviews, ranks and posts (§3). |
+| Map-based sources? | Out, by the owner's choice: Google, Bing, DuckDuckGo and Apple Maps, the `places` platform and other place searches (§3). Review sites stay. |
 | Can a workspace turn sources off? | Not in v1. Installing the extension turns all of it on; uninstalling turns it off. |
 
 ## 3. The set of platforms
@@ -50,28 +50,40 @@ jobs (capabilities), each served by one or more provider endpoints.
 | Group | Platforms (jobs) |
 |---|---|
 | People and companies | `people` (52), `companies` (107), `linkedin` (35), `crunchbase` (1) |
-| Web search and scraping | `web` (49), `google` (23: search results, news, keywords; no Maps), `bing` (13), `duckduckgo` (3) |
-| Local businesses and reviews | `places` (3), `apple-maps` (2), `yelp` (3), `tripadvisor` (4), `trustpilot` (2), `glassdoor` (2) |
+| Web search and scraping | `web` (45), `google` (23: search results, news, keywords), `bing` (12), `duckduckgo` (2) |
+| Reviews | `yelp` (3), `tripadvisor` (4), `trustpilot` (2), `glassdoor` (2) |
 | Hiring signals | `jobs` (2), `indeed` (1), `remoteok` (1), `weworkremotely` (1), `hackernews` (3) |
-| Social and community signals | `x` (60), `instagram` (29), `tiktok` (40), `facebook` (18), `youtube` (17), `reddit` (14), `github` (12), `creators` (9), `threads` (8), `bluesky` (3), `producthunt` (3), `linkinbio` |
+| Social and community signals | `x` (60), `instagram` (28), `tiktok` (40), `facebook` (18), `youtube` (17), `reddit` (14), `github` (12), `creators` (9), `threads` (8), `bluesky` (3), `producthunt` (3), `linkinbio` |
 | Ad spend | `ads` (14), `tiktok-ads` (4, the public ad library) |
 
-That is 538 jobs, 69 of them with a routed tool, over about 1,955 endpoints.
+That is 526 jobs, 69 of them with a routed tool, over about 1,935 endpoints.
 Within these platforms the set excludes:
 
 - **Endpoints on the caller's own account** (`scope: own_account`). With
   Retainer's token they would act on Retainer's treg accounts.
 - **Actions** (`kind: action`), such as publishing a post.
 - **Endpoints listed above $0.25** (§5).
-- **Google Maps**, by the owner's choice: the jobs `google.serp.maps`,
-  `google.serp.local` (the local pack) and every `google.maps.*` job
-  (reviews, contributor reviews, popular times, posts, photo details, rank
-  and rank grid), with their routed tools `treg.google.serp.maps`,
-  `treg.google.serp.local` and `treg.google.maps.reviews`, and the two Maps
-  endpoints treg lists outside any job (`anyapi.maps.contacts`,
-  `dataforseo.x.serp-google-maps-task-post`). Other map sources stay:
-  `bing.maps.search`, `duckduckgo.maps.search`, Apple Maps, `places` and the
-  review sites.
+- **Map-based sources**, by the owner's choice:
+  - Google Maps: the jobs `google.serp.maps`, `google.serp.local` (the local
+    pack) and every `google.maps.*` job (reviews, contributor reviews,
+    popular times, posts, photo details, rank and rank grid), with their
+    routed tools `treg.google.serp.maps`, `treg.google.serp.local` and
+    `treg.google.maps.reviews`.
+  - Other maps: `bing.maps.search`, `duckduckgo.maps.search`, and the whole
+    `apple-maps` and `places` platforms.
+  - Other place searches: `web.places.*` (Brave's place search),
+    `instagram.search.locations` (places by GPS coordinates) and
+    `web.scrape.job.start` (a Google Maps lead scrape, also over the price).
+  - Endpoints outside those jobs: `anyapi.maps.contacts`,
+    `dataforseo.x.serp-google-maps-task-post`, `serpapi.x.duckduckgo-maps`,
+    `dataforseo.x.business-data-business-listings-search-live` (Google Maps
+    businesses), `openmart.businesses.lookup.google-place` (one provider of
+    `companies.lookup`), `anyapi.instagram.search_locations` and
+    `tikhub.x.instagram-v3-get-location-nearby`.
+
+  No remaining routed tool uses a map provider: only the excluded Maps
+  routes did. The review sites (Yelp, Tripadvisor, Trustpilot, Glassdoor)
+  stay; they are directories with reviews, not maps.
 
 Left out entirely: Chinese platforms (Douyin, Weibo, Xiaohongshu and the
 rest), AI generation (video, image, voice, music), own-account advertising
@@ -80,15 +92,15 @@ Business Profile), Slack and Postiz, market data, marketplaces and
 entertainment. `app-store`, `google-play`, `shopify` and `ai-judge` were
 considered and left out; adding a platform later is a one-line change.
 
-The extension holds the platform slugs and the excluded job ids, not the
-endpoint list. A job id such as `google.serp.maps` names the job across
+The extension holds the platform slugs and the excluded job and endpoint
+ids, not the endpoint list. A job id such as `google.serp.maps` names the job across
 every provider that serves it, so excluding it removes them all. Endpoint ids
 don't reliably name their platform (`scrapecreators.x.v1-linkedin-ad` is a
 LinkedIn tool), so the extension reads each platform's endpoints from
 `GET https://treg.to/catalog/platforms/<slug>` (public, no token, no charge)
 and keeps the list in its installation storage, refreshed once a day,
-leaving out the excluded jobs and endpoints, and any endpoint of the
-`google` platform whose id contains `maps`, so a Maps tool treg adds later
+leaving out the excluded jobs and endpoints, and any endpoint whose id
+contains `maps`, `places` or `coordinates`, so a map tool treg adds later
 stays out too. Other new treg endpoints in these platforms arrive without a
 new release.
 
@@ -316,8 +328,9 @@ Retainer stores no cost in v1, as with Exa today. `treg_call` returns
 ## 9. Tests
 
 - **Unit:** the set from fixture platform pages (own-account, actions,
-  over-price endpoints and the Google Maps jobs excluded, and a Maps call
-  refused as `not_in_set`); routed tools first; refusals before a call
+  over-price endpoints and the map-based jobs and endpoints excluded, the
+  id rule for `maps`, `places` and `coordinates`, and a Maps call refused as
+  `not_in_set`); routed tools first; refusals before a call
   (`not_in_set`, `over_price`, `invalid_json`); the headers on every call,
   with the tag from the envelope; `Idempotency-Key` equal to the run id
   across attempts; shaping (`raw` and `_treg.dropped` removed, nulls
