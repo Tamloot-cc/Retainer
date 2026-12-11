@@ -9,7 +9,7 @@ import identityRefusal from './test-fixtures/treg/identity-refusal.json' with { 
 import maps from './test-fixtures/treg/maps.json' with { type: 'json' };
 import catalog from './treg-catalog.json' with { type: 'json' };
 import { TREG, tregManifest } from './treg-contract.js';
-import { TREG_ROUTES } from './treg-routes.js';
+import { TREG_ROUTES, tregRouteAdvice } from './treg-routes.js';
 
 const envelope = {
   protocolVersion: 1,
@@ -97,6 +97,27 @@ describe('treg_find_tool', () => {
         ],
       },
     });
+  });
+
+  it('adds the fixed advice to the routes that have it', async () => {
+    const transport = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        results: [{ id: 'treg.companies.search' }, { id: 'treg.companies.enrich' }],
+      }),
+    );
+    const result = await find({ query: 'search companies' }, transport);
+    expect(result).toMatchObject({
+      output: {
+        tools: [
+          {
+            id: 'treg.companies.search',
+            summary: `${catalog['treg.companies.search'].summary} ${tregRouteAdvice('treg.companies.search')}`,
+          },
+          { id: 'treg.companies.enrich', summary: catalog['treg.companies.enrich'].summary },
+        ],
+      },
+    });
+    expect(tregRouteAdvice('treg.companies.search')).toContain('Leave country empty');
   });
 
   it('browses the snapshot when the query is empty, limited to eight or to a platform', async () => {

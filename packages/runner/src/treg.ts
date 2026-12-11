@@ -14,6 +14,7 @@ import {
   type TregRoute,
   tregPlatform,
   tregPlatforms,
+  tregRouteAdvice,
   tregRouteSettings,
 } from './treg-routes.js';
 
@@ -67,10 +68,11 @@ async function findTools(
   return {
     tools: routes.slice(0, 8).map((id) => {
       const { name, summary, from, params } = catalog[id];
+      const advice = tregRouteAdvice(id);
       return {
         id,
         name,
-        summary,
+        summary: advice ? `${summary} ${advice}` : summary,
         price: `from ${from}, at most $${tregRouteSettings(id).maxCost}`,
         params: JSON.stringify(params),
       };
