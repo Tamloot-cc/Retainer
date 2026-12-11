@@ -48,6 +48,12 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const approval = request.data;
+  const unattended = approval?.mode === 'unattended';
+  const expires = new Date(
+    approval?.status === 'pending'
+      ? Date.now() + Number(approval?.action.arguments.minutes ?? 0) * 60000
+      : (approval?.expiresAt ?? Date.now()),
+  );
   async function decide(allow: boolean) {
     if (!approval) return;
     setBusy(true);
@@ -65,8 +71,9 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
       setBusy(false);
     }
   }
-  const title =
-    approval?.kind === 'elevation'
+  const title = unattended
+    ? 'Allow unattended CLI work'
+    : approval?.kind === 'elevation'
       ? 'Allow decisions through Retainer CLI'
       : 'Review a Retainer CLI request';
   return (
@@ -80,7 +87,31 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
               <strong>Retainer CLI on {approval.machineName}</strong>
             </p>
             <Muted>Connected {new Date(approval.connectedAt).toLocaleDateString()}</Muted>
-            {approval.kind === 'elevation' ? (
+            {unattended ? (
+              <div className="space-y-3 break-words rounded border border-destructive p-4 text-destructive">
+                <strong>Act without asking in {approval.targetName}</strong>
+                <p>
+                  {approval.status === 'pending'
+                    ? 'If you approve now, any agent using this login can act for you until'
+                    : 'Requested permission to act for you until'}{' '}
+                  {expires.toLocaleString()}. It can decide duplicates, change members’ roles,
+                  approve or archive plans, and even delete the workspace, within your role.
+                </p>
+                <p>
+                  You’ll get urgent notices immediately and a digest every 15 minutes. End the
+                  window in{' '}
+                  <a href={`/app/account#cli-${approval.loginId}`} className="underline">
+                    Your account
+                  </a>{' '}
+                  or run <code>retainer elevate --end</code>.
+                </p>
+                <p>
+                  You still approve new keys, app connections, new windows, ownership and account
+                  changes, provider consent and organization deletion separately.
+                </p>
+                <p>Reason: {String(approval.action.arguments.reason ?? '')}</p>
+              </div>
+            ) : approval.kind === 'elevation' ? (
               <>
                 <p>
                   Allow decisions in <strong>{approval.targetName}</strong> for{' '}
@@ -97,6 +128,29 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
             ) : (
               <p className="break-words">{describeAction(approval)}</p>
             )}
+            {approval.history ? (
+              <section id="history" className="space-y-2">
+                <h2>History</h2>
+                {approval.history.length ? (
+                  <ul>
+                    {approval.history.map((item) => (
+                      <li key={item.id} className="break-words">
+                        <strong>{item.kind}</strong> · {new Date(item.at).toLocaleString()}
+                        <p>{item.detail}</p>
+                        <p>{item.undo}</p>
+                        {item.href ? (
+                          <a className="underline" href={item.href}>
+                            Open in workspace
+                          </a>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No actions recorded.</p>
+                )}
+              </section>
+            ) : null}
             {answer || approval.status !== 'pending' ? (
               <Notice>
                 {answer === 'approved'
@@ -107,7 +161,15 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
               </Notice>
             ) : (
               <>
-                {!approval.passkey ? (
+                {unattended && !approval.passkey ? (
+                  <Notice error>
+                    Add a passkey in{' '}
+                    <a href="/app/account" className="underline">
+                      Your account
+                    </a>{' '}
+                    to approve unattended work.
+                  </Notice>
+                ) : !approval.passkey ? (
                   <Notice>
                     An agent that controls your signed-in browser can approve requests. Add a
                     passkey in{' '}
@@ -130,7 +192,10 @@ export function CliApprovalPage({ account, id }: { account: Account; id: string 
                   <Button variant="outline" disabled={busy} onClick={() => void decide(false)}>
                     Deny
                   </Button>
-                  <Button disabled={busy} onClick={() => void decide(true)}>
+                  <Button
+                    disabled={busy || (unattended && !approval.passkey)}
+                    onClick={() => void decide(true)}
+                  >
                     {approval.passkey ? 'Allow with passkey' : 'Allow'}
                   </Button>
                 </div>

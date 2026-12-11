@@ -833,7 +833,10 @@ export class Routines {
     return this.tx(caller, async (tx) => {
       if (caller.cli) {
         await tx`select id from routine_versions where id=${versionId} and routine_id=${routineId} for update`;
-        await recheckElevation(tx, caller.cli, 'admin');
+        await recheckElevation(tx, caller.cli, 'admin', {
+          kind: 'Rejected routine version',
+          detail: `Rejected routine version ${versionId}`,
+        });
       }
       const [row] = await tx`update routine_versions set state='rejected',
         rejected_by=${caller.cli ? tx.json(jsonValue(caller.actor)) : null}
@@ -850,7 +853,19 @@ export class Routines {
         RoutineRow[]
       >`select * from routines where id=${routineId} for no key update`;
       if (!routine) throw notFound('routine');
-      await recheckElevation(tx, caller.cli, 'admin');
+      await recheckElevation(
+        tx,
+        caller.cli,
+        'admin',
+        routine.status !== 'active'
+          ? false
+          : {
+              kind: 'Paused routines',
+              workspacePath: `routines/${routineId}`,
+              detail: `Paused routine ${routineId}`,
+              undo: `retainer routine resume ${routineId}`,
+            },
+      );
       if (routine.status !== 'active') return { routineId, status: routine.status };
       await pauseRoutine(tx, routineId, 'paused', 'paused');
       await tx`update routines set state_changed_by=${caller.cli ? tx.json(jsonValue(caller.actor)) : null} where id=${routineId}`;
@@ -869,7 +884,12 @@ export class Routines {
         RoutineRow[]
       >`select * from routines where id=${routineId} for no key update`;
       if (!routine) throw notFound('routine');
-      await recheckElevation(tx, caller.cli, 'admin');
+      await recheckElevation(tx, caller.cli, 'admin', {
+        kind: 'Resumed routines',
+        workspacePath: `routines/${routineId}`,
+        detail: `Resumed routine ${routineId}`,
+        undo: `retainer routine pause ${routineId}`,
+      });
       if (!['paused', 'needs_attention'].includes(routine.status))
         throw new AppError(409, 'not_paused', 'only a paused routine can be resumed');
       const [version] = await tx<VersionRow[]>`
@@ -905,13 +925,25 @@ export class Routines {
     requireAdmin(caller);
     return this.tx(caller, async (tx) => {
       if (caller.cli) {
-        await tx`select id from routines where id=${routineId} for update`;
-        await redeemCliAction(tx, caller.cli, 'archive routine', routineId, 'admin');
+        const [current] = await tx<
+          { status: string }[]
+        >`select status from routines where id=${routineId} for update`;
+        await redeemCliAction(
+          tx,
+          caller.cli,
+          'archive routine',
+          routineId,
+          'admin',
+          current?.status !== 'archived',
+        );
+        if (current?.status === 'archived') return { routineId, status: 'archived' };
       }
       const [row] =
-        await tx`update routines set state_changed_by=${caller.cli ? tx.json(jsonValue(caller.actor)) : null},status='archived',paused_reason=null,next_fire_at=null,feed_position=null
+        await tx`update routines set status='archived',paused_reason=null,next_fire_at=null,feed_position=null
         where id=${routineId} returning id`;
       if (!row) throw notFound('routine');
+      if (caller.cli)
+        await tx`update routines set state_changed_by=${tx.json(jsonValue(caller.actor))} where id=${routineId}`;
       await closeRoutineEnrollments(tx, routineId, 'archived', false);
       await tx`update routine_runs set status='discarded',code='archived',finished_at=clock_timestamp(),
         input=nullif(input-'triggerRecord','{}'::jsonb) where routine_id=${routineId} and status in ('queued','held')`;

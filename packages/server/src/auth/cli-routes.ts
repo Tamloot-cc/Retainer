@@ -1,6 +1,6 @@
 import { WORKSPACE_ROLE_SCOPES } from '@retainer/shared';
 import { createMiddleware } from 'hono/factory';
-import { CLI_VIA } from '../db/cli.js';
+import { CLI_UNATTENDED_VIA, CLI_VIA } from '../db/cli.js';
 import { isUuid } from '../db/ids.js';
 import { AppError, forbidden } from '../errors.js';
 import type { AppEnv } from '../http/response.js';
@@ -25,6 +25,9 @@ const v1Decisions = new RegExp(
 const jobDecisions = new RegExp(
   `^/v1/(job-plans/${id}/(?:versions/${id}/preview|archive|pause|resume|held|run-now|jobs/stop|jobs/retry)|jobs/${id}/(?:stop|retry|deliveries))$`,
 );
+const unattendedJobs = new RegExp(
+  `^/v1/job-plans/${id}/(?:versions/${id}/approve|jobs/bulk-reviews/${id}/start)$`,
+);
 const v1WritePosts = new RegExp(
   `^/v1/(job-drafts|routines(?:/${id}/(?:run|enrollments))?|enrollments/${id}/stop|objects/${object}/(?:records|upsert)|records/(?:upsert|${record}/facts)|events(?:/${id}/links)?)$`,
 );
@@ -45,11 +48,58 @@ function agentChatRoute(method: string, path: string): boolean {
   return method === 'GET' || method === 'DELETE';
 }
 
+// These routes make ordinary writes as the CLI. Their notices share the same transaction.
+function writeNotice(method: string, path: string) {
+  const [, , area, target, action] = path.split('/');
+  let kind: string;
+  switch (area) {
+    case 'objects':
+      kind = action === 'upsert' ? 'Upserted records' : 'Created records';
+      break;
+    case 'records':
+      kind =
+        method === 'PATCH'
+          ? 'Updated records'
+          : action === 'facts'
+            ? 'Remembered facts'
+            : 'Upserted records';
+      break;
+    case 'events':
+      kind = action === 'links' ? 'Linked events' : 'Created events';
+      break;
+    case 'enrollments':
+      kind = 'Stopped enrollments';
+      break;
+    case 'job-drafts':
+      kind = 'Prepared job plans';
+      break;
+    case 'routines':
+      kind =
+        action === 'enrollments'
+          ? 'Started enrollments'
+          : action === 'run'
+            ? 'Started routine runs'
+            : 'Proposed routines';
+      break;
+    default:
+      throw new Error('The CLI write route needs an unattended notice.');
+  }
+  return {
+    kind,
+    detail: target ? `${kind}: ${target}` : kind,
+    urgent: area === 'routines' && (action === 'enrollments' || action === 'run'),
+  };
+}
+
 export function admitCliRoutes() {
   return createMiddleware<AppEnv>(async (c, next) => {
     const caller = c.get('caller');
     if (!caller.cli) return next();
     const { method, path } = c.req;
+    const cli = caller.cli;
+    const via = cli.windowId ? CLI_UNATTENDED_VIA : CLI_VIA;
+    const actor = { type: 'user' as const, id: cli.userId, name: cli.userName, via };
+    const unattendedDecision = cli.windowId && unattendedJobs.test(path);
     if (method === 'GET' && (v1Reads.test(path) || jobReads.test(path))) return next();
     if (method === 'POST' && (v1ReadPosts.test(path) || jobReadPosts.test(path))) return next();
     if (
@@ -57,21 +107,32 @@ export function admitCliRoutes() {
       (method === 'PATCH' && v1WritePatches.test(path))
     ) {
       if (caller.cli.role === 'viewer') throw forbidden('This action needs write access');
-      c.set('caller', { ...caller, scopes: ['read', 'write'] });
+      c.set('caller', {
+        ...caller,
+        scopes: ['read', 'write'],
+        ...(cli.windowId ? { cli: { ...cli, notice: writeNotice(method, path) } } : {}),
+      });
       return next();
     }
     if (agentChatRoute(method, path)) return next();
-    if (method !== 'POST' || (!v1Decisions.test(path) && !jobDecisions.test(path))) {
+    if (
+      method !== 'POST' ||
+      (!unattendedDecision && !v1Decisions.test(path) && !jobDecisions.test(path))
+    ) {
       throw forbidden('The Retainer CLI cannot call this route.');
     }
     const approvalId = c.req.header('x-retainer-approval');
     if (approvalId && !isUuid(approvalId))
       throw new AppError(400, 'invalid_request', 'Use an approval ID.');
-    const { userId, userName, role } = caller.cli;
+    const { userId, role } = cli;
     c.set('caller', {
       ...caller,
-      cli: { ...caller.cli, approvalId },
-      actor: { type: 'user', id: userId, name: userName, via: CLI_VIA },
+      cli: {
+        ...cli,
+        approvalId,
+        notice: { kind: 'Workspace decisions', detail: `${method} ${path}` },
+      },
+      actor,
       scopes: WORKSPACE_ROLE_SCOPES[role],
       userId,
     });

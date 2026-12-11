@@ -211,7 +211,11 @@ export async function mergeRecords(
       for update`;
     if (!suggestion)
       throw new AppError(409, 'not_pending', 'This suggestion has already been decided.');
-    await recheckElevation(tx, context.cli, 'editor');
+    await recheckElevation(tx, context.cli, 'editor', {
+      kind: 'Merged records',
+      detail: `Merged ${b} into ${a}`,
+      urgent: true,
+    });
   };
   let inboundIds: string[] = [];
   const relationFieldIds = inboundRelationFields(context.schema, object);
@@ -329,7 +333,10 @@ export async function dismissMergeSuggestion(
     select status from merge_suggestions
     where id = ${id} and workspace_id = ${context.workspaceId}
     for update`;
-  await recheckElevation(tx, context.cli, 'editor');
+  await recheckElevation(tx, context.cli, 'editor', {
+    kind: 'Dismissed duplicate suggestions',
+    detail: `Dismissed suggestion ${id}`,
+  });
   if (!row) throw notFound('merge suggestion', { id });
   if (row.status !== 'pending') {
     throw new AppError(409, 'not_pending', `merge suggestion is ${row.status}, not pending`);

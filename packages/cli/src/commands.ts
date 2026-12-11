@@ -19,7 +19,7 @@ export const commandGroups = [
       ['whoami', '', 'Person · read', 'whoami'],
       [
         'elevate',
-        '[--workspace <w> | --org <o>] [--minutes <n>] [--remote] [--reason <text>] | --end',
+        '[--workspace <w> | --org <o>] [--minutes <n>] [--dangerously-skip-permissions] [--remote] [--reason <text>] | --end',
         'Workspace or organization · browser approval to start',
         'elevate --workspace sales --reason "review duplicate deals"',
       ],

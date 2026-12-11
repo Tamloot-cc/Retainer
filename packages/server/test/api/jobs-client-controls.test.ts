@@ -29,6 +29,7 @@ async function setup() {
     fetchClientMetadata,
     runTokens,
     routines: { available: true },
+    mail: true,
     jobs: createJobsApi(sql, service, { catalog, model: false, agent: false }),
   });
   const email = `jobs-surfaces-${randomUUID()}@example.test`;
@@ -380,4 +381,58 @@ it('stages a bulk Start through the CLI for signed-in browser confirmation', asy
   expect(await confirmed.json()).toMatchObject({
     items: [{ jobId: expect.any(String), recordId }],
   });
+});
+
+it('approves a validated named version and starts its reviewed records once through an unattended window', async () => {
+  const { app, person, workspace } = mcpFixture;
+  const headers = { ...(await cliHeaders(mcpFixture)), 'content-type': 'application/json' };
+  const req = (path: string, body: object = {}) =>
+    app.api.request(ORIGIN + path, { method: 'POST', headers, body: JSON.stringify(body) });
+  const start = await app.accounts.request(ORIGIN + '/account/cli/approvals', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ workspaceId: workspace.id, unattended: true, reason: 'Run follow-ups' }),
+  });
+  expect(start.status, await start.clone().text()).toBe(201);
+  const { id } = (await start.json()) as { id: string };
+  await db.owner.begin(async (tx) => {
+    await tx`update cli_approvals set status='approved',decided_at=now(),decided_by=${person.userId},expires_at=now()+interval '2 hours' where id=${id}`;
+    await tx`insert into cli_windows(id,recipient,origin) select ${id},email,${ORIGIN} from users where id=${person.userId}`;
+  });
+  const [object] = await db.owner<
+    { id: string }[]
+  >`select id from object_types where workspace_id=${workspace.id} and name_singular='deal'`;
+  if (!object) throw new Error('missing Deal');
+  const draft = await prepareSharedPlan(object.id);
+  const plan = `/v1/job-plans/${draft.planId}`;
+  const approve = () =>
+    req(plan + `/versions/${draft.versionId}/approve`, { expectedActiveVersionId: null });
+  expect((await approve()).ok).toBe(false);
+  await validateSharedPlan(draft);
+  const approves = await Promise.all([approve(), approve()]);
+  for (const r of approves) expect(r.status, await r.clone().text()).toBe(200);
+  const record = await app.v1('/v1/objects/deal/records', {
+    method: 'POST',
+    cookie: person.cookie,
+    workspace: workspace.id,
+    body: { values: { name: 'Selected deal', stage: 'proposal' } },
+  });
+  const { id: recordId } = (await record.json()) as { id: string };
+  const staged = await req(plan + '/jobs/bulk-reviews', {
+    expectedVersionId: draft.versionId,
+    recordIds: [recordId],
+    input: {},
+  });
+  expect(staged.status, await staged.clone().text()).toBe(201);
+  const { reviewId } = (await staged.json()) as JobBulkReviewLink;
+  const run = () => req(plan + `/jobs/bulk-reviews/${reviewId}/start`);
+  const started = await Promise.all([run(), run()]);
+  for (const r of started) expect(r.status, await r.clone().text()).toBe(202);
+  expect(await started[0]?.json()).toEqual(await started[1]?.json());
+  expect(
+    await db.owner`select kind from cli_notices where window_id=${id} order by created_at`,
+  ).toEqual([{ kind: 'Approved job plan version' }, { kind: 'Started jobs' }]);
+  expect(
+    await db.owner`select approved_by->>'via' as via from job_plan_versions where id=${draft.versionId}`,
+  ).toEqual([{ via: 'Retainer CLI, unattended' }]);
 });

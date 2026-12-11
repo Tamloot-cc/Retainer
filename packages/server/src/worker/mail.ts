@@ -4,6 +4,8 @@ import type { Sql } from '../db/client.js';
 import type { Mail } from '../db/mail.js';
 import { log } from '../log.js';
 
+import { prepareNotices } from './notices.js';
+
 type Settings = Pick<Config, 'RETAINER_SMTP_URL' | 'RETAINER_MAIL_FROM'>;
 
 /** The scheduled run that sends queued CLI mail. On AWS, EventBridge invokes the control function with it. */
@@ -93,6 +95,7 @@ export function formatMail(mail: Mail) {
 
 /** Claim one message at a time. A crashed worker leaves it due again after the lease. */
 export async function deliverMail(sql: Sql, send: (mail: Mail) => Promise<void>, until: number) {
+  await prepareNotices(sql, Date.now() + Math.max(0, (until - Date.now()) / 2));
   let sent = 0;
   while (Date.now() < until) {
     const [mail] = await sql<

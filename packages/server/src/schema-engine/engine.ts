@@ -351,7 +351,10 @@ export async function decideSchemaChange(
   const [row] = await tx<ChangeRow[]>`
     select * from schema_changes where id = ${changeId} and workspace_id = ${workspaceId}
     for update`;
-  await recheckElevation(tx, input.cli, 'admin');
+  await recheckElevation(tx, input.cli, 'admin', {
+    kind: input.decision === 'approve' ? 'Approved schema changes' : 'Rejected schema changes',
+    detail: `${input.decision} schema change ${changeId}`,
+  });
   if (!row) throw notFound('schema change');
   if (row.status !== 'proposed') {
     throw new AppError(409, 'already_decided', `this change is already ${row.status}`);

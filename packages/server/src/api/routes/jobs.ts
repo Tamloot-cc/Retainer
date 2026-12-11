@@ -173,7 +173,7 @@ export interface JobsApi {
     caller: Caller,
     planId: string,
     id: string,
-    approvalProof: string,
+    approvalProof?: string,
   ): Promise<JobBulkStartReceipt>;
   preview(
     caller: Caller,
@@ -484,6 +484,23 @@ export function jobRoutes(app: Hono<AppEnv>, jobs: JobsApi) {
       await jobs.getBulkStartReview(c.get('caller'), idParam(c, 'planId'), idParam(c, 'reviewId')),
     );
   });
+  app.post(
+    '/job-plans/:planId/jobs/bulk-reviews/:reviewId/start',
+    requireScope('write'),
+    async (c) => {
+      const caller = c.get('caller');
+      if (!caller.cli?.windowId)
+        throw new AppError(
+          403,
+          'unattended_required',
+          'This operation requires an unattended window.',
+        );
+      return c.json(
+        await jobs.confirmBulkStartReview(caller, idParam(c, 'planId'), idParam(c, 'reviewId')),
+        202,
+      );
+    },
+  );
   app.post(
     '/job-plans/:planId/jobs/bulk-reviews/:reviewId/confirm',
     requireScope('write'),

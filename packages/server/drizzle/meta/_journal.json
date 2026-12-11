@@ -1744,6 +1744,20 @@
       "when": 1796996135915,
       "tag": "0248_job_plan_operator_pauses",
       "breakpoints": true
+    },
+    {
+      "idx": 249,
+      "version": "7",
+      "when": 1796998541441,
+      "tag": "0249_cli_unattended",
+      "breakpoints": true
+    },
+    {
+      "idx": 250,
+      "version": "7",
+      "when": 1796998549611,
+      "tag": "0250_cli_unattended_access",
+      "breakpoints": true
     }
   ]
 }

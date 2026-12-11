@@ -226,6 +226,15 @@ it('writes from a CLI chat only while the login is elevated, as the agent', asyn
     error: { code: 'elevation_required' },
   });
 
+  // A passkey-approved window grants this same chat write access, with an atomic notice.
+  await db.owner`update cli_approvals set status='approved',action=jsonb_set(action,'{arguments,unattended}','true') where id=${started.body.id}`;
+  await db.owner`insert into cli_windows(id,recipient,origin) values(${started.body.id},'chat@example.test',${ORIGIN})`;
+  expect((await chat.tool('upsert_record', person('Overnight'))).body.ok).toBe(true);
+  expect(await db.owner`select kind from cli_notices where window_id=${started.body.id}`).toEqual([
+    { kind: 'Workspace agent writes' },
+  ]);
+  expect((await t.request(`${approval}/end`, 'POST', undefined, cli)).status).toBe(204);
+
   // The CLI reaches the chat routes and nothing new: decisions stay closed to it.
   expect((await t.request('/v1/agent/chats', 'GET', undefined, cli)).status).toBe(200);
   expect(

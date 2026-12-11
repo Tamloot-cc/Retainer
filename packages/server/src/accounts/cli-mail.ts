@@ -7,6 +7,11 @@ import { AppError, notFound } from '../errors.js';
 export type CliTarget = { workspaceId: string } | { organizationId: string };
 export type RemoteRequest = { reason?: string; mailEnabled?: boolean };
 
+export function requireMail(enabled: boolean | undefined) {
+  if (!enabled)
+    throw new AppError(409, 'email_not_configured', 'Outbound email is not configured.');
+}
+
 export async function queueCliRequest(
   tx: Tx,
   identity: CliIdentity,
@@ -19,8 +24,7 @@ export async function queueCliRequest(
     expiresAt?: string;
   },
 ) {
-  if (!request.mailEnabled)
-    throw new AppError(409, 'email_not_configured', 'Outbound email is not configured.');
+  requireMail(request.mailEnabled);
   const reason = request.reason?.trim();
   if (!reason || reason.length > 1000)
     throw new AppError(
