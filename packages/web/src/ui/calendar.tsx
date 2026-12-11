@@ -1,6 +1,6 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { CategoryColor } from './colors.js';
 import { cn } from './core.js';
 import { useDragItem, useDropTarget } from './drag.js';
@@ -75,11 +75,14 @@ export function CalendarHeader({
 export function MonthGrid({
   label,
   weekdays,
+  minWeek,
   children,
 }: {
   label: string;
   /** Short names, from the first day of the week. */
   weekdays: string[];
+  /** A week's shortest height, when its days hold more rows than the default 7rem fits. */
+  minWeek?: string;
   /** `CalendarDay`s, a week at a time. */
   children: ReactNode;
 }) {
@@ -95,7 +98,12 @@ export function MonthGrid({
           </div>
         ))}
       </div>
-      <div className="grid min-h-0 flex-1 auto-rows-[minmax(7rem,1fr)] grid-cols-7">{children}</div>
+      <div
+        className="grid min-h-0 flex-1 auto-rows-[minmax(var(--week),1fr)] grid-cols-7"
+        style={{ '--week': minWeek ?? '7rem' } as CSSProperties}
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -111,6 +119,7 @@ export function CalendarDay({
   outside = false,
   today = false,
   locked = false,
+  openDay,
   children,
   more,
 }: {
@@ -121,10 +130,20 @@ export function CalendarDay({
   outside?: boolean;
   today?: boolean;
   locked?: boolean;
+  /** Makes the day number a button that opens the day (the Calendar page's Day view). */
+  openDay?: () => void;
   children?: ReactNode;
   more?: ReactNode;
 }) {
   const drop = useDropTarget(id, locked);
+  const number = cn(
+    'mb-0.5 flex h-6 min-w-6 shrink-0 items-center justify-center self-end rounded-full px-1 text-xs tabular-nums',
+    today
+      ? 'bg-accent font-semibold text-accent-foreground'
+      : outside
+        ? 'text-muted-foreground/60'
+        : 'text-muted-foreground',
+  );
   return (
     <div
       ref={drop.ref}
@@ -135,19 +154,24 @@ export function CalendarDay({
       <h3 className="sr-only" aria-current={today ? 'date' : undefined}>
         {today ? `${label}, today` : label}
       </h3>
-      <span
-        aria-hidden
-        className={cn(
-          'mb-0.5 flex h-6 min-w-6 shrink-0 items-center justify-center self-end rounded-full px-1 text-xs tabular-nums',
-          today
-            ? 'bg-accent font-semibold text-accent-foreground'
-            : outside
-              ? 'text-muted-foreground/60'
-              : 'text-muted-foreground',
-        )}
-      >
-        {day}
-      </span>
+      {openDay ? (
+        <button
+          type="button"
+          aria-label={`Open ${label}`}
+          onClick={openDay}
+          className={cn(
+            number,
+            !today && 'hover:bg-hover hover:text-foreground',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          )}
+        >
+          {day}
+        </button>
+      ) : (
+        <span aria-hidden className={number}>
+          {day}
+        </span>
+      )}
       {children}
       {more}
     </div>
@@ -264,12 +288,20 @@ export function MoreEntries({
   title,
   hiddenRecordIds,
   count = hiddenRecordIds.length,
+  text = `${count} more`,
+  label,
+  className,
   children,
 }: {
   /** The day, as the panel's heading. */
   title: string;
   hiddenRecordIds: string[];
   count?: number;
+  /** What the button shows; "N more" by default. */
+  text?: string;
+  /** The button's accessible name, when its text alone doesn't say enough. */
+  label?: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
@@ -278,10 +310,14 @@ export function MoreEntries({
       trigger={
         <button
           type="button"
+          aria-label={label}
           data-record-sheet-trigger={hiddenRecordIds.join(' ')}
-          className="h-5 shrink-0 rounded-sm px-1.5 text-left text-xs text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            'h-5 shrink-0 truncate rounded-sm px-1.5 text-left text-xs whitespace-nowrap text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            className,
+          )}
         >
-          {count} more
+          {text}
         </button>
       }
     >

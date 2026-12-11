@@ -1,19 +1,27 @@
 import { describe, expect, it } from 'vitest';
+import { CALENDAR_COLORS } from '../../ui/colors.js';
+import { layoutDayRow } from './all-day.js';
 import {
-  allDaySpans,
   type Calendar,
+  calendarColors,
   calendarItems,
   calendarQuery,
   civil,
   dayBounds,
+  dayItemLabel,
+  daySpan,
+  isDayItem,
+  type Meeting,
   meetingsOn,
   meetingTime,
+  meetingTimeLabel,
+  meetingTitle,
   moveDate,
-  placeMeetings,
   scheduleDraft,
   timedBlocks,
   visibleDates,
 } from './calendar-model.js';
+import { layoutColumns } from './overlap.js';
 
 const ny = 'America/New_York';
 const hour = 3_600_000;
@@ -86,12 +94,14 @@ describe('workspace calendar', () => {
       { ...meeting('Workshop', '2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z'), allDay: true },
     ];
     const items = calendarItems([calendar('Mine', entries)]);
-    const days = ['2026-12-01', '2026-12-02', '2026-12-03'].map((date) => {
-      const { start, end } = dayBounds(date, 'UTC');
-      return { items: meetingsOn(date, start, end, items) };
-    });
+    const dates = ['2026-12-01', '2026-12-02', '2026-12-03'];
     expect(
-      allDaySpans(days).map(({ item, first, last, lane }) => [item.id, first, last, lane]),
+      layoutDayRow(dates, items, 'UTC').segments.map(({ item, start, span, lane }) => [
+        item.id,
+        start,
+        start + span - 1,
+        lane,
+      ]),
     ).toEqual([
       ['Offsite', 0, 1, 0],
       ['Holiday', 1, 1, 1],
@@ -132,15 +142,13 @@ describe('workspace calendar', () => {
       items.filter((item) => item.id === 'First').map((item) => item.calendars.map(({ id }) => id)),
     ).toEqual([['Mine', 'Theirs']]);
     expect(items.filter((item) => !item.id)).toHaveLength(1);
+    const meetings = timedBlocks(items, start, end).filter(({ item }) => item.id);
     expect(
-      placeMeetings(timedBlocks(items, start, end), 1440).map(({ lane, columns }) => [
-        lane,
-        columns,
-      ]),
+      layoutColumns(meetings).blocks.map(({ item, column, columns }) => [item.id, column, columns]),
     ).toEqual([
-      [0, 2],
-      [1, 2],
-      [0, 1],
+      ['First', 0, 2],
+      ['Second', 1, 2],
+      ['Third', 0, 1],
     ]);
   });
 
@@ -168,5 +176,147 @@ describe('workspace calendar', () => {
       text: 'Help me schedule a meeting from 2026-12-01 23:45 to 2026-12-02 00:15 (America/New_York).',
     });
     expect(scheduleDraft('2026-12-01T09:00', '2026-12-01T08:00', ny)).toHaveProperty('error');
+  });
+});
+
+describe('long events and the all-day row', () => {
+  const at = (from: string, to: string, allDay = false) =>
+    calendarItems([
+      calendar('Mine', [{ ...meeting('Item', from, to), allDay, timeZone: 'UTC' }]),
+    ])[0];
+  const item = (from: string, to: string) => at(from, to) as NonNullable<ReturnType<typeof at>>;
+
+  it('sends 24 hours or more to the row and keeps shorter items in the grid', () => {
+    expect(isDayItem(item('2026-12-06T09:00:00Z', '2026-12-07T09:00:00Z'))).toBe(true);
+    expect(isDayItem(item('2026-12-06T09:00:00Z', '2026-12-07T08:59:00Z'))).toBe(false);
+    expect(isDayItem(item('2026-12-06T22:00:00Z', '2026-12-07T02:00:00Z'))).toBe(false);
+    const { start, end } = dayBounds('2026-12-06', 'UTC');
+    const crossing = item('2026-12-06T22:00:00Z', '2026-12-07T02:00:00Z');
+    expect(timedBlocks([crossing], start, end)).toHaveLength(1);
+    expect(timedBlocks([item('2026-12-06T00:00:00Z', '2026-12-08T00:00:00Z')], start, end)).toEqual(
+      [],
+    );
+  });
+
+  it('covers the days of a long timed item in the display zone, not the day it ends at midnight', () => {
+    // CityKids: 00:00 Dec 6 to 00:00 Dec 8.
+    const cityKids = item('2026-12-06T00:00:00Z', '2026-12-08T00:00:00Z');
+    expect(daySpan(cityKids, 'UTC')).toEqual({ first: '2026-12-06', last: '2026-12-07' });
+    expect(dayItemLabel(cityKids, 'UTC')).toBe('Item');
+    // In New York the same instants start on Dec 5 at 7 PM.
+    expect(daySpan(cityKids, ny)).toEqual({ first: '2026-12-05', last: '2026-12-07' });
+    const flight = item('2026-12-06T10:00:00Z', '2026-12-07T12:00:00Z');
+    expect(daySpan(flight, 'UTC')).toEqual({ first: '2026-12-06', last: '2026-12-07' });
+    expect(dayItemLabel(flight, 'UTC')).toMatch(/^10:00\sAM Item$/);
+  });
+
+  it('sends a long Busy block to the row', () => {
+    const [trip] = calendarItems([
+      {
+        ...calendar('Theirs', []),
+        busyBlocks: [{ start: '2026-12-06T00:00:00Z', end: '2026-12-09T00:00:00Z' }],
+      },
+    ]);
+    expect(trip?.id).toBeUndefined();
+    expect(isDayItem(trip as NonNullable<typeof trip>)).toBe(true);
+    expect(daySpan(trip as NonNullable<typeof trip>, 'UTC')).toEqual({
+      first: '2026-12-06',
+      last: '2026-12-08',
+    });
+  });
+
+  it('names the dates of a multi-day all-day item, never shifted by the zone', () => {
+    const holiday = at('2026-12-06T00:00:00Z', '2026-12-08T00:00:00Z', true);
+    const single = at('2026-12-06T00:00:00Z', '2026-12-07T00:00:00Z', true);
+    for (const zone of ['UTC', ny]) {
+      expect(meetingTimeLabel(holiday as Meeting, zone)).toMatch(/^All day, Dec 6\s–\s7$/);
+      expect(meetingTimeLabel(single as Meeting, zone)).toBe('All day');
+    }
+  });
+
+  it('keeps all-day dates whatever the display zone', () => {
+    const holiday = at('2026-12-06T00:00:00Z', '2026-12-08T00:00:00Z', true);
+    for (const zone of ['UTC', ny, 'Asia/Tokyo'])
+      expect(daySpan(holiday as NonNullable<typeof holiday>, zone)).toEqual({
+        first: '2026-12-06',
+        last: '2026-12-07',
+      });
+  });
+});
+
+describe('calendar colours', () => {
+  const owned = (id: string, owner: string) => ({ ...calendar(id, []), owner });
+  const ids = Array.from({ length: 8 }, (_, index) => `calendar-${index}-${index * 7919}`);
+
+  it("gives the member's own calendar a fixed colour", () => {
+    const colors = calendarColors([owned('zzz', 'me'), owned('aaa', 'eli')], 'me');
+    expect(colors.get('zzz')).toBe(CALENDAR_COLORS[0]);
+    expect(colors.get('aaa')).not.toBe(CALENDAR_COLORS[0]);
+  });
+
+  it('is stable for a calendar across reloads and teammate order', () => {
+    const calendars = ids.map((id, index) => owned(id, `person-${index}`));
+    const first = calendarColors(calendars, 'person-0');
+    const reversed = calendarColors([...calendars].reverse(), 'person-0');
+    expect([...reversed.entries()].sort()).toEqual([...first.entries()].sort());
+    expect(calendarColors(calendars, 'person-0')).toEqual(first);
+  });
+
+  it('starts other calendars on the four colours after the fixed one', () => {
+    const calendars = ids.slice(0, 3).map((id, index) => owned(id, `person-${index}`));
+    for (const color of calendarColors(calendars, 'person-0').values())
+      expect(CALENDAR_COLORS.slice(0, 5)).toContain(color);
+  });
+
+  it('gives only one of the member’s own calendars the fixed colour', () => {
+    const colors = calendarColors([owned('own-b', 'me'), owned('own-a', 'me')], 'me');
+    expect(colors.get('own-a')).toBe(CALENDAR_COLORS[0]);
+    expect(colors.get('own-b')).not.toBe(CALENDAR_COLORS[0]);
+  });
+
+  it('never repeats a colour among up to eight calendars on screen', () => {
+    for (let count = 1; count <= 8; count += 1) {
+      const calendars = ids.slice(0, count).map((id, index) => owned(id, `person-${index}`));
+      const colors = calendarColors(calendars, 'person-3');
+      expect(new Set(colors.values()).size).toBe(count);
+    }
+  });
+
+  it('colours a shared meeting by the member’s calendar and takes that calendar’s response', () => {
+    const shared = meeting('Shared', '2026-12-01T08:00:00Z', '2026-12-01T09:00:00Z');
+    const [item] = calendarItems(
+      [
+        { ...owned('Anna', 'anna'), entries: [{ ...shared, response: 'needs_action' }] },
+        { ...owned('Zoe', 'zoe'), entries: [{ ...shared, response: 'tentative' }] },
+      ],
+      'zoe',
+    );
+    expect(item?.color).toBe(CALENDAR_COLORS[0]);
+    expect(item?.response).toBe('tentative');
+    expect(meetingTitle(item as NonNullable<typeof item>, '8:00 – 9:00 AM')).toBe(
+      'Shared, 8:00 – 9:00 AM, Zoe, Anna, Tentative',
+    );
+  });
+
+  it('draws accepted and organizer meetings the plain way and names each response', () => {
+    const entries = (['accepted', undefined, 'needs_action', 'tentative'] as const).map(
+      (response, index) => ({
+        ...meeting(`M${index}`, `2026-12-01T0${index}:00:00Z`, `2026-12-01T0${index}:30:00Z`),
+        ...(response ? { response } : {}),
+      }),
+    );
+    const items = calendarItems([calendar('Mine', entries)]);
+    expect(items.map(({ response }) => response)).toEqual([
+      undefined,
+      undefined,
+      'needs_action',
+      'tentative',
+    ]);
+    expect(items.map((item) => meetingTitle(item, 't').split(', ').at(-1))).toEqual([
+      'Mine',
+      'Mine',
+      'No response',
+      'Tentative',
+    ]);
   });
 });

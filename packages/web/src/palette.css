@@ -49,6 +49,9 @@
   --category-blue-bg: #e6efff;
   --category-violet-fg: #60418b;
   --category-violet-bg: #f0e8fa;
+
+  /* Busy time in calendars: a neutral hatch (calendar-display spec §5.4). */
+  --calendar-busy: color-mix(in srgb, var(--secondary-foreground) 16%, transparent);
   color-scheme: light;
 }
 

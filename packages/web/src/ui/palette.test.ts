@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { CATEGORY_COLORS } from './colors.js';
+import { CALENDAR_COLORS, CATEGORY_COLORS } from './colors.js';
 
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../palette.css'), 'utf8');
 
@@ -14,10 +14,14 @@ const roots = [...css.matchAll(/:root(?:\.dark)?\s*\{([^}]+)\}/g)].map((match) =
     ]),
   ),
 );
+const channels = (hex: string) =>
+  (hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join('') : hex.slice(1))
+    .match(/../g)
+    ?.map((part) => Number.parseInt(part, 16)) ?? [];
+
 function luminance(hex: string) {
-  const expanded = hex.length === 4 ? [...hex.slice(1)].map((c) => c + c).join('') : hex.slice(1);
-  const [red = 0, green = 0, blue = 0] = (expanded.match(/../g) ?? []).map((part) => {
-    const value = Number.parseInt(part, 16) / 255;
+  const [red = 0, green = 0, blue = 0] = channels(hex).map((part) => {
+    const value = part / 255;
     return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
   return red * 0.2126 + green * 0.7152 + blue * 0.0722;
@@ -28,10 +32,36 @@ function resolveColor(tokens: Record<string, string>, name: string): string {
   return value.startsWith('var(') ? resolveColor(tokens, value.slice(4, -1)) : value;
 }
 
-function contrast(tokens: Record<string, string>, foreground: string, background: string) {
-  const a = luminance(resolveColor(tokens, foreground));
-  const b = luminance(resolveColor(tokens, background));
+function ratio(foreground: string, background: string) {
+  const a = luminance(foreground);
+  const b = luminance(background);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function contrast(tokens: Record<string, string>, foreground: string, background: string) {
+  return ratio(resolveColor(tokens, foreground), resolveColor(tokens, background));
+}
+
+/** `color-mix(in srgb, a share, b)`, as the calendar's hover fill uses. */
+function mix(a: string, share: number, b: string) {
+  const [x, y] = [channels(a), channels(b)];
+  return `#${x
+    .map((value, index) =>
+      Math.round(value * share + (y[index] ?? 0) * (1 - share))
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+}
+
+function hue(hex: string) {
+  const [r = 0, g = 0, b = 0] = channels(hex).map((value) => value / 255);
+  const max = Math.max(r, g, b);
+  const delta = max - Math.min(r, g, b);
+  if (!delta) return 0;
+  const h =
+    max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  return (h * 60 + 360) % 360;
 }
 
 for (const [index, mode] of ['light', 'dark'].entries()) {
@@ -66,6 +96,34 @@ for (const [index, mode] of ['light', 'dark'].entries()) {
           contrast(tokens, `--category-${color}-fg`, `--category-${color}-bg`),
           color,
         ).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    it('keeps calendar items readable in every response style and on hover', () => {
+      for (const color of CALENDAR_COLORS) {
+        const fg = resolveColor(tokens, `--category-${color}-fg`);
+        const fill = resolveColor(tokens, `--category-${color}-bg`);
+        // Accepted: the fill, and its hover (10% of the colour mixed in).
+        expect(ratio(fg, fill), `${color} on its fill`).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(fg, mix(fg, 0.1, fill)), `${color} on hover`).toBeGreaterThanOrEqual(4.5);
+        // No response and tentative: text and outline on the background, and on
+        // a Month day outside the month (the surface).
+        for (const surface of ['--background', '--surface']) {
+          const behind = resolveColor(tokens, surface);
+          expect(ratio(fg, behind), `${color} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+
+    it('keeps the accent apart from every calendar colour', () => {
+      const accent = resolveColor(tokens, '--accent');
+      for (const color of CALENDAR_COLORS) {
+        const fg = resolveColor(tokens, `--category-${color}-fg`);
+        const fill = resolveColor(tokens, `--category-${color}-bg`);
+        const distance = Math.abs(hue(accent) - hue(fg));
+        expect(Math.min(distance, 360 - distance), `${color} hue`).toBeGreaterThanOrEqual(30);
+        // The current-time line and today circle stand out on a calendar fill.
+        expect(ratio(accent, fill), `accent on ${color}`).toBeGreaterThanOrEqual(3);
       }
     });
 

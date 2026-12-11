@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { type CategoryColor, categoryColor, objectColor } from './colors.js';
+import { type CategoryColor, categoryColor, objectColor, type PaletteColor } from './colors.js';
 import { cn } from './core.js';
 import { objectIcon } from './object-icons.js';
 
@@ -90,7 +90,7 @@ export function IdentityTag({
   );
 }
 
-export function ColorDot({ color, label }: { color?: CategoryColor; label?: string }) {
+export function ColorDot({ color, label }: { color?: PaletteColor; label?: string }) {
   return (
     <span
       aria-hidden={!label || undefined}
