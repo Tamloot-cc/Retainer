@@ -1,13 +1,33 @@
 import type { CalendarColor } from '../../ui/colors.js';
+import { CalendarPlus } from 'lucide-react';
+import { useMemo } from 'react';
 import { ColorDot } from '../../ui/identity.js';
 import { Button, Empty } from '../../ui/index.js';
 import {
+  type Calendar,
   type CalendarDayData,
   dateLabel,
+  type Meeting,
+  meetingStart,
+  meetingTime,
   meetingTimeLabel,
   meetingTitle,
+  type Slot,
+  slotDefaults,
 } from './calendar-model.js';
+import { durationLabel, type FreeGap, freeGaps } from './free-gaps.js';
 import { MeetingRow } from './meeting-row.js';
+
+type AgendaRow = { item: Meeting; gap?: undefined } | { gap: FreeGap; item?: undefined };
+
+/** A day's meetings with its free gaps in their places among them. */
+export function agendaRows(items: Meeting[], gaps: FreeGap[] = []): AgendaRow[] {
+  const at = (row: AgendaRow) =>
+    row.gap ? row.gap.start : row.item.allDay ? -Infinity : Date.parse(row.item.from);
+  return [...items.map((item) => ({ item })), ...gaps.map((gap) => ({ gap }))].sort(
+    (a, b) => at(a) - at(b),
+  );
+}
 
 export function Agenda({
   days,
@@ -17,17 +37,40 @@ export function Agenda({
   showDay,
   complete,
   colors,
+  calendars,
+  now,
+  schedule,
 }: {
   days: CalendarDayData[];
   zone: string;
   today: string;
   open: (id: string) => void;
   showDay: (day: string) => void;
+  /** Availability is complete for every calendar on the page. */
   complete: boolean;
   /** Each calendar's colour, from `calendarColors`. */
   colors: Map<string, CalendarColor>;
+  /** The calendars on the page, whose busy intervals decide the free gaps. */
+  calendars?: Calendar[];
+  now?: Date;
+  /** Opens "Ask agent to schedule"; without it, free gaps have no Schedule button. */
+  schedule?: (slot: Slot) => void;
 }) {
-  const occupied = days.filter(({ items }) => items.length);
+  const minute = now ? Math.floor(+now / 60_000) : undefined;
+  // An unknown calendar is never shown as free, so no gaps unless availability is complete.
+  const gaps = useMemo(
+    () =>
+      complete && calendars && minute !== undefined
+        ? freeGaps(
+            days.map(({ date }) => date),
+            calendars.flatMap(({ busy }) => busy),
+            zone,
+            minute * 60_000,
+          )
+        : undefined,
+    [complete, calendars, minute, days, zone],
+  );
+  const occupied = days.filter(({ date, items }) => items.length || gaps?.get(date)?.length);
   if (!occupied.length)
     return (
       <Empty
@@ -56,7 +99,17 @@ export function Agenda({
             </Button>
           </h3>
           <ul className="divide-y divide-border">
-            {items.map((item) => {
+            {agendaRows(items, gaps?.get(date)).map((row) => {
+              if (row.gap)
+                return (
+                  <FreeRow
+                    key={`free:${row.gap.start}`}
+                    gap={row.gap}
+                    zone={zone}
+                    schedule={schedule}
+                  />
+                );
+              const item = row.item;
               const time = meetingTimeLabel(item, zone);
               const id = item.id;
               return (
@@ -96,5 +149,39 @@ export function Agenda({
         </section>
       ))}
     </section>
+  );
+}
+
+function FreeRow({
+  gap,
+  zone,
+  schedule,
+}: {
+  gap: FreeGap;
+  zone: string;
+  schedule?: (slot: Slot) => void;
+}) {
+  const from = new Date(gap.start).toISOString();
+  const length = durationLabel(gap.end - gap.start);
+  return (
+    <MeetingRow
+      time={meetingTime(from, new Date(gap.end).toISOString(), zone)}
+      startsAt={from}
+      details={null}
+    >
+      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-muted-foreground">Free · {length}</span>
+        {schedule ? (
+          <button
+            type="button"
+            aria-label={`Schedule at ${meetingStart(from, zone)}`}
+            onClick={() => schedule(slotDefaults(gap.start, zone))}
+            className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1.5 text-xs font-medium text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11"
+          >
+            <CalendarPlus size={13} aria-hidden /> Schedule
+          </button>
+        ) : null}
+      </div>
+    </MeetingRow>
   );
 }

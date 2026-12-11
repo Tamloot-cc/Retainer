@@ -319,6 +319,9 @@ export function CalendarsPage() {
             complete={availability.length > 0 && !unknown.length}
             colors={colors}
             showDay={showDay}
+            calendars={calendars}
+            now={now}
+            schedule={canSchedule ? openSchedule : undefined}
           />
         ) : null}
         {calendar.data && period === 'month' ? (
