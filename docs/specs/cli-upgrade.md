@@ -37,17 +37,16 @@ This spec adds two modes and closes those gaps:
 
 1. **Remote approval** (`--remote`). Every approval the CLI asks for today
    (an elevation, a click-each-time action, a web app screen) is also sent
-   to the person by email. The person opens the link on any device, decides
-   with the same page and the same passkey check as today, and the waiting
-   agent carries on. The person is still in the loop, and still decides each
+   to the person by email. The person opens the link on any device and
+   decides on the existing page. The person is still in the loop, and still decides each
    thing, but needn't be at the computer.
 2. **Unattended mode** (`retainer elevate --dangerously-skip-permissions`).
    The person approves one longer window, with a passkey, for one workspace.
    Inside it the agent doesn't ask: it does what the person could do, and
    each action is sent to the person by email, with the command that undoes
    it where one exists. The person is on the loop instead of in it. A
-   short list of actions stays closed even then (§5.4), chiefly anything
-   the agent could keep after the window ends.
+   short list of actions still goes to the person even then (§5.4), chiefly
+   anything the agent could keep after the window ends.
 3. **Jobs and extensions in the CLI.** Archiving a job plan or a routine and
    enabling an extension become click-each-time actions instead of web-app
    only, so they work remotely too (§6).
@@ -91,9 +90,6 @@ never passes it unless the person asked for it in their own words (§9).
 - OpenID Connect's Client-Initiated Backchannel Authentication (CIBA): a
   client asks for a person's approval, and the person approves on another
   device while the client waits. Remote approval is the same idea.
-- MFA "push fatigue" attacks, in which an attacker sends prompts until the
-  person taps Approve to make them stop. They are why remote requests have
-  limits and require a reason (§4.3).
 - Claude Code's permission modes: a person chooses, per session, between
   approving each step and letting the agent act.
 - GitHub's sudo mode: the elevation this spec builds on (cli.md §2).
@@ -106,18 +102,18 @@ of action, not every command; §6 maps the jobs and extension commands.
 | Kind of action | Present | Remote (`--remote`) | Unattended |
 | --- | --- | --- | --- |
 | Read | Logged in | Logged in | Logged in |
-| Everyday decision (duplicates, pending values, schema changes, pause and resume, invite) | Elevation, approved in the browser | Elevation, approved from the email | Done at once, in the digest (§5.3) |
-| Click each time (delete a workspace, archive a job plan, enable an extension) | A page per action | The same page, from the email | Done at once, emailed at once |
-| Done on a web app screen (approve a job plan or routine version, install or configure an extension) | Link to the screen | The same link, by email | Done at once from a file where the CLI can express it (§6), emailed at once |
-| Never through the CLI (§5.4) | Web app | Web app | Web app |
+| Everyday decision (duplicates, pending values, schema changes, pause and resume, workspace roles) | Elevation, approved in the browser | Elevation, approved from the email | Done at once, notified per §5.3 |
+| Click each time (delete a workspace, archive a job plan, enable an extension) | A page per action | The same page, from the email | Done at once, notified per §5.3 |
+| Done on a web app screen (approve a job plan or routine version, start jobs, install or configure an extension) | Link to the screen | The same link, by email | Approving a job plan and starting jobs: done at once, emailed at once (§6). The rest: screen link, emailed with `--remote` |
+| Still needs the person (§5.4) | As today | Existing approval link by email, where available | The person decides; email with `--remote` |
 
 ## 4. Remote approval
 
 ### 4.1 Asking
 
-`--remote` can be added to `retainer elevate` and to any command that
-returns an approval or a link today. The server then also emails the link
-to the person the login belongs to:
+`--remote` can be added to `retainer elevate` and to commands that ask the signed-in
+person to approve an action or finish it on a web app screen. The server
+also emails that decision link to the person the login belongs to:
 
 ```sh
 retainer elevate --workspace sales --remote --reason "go through tonight's duplicates"
@@ -125,12 +121,19 @@ retainer workspace delete sandbox --remote --reason "you asked me to clean up te
 retainer job-plan approve <plan> <version> --remote --reason "the reminder plan we drafted"
 ```
 
-The CLI prints the same `{ "id", "url", "expiresAt" }` as today and exits 6.
-`retainer wait <id> [--timeout <minutes>]` waits for the answer as today;
-an agent whose shell stops long commands runs it again.
+The CLI prints the same output as today and exits 6. For an elevation or a
+click, that is `{ "id", "url", "expiresAt" }`. `retainer wait <id>` works as
+today (cli.md §6.2), including its 10-minute local timeout and exit 5.
+On timeout, return the last server status: `pending` tells the agent to
+wait again with the same ID; `expired` tells it to stop. After an approved
+click, the agent repeats the original command with `--approval <id>` as in
+cli.md §5.3. For a web app screen, the output and the email carry the same
+deep link; nothing waits on it, and the agent checks the result later with
+a read command (cli.md §6.1).
 
-- `--reason` is required with `--remote`, since the person reads it
-  without the chat around it.
+- Include `--reason` when requesting a decision by email, so the person
+  knows why the agent is asking. Reads and already-approved actions need
+  no reason and send no approval request.
 - The email goes to the person's verified account address and nowhere
   else. The CLI has no option to name an address.
 - `RETAINER_REMOTE=1` in the environment does what `--remote` does, for an
@@ -140,27 +143,23 @@ an agent whose shell stops long commands runs it again.
 
 The email says, in plain words: what the agent asks to do, in which
 workspace, the reason it gave, the login ("Retainer CLI on Dana's MacBook"),
-when the request expires, and one button that opens the page. Nothing in the
+when the request expires (if applicable), and one button that opens the page. Nothing in the
 email decides anything: opening the link only shows the page, so a mail
 scanner that follows links can't approve.
 
 The page is the one the request already has: the elevation page or action
-page (cli.md §5.1, §5.3), or the web app screen for a screen action. It
-checks what it checks today: the person must be signed in, and approving
-needs their passkey, or a sign-in within the last 12 hours if they have
-none. A passkey synced to a phone works there. Every one of these pages has
+page (cli.md §5.1, §5.3), or the web app screen for a screen action. Each screen keeps its existing checks. Elevation and click approvals
+require the login’s person and their usual passkey or recent-sign-in check. A passkey synced to a phone works there. Every one of these pages has
 to work at phone width; the routine version diff, the job plan review and
 the extension configure screens are checked as part of this work.
 
-### 4.3 Limits
+### 4.3 Expiry and stopping the agent
 
-- A remote request lasts 12 hours while pending, against 10 minutes for a
-  request made while present. An approved action must then be resent within
-  60 minutes, against 10.
-- A login can have at most 3 remote requests pending at once. Past that the
-  CLI gets `remote_limit` until one is decided or expires.
-- Each email ends with a link that ends every window and pending request of
-  that login ("Stop this agent"), behind the same sign-in.
+A remote elevation or click stays pending for 12 hours. After approval,
+the usual elevation duration or 10-minute action redemption period applies.
+Screen links keep their existing expiry, if any. Each email links to the
+login in Your account, where the person can end the window or disconnect
+the login (cli.md §5.1).
 
 ## 5. Unattended mode
 
@@ -168,19 +167,18 @@ the extension configure screens are checked as part of this work.
 
 ```sh
 retainer elevate --workspace sales --dangerously-skip-permissions \
-  --hours 8 --reason "go through the duplicate suggestions overnight" [--remote]
+  --minutes 480 --reason "go through the duplicate suggestions overnight" [--remote]
 ```
 
 The request goes to an approval page as any elevation does, or by email
 with `--remote`. The page is not the usual one. It shows, in red, what the
 window allows: "Until 06:00, any agent using this login can act for you in
 Sales without asking: decide duplicates, change members' roles, approve
-plans, archive them, even delete the workspace… You get an email for each action." It
-lists the actions that stay closed (§5.4) and how to stop it.
+plans, archive them, even delete the workspace… You’ll get urgent notices immediately and a digest every 15 minutes." It
+lists the actions that still need the person (§5.4) and how to stop it.
 
 There is no workspace setting to allow it: the person's passkey approval is
-the permission, as for any elevation. A setting can be added when a
-workspace with several members asks for one.
+the permission, as for any elevation.
 
 Rules, on top of elevation's (cli.md §5.1):
 
@@ -204,9 +202,10 @@ those in §5.4, runs at once as the person:
 
 - Everyday decisions run as they do under elevation.
 - Click-each-time actions run without `confirmation_required`.
-- Web app screen actions run from a file when the CLI can express them
-  (§6); when one needs something only the screen can collect, such as a
-  Google consent, the CLI still returns the link.
+- Of the web app screen actions, approving a job plan version and starting
+  jobs run at once (§6). Other screen actions keep their web workflow: the
+  CLI returns the link as outside the window, emailed with `--remote`, the
+  same as §5.4.
 
 The actor is `{ type: 'user', id, name, via: 'Retainer CLI, unattended' }`.
 History, the review inbox and every page that shows `via` show it, so the
@@ -219,30 +218,28 @@ action (an outbox): if the action commits, its notice exists. A worker sends
 the notices:
 
 - **At once**, one email each, for actions that grant access, send
-  something outside Retainer, or can't be undone: approving a job plan or
-  routine version, starting jobs, deciding held work, installing,
-  configuring, upgrading or enabling an extension, inviting a member or
-  changing a role, merging records, deleting a workspace.
+  something outside Retainer, or can't be undone, except dismissed suggestions (digest): approving a job plan
+  version, starting jobs, deciding held work, enabling an extension, archiving a plan or routine,
+  changing a member's workspace role, merging records, deleting a
+  workspace.
 - **A digest every 15 minutes** for the rest, grouped by kind ("Dismissed
   212 duplicate suggestions in Sales"), with a link to the list in History.
 - **A summary when the window ends**, by expiry or otherwise: what was done,
-  what was refused, and what is left.
+  by kind, with the link to History.
 
 Each notice says what was done, when, and how to undo it: the reverse
 command and a web link where Retainer has one (resume what was paused,
-revoke an invitation, restore a deleted workspace within 7 days), or "This
+restore a deleted workspace within 7 days), or "This
 can't be undone" where it doesn't. Retainer has no undo today for a merge,
 a dismissed suggestion or an archived plan; this spec adds none (§11). Each
-notice ends with "Stop this agent".
+notice links to the login in Your account, where the person can end the
+window.
 
-**No silent actions.** If a notice is still unsent 10 minutes after its
-action, because mail is failing, the window stops admitting new actions
-until notices go out again, and the CLI gets `notices_failing`. The person
-can't be on the loop if nothing reaches them.
+If delivery fails, the worker retries the unsent notices.
 
-### 5.4 What stays closed
+### 5.4 What still needs the person
 
-Even in an unattended window, the CLI can't:
+Even in an unattended window, these don't run at once:
 
 - **Keep anything after the window:** create an API key, connect an app,
   start or extend a window. Otherwise the agent could make the window
@@ -257,9 +254,9 @@ Even in an unattended window, the CLI can't:
   own page, as the account owner.
 - **Delete an organization**, which is web app only in every mode.
 
-The CLI answers these with `not_allowed_unattended`, naming the mode that
-can do it (`retainer … --remote`). The summary email lists them, so the
-person sees what the agent wanted.
+For these the unattended window simply doesn't apply: the CLI answers as it
+would outside the window (an elevation or click to approve, a screen link,
+or "web app only"), and with `--remote` the person gets any link by email.
 
 ## 6. Jobs and extensions
 
@@ -269,16 +266,17 @@ cli.md §5.3; "screen" means a web app screen.
 | Command | Present | Remote | Unattended | Change |
 | --- | --- | --- | --- | --- |
 | `extensions`, `extension show` | Read | Read | Read | |
-| `extension install` · `configure` · `upgrade` | Screen | Screen, by email | From `--file <plan.json>`, the plan the screen would build; screen when it needs a secret or an OAuth connection | New `--file` path |
+| `extension install` · `configure` · `upgrade` | Screen | Screen, by email | Screen; email with `--remote` | |
 | `extension enable` | Click | Click, by email | At once | **New command**, was web app only |
 | `extension disable` · `remove` | Elevation | Elevation | At once | |
 | `job-plans`, `jobs`, `job show` · `runs` · `actions` | Read | Read | Read | |
 | `job-plan prepare` · `preview` | Elevation | Elevation | At once | |
-| `job-plan approve` · `withdraw` | Screen | Screen, by email | At once, approving the version the agent names | Unattended path is new |
+| `job-plan approve` | Screen | Screen, by email | At once, for the named version | Unattended path is new |
+| `job-plan withdraw` | Screen | Screen, by email | Screen; email with `--remote` | |
 | `job bulk-prepare` (start jobs) | Screen | Screen, by email | At once | Unattended path is new |
 | `job-plan pause` · `resume` · `run-now` · `held` | Elevation | Elevation | At once | |
 | `job stop` · `retry` · `note` | Elevation | Elevation | At once | |
-| `job answer <job> --file` (answer a job's question) | Screen | Screen, by email | At once | **New command** |
+| Answer a job question from `retainer review` | Screen | Screen (review link) | Screen (review link) | |
 | `job-plan archive` | Click | Click, by email | At once | Was screen only |
 | `routine archive` | Click | Click, by email | At once | **New command**, was web app only |
 | Consent to send from a mailbox | Google's page | Google's page | Google's page | Stays (§5.4) |
@@ -286,9 +284,8 @@ cli.md §5.3; "screen" means a web app screen.
 
 **Why archive becomes a click.** Archiving can't be undone, so elevation
 alone is too little; but it needs no screen either: it takes no input,
-and the page can say exactly what it does ("Sales follow-up stops starting
-jobs. Jobs already running finish."). A click works from the chat and
-from an email alike.
+and the page can show the effect before the person approves. For a paused
+job plan, archiving also stops its unfinished jobs and discards held work.
 
 **Why enable becomes a click.** It gives a disabled extension its access
 back, which outlives any window. The same reasoning as installing, without
@@ -362,23 +359,26 @@ The CLI's skill (cli.md §7) gets these rules:
 
 ## 10. Data and code
 
-- **`cli_approvals`** gets `delivery` (`link` or `email`), `unattended`
-  (boolean, elevations only), `reason` (already shown, now required for
-  email) and `notified_at`. The pending and approved expiries follow §4.3.
-- **`cli_notices`**: the outbox. `workspace_id`, `login_id`, `approval_id`,
-  `kind` (`request`, `action`, `digest`, `summary`), `urgent`, `summary`
-  (plain text written at the time of the action), `undo` (command and link,
-  or null), `created_at`, `sent_at`, `attempts`. Written in the action's
-  transaction; sent by a worker.
+- **`cli_approvals`** keeps the existing reason and expiry handling. Bind
+  the unattended flag and requested duration to the elevation shown for
+  approval. Set the pending expiry when creating a remote request (§4.3).
+- **Mail outbox.** Store the recipient, notice content, due time and
+  delivery status. Queue a request email when creating its approval. A
+  screen link has no approval, so `--remote` on a screen command calls one
+  new route, `POST /account/cli/remote-links`, with the screen and its
+  targets (plan and version, extension, batch) and the reason. The server
+  builds the deep link itself and never mails a URL the CLI sent, so an
+  agent can't use Retainer's sender to mail the person an arbitrary link. For unattended
+  actions, record the window and undo information in the action transaction
+  so the worker can deliver the notices and summary in §5.3.
 - **Mail** is a small module in `packages/server` (the AGPL server), behind
   one `sendMail` function, so tests can capture what would be sent.
-- **Admission** (cli.md §9.1): the decision routes learn `unattended`. A
-  route on the closed list (§5.4) refuses an unattended caller before taking
-  any lock. The jobs guard that requires a browser session (`human()` in
-  `jobs/service.ts`) also admits an unattended CLI elevation for the routes
-  in §6.
+- **Admission** (cli.md §9.1): the decision routes learn `unattended`. For §5.4,
+  ignore the unattended grant and apply the route’s existing requirements. In `jobs/service.ts`, reuse the CLI admission checks for the specific
+  operations in §6 that gain a CLI path. Keep browser-only operations on
+  `human()`, including version withdrawal, which shares code with archive.
 - **The CLI** (`packages/cli`, MIT) adds `--remote`, `RETAINER_REMOTE`,
-  `--dangerously-skip-permissions`, `--hours`, `wait --timeout`, and the new
+  `--dangerously-skip-permissions` and the new
   commands in §6. `retainer whoami` shows the mode and time left.
 
 ## 11. Decided
@@ -398,8 +398,7 @@ each time:
 6. **Plans that send outside can be approved unattended.** The at-once
    notice is the check, which is what the flag's name warns about (§6).
 
-Kept out to stay lean: a daily email cap and a cool-down after a denial
-(§4.3 keeps only the limit of 3 pending), and a retention rule for notices.
+Kept out to stay lean: remote request caps, denial cool-downs and a notice retention rule.
 
 ## 12. Order
 
@@ -414,19 +413,21 @@ Following the repo's preference for fewer, larger PRs:
 
 ## 13. Tests
 
-- A remote request sends exactly one email, and only to the login's person;
-  a link opened by a scanner decides nothing; a second person opening it
-  sees "This request is for another account."
-- The limits in §4.3 hold under concurrent requests from one login.
-- An unattended window can't be approved without a passkey.
+- A remote request sends exactly one email, and only to the login's person
+  (a screen link too, with no `id` to wait on, its URL built by the server);
+  opening the link decides nothing. Only the login’s person can approve
+  an elevation or click.
+- A remote click can be approved after 10 minutes but expires after 12 hours
+  pending. A local wait timeout on a pending request still reports
+  `pending`. An approved click keeps the usual redemption deadline.
+- An unattended window can't be approved without a passkey. Its notices
+  go to the approving person immediately or in the 15-minute digest per
+  §5.3, followed by the summary when the window ends.
 - An action and its notice commit together or not at all; a window ending
   while an action waits on its locks refuses the action (`recheckElevation`,
   run concurrently).
-- Every route on the closed list refuses an unattended caller, including
-  key creation and starting a new window.
-- With the mail worker stopped for over 10 minutes, the window refuses new
-  actions with `notices_failing`, and admits them again once notices are
-  sent.
+- Every action in §5.4 still asks the person under an unattended window,
+  including key creation and starting a new window.
 - `retainer-ops key create --actor user:…` is refused in accounts mode and
   allowed in key mode; `retainer-ops job-plan pause` records
   `system:operator` and its reason.
