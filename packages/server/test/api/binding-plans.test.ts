@@ -900,3 +900,85 @@ it('uses the displayed field ID when a waiting target is renamed and its name re
     (await h.app.request(base, { key: h.key })).body.bindingChoices.company.fields.name.field,
   ).toBe('legalName');
 });
+
+it('resolves select values against the newly selected field', async () => {
+  const target = extensionFixture({
+    ...updateOnly,
+    bindings: [
+      {
+        key: 'company',
+        label: 'Companies',
+        description: 'Company status',
+        class: 'entity',
+        access: 'write',
+        required: true,
+        fields: [
+          {
+            key: 'status',
+            label: 'Status',
+            description: 'Status',
+            types: ['select'],
+            required: true,
+            values: ['open', 'done'],
+          },
+        ],
+      },
+    ],
+  });
+  const h = await setup(new ExtensionCatalog([{ manifest: target, actorCeiling: 'integration' }]));
+  for (const [name, options] of [
+    ['priorStatus', ['todo', 'completed']],
+    ['newStatus', ['open', 'done']],
+  ] as const) {
+    const schema = await h.change([
+      {
+        op: 'create_field',
+        object: 'company',
+        field: {
+          name,
+          label: name,
+          type: 'select',
+          settings: { options: options.map((value) => ({ value, label: value })) },
+        },
+      },
+    ]);
+    expect(schema.status, JSON.stringify(schema.body)).toBe(200);
+  }
+  const input = {
+    registrationId: target.universalId,
+    version: target.version,
+    settings: {},
+    bindings: {
+      company: {
+        action: 'existing',
+        objects: ['company'],
+        fields: {
+          status: {
+            action: 'existing',
+            field: 'priorStatus',
+            values: { open: 'todo', done: 'completed' },
+          },
+        },
+      },
+    },
+  };
+  const preview = await h.preview(input);
+  const installed = await h.commit(preview.body.planDigest, input);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  const path = `/v1/extensions/${installed.body.id}`;
+  const detail = (await h.app.request(path, { key: h.key })).body;
+  const company = detail.bindingTargets.find((obj: { name: string }) => obj.name === 'company');
+  const field = company.fields.find((f: { name: string }) => f.name === 'newStatus');
+  const updated = await h.app.request(`${path}/bindings`, {
+    key: h.key,
+    body: {
+      releaseDigest: detail.releaseDigest,
+      revision: detail.bindingsRevision,
+      changes: [{ binding: 'company', field: 'status', action: 'existing', id: field.id }],
+    },
+  });
+  expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+  expect(
+    (await h.app.request(path, { key: h.key })).body.bindingChoices.company.fields.status,
+  ).toMatchObject({ field: 'newStatus', values: { open: 'open', done: 'done' } });
+});

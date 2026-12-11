@@ -1975,14 +1975,7 @@ export class Extensions {
               (entry) => entry.id === pick.id && entry.status === 'active',
             );
             if (!field) throw conflict('stale_plan', 'The selected field changed.');
-            const previous = choice.fields[pick.field];
-            choice.fields[pick.field] = {
-              action: 'existing',
-              field: field.name,
-              ...(previous?.action === 'existing' && previous.values
-                ? { values: previous.values }
-                : {}),
-            };
+            choice.fields[pick.field] = { action: 'existing', field: field.name };
           } else choice.fields[pick.field] = { action: pick.action };
         }
       }
