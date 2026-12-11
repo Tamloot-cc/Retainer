@@ -1,14 +1,14 @@
 import type { JobPlan } from '@retainer/shared';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { MessageSquarePlus } from 'lucide-react';
+import { ChevronRight, MessageSquarePlus } from 'lucide-react';
 import { api, useWorkspace } from '../../api/client.js';
 import { EntryList } from '../../ui/entry.js';
-import { Button, Empty, GroupCard, Loading, Page, Section, Stack } from '../../ui/index.js';
+import { Button, Empty, Loading, Page, Section, Stack } from '../../ui/index.js';
 import { canStart } from '../agent/chats-search.js';
 import { byCursor, failedToLoad, QueryError } from '../state.js';
 import { jobsKey } from './model.js';
-import { JobRow, LiveCounts, liveTotal, PlanStatusBadge } from './state.js';
+import { endedTotal, JobRow, LiveCounts, liveTotal, PlanStatusBadge } from './state.js';
 
 /** Plans that need a person come first: paused ones, then the rest in their order. */
 const attentionFirst = (plans: JobPlan[]) =>
@@ -53,7 +53,6 @@ export function JobsPage() {
   return (
     <Page
       title="Jobs"
-      description="Each plan runs one job per record. Open a plan to see all its jobs."
       actions={
         <>
           {session.routinesAvailable ? (
@@ -62,7 +61,7 @@ export function JobsPage() {
             </Button>
           ) : null}
           {inChat ? (
-            <Button asChild>
+            <Button variant="primary" asChild>
               <Link to="/chat" search={{ new: 'job' }}>
                 <MessageSquarePlus size={14} /> New job
               </Link>
@@ -84,11 +83,11 @@ export function JobsPage() {
         ) : null}
         {shared.length ? (
           <Section title="Plans">
-            <Stack>
+            <div className="divide-y divide-border rounded-xl border border-border">
               {shared.map((plan) => (
                 <PlanGroup key={plan.id} plan={plan} />
               ))}
-            </Stack>
+            </div>
           </Section>
         ) : null}
         {plans.hasNextPage ? (
@@ -138,10 +137,10 @@ export function JobsPage() {
   );
 }
 
-/** How many jobs of a plan the list shows before "See all". */
+/** How many Stuck jobs of a plan the list shows before "See all". */
 const shownJobs = 5;
 
-/** A plan with its live jobs counted by state, its Stuck jobs, then its latest jobs. */
+/** A plan with its live jobs counted by state, and its Stuck jobs. */
 function PlanGroup({ plan }: { plan: JobPlan }) {
   const { session } = useWorkspace();
   const key = [...jobsKey(session.workspace.id), 'plan', plan.id];
@@ -157,47 +156,59 @@ function PlanGroup({ plan }: { plan: JobPlan }) {
     queryFn: ({ signal }) =>
       api.jobs({ signal, planId: plan.id, state: 'stuck', limit: shownJobs }),
   });
-  const latest = useQuery({
-    queryKey: [...key, 'jobs', 'latest'],
-    queryFn: ({ signal }) => api.jobs({ signal, planId: plan.id, limit: shownJobs }),
-  });
-  const stuck = stats.data?.live.stuck ?? stuckJobs.data?.items.length ?? 0;
-  const rows = [
-    ...(stuckJobs.data?.items ?? []),
-    ...(latest.data?.items ?? []).filter(
-      (job) => !stuckJobs.data?.items.some(({ id }) => id === job.id),
-    ),
-  ].slice(0, shownJobs);
-  const live = stats.data ? liveTotal(stats.data) : 0;
-  const ended = stats.data?.ended.reduce((sum, { count }) => sum + count, 0) ?? 0;
-  const total = live + ended;
+  const stuck = stuckJobs.data?.items ?? [];
+  const total = stats.data ? liveTotal(stats.data) + endedTotal(stats.data) : 0;
+  const title = plan.name ?? 'Untitled plan';
   return (
-    <GroupCard
-      title={plan.name ?? 'Untitled plan'}
-      link={{ to: '/jobs/plans/$planId', params: { planId: plan.id } }}
-      tone={plan.status === 'paused' || stuck > 0 ? 'attention' : 'neutral'}
-      status={
-        <>
-          <PlanStatusBadge plan={plan} />
-          {stats.data ? <LiveCounts stats={stats.data} /> : null}
-        </>
-      }
-      description={plan.description}
-      footer={
-        total > rows.length ? (
-          <Link to="/jobs/plans/$planId" params={{ planId: plan.id }} className="underline">
-            See all {total} jobs
-          </Link>
-        ) : undefined
-      }
-    >
-      {rows.length ? (
-        <EntryList label={`Jobs of ${plan.name ?? 'this plan'}`}>
-          {rows.map((job) => (
-            <JobRow key={job.id} job={job} />
-          ))}
-        </EntryList>
-      ) : undefined}
-    </GroupCard>
+    <section aria-label={title}>
+      <Link
+        to="/jobs/plans/$planId"
+        params={{ planId: plan.id }}
+        className="flex items-center gap-3 px-4 py-3 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+          <div className="min-w-0 flex-1">
+            <h3 dir="auto" className="break-words font-medium">
+              {title}
+            </h3>
+            {plan.description ? (
+              <p
+                dir="auto"
+                className="mt-0.5 line-clamp-2 break-words text-sm text-muted-foreground"
+              >
+                {plan.description}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 sm:max-w-[45%] sm:justify-end">
+            {stats.data ? <LiveCounts stats={stats.data} /> : null}
+            <PlanStatusBadge plan={plan} />
+          </div>
+        </div>
+        <ChevronRight
+          size={16}
+          className="shrink-0 text-muted-foreground rtl:rotate-180"
+          aria-hidden
+        />
+      </Link>
+      {stuck.length ? (
+        <div className="mx-4 mb-3 rounded-lg border border-warning/40 px-3">
+          <EntryList label={`Jobs of ${title}`}>
+            {stuck.map((job) => (
+              <JobRow key={job.id} job={job} />
+            ))}
+          </EntryList>
+          {total > stuck.length ? (
+            <Link
+              to="/jobs/plans/$planId"
+              params={{ planId: plan.id }}
+              className="block pb-2 text-sm underline"
+            >
+              See all {total} jobs
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 }

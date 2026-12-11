@@ -17,6 +17,7 @@ import {
 } from '../../ui/index.js';
 import { byCursor, QueryError } from '../state.js';
 import { JobAccess } from './approval.js';
+import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { jobsKey, useJobWords } from './model.js';
 import { actionErrorText, actionText, lastRunText, stateReasonText, wokeText } from './plain.js';
 import { JobStateBadge } from './state.js';
@@ -77,8 +78,13 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
   const noun = job.limits.maxSends > 0 ? 'send' : null;
   return (
     <Page
-      eyebrow={job.name}
-      eyebrowLink={{ to: '/jobs/plans/$planId', params: { planId: job.planId } }}
+      breadcrumbs={
+        <JobsBreadcrumbs
+          planId={job.planId}
+          planName={job.name}
+          current={job.focus?.label ?? 'Job'}
+        />
+      }
       title={job.focus ? (job.focus.label ?? 'Untitled record') : job.name}
       {...(job.description ? { description: job.description } : {})}
       actions={
@@ -101,12 +107,9 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
       }
     >
       <Stack>
-        <Link className="w-fit text-sm underline" to="/jobs">
-          All jobs
-        </Link>
         {control.error ? <Notice error>{control.error.message}</Notice> : null}
-        <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-          <dt className="font-medium">State</dt>
+        <dl className="grid rounded-xl border border-border p-4 gap-x-4 gap-y-2 text-sm grid-cols-[max-content_minmax(0,1fr)] [&>dt]:text-muted-foreground [&>dd]:min-w-0">
+          <dt className="font-medium">Status</dt>
           <dd className="space-y-1">
             <JobStateBadge state={job.state} />
             {stateReasonText(job) ? <p className="break-words">{stateReasonText(job)}</p> : null}
@@ -133,17 +136,11 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
               </dd>
             </>
           ) : null}
-          <dt className="font-medium">Plan</dt>
-          <dd>
-            <Link to="/jobs/plans/$planId" params={{ planId: job.planId }} className="underline">
-              {job.name}
-            </Link>
-          </dd>
           <dt className="font-medium">Started</dt>
           <dd>
             <JobTime value={job.startedAt} />
           </dd>
-          <dt className="font-medium">Used</dt>
+          <dt className="font-medium">Usage</dt>
           <dd>
             {job.runsStarted} of {job.limits.maxRuns} runs
             {noun ? `, ${job.sendCount} of ${job.limits.maxSends} messages` : ''}
@@ -171,7 +168,12 @@ function JobContents({ job, queryKey }: { job: JobDetail; queryKey: readonly str
             </Link>
           </Notice>
         ) : null}
-        {job.canControl && live ? <JobNote jobId={job.id} onSent={refresh} /> : null}
+        {job.canControl && live ? (
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium">Send a note to this job</summary>
+            <JobNote jobId={job.id} onSent={refresh} />
+          </details>
+        ) : null}
         <JobStory job={job} queryKey={queryKey} refresh={refresh} tools={tools} />
       </Stack>
     </Page>

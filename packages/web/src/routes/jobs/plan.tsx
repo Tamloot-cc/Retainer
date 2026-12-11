@@ -24,13 +24,14 @@ import {
 } from '../../ui/index.js';
 import { newChat } from '../agent/first-message.js';
 import { byCursor, QueryError } from '../state.js';
-import { JobAccess, JobApproval } from './approval.js';
+import { approveLabel, approveWithConsent, canGrantConsent, JobApproval } from './approval.js';
+import { JobsBreadcrumbs } from './breadcrumbs.js';
 import { JobBulkReviewCard } from './bulk-review.js';
 import { jobsKey, notAllowed, useJobWords } from './model.js';
-import { count, countOf, limitsText, rulesText, sendNoun } from './plain.js';
+import { count, countOf, rulesText, sendNoun } from './plain.js';
 import { JobPlanControls, JobVersionControls, PlanConfirmation } from './plan-controls.js';
 import { JobPreview } from './preview.js';
-import { JobRow, jobStateLabel, LiveCounts, liveTotal } from './state.js';
+import { endedTotal, JobRow, jobStateLabel, LiveCounts, liveTotal } from './state.js';
 import { JobTriggers } from './triggers.js';
 
 export function JobPlanPage() {
@@ -60,18 +61,33 @@ export function JobPlanPage() {
     plan.canEdit &&
     plan.status !== 'archived' &&
     !bulkReview &&
+    !selectedVersion &&
     session.agentAvailable
       ? plan.activeVersionId
       : null;
-  const visibleVersions = (plan?.versions ?? []).filter(
-    ({ id }) => !selectedVersion || id === selectedVersion,
+  const versions = [...(plan?.versions ?? [])].sort((a, b) => b.number - a.number);
+  const active = versions.find((v) => v.id === plan?.activeVersionId);
+  const version = selectedVersion
+    ? versions.find((v) => v.id === selectedVersion)
+    : (active ?? versions.find((v) => !v.withdrawnAt) ?? versions[0]);
+  const latestDraft = versions.find(
+    (v) => active && v.number > active.number && !v.withdrawnAt && !v.approvedAt,
   );
-  const shown = selectedVersion ? visibleVersions[0] : plan;
-  const active = plan?.versions.find(({ id }) => id === plan.activeVersionId);
+  const overview = !selectedVersion && !bulkReview;
+  const title = bulkReview ? 'Review jobs' : (version?.name ?? plan?.name ?? 'Job plan');
+  const description = version?.description;
   return (
     <Page
-      title={shown?.name ?? 'Job plan'}
-      {...(shown?.description ? { description: shown.description } : {})}
+      breadcrumbs={
+        <JobsBreadcrumbs
+          {...(overview ? {} : { planId, planName: plan?.name })}
+          current={
+            overview || bulkReview ? title : version ? `Version ${version.number}` : 'Version'
+          }
+        />
+      }
+      title={title}
+      {...(!bulkReview && description ? { description } : {})}
       actions={
         base ? (
           <Button variant="outline" disabled={edit.isPending} onClick={() => edit.mutate(base)}>
@@ -82,9 +98,6 @@ export function JobPlanPage() {
     >
       <Stack>
         {edit.error ? <Notice error>{edit.error.message}</Notice> : null}
-        <Link className="w-fit text-sm underline" to="/jobs">
-          All jobs
-        </Link>
         {plan?.operatorPauses?.map((pause) => (
           <Notice key={pause.at} announce={false}>
             Operator paused this plan on {new Date(pause.at).toLocaleString()}. {pause.reason}
@@ -94,49 +107,84 @@ export function JobPlanPage() {
         {query.error ? <QueryError error={query.error} retry={() => void query.refetch()} /> : null}
         {!plan && !query.error ? <Loading>Loading job plan…</Loading> : null}
         {plan && !bulkReview ? (
-          selectedVersion ? (
-            <>
-              <Link
-                className="w-fit text-sm underline"
-                to="/jobs/plans/$planId"
-                params={{ planId }}
-                search={{}}
-              >
-                Back to the plan
-              </Link>
-              {!visibleVersions.length ? (
-                <Notice error>This plan version is unavailable.</Notice>
-              ) : null}
-              {visibleVersions.map((version) => (
-                <VersionReview key={version.id} plan={plan} version={version} />
-              ))}
-            </>
-          ) : (
-            <>
-              <PauseBanner plan={plan} />
-              <JobPlanControls plan={plan} />
-              {active ? <PlanSummary version={active} /> : null}
-              {plan.triggers.length ? (
-                <JobTriggers planId={plan.id} triggers={plan.triggers} />
-              ) : null}
-              {plan.kind === 'shared' ? (
-                <>
-                  <PlanJobs plan={plan} />
-                  {plan.triggers.some(
+          <>
+            {overview ? (
+              <>
+                <PauseBanner plan={plan} />
+                <JobPlanControls key={plan.id} plan={plan} />
+              </>
+            ) : null}
+            {version ? (
+              <section className="space-y-3" aria-label="Plan version">
+                <div className="flex flex-wrap items-center gap-3">
+                  <SelectMenu
+                    label="Version"
+                    value={version.id}
+                    options={versions.map((v) => ({
+                      value: v.id,
+                      label: `Version ${v.number} · ${versionStatus(v, plan)}`,
+                    }))}
+                    onChange={(id) =>
+                      void navigate({
+                        to: '/jobs/plans/$planId',
+                        params: { planId },
+                        search: { version: id },
+                      })
+                    }
+                  />
+                  {overview && active ? (
+                    <Link
+                      className="text-sm font-medium underline underline-offset-4"
+                      to="/jobs/plans/$planId"
+                      params={{ planId }}
+                      search={{ version: active.id }}
+                    >
+                      View plan details
+                    </Link>
+                  ) : null}
+                  {overview && latestDraft ? (
+                    <Link
+                      className="text-sm font-medium underline"
+                      to="/jobs/plans/$planId"
+                      params={{ planId }}
+                      search={{ version: latestDraft.id }}
+                    >
+                      Review latest draft
+                    </Link>
+                  ) : null}
+                  {version.validation.status === 'valid' &&
+                  !version.withdrawnAt &&
+                  plan.status !== 'archived' &&
+                  canMutate(session) &&
+                  (plan.kind !== 'one_off' || plan.canEdit) ? (
+                    <JobPreview key={version.id} version={version} />
+                  ) : null}
+                </div>
+                {!overview || !active ? (
+                  <VersionReview key={version.id} plan={plan} version={version} />
+                ) : null}
+              </section>
+            ) : selectedVersion ? (
+              <Notice error>This plan version is unavailable.</Notice>
+            ) : null}
+            {overview && plan.triggers.length ? (
+              <details className="rounded-lg border border-border px-4 py-3">
+                <summary className="cursor-pointer text-sm font-medium">
+                  Triggers and recent checks ({plan.triggers.length})
+                </summary>
+                <div className="mt-4 space-y-5">
+                  <JobTriggers planId={plan.id} triggers={plan.triggers} />
+                  {plan.kind === 'shared' &&
+                  plan.triggers.some(
                     ({ source }) => source.kind === 'schedule' && source.records,
                   ) ? (
                     <PlanSweeps plan={plan} />
                   ) : null}
-                </>
-              ) : null}
-              <section className="space-y-3" aria-label="Versions">
-                <h2 className="font-semibold">Versions</h2>
-                {visibleVersions.map((version) => (
-                  <VersionReview key={version.id} plan={plan} version={version} />
-                ))}
-              </section>
-            </>
-          )
+                </div>
+              </details>
+            ) : null}
+            {overview && plan.kind === 'shared' ? <PlanJobs key={plan.id} plan={plan} /> : null}
+          </>
         ) : null}
       </Stack>
     </Page>
@@ -166,44 +214,13 @@ function PauseBanner({ plan }: { plan: JobPlanDetail }) {
   );
 }
 
-/** The active version in words: what each job does, when it stops, its limits and access. */
-function PlanSummary({ version }: { version: JobPlanVersion }) {
-  const { objects } = useJobWords();
-  const noun = sendNoun(version.grantCeiling);
-  const rules = rulesText(version.rules, objects, noun);
-  return (
-    <section className="space-y-2" aria-label="What each job does">
-      <h2 className="font-semibold">What each job does</h2>
-      <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
-        <dt className="font-medium">Instructions</dt>
-        <dd dir="auto" className="max-h-64 overflow-auto whitespace-pre-wrap break-words">
-          {version.goal}
-        </dd>
-        <dt className="font-medium">Finished when</dt>
-        <dd dir="auto" className="whitespace-pre-wrap break-words">
-          {version.completionCriteria}
-        </dd>
-        <dt className="font-medium">Rules</dt>
-        <dd>
-          {rules.length ? (
-            <ul className="space-y-1">
-              {rules.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          ) : (
-            'None. A job stops only when it finishes or reaches a limit.'
-          )}
-        </dd>
-        <dt className="font-medium">Limits for each job</dt>
-        <dd>{limitsText(version.limits, noun)}</dd>
-        <dt className="font-medium">Access</dt>
-        <dd className="min-w-0 break-words">
-          <JobAccess access={version.access} />
-        </dd>
-      </dl>
-    </section>
-  );
+function versionStatus(version: JobPlanVersion, plan: JobPlanDetail) {
+  if (version.withdrawnAt) return 'Withdrawn';
+  if (version.id === plan.activeVersionId) return 'Active';
+  if (version.approvedAt) return 'Previous';
+  if (version.validation.status === 'pending') return 'Checking';
+  if (version.validation.status === 'invalid') return 'Invalid';
+  return 'Draft';
 }
 
 /** How the plan's jobs ended, grouped by outcome: "12 done: All tasks are done". */
@@ -260,10 +277,27 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
       // Stopping a job closes its open questions.
       client.invalidateQueries({ queryKey: [session.workspace.id, 'review'] }),
     ]);
-  const rows = jobs.data?.pages.flatMap(({ items }) => items) ?? [];
+  const pinned = !state ? (stuck.data?.items ?? []) : [];
+  const rows = (jobs.data?.pages.flatMap(({ items }) => items) ?? []).filter(
+    (job) => !pinned.some((pin) => pin.id === job.id),
+  );
   return (
     <section className="space-y-3" aria-label="Jobs">
-      <h2 className="font-semibold">Jobs</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold">Jobs</h2>
+        <div className="w-fit">
+          <SelectMenu
+            label="Show"
+            size="small"
+            value={state ?? 'all'}
+            options={stateFilters.map((value) => ({
+              value: value ?? 'all',
+              label: value ? jobStateLabel(value) : 'All jobs',
+            }))}
+            onChange={(value) => setState(value === 'all' ? undefined : (value as JobState))}
+          />
+        </div>
+      </div>
       {stats.data ? (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -273,7 +307,14 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
               tried in 30 days
             </Badge>
           </div>
-          <EndedSummary stats={stats.data} />
+          {stats.data.ended.length ? (
+            <details className="text-sm text-muted-foreground">
+              <summary className="cursor-pointer">
+                {endedTotal(stats.data)} ended · View outcomes
+              </summary>
+              <EndedSummary stats={stats.data} />
+            </details>
+          ) : null}
         </div>
       ) : null}
       {control && (live > 0 || stuckCount > 0) ? (
@@ -307,33 +348,21 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
         <QueryError error={stats.error} retry={() => void stats.refetch()} />
       ) : null}
       {message ? <Notice>{message}</Notice> : null}
-      {stuck.data?.items.length ? (
+      {pinned.length ? (
         <Section
           title="Stuck jobs"
           hint="A job is Stuck after two failed runs in a row. Retry it once the cause is fixed."
         >
           <EntryList label="Stuck jobs">
-            {stuck.data.items.map((job) => (
+            {pinned.map((job) => (
               <JobRow key={job.id} job={job} />
             ))}
           </EntryList>
         </Section>
       ) : null}
-      <Section title={state ? `${jobStateLabel(state)} jobs` : 'All jobs'}>
-        <div className="w-fit">
-          <SelectMenu
-            label="Show"
-            size="small"
-            value={state ?? 'all'}
-            options={stateFilters.map((value) => ({
-              value: value ?? 'all',
-              label: value ? jobStateLabel(value) : 'All jobs',
-            }))}
-            onChange={(value) => setState(value === 'all' ? undefined : (value as JobState))}
-          />
-        </div>
+      <div className="space-y-2">
         {jobs.error ? <QueryError error={jobs.error} retry={() => void jobs.refetch()} /> : null}
-        {jobs.data && !rows.length ? (
+        {jobs.data && !rows.length && !pinned.length ? (
           <p className="text-sm text-muted-foreground">No jobs here yet.</p>
         ) : null}
         <EntryList label="Plan jobs">
@@ -346,12 +375,21 @@ function PlanJobs({ plan }: { plan: JobPlanDetail }) {
             More jobs
           </Button>
         ) : null}
-      </Section>
+      </div>
     </section>
   );
 }
 
-const stateFilters = [undefined, 'waiting', 'needs_you', 'stuck', 'done', 'stopped'] as const;
+const stateFilters = [
+  undefined,
+  'running',
+  'waiting',
+  'needs_you',
+  'stuck',
+  'done',
+  'stopped',
+  'expired',
+] as const;
 
 const activeGrant = (plan: JobPlanDetail) =>
   plan.versions.find(({ id }) => id === plan.activeVersionId)?.grantCeiling ?? { tools: [] };
@@ -435,27 +473,32 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
   const queryKey = jobsKey(session.workspace.id);
   const { objects } = useJobWords();
   const approve = useMutation({
-    mutationFn: () => api.approveJobPlanVersion(plan.id, version.id, plan.activeVersionId),
-    onSuccess: () => void client.invalidateQueries({ queryKey }),
+    mutationFn: () =>
+      approveWithConsent(plan.id, version, () =>
+        api.approveJobPlanVersion(plan.id, version.id, plan.activeVersionId),
+      ),
+    onSettled: () => client.invalidateQueries({ queryKey }),
   });
   const consent = useMutation({
     mutationFn: (digest: string) => api.consentJobPlanVersion(plan.id, version.id, digest),
-    onSuccess: () => void client.invalidateQueries({ queryKey }),
+    onSettled: () => client.invalidateQueries({ queryKey }),
   });
   const valid = version.validation.status === 'valid';
   const ready = valid && !version.approvedAt && !version.withdrawnAt && plan.status !== 'archived';
   const active = plan.activeVersionId === version.id;
-  const canPreview = canMutate(session) && (plan.kind !== 'one_off' || plan.canEdit === true);
   const grant = version.consent;
+  const withConsent = canGrantConsent(grant);
+  const canApprove = ready && plan.kind === 'shared' && canMutate(session, 'admin');
   const error = approve.error ?? consent.error;
   const noun = sendNoun(version.grantCeiling);
-  const status = active
-    ? 'Active version'
-    : version.withdrawnAt
-      ? 'Withdrawn'
-      : version.validation.status === 'pending'
-        ? 'Checking the plan in the sandbox…'
-        : undefined;
+  const status =
+    ready && grant && !grant.granted && !grant.canGrant
+      ? `Waiting for account access from ${grant.member}`
+      : version.withdrawnAt
+        ? 'Withdrawn'
+        : version.validation.status === 'pending'
+          ? 'Checking the plan in the sandbox…'
+          : undefined;
   return (
     <section className="space-y-2" aria-label={`Version ${version.number}`}>
       {!valid &&
@@ -465,7 +508,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
           </Notice>
         ))}
       <JobApproval
-        reviewing={ready}
+        embedded
         details={{
           title: `Version ${version.number}`,
           name: version.name,
@@ -484,7 +527,7 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
         status={status}
         actions={
           <>
-            {ready && grant?.canGrant && !grant.granted ? (
+            {ready && !canApprove && withConsent ? (
               <Button
                 disabled={consent.isPending || consent.isSuccess}
                 onClick={() => consent.mutate(grant.bindingDigest)}
@@ -492,12 +535,17 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
                 Consent to use my account
               </Button>
             ) : null}
-            {ready && plan.kind === 'shared' && canMutate(session, 'admin') ? (
+            {canApprove ? (
               <Button
-                disabled={approve.isPending || approve.isSuccess || (!!grant && !grant.granted)}
+                variant="primary"
+                disabled={
+                  approve.isPending ||
+                  approve.isSuccess ||
+                  (!!grant && !grant.granted && !grant.canGrant)
+                }
                 onClick={() => approve.mutate()}
               >
-                Approve version
+                {approveLabel(withConsent)}
               </Button>
             ) : null}
             <JobVersionControls
@@ -508,9 +556,6 @@ function VersionReview({ plan, version }: { plan: JobPlanDetail; version: JobPla
           </>
         }
       />
-      {valid && !version.withdrawnAt && plan.status !== 'archived' && canPreview ? (
-        <JobPreview version={version} />
-      ) : null}
     </section>
   );
 }

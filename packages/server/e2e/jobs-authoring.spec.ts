@@ -292,10 +292,11 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
     await accounts.checkJobDrafts(workspaceId);
     await page.goto(new URL(draft.reviewPath, accounts.url).href);
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByText('Based on an earlier version').click();
     await expect(page.getByText(base.versionId, { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Check handoffs every day' })).toBeVisible();
-    // The proposed schedule reads plainly on the card and in the trigger list.
-    await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(2);
+    // The proposed schedule reads plainly once on the card.
+    await expect(page.getByText('Every day at 08:00: starts one job each time.')).toHaveCount(1);
     await expect(page.getByText('0 8 * * *')).toHaveCount(0);
     await expect(page.getByText('Waiting for the named member’s account consent')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Approve version' })).toBeDisabled();
@@ -313,9 +314,13 @@ test('reviews shared consent and trigger activation separately and keeps bulk re
       await accounts.owner`select id from job_triggers where plan_id=${draft.planId}`,
     ).toHaveLength(0);
     await page.getByRole('button', { name: 'Enable trigger' }).click();
-    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
+    ).toBeVisible();
     await page.reload();
-    await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Plan triggers' }).getByText('On', { exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Enable trigger' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Turn off', exact: true }).click();
     await expect(page.getByText('Off', { exact: true })).toBeVisible();

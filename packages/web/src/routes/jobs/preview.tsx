@@ -35,14 +35,14 @@ export function JobPreview({ version }: { version: JobPlanVersion }) {
   if (!open)
     return (
       <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-        Dry run
+        Dry run v{version.number}
       </Button>
     );
   const report = result.data;
   const pending = preview.isPending || report?.status === 'queued' || report?.status === 'running';
   return (
-    <section aria-label="Dry run" className="space-y-3 rounded-lg border border-border p-4">
-      <h3 className="font-semibold">Dry run</h3>
+    <section aria-label="Dry run" className="w-full space-y-3 rounded-lg border border-border p-4">
+      <h3 className="font-semibold">Dry run · Version {version.number}</h3>
       <p className="text-sm text-muted-foreground">
         Preview a first run in the sandbox. It uses sample data and records what it can reach before
         it needs a live result.

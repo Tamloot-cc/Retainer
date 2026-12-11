@@ -7,7 +7,7 @@ import type {
   Session,
 } from '@retainer/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api, WorkspaceContext } from '../../api/client.js';
@@ -139,7 +139,12 @@ it('lists plans first with live jobs by state, Stuck jobs under their plan, and 
   expect(rows[0]?.textContent).toContain('Patient noa');
   expect(rows[0]?.textContent).toContain('Its runs failed twice in a row');
   expect(clinic.textContent).not.toContain('run_failed');
-  expect(rows).toHaveLength(2);
+  expect(rows).toHaveLength(1);
+  expect(
+    jobs.mock.calls
+      .filter(([options]) => options?.planId === 'clinic')
+      .map(([options]) => options?.state),
+  ).toEqual(['stuck']);
   expect(within(clinic).getByRole('link', { name: 'See all 22 jobs' })).toBeTruthy();
   expect(await screen.findByText('One-off check')).toBeTruthy();
   expect(screen.queryByText('Plan solo')).toBeNull();
@@ -235,11 +240,10 @@ it('shows why a plan paused, its rules, its last checks and the controls over al
   expect(
     screen.getByText(/ask the agent to fix the plan, approve the fix, then resume/i),
   ).toBeTruthy();
-  expect(
-    screen.getAllByText(
-      'At least 3 days between messages it sends on its own. An answer to a reply goes out at once.',
-    ).length,
-  ).toBeGreaterThan(0);
+  expect(screen.getByRole('link', { name: 'View plan details' }).getAttribute('href')).toBe(
+    '/jobs/plans/clinic?version=clinic-v1',
+  );
+  fireEvent.click(screen.getByText(/Triggers and recent checks/));
   expect(
     await screen.findByText('Matches 7 records now. The next run would start 2 jobs.'),
   ).toBeTruthy();
@@ -321,3 +325,76 @@ it('lists live jobs whose plan the list no longer shows, and stops loading when 
     expect.objectContaining({ planHidden: true, ended: false }),
   );
 });
+
+it('opens only the requested version and scopes its dry run to that version', async () => {
+  router.params = { planId: 'clinic' };
+  router.search = { version: 'clinic-v2' };
+  const first = detail().versions[0];
+  if (!first) throw new Error('Missing fixture version');
+  vi.spyOn(api, 'jobPlan').mockResolvedValue(
+    detail({
+      versions: [
+        first,
+        { ...first, id: 'clinic-v2', number: 2, goal: 'New instructions', approvedAt: null },
+      ],
+    }),
+  );
+  show(<JobPlanPage />);
+  expect(await screen.findByRole('button', { name: 'Dry run v2' })).toBeTruthy();
+  expect(screen.queryByText(first.goal)).toBeNull();
+  expect(screen.getByText('New instructions')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Dry run v1' })).toBeNull();
+  expect(
+    within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', {
+      name: 'Jobs',
+    }),
+  ).toBeTruthy();
+  expect(
+    screen.getAllByText(
+      'At least 3 days between messages it sends on its own. An answer to a reply goes out at once.',
+    ).length,
+  ).toBeGreaterThan(0);
+});
+
+it.each([
+  { canGrant: true, granted: false },
+  { canGrant: false, granted: false },
+  { canGrant: true, granted: true },
+])(
+  'approves a version only with account access ($canGrant, $granted)',
+  async ({ canGrant, granted }) => {
+    router.params = { planId: 'clinic' };
+    router.search = { version: 'clinic-v2' };
+    const first = detail().versions[0];
+    if (!first) throw new Error('Missing fixture version');
+    const version = {
+      ...first,
+      id: 'clinic-v2',
+      number: 2,
+      approvedAt: null,
+      consent: { canGrant, granted, member: 'Ada', accounts: [], bindingDigest: 'reviewed' },
+    };
+    vi.spyOn(api, 'jobPlan').mockResolvedValue(detail({ versions: [first, version] }));
+    const consent = vi.spyOn(api, 'consentJobPlanVersion').mockResolvedValue(version);
+    const approve = vi.spyOn(api, 'approveJobPlanVersion').mockResolvedValue(version);
+    show(<JobPlanPage />);
+    const button = await screen.findByRole('button', {
+      name: canGrant && !granted ? 'Allow account access and approve' : 'Approve version',
+    });
+    if (!canGrant && !granted) {
+      expect(button.hasAttribute('disabled')).toBe(true);
+      expect(screen.getByText('Waiting for account access from Ada')).toBeTruthy();
+      fireEvent.click(button);
+      expect(approve).not.toHaveBeenCalled();
+      expect(consent).not.toHaveBeenCalled();
+      return;
+    }
+    fireEvent.click(button);
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('clinic', 'clinic-v2', 'clinic-v1'));
+    if (granted) expect(consent).not.toHaveBeenCalled();
+    else {
+      expect(consent).toHaveBeenCalledWith('clinic', 'clinic-v2', 'reviewed');
+      expect(consent).toHaveBeenCalledBefore(approve);
+    }
+  },
+);

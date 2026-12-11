@@ -223,7 +223,9 @@ it('tells one record’s story: what woke each run, what it sent, how it ended a
   });
   renderJob();
   expect(await screen.findByRole('heading', { name: 'Dana Levi' })).toBeTruthy();
-  expect(screen.getAllByRole('link', { name: 'Pre-treatment follow-up' })).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'Pre-treatment follow-up' }).getAttribute('href')).toBe(
+    '/jobs/plans/plan-1',
+  );
   expect(await screen.findByText('A reply arrived')).toBeTruthy();
   expect(screen.getByText('Started because the record matched')).toBeTruthy();
   expect(screen.getByText('Book a calendar entry')).toBeTruthy();
