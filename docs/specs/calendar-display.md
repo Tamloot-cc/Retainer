@@ -1,6 +1,6 @@
 # Calendar display upgrade: spec
 
-Status: **proposed** 2026-12-11.
+Status: **accepted** 2026-12-11. PR 1 (display) and PR 2 (interaction) in progress.
 
 This spec changes how the workspace Calendar page (`/calendar`: Week, Day,
 Month and Agenda) draws meetings and how people move around it. It fixes
