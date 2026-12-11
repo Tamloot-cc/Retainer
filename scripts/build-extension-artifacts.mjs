@@ -11,6 +11,7 @@ import { gmailManifest } from '../packages/runner/dist/gmail-contract.js';
 import { googleCalendarManifest } from '../packages/runner/dist/google-calendar-contract.js';
 import { granolaManifest } from '../packages/runner/dist/granola-contract.js';
 import { tamlootManifest } from '../packages/runner/dist/tamloot-contract.js';
+import { tregManifest } from '../packages/runner/dist/treg-contract.js';
 import { whatsappManifest } from '../packages/runner/dist/whatsapp-contract.js';
 import { stableJson } from '../packages/server/dist/stable-json.js';
 import {
@@ -440,6 +441,46 @@ writeEnrichment(
     driverTarget: 'enrichment',
   })),
 );
+
+// The operator selects treg's catalog and job bundle for Compose or hosted execution.
+{
+  const bundleId = 'treg';
+  const treg = tregManifest({
+    version,
+    packageDigest,
+    handlerDigest: hash(readFileSync(resolve(root, 'packages/runner/dist/treg.js'))),
+    serverRange: manifest.serverRange,
+  });
+  const releaseDigest = hash(stableJson(treg));
+  const out = resolve(root, 'artifacts/extensions', bundleId);
+  mkdirSync(out, { recursive: true });
+  const write = (name, value) =>
+    writeFileSync(resolve(out, name), `${JSON.stringify(value, null, 2)}\n`);
+  write('manifest.json', treg);
+  write('catalog.json', [{ manifest: treg, actorCeiling: 'agent', runtimeEnabled: true }]);
+  write('metadata.json', {
+    commit,
+    version,
+    development,
+    releaseDigest,
+    contentDigest: contentDigest(treg),
+    packageDigest,
+    bundleId,
+    functionIds: treg.functions.map((fn) => fn.universalId),
+  });
+  write(
+    'executables.json',
+    treg.functions.map((fn) => ({
+      registrationId: treg.universalId,
+      releaseDigest,
+      functionId: fn.universalId,
+      handlerDigest: fn.handlerDigest,
+      packageDigest,
+      runtimeVersion: 'node24',
+      driverTarget: bundleId,
+    })),
+  );
+}
 
 // Each member connects their own Tamloot account.
 const tamloot = tamlootManifest({

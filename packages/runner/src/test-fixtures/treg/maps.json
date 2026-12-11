@@ -1,0 +1,123 @@
+{
+  "output": {
+    "places": [
+      {
+        "title": "דנטל קליניק מרפאת שיניים בפתח תקווה - Dental Clinic Global Towers",
+        "domain": null,
+        "rank_absolute": 1,
+        "rating": {
+          "value": 5
+        }
+      },
+      {
+        "title": "tel-aviv dental clinic.מרפאת שיניים חירום",
+        "domain": "www.telavivdental.com",
+        "rank_absolute": 2,
+        "rating": {
+          "value": 4.7
+        }
+      },
+      {
+        "title": "Dr. Jaffaly haled dentist",
+        "domain": "www.dantedental.co.il",
+        "rank_absolute": 3,
+        "rating": {
+          "value": 4.9
+        }
+      },
+      {
+        "title": "Dental Harmonia Tel Aviv רופא שיניים תל אביב",
+        "domain": "dental-harmonia-tel-aviv.com",
+        "rank_absolute": 4,
+        "rating": {
+          "value": 4.9
+        }
+      },
+      {
+        "title": "ד\"ר בן מילר, רופא שיניים בתל אביב -Tel Aviv Dentist Dr. Ben Miller",
+        "domain": "drbenmiller.com",
+        "rank_absolute": 5,
+        "rating": {
+          "value": 4.9
+        }
+      },
+      {
+        "title": "Dental Aviv Dr Leslie Chen Mrejen - רופא שיניים דנטל אביב ד\"ר לסלי חן מרג'ן",
+        "domain": "dentalaviv.com",
+        "rank_absolute": 6,
+        "rating": {
+          "value": 4.7
+        }
+      },
+      {
+        "title": "Easy Smile Dental Clinic - Dr. Luke",
+        "domain": "easysmile.zapweb.co.il",
+        "rank_absolute": 7,
+        "rating": {
+          "value": 4.9
+        }
+      },
+      {
+        "title": "איאן מרכז לרפואת שיניים AYAN Dental Center",
+        "domain": null,
+        "rank_absolute": 8,
+        "rating": {
+          "value": 4.8
+        }
+      },
+      {
+        "title": "Tel Aviv's Premier Dentistry & Orthodontics Clinic",
+        "domain": "www.dentist-telaviv.com",
+        "rank_absolute": 9,
+        "rating": {
+          "value": 5
+        }
+      },
+      {
+        "title": "מרפאת שיניים בתל אביב - רופא שיניים בתל אביב: רשת שיניים",
+        "domain": "shinaim.net",
+        "rank_absolute": 10,
+        "rating": {
+          "value": 4.6
+        }
+      },
+      {
+        "title": "ד''ר תום פיזיצקי | רפואת שיניים חירום בתל אביב",
+        "domain": "tfdental.co.il",
+        "rank_absolute": 11,
+        "rating": {
+          "value": 5
+        }
+      },
+      {
+        "title": "דר' ענת תדיר - מומחית חניכיים",
+        "domain": "anattadir-perio.com",
+        "rank_absolute": 12,
+        "rating": {
+          "value": 5
+        }
+      }
+    ],
+    "count": 101
+  },
+  "raw": {
+    "items_count": 101
+  },
+  "_treg": {
+    "served_by": "dataforseo.x.serp-google-maps-live-advanced",
+    "provider": "dataforseo",
+    "tier": "platform",
+    "outcome": "hit",
+    "tried": [
+      {
+        "endpoint_id": "dataforseo.x.serp-google-maps-live-advanced",
+        "provider": "dataforseo",
+        "outcome": "hit",
+        "status": 200,
+        "charged_micro": 1400
+      }
+    ],
+    "charged_micro": 1400,
+    "dropped": null
+  }
+}

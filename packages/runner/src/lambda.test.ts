@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { handle } from './handle.js';
 import { handler } from './lambda.js';
 import { FIXTURE_INSTALL_ID } from './registry.js';
+import { TREG } from './treg-contract.js';
 import { FIXTURE_WEBHOOK_ID } from './webhooks.js';
 
 vi.mock('node:fs/promises', async (original) => ({
@@ -110,6 +111,19 @@ test('fixes each Lambda role, rejects invalid mode, runtime, deadlines and malfo
   Object.defineProperty(process.versions, 'node', { value: '26.0.0', configurable: true });
   expect(await handle('{}', 'job')).toEqual({ status: 'failed', code: 'incompatible_runtime' });
   Object.defineProperty(process.versions, 'node', { value: '24.0.0', configurable: true });
+});
+
+test('runs the treg bundle in the hosted job role with its deployment credential', async () => {
+  vi.stubEnv('RETAINER_BUNDLED_RELEASE_DIGEST', digest);
+  vi.stubEnv('RETAINER_RUNNER_MODE', 'job');
+  const invocation = { ...job(), functionId: TREG.find, input: { query: '', platform: 'bing' } };
+  vi.stubEnv('TREG_TOKEN', '');
+  expect(await handler(invocation)).toEqual({ status: 'failed', code: 'provider_not_configured' });
+  vi.stubEnv('TREG_TOKEN', 'fixture-treg-token');
+  expect(await handler(invocation)).toMatchObject({
+    status: 'succeeded',
+    output: { tools: [{ id: 'treg.bing.serp.organic' }] },
+  });
 });
 
 test('reuses one warm environment without carrying installation, credentials, KV or files to the next invocation', async () => {

@@ -1,0 +1,9 @@
+{
+  "detail": {
+    "error": "identity_incomplete",
+    "endpoint_id": "treg.companies.enrich",
+    "message": "treg.google.serp.maps needs exactly one identity variant in the JSON body: {q}",
+    "variants": [["q"]],
+    "charged_micro": 0
+  }
+}

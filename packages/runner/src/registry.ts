@@ -12,6 +12,8 @@ import { GRANOLA_FUNCTION_IDS } from './granola-contract.js';
 import { apiFetch, retryTransient } from './outcome.js';
 import { executeTamloot } from './tamloot.js';
 import { TAMLOOT_FUNCTION_IDS } from './tamloot-contract.js';
+import { executeTreg } from './treg.js';
+import { TREG_FUNCTION_IDS } from './treg-contract.js';
 import { executeWebhookFixture, WEBHOOK_SETUP_ID, WEBHOOK_SYNC_ID } from './webhook-fixture.js';
 import { executeWhatsApp, whatsappFunctionIds } from './whatsapp.js';
 
@@ -39,6 +41,8 @@ export async function execute(
     return executeGranola(invocation, signal, transport);
   if (ENRICHMENT_FUNCTION_IDS.includes(invocation.functionId))
     return executeEnrichment(invocation, signal, transport);
+  if (TREG_FUNCTION_IDS.includes(invocation.functionId))
+    return executeTreg(invocation, signal, transport);
   if ([WEBHOOK_SETUP_ID, WEBHOOK_SYNC_ID].includes(invocation.functionId))
     return executeWebhookFixture(invocation, signal, transport);
   if (![FIXTURE_FUNCTION_ID, FIXTURE_INSTALL_ID].includes(invocation.functionId))

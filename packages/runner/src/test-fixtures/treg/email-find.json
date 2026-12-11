@@ -1,0 +1,47 @@
+{
+  "output": {
+    "email": "lead@example.test",
+    "confidence": 0.9,
+    "verified": true
+  },
+  "raw": {
+    "email": "lead@example.test"
+  },
+  "_treg": {
+    "served_by": "filtrat-finder.people.email.find",
+    "provider": "filtrat-finder",
+    "tier": "platform",
+    "domain_match": true,
+    "outcome": "hit",
+    "tried": [
+      {
+        "endpoint_id": "crawl4ai.people.email.find",
+        "provider": "crawl4ai",
+        "outcome": "miss",
+        "status": 404,
+        "charged_micro": 0
+      },
+      {
+        "endpoint_id": "quickenrich.people.email.find",
+        "provider": "quickenrich",
+        "outcome": "miss",
+        "status": 200,
+        "charged_micro": 0
+      },
+      {
+        "endpoint_id": "filtrat-finder.people.email.find",
+        "provider": "filtrat-finder",
+        "outcome": "hit",
+        "status": 200,
+        "charged_micro": 4500
+      }
+    ],
+    "charged_micro": 4500,
+    "dropped": [
+      {
+        "endpoint_id": "aiark.people.email.find",
+        "why": "needs {linkedin_url}"
+      }
+    ]
+  }
+}
