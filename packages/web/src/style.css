@@ -60,6 +60,12 @@
       transform: translateX(100%);
     }
   }
+  --animate-bottom-sheet-in: bottom-sheet-in 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  @keyframes bottom-sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
   /* A collapsible opening and closing (Trace). Adapted from shadcn/ui (MIT); see THIRD_PARTY.md. */
   --animate-collapsible-down: collapsible-down 200ms ease-out;
   --animate-collapsible-up: collapsible-up 200ms ease-out;

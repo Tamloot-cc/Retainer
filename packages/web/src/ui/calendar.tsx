@@ -1,11 +1,12 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { CSSProperties, ReactNode } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
 import type { CategoryColor } from './colors.js';
 import { cn } from './core.js';
 import { useDragItem, useDropTarget } from './drag.js';
 import { ColorDot } from './identity.js';
 import { Button } from './index.js';
+import { MonthPicker } from './month-picker.js';
 import { PanelHeader, Popover } from './popover.js';
 
 /** The bar over a month: its name, then previous, today and next. */
@@ -16,9 +17,17 @@ export function CalendarHeader({
   onToday,
   period = 'month',
   responsive = false,
+  picker,
   children,
 }: {
   title: string;
+  /** Makes the title a button that opens a month to jump to a date from. */
+  picker?: {
+    value: string;
+    today: string;
+    shown: [string, string];
+    onPick: (date: string) => void;
+  };
   onPrevious: () => void;
   onNext: () => void;
   onToday: () => void;
@@ -34,8 +43,12 @@ export function CalendarHeader({
         responsive ? '@lg:flex-nowrap' : 'sm:flex-nowrap',
       )}
     >
-      <h2 className="min-w-0 truncate text-sm font-semibold" aria-live="polite">
-        {title}
+      {/* With a picker, the title's button pads out; the heading's margin keeps the text aligned. */}
+      <h2
+        className={cn('min-w-0 truncate text-sm font-semibold', picker && '-ms-1.5')}
+        aria-live="polite"
+      >
+        {picker ? <DatePickerTitle title={title} {...picker} /> : title}
       </h2>
       <div className="flex shrink-0 items-center">
         <Button
@@ -64,6 +77,44 @@ export function CalendarHeader({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function DatePickerTitle({
+  title,
+  value,
+  today,
+  shown,
+  onPick,
+}: { title: string } & NonNullable<Parameters<typeof CalendarHeader>[0]['picker']>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover
+      label="Choose a date"
+      open={open}
+      onOpenChange={setOpen}
+      className="w-[min(92vw,17rem)]"
+      trigger={
+        <button
+          type="button"
+          aria-label={`${title}, choose a date`}
+          className="inline-flex max-w-full items-center gap-1 rounded-sm px-1.5 py-0.5 hover:bg-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="truncate">{title}</span>
+          <ChevronDown size={14} aria-hidden className="shrink-0 text-muted-foreground" />
+        </button>
+      }
+    >
+      <MonthPicker
+        value={value}
+        today={today}
+        shown={shown}
+        onPick={(date) => {
+          setOpen(false);
+          onPick(date);
+        }}
+      />
+    </Popover>
   );
 }
 
