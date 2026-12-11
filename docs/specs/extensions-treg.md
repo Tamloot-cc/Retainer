@@ -1,7 +1,8 @@
 # treg extension: spec
 
-Status: **built in Retainer**, 2026-12-11. The hosted rollout and operator
-setup are separate steps (§14). Spike tests against treg's live API on
+Status: **built and live on hosted**, 2026-12-11 (Retainer #370,
+`retainer-cloud` #85). The treg balance top-up and the live test are still
+open (§14). Spike tests against treg's live API on
 2026-12-11 are in §11.
 
 Builds on the extension platform in [extensions.md](extensions.md) and the
@@ -370,8 +371,11 @@ result includes `costUsd` and `callId`, so the agent can say what a call cost.
   (`retainer-cloud/docs/extensions.md`). The token is captured in each
   immutable runner version, so a rotation is applied before the next release
   and the old token stays valid while installations still run older versions.
-- Add the bundle to `EXTENSION_BUNDLES`, pin its registration and function
-  IDs in `RUNNER_BUNDLES`, and run `deploy-aws.yml`.
+- Allow `treg` in `FIRST_PARTY_BUNDLES` (`release-descriptor.mjs`). It is an
+  extension with a manifest, like enrichment, not a runner, so it doesn't go
+  in `RUNNER_BUNDLES`. Then an operator apply with `treg` in the bundles
+  creates the runner and widens the invoke policies, `treg` goes into
+  `EXTENSION_BUNDLES`, and `deploy-aws.yml` publishes it.
 - Top up the treg team's balance and turn on automatic top-ups, so a dry
   balance doesn't stop every workspace's calls at once (402
   `insufficient_balance`).
@@ -486,13 +490,30 @@ One Retainer PR and one `retainer-cloud` PR, then the operator's setup.
 - The install notice (§8).
 - The tests in §10, with the spike's answers as fixtures.
 
-**`retainer-cloud` PR**: the secret, the Terraform variable, the bundle in
-`EXTENSION_BUNDLES` and `RUNNER_BUNDLES` (§9).
+**`retainer-cloud` PR**: the secret, the Terraform variable, and the bundle in
+`FIRST_PARTY_BUNDLES` (§9).
 
 **Operator, before the hosted release**: create the agent token
 (`treg org agent-new retainer`, no tool list, no cap), store it as the
 secret, top up the treg balance and turn on automatic top-ups. Then the
 live staging test in §10.
 
-The **Retainer implementation is built**. The snapshot can be refreshed with
-`node scripts/snapshot-treg-catalog.mjs`.
+**Done, 2026-12-11:**
+
+- Retainer #370, live as `2bcb35cd`.
+- `retainer-cloud` #85, merged as `218e6de`.
+- The agent token `retainer` (all tools, no cap), stored as the `TREG_TOKEN`
+  production secret and as `TF_VAR_treg_token` in the operator's `.env`.
+- The operator apply: the runner and its log group, plus three invoke
+  policies and the Lambda endpoint policy widened. 2 resources added,
+  4 changed.
+- `treg` added to `EXTENSION_BUNDLES`.
+- `deploy-aws.yml` published runner version 1.
+
+**Still open:**
+
+- The treg balance top-up and automatic top-ups. They need the owner's
+  card, through `treg topup`.
+- The live test in §10, once an install is approved in a test workspace.
+
+The snapshot can be refreshed with `node scripts/snapshot-treg-catalog.mjs`.
