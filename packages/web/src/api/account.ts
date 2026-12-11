@@ -105,6 +105,15 @@ export type Connection = {
 };
 
 export type CliBrowserApproval = CliApproval & {
+  loginId: string;
+  history?: {
+    id: string;
+    kind: string;
+    detail: string;
+    undo: string;
+    href: string | null;
+    at: string;
+  }[];
   machineName: string;
   connectedAt: string;
   action: { operation: string; arguments: Record<string, unknown> };

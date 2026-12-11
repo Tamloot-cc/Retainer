@@ -173,12 +173,20 @@ export async function agentCaller(
       and generation = ${access.generation} and last_used_at > clock_timestamp() - ${WHATSAPP_IDLE}::interval`;
     if (!active) throw accessLost();
   }
-  const [row] = await sql<{ user_name: string; role: WorkspaceRole | null }[]>`
-    select user_name, role from retainer_agent_access(${access.userId}::uuid, ${workspaceId}::uuid,
+  const [row] = await sql<
+    { user_name: string; role: WorkspaceRole | null; window_id: string | null }[]
+  >`
+    select user_name, role, ${access.kind === 'cli' && binding ? sql`retainer_cli_window(${access.userId},${access.loginId},${workspaceId})` : sql`null`} as window_id
+    from retainer_agent_access(${access.userId}::uuid, ${workspaceId}::uuid,
       ${access.kind === 'cli' ? access.loginId : null}::uuid)`;
   if (!row?.role) throw accessLost();
   const cli =
     access.kind === 'cli' ? { loginId: access.loginId, userId: access.userId } : undefined;
+  // Only the agent's binding carries the window; the person check stays the plain login.
+  const agentCli =
+    cli && row.window_id
+      ? { ...cli, windowId: row.window_id, notice: { kind: 'Workspace agent writes' } }
+      : cli;
   return {
     workspaceId,
     actor: agentActor(access.userId, row.user_name),
@@ -188,7 +196,7 @@ export async function agentCaller(
       name: row.user_name,
       check: cli ? { kind: 'cli', ...cli } : { kind: 'agent', userId: access.userId },
     },
-    ...(binding ? { agent: { ...binding, ...(cli ? { cli } : {}) } } : {}),
+    ...(binding ? { agent: { ...binding, ...(agentCli ? { cli: agentCli } : {}) } } : {}),
   };
 }
 

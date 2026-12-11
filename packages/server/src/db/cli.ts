@@ -6,20 +6,68 @@ export const CLI_LOGIN_CLAIM = 'cli_login';
 export const CLI_VIA = 'Retainer CLI';
 export const CLI_REDIRECT = 'http://127.0.0.1/callback';
 
-export type CliIdentity = { loginId: string; userId: string };
+export const CLI_UNATTENDED_VIA = 'Retainer CLI, unattended';
+export type ActionNotice = {
+  kind: string;
+  detail?: string;
+  undo?: string;
+  workspacePath?: string;
+  urgent?: boolean;
+};
+export type CliIdentity = {
+  loginId: string;
+  userId: string;
+  windowId?: string;
+  notice?: ActionNotice;
+};
+
+export const cliVia = (cli: CliIdentity) => (cli.windowId ? CLI_UNATTENDED_VIA : CLI_VIA);
+
+/** The stored form of a notice, shared by the workspace and account notice writers. */
+export function noticeValues(notice: ActionNotice) {
+  return {
+    kind: notice.kind,
+    detail: notice.detail ?? notice.kind,
+    undo: notice.undo ?? "This can't be undone.",
+    urgent: notice.urgent ?? false,
+    workspacePath: notice.workspacePath ?? null,
+  };
+}
+
+async function recordUnattended(
+  tx: Tx,
+  cli: CliIdentity,
+  role: 'admin' | 'editor',
+  notice?: ActionNotice,
+) {
+  if (!cli.windowId) return;
+  const content = notice ?? cli.notice;
+  if (!content) throw new Error('An unattended mutation requires a notice.');
+  const n = noticeValues(content);
+  const [row] = await tx<
+    { allowed: boolean }[]
+  >`select retainer_cli_notice(${cli.userId},${cli.loginId},${cli.windowId},${role},${n.kind},${n.detail},${n.undo},${n.urgent},${n.workspacePath}) as allowed`;
+  if (!row?.allowed) throw elevationRequired();
+}
+
+/** `notice` is false when the action changes nothing, so a window records no notice. */
 export async function redeemCliAction(
   tx: Tx,
   cli: (CliIdentity & { approvalId?: string }) | undefined,
   operation: string,
   resource: string,
   role: 'admin' | 'editor',
+  notice: ActionNotice | false,
 ) {
   if (!cli) return;
-  const [row] = await tx<
-    { allowed: boolean }[]
-  >`select retainer_cli_redeem(${cli.userId},${cli.loginId},${cli.approvalId ?? null},${operation},${resource},${role}) as allowed`;
-  if (!row?.allowed)
-    throw new AppError(409, 'approval_invalid', 'Ask for confirmation of this exact action.');
+  if (cli.approvalId || !cli.windowId) {
+    const [row] = await tx<
+      { allowed: boolean }[]
+    >`select retainer_cli_redeem(${cli.userId},${cli.loginId},${cli.approvalId ?? null},${operation},${resource},${role}) as allowed`;
+    if (!row?.allowed)
+      throw new AppError(409, 'approval_invalid', 'Ask for confirmation of this exact action.');
+  }
+  if (cli.windowId) return recheckElevation(tx, cli, role, notice);
 }
 
 export type CliDecision = CliIdentity & { elevationId?: string };
@@ -29,14 +77,22 @@ export async function recheckElevation(
   tx: Tx,
   cli: CliDecision | undefined,
   requiredRole: 'admin' | 'editor',
+  notice?: ActionNotice | false,
 ): Promise<void> {
+  if (cli?.windowId && notice !== false) {
+    await recordUnattended(tx, cli, requiredRole, notice);
+    validateAtCommit(tx, async () => {
+      if (!(await hasElevation(tx, cli, requiredRole))) throw elevationRequired();
+    });
+    return;
+  }
   if (cli && !(await hasElevation(tx, cli, requiredRole))) throw elevationRequired();
 }
 
 export async function hasElevation(tx: Tx, cli: CliDecision, requiredRole: 'admin' | 'editor') {
   const [row] = await tx<{ allowed: boolean }[]>`
     select retainer_cli_elevation(${cli.userId}::uuid, ${cli.loginId}::uuid,
-      ${cli.elevationId ?? null}::uuid, ${requiredRole}) as allowed`;
+      ${cli.windowId ?? cli.elevationId ?? null}::uuid, ${requiredRole}) as allowed`;
   return row?.allowed === true;
 }
 
@@ -54,14 +110,16 @@ export async function recheckCliDataWrite(
   workspaceId: string,
   cli: CliDecision | undefined,
   requiredRole: 'admin' | 'editor' = 'editor',
+  notice?: ActionNotice | false,
 ) {
   if (!cli) return;
   await lockMemberShared(tx, workspaceId, cli.userId);
   const [approval] = await tx<{ deadline: string | null }[]>`
     select retainer_cli_elevation_deadline(${cli.userId}::uuid, ${cli.loginId}::uuid,
-      ${cli.elevationId ?? null}::uuid, ${requiredRole})::text as deadline`;
+      ${cli.windowId ?? cli.elevationId ?? null}::uuid, ${requiredRole})::text as deadline`;
   const deadline = approval?.deadline;
   if (!deadline) throw elevationRequired();
+  if (notice !== false) await recordUnattended(tx, cli, requiredRole, notice);
   validateAtCommit(tx, async () => {
     const [current] = await tx<{ allowed: boolean }[]>`
       select clock_timestamp() < ${deadline}::timestamptz and exists(

@@ -128,6 +128,8 @@ export const test = base.extend<
       RETAINER_GOOGLE_CLIENT_SECRET: 'browser-test-secret',
       ...(microsoft ? MICROSOFT_SETTINGS : {}),
       RETAINER_PUBLIC_ORIGIN: url,
+      RETAINER_SMTP_URL: 'smtp://mail.invalid',
+      RETAINER_MAIL_FROM: 'Retainer <mail@example.test>',
       LOG_LEVEL: 'error',
     });
     const authOptions = {

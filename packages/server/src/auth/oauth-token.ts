@@ -194,9 +194,14 @@ export async function lookupOAuthToken(
     if (!requestedWorkspace || !isUuid(requestedWorkspace))
       throw new AppError(400, 'invalid_request', 'send X-Retainer-Workspace with the workspace ID');
     const [access] = await sql<
-      { user_name: string; workspace_id: string; role: WorkspaceRole | null }[]
+      {
+        user_name: string;
+        workspace_id: string;
+        role: WorkspaceRole | null;
+        window_id: string | null;
+      }[]
     >`
-      select user_name, workspace_id, role
+      select user_name, workspace_id, role, retainer_cli_window(${cli.userId},${cli.loginId},${requestedWorkspace}) as window_id
       from retainer_cli_access(${cli.userId}::uuid, ${CLI_CLIENT_ID}, ${cli.loginId}::uuid, ${requestedWorkspace}::uuid)`;
     if (!access) throw refused('This CLI login has ended; log in again.');
     if (!access.role) throw new AppError(404, 'not_found', 'workspace not found');
@@ -209,7 +214,12 @@ export async function lookupOAuthToken(
       },
       scopes: ['read'],
       connectedBy: cli.userId,
-      cli: { ...cli, role: access.role, userName: access.user_name },
+      cli: {
+        ...cli,
+        role: access.role,
+        userName: access.user_name,
+        ...(access.window_id ? { windowId: access.window_id } : {}),
+      },
       person: { id: cli.userId, name: access.user_name, check: { kind: 'cli', ...cli } },
     };
   }

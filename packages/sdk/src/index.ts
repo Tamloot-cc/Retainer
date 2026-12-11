@@ -2166,6 +2166,12 @@ export class RetainerClient {
       idempotencyKey,
     );
   }
+  startUnattendedBulkReview(planId: string, reviewId: string) {
+    return this.post<JobBulkStartReceipt>(
+      `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews/${encodeURIComponent(reviewId)}/start`,
+      {},
+    );
+  }
   stageJobBulkReview(planId: string, input: JobBulkPrepareInput) {
     return this.post<JobBulkReviewLink>(
       `/v1/job-plans/${encodeURIComponent(planId)}/jobs/bulk-reviews`,
@@ -2588,6 +2594,7 @@ export type AgentChatDetail = {
 export type AgentStreamToken = { token: string; expiresAt: string; streamUrl: string };
 export type CliApprovalRequest = { id: string; url: string; expiresAt: string };
 export type CliApproval = {
+  mode?: 'present' | 'unattended';
   id: string;
   kind: 'elevation' | 'action';
   status: 'pending' | 'approved' | 'denied' | 'used' | 'ended' | 'expired';
@@ -2706,6 +2713,7 @@ export class RetainerAccountClient extends RetainerClient {
     return this.send<CliApprovalRequest>('POST', '/account/cli/actions', { operation, id });
   }
   startElevation(input: {
+    unattended?: boolean;
     workspaceId?: string;
     organizationId?: string;
     minutes?: number;

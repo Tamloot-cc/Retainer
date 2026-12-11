@@ -438,3 +438,6 @@ Following the repo's preference for fewer, larger PRs:
 - Archiving a plan through the CLI returns its ID and final status. A shared plan leaves the CLI’s existing read scope when archived, so fetching the plan after the write cannot serve as its receipt.
 - The hosted control function accepts a scheduled `deliver-cli-mail` event. Self-hosted accounts services poll the same outbox.
 - Each remote approval creates one outbox message. If SMTP accepts it and the worker stops before recording delivery, a retry can deliver it twice. SMTP offers no atomic delivery acknowledgement shared with Postgres.
+- Unattended digests and summaries link to the window’s History on its approval page. This gives the approving person a single list across records, plans and membership decisions.
+- A plan approval starts no records itself. The notice reports its declared send operations and limits. Runtime-selected recipients become known only when the job runs. The bulk-start notice names the selected records.
+- Ordinary record, event and fact writes keep the CLI or workspace agent as the actor, preserving the assertion ranking in cli.md §5.2. They still produce unattended notices. The person's decision actor applies to the decision routes.

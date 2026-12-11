@@ -3,7 +3,7 @@ import type { Sql } from '../db/client.js';
 import { RECORDER_SCOPE } from '../db/recorder.js';
 import { forbidden, notFound } from '../errors.js';
 import { endGrants, lockWorkspaceOrganization } from '../workspaces/organizations.js';
-import { accountElevation } from './cli-approvals.js';
+import { accountElevation, cliDecisionTransaction } from './cli-approvals.js';
 import { revokeCliLogin } from './cli-logins.js';
 import { type Person, workspaceAccess } from './people.js';
 
@@ -150,7 +150,7 @@ export async function disconnect(
       await sql`select id from cli_logins where id=${connectionId} and user_id=${person.id}`;
     if (login) return revokeCliLogin(sql, { userId: person.id, loginId: connectionId });
   }
-  await sql.begin(async (tx) => {
+  await cliDecisionTransaction(sql, async (tx) => {
     const [found] = await tx<{ workspace_id: string }[]>`
       select w.id as workspace_id from oauth_consents oc
       left join oauth_grant_references rr on rr.id=oc.reference_id and rr.kind='recorder'
@@ -173,7 +173,18 @@ export async function disconnect(
     }
     if (person.cli) {
       await workspaceAccess(tx, person, consent.workspace_id);
-      await accountElevation(tx, person.cli, { workspaceId: consent.workspace_id });
+      await accountElevation(
+        tx,
+        person.cli,
+        { workspaceId: consent.workspace_id },
+        inWorkspace
+          ? {
+              kind: 'Disconnected workspace apps',
+              detail: `Disconnected app ${connectionId}`,
+              urgent: true,
+            }
+          : undefined,
+      );
     }
     await endGrants(tx, tx`oc.id = ${connectionId}`);
   });

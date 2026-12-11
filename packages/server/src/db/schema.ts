@@ -322,6 +322,45 @@ export const cliMail = pgTable(
   ],
 ).enableRLS();
 
+/** Created only by successful passkey approval, with the verified address at approval time. */
+export const cliWindows = pgTable(
+  'cli_windows',
+  {
+    approvalId: uuid('approval_id')
+      .primaryKey()
+      .references(() => cliApprovals.id, { onDelete: 'cascade' }),
+    recipient: text('recipient').notNull(),
+    origin: text('origin').notNull(),
+    nextDigestAt: timestamptz('next_digest_at').notNull().default(sql`now()+interval '15 minutes'`),
+    summarized: boolean('summarized').notNull().default(false),
+  },
+  (t) => [
+    index('cli_windows_due_idx').on(t.nextDigestAt).where(sql`not ${t.summarized}`),
+    pgPolicy('control_access', { to: 'retainer_control', using: sql`true`, withCheck: sql`true` }),
+  ],
+).enableRLS();
+
+export const cliNotices = pgTable(
+  'cli_notices',
+  {
+    id: id(),
+    windowId: uuid('window_id')
+      .notNull()
+      .references(() => cliWindows.approvalId, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    detail: text('detail').notNull(),
+    undo: text('undo').notNull(),
+    workspacePath: text('workspace_path'),
+    urgent: boolean('urgent').notNull(),
+    queued: boolean('queued').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('cli_notices_window_idx').on(t.windowId, t.createdAt),
+    pgPolicy('control_access', { to: 'retainer_control', using: sql`true`, withCheck: sql`true` }),
+  ],
+).enableRLS();
+
 /** A verified passkey change, consumed by the write trigger. */
 export const passkeyChangeAuthorizations = pgTable(
   'passkey_change_authorizations',

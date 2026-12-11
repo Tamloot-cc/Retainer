@@ -10,6 +10,7 @@ import {
   type WorkspaceRole,
 } from '@retainer/shared';
 import { type ApiKeyListing, type CreatedApiKey, createApiKey } from '../auth/keys.js';
+import type { ActionNotice } from '../db/cli.js';
 import type { Sql } from '../db/client.js';
 import { RUNTIME_ROLE } from '../db/client.js';
 import { isUuid } from '../db/ids.js';
@@ -293,6 +294,10 @@ async function organizationForPerson(tx: Tx, person: Person): Promise<string> {
   return organization.id;
 }
 
+function shellArgument(value: string) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 export async function renameWorkspace(
   sql: Sql,
   person: Person,
@@ -302,8 +307,23 @@ export async function renameWorkspace(
   const trimmed = name.trim();
   if (!trimmed) throw new AppError(400, 'invalid_request', 'a workspace needs a name');
   return asWorkspaceAdmin(sql, person, workspaceId, async (tx, workspace) => {
-    if (person.cli) await tx`select id from workspaces where id=${workspaceId} for no key update`;
-    await accountElevation(tx, person.cli, { workspaceId });
+    if (person.cli) {
+      const [current] = await tx<
+        { name: string }[]
+      >`select name from workspaces where id=${workspaceId} for no key update`;
+      if (!current) throw notFound('workspace');
+      await accountElevation(
+        tx,
+        person.cli,
+        { workspaceId },
+        {
+          kind: 'Renamed workspace',
+          workspacePath: 'settings',
+          detail: `Renamed ${current.name} to ${trimmed}`,
+          undo: `retainer workspace rename ${shellArgument(current.name)} --workspace ${workspace.id}`,
+        },
+      );
+    }
     // The slug stays, so links and agents keep working (5.1).
     await tx`update workspaces set name = ${trimmed}, updated_at = now() where id = ${workspace.id}`;
     return getWorkspace(tx, workspace.id);
@@ -349,12 +369,20 @@ export async function deleteWorkspace(
       person.cli,
       { workspaceId },
       { operation: 'delete workspace', arguments: { name: confirmName } },
+      {
+        kind: 'Deleted workspace',
+        detail: `Deleted workspace ${confirmName}`,
+        urgent: true,
+        undo: `Within 7 days, ask an operator to run: retainer-ops workspace restore ${workspaceId}`,
+      },
     );
     const [row] = await tx<{ deletion_scheduled_at: Date }[]>`
       update workspaces set deletion_scheduled_at = now(), updated_at = now()
       where id = ${workspaceId} and deletion_scheduled_at is null
       returning deletion_scheduled_at`;
     if (!row) throw notFound('workspace');
+    await tx`update cli_approvals set status='ended' where workspace_id=${workspaceId}
+      and status in ('pending','approved') and action->'arguments' @> '{"unattended":true}'`;
     // Last, because it leaves the transaction in the runtime role.
     await uninstallExtensions(tx, workspaceId, extensionCatalog);
     return {
@@ -471,7 +499,22 @@ export async function setWorkspaceRole(
       { role: string }[]
     >`select role from workspace_members where workspace_id = ${workspaceId} and user_id = ${userId}`;
     await lockMembershipChanges(tx, [{ workspaceId, userId }]);
-    await accountElevation(tx, person.cli, { workspaceId });
+    // Notices are recorded only inside an unattended window.
+    let notice: ActionNotice | undefined;
+    if (person.cli?.windowId) {
+      const [account] = await tx<{ email: string }[]>`select email from users where id=${userId}`;
+      const email = shellArgument(account?.email ?? userId);
+      notice = {
+        kind: 'Changed workspace roles',
+        workspacePath: 'settings',
+        detail: `Changed ${account?.email} to ${role}`,
+        urgent: true,
+        undo: before
+          ? `retainer role ${email} --workspace ${workspaceId} ${before.role}`
+          : `retainer remove ${email} --workspace ${workspaceId}`,
+      };
+    }
+    await accountElevation(tx, person.cli, { workspaceId }, notice);
     if (before && before.role !== role) await endTargetApprovals(tx, userId, { workspaceId });
     await tx`
       insert into workspace_members (organization_id, workspace_id, user_id, role)
@@ -495,7 +538,21 @@ export async function removeFromWorkspace(
     if (target && isOrganizationManager(target)) throw organizationAdminConflict();
     const membership = [{ workspaceId, userId }];
     await lockMembershipChanges(tx, membership);
-    await accountElevation(tx, person.cli, { workspaceId });
+    let notice: ActionNotice | undefined;
+    if (person.cli?.windowId) {
+      const [member] = await tx<
+        { role: string; email: string }[]
+      >`select wm.role,u.email from workspace_members wm join users u on u.id=wm.user_id where wm.workspace_id=${workspaceId} and wm.user_id=${userId}`;
+      notice = {
+        kind: 'Removed workspace members',
+        detail: `Removed ${member?.email ?? userId}`,
+        urgent: true,
+        undo: member
+          ? `retainer role ${shellArgument(member.email)} --workspace ${workspaceId} ${member.role}`
+          : undefined,
+      };
+    }
+    await accountElevation(tx, person.cli, { workspaceId }, notice);
     await endTargetApprovals(tx, userId, { workspaceId });
     await tx`delete from workspace_members where workspace_id = ${workspace.id} and user_id = ${userId}`;
     // Apps they connected here stop working too, and stay disconnected if
@@ -601,7 +658,12 @@ export async function revokeWorkspaceKey(
   await asWorkspaceAdmin(sql, person, workspaceId, async (tx, workspace) => {
     if (person.cli)
       await tx`select id from api_keys where id=${keyId} and workspace_id=${workspaceId} for update`;
-    await accountElevation(tx, person.cli, { workspaceId });
+    await accountElevation(
+      tx,
+      person.cli,
+      { workspaceId },
+      { kind: 'Revoked API keys', detail: `Revoked key ${keyId}`, urgent: true },
+    );
     const rows = await tx`
       update api_keys set revoked_at = coalesce(revoked_at, now())
       where id = ${keyId} and workspace_id = ${workspace.id} returning 1`;
