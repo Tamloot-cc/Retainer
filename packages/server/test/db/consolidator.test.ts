@@ -582,6 +582,30 @@ describe('merge suggestions (4.2)', () => {
     expect((await suggestions(ws)).map((s) => [s.a, s.b])).toContainEqual(pair(a.id, b.id));
   });
 
+  it('ignores relations to deleted records when comparing labels', async () => {
+    const ws = await newWorkspace();
+    const gone = await createRecord(app, caller(ws), 'person', {
+      name: 'Noa Berger',
+      emails: email(),
+    });
+    const kept = await createRecord(app, caller(ws), 'person', {
+      name: 'Itai Mizrahi',
+      emails: email(),
+    });
+    const a = await createRecord(app, caller(ws), 'task', {
+      title: 'Call about aligners',
+      person: gone.id,
+    });
+    const b = await createRecord(app, caller(ws), 'task', {
+      title: 'Call about aligners',
+      person: kept.id,
+    });
+    await deleteRecord(app, caller(ws, USER), gone.id);
+
+    await consolidateWorkspace(app, ws);
+    expect((await suggestions(ws)).map((s) => [s.a, s.b])).toContainEqual(pair(a.id, b.id));
+  });
+
   it('does not suggest a dismissed pair again, and compares only changed records later', async () => {
     const ws = await newWorkspace();
     const a = await createRecord(app, caller(ws), 'person', { name: 'Noa Levi', emails: email() });
