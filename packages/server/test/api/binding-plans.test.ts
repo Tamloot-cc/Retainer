@@ -1020,6 +1020,82 @@ it('resolves select values against the newly selected field', async () => {
   ).toMatchObject({ field: 'newStatus', values: { open: 'open', done: 'done' } });
 });
 
+it('keeps a mapped select destination when a release adds a value', async () => {
+  const statusBinding = (values: string[]) => ({
+    key: 'company',
+    label: 'Companies',
+    description: 'Company status',
+    class: 'entity' as const,
+    access: 'write' as const,
+    required: true,
+    fields: [
+      {
+        key: 'status',
+        label: 'Status',
+        description: 'Status',
+        types: ['select' as const],
+        required: true,
+        values,
+      },
+    ],
+  });
+  const first = extensionFixture({ ...updateOnly, bindings: [statusBinding(['open', 'done'])] });
+  const next = extensionFixture({
+    ...first,
+    version: '1.1.0',
+    bindings: [statusBinding(['open', 'done', 'archived'])],
+  });
+  const releases = new ExtensionCatalog(
+    [first, next].map((manifest) => ({ manifest, actorCeiling: 'integration' as const })),
+  );
+  const h = await setup(releases);
+  const schema = await h.change([
+    {
+      op: 'create_field',
+      object: 'company',
+      field: {
+        name: 'stage',
+        label: 'Stage',
+        type: 'select',
+        settings: {
+          options: ['todo', 'completed', 'archived'].map((value) => ({ value, label: value })),
+        },
+      },
+    },
+  ]);
+  expect(schema.status, JSON.stringify(schema.body)).toBe(200);
+  const input = {
+    registrationId: first.universalId,
+    version: first.version,
+    settings: {},
+    bindings: {
+      company: {
+        action: 'existing',
+        objects: ['company'],
+        fields: {
+          status: {
+            action: 'existing',
+            field: 'stage',
+            values: { open: 'todo', done: 'completed' },
+          },
+        },
+      },
+    },
+  };
+  const preview = await h.preview(input);
+  const installed = await h.commit(preview.body.planDigest, input);
+  expect(installed.status, JSON.stringify(installed.body)).toBe(201);
+  expect(
+    await new Extensions(h.app.sql, releases).autoUpgrade(h.workspace.id, installed.body.id),
+  ).toBe('upgraded');
+  const after = (await h.app.request(`/v1/extensions/${installed.body.id}`, { key: h.key })).body;
+  expect(after.version).toBe('1.1.0');
+  expect(after.bindingChoices.company.fields.status).toMatchObject({
+    field: 'stage',
+    values: { open: 'todo', done: 'completed', archived: 'archived' },
+  });
+});
+
 it('requires the target binding before approving a waiting relation', async () => {
   const h = await setup();
   const input = { ...installation, bindings: {} };

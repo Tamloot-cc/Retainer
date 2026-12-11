@@ -92,8 +92,11 @@ function fromPrior(
       );
       if (
         !field ||
+        // Only stored mappings must still resolve: values a newer release
+        // adds have none yet, and the planner maps them below.
         (rule.values ?? []).some(
           (value) =>
+            value in choice.values &&
             !field.settings.options?.some((option) => option.value === choice.values[value]),
         )
       ) {
