@@ -174,6 +174,7 @@ export class DockerSandbox {
       proxyOrigin: string;
       apiOrigin: string;
       exaApiKey?: string;
+      tregToken?: string;
       bundles: readonly z.input<typeof bundleSchema>[];
       /** Concurrent launches per kind; defaults to 32 runs and 8 verifiers. */
       capacity?: { run?: number; verify?: number };
@@ -455,6 +456,9 @@ export class DockerSandbox {
                   'NODE_USE_ENV_PROXY=1',
                   ...(bundle.id === 'enrichment' && this.options.exaApiKey
                     ? [`EXA_API_KEY=${this.options.exaApiKey}`]
+                    : []),
+                  ...(bundle.id === 'treg' && this.options.tregToken
+                    ? [`TREG_TOKEN=${this.options.tregToken}`]
                     : []),
                 ],
           Labels: {

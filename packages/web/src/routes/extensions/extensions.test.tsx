@@ -736,6 +736,20 @@ describe('extension pages and human approval', () => {
     expect(JSON.stringify(install.mock.calls)).not.toContain('sensitive-fixture');
     expect(onDone).not.toHaveBeenCalled();
   });
+  it('shows the data-sharing description before approving an extension with no settings', async () => {
+    const description =
+      'Names, email addresses, domains and profile URLs sent in calls go to treg and its provider.';
+    const treg: Release = {
+      ...release,
+      manifest: { ...release.manifest, name: 'treg', description, settings: {}, scopes: ['read'] },
+    };
+    vi.spyOn(api, 'previewExtension').mockResolvedValue(preview);
+    const install = vi.spyOn(api, 'installExtension');
+    mount(<ExtensionSetup release={treg} mode="install" onCancel={() => {}} onDone={() => {}} />);
+    expect(await screen.findByRole('button', { name: 'Install treg' })).toBeTruthy();
+    expect(screen.getByText(description)).toBeTruthy();
+    expect(install).not.toHaveBeenCalled();
+  });
   it('renders read-only catalog access without install controls for non-admins', async () => {
     vi.spyOn(api, 'extensionCatalog').mockResolvedValue({ releases: [release] });
     vi.spyOn(api, 'extensions').mockResolvedValue({ installations: [] });

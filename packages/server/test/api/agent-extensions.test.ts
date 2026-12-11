@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { ExtensionManifest } from '@retainer/extension';
+import { tregManifest } from '@retainer/runner/treg-contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ExtensionQueue } from '../../src/extension-runtime/queue.js';
 import { ExtensionCatalog } from '../../src/extensions/catalog.js';
+import { VERSION } from '../../src/version.js';
 import { RUNTIME_SECRET } from '../helpers/agent.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
@@ -21,8 +24,8 @@ afterEach(async () => {
     await db.owner`delete from workspaces where id=any(${workspaces.splice(0)}::uuid[])`;
 });
 
-async function setup() {
-  const manifest = extensionFixture({
+async function setup(
+  manifest: ExtensionManifest = extensionFixture({
     scopes: ['read'],
     functions: [
       {
@@ -60,7 +63,8 @@ async function setup() {
         },
       },
     ],
-  });
+  }),
+) {
   const catalog = new ExtensionCatalog([
     { manifest, actorCeiling: 'integration', runtimeEnabled: true },
   ]);
@@ -126,6 +130,21 @@ async function setup() {
 }
 
 describe('extension read tools in a chat', () => {
+  it('pins both treg read tools in a new chat after installation', async () => {
+    const manifest = tregManifest({
+      handlerDigest: 'b'.repeat(64),
+      packageDigest: 'a'.repeat(64),
+      serverRange: `=${VERSION}`,
+    });
+    const { install, newChat, claim } = await setup(manifest);
+    await install();
+    const { names } = await claim(await newChat());
+    expect(names.filter((name) => name.startsWith('ext_treg_')).sort()).toEqual([
+      'ext_treg_call',
+      'ext_treg_find_tool',
+    ]);
+  });
+
   it('keeps an existing chat’s tools block byte-identical across an install', async () => {
     const { install, newChat, claim, close } = await setup();
     const before = await newChat();

@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +9,8 @@ import type { ExtensionManifest, Invocation } from '@retainer/extension';
 import { executeGmail } from '@retainer/runner/gmail';
 import { GMAIL, gmailManifest } from '@retainer/runner/gmail-contract';
 import { checkJobPlan, executeJobPlan } from '@retainer/runner/job';
+import { executeTreg } from '@retainer/runner/treg';
+import { tregManifest } from '@retainer/runner/treg-contract';
 import {
   type InputSchema,
   JOB_RUNTIME_PREFIX,
@@ -47,9 +51,11 @@ import { createModelProxy } from '../../src/model/proxy.js';
 import { withWrite } from '../../src/records/service.js';
 import { applyTemplate } from '../../src/templates/apply.js';
 import { VERSION } from '../../src/version.js';
+import { ExecutionRegistry, ExtensionExecutor } from '../../src/worker/extensions.js';
 import { startTestApp } from '../helpers/app.js';
 import { useTestDatabase } from '../helpers/db.js';
 import { extensionFixture } from '../helpers/extensions.js';
+import { type Received, testRunTokens } from '../helpers/model.js';
 
 const db = useTestDatabase();
 const inputSchema = { type: 'object', additionalProperties: false, properties: {} } as const;
@@ -1597,6 +1603,234 @@ it('keeps Gmail draft creation outside Jobs discovery and the approved SDK', asy
       agent: false,
     }),
   ).rejects.toMatchObject({ status: 422 });
+});
+
+it('approves and runs a checked treg job against a local provider', async () => {
+  const owner = await member();
+  const { workspaceId } = owner;
+  const manifest = tregManifest({
+    packageDigest: 'a'.repeat(64),
+    handlerDigest: 'b'.repeat(64),
+    serverRange: `=${VERSION}`,
+  });
+  const catalog = new ExtensionCatalog([{ manifest, actorCeiling: 'agent', runtimeEnabled: true }]);
+  const release = catalog.get(manifest.universalId, manifest.version);
+  const activation = new Set([release.digest]);
+  const { tokens } = await testRunTokens();
+  const web = startTestApp(db, { extensionCatalog: catalog, extensionActivation: activation });
+  const { sql } = web;
+  const { key } = await createApiKey(db.owner, {
+    workspace: workspaceId,
+    name: 'treg installer',
+    actor: owner.actor,
+    scopes: ['admin'],
+  });
+  const install = { registrationId: manifest.universalId, version: manifest.version, settings: {} };
+  const preview = await web.request('/v1/extensions/preview', { key, body: install });
+  expect(preview.status).toBe(200);
+  const installed = await web.request<{ id: string }>('/v1/extensions', {
+    key,
+    body: { ...install, planDigest: preview.body.planDigest },
+    headers: { 'Idempotency-Key': randomUUID() },
+  });
+  expect(installed.status).toBe(201);
+  const installationId = installed.body.id;
+
+  const received: Received[] = [];
+  const upstream = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    received.push({
+      method: req.method ?? '',
+      url: req.url ?? '',
+      headers: req.headers,
+      body: Buffer.concat(chunks).toString(),
+    });
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'X-Treg-Call-Id': 'fake-company-search',
+      'X-Treg-Cost-Micro': '900',
+      'X-Treg-Served-By': 'fake-provider',
+    });
+    res.end(
+      JSON.stringify({
+        output: { companies: [{ name: 'Example Company' }] },
+        raw: { unused: true },
+      }),
+    );
+  }).listen(0, '127.0.0.1');
+  vi.stubEnv('TREG_TOKEN', 'fixture-treg-token');
+  try {
+    await once(upstream, 'listening');
+    const address = upstream.address();
+    if (!address || typeof address === 'string') throw new Error('fake treg has no port');
+    const transport: typeof fetch = (url, options) => {
+      const target = new URL(String(url));
+      expect(target.origin).toBe('https://treg.to');
+      return fetch(
+        new URL(target.pathname + target.search, `http://127.0.0.1:${address.port}`),
+        options,
+      );
+    };
+    const executor = new ExtensionExecutor({
+      sql,
+      discoverySql: db.owner,
+      catalog,
+      tokens,
+      activation,
+      apiOrigin: origin,
+      owner: 'treg-test',
+      registry: new ExecutionRegistry(
+        manifest.functions.map((fn) => ({
+          registrationId: manifest.universalId,
+          releaseDigest: release.digest,
+          functionId: fn.universalId,
+          handlerDigest: fn.handlerDigest,
+          packageDigest: manifest.packageDigest,
+          runtimeVersion: 'node24',
+          driverTarget: 'treg',
+        })),
+      ),
+      driver: {
+        invoke: (_executable, invocation, signal) => executeTreg(invocation, signal, transport),
+      },
+    });
+    const [setup] = await db.owner<{ id: string }[]>`
+      select id from extension_jobs where installation_id=${installationId} and trigger_kind='install'`;
+    await executor.execute(
+      required(await executor.queue.claim(workspaceId, required(setup).id, 'setup')),
+    );
+    expect(received).toEqual([]);
+
+    const jobs = new Jobs(sql, {
+      catalog: catalog.runtime,
+      approvalSecret: 'treg-job-approval-fixture',
+    });
+    const engine = new JobEngine(sql);
+    const broker = new JobActionBroker({
+      sql,
+      engine,
+      tool: jobExtensionTools(catalog.runtime, executor.queue),
+      recordWrite: jobRecordActions(sql),
+    });
+    const control = createExtensionControlApp({ sql, runTokens: tokens, jobRuntime: broker });
+    const grant = await inWorkspace(sql, workspaceId, async (tx) =>
+      jobToolGrant(
+        required(
+          (await installedTools(tx, catalog.runtime)).find(({ name }) => name === 'treg_call'),
+        ),
+      ),
+    );
+    const source = `
+      export async function main({ retainer }: JobContext): Promise<JobReport> {
+        const reply = await retainer.tools.call({ scope: 'job', step: 'lookup', item: 'company' }, 'treg_call', {
+          id: 'treg.companies.search', body: JSON.stringify({ q: 'fintech', country: 'IL', limit: 1 })
+        });
+        if (reply.status !== 'done' || reply.result.error || !reply.result.result.includes('Example Company'))
+          throw new Error('Company result unavailable');
+        return { ending: { kind: 'finish', outcome: reply.result.callId }, notes: {}, log: '', changed: false };
+      }
+    `;
+    const plan = await jobs.createPlan(owner, 'one_off');
+    const version = await jobs.createVersion(owner, plan.id, {
+      name: 'Find a company',
+      goal: 'Find a fintech company in Israel',
+      completionCriteria: 'A company is found',
+      source,
+      inputSchema,
+      grantCeiling: { records: [], model: false, tools: [grant] },
+      limits: { maxRuns: 1, maxDays: 1, maxSends: 0 },
+      intentSteps: { lookup: { scope: 'job', operation: 'treg_call' } },
+    });
+    const description = await jobSdkDescription(sql, workspaceId, version, catalog.runtime, {
+      agent: false,
+      model: false,
+    });
+    const checked = await checkJobPlan(source, description, AbortSignal.timeout(10_000));
+    expect(checked.problems).toEqual([]);
+    const artifact = required(checked.artifact);
+    await jobs.recordValidation(workspaceId, plan.id, version.id, {
+      status: 'valid',
+      sourceDigest: version.source_digest,
+      sdkVersion: version.sdk_version,
+      artifact,
+    });
+    const input = { expectedVersionId: version.id, input: {} };
+    const approval = await createJobsApi(sql, jobs, {
+      catalog: catalog.runtime,
+      agent: false,
+      model: false,
+    }).prepare(owner, plan.id, input);
+    expect(approval.permissions).toContain('treg_call');
+    const jobId = required(
+      (
+        await jobs.start(
+          owner,
+          plan.id,
+          { ...input, approvalProof: approval.approvalProof },
+          'treg-start',
+        )
+      ).jobId,
+    );
+    const { lease, run } = required(await engine.claim(workspaceId, jobId));
+    const effectsUntil = required(run.effects_until);
+    let toolRunId: string | undefined;
+    const execution = await executeJobPlan(
+      {
+        kind: 'job_plan',
+        protocolVersion: 1,
+        releaseDigest: 'a'.repeat(64),
+        jobId,
+        runId: lease.runId,
+        attempt: run.attempt,
+        apiOrigin: origin,
+        deadline: effectsUntil.toISOString(),
+        artifact,
+        runToken: await tokens.issueJob(lease, effectsUntil),
+      },
+      AbortSignal.timeout(10_000),
+      async (url, options) => {
+        const response = await control.request(new Request(url, options));
+        // Run the durable tool job when it first appears. Subsequent polls read its completed result.
+        if (!toolRunId) {
+          const [toolRun] = await db.owner<{ id: string }[]>`
+          select id from extension_jobs where installation_id=${installationId} and trigger_kind='tool'`;
+          if (toolRun) {
+            toolRunId = toolRun.id;
+            await executor.execute(
+              required(await executor.queue.claim(workspaceId, toolRun.id, 'treg-tool')),
+            );
+          }
+        }
+        return response;
+      },
+    );
+    expect(execution).toMatchObject({ status: 'succeeded' });
+    const { report } = z.object({ report: jobReportSchema }).parse(execution.output);
+    expect(report.ending).toMatchObject({ kind: 'finish', outcome: 'fake-company-search' });
+    await expect(engine.settle(lease, report)).resolves.toMatchObject({ state: 'done' });
+    expect(toolRunId).toBeDefined();
+    expect(received).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        url: '/call/treg.companies.search',
+        headers: expect.objectContaining({
+          'idempotency-key': toolRunId,
+          'x-treg-token': 'fixture-treg-token',
+          'x-treg-meta': `installation=${installationId}`,
+          'x-treg-route-max-cost': '0.25',
+          'x-treg-route-strict-filters': '1',
+        }),
+        body: JSON.stringify({ q: 'fintech', country: 'IL', limit: 1 }),
+      }),
+    ]);
+  } finally {
+    vi.unstubAllEnvs();
+    upstream.closeAllConnections();
+    await new Promise<void>((resolve, reject) =>
+      upstream.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
 });
 
 it('runs a pinned installed read tool with a read-only installation and reuses its terminal output', async () => {

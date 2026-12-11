@@ -702,7 +702,9 @@ function BasicExtensionSetup({
       );
     body = (
       <Stack>
-        <StepHeader title={reviewTitle} />
+        <StepHeader title={reviewTitle}>
+          {mode === 'install' && steps.length === 1 ? release.manifest.description : null}
+        </StepHeader>
         {plan ? (
           <Review plan={plan} release={release}>
             {backButton}

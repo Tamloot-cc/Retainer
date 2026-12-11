@@ -479,6 +479,20 @@ Build `retainer:extension-granola` with the emitted digest, then run `pnpm test:
 
 Build the Node 24 runner with the digest from `artifacts/extensions/enrichment/` and `BUNDLE_ID=enrichment`. Select its catalog and executables as for Granola. Exa uses HTTPS at `api.exa.ai` and needs no webhook verifier. Set `EXA_API_KEY` before starting the launcher. It passes the key only to Exa jobs. Hosted Retainer configures its enrichment Lambda and covers Exa usage.
 
+## treg bundle
+
+Build the Node 24 runner with the digest from `artifacts/extensions/treg/` and
+`BUNDLE_ID=treg`. Select its catalog and executables as for Granola. Allow
+HTTPS egress to `treg.to` for this release. Set `TREG_TOKEN` on the Compose
+launcher or in the hosted treg job Lambda's environment. The Compose launcher
+passes the token only to treg jobs. The extension needs no webhook verifier.
+Setup fails with `provider_not_configured` if the token is missing.
+
+Before releasing a change to the extension, run
+`node scripts/snapshot-treg-catalog.mjs` to refresh the checked-in snapshot.
+The script reads the public catalog without credentials and prints the
+providers in each route's plan next to the extension's fixed settings.
+
 A workspace admin approves sending company names and websites, and people's
 details (their name with the rest of their record), to Exa. A model suggests which objects hold companies and
 people and where each detail goes; the admin reviews every choice, and can skip
