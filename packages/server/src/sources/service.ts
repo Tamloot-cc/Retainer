@@ -223,7 +223,7 @@ export class Sources {
         await tx`select generation,state from extension_installations where id=${id}`;
       if (!current) throw notFound('installation source');
       // Disconnecting would move an uninstall back to disabled and cancel its
-      // cleanup, and a configuring installation has no source yet.
+      // cleanup.
       if (['uninstalling', 'uninstalled'].includes(current.state))
         throw new AppError(409, 'installation_disabled', 'the extension is not installed');
       await cancelRuns(tx, id, current.generation + 1);
