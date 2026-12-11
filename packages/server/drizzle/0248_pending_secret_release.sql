@@ -1,1 +1,0 @@
-ALTER TABLE "extension_pending_secrets" ADD COLUMN "release_digest" text;
