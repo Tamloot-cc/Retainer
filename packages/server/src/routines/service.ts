@@ -904,8 +904,10 @@ export class Routines {
   async archive(caller: Caller, routineId: string) {
     requireAdmin(caller);
     return this.tx(caller, async (tx) => {
-      await tx`select id from routines where id=${routineId} for update`;
-      await redeemCliAction(tx, caller.cli, 'archive routine', routineId, 'admin');
+      if (caller.cli) {
+        await tx`select id from routines where id=${routineId} for update`;
+        await redeemCliAction(tx, caller.cli, 'archive routine', routineId, 'admin');
+      }
       const [row] =
         await tx`update routines set state_changed_by=${caller.cli ? tx.json(jsonValue(caller.actor)) : null},status='archived',paused_reason=null,next_fire_at=null,feed_position=null
         where id=${routineId} returning id`;

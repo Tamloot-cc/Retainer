@@ -1,10 +1,4 @@
-import type { Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
-
-export function requireMail(enabled: boolean | undefined) {
-  if (!enabled)
-    throw new AppError(409, 'email_not_configured', 'Outbound email is not configured.');
-}
+import type { Tx } from './tx.js';
 
 export type Mail = {
   recipient: string;
@@ -14,7 +8,14 @@ export type Mail = {
   accountLink?: string;
 };
 
-export async function enqueueMail(tx: Tx, mail: Mail) {
-  await tx`insert into cli_mail (recipient,subject,body,link,account_link)
-    values (${mail.recipient},${mail.subject},${mail.body},${mail.link},${mail.accountLink ?? null})`;
+/** Queues messages in the caller's transaction, in one insert. */
+export async function enqueueMail(tx: Tx, mail: Mail | Mail[]) {
+  const rows = (Array.isArray(mail) ? mail : [mail]).map((message) => ({
+    recipient: message.recipient,
+    subject: message.subject,
+    body: message.body,
+    link: message.link,
+    account_link: message.accountLink ?? null,
+  }));
+  if (rows.length) await tx`insert into cli_mail ${tx(rows)}`;
 }

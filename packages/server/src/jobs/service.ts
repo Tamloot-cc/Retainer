@@ -1132,7 +1132,11 @@ export class Jobs {
       await lockJobConfiguration(tx, caller.workspaceId, true);
       const plan = await this.plan(tx, caller, planId, admin);
       this.checkEditor(plan, member.userId, admin);
-      if (!versionId)
+      if (versionId) {
+        await this.version(tx, caller.workspaceId, planId, versionId);
+        await tx`update job_plan_versions set withdrawn_at=coalesce(withdrawn_at,clock_timestamp()),withdrawn_by=coalesce(withdrawn_by,${tx.json(jsonValue(caller.actor))}::jsonb)
+          where workspace_id=${caller.workspaceId} and id=${versionId}`;
+      } else {
         await redeemCliAction(
           tx,
           caller.cli,
@@ -1140,10 +1144,6 @@ export class Jobs {
           planId,
           plan.kind === 'shared' ? 'admin' : 'editor',
         );
-      if (versionId) {
-        await this.version(tx, caller.workspaceId, planId, versionId);
-        await tx`update job_plan_versions set withdrawn_at=coalesce(withdrawn_at,clock_timestamp()),withdrawn_by=coalesce(withdrawn_by,${tx.json(jsonValue(caller.actor))}::jsonb)
-          where workspace_id=${caller.workspaceId} and id=${versionId}`;
       }
       if (!versionId || plan.active_version_id === versionId) {
         if (plan.status === 'paused') {

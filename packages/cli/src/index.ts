@@ -116,7 +116,7 @@ function validateArguments(command: string, args: string[], options: Options) {
   if (
     options.remote &&
     !options.execute &&
-    ['build prepare', 'routine run', 'enrollment start'].includes(command)
+    ['build prepare', 'routine run', 'enrollment start', 'job bulk-prepare'].includes(command)
   )
     required(options.reason, '--reason');
   if (options.draft && (command !== 'job-plan show' || !options['for-edit']))
@@ -198,6 +198,11 @@ type Options = ReturnType<typeof parse>['values'];
 type Result = { data: unknown; exit?: number };
 const waiting = (data: unknown): Result => ({ data, exit: 6 });
 const done = (data: unknown): Result => ({ data });
+
+type RemoteScreen = Parameters<RetainerAccountClient['remoteLink']>[0];
+/** A server-built link to the screen, emailed to the signed-in person with --reason. */
+const remoteUrl = async (api: RetainerAccountClient, options: Options, screen: RemoteScreen) =>
+  (await api.remoteLink(screen, required(options.reason, '--reason'))).url;
 class Usage extends Error {}
 function required(value: string | undefined, name: string) {
   if (!value) throw new Usage(`Give ${name}.`);
@@ -222,7 +227,6 @@ class CommandContext {
   private identity?: Promise<CliAccount>;
   private tokens?: Promise<Awaited<ReturnType<typeof getTokens>>>;
   target?: { type: 'workspace' | 'org'; selector: string };
-
   constructor(
     readonly server: string,
     readonly options: Options,
@@ -422,12 +426,7 @@ async function getReview(ctx: CommandContext, id?: string) {
           workspace,
           question,
           url: ctx.options.remote
-            ? (
-                await api.remoteLink(
-                  { screen: 'review', target: question.job.id },
-                  required(ctx.options.reason, '--reason'),
-                )
-              ).url
+            ? await remoteUrl(api, ctx.options, { screen: 'review', target: question.job.id })
             : ctx.workspacePage(workspace, `jobs/${question.job.id}`),
         };
       const suggestion = page.mergeSuggestions.find((entry) => entry.id === id);
@@ -644,12 +643,14 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     screen: string,
     target: string,
     url: string,
-    extra: { version?: string; review?: string } = {},
-  ) =>
-    options.remote
-      ? (await api.remoteLink({ screen, target, ...extra }, required(options.reason, '--reason')))
-          .url
-      : url;
+    extra: Omit<RemoteScreen, 'screen' | 'target'> = {},
+  ) => (options.remote ? remoteUrl(api, options, { screen, target, ...extra }) : url);
+  /** The preview itself, or with --remote, the preview and the emailed link to review it. */
+  const previewOrLink = async (preview: object, screen: RemoteScreen) => {
+    if (!options.remote) return done(preview);
+    const url = await remoteUrl(api, options, screen);
+    return waiting({ ...preview, previewUrl: url, url });
+  };
   const extensionPath = (suffix: string) =>
     ctx.workspacePage(workspace, `extensions/${encodeURIComponent(first())}${suffix}`);
   const jobVersion = () => required(args[1], '<version>');
@@ -683,16 +684,11 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
           ? { kind: 'delete', recordId: first() }
           : { kind: 'merge', recordId: first(), mergedId: required(args[1], '<merge-id>') },
       );
-      if (!options.remote) return done(preview);
-      const { url } = await api.remoteLink(
-        {
-          screen: command,
-          target: preview.record.id,
-          ...(preview.kind === 'merge' ? { merged: preview.merged.id } : {}),
-        },
-        required(options.reason, '--reason'),
-      );
-      return waiting({ ...preview, previewUrl: url, url });
+      return previewOrLink(preview, {
+        screen: command,
+        target: preview.record.id,
+        ...(preview.kind === 'merge' ? { merged: preview.merged.id } : {}),
+      });
     }
     case 'records delete-impact':
       return wrap(await api.bulkDeleteImpact(options.record ?? []));
@@ -723,12 +719,7 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'build prepare': {
       const result = await api.prepareBuild(await readInput<PrepareBuildInput>());
       if (!result.ok) return { data: result, exit: 1 };
-      if (!options.remote) return done(result);
-      const { url } = await api.remoteLink(
-        { screen: command, target: result.draftId },
-        required(options.reason, '--reason'),
-      );
-      return waiting({ ...result, previewUrl: url, url });
+      return previewOrLink(result, { screen: command, target: result.draftId });
     }
     case 'build status':
       return done({ draftId: first(), ...(await api.buildStatus(first())) });
@@ -890,7 +881,6 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
     case 'job record-actions':
       return wrap(await api.jobRecordActions(first()));
     case 'job bulk-prepare': {
-      if (options.remote) required(options.reason, '--reason');
       const review = await api.stageJobBulkReview(first(), await readInput());
       return waiting({
         ...review,
@@ -1008,31 +998,23 @@ async function execute(ctx: CommandContext, command: string, args: string[]): Pr
             actionId: required(options['idempotency-key'], '--idempotency-key <key>'),
           }
         : undefined;
-      if (command === 'routine run' && reviewed)
-        return wrap(await api.runRoutine(first(), recordIds, reviewed));
-      const parsed = enrollmentInputSchema.safeParse(
-        command === 'enrollment start' ? await readInput() : {},
-      );
+      if (command === 'routine run') {
+        if (reviewed) return wrap(await api.runRoutine(first(), recordIds, reviewed));
+        const preview = await api.prepareRoutineRun(first(), recordIds);
+        return previewOrLink(preview, { screen: command, target: preview.actionId });
+      }
+      const parsed = enrollmentInputSchema.safeParse(await readInput());
       if (!parsed.success) throw new Usage('Give enrollment input as a JSON object.');
-      const input = parsed.data;
       if (reviewed)
         return wrap(
           await api.startEnrollment(
             first(),
-            { recordIds, input, expectedVersionId: reviewed.expectedVersionId },
+            { recordIds, input: parsed.data, expectedVersionId: reviewed.expectedVersionId },
             reviewed.actionId,
           ),
         );
-      const preview =
-        command === 'routine run'
-          ? await api.prepareRoutineRun(first(), recordIds)
-          : await api.prepareEnrollment(first(), recordIds, input);
-      if (!options.remote) return done(preview);
-      const { url } = await api.remoteLink(
-        { screen: command, target: preview.actionId },
-        required(options.reason, '--reason'),
-      );
-      return waiting({ ...preview, previewUrl: url, url });
+      const preview = await api.prepareEnrollment(first(), recordIds, parsed.data);
+      return previewOrLink(preview, { screen: command, target: preview.actionId });
     }
     case 'enrollment list':
       return wrap(

@@ -11,7 +11,6 @@ import { stableJson } from '../stable-json.js';
 import { lockCliLogin } from './cli-logins.js';
 import { type CliTarget, queueCliRequest, type RemoteRequest } from './cli-mail.js';
 
-export type { CliTarget } from './cli-mail.js';
 export type CliAccountDecision = CliIdentity & {
   approvalId?: string;
   remote?: RemoteRequest;
@@ -122,7 +121,8 @@ export async function startElevation(
       arguments: { minutes, ...(reason ? { reason } : {}) },
     },
     origin,
-    remote,
+    // The elevation's own reason is the one emailed.
+    remote && { ...remote, reason },
   );
 }
 

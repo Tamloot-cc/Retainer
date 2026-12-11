@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { CliIdentity } from '../db/cli.js';
-import { enqueueMail, requireMail } from '../db/mail.js';
+import { enqueueMail } from '../db/mail.js';
 import type { Tx } from '../db/tx.js';
-import { AppError } from '../errors.js';
+import { AppError, notFound } from '../errors.js';
 
 export type CliTarget = { workspaceId: string } | { organizationId: string };
 export type RemoteRequest = { reason?: string; mailEnabled?: boolean };
@@ -19,7 +19,8 @@ export async function queueCliRequest(
     expiresAt?: string;
   },
 ) {
-  requireMail(request.mailEnabled);
+  if (!request.mailEnabled)
+    throw new AppError(409, 'email_not_configured', 'Outbound email is not configured.');
   const reason = request.reason?.trim();
   if (!reason || reason.length > 1000)
     throw new AppError(
@@ -53,8 +54,10 @@ export async function queueCliRequest(
 // Each screen supplies identifiers only. The installed web routes and public origin determine the destination.
 const target = z.uuid();
 export const remoteScreen = z.discriminatedUnion('screen', [
-  z.strictObject({ screen: z.literal('extension install'), target: z.uuid() }),
-  z.strictObject({ screen: z.enum(['extension configure', 'extension upgrade']), target }),
+  z.strictObject({
+    screen: z.enum(['extension install', 'extension configure', 'extension upgrade']),
+    target,
+  }),
   z.strictObject({
     screen: z.enum(['job-plan approve', 'job-plan withdraw']),
     target,
@@ -73,13 +76,10 @@ export const remoteScreen = z.discriminatedUnion('screen', [
   z.strictObject({ screen: z.literal('record merge'), target, merged: z.uuid() }),
 ]);
 
-export function screenPath(
-  screen: z.infer<typeof remoteScreen>,
-  workspaceId: string,
-  slug: string,
-) {
-  const prefix = `/app/w/${encodeURIComponent(slug)}/`;
+type RemoteScreen = z.infer<typeof remoteScreen>;
 
+export function screenPath(screen: RemoteScreen, workspaceId: string, slug: string) {
+  const prefix = `/app/w/${encodeURIComponent(slug)}/`;
   switch (screen.screen) {
     case 'extension install':
       return `${prefix}extensions/new/${screen.target}`;
@@ -105,5 +105,38 @@ export function screenPath(
       return `/app/routine-actions/${workspaceId}/${screen.target}`;
     case 'review':
       return `${prefix}jobs/${screen.target}`;
+  }
+}
+
+/**
+ * The expiry of the review a screen opens, for the email, or undefined for a
+ * screen without one. `scoped` runs each read in the workspace's row-level scope.
+ */
+export async function screenExpiry(
+  tx: Tx,
+  screen: RemoteScreen,
+  personId: string,
+  scoped: <T>(read: () => Promise<T>) => Promise<T>,
+) {
+  const expiry = async (read: () => Promise<{ expires_at: Date }[]>) => {
+    const [row] = await scoped(read);
+    if (!row) throw notFound('review');
+    return row.expires_at;
+  };
+  switch (screen.screen) {
+    case 'job bulk-prepare':
+      return expiry(
+        () =>
+          tx`select expires_at from job_bulk_reviews where id=${screen.review} and plan_id=${screen.target} and requester_id=${personId}`,
+      );
+    case 'build prepare':
+      return expiry(
+        () => tx`select expires_at from feature_build_drafts where id=${screen.target}`,
+      );
+    case 'routine run':
+    case 'enrollment start':
+      return expiry(() => tx`select expires_at from routine_actions where id=${screen.target}`);
+    default:
+      return undefined;
   }
 }

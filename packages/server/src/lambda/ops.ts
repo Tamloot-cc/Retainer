@@ -1,13 +1,6 @@
 import { z } from 'zod';
 import { migrateAgentStore } from '../agent-runtime/store-migration.js';
-import {
-  accountsMode,
-  accountsOrigin,
-  type Config,
-  loadConfig,
-  mailConfigured,
-  ownerDatabaseUrl,
-} from '../config.js';
+import { accountsMode, type Config, loadConfig, mailOrigin, ownerDatabaseUrl } from '../config.js';
 import { createSql, type Sql } from '../db/client.js';
 import { applyLogins, loginsPending } from '../db/logins.js';
 import {
@@ -442,7 +435,7 @@ export function createOpsHandler(
         hosted: true,
         sql,
         accountsMode: accountsMode(config),
-        mailOrigin: mailConfigured(config) ? accountsOrigin(config) : undefined,
+        mailOrigin: mailOrigin(config),
         out: (line) => stdout.push(line),
         err: (line) => stderr.push(line),
       });

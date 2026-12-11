@@ -741,3 +741,8 @@ export function forwardedClient(header: string | undefined, hops: number) {
 export function mailConfigured(settings: Pick<Config, 'RETAINER_SMTP_URL' | 'RETAINER_MAIL_FROM'>) {
   return Boolean(settings.RETAINER_SMTP_URL && settings.RETAINER_MAIL_FROM);
 }
+
+/** The origin operator notices link to, or undefined when outbound mail is off. */
+export function mailOrigin(config: Config) {
+  return mailConfigured(config) ? accountsOrigin(config) : undefined;
+}

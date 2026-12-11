@@ -30,13 +30,15 @@ export function pauseForIncident(
       >`select u.email from workspaces w join organization_members om on om.organization_id=w.organization_id
         join users u on u.id=om.user_id left join workspace_members wm on wm.user_id=u.id and wm.workspace_id=w.id
         where w.id=${workspace.id} and (om.role in ('owner','admin') or wm.role='admin') and u.email_verified and u.disabled_at is null`;
-      for (const admin of admins)
-        await enqueueMail(tx, {
+      await enqueueMail(
+        tx,
+        admins.map((admin) => ({
           recipient: admin.email,
           subject: `Operator paused a job plan in ${workspace.name}`,
           body: `The operator paused plan ${id} in ${workspace.name}.\nReason: ${reason}`,
           link: `${origin}/app/w/${encodeURIComponent(workspace.slug)}/jobs/plans/${id}`,
-        });
+        })),
+      );
     }
     return { id, status: 'paused' };
   });

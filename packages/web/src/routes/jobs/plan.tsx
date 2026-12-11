@@ -158,7 +158,7 @@ function PauseBanner({ plan }: { plan: JobPlanDetail }) {
         </>
       ) : (
         <>
-          <p className="font-medium">An admin paused this plan.</p>
+          <p className="font-medium">This plan is paused.</p>
           <p>Its jobs wait and no new job starts. Resume to let them run again.</p>
         </>
       )}

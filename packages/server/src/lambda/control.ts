@@ -4,7 +4,7 @@ import { createAccountsServer } from '../accounts/index.js';
 import { type Config, loadConfig, mailConfigured } from '../config.js';
 import { createControlSql, type Sql } from '../db/client.js';
 import { setLogLevel } from '../log.js';
-import { deliverMail, sendMail } from '../worker/mail.js';
+import { deliverMailBySmtp, isMailEvent, type MailEvent } from '../worker/mail.js';
 import { isPurgeEvent, type PurgeEvent } from '../worker/purge.js';
 import { type PurgeReport, purgeDeletedWorkspaces } from '../workspaces/deletion.js';
 import { withPassLock } from './deploy-lock.js';
@@ -23,17 +23,8 @@ import { withHttpWriter, withWriterInvocation } from './writer-admission.js';
  * pool `openPurgeSql` makes must have `max: 1` and keep its connection
  * (deploy-lock.ts). It is opened for each run and closed after, so a warm
  * instance that also serves /account holds only its two pools' connections.
+ * `{ "task": "deliver-cli-mail" }` sends queued CLI mail the same way.
  */
-type MailEvent = { task: 'deliver-cli-mail' };
-function isMailEvent(event: unknown): event is MailEvent {
-  return (
-    typeof event === 'object' &&
-    event !== null &&
-    'task' in event &&
-    event.task === 'deliver-cli-mail'
-  );
-}
-
 export function createControlHandler(
   config: Config,
   // One request at a time per instance, like the api function.
@@ -67,7 +58,7 @@ export function createControlHandler(
       // Reserve enough time for the final SMTP handshake and delivery acknowledgement.
       const budget = Math.min(20_000, (context?.getRemainingTimeInMillis() ?? 65_000) - 45_000);
       return withPassLock(connection, () =>
-        deliverMail(connection, (mail) => sendMail(config, mail), Date.now() + budget),
+        deliverMailBySmtp(connection, config, Date.now() + budget),
       ).finally(() => connection.end());
     }
     if (isPurgeEvent(event)) {
@@ -98,23 +89,11 @@ async function purge(sql: Sql): Promise<PurgeReport> {
 }
 
 let cached: ReturnType<typeof createControlHandler> | undefined;
+const warmHandler = () => (cached ??= createControlHandler(loadConfig()));
 
 /** The Lambda entry point (`dist/lambda/control.handler`). */
 export const handler = (event: LambdaEvent | PurgeEvent | MailEvent, context: LambdaContext) => {
-  if (isMailEvent(event)) {
-    return withWriterInvocation(context, () => {
-      cached ??= createControlHandler(loadConfig());
-      return cached(event, context);
-    });
-  }
-  if (isPurgeEvent(event)) {
-    return withWriterInvocation(context, () => {
-      cached ??= createControlHandler(loadConfig());
-      return cached(event);
-    });
-  }
-  return withHttpWriter(event, context, () => {
-    cached ??= createControlHandler(loadConfig());
-    return cached(event, context);
-  });
+  if (isMailEvent(event)) return withWriterInvocation(context, () => warmHandler()(event, context));
+  if (isPurgeEvent(event)) return withWriterInvocation(context, () => warmHandler()(event));
+  return withHttpWriter(event, context, () => warmHandler()(event, context));
 };
